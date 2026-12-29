@@ -227,6 +227,7 @@ typedef struct {
     float transmission[9];
     uint8_t neighbours[2][36][9][2];
     uint8_t sites[2][36][8][2];
+    int16_t stroke_filters[7][25];
 } XTrans;
 
 bool sg_metal_xtrans(uint16_t *raw, uint16_t *rgb, const XTrans *sensor, const float *lateral) {
@@ -284,7 +285,7 @@ bool sg_metal_xtrans(uint16_t *raw, uint16_t *rgb, const XTrans *sensor, const f
                 const NSUInteger halo = 15 - 3 * pass;
                 const uint32_t start = top > halo ? top - halo : 0;
                 const NSUInteger rows = MIN(h, top + band + halo) - start;
-                const uint32_t origin[] = {start, (uint32_t)(top > 15 ? top - 15 : 0), pass > 2, 0};
+                const uint32_t origin[] = {start, (uint32_t)(top > 15 ? top - 15 : 0), pass > 2, pass == 4};
                 [encoder setBytes:origin length:sizeof(origin) atIndex:5];
                 [encoder setComputePipelineState:states[i]];
                 [encoder dispatchThreads:MTLSizeMake(w, rows, 1) threadsPerThreadgroup:groupSize(states[i], rows)];

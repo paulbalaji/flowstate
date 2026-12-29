@@ -1986,6 +1986,7 @@ struct Sensor {
     float transmission[9];
     uchar2 neighbours[2][36][9];
     uchar2 sites[2][36][8];
+    short stroke_filters[7][25];
 };
 
 inline int channel(int2 p, constant Sensor &s) {
@@ -2042,6 +2043,71 @@ inline float interpolate(device const ushort *raw, device const float *plane,
     if (!repeat) return result;
     float amount = min(1.f, abs(detail) / (abs(target - base) + lift));
     return seed + amount * (result - seed);
+}
+
+// Canonical patch and slope tensor as in xtrans.zig. Opposite phases
+// differ by a rotation or an exchange of red and blue.
+inline float stroke(device const ushort *raw, device const float *plane,
+                    int2 p, int top, int channelAtCentre, float estimate, constant Sensor &s) {
+    if (p.x < 3 || p.y < 3 || p.x + 3 >= s.width || p.y + 3 >= s.height) return estimate;
+    int down = channel(p + int2(0,1), s) != 1 ? s.width : channel(p - int2(0,1), s) != 1 ? -s.width :
+               channel(p + int2(1,0), s) != 1 ? 1 : -1;
+    int across = down == s.width ? 1 : down == -s.width ? -1 : down == 1 ? -s.width : s.width;
+    int centre = p.y * s.width + p.x;
+    float range = float(s.white - s.black);
+    float patch[49], low = estimate;
+    float3 diff = 0, peak = 0;
+    constexpr int tile[] = {0,1,1,2,1,1, 2,1,1,0,1,1, 1,0,2,1,2,0,
+                            2,1,1,0,1,1, 0,1,1,2,1,1, 1,2,0,1,0,2};
+    #pragma unroll
+    for (int j = 0; j < 7; ++j) {
+        #pragma unroll
+        for (int i = 0; i < 7; ++i) {
+            int index = centre + (j - 3) * down + (i - 3) * across;
+            int site = tile[j % 6 * 6 + i % 6];
+            int c = site == 1 ? 1 : site == 0 ? channelAtCentre : 2 - channelAtCentre;
+            float v = value(raw, index, c, s);
+            patch[7 * j + i] = v;
+            if (c != 1) diff[site] += plane[index - top * s.width] - v;
+            low = min(low, v);
+            peak[site] = max(peak[site], v);
+        }
+    }
+    float high = max(peak.x, max(peak.y, peak.z));
+    float spread = high - min(peak.x, min(peak.y, peak.z));
+    float chroma = min(spread, max(abs(diff.x) / 12, abs(diff.z) / 11));
+    float colourWeight = saturate((chroma / (high - low + .02f * range) - .01f) * 20);
+    if (colourWeight == 0) return estimate;
+    float xx = 0, xy = 0, yy = 0;
+    constexpr int blocks[] = {1, 4, 22, 25, 9, 30};
+    #pragma unroll
+    for (int j = 0; j < 6; ++j) {
+        int k = blocks[j], d = j < 4 ? 1 : 2;
+        float u = (patch[k + 8 * d] - patch[k]) / d;
+        float v = (patch[k + d] - patch[k + 7 * d]) / d;
+        float dx = u + v, dy = u - v;
+        xx += dx * dx;
+        xy += dx * dy;
+        yy += dy * dy;
+    }
+    float a = xx - yy, b = 2 * xy;
+    float coherence = sqrt(a * a + b * b) / (.001f * range * range + xx + yy);
+    float weight = colourWeight * saturate((coherence - .38f) * 2.25f);
+    if (weight == 0) return estimate;
+    float angle = min(6.f, atan2(abs(b), a) * (6.f / M_PI_F));
+    int bin = min(5, int(angle));
+    float u = 0, v = 0;
+    #pragma unroll
+    for (int j = 0; j < 5; ++j) {
+        #pragma unroll
+        for (int i = 0; i < 5; ++i) {
+            float sample = patch[7 * (j + 1) + (b < 0 ? 5 - i : 1 + i)];
+            u += sample * s.stroke_filters[bin][j * 5 + i];
+            v += sample * s.stroke_filters[bin + 1][j * 5 + i];
+        }
+    }
+    float prediction = (u + (v - u) * (angle - bin)) / 8192;
+    return estimate + weight * (prediction - estimate);
 }
 
 struct Axes {
@@ -2167,6 +2233,7 @@ kernel void xtransGreen(device const ushort *raw [[buffer(0)]], device const flo
     if (c != 1) {
         float sample = xtrans::value(raw, p.y * s.width + p.x, c, s);
         g = xtrans::interpolate(raw, seed, p, origin.y, c, sample, s, origin.z != 0);
+        if (origin.w) g = xtrans::stroke(raw, seed, p, origin.y, c, g, s);
     }
     green[i] = g;
 }

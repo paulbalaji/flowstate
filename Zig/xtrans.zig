@@ -4,6 +4,61 @@ const std = @import("std");
 pub const Method = enum { distance, directional, relative };
 pub const Pixel = [3]u16;
 
+// Canonical red or blue site with the other colour immediately below.
+// Scripts/xtrans_filters.py fits one filter per 15 degrees on generated
+// edges. At scale 8192, only the green taps have a non-zero sum.
+const filters: [7][25]i16 = .{
+    .{
+        -16,  225,  -54,  225,  -16,
+        29,   -142, 5189, -142, 29,
+        -118, -123, 244,  -123, -118,
+        64,   50,   186,  50,   64,
+        49,   -124, 2839, -124, 49,
+    },
+    .{
+        1,    291,   -684, 2017,  347,
+        38,   -253,  4655, -440,  -135,
+        126,  -1467, 336,  -829,  278,
+        -279, 1474,  499,  -1027, -94,
+        137,  406,   2699, 39,    57,
+    },
+    .{
+        -155, 202,   -466, 3140,  817,
+        141,  74,    739,  -583,  -583,
+        229,  -2118, 166,  1228,  269,
+        -195, 4692,  703,  -1955, 207,
+        -102, 502,   1092, 240,   -92,
+    },
+    .{
+        -45,  99,   -326, 120,  2336,
+        181,  -5,   150,  266,  -280,
+        -324, 157,  441,  739,  -120,
+        184,  5102, 45,   -382, 136,
+        -273, -77,  40,   61,   -33,
+    },
+    .{
+        -255, 590,  -277, -1110, 1794,
+        222,  -154, -622, 373,   628,
+        -620, 2811, -339, 3259,  -948,
+        1670, 1904, 388,  -875,  195,
+        -607, -291, 399,  57,    0,
+    },
+    .{
+        31,   136,  70,   -317, 166,
+        -203, -236, -80,  296,  283,
+        -180, 3988, -110, 4034, 194,
+        1128, -385, -196, -890, 217,
+        165,  -36,  150,  -4,   -29,
+    },
+    .{
+        130,  -130, 12,  -130, 130,
+        -30,  1,    -52, 1,    -30,
+        1537, 2612, 76,  2612, 1537,
+        114,  -141, -18, -141, 114,
+        8,    -14,  0,   -14,  8,
+    },
+};
+
 const Sensor = extern struct {
     width: u32,
     height: u32,
@@ -14,6 +69,8 @@ const Sensor = extern struct {
     transmission: [9]f32 = @splat(0),
     neighbours: [2][36][9][2]u8 = @splat(@splat(@splat(.{ 0, 0 }))),
     sites: [2][36][8][2]u8 = undefined,
+
+    stroke_filters: [7][25]i16 = filters,
 
     // Keep the scalar accumulation order. Every X-Trans phase has eight
     // sites of each colour in a tile and seven to nine in the disc. A
@@ -279,6 +336,79 @@ pub const Frame = struct {
         return seed + amount * (result - seed);
     }
 
+    // Rotate the patch so the other non-green neighbour is below us.
+    // All sixteen red and blue phases then share the same filters.
+    fn stroke(f: Frame, x: usize, y: usize, plane: Rows, estimate: f32) f32 {
+        if (x < 3 or y < 3 or x + 3 >= f.width or y + 3 >= f.height) return estimate;
+        const width: isize = @intCast(f.width);
+        const down: isize = if (f.colour(x, y + 1) != 1) width else if (f.colour(x, y - 1) != 1) -width else if (f.colour(x + 1, y) != 1) 1 else -1;
+        const across: isize = if (down == width) 1 else if (down == -width) -1 else if (down == 1) -width else width;
+        const centre: isize = @intCast(y * f.width + x);
+        const channel = f.colour(x, y);
+        const range: f32 = @floatFromInt(f.white - f.black);
+        var patch: [49]f32 = undefined;
+        var diff: [3]f32 = @splat(0);
+        var low = estimate;
+        var peak: [3]f32 = @splat(0);
+        const tile = comptime pattern();
+        for (0..7) |j| {
+            const row = centre + (@as(isize, @intCast(j)) - 3) * down;
+            for (0..7) |i| {
+                const index: usize = @intCast(row + (@as(isize, @intCast(i)) - 3) * across);
+                const site = tile[(j + 3) % 6 * 6 + (i + 5) % 6];
+                const c = if (site == 1) 1 else if (site == 0) channel else 2 - channel;
+                const v = f.sample(index, c);
+                patch[7 * j + i] = v;
+                if (c != 1) diff[site] += plane.data[index - plane.top * f.width] - v;
+                low = @min(low, v);
+                peak[site] = @max(peak[site], v);
+            }
+        }
+        // Near neutral, the measured site already carries the fine detail.
+        // Sharp neutral stripes can bias the mean by filter phase.
+        // Require colour in the measured highlights as well.
+        const high = @max(peak[0], peak[1], peak[2]);
+        const spread = high - @min(peak[0], peak[1], peak[2]);
+        const chroma = @min(spread, @max(@abs(diff[0]) / 12, @abs(diff[2]) / 11));
+        const colour_weight = std.math.clamp((chroma / (high - low + 0.02 * range) - 0.01) * 20, 0, 1);
+        if (colour_weight == 0) return estimate;
+
+        // Slopes of the four 2x2 green blocks and two wider green crosses.
+        var xx: f32 = 0;
+        var xy: f32 = 0;
+        var yy: f32 = 0;
+        inline for (.{ 1, 4, 22, 25, 9, 30 }, 0..) |k, j| {
+            const d = if (j < 4) 1 else 2;
+            const p = (patch[k + 8 * d] - patch[k]) / d;
+            const q = (patch[k + d] - patch[k + 7 * d]) / d;
+            const dx = p + q;
+            const dy = p - q;
+            xx += dx * dx;
+            xy += dx * dy;
+            yy += dy * dy;
+        }
+        const a = xx - yy;
+        const b = 2 * xy;
+        const coherence = @sqrt(a * a + b * b) / (0.001 * range * range + xx + yy);
+        const weight = colour_weight * std.math.clamp((coherence - 0.38) * 2.25, 0, 1);
+        if (weight == 0) return estimate;
+
+        // Reflect negative angles. Blend neighbouring 15 degree estimates.
+        const angle = @min(6, std.math.atan2(@abs(b), a) * (6.0 / std.math.pi));
+        const bin: usize = @min(5, @as(usize, @intFromFloat(angle)));
+        var u: f32 = 0;
+        var v: f32 = 0;
+        for (0..5) |j| {
+            for (0..5) |i| {
+                const sample_value = patch[7 * (j + 1) + (if (b < 0) 5 - i else 1 + i)];
+                u += sample_value * @as(f32, @floatFromInt(filters[bin][j * 5 + i]));
+                v += sample_value * @as(f32, @floatFromInt(filters[bin + 1][j * 5 + i]));
+            }
+        }
+        const prediction = (u + (v - u) * (angle - @as(f32, @floatFromInt(bin)))) / 8192;
+        return estimate + weight * (prediction - estimate);
+    }
+
     fn pixel(f: Frame, x: usize, y: usize, plane: Rows, method: Method) Pixel {
         const i = y * f.width + x;
         const measured = f.colour(x, y);
@@ -331,10 +461,11 @@ pub const Frame = struct {
                     for (plane.top..@min(f.height, end + halo)) |y| {
                         for (0..f.width) |x| {
                             const c = f.colour(x, y);
-                            plane.at(f.width, x, y).* = if (c == 1)
+                            const estimate = if (c == 1)
                                 input.at(f.width, x, y).*
                             else
                                 f.interpolate(x, y, c, input, method, f.sample(y * f.width + x, c), pass != 0);
+                            plane.at(f.width, x, y).* = if (pass == 2 and c != 1) f.stroke(x, y, input, estimate) else estimate;
                         }
                     }
                 }
@@ -422,6 +553,40 @@ fn checkDiagonal(slope: usize, thickness: usize) !void {
         }
     }
     try std.testing.expect(total < 2048 * 2048 * (w - 24) * (h - 24));
+}
+
+test "X-Trans keeps a thin dark line continuous against coloured light" {
+    const w = 80;
+    const h = 96;
+    const cfa = pattern();
+    var raw: [w * h]u16 = undefined;
+    var expected: [h]f32 = undefined;
+    // A sloping stroke with wider, slightly displaced red and blue images.
+    // Even when the sky is smooth the centre has different filter phases.
+    for (0..h) |y| {
+        const centre = 28 + @as(f32, @floatFromInt(y)) / 5;
+        for (0..w) |x| {
+            const d = @as(f32, @floatFromInt(x)) - centre;
+            const g = 0.43 - 0.30 * @exp(-d * d);
+            if (@abs(d) < 0.5) expected[y] = g;
+            const v = switch (cfa[y % 6 * 6 + x % 6]) {
+                0 => 0.29 - 0.14 * @exp(-0.45 * (d - 0.3) * (d - 0.3)),
+                1 => g,
+                else => 0.61 - 0.32 * @exp(-0.45 * (d + 0.3) * (d + 0.3)),
+            };
+            raw[y * w + x] = @intFromFloat(@round(v * 65535));
+        }
+    }
+    const frame = Frame{ .width = w, .height = h, .raw = &raw, .black = 0, .white = 65535, .neutral = .{ 1, 1, 1 }, .cfa = cfa };
+    var pixels: [w * h]Pixel = undefined;
+    try frame.render(std.testing.allocator, .relative, 1, &pixels);
+    var total: f32 = 0;
+    for (16..h - 16) |y| {
+        const x = 28 + (y + 2) / 5;
+        const green = @as(f32, @floatFromInt(pixels[y * w + x][1])) / 65535;
+        total += (green - expected[y]) * (green - expected[y]);
+    }
+    try std.testing.expect(@sqrt(total / (h - 32)) < 0.03);
 }
 
 test "Metal X-Trans agrees with the scalar reference across bands and partial edges" {
