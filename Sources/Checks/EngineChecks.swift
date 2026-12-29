@@ -643,7 +643,7 @@ extension Checks {
         let opened = started.duration(to: clock.now)
         // A noisy photo's file is reduced after developing, so this comparison doesn't fit it.
         if !engine.needsFit(photo) {
-            // Shrink the RAW render through the same JPEG encoding as a saved preview.
+            // Shrink the RAW render as the app does for a saved preview. An export is encoded differently.
             // Applying finished-picture Whites to the neutral thumbnail gives different pixels.
             var brighter = photo
             brighter.edits.basic = BasicEdits()
@@ -651,13 +651,12 @@ extension Checks {
             let developed = try await engine.preview(brighter, edge: 2048)
             let reference = Imaging(previews: folder)
             guard let saved = reference.engineProxy(photo) else { throw Failure("Missing preview name") }
-            var options = ExportOptions()
-            options.quality = 0.94
-            try await reference.writeRenderedJPEG(developed, to: saved, options: options)
+            try await reference.savePreview(developed, for: photo, to: saved)
             let grid = try await engine.preview(brighter, edge: 640)
             let expected = try await reference.preview(photo, edge: 640)
             // The two images can hold the same pixels in a different channel order.
-            try expect(try difference(grid, expected).size < 0.01, "\(name) thumbnails use RAW Whites")
+            let off = try difference(grid, expected).size
+            try expect(off < 0.01, "\(name) thumbnails use RAW Whites, \(off) of 255 off")
         }
         func time(_ change: (inout Edits) -> Void) async throws -> String {
             var times = [Duration]()
