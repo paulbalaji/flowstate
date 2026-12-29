@@ -202,12 +202,13 @@ export fn sg_photo_rim(rgba: [*]u8, count: usize, shell: bool) void {
         const g: f32 = @floatFromInt(pixel[1]);
         const b: f32 = @floatFromInt(pixel[2]);
         const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        // Keep the rim bright against both the selection and its soft spill.
-        const base = 172 + grey * (46.0 / 255.0);
-        const gain = if (shell) 0 else tintGain(r, g, b, 1);
-        pixel[0] = @intFromFloat(base + gain * (r - grey));
-        pixel[1] = @intFromFloat(base + gain * (g - grey));
-        pixel[2] = @intFromFloat(base + gain * (b - grey));
+        // Frost keeps most of the photo's light variation. The coloured rim
+        // needs more chroma than panel light against the lighter mount.
+        const base = if (shell) 148 + grey * (92.0 / 255.0) else 166 + grey * (46.0 / 255.0);
+        const gain = if (shell) 0.20 else tintGain(r, g, b, 2.35);
+        inline for (.{ r, g, b }, 0..) |channel, c| {
+            pixel[c] = @intFromFloat(std.math.clamp(base + gain * (channel - grey), 0, 255));
+        }
     }
 }
 

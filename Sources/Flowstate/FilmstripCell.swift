@@ -121,7 +121,8 @@ struct FilmstripCell: View {
         .frame(width: side)
         .foregroundStyle(current || selected ? Color.active : .restInk)
         .background(current || selected ? surface : .clear,
-                    in: RoundedRectangle(cornerRadius: appearance == .dark ? 0 : appearance.thumbnailRadius + inset))
+                    in: RoundedRectangle(cornerRadius: current ? appearance.mountRadius : appearance == .dark ? 0 : appearance.thumbnailRadius + inset))
+        .overlay { if current { PhotoRim(photo: photo.id, width: 1.5) } }
         .contentShape(Rectangle()).onHover { hovering = $0 }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(details)

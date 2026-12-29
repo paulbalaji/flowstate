@@ -311,7 +311,7 @@ extension WorkspaceAppearance {
 
 struct PhotoRim: View {
     let photo: Photo.ID
-    var width: CGFloat = 3
+    var width: CGFloat = 2
     @Environment(WorkspaceStill.self) private var light: WorkspaceStill?
     @Environment(\.workspaceAppearance) private var appearance
     @Environment(\.accessibilityReduceTransparency) private var solid
@@ -326,13 +326,12 @@ struct PhotoRim: View {
                 let colour = Image(decorative: sample.image, scale: 1).resizable()
                 if appearance == .glow {
                     colour.mask {
-                        shape.strokeBorder(lineWidth: 5).opacity(0.06)
-                        shape.strokeBorder(lineWidth: 4).opacity(0.09)
+                        shape.strokeBorder(lineWidth: width + 1).opacity(0.12)
                         shape.strokeBorder(lineWidth: width)
                     }
                 } else {
-                    colour.mask(shape.strokeBorder(lineWidth: width)).opacity(0.90)
-                    shape.strokeBorder(.white.opacity(0.55), lineWidth: 0.5)
+                    colour.mask(shape.strokeBorder(lineWidth: width)).opacity(0.94)
+                    shape.strokeBorder(.white.opacity(0.90), lineWidth: 0.5)
                 }
             } else {
                 shape.strokeBorder(Color(white: 0.72), lineWidth: width)
