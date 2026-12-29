@@ -87,41 +87,16 @@ test "Sony calibration cannot borrow data outside the private block" {
 }
 
 const wb = @import("dcp_neutral.zig");
-const matrix = @import("perspective.zig");
 const Matrix = [9]f64;
 
-fn gains(dir: Ifd, tag: u16) ![3]f64 {
+fn checkGains(dir: Ifd, tag: u16) !void {
     const bytes = try dir.read(tag, 8, 3);
-    var values: [3]f64 = undefined;
-    for (&values, 0..) |*v, i| {
-        const value = std.mem.readInt(i16, bytes[i * 2 ..][0..2], .little);
-        if (value <= 0) return error.InvalidNeutral;
-        v.* = @floatFromInt(value);
-    }
-    return .{ values[1] / values[0], 1, values[1] / values[2] };
-}
-
-// Convert the balanced camera transform to a pair of XYZ-to-sensor
-// matrices for the same Bradford path used by DNG and its white sliders.
-fn calibration(balanced: Matrix, neutral: [3]f64, white: [3]f64) !Matrix {
-    const cones = wb.bradford_matrix;
-    const target = wb.multiply(cones, .{ 0.9642956764295676, 1, 0.8251046025104602 });
-    const source = wb.multiply(cones, white);
-    var result: Matrix = undefined;
-    for (0..3) |col| {
-        var unit: [3]f64 = @splat(0);
-        unit[col] = 1;
-        var cone = wb.multiply(cones, unit);
-        for (&cone, source, target) |*c, a, b| c.* *= b / a;
-        const response = wb.multiply(balanced, try wb.solveLinear(cones, cone));
-        for (response, neutral, 0..) |value, gain, row| result[row * 3 + col] = value * gain;
-    }
-    return result;
+    for (0..3) |i| if (std.mem.readInt(i16, bytes[i * 2 ..][0..2], .little) <= 0) return error.InvalidNeutral;
 }
 
 const profiles = @import("camera_profiles.zig");
 
-pub fn profile(dir: Ifd, model: []const u8) !profiles.Sony {
+pub fn profile(dir: Ifd, tuned: profiles.Sony) !profiles.Sony {
     const bytes = try dir.read(0x7800, 8, 9);
     var colour: Matrix = undefined;
     for (&colour, 0..) |*v, i| v.* = @floatFromInt(std.mem.readInt(i16, bytes[2 * i ..][0..2], .little));
@@ -131,23 +106,10 @@ pub fn profile(dir: Ifd, model: []const u8) !profiles.Sony {
         if (sum <= 0) return error.InvalidMatrix;
         for (values) |*v| v.* /= sum;
     }
-    const tungsten = try gains(dir, 0x7822);
-    const daylight = try gains(dir, 0x7820);
-    if (profiles.find(model, "ARW")) |record| {
-        if (record.sony) |tuned| {
-            if (@abs(wb.determinant(colour[0..3].*, colour[3..6].*, colour[6..9].*)) < 1e-10) return error.InvalidMatrix;
-            return tuned;
-        }
-    }
-    // Provisional target space for 0x7800. No illuminant is specified.
-    const rgb: Matrix = @bitCast(@import("gamut.zig").srgb);
-    const balanced = matrix.product(matrix.inverse(colour) orelse return error.InvalidMatrix, matrix.product(rgb, @import("dcp_matrix.zig").prophoto));
-    return .{ .matrices = .{
-        .matrix1 = try calibration(balanced, tungsten, .{ 1.09850, 1, 0.35585 }),
-        .matrix2 = try calibration(balanced, daylight, .{ 0.95047, 1, 1.08883 }),
-        .illuminant1 = 17,
-        .illuminant2 = 21,
-    } };
+    try checkGains(dir, 0x7822);
+    try checkGains(dir, 0x7820);
+    if (@abs(wb.determinant(colour[0..3].*, colour[3..6].*, colour[6..9].*)) < 1e-10) return error.InvalidMatrix;
+    return tuned;
 }
 
 test "original Sony a7 uses its own colour even when the file transform changes" {
@@ -159,7 +121,8 @@ test "original Sony a7 uses its own colour even when the file transform changes"
     const data = [_]i16{ 8, -2, 0, -1, 8, -1, 0, -1, 7, 24, 10, 15, 15, 10, 28 };
     for (data, 0..) |v, i| std.mem.writeInt(i16, bytes[50 + 2 * i ..][0..2], v, .little);
     const dir = try Ifd.init(&bytes, .little, 8);
-    const tuned = try profile(dir, "ILCE-7");
+    const record = profiles.find("ILCE-7", "ARW").?.sony.?;
+    const tuned = try profile(dir, record);
     // The green channel of a warm red must exceed blue before tone mapping.
     const raw = @import("raw_develop.zig");
     var samples = [_][3]u16{.{ 7995, 4063, 1311 }};
@@ -176,13 +139,10 @@ test "original Sony a7 uses its own colour even when the file transform changes"
     const job = try raw.profileJob(&frame, .{}, &tables, &.{}, null);
     const srgb = wb.multiply(@bitCast(@import("gamut.zig").srgb), try job.linearPixel(0));
     try std.testing.expect(srgb[0] > srgb[1] and srgb[1] > srgb[2]);
-    const file = try profile(dir, "other");
     try std.testing.expectEqual(-1, tuned.baseline(50));
     for ([_]u32{ 0, 100, 200 }) |iso| try std.testing.expectEqual(0, tuned.baseline(iso));
-    try std.testing.expectEqual(0, file.baseline(50));
     bytes[50] = 12;
-    try std.testing.expectEqual(tuned.matrices.matrix2, (try profile(dir, "ILCE-7")).matrices.matrix2);
-    try std.testing.expect(!std.meta.eql(file.matrices.matrix2, (try profile(dir, "other")).matrices.matrix2));
+    try std.testing.expectEqual(tuned.matrices.matrix2, (try profile(dir, record)).matrices.matrix2);
     @memset(bytes[50..56], 0);
-    try std.testing.expectError(error.InvalidMatrix, profile(dir, "ILCE-7"));
+    try std.testing.expectError(error.InvalidMatrix, profile(dir, record));
 }

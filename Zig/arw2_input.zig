@@ -317,7 +317,8 @@ pub fn parse(bytes: []const u8) !Input {
     const inline_levels = raw.find(0x7310) != null or raw.find(0x7313) != null or raw.find(50717) != null;
     const measured = @import("camera_profiles.zig");
     const calibrated = std.mem.eql(u8, camera, measured.cameras.get(.a7iv).model);
-    const private = if (!inline_levels or !calibrated) sr2.directory(root, &scratch) catch |err| switch (err) {
+    const tuned = if (calibrated) null else if (measured.find(camera, "ARW")) |record| record.sony else null;
+    const private = if (!inline_levels or tuned != null) sr2.directory(root, &scratch) catch |err| switch (err) {
         error.InvalidOffset => return error.DamagedFile,
         else => null,
     } else null;
@@ -386,16 +387,19 @@ pub fn parse(bytes: []const u8) !Input {
     };
     const wb = @import("dcp_neutral.zig");
     var estimated_profile = false;
-    var profile: ?measured.Sony = if (calibrated) null else sr2.profile(private orelse raw, camera) catch blk: {
+    var profile: ?measured.Sony = if (calibrated) null else if (tuned) |record| sr2.profile(private orelse raw, record) catch blk: {
         estimated_profile = true;
         break :blk .{ .matrices = measured.all_sensors };
+    } else blk: {
+        estimated_profile = true;
+        break :blk .{ .matrices = measured.arw };
     };
     const neutral = asShot(metadata) catch blk: {
         estimated = true;
         break :blk try wb.custom(if (profile) |p| p.matrices else measured.a7iv, .{ 6504, 0 }, @splat(1), @splat(1));
     };
-    if (profile) |p| {
-        _ = wb.adaptedForward(p.matrices, neutral) catch {
+    if (tuned != null) {
+        _ = wb.adaptedForward(profile.?.matrices, neutral) catch {
             estimated_profile = true;
             profile = .{ .matrices = measured.all_sensors };
         };
@@ -524,6 +528,14 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
     try std.testing.expectEqual([4]u16{ 4000, 8200, 12000, 15000 }, input.layout.compressed);
     try std.testing.expectEqual([3]f64{ 0.5, 1, 0.25 }, input.neutral);
     try std.testing.expectEqual(250, input.iso);
+    const measured_arw = @import("camera_profiles.zig").arw;
+    data[101] = '9';
+    const general = try parse(data);
+    try std.testing.expect(general.estimated_profile);
+    try std.testing.expectEqual(input.neutral, general.neutral);
+    try std.testing.expectEqual(measured_arw.forward1, general.profile.?.matrices.forward1);
+    try std.testing.expectEqual(measured_arw.forward2, general.profile.?.matrices.forward2);
+    data[101] = '4';
     try std.testing.expectError(error.MissingTag, input.lateralCA());
     try std.testing.expectError(error.DamagedFile, parse(data[0 .. data.len - 1]));
     for (0..header.len) |n| {
