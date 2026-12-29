@@ -157,8 +157,6 @@ package struct PhotoBudget {
     // A large file can take longer than a second. Count silence since the last chunk.
     @TaskLocal private static var activity: OSAllocatedUnfairLock<Int?>?
 
-    static var onReader: Bool { activity != nil }
-
     static func progress() throws {
         try activity?.withLock {
             guard $0 != nil else { throw CancellationError() }

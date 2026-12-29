@@ -852,7 +852,7 @@ package actor Imaging {
         let (original, orientation) = try decodedPicture(photo.url, readOrientation: photo.exifOrientation == nil)
         let frame = try reducedPicture(original, edge: 2048)
         // The file can be swapped after it was hashed.
-        guard let current = try stamp.refreshed(photo.url, digest: digest) else { throw Failure.changedOriginal }
+        guard let current = try stamp.recheckOriginal(photo.url, digest: digest) else { throw Failure.changedOriginal }
         try Task.checkCancellation()
         photo.verifiedOrientation(orientation)?.publish()
         if original !== frame, let saved = file(neutralKey(photo, lens: true)),
@@ -1306,7 +1306,7 @@ package actor Imaging {
               let thumbnail = Self.thumbnail(proxy, edge: edge) else { return frame }
         let key = neutralKey(photo, lens: lens)
         // The file can be swapped after it was hashed.
-        guard try stamp.refreshed(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
+        guard try stamp.recheckOriginal(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
         guard let file = file(key), (try? data.write(to: file, options: .atomic)) != nil else { return thumbnail }
         return thumbnail
     }
@@ -1371,7 +1371,7 @@ package actor Imaging {
         let (full, orientation) = try decodedPicture(photo.url, readOrientation: photo.exifOrientation == nil)
         let image = try develop(full, edits: photo.edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)
         let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0) } ?? [:]
-        guard try stamp.refreshed(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
+        guard try stamp.recheckOriginal(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
         photo.verifiedOrientation(orientation)?.publish()
         return (image, metadata)
     }

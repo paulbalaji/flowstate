@@ -7,7 +7,7 @@ import SQLite3
     let quitting = Quitting()
     quitting.projects = projects
     quitting.ask = { _ in false }
-    return withExtendedLifetime(projects) { quitting.applicationShouldTerminate(NSApp) == .terminateNow }
+    return withExtendedLifetime(projects) { quitting.applicationShouldTerminate(NSApplication.shared) == .terminateNow }
 }
 
 @MainActor func checkQuitSave(_ root: URL) throws -> Bool {
@@ -64,7 +64,7 @@ import SQLite3
     quitting.ask = { question = $0; return false }
     func request() throws -> NSApplication.TerminateReply {
         guard try !window.handles(stage.keyEvent(12, "q", .command), in: lib) else { throw Failure("⌘Q missed the menu") }
-        return quitting.applicationShouldTerminate(NSApp)
+        return quitting.applicationShouldTerminate(NSApplication.shared)
     }
     if fault != "normal" {
         var writer: OpaquePointer?

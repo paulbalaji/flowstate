@@ -1098,7 +1098,7 @@ extension EngineQueue {
                 let samples = try PictureSamples(width: Int(dimensions.width), height: Int(dimensions.height))
                 try imaging.renderProPhoto(decoded, Int(dimensions.width), samples.pixels)
                 try Task.checkCancellation()
-                guard try stamp.refreshed(photo.url, digest: photo.digest) != nil else { throw Failure("Original changed since import.") }
+                guard try stamp.recheckOriginal(photo.url, digest: photo.digest) != nil else { throw Failure("Original changed since import.") }
                 finished = Finished(digest: photo.digest, size: dimensions, samples: samples)
             }
             guard let samples = finished?.samples, let dimensions = finished?.size else { return nil }

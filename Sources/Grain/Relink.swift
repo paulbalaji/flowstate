@@ -22,9 +22,6 @@ package struct FileStamp: Hashable, Codable {
     // entry. Only the same file with the same bytes can adopt the new times.
     func refreshed(_ url: URL, digest: String, file: FileHandle? = nil,
                    afterRename: Bool = false, requireDigest: Bool = false) throws -> FileStamp? {
-        if file == nil, !PhotoBudget.onReader {
-            return try PhotoBudget.reading(url) { try refreshed(url, digest: digest, afterRename: afterRename, requireDigest: requireDigest) }
-        }
         guard !placeholder, let current = try FileStamp(url), !current.placeholder, size == current.size else { return nil }
         if let file {
             var info = stat()
@@ -47,6 +44,12 @@ package struct FileStamp: Hashable, Codable {
         guard try Imaging.digest(handle) == digest, try FileStamp(descriptor: handle.fileDescriptor) == opened,
               try FileStamp(url) == current else { return nil }
         return current
+    }
+
+    // Only reading an original can be abandoned. Stop and Quit still have
+    // to verify and account for the copies already made.
+    func recheckOriginal(_ url: URL, digest: String) throws -> FileStamp? {
+        try PhotoBudget.reading(url) { try refreshed(url, digest: digest) }
     }
 
     func verifiedDigest(_ url: URL) throws -> String {
@@ -177,9 +180,9 @@ package struct VerifiedMove: Sendable {
         try Task.checkCancellation()
         let changed = Failure("A file changed during verification. Search again.")
         if let before {
-            guard try before.stamp.refreshed(photo.url, digest: before.digest) != nil else { throw changed }
+            guard try before.stamp.recheckOriginal(photo.url, digest: before.digest) != nil else { throw changed }
         } else if try FileStamp.read(photo.url) != nil { throw changed }
-        guard try after.refreshed(destination, digest: details?.digest ?? photo.digest) != nil else { throw changed }
+        guard try after.recheckOriginal(destination, digest: details?.digest ?? photo.digest) != nil else { throw changed }
     }
 }
 
