@@ -382,7 +382,7 @@ struct Workspace: View {
         .overlay(alignment: .bottom) {
             if state.full || lib.comparison != nil || lib.onTransferPage || lib.presetTrial != nil, let notice = lib.catalogue.saves.notice {
                 Text(notice).font(.system(size: Style.small)).padding(6)
-                    .background(Color.panel).allowsHitTesting(false)
+                    .modifier(PanelSurface(kind: .floating)).padding(choice.panelGap).allowsHitTesting(false)
             }
         }
         .environment(\.focusPhoto, focusPhoto)

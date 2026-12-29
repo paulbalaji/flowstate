@@ -4,6 +4,7 @@ import SwiftUI
 /// The right column while Masking is open: the selected mask's own sliders.
 /// The list of masks floats over the photo in `MaskListPanel`.
 struct MaskPanel: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let session: MaskSession
     let inset: CGFloat
     /// Keeps + and − on the sliders of this panel.
@@ -112,6 +113,7 @@ struct MaskPanel: View {
             Text("Limit to").accessibilityHidden(true)
             Spacer()
             LimitMenu(session: session, mode: session.mode).frame(width: 130)
+                .chip(appearance == .dark ? .clear : appearance.selectedKey)
         }.frame(height: Style.row)
         if session.mode == .brightness {
             end("From", \.low, 0)
@@ -179,6 +181,7 @@ private struct LimitMenu: NSViewRepresentable {
     }
 
     func updateNSView(_ button: Button, context: Context) {
+        button.isBordered = context.environment.workspaceAppearance == .dark
         button.session = session
         button.isEnabled = context.environment.isEnabled
         button.selectItem(withTitle: mode.rawValue)
