@@ -891,10 +891,13 @@ final class Library {
     }
     var error: String? {
         willSet {
-            // Disabling the workspace ends editing before the view sees the error.
-            if newValue != nil, !presenting, let editor = keyboard.view?.window?.firstResponder as? NSTextView {
-                keyboard.interruptedField = editor.delegate as? NSTextField
-                keyboard.interruptedSelection = editor.selectedRange()
+            if newValue != nil, error == nil { keyboard.interruptTyping() }
+        }
+        didSet {
+            if error == nil, oldValue != nil {
+                keyboard.resumeTyping()
+                // A dialogue underneath stays open, so presenting won't change.
+                if presenting { keyboard.finishedInterruption() }
             }
         }
     }

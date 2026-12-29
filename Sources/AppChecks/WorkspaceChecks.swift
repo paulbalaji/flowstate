@@ -2177,6 +2177,20 @@ func menuStep(_ name: String) {
     }
 }
 
+@MainActor private func typeAfterError(_ lib: Library, in window: NSWindow) throws {
+    lib.error = "Could not read the photo"
+    let view = SpokenView(reading: window)
+    try waitFor("The error did not open") { view.contains("OK") }
+    // A busy main thread can deliver all three keys before the next view update.
+    for (code, text) in [(UInt16(53), "\u{1b}"), (35, "p"), (23, "5")] {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
+        NSApp.sendEvent(event)
+    }
+    guard lib.error == nil else { throw Failure("Escape left the error open") }
+}
+
 /// Each one opens twice, always with the photo holding the keyboard before.
 @MainActor private func checkOpeningKeys(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
@@ -2264,6 +2278,17 @@ func menuStep(_ name: String) {
         empty.lib.cancelPresentation()
         try nextTurn("Save Preset did not close")
         try empty.photoHasKeys(after: "Save Preset")
+    }
+    for (sheet, field) in [(Sheet.album, "Collection name"), (.savePreset, "Preset name"), (.credit, "Keywords")] {
+        empty.lib.sheet = sheet
+        try waitFor("Missing \(field)") { empty.spoken.contains(field) }
+        try empty.clickField(field)
+        try empty.write("x")
+        try typeAfterError(empty.lib, in: empty.window)
+        try waitFor("Typing after Escape missed \(field)") { empty.typed == "xp5" }
+        NSApp.sendEvent(try empty.keyEvent(53, "\u{1b}"))
+        try waitFor("Escape left \(field) open") { empty.lib.sheet == nil && !empty.lib.presenting }
+        try empty.photoHasKeys(after: field)
     }
     // Someone who clicks into a field in the turn between keeps the keyboard.
     for clicks in [false, true] {
@@ -5594,13 +5619,13 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.filter.search == "x" && lib.current == photos[1].id && lib.visible.count == 1
     }
     let match = lib.active
-    lib.error = "Could not read the photo"
-    try waitFor("The error did not open") { lib.keyboard.view?.presenting == true }
-    try press(53, "\u{1b}")
+    try typeAfterError(lib, in: window)
     try waitFor("Escape did not dismiss the error") { lib.keyboard.view?.presenting == false }
     try update()
-    try press(35, "p")
-    try press(23, "5")
+    guard let saved = try catalogue.load().first(where: { $0.id == match?.id }),
+          saved.flag == match?.flag, saved.rating == match?.rating else {
+        throw Failure("Typing p5 immediately after Escape wrote a flag or rating")
+    }
     guard lib.filter.search == "xp5" else {
         throw Failure("Search after an error received \(lib.filter.search), flag \(String(describing: lib.active?.flag)), rating \(lib.active?.rating ?? -1)")
     }
