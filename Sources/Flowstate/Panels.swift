@@ -303,6 +303,9 @@ struct Inspector: View {
                         .buttonStyle(ToolButtonStyle(word: true, width: nil, height: 20)).padding(.trailing, -6)
                         .help("Set tone automatically").accessibilityLabel("Auto tone")
                 }
+            if edits.exposure == 0 && photo.brightDNG {
+                Text("Bright starting image. Check Exposure.").foregroundStyle(Color.quietInk)
+            }
             DevelopSlider("Exposure", value: stage(\.exposure), range: -5...5, digits: 2, unit: "EV")
             DevelopSlider("Contrast", value: stage(\.contrastAmount))
             PanelRule(soft: true).padding(.vertical, 3)

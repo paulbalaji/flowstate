@@ -326,6 +326,10 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     package var albums: Set<String> { get { record[0].albums } set { record[0].albums = newValue } }
     package var name: String { url.lastPathComponent }
     package var uncheckedDNG: Bool { format == "DNG" && !sg_known_raw(camera.uppercased(), format) }
+    package var brightDNG: Bool {
+        guard uncheckedDNG, let picture, picture.count == 400 else { return false }
+        return picture.withUnsafeBytes { sg_picture_bright($0.bindMemory(to: UInt8.self).baseAddress) }
+    }
     package var displayCamera: String {
         let model = camera.trimmingCharacters(in: .whitespacesAndNewlines)
         switch model.uppercased() {

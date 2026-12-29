@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Open more DNG photos using the colour and white balance recorded in the file. Metadata shows which cameras we haven’t checked. If a DNG can’t open, flowstate explains why.
+- Open more DNG photos using the colour and white balance recorded in the file. Metadata shows which cameras we haven’t checked. More lossless DNGs open, including photos with highlights above the recorded white level. Develop flags very bright starting images. If a DNG can’t open, flowstate explains why.
 
 ### Changed
 

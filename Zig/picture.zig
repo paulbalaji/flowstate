@@ -21,6 +21,16 @@ pub export fn sg_picture(grey: *const [180 * 180]u8, result: *Query) void {
     }
 }
 
+// The import signature is grey with gamma 2.2. More than half of
+// its boxes in the brightest stop is a cue to check exposure. It
+// says nothing about whether the original sensor samples clipped.
+pub export fn sg_picture_bright(photo: *const Signature) bool {
+    const half = 186; // round(255 × 0.5^(1/2.2))
+    var bright: usize = 0;
+    for (photo) |cell| bright += @intFromBool(cell >= half);
+    return bright > photo.len / 2;
+}
+
 // Compare the layout of tones independently of brightness and contrast.
 // Require similar edges too. A bright sky above a dark foreground alone
 // is poor evidence, as are two nearly blank frames.
