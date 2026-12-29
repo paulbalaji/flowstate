@@ -140,10 +140,14 @@ package struct PhotoBudget {
     // Only uninterruptible file work crosses this boundary. The caller keeps its
     // actor, caches and defers. A late answer can never touch any of them.
     private static let readers = OSAllocatedUnfairLock(initialState: [String: [UUID: Bool]]())
-    private static let probe = OSAllocatedUnfairLock<@Sendable (URL) -> Void>(initialState: { _ in })
+
+    // Passing a function itself as inout to withLock can wrap it in another
+    // calling convention conversion on every read. Copy an immutable value.
+    private struct Probe: Sendable { let ask: @Sendable (URL) -> Void }
+    private static let probe = OSAllocatedUnfairLock(initialState: Probe(ask: { _ in }))
     package static var asking: @Sendable (URL) -> Void {
-        get { probe.withLock { $0 } }
-        set { probe.withLock { $0 = newValue } }
+        get { probe.withLock { $0 }.ask }
+        set { probe.withLock { $0 = Probe(ask: newValue) } }
     }
 
     package static func outstanding(_ url: URL) -> Int {
