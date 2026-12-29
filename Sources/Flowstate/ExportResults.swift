@@ -19,7 +19,7 @@ struct ExportProgress: View {
                 ExportResults(lib: lib, summary: summary)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(lib.status).font(.figures(Style.heading))
+                    Text(lib.progressMessage).font(.figures(Style.heading))
                     ProgressView(value: lib.exportProgress)
                     Text("You can keep editing in Develop.").foregroundStyle(Color.quietInk)
                     Hairline()

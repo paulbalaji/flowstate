@@ -70,7 +70,7 @@ final class MaskSession {
     }
 
     @ObservationIgnored weak var host: (any MaskHost)?
-    @ObservationIgnored private var parsed: (photo: Photo.ID, turned: Bool, record: MaskRecord, items: [MaskItem], newer: Bool)?
+    @ObservationIgnored private var parsed: (photo: Photo.ID, turned: Bool, record: MaskRecord, items: [MaskItem], set: MaskSet?)?
     private var maskID: String?
     private var partID: String?
     private(set) var pending: Pending?
@@ -216,20 +216,21 @@ final class MaskSession {
         sideways[photo.digest] = photo.width != photo.height && portrait != (photo.height > photo.width)
     }
 
-    private func read() -> (items: [MaskItem], newer: Bool) {
-        guard let photo, let record = photo.edits.masks else { return ([], false) }
+    private func read() -> (items: [MaskItem], set: MaskSet?) {
+        guard let photo, let record = photo.edits.masks else { return ([], nil) }
         let turned = sideways[photo.digest] == true
-        if let parsed, parsed.photo == photo.id, parsed.turned == turned, parsed.record == record { return (parsed.items, parsed.newer) }
+        if let parsed, parsed.photo == photo.id, parsed.turned == turned, parsed.record == record { return (parsed.items, parsed.set) }
         // A record that cannot be read is kept like one from a newer version.
         let set = try? MaskSet(record)
-        let found = (set?.items(width: turned ? photo.height : photo.width, height: turned ? photo.width : photo.height) ?? [], set?.newer ?? true)
+        let found = (set?.items(width: turned ? photo.height : photo.width, height: turned ? photo.width : photo.height) ?? [], set)
         parsed = (photo.id, turned, record, found.0, found.1)
         return found
     }
 
     var items: [MaskItem] { read().items }
     /// The photo's masks were made in a newer version. They stay as they are.
-    var newer: Bool { read().newer }
+    var newer: Bool { record != nil && read().set?.newer != false }
+    var shapes: MaskSet? { read().set }
     fileprivate var originalMasks: MaskRecord? {
         if let drag { return drag.base }
         return record

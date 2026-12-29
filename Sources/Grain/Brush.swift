@@ -93,7 +93,7 @@ package final class BrushGuide: @unchecked Sendable {
         return set
     }
 
-    func bind(_ set: OpaquePointer, book: BrushBook?, live: OpaquePointer? = nil) throws {
+    func bind(_ set: OpaquePointer, book: BrushBook?, live: OpaquePointer? = nil, layer: Int? = nil) throws {
         defer { withExtendedLifetime(book) {} }
         if sg_masks_limited(set) {
             let bound = lock.withLock {
@@ -105,7 +105,12 @@ package final class BrushGuide: @unchecked Sendable {
             }
             guard bound else { throw Failure("Could not match the mask to the original photo.") }
         }
-        guard sg_brush_bind(set, book?.handle, UInt32(width), UInt32(height), rgba, live) else {
+        let ok = if let layer, let book {
+            sg_brush_bind_layer(set, book.handle, UInt32(width), UInt32(height), rgba, layer)
+        } else {
+            sg_brush_bind(set, book?.handle, UInt32(width), UInt32(height), rgba, live)
+        }
+        guard ok else {
             throw Failure("Could not draw the saved masks.")
         }
     }
@@ -249,8 +254,7 @@ package final class BrushSession {
 extension EngineFrame {
     // Live strokes and saved masks both follow the original before noise reduction and Heal.
     func brushImage(_ edits: Edits) throws -> CIImage {
-        var start = Edits()
-        start.earlierProRAW = edits.earlierProRAW
+        let start = edits.withoutAdjustments
         return CIImage(cgImage: try applying(start).image(start, edge: 0, geometryOnly: false))
     }
 }
@@ -298,8 +302,7 @@ extension Imaging {
 
     private func originalGuide(_ photo: Photo) async throws -> BrushGuide {
         if photo.isRaw { return try await rawGuide(engine.brushSource(photo), for: photo) }
-        guard try Self.digest(photo.url) == photo.digest else { throw Failure("The original has changed since import.") }
-        let source = try decodePicture(photo.url)
+        let source = try await decodePicture(photo)
         let w = Int(source.extent.width), h = Int(source.extent.height)
         try checkMemory(w, h)
         return try brushGuide(w, h, guided: true, photo: photo) { source }
@@ -323,16 +326,15 @@ extension Imaging {
                 return try CanvasFrame(renderer: renderer, context: display, image: CIImage(cgImage: image))
             }
         } else {
-            let stamp = try FileStamp(photo.url)
-            guard try Self.digest(photo.url) == photo.digest else { throw Failure("The original has changed since import.") }
-            let source = try decodePicture(photo.url)
+            let stamp = try await FileStamp.read(photo.url)
+            let source = try await decodePicture(photo)
             let w = Int(source.extent.width), h = Int(source.extent.height)
             try checkMemory(w, h)
             let guide = try (guided && guide?.matches(photo) == true ? guide : nil) ?? brushGuide(w, h, guided: guided, photo: photo) { source }
             var samples = try proPhoto(source, w, h)
             try photo.edits.repairs?.apply(to: &samples, width: w, height: h, nativeEdge: max(w, h))
             let pixels = samples
-            guard try FileStamp(photo.url) == stamp else { throw Failure("The original has changed since import.") }
+            guard try await FileStamp.read(photo.url) == stamp else { throw Failure("The original has changed since import.") }
             session = try BrushSession(photo, guide: guide, target: target)
             let picture = try PicturePreview(source, samples: pixels, nativeEdge: max(w, h), repairs: photo.edits.repairs)
             if picture.opaque {

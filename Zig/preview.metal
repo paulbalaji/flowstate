@@ -1625,6 +1625,40 @@ fragment float4 photoFragment(PhotoVertex point [[stage_in]], texture2d<float> p
     return pixel;
 }
 
+// Core Image associates alpha after encoding. Interpolate associated light.
+inline float4 pictureLight(texture2d<float, access::read> source, uint2 p) {
+    float4 code = source.read(p);
+    float3 straight = saturate(code.rgb / max(code.a, 1.f / 65535));
+    return float4(powr(straight, float3(461.f / 256)) * code.a, code.a);
+}
+
+// The bilinear sample grid in geometry.resample, for a neutral Fit frame.
+// Keep the centres as fractions until the final weights, so an offset
+// near the far edge has the same precision as one in the first column.
+kernel void pictureReduce(texture2d<float, access::read> source [[texture(0)]],
+                          device ushort4 *out [[buffer(0)]], constant uint4 &size [[buffer(1)]],
+                          constant uint2 &origin [[buffer(2)]], uint2 p [[thread_position_in_grid]]) {
+    uint2 shape = size.xy, dest = size.zw;
+    p.y += origin.y;
+    uint2 n = (shape + 2 * dest - 1) / (2 * dest), grid = dest * n;
+    float4 sum = 0;
+    for (uint j = 0; j < n.y; ++j) for (uint i = 0; i < n.x; ++i) {
+        uint2 numerator = (2 * (p * n + uint2(i, j)) + 1) * shape - grid;
+        uint2 a = numerator / (2 * grid);
+        float2 f = float2(numerator - a * (2 * grid)) / float2(2 * grid);
+        uint2 b = min(a + 1, shape - 1);
+        a.y -= origin.x;
+        b.y -= origin.x;
+        float4 top = mix(pictureLight(source, a), pictureLight(source, uint2(b.x, a.y)), f.x);
+        float4 bottom = mix(pictureLight(source, uint2(a.x, b.y)), pictureLight(source, b), f.x);
+        sum += mix(top, bottom, f.y);
+    }
+    float4 v = sum / float(n.x * n.y);
+    float3 straight = v.a > 0 ? saturate(v.rgb / v.a) : float3(0);
+    float3 code = round(65535 * powr(straight, float3(256.f / 461)));
+    out[p.y * dest.x + p.x] = ushort4(round(float4(code * v.a, 65535 * v.a)));
+}
+
 // Count the unmarked sRGB photo. Each group reduces locally before merging
 // its bins, even for large patches of clipped pixels.
 kernel void photoHistogram(texture2d<float, access::read> photo [[texture(0)]],

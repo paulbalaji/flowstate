@@ -65,6 +65,14 @@ pub export fn sg_masks_change_exposure(set: ?*const m.Set) bool {
     return false;
 }
 
+// Overlay draws one shape, even when disabled or at zero Amount.
+pub export fn sg_masks_same_coverage(a: *const m.Set, b: *const m.Set, index: usize) bool {
+    const left = maskAt(a, index) orelse return false;
+    const right = maskAt(b, index) orelse return false;
+    return a.orientation == b.orientation and left.unsupported == null and right.unsupported == null and
+        left.invert == right.invert and std.meta.eql(left.limit, right.limit) and m.sameComponents(left.components, right.components);
+}
+
 pub export fn sg_masks_item(set: ?*const m.Set, index: usize, out: *Item) bool {
     const mask = maskAt(set, index) orelse return false;
     out.* = .{ .id = .of(mask.id), .name = .of(mask.name), .kind = if (mask.unsupported) |u| .of(u.kind) else .{}, .locked = mask.unsupported != null, .enabled = mask.enabled, .invert = mask.invert, .amount = mask.amount, .parts = mask.components.len, .limit = if (mask.limit) |*limit| limit else null };

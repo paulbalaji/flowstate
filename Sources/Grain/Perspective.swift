@@ -34,14 +34,14 @@ package struct Perspective: Codable, Hashable, Sendable {
 extension Imaging {
     // Draw guides on the whole lens-corrected picture. A saved crop or quarter
     // turn can subsequently change without moving a guide to another edge.
-    package func perspectiveImage(_ photo: Photo, edge: Int) throws -> CGImage {
+    package func perspectiveImage(_ photo: Photo, edge: Int) async throws -> CGImage {
         var original = photo
         original.edits.apply(Edits(), groups: [.crop, .transform, .rotation])
-        return try preview(original, edge: edge)
+        return try await preview(original, edge: edge)
     }
 
-    package func autoPerspective(_ photo: Photo) throws -> Perspective? {
-        let image = try perspectiveImage(photo, edge: 512)
+    package func autoPerspective(_ photo: Photo) async throws -> Perspective? {
+        let image = try await perspectiveImage(photo, edge: 512)
         let w = image.width, h = image.height
         guard let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
                                       space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),

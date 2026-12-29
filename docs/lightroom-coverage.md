@@ -41,7 +41,7 @@ Not planned: a map, face groups, search by description.
 | Crop and Transform [#34](https://github.com/paulbalaji/flowstate/issues/34) | Free and fixed aspects, angle up to 45°, Auto and guides | Typed aspects, other grid overlays |
 | Lenses [#34](https://github.com/paulbalaji/flowstate/issues/34) | The corrections in the file, manual distortion and vignetting | Adobe lens profiles, defringe |
 | Detail [#33](https://github.com/paulbalaji/flowstate/issues/33) | Sharpening, two kinds of noise reduction, four grains, vignette | Noise reduction with a neural network (waiting for training photos), super resolution |
-| Masks [#52](https://github.com/paulbalaji/flowstate/issues/52) | Linear, radial, Brush, Subject. In 0.11.0, limit any of them by brightness or colour | Sky (waiting for a model we can distribute), people, standalone range masks |
+| Masks [#52](https://github.com/paulbalaji/flowstate/issues/52) | Linear, radial, Brush, Subject. In 0.11.0, limit any of them by brightness or colour | Sky (planned for 0.12.0), people, standalone range masks |
 | Repairs [#22](https://github.com/paulbalaji/flowstate/issues/22) | Heal and Clone, each repair up to 1% of the photo | Removing objects [#134](https://github.com/paulbalaji/flowstate/issues/134), on hold |
 | Glow [#37](https://github.com/paulbalaji/flowstate/issues/37) | Up to five per photo, one of each style | |
 | Batches | Copy, Sync, Auto Sync, Previous, Match Total Exposures | Matching brightness as the light changes [#135](https://github.com/paulbalaji/flowstate/issues/135), no longer planned |

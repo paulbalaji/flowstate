@@ -152,6 +152,15 @@ extension Photo {
 
     package var renderingVersion: Int { max(1, rendering?.version ?? 1) }
 
+    // Before version 7, an edited ProRAW preview had no Colour flag in its key.
+    var beforeProRAWColour: Photo? {
+        guard edits.earlierProRAW == true, let last = rendering?.earlier, last.version < 7 else { return nil }
+        var prior = self
+        prior.rendering?.version = last.version
+        prior.edits.earlierProRAW = nil
+        return prior
+    }
+
     package mutating func updateRendering(to version: Int, previousProfile: String? = nil) {
         guard version > renderingVersion else { return }
         let earlier = Rendering.Earlier(version: renderingVersion, edits: edits, profile: previousProfile)

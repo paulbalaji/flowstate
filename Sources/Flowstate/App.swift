@@ -497,6 +497,7 @@ struct Workspace: View {
         .onChange(of: lib.presenting) {
             lib.cancelSlider()
             if lib.presenting { browsing = false; return }
+            if lib.keyboard.interruptedField != nil { return }
             photoTakesKeys()
             // The dialogue still disables the photo here. macOS 15 then ignores it and gives Search the keyboard for good.
             DispatchQueue.main.async {
@@ -718,7 +719,7 @@ struct Workspace: View {
             }
             if lib.job != nil {
                 if lib.exportProgress != nil {
-                    Button(lib.status) { lib.show(.export) }.fixedSize()
+                    Button(lib.progressMessage) { lib.show(.export) }.fixedSize()
                 }
                 ProgressView().controlSize(.small)
                 Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
@@ -730,8 +731,8 @@ struct Workspace: View {
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
-            if lib.exportProgress == nil, lib.status != "Ready" {
-                Text(lib.status).lineLimit(1).help(lib.status).layoutPriority(1)
+            if lib.exportProgress == nil, lib.progressMessage != "Ready" {
+                Text(lib.progressMessage).lineLimit(1).help(lib.progressMessage).layoutPriority(1)
             }
             if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
                 Text(warning).help(warning)
@@ -1031,7 +1032,9 @@ struct Workspace: View {
         let marks = gridMarks(item, grid: grid, surface: surface)
         let details = item.frameDescription(issue: lib.issue(for: item), export: lib.exporting[item.id], trying: trial != nil)
         return VStack(spacing: 0) {
-            FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item), trial: trial, tried: lib.appliedTrial,
+            FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item),
+                      camera: trial == nil && item.needsDetails && item.isRaw ? lib.importDraft?.selection.camera(for: item) : nil,
+                      trial: trial, tried: lib.appliedTrial,
                       photoOpacity: trial == nil && item.flag == .reject && !current ? PhotoMarks.rejected : 1, marks: marks, issue: lib.issue(for: item))
                 .labelStyle(.iconOnly)
                 .frame(width: marks.frame.width, height: marks.frame.height)

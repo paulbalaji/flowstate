@@ -35,6 +35,13 @@ package struct MaskRecord: Codable, Hashable, Sendable {
         limited = (try? JSONDecoder().decode(Header.self, from: Data(json.utf8)))?.version == 2
     }
 
+    // A book changes the resolution used for painting. Missing brush
+    // data can change the picture without changing a component.
+    package func samePaintSource(as other: Self) -> Bool {
+        if incomplete || other.incomplete { return book === other.book && self == other }
+        return needsPlane == other.needsPlane
+    }
+
     package init(from decoder: any Decoder) throws {
         self.init(json: try decoder.singleValueContainer().decode(String.self))
     }
@@ -197,6 +204,12 @@ package final class MaskSet {
         return MaskRecord(json: String(decoding: UnsafeBufferPointer(start: bytes, count: count), as: UTF8.self))
     }
 
+    package func sameCoverage(as other: MaskSet, mask: Int) -> Bool {
+        self === other || withExtendedLifetime((self, other)) {
+            sg_masks_same_coverage(handle, other.handle, mask)
+        }
+    }
+
     /// The photo's upright size turns shapes from presets into ordinary ones.
     package func items(width: Int, height: Int) -> [MaskItem] {
         (0..<sg_masks_count(handle)).compactMap { index in
@@ -340,7 +353,7 @@ package struct MaskFrame: Equatable, Sendable {
 
     package init(_ photo: Photo, width: Int, height: Int) {
         (self.width, self.height) = (width, height)
-        var edits = Edits()
+        var edits = photo.edits.withoutAdjustments
         (edits.crop, edits.framing, edits.turns) = (photo.edits.crop, photo.edits.framing, photo.edits.turns)
         (edits.centerX, edits.centerY) = (photo.edits.centerX, photo.edits.centerY)
         edits.finishing = photo.edits.finishing
@@ -434,7 +447,7 @@ package struct MaskFrame: Equatable, Sendable {
         guard let set = try? MaskSet(record), !set.newer else { return nil }
         if record.needsPlane {
             let source = guide ?? BrushGuide(width: width, height: height, rgba: nil)
-            do { try source.bind(set.handle, book: record.book) } catch { return nil }
+            do { try source.bind(set.handle, book: record.book, layer: mask) } catch { return nil }
         }
         return paint(set, mask: mask, edge: edge, colour: colour, native: record.needsPlane)
     }

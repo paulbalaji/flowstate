@@ -37,7 +37,7 @@ import Grain
             throw Failure("The old path is not in this project.")
         }
         if commit {
-            let updated = try project.relink(photo, to: paths[2])
+            let updated = try await project.relink(photo, to: paths[2])
             print("Updated \(updated.count) project record(s).")
         } else {
             let engine = Imaging(previews: project.previews)

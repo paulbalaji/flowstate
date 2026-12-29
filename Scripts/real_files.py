@@ -35,17 +35,26 @@ def numbers(log):
     return found
 
 
+def matches(reading, measured):
+    return len(reading) == len(measured) and all(
+        abs(a - b) <= max(NOISE, abs(a) / 100) for a, b in zip(reading, measured))
+
+
 def compare(before, now):
     """What got worse, and what is merely different."""
     worse, other = [], []
     for name in before.keys() | now.keys():
         old, new = before.get(name), now.get(name)
-        if old is None or new is None or len(old) != len(new):
+        # The eyedropper can read a fresh frame or a saved 13-bit one. Match a complete reading.
+        if isinstance(old, dict):
+            if new is None or not any(matches(row, new) for row in old.values()):
+                other.append(f"{name}: {old} before, {new} now")
+        elif old is None or new is None or len(old) != len(new):
             other.append(f"{name}: {old} before, {new} now")
         elif " against preview " in name:  # The mean difference and the shift, both best at 0.
             if any(abs(b) > abs(a) + NOISE for a, b in zip(old, new)):
                 worse.append(f"{name}: {old} before, {new} now")
-        elif any(abs(a - b) > max(NOISE, abs(a) / 100) for a, b in zip(old, new)):
+        elif not matches(old, new):
             other.append(f"{name}: {old} before, {new} now")
     return sorted(worse), sorted(other)
 
@@ -78,10 +87,12 @@ def main():
     folder = subprocess.check_output(["swift", "build", "-c", "release", "--show-bin-path"], cwd=ROOT, text=True).strip()
     LOGS.mkdir(parents=True, exist_ok=True)
     saved = json.loads(SAVED.read_text()) if SAVED.exists() else {"release": None, "photos": {}}
-    release, before, now, failed = saved["release"], saved["photos"], {}, False
+    expected = saved.get("expected", {"photos": {}})
+    before, now, failed = saved["photos"] | expected["photos"], {}, False
     with ThreadPoolExecutor(3) as pool:
         jobs = [(label, pool.submit(measure, f"{folder}/Checks", i, path)) for i, (label, path) in enumerate(photos, 1)]
         for i, (label, job) in enumerate(jobs, 1):
+            release = expected["release"] if label in expected["photos"] else saved["release"]
             now[label], error = job.result()
             worse, other = compare(before.get(label, {}), now[label] or {})
             found = worse + other

@@ -201,6 +201,14 @@ extension Checks {
         let shown = try? await Imaging(previews: library.previews, alone: { true }).thumbnail(photo)
         guard let shown else { throw Failure("FAIL a brushed JPEG has no picture in Grid while its drive is away") }
         try expect(try shown.source == .rendered && codes(drawn, shown.image) < min(4, codes(drawn, plain.image)), "a brushed JPEG keeps its picture in Grid while its drive is away")
+        let frame = try await Imaging(previews: library.previews).canvas(photo, revision: 0)
+        try expect(try frame.source == .offline && codes(drawn, frame.image()) < 4,
+                   "Loupe identifies and shows the saved brush from Grid while the drive is away")
+        try files.removeItem(at: tile)
+        do {
+            _ = try await Imaging(previews: library.previews).canvas(photo, revision: 0)
+            throw Failure("Loupe substituted an unpainted photo")
+        } catch let reason as Failure where reason.localizedDescription.contains("Reconnect the original") {}
     }
 
     /// The mean difference of two pictures, in 8-bit steps.
