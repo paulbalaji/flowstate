@@ -626,6 +626,13 @@ extension Checks {
                 let plain = try await ask()
                 guard edited.replacements == [copy.lastPathComponent], edited.replacedEdits == 1, plain.replacements == edited.replacements, plain.replacedEdits == 0
                 else { throw Failure("Replace doesn't say that a DNG holds edits") }
+                let external = try embed("""
+                    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:HasSettings="True" crs:Exposure2012="+1.50">
+                    """, in: first)
+                try external.write(to: copy)
+                let revised = try await ask()
+                try expect(revised.replacements == [copy.lastPathComponent] && revised.replacedEdits == 1,
+                           "Replace warns about Develop settings saved in a DNG by another editor")
                 continue
             }
             // A RAW never lands beside the settings of another photo, whatever the tick says.

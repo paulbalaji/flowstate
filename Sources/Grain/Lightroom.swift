@@ -189,6 +189,7 @@ package struct LightroomCopy {
         return written
     }
 
+    private static let settingsSpace = "http://ns.adobe.com/camera-raw-settings/1.0/"
     private static let writer = "flowstate"
     private static let space = "https://flowstate.rocks/ns/1.0/"
 
@@ -207,17 +208,21 @@ package struct LightroomCopy {
         return Own(original: value("Original", space), time: value("DateTimeOriginal", "http://ns.adobe.com/exif/1.0/"))
     }
 
-    private static func settings(inside dng: Data) -> Own? {
+    private static func packet(inside dng: Data) -> Data? {
         dng.withUnsafeBytes { bytes in
             var size = 0
             guard let packet = sg_dng_packet(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &size), size > 0 else { return nil }
-            return own(Data(bytes: packet, count: size))
+            return Data(bytes: packet, count: size)
         }
     }
 
     /// Whether replacing this file would take edits with it. Every other RAW keeps them in an XMP file, which stays.
     static func holdsEdits(_ url: URL) -> Bool {
-        url.pathExtension.lowercased() == "dng" && (try? Data(contentsOf: url)).flatMap(settings(inside:)) != nil
+        guard url.pathExtension.lowercased() == "dng", let dng = try? Data(contentsOf: url),
+              let xmp = packet(inside: dng), let (ours, nodes) = try? descriptions(in: xmp) else { return false }
+        return ours || nodes.contains { node in
+            ((node.attributes ?? []) + (node.children ?? [])).contains { $0.uri == settingsSpace }
+        }
     }
 
     /// Only a file that is there takes a name. A name the drive can't have is an error, or the search for a free one never ends.
@@ -251,7 +256,7 @@ package struct LightroomCopy {
     /// The corrected capture time in a copy that flowstate wrote of this photo. Times from other apps could be in another zone, so they don't count.
     package static func correctedTime(_ photo: Photo, _ data: Data) -> String? {
         let dng = photo.format == "DNG"
-        let found = dng ? settings(inside: data) : settings(beside: photo.url)
+        let found = dng ? packet(inside: data).flatMap(own) : settings(beside: photo.url)
         guard let found, let original = found.original, original == (dng ? photo.dngDigest : photo.digest),
               let text = found.time, text.utf8.count >= 19 else { return nil }
         var time = text.prefix(10).replacingOccurrences(of: "-", with: ":") + " " + text.dropFirst(11).prefix(8)
@@ -269,21 +274,26 @@ package struct LightroomCopy {
         return own.original == photo.digest ? nil : "An XMP file with another photo’s edits already has this name."
     }
 
-    /// Keeps what the camera wrote. Compares namespaces, as a camera can choose other prefixes.
-    private static func merge(_ data: Data, into rdf: XMLElement, except written: Set<String>) throws -> Bool {
+    private static func descriptions(in data: Data) throws -> (Bool, [XMLElement]) {
         var previous = data
         while previous.last == 0 { previous.removeLast() }
         guard let xml = String(data: previous, encoding: .utf8), !xml.contains("<!DOCTYPE"), !xml.contains("<!ENTITY"),
               let existing = try? XMLDocument(xmlString: xml, options: [.nodeLoadExternalEntitiesNever]),
               let root = existing.rootElement() else { throw unreadable }
-        let graph = root.localName == "RDF" ? root : root.elements(forLocalName: "RDF", uri: rdf.uri).first
-        guard let descriptions = graph?.elements(forLocalName: "Description", uri: rdf.uri), !descriptions.isEmpty else { throw unreadable }
+        let rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+        let graph = root.localName == "RDF" ? root : root.elements(forLocalName: "RDF", uri: rdf).first
+        guard let descriptions = graph?.elements(forLocalName: "Description", uri: rdf), !descriptions.isEmpty else { throw unreadable }
+        return (root.attribute(forName: "x:xmptk")?.stringValue == writer, descriptions)
+    }
+
+    /// Keeps what the camera wrote. Compares namespaces, as a camera can choose other prefixes.
+    private static func merge(_ data: Data, into rdf: XMLElement, except written: Set<String>) throws -> Bool {
+        let (ours, descriptions) = try descriptions(in: data)
         // The first two in our own copy are the settings and metadata that this one writes afresh.
-        let ours = root.attribute(forName: "x:xmptk")?.stringValue == writer
         var replaced = ours
         for node in descriptions.dropFirst(ours ? 2 : 0) {
             for field in (node.attributes ?? []) + (node.children ?? []) {
-                let settings = field.uri == "http://ns.adobe.com/camera-raw-settings/1.0/"
+                let settings = field.uri == settingsSpace
                 if settings { replaced = true }
                 if settings || written.contains((field.uri ?? "") + (field.localName ?? "")) { field.detach() }
             }
