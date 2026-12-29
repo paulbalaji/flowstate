@@ -1383,7 +1383,7 @@ kernel void shade(device const RGB *src [[buffer(0)]], device RGB *dst [[buffer(
                   device const Tables &t [[buffer(4)]], constant Effects &p [[buffer(5)]],
                   uint2 pos [[thread_position_in_grid]]) {
     uint i = pos.y * p.width + pos.x;
-    dst[i] = vignette(src[i], pos, p, t);
+    dst[i] = vignette(src[i], pos + uint2(p.left, p.top), p, t);
 }
 
 struct Geometry {
@@ -1466,7 +1466,7 @@ float grain(Span xs, Span ys, float2 whole, uint seed) {
     return total.x - total.y;
 }
 struct Grain {
-    uint width;
+    uint width, left, top;
     packed_float2 whole[2];
     uint seeds[2];
 };
@@ -1474,7 +1474,7 @@ kernel void grainField(device float2 *field [[buffer(0)]], device const Tables &
                        constant Grain &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
     float2 v;
     for (uint i = 0; i < 2; ++i)
-        v[i] = grain(t.spans[pos.x][i], t.spans[pos.y][i], p.whole[i], p.seeds[i]);
+        v[i] = grain(t.spans[pos.x + p.left][i], t.spans[pos.y + p.top][i], p.whole[i], p.seeds[i]);
     field[pos.y * p.width + pos.x] = v;
 }
 kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[buffer(1)]],

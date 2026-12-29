@@ -2712,6 +2712,20 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
             var filtered: ?*Prepared = null;
             try t.expectEqual(0, sg_raw_colour(&src, amount, 62, 37, &filtered));
             defer sg_raw_release(filtered);
+            // A dragged colour setting must keep the sensor grid and its
+            // neighbours even when the visible rectangle starts mid-cell.
+            if (amount == 100) {
+                const rect = @import("region.zig").Rect{ .x = w / 2, .y = w, .width = 9, .height = 11 };
+                const live = gpu.sg_preview_region(&src, rect) orelse return error.Metal;
+                defer gpu.sg_preview_release(live);
+                const settled = gpu.sg_preview_region(filtered.?, rect) orelse return error.Metal;
+                defer gpu.sg_preview_release(settled);
+                live.noise = .{ amount, 62, 37 };
+                var seconds: f64 = undefined;
+                const a = gpu.sg_preview_render(live, &.{}, &seconds) orelse return error.Metal;
+                const b = gpu.sg_preview_render(settled, &.{}, &seconds) orelse return error.Metal;
+                try t.expectEqualSlices(Pixel, a[0 .. rect.width * rect.height], b[0 .. rect.width * rect.height]);
+            }
             var unmetered = src;
             unmetered.colour.buffer = null;
             var expected: ?*Prepared = null;

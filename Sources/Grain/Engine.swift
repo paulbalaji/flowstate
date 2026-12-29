@@ -257,13 +257,13 @@ private final class NativeGuides: @unchecked Sendable {
 
     deinit { sg_guides_release(handle) }
 
-    @concurrent static func prepare(_ camera: EngineFrame, edits: Edits, rect: CGRect) async -> NativeGuides? {
+    @concurrent static func prepare(_ camera: EngineFrame, edits: Edits, rect: CGRect, scene: Bool) async -> NativeGuides? {
         guard !Task.isCancelled else { return nil }
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var settings = camera.settings(edits)
         return try? edits.withEngineSettings(edge: 0, raw: true) { develop in
             settings.develop = develop
-            guard let handle = sg_guides_prepare(camera.handle, &settings, box) else { return nil }
+            guard let handle = sg_guides_prepare(camera.handle, &settings, box, scene) else { return nil }
             return NativeGuides(camera, rect, edits, handle)
         }
     }
@@ -379,19 +379,20 @@ package actor EngineQueue {
     private var guides: NativeGuides?
     private var preparingGuides = false
 
-    package func prepareGuides(_ photo: Photo, rect: CGRect) async {
+    package func prepareGuides(_ photo: Photo, rect: CGRect, scene: Bool) async {
         guard let original, original.digest == photo.digest, original.frame.suits(photo.edits), !Task.isCancelled, !preparingGuides else { return }
         preparingGuides = true
         defer { preparingGuides = false }
         if guides?.rect != rect || guides?.edits != photo.edits {
             guides = nil
-            let result = await NativeGuides.prepare(original.frame, edits: photo.edits, rect: rect)
+            let result = await NativeGuides.prepare(original.frame, edits: photo.edits, rect: rect, scene: scene)
             guard !Task.isCancelled, self.original?.frame === original.frame else { return }
             guides = result
         }
         // Finite windows can answer a drag before the scene maps arrive.
         // A cancelled preparation resumes here on the next idle request.
-        await guides?.complete()
+        // At 200% the noise slider only needs the finite guides.
+        if scene { await guides?.complete() }
     }
 
     package func guidedImage(_ photo: Photo, rect: CGRect) throws -> CGImage? {
@@ -416,16 +417,18 @@ package actor EngineQueue {
     // Draw the section on the original's serial queue, sharing the
     // thread-safe context and immutable pipelines of the visible frame.
     package func dragDetail(_ photo: Photo, rect: CGRect, over base: CanvasFrame) throws -> CanvasFrame? {
-        guard original?.digest == photo.digest, original?.frame.colour == photo.edits.rawColour, max(rect.width, rect.height) <= 4096 else { return nil }
+        guard original?.digest == photo.digest, max(rect.width, rect.height) <= 4096 else { return nil }
+        let changingColour = original?.frame.colour != photo.edits.rawColour
+        if changingColour && (original?.frame.repairs != nil || photo.edits.repairs != nil || photo.edits.glow?.active == true) { return nil }
         // Moving a repair changes only the pixels under it.
-        if original?.frame.suits(photo.edits) == false { _ = try native(photo) }
+        if !changingColour, original?.frame.suits(photo.edits) == false { _ = try native(photo) }
         guard let original else { return nil }
         if section?.rect != rect { section = (rect, try PicturePreview(original.frame, region: rect)) }
         let glow = try light(for: photo)
         let image: CIImage
         if let live = try section?.preview.section(photo.edits, light: glow, device: base.texture.device) {
             image = live
-        } else if let guides, guides.rect == rect,
+        } else if !changingColour, let guides, guides.rect == rect,
                   let live = try guides.texture(photo.edits, light: glow, device: base.texture.device) {
             image = live
         } else if let tile = try guidedImage(photo, rect: rect) {

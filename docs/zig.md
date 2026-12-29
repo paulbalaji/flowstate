@@ -30,10 +30,10 @@ Export starts from the original. [EngineFrame](../Sources/Grain/Engine.swift) ha
 
 [PhotoCanvas](../Sources/Flowstate/PhotoCanvas.swift) has one request in flight and replaces waiting ones with the newest edit.
 
-- **During a drag** it draws a copy of the whole photo with a long edge of 2048 px on the [GPU](../Zig/preview.zig).
+- **During a drag at Fit** it draws a copy of the whole photo with a long edge of 2048 px on the [GPU](../Zig/preview.zig).
 - **At rest** a crop gets its pixels from the original, reduced to 2048 px by the export stage. The 2048 px copy alone left a crop of 10% with 205 px and as little as an eighth of its edge strength. A larger copy for drags would need 8192 px for a 25% crop of a Leica Q3 photo, and the live preview takes at most 4096.
 - **A noisy RAW** is also drawn from the full frame at rest, because averaging the samples before the curve shifts dark colours. `sg_raw_needs_fit` holds the ISO per camera from which either profile differed by more than one 8-bit code on average.
-- **At 100% and 200%** a [region](../Zig/region.zig) covers the visible part. It is a window on the export, never a new crop, so noise and grain match.
+- **At 100% and 200%** a [region](../Zig/region.zig) covers the visible part. The live RAW preview keeps the sensor grid for colour noise and the photo coordinates for grain. Both read enough extra pixels for their neighbours. At 200% the noise slider uses the local guides without preparing the whole scene. If the edits need unavailable guides or masks, the canvas enlarges Fit until release.
 
 A covered window can finish a frame before Metal can show it. Fit and Navigator keep their picture until the new one is on screen. If Metal gives no answer for a second, the canvas shows the latest frame again.
 

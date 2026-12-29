@@ -37,7 +37,7 @@ const Effects = extern struct {
     left: u32 = 0,
     top: u32 = 0,
 };
-const Grain = extern struct { width: u32, whole: [2][2]f32, seeds: [2]u32 };
+const Grain = extern struct { width: u32, left: u32, top: u32, whole: [2][2]f32, seeds: [2]u32 };
 const Geometry = extern struct {
     width: u32,
     height: u32,
@@ -806,6 +806,7 @@ pub const Preview = struct {
     // Fit, which works out how light spreads.
     rect: ?region.Rect = null,
     fit: ?*Preview = null,
+    noise: ?[3]f32 = null,
     source: region.Rect = .{ .width = 0, .height = 0 },
     capacity: usize = 0,
 
@@ -1053,18 +1054,17 @@ pub const Preview = struct {
             }
             input = 9;
         }
-        try self.deliver(plan, s, input, g, null, 0);
+        const full = region.Rect{ .width = g.width, .height = g.height };
+        try self.deliver(plan, s, input, g, full, full);
     }
 
-    fn deliver(self: *Preview, plan: *Plan, s: d.Settings, src: u32, g: geometry.Plan, rect: ?region.Rect, start: usize) !void {
-        const area = g.width * g.height;
+    fn deliver(self: *Preview, plan: *Plan, s: d.Settings, src: u32, g: geometry.Plan, r: region.Rect, bounds: region.Rect) !void {
         var input = src;
-        const r = rect orelse region.Rect{ .width = g.width, .height = g.height };
         var data = Effects{
             .width = @intCast(r.width),
             .height = @intCast(r.height),
-            .stride = @intCast(if (rect == null or src == 9) r.width else self.width),
-            .start = @intCast(start),
+            .stride = @intCast(bounds.width),
+            .start = @intCast((r.y - bounds.y) * bounds.width + r.x - bounds.x),
             .left = @intCast(r.x),
             .top = @intCast(r.y),
         };
@@ -1079,28 +1079,36 @@ pub const Preview = struct {
             data.darken = @intFromBool(mask.darken);
         }
         if (s.grain != 0) {
-            const grain = try @import("grain.zig").Plan.init(g.grain_edge, self.edge, s);
+            if (@max(g.width, g.height) > self.tables.spans.len) return error.InvalidPicture;
+            const native = if (self.rect != null) @max(self.frame.?.width, self.frame.?.height) else self.edge;
+            const grain = try @import("grain.zig").Plan.init(g.grain_edge, native, s);
             if (grain.radius > 0) {
                 if (grain.radius > 2048) return error.InvalidPicture;
                 if (s.vignette != 0) {
-                    plan.sizes[8] = @max(plan.sizes[8], area * 12);
-                    plan.add("shade", 0, g.width, g.height, .{ input, 8, 0, 0 }, data);
+                    var shade = data;
+                    shade.width = @intCast(bounds.width);
+                    shade.left = @intCast(bounds.x);
+                    shade.top = @intCast(bounds.y);
+                    plan.sizes[8] = @max(plan.sizes[8], bounds.width * bounds.height * 12);
+                    plan.add("shade", 0, bounds.width, bounds.height, .{ input, 8, 0, 0 }, shade);
                     input = 8;
                     flags = 0;
                 }
-                plan.window(input, g.width, g.height, 3, grain.radius, 0, 0, 0);
-                plan.window(7, g.width, g.height, 3, grain.radius, 0, 0, 0);
+                plan.window(input, bounds.width, bounds.height, 3, grain.radius, 0, 0, 0);
+                plan.window(7, bounds.width, bounds.height, 3, grain.radius, 0, 0, 0);
                 input = 8;
             }
             const fine, const coarse = grain.layers;
-            const key = FieldKey.init(g.width, g.height, g.grain_edge, self.edge, s);
-            plan.sizes[10] = area * 8;
+            const key = FieldKey.init(g.width, g.height, g.grain_edge, native, s);
+            plan.sizes[10] = r.width * r.height * 8;
             if (self.grain_key == null or !std.meta.eql(self.grain_key.?, key)) {
                 for (0..@max(g.width, g.height)) |i| {
                     inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, grain.layers[k]);
                 }
-                plan.add("grainField", 0, g.width, g.height, .{ 10, 0, 0, 0 }, Grain{
-                    .width = @intCast(g.width),
+                plan.add("grainField", 0, r.width, r.height, .{ 10, 0, 0, 0 }, Grain{
+                    .width = data.width,
+                    .left = data.left,
+                    .top = data.top,
                     .whole = .{ fine.whole(), coarse.whole() },
                     .seeds = .{ fine.seed, coarse.seed },
                 });
@@ -1206,7 +1214,8 @@ pub const Preview = struct {
             try self.colour(&plan, options, s, 1, true);
             return self.submit(&plan, seconds, target);
         }
-        const need = (if (moved) rect.reach(g, canvas) else rect).expanded(canvas, region.support(s));
+        const target_rect = try rect.withGrain(g, @max(frame.width, frame.height), s);
+        const need = (if (moved) target_rect.reach(g, canvas) else target_rect).expanded(canvas, region.support(s));
         // Leave room for the next steps of a slider that moves the photo.
         const loaded = self.source.holds(need);
         if (!loaded) try self.load(if (moved) need.expanded(canvas, 64) else need, rect);
@@ -1218,10 +1227,10 @@ pub const Preview = struct {
         }
         var input = lens(&plan, s, try plan.spatial(self.width, self.height, self.edge, s), self.source, canvas, false);
         if (moved) {
-            project(&plan, g, canvas, self.source, rect, input);
+            project(&plan, g, canvas, self.source, target_rect, input);
             input = 9;
         }
-        try self.deliver(&plan, s, input, g, rect, if (moved) 0 else (rect.y - self.source.y) * self.width + rect.x - self.source.x);
+        try self.deliver(&plan, s, input, g, rect, if (moved) target_rect else self.source);
         try self.submit(&plan, seconds, target);
         try self.remember(options, s, .texture);
     }
@@ -1255,12 +1264,14 @@ pub const Preview = struct {
             sg_metal_release(self.metal);
             self.metal = metal;
             self.capacity = room;
+            self.grain_key = null;
             self.tables.delivery = delivery_codes;
         }
         self.source = source;
         self.width = source.width;
         self.height = source.height;
         self.edge = @max(source.width, source.height);
+        if (self.noise) |noise| return self.loadColour(source, noise);
         const Rows = struct {
             frame: *const raw.Prepared,
             source: region.Rect,
@@ -1277,6 +1288,50 @@ pub const Preview = struct {
         };
         d.strips(Rows{ .frame = self.frame.?, .source = source, .out = self.input }, source.height, @min(8, source.height), Rows.run);
     }
+
+    // Preserve the sensor's 8 x 8 grid even for rotated photos. Ratios
+    // read up to five cells, coarse filtering six, interpolation one.
+    fn loadColour(self: *Preview, source: region.Rect, noise: [3]f32) !void {
+        const frame = self.frame.?.source orelse self.frame.?;
+        const size = frame.rotation.size(frame.width, frame.height);
+        const a = frame.sensorIndex(source.x, source.y);
+        const b = frame.sensorIndex(source.x + source.width - 1, source.y + source.height - 1);
+        const x = @min(a % size[0], b % size[0]);
+        const y = @min(a / size[0], b / size[0]);
+        const w, const h = frame.rotation.size(source.width, source.height);
+        const margin = (5 + 6 + 1) * 8;
+        const left = (x -| margin) / 8 * 8;
+        const top = (y -| margin) / 8 * 8;
+        const cols = @min(size[0], x + w + margin) - left;
+        const rows = @min(size[1], y + h + margin) - top;
+        const pages = @import("pages.zig");
+        const input = try pages.buffer(allocator, [3]u16, cols * rows);
+        defer pages.discard(allocator, input);
+        for (0..rows) |j| {
+            const i = (top + j) * size[0] + left;
+            @memcpy(input[j * cols ..][0..cols], frame.colour.storage[i..][0..cols]);
+        }
+        var pixels = input;
+        if (frame.chroma_calibration) |*cal| {
+            const s = d.Settings{ .chroma = noise[0], .chroma_detail = noise[1], .smoothness = noise[2] };
+            if (cal.parameters(cols, rows, &s)) |filter| {
+                pixels = try pages.buffer(allocator, [3]u16, input.len);
+                errdefer pages.discard(allocator, pixels);
+                var buffer: ?*CameraBuffer = null;
+                try colourCamera(&buffer, input, pixels, filter, cal);
+                buffer.?.release();
+            }
+        }
+        defer if (pixels.ptr != input.ptr) pages.discard(allocator, pixels);
+        for (0..source.height) |j| {
+            for (0..source.width) |i| {
+                const index = frame.sensorIndex(source.x + i, source.y + j);
+                const pixel = pixels[(index / size[0] - top) * cols + index % size[0] - left];
+                const dest = self.input[3 * (j * source.width + i) ..][0..3];
+                inline for (pixel, dest) |v, *c| c.* = @floatFromInt(v);
+            }
+        }
+    }
 };
 
 fn colourOnly(w: usize, h: usize, s: d.Settings) bool {
@@ -1286,9 +1341,9 @@ fn colourOnly(w: usize, h: usize, s: d.Settings) bool {
 
 // A section can start from the camera's samples when no control needs the
 // whole photo. A scene key, pyramid, noise floor or surround must never be
-// measured on a section, and grain reaches past it.
+// measured on a section.
 pub export fn sg_preview_local(s: *const d.Settings) bool {
-    return s.masks == null and s.highlights == 0 and s.shadows == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0 and s.grain == 0;
+    return s.masks == null and s.highlights == 0 and s.shadows == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0;
 }
 
 // The caller owns the upright output pages. A RAW section still reads
@@ -1456,15 +1511,14 @@ pub fn renderGuides(p: *Preview, guides: *const @import("guides.zig").Guides, vi
     const src = try plan.spatial(p.width, p.height, p.edge, s);
     var input = Preview.lens(&plan, s, src, view.source, view.size, false);
     const r = view.rect;
-    var start: usize = 0;
     if (view.moved) {
         if (guides.taps.len != r.width * r.height or (target == null and guides.taps.len > p.width * p.height)) return error.Invalidated;
         plan.sizes[9] = guides.taps.len * 12;
         plan.add("resample", 0, r.width, r.height, .{ input, 0, 9, 0 }, [2]u32{ @intCast(p.width), @intCast(p.height) });
         plan.bind(guides.taps);
         input = 9;
-    } else start = (r.y - view.source.y) * p.width + r.x - view.source.x;
-    try p.deliver(&plan, s, input, view.plan, r, start);
+    }
+    try p.deliver(&plan, s, input, view.plan, r, if (view.moved) r else view.source);
     var seconds: f64 = 0;
     try p.submit(&plan, &seconds, target);
     return p.output;
@@ -1518,7 +1572,16 @@ pub export fn sg_preview_decode(input: [*]f32, source: [*]const Pixel, w: usize,
     return true;
 }
 
-pub export fn sg_preview_section(p: *Preview, settings: *const raw.Settings, fit: ?*Preview, target: *anyopaque) bool {
+pub export fn sg_preview_section(p: *Preview, settings: *const raw.Settings, fit: ?*Preview, noise: ?*const [3]f32, target: *anyopaque) bool {
+    // A changed sensor plane cannot reuse or replace cached colour.
+    if (noise) |values| {
+        p.noise = values.*;
+        p.source.width = 0;
+    }
+    defer if (noise != null) {
+        p.noise = null;
+        p.source.width = 0;
+    };
     p.fit = fit;
     defer p.fit = null;
     return sg_preview_texture(p, settings, target);

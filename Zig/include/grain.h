@@ -260,7 +260,7 @@ int32_t sg_native_region(const sg_raw_frame *camera, const sg_raw_settings *raw,
                          size_t width, size_t height, sg_region region, uint16_t *output, sg_scene *scene, const sg_guides *maps);
 // One serial owner. Retain the camera until release. Output has the
 // prepared region's dimensions. False means the guides no longer apply.
-sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *raw, sg_region region);
+sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *raw, sg_region region, bool allow_scene);
 // The preparing task can complete the deferred scene while the serial
 // owner draws local edits. Keep the handle alive until both finish.
 bool sg_guides_complete(sg_guides *guides, const sg_raw_settings *raw);
@@ -273,7 +273,8 @@ void sg_guides_release(sg_guides *guides);
 bool sg_preview_local(const sg_develop_settings *edits);
 sg_preview *sg_preview_region(const sg_raw_frame *frame, sg_region rect);
 // Draw that section. fit is the whole photo, reduced. Only Glow needs it.
-bool sg_preview_section(sg_preview *section, const sg_raw_settings *settings, sg_preview *fit, void *target);
+// Pass amount, detail and smoothness only when the RAW colour changes.
+bool sg_preview_section(sg_preview *section, const sg_raw_settings *settings, sg_preview *fit, const float noise[3], void *target);
 
 // Decode opaque ProPhoto samples once into the prepared input. False for
 // transparency. Draw into a caller-owned, writable RGBA16Unorm MTLTexture

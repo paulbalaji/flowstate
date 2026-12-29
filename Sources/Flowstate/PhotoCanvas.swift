@@ -136,12 +136,12 @@ package final class PhotoSurface: NSView {
         if changed || edits != request.picture.edits {
             retries = 0
             warming?.cancel()
-            if request.main, request.picture.isRaw, request.zoom == 1, !request.scrubbing, !request.previewing, !request.viewport.isEmpty {
+            if request.main, request.picture.isRaw, request.zoom > 0, !request.scrubbing, !request.previewing, !request.viewport.isEmpty {
                 warming = Task(priority: .utility) { [weak self] in
                     do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                     await self?.refining?.value
                     guard !Task.isCancelled else { return }
-                    await request.engine.engine.prepareGuides(request.picture, rect: request.viewport)
+                    await request.engine.engine.prepareGuides(request.picture, rect: request.viewport, scene: request.zoom == 1)
                 }
             }
         }

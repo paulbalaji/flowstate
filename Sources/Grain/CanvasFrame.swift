@@ -203,7 +203,11 @@ final class PicturePreview {
         return try edits.withEngineSettings(edge: 0, raw: true) { develop in
             guard sg_preview_local(develop) else { return nil }
             settings.develop = develop
-            return try Self.image(device, width: width, height: height) { sg_preview_section(handle, &settings, light?.handle, $0) }
+            return try Self.image(device, width: width, height: height) { target in
+                let noise = edits.rawColour
+                if camera.colour == noise { return sg_preview_section(handle, &settings, light?.handle, nil, target) }
+                return sg_preview_section(handle, &settings, light?.handle, [noise.amount, noise.detail, noise.smoothness], target)
+            }
         }
     }
 
