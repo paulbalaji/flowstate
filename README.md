@@ -223,6 +223,8 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
+In 0.10.0, Export waits for a sleeping drive to wake up. Export needs to reach every folder in the project, even those with no photos selected.
+
 In 0.10.0, export a RAW and its virtual copies together to save time. Consecutive JPEG or TIFF exports can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
 
 From 0.8.0, export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.

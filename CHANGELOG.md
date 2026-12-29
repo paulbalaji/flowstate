@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Before updating a project, flowstate saves a backup with **before v7** in its name. 0.9.0 can’t open the updated project. To go back, open a copy of the backup. It won’t include later edits.
-- Export waits for a sleeping drive to wake up. Add, Export, Locate Original and Try show which drive they’re waiting for.
+- Export waits for a sleeping drive to wake up. Export needs to reach every folder in the project, even those with no photos selected. Add, Export, Locate Original and Try show which drive they’re waiting for.
 - In Import, **Copy** selects the first new photo as it opens in Grid. Start editing it while the rest open. If you’ve selected several photos, they stay selected.
 - **Second copy** can start writing to the second drive while flowstate checks the first copy. It still reads back every file on both drives.
 - JPEGs and HEICs appear sooner in Grid when you add a folder. Large JPEGs and HEICs open faster at Fit on Macs with Metal.
