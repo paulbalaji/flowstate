@@ -618,6 +618,17 @@ package actor EngineQueue {
         return try imaging.gridImage(fit)
     }
 
+    // A cold filmstrip read must not occupy the actor serving a zoomed drag.
+    // Only the reduced frame comes back, leaving the open original in place.
+    @concurrent private static func tile(_ photo: Photo) async throws -> EngineFrame {
+        try Task.checkCancellation()
+        let source = try EngineFrame(Imaging.verifiedOriginal(photo))
+        try Task.checkCancellation()
+        var plain = photo.edits
+        plain.repairs = nil
+        return try source.preview(plain)
+    }
+
     private var unpacking = 0
 
     // A tile can already own a slot when the canvas asks for the engine.
@@ -646,6 +657,14 @@ package actor EngineQueue {
                 full = nil
                 frame = stored
                 if retain == .native { retainOnly(photo.digest) }
+            } else if retain == .none, imaging == nil, held == nil, original != nil, !underPressure, unpacking == 0 {
+                full = nil
+                unpacking += 1
+                defer { unpacking -= 1 }
+                frame = try await Self.tile(photo)
+                try Task.checkCancellation()
+                if self.frame(photo) != nil { return (.ready, nil) }
+                reductions.save(frame, for: photo, stamp: stamp)
             } else {
                 var plain = photo.edits
                 plain.repairs = nil

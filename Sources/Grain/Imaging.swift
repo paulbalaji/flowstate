@@ -118,12 +118,6 @@ package actor Imaging {
         await engine.trimCaches(keeping: photo)
     }
 
-    // Give a zoomed drag the same head start over cold filmstrip reads as Fit.
-    package func dragDetail(_ photo: Photo, rect: CGRect, over base: CanvasFrame) async throws -> CanvasFrame? {
-        canvasDrawn = .now
-        return try await engine.dragDetail(photo, rect: rect, over: base)
-    }
-
     package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
