@@ -577,6 +577,7 @@ const Plan = struct {
 // Borrow the original pages through the last pass. Only the camera plane
 // stays bound for the next render.
 fn bufferPasses(camera: ?*?*CameraBuffer, plan: *Plan, src: []const u8, destination: ?[]u8, table: []const u8) ![3]f32 {
+    if (!nativeMetal()) return error.Metal;
     var input: [*]f32 = undefined;
     var output: [*]Pixel = undefined;
     var data: *Tables = undefined;
