@@ -111,6 +111,8 @@ extension Checks {
         let legacy = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         try db.save([legacy, legacy.copyVersion()])
         let old = try db.load()
+        let routine = try await audit.review(old)
+        try expect(routine.updates.isEmpty, "ordinary monitoring leaves an older project’s clock alone")
         let baseline = try await audit.review(old, verifyAll: true)
         _ = try db.acceptDNGUpdates(baseline.updates, for: old)
         let saved = try db.load()

@@ -42,10 +42,8 @@ extension Imaging {
         if photo.exifOrientation == nil, let source = CGImageSourceCreateWithData(raw as CFData, nil) {
             photo.verifiedOrientation(Photo.orientation(source))?.publish()
         }
-        let clock = photo.rawClock ?? photo.clockProof(raw)
-        let picture = photo.dngDigest ?? dngDigest(photo.url, raw)
-        if clock != photo.rawClock || picture != photo.dngDigest {
-            let update = OriginalAudit.Update(photo, photo.digest, picture, clock, nil)
+        if photo.dngDigest == nil, let baseline = dngDigest(photo.url, raw) {
+            let update = OriginalAudit.Update(photo, photo.digest, baseline, photo.rawClock, nil)
             NotificationCenter.default.post(name: OriginalAudit.baseline, object: update)
         }
     }

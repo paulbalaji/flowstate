@@ -143,7 +143,8 @@ package actor OriginalAudit {
             try Task.checkCancellation()
             do {
                 let actual: String
-                if photo.isRaw, key.stamp.size <= Imaging.originalLimit {
+                if photo.isRaw, key.stamp.size <= Imaging.originalLimit,
+                   verifyAll || photo.rawClock != nil || photo.format == "DNG" {
                     let file = try FolderDiscovery.openLocal(url)
                     defer { try? file.close() }
                     guard try FileStamp(descriptor: file.fileDescriptor) == key.stamp,
@@ -156,7 +157,7 @@ package actor OriginalAudit {
                     }
                     if photo.matchesOriginal(data, hash: actual) {
                         PhoneColour.publish(photo, data)
-                        let clock = photo.rawClock ?? photo.clockProof(data)
+                        let clock = photo.rawClock ?? (verifyAll ? photo.clockProof(data) : nil)
                         let picture = photo.dngDigest ?? Imaging.dngDigest(url, data)
                         if clock != photo.rawClock || picture != photo.dngDigest {
                             updates[url] = Update(photo, expected, picture, clock, current)
@@ -168,7 +169,8 @@ package actor OriginalAudit {
                     // A third-party DNG rewrite may move every offset. Replace
                     // the clock proof only after the existing picture check.
                     if let picture = photo.dngDigest, Imaging.dngDigest(url, data) == picture {
-                        updates[url] = Update(photo, actual, picture, photo.clockProof(data), current)
+                        let clock = verifyAll || photo.rawClock != nil ? photo.clockProof(data) : nil
+                        updates[url] = Update(photo, actual, picture, clock, current)
                         continue
                     }
                 } else {
