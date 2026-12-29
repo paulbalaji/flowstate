@@ -211,6 +211,27 @@ struct OriginalFiles: Sendable {
     }
 }
 
+// XMP sidecars stay in place. A DNG can carry edits inside the file being replaced.
+private func hasDevelopEdits(_ url: URL) -> Bool {
+    guard url.pathExtension.lowercased() == "dng", let data = try? Data(contentsOf: url) else { return false }
+    return data.withUnsafeBytes { bytes in
+        var size = 0
+        guard let packet = sg_dng_packet(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &size), size > 0 else { return false }
+        let xml = String(decoding: UnsafeBufferPointer(start: packet, count: size).prefix { $0 != 0 }, as: UTF8.self)
+        guard !xml.contains("<!DOCTYPE"), !xml.contains("<!ENTITY"),
+              let root = try? XMLDocument(xmlString: xml, options: [.nodeLoadExternalEntitiesNever]).rootElement() else { return false }
+        let rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+        let graph = root.localName == "RDF" ? root : root.elements(forLocalName: "RDF", uri: rdf).first
+        return graph?.elements(forLocalName: "Description", uri: rdf).contains { node in
+            ((node.attributes ?? []) + (node.children ?? [])).contains { field in
+                guard field.uri == "http://ns.adobe.com/camera-raw-settings/1.0/" else { return false }
+                // Lightroom saves both flags even on untouched DNGs.
+                return field.stringValue != "False" || (field.localName != "HasCrop" && field.localName != "HasSettings")
+            }
+        } == true
+    }
+}
+
 private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
                      with temporary: URL, stamp: FileStamp, file: FileHandle, digest: String,
                      parent: DestinationDirectory, reserved: Set<String>, originals: OriginalFiles, journal: Catalogue.Journal?, trash: (URL) throws -> Void) async throws -> (FileStamp, Delivery.PreviousFile) {
@@ -240,7 +261,6 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
             if reserved.contains(OriginalFiles.fold(name)) { continue }
             let destination = url.deletingLastPathComponent().appending(path: name)
             if try await journal?.isOriginal(destination) == true { continue }
-            if try LightroomCopy.hasSettings(name, in: directory) { continue }
             if source == url { try await checkConfirmed() }
             else {
                 try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
@@ -322,19 +342,11 @@ package struct DeliveryReport: Sendable {
                                         parent: DestinationDirectory, release: inout PhotoBudget.Turn?,
                                         didPublish: (@Sendable (Int32) throws -> Void)?, journal: Catalogue.Journal?) async throws {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
-        var digest = Data(SHA256.hash(data: data))
-        var expected = digest.map { String(format: "%02x", $0) }.joined()
-        var lightroom: LightroomCopy?
+        let digest = Data(SHA256.hash(data: data))
+        let expected = digest.map { String(format: "%02x", $0) }.joined()
         if output.kind == .original {
             guard expected == output.source.digest else { throw Failure.changedOriginal }
             Imaging.recordBaseline(output.source, data)
-            if options.writesLightroomEdits, output.source.correctedCapture != nil {
-                let copy = try LightroomCopy(output.source, data: data)
-                lightroom = copy
-                data = copy.raw
-                digest = Data(SHA256.hash(data: data))
-                expected = digest.map { String(format: "%02x", $0) }.joined()
-            }
         }
         try Task.checkCancellation()
         let temporary = url.deletingLastPathComponent().appending(path: ".flowstate-\(UUID().uuidString).partial")
@@ -374,18 +386,9 @@ package struct DeliveryReport: Sendable {
             guard let ready = try stamp.refreshed(temporary, digest: expected, file: file) else { throw Failure("File changed during export.") }
             try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
             try Task.checkCancellation()
-            if output.kind == .original, lightroom == nil, let reason = try LightroomCopy.obstacle(output.name, for: output.source, in: directory) {
-                throw Failure(reason)
-            }
             let replacement = try await output.replacing?(temporary, ready, file, expected, parent, journal)
             if replacement == nil {
-                // The settings come first, so an app that watches the folder never finds the RAW without them.
-                let settings = try lightroom?.publishSettings(for: output.name, in: directory)
-                do { try Imaging.publishExclusive(temporary.lastPathComponent, to: output.name, in: directory) }
-                catch {
-                    settings?.withdraw()
-                    throw error
-                }
+                try Imaging.publishExclusive(temporary.lastPathComponent, to: output.name, in: directory)
             }
             try parent.checkDirectory(url.deletingLastPathComponent(), during: "export")
             try didPublish?(fd)
@@ -697,14 +700,10 @@ extension Imaging {
         let parent = try DestinationDirectory(folder, ejectable: true)
         let location = WriteLocation(folder)
         var plans = try options.plan(selection)
-        // Lightroom pairs its settings with every RAW of that name, so these never replace a file.
-        let lightroom = options.writesLightroomEdits
-        let replaces = options.conflict == .replace && !lightroom
+        let replaces = options.conflict == .replace
         let originals = try await OriginalFiles(in: folder).checking(catalogue.map(\.url.path) + selection.map(\.url.path), replacing: replaces)
         let known = replaces ? Dictionary(grouping: catalogue + selection, by: \.digest) : [:]
         var reserved = originals.names.union(plans.flatMap(\.filenames).map(OriginalFiles.fold))
-        var stems = try lightroom ? LightroomCopy.stems(FileManager.default.contentsOfDirectory(atPath: folder.path) + originals.names) : []
-        let wanted = lightroom ? LightroomCopy.stems(plans.flatMap(\.filenames)) : []
         for i in plans.indices {
             try Task.checkCancellation()
             let outputs = plans[i].outputs
@@ -714,11 +713,6 @@ extension Imaging {
             // Keep both halves of a RAW + JPEG pair together when numbering.
             retry: while true {
                 let base = suffix == 1 ? stem : try numbered(stem, suffix)
-                let pair = OriginalFiles.fold(base)
-                if lightroom, options.conflict == .number, stems.contains(pair) || (suffix > 1 && wanted.contains(pair)) {
-                    suffix += 1
-                    continue
-                }
                 var resolved = [Delivery.Output]()
                 for var output in outputs {
                     let name = base + "." + (output.name as NSString).pathExtension
@@ -728,29 +722,12 @@ extension Imaging {
                     let code = errno
                     if name != output.name { output.numberedFrom = output.name }
                     output.name = name
-                    if lightroom {
-                        if LightroomCopy.sameFolder(output.source.url, folder) { output.skip = LightroomCopy.ownFolder }
-                        else if stems.contains(pair) { output.skip = LightroomCopy.taken }
-                        if output.skip != nil {
-                            resolved.append(output)
-                            continue
-                        }
-                    }
                     let original = originals.names.contains(OriginalFiles.fold(name)) ||
                         (replaces && exists && info.st_mode & S_IFMT == S_IFREG && info.st_nlink > 1)
                     if !exists && code != ENOENT && !original {
                         output.problem = location.exportFailure(POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO))
                         resolved.append(output)
                         continue
-                    }
-                    if !lightroom, output.kind == .original, !original, !(exists && options.conflict == .skip) {
-                        do { output.skip = try LightroomCopy.obstacle(name, for: output.source, in: parent.fileDescriptor) }
-                        catch { output.problem = location.exportFailure(error) }
-                        if output.skip != nil, options.conflict == .number { suffix += 1; continue retry }
-                        if output.skip != nil || output.problem != nil {
-                            resolved.append(output)
-                            continue
-                        }
                     }
                     let linked = info.st_nlink != 1 || info.st_mode & S_IFMT != S_IFREG
                     let occupied = exists || (suffix > 1 && reserved.contains(OriginalFiles.fold(name)))
@@ -787,7 +764,7 @@ extension Imaging {
                             resolved.append(output)
                             continue
                         }
-                        output.replacesEdits = LightroomCopy.holdsEdits(url)
+                        output.replacesEdits = hasDevelopEdits(url)
                         output.replacing = { [reserved] temporary, finished, file, expected, parent, journal in
                             try await replace(url, confirmed: stamp, previousDigest: digest, with: temporary,
                                         stamp: finished, file: file, digest: expected, parent: parent, reserved: reserved, originals: originals, journal: journal, trash: trash)
@@ -797,7 +774,6 @@ extension Imaging {
                     resolved.append(output)
                 }
                 plans[i].outputs = resolved
-                if lightroom { stems.insert(pair) }
                 if suffix > 1 { for output in resolved { reserved.insert(OriginalFiles.fold(output.name)) } }
                 break
             }
@@ -838,15 +814,6 @@ extension Imaging {
                     report.skipped.append("\(output.name) · \(ExportConflict.skipped)")
                     await journal?.finished(output.name)
                     continue
-                }
-                if output.kind == .original, options.writesLightroomEdits {
-                    let reason = LightroomCopy.sameFolder(output.source.url, location.folder) ? LightroomCopy.ownFolder
-                        : try LightroomCopy.occupied(output.name, in: parent.fileDescriptor) ? LightroomCopy.taken : nil
-                    if let reason {
-                        report.skipped.append("\(output.name) · \(reason)")
-                        await journal?.finished(output.name)
-                        continue
-                    }
                 }
                 var (data, picture) = try await turn.hold { try await render(output, options: options, original: original) }
                 guard !location.disconnected else { throw POSIXError(.ENODEV) }

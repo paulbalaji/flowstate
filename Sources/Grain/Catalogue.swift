@@ -1,6 +1,5 @@
 import Foundation
 import GrainZig
-import ImageIO
 import os
 
 package struct Failure: LocalizedError {
@@ -344,12 +343,6 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     }
     package var format: String { url.pathExtension.uppercased() }
 
-    /// The camera's own time stays in `capture`, even where ImageIO prefers the one in the metadata.
-    mutating func takeCorrection(_ time: String, from data: Data) {
-        if let original = Self.rawTime(data)[kCGImagePropertyExifDateTimeOriginal] { capture = original }
-        if !capture.isEmpty, time != capture { correctedCapture = time }
-    }
-
     // Relinking can change the source URL between an edit and its undo or redo.
     package func restoringChanges(from snapshot: Photo) -> Photo {
         var restored = snapshot
@@ -368,8 +361,6 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
                 restored.photographer = artist
             }
             restored.correctable = correctable
-            // A time can only be corrected here once it is known, so this one came with the file.
-            if snapshot.capture.isEmpty { restored.correctedCapture = correctedCapture }
             restored.requiresLensWarp = requiresLensWarp
             restored.nefWarpChecked = nefWarpChecked
             restored.picture = picture
