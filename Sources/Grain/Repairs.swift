@@ -36,16 +36,6 @@ package struct RepairRecord: Codable, Hashable, Sendable {
         entries = try (0..<sg_spots_count(set)).map { try Entry(set, $0) }
     }
 
-    func singleChange(from other: Self) -> Int? {
-        guard entries.count > 1, entries.count == other.entries.count else { return nil }
-        var change: Int?
-        for i in entries.indices where entries[i] != other.entries[i] {
-            if change != nil { return nil }
-            change = i
-        }
-        return change
-    }
-
     // Pin identifiers are local to a photo. Two users can edit the same
     // copied pin independently. Compare the settings and stroke hashes.
     func adding(to target: Self?) throws -> Self {

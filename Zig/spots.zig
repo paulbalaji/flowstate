@@ -160,14 +160,33 @@ fn Window(comptime Store: type) type {
     };
 }
 
-// Start at both positions of the moved pin. Overlapping targets share
-// pixels, but a donor can only read targets earlier in the list.
-pub fn affected(image: Image, reach: []const [2]patch.Box, prior: *const r.Set, moved: usize) ![]bool {
+fn unchanged(a: r.Spot, b: r.Spot) bool {
+    // Separate reads own separate strings. Compare the stroke hashes by value.
+    if (!std.mem.eql(u8, a.id, b.id) or a.strokes.len != b.strokes.len) return false;
+    for (a.strokes, b.strokes) |x, y| if (!std.mem.eql(u8, x, y)) return false;
+    var pin = a;
+    pin.id = b.id;
+    pin.strokes = b.strokes;
+    return std.meta.eql(pin, b);
+}
+
+// A single moved pin can reuse independent repairs. Deletions, reordering
+// and changes to several pins take the ordinary full replay.
+pub fn affected(image: Image, reach: []const [2]patch.Box, prior: *const r.Set, set: *const r.Set) !?[]bool {
+    if (prior.record.orientation != set.record.orientation or prior.record.spots.len != reach.len) return null;
+    var change: ?usize = null;
+    for (prior.record.spots, set.record.spots, 0..) |a, b, i| {
+        if (unchanged(a, b)) continue;
+        if (change != null) return null;
+        change = i;
+    }
+    const moved = change orelse return null;
     const redo = try pages.alloc(bool, reach.len);
     errdefer pages.free(redo);
     @memset(redo, false);
     const queue = try pages.alloc(usize, reach.len + 1);
     defer pages.free(queue);
+    // Invalidate readers of the old position as well as the new one.
     const old = try Patch.reach(image, prior, moved);
     queue[0] = moved;
     queue[1] = moved;
@@ -179,7 +198,11 @@ pub fn affected(image: Image, reach: []const [2]patch.Box, prior: *const r.Set, 
         const target = if (next == 0) old[0] else reach[index][0];
         for (reach, 0..) |other, i| {
             if (redo[i]) continue;
-            if (target.meets(other[0]) or (index < i and target.meets(other[1]))) {
+            // A copied target already includes later overlapping repairs.
+            // Replay earlier targets read by this donor in their original order.
+            if (target.meets(other[0]) or (index < i and target.meets(other[1])) or
+                (i < index and other[0].meets(reach[index][1])))
+            {
                 redo[i] = true;
                 queue[end] = i;
                 end += 1;
@@ -201,7 +224,7 @@ pub fn apply(store: anytype, w: usize, h: usize, full_edge: usize, set: *const r
     const reach = try pages.alloc([2]patch.Box, set.record.spots.len);
     defer pages.free(reach);
     for (reach, 0..) |*area, i| area.* = try Patch.reach(image, set, i);
-    const redo: ?[]bool = if (@hasDecl(@TypeOf(store), "reuse")) try store.reuse(image, reach) else null;
+    const redo: ?[]bool = if (@hasDecl(@TypeOf(store), "reuse")) try store.reuse(image, set, reach) else null;
     defer if (redo) |flags| pages.free(flags);
     // A repair can copy what an earlier one painted. Neighbours in the list
     // that share no pixel run side by side with the same result.

@@ -80,8 +80,8 @@ int32_t sg_raw_export_colour(sg_raw_frame *frame, float amount, float detail, fl
 // every other control. Works on native and reduced frames. Keep source alive
 // until sg_raw_release(*out). Status as sg_spots_read and sg_spots_choose.
 struct sg_spots;
-// Optional previous result on this source. Only the indexed pin differs.
-typedef struct { const sg_raw_frame *frame; const struct sg_spots *spots; size_t index; } sg_repair_change;
+// Optional previous result on this source. Reuse only for a single change.
+typedef struct { const sg_raw_frame *frame; const struct sg_spots *spots; } sg_repair_change;
 int32_t sg_raw_repair(const sg_raw_frame *source, const struct sg_spots *repairs,
                       const sg_repair_change *change, sg_raw_frame **out);
 // Area-average to smaller dimensions. Round the short edge to the nearest pixel.

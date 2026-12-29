@@ -164,12 +164,12 @@ package final class EngineFrame: @unchecked Sendable {
         let w = Int(originalSize.width), h = Int(originalSize.height)
         try record.fitted(width: w, height: h).withSpots { spots in
             guard let previous, previous.source === self, let prior = previous.repairs,
-                  let index = record.singleChange(from: prior) else {
+                  record.count > 1, record.count == prior.count else {
                 return try RepairRecord.check(sg_raw_repair(handle, spots, nil, &frame))
             }
             defer { withExtendedLifetime(previous) {} }
             try prior.fitted(width: w, height: h).withSpots { old in
-                var change = sg_repair_change(frame: previous.handle, spots: old, index: index)
+                var change = sg_repair_change(frame: previous.handle, spots: old)
                 try RepairRecord.check(sg_raw_repair(handle, spots, &change, &frame))
             }
         }

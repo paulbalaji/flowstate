@@ -558,7 +558,6 @@ pub export fn sg_raw_export_colour(frame: *Prepared, amount: f32, detail: f32, s
 const RepairChange = extern struct {
     frame: *const Prepared,
     spots: *const @import("spot_record.zig").Set,
-    index: usize,
 };
 
 const Repairs = struct {
@@ -570,10 +569,10 @@ const Repairs = struct {
 
     const patch = @import("spot_patch.zig");
 
-    pub fn reuse(self: Repairs, image: patch.Image, reach: []const [2]patch.Box) !?[]bool {
+    pub fn reuse(self: Repairs, image: patch.Image, set: *const @import("spot_record.zig").Set, reach: []const [2]patch.Box) !?[]bool {
         const prior = self.change orelse return null;
-        if (prior.frame.source != self.frame.source or prior.spots.record.spots.len != reach.len or prior.index >= reach.len) return null;
-        return try @import("spots.zig").affected(image, reach, prior.spots, prior.index);
+        if (prior.frame.source != self.frame.source) return null;
+        return try @import("spots.zig").affected(image, reach, prior.spots, set);
     }
 
     // Keep the exact codes. A round trip through linear RGB can change them.
@@ -2833,6 +2832,135 @@ test "changing RAW colour noise never accumulates and a reduced frame owns its r
     try std.testing.expectEqual(0, sg_raw_export_colour(&owned, 25, 50, 50));
     if (before != null) try std.testing.expect(owned.colour.buffer != null and owned.colour.buffer != before);
     try std.testing.expectEqualSlices(Camera, &first, owned.colour.storage);
+}
+
+test "a moved clone samples earlier repairs before a later overlapping clone" {
+    const w = 400;
+    const h = 240;
+    const record = @import("spot_record.zig");
+    const codes = try std.testing.allocator.alloc(Camera, w * h);
+    defer std.testing.allocator.free(codes);
+    for (codes, 0..) |*code, i| {
+        const level: u16 = if (i % w < w / 2) 900 else 9000;
+        code.* = .{ level / 2, level, level / 2 + 700 };
+    }
+    const src = Prepared{
+        .model = .gr3,
+        .camera_profile = measured.eos5d4,
+        .colour = .{ .storage = codes },
+        .width = w,
+        .height = h,
+        .rotation = .none,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+    };
+    const start =
+        \\{"version":1,"orientation":1,"original":[400,240],"spots":[
+        \\{"id":"a","mode":"clone","target":[0.25,0.25],"source":[0.75,0.25],"size":0.06},
+        \\{"id":"b","mode":"clone","target":[
+    ;
+    const end =
+        \\,0.75],"source":[0.25,0.25],"size":0.06},
+        \\{"id":"c","mode":"clone","target":[0.26,0.25],"source":[0.10,0.25],"size":0.06}]}
+    ;
+    const before = start ++ "0.60" ++ end;
+    const after = start ++ "0.75" ++ end;
+    var old: ?*record.Set = null;
+    var new: ?*record.Set = null;
+    try std.testing.expectEqual(0, record.sg_spots_read(before, before.len, null, 0, &old));
+    defer record.sg_spots_release(old);
+    try std.testing.expectEqual(0, record.sg_spots_read(after, after.len, null, 0, &new));
+    defer record.sg_spots_release(new);
+    var prior: ?*Prepared = null;
+    var moved: ?*Prepared = null;
+    var replay: ?*Prepared = null;
+    try std.testing.expectEqual(0, sg_raw_repair(&src, old.?, null, &prior));
+    defer sg_raw_release(prior);
+    const change = RepairChange{ .frame = prior.?, .spots = old.? };
+    try std.testing.expectEqual(0, sg_raw_repair(&src, new.?, &change, &moved));
+    defer sg_raw_release(moved);
+    try std.testing.expectEqual(0, sg_raw_repair(&src, new.?, null, &replay));
+    defer sg_raw_release(replay);
+    const centre = src.sensorIndex(3 * w / 4, 3 * h / 4);
+    try std.testing.expectEqual(replay.?.colour.storage[centre][1], moved.?.colour.storage[centre][1]);
+    try std.testing.expectEqualSlices(Camera, replay.?.colour.storage, moved.?.colour.storage);
+}
+
+test "random repair chains after moves, deletions and reordering match full replay" {
+    const r = @import("spot_record.zig");
+    const w = 64;
+    var gen = std.Random.DefaultPrng.init(3371);
+    const rng = gen.random();
+    var codes: [w * w]Camera = undefined;
+    for (&codes) |*pixel| for (pixel) |*v| {
+        v.* = rng.intRangeAtMost(u16, 900, 12000);
+    };
+    const src = Prepared{
+        .model = .gr3,
+        .camera_profile = measured.eos5d4,
+        .colour = .{ .storage = &codes },
+        .width = w,
+        .height = w,
+        .rotation = .none,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+    };
+    const ids = [_][]const u8{ "a", "b", "c", "d", "e", "f", "g", "h" };
+    const paths: [ids.len][]const r.Path = @splat(&.{});
+    for (0..64) |trial| {
+        // Small clusters give partial overlap as well as separate targets.
+        var centres: [6]r.Point = undefined;
+        for (&centres) |*point| for (point) |*v| {
+            v.* = 0.1 + rng.float(f64) * 0.8;
+        };
+        var pins: [ids.len]r.Spot = undefined;
+        for (&pins, ids, 0..) |*pin, id, i| {
+            pin.* = .{
+                .id = id,
+                .mode = if (i % 2 == 0) .clone else .heal,
+                .target = centres[rng.uintLessThan(usize, centres.len)],
+                .source = centres[rng.uintLessThan(usize, centres.len)],
+                .size = 0.04 + rng.float(f64) * 0.055,
+                .opacity = 0.5 + rng.float(f32) * 0.5,
+            };
+            pin.target[0] += rng.float(f64) * 0.04;
+        }
+        // A cycle of sources and a later target over the first donor.
+        pins[0].source = pins[1].target;
+        pins[1].source = pins[0].target;
+        pins[2].target = pins[0].target;
+        const old = r.Set{
+            .owner = std.heap.ArenaAllocator.init(allocator),
+            .record = .{ .orientation = 1, .spots = &pins },
+            .paths = &paths,
+            .snapshot = .{},
+        };
+        var edited = pins;
+        var new = old;
+        new.record.spots = &edited;
+        const index = rng.uintLessThan(usize, pins.len);
+        switch (trial % 8) {
+            0 => {
+                std.mem.copyForwards(r.Spot, edited[index .. pins.len - 1], pins[index + 1 ..]);
+                new.record.spots = edited[0 .. pins.len - 1];
+                new.paths = paths[0 .. pins.len - 1];
+            },
+            1 => std.mem.swap(r.Spot, &edited[index], &edited[(index + 1) % pins.len]),
+            2 => edited[index].source = centres[0],
+            else => edited[index].target = centres[1],
+        }
+        var prior: ?*Prepared = null;
+        var changed: ?*Prepared = null;
+        var replay: ?*Prepared = null;
+        try std.testing.expectEqual(0, sg_raw_repair(&src, &old, null, &prior));
+        defer sg_raw_release(prior);
+        const change = RepairChange{ .frame = prior.?, .spots = &old };
+        try std.testing.expectEqual(0, sg_raw_repair(&src, &new, &change, &changed));
+        defer sg_raw_release(changed);
+        try std.testing.expectEqual(0, sg_raw_repair(&src, &new, null, &replay));
+        defer sg_raw_release(replay);
+        try std.testing.expectEqualSlices(Camera, replay.?.colour.storage, changed.?.colour.storage);
+    }
 }
 
 test "a repair fixes the same upright spot on every camera rotation, in the original and in its reduction" {
