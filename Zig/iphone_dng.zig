@@ -309,11 +309,11 @@ test "iPhone checks the optional minimum reader version against DNG 1.7" {
 
 test "iPhone checks the preview and raw orientation before using the clockwise gain map" {
     var bytes = fixture(models[0]);
-    for ([_]u8{ 1, 3, 6, 8 }) |tag| {
+    for ([_]u8{ 1, 2, 3, 4, 5, 6, 7, 8 }) |tag| {
         bytes[55] = tag;
         const input = try parse(&bytes);
         try std.testing.expectEqual((try Rotation.fromTag(tag)).afterClockwise(), input.rotation);
     }
-    bytes[55] = 7;
+    bytes[55] = 9;
     try std.testing.expectError(error.UnsupportedDng, parse(&bytes));
 }

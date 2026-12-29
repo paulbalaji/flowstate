@@ -299,12 +299,7 @@ pub const Render = struct {
 
     fn localGain(self: *const Render, i: usize) f64 {
         const frame = self.local orelse return 1;
-        const upright = switch (self.rotation) {
-            .none => i,
-            .half => frame.width * frame.height - 1 - i,
-            .right => (i % self.width) * frame.width + frame.width - 1 - i / self.width,
-            .left => (self.width - 1 - i % self.width) * frame.width + i / self.width,
-        };
+        const upright = self.rotation.index(i % self.width, i / self.width, self.width, self.rotation.size(frame.width, frame.height)[1]);
         return @exp2(@as(f64, frame.exposure(upright)));
     }
 

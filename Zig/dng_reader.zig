@@ -133,6 +133,11 @@ fn bayerPhase(raw: Ifd) !usize {
     return phase(try raw.read(33422, 1, 4));
 }
 
+// DefaultScale describes pixel spacing. A crop alone cannot implement it.
+fn checkScale(raw: Ifd) !void {
+    if (!(raw.unit(50718, &.{ 1, 1 }) catch false)) return error.UnsupportedScale;
+}
+
 const Geometry = struct {
     width: usize,
     height: usize,
@@ -164,13 +169,12 @@ const Geometry = struct {
         const w = right - left;
         const h = bottom - top;
         var g = Geometry{ .width = width, .height = height, .top = top, .left = left, .w = w, .h = h, .x = 0, .y = 0, .cols = w, .rows = h, .estimated = estimated };
-        if (raw.find(50718) != null and !(raw.unit(50718, &.{ 1, 1 }) catch false)) estimated.* = true;
-        g.defaultCrop(raw) catch {
-            estimated.* = true;
+        try checkScale(raw);
+        g.defaultCrop(raw) catch |err| switch (err) {
+            error.NonIntegralValue, error.UnsupportedCrop => return error.UnsupportedCrop,
+            else => estimated.* = true,
         };
-        if (raw.find(51125) != null) g.userCrop(raw) catch {
-            estimated.* = true;
-        };
+        if (raw.find(51125) != null) g.userCrop(raw) catch return error.UnsupportedCrop;
         return g;
     }
 
@@ -656,7 +660,8 @@ fn Black(comptime planes: usize) type {
         }
 
         fn levelsFor(raw: Ifd, g: Geometry, ceiling: usize, fallback: usize) !Self {
-            var white = integers(raw, 50717, planes) catch @as([planes]usize, @splat(0));
+            // DNG 1.7.1 p. 29 defines the missing tag, even with a lookup table.
+            var white: [planes]usize = if (raw.find(50717) == null) @splat(fallback) else integers(raw, 50717, planes) catch @splat(0);
             for (&white) |*v| {
                 if (v.* == 0 or v.* > ceiling) {
                     g.estimated.* = true;
@@ -836,12 +841,17 @@ const Opcodes = struct {
             if (try self.gainMap(w, h, channels)) |map| map.apply(pixels, w, h, channels);
         }
     };
-    fn next(self: *Opcodes, g: Geometry) ?Op {
-        return self.read(g) catch {
+    fn next(self: *Opcodes, g: Geometry, tag: u16) !?Op {
+        const op = (self.read(g) catch {
             // A damaged length means we cannot locate the following record.
             g.estimated.* = true;
             return null;
-        };
+        }) orelse return null;
+        // Fisheye and TrimBounds need a different output grid. Only the
+        // demosaiced RGB stage can project a rectilinear warp.
+        if (op.id == 2 or op.id == 6 or (tag != 51022 and (op.id == 1 or op.id == 14)))
+            return error.UnsupportedGeometry;
+        return op;
     }
 
     fn read(self: *Opcodes, g: Geometry) !?Op {
@@ -855,7 +865,9 @@ const Opcodes = struct {
             const id = dng.word(b, .big);
             const optional = flags & 1 != 0;
             const supported = flags & ~@as(u32, 3) == 0 and dng.word(b[4..], .big) <= 0x01070100;
-            if (optional and (id != 9 or !supported)) continue;
+            // Optional means a reader may skip an unknown instruction.
+            // Known lens corrections use the same path for both flag values.
+            if (optional and (!supported or (id != 1 and id != 2 and id != 3 and id != 6 and id != 9 and id != 14))) continue;
             if (!supported) {
                 g.estimated.* = true;
                 continue;
@@ -948,7 +960,7 @@ fn skipCorrection(g: Geometry, err: anyerror) error{OutOfMemory}!void {
 fn rgbCorrections(raw: Ifd, tag: u16, g: Geometry, pixels: []Camera) !void {
     const first = tag == 51008;
     var list = Opcodes.open(raw, tag, g);
-    while (list.next(g)) |op| switch (op.id) {
+    while (try list.next(g, tag)) |op| switch (op.id) {
         8 => if (!first) {
             polynomial(op.data, pixels, g) catch |err| try skipCorrection(g, err);
         } else {
@@ -1011,7 +1023,7 @@ fn mosaicCorrections(raw: Ifd, tag: u16, g: Geometry, red: usize, samples: []u16
         area.height = g.h;
     }
     var list = Opcodes.open(raw, tag, g);
-    while (list.next(g)) |op| mosaicCorrection(op, area, red, samples, tag == 51008) catch |err| try skipCorrection(g, err);
+    while (try list.next(g, tag)) |op| mosaicCorrection(op, area, red, samples, tag == 51008) catch |err| try skipCorrection(g, err);
 }
 
 // The lens panel reads metadata without decoding a second frame.
@@ -1026,9 +1038,8 @@ pub fn corrections(root: Ifd) !@import("lens_corrections.zig").Set {
         const h = if (tag == 51008) g.height else g.h;
         const planes = if (tag == 51022) 3 else try value(raw, 277, 1);
         var list = Opcodes.open(raw, tag, g);
-        while (list.next(g)) |op| switch (op.id) {
+        while (try list.next(g, tag)) |op| switch (op.id) {
             1 => {
-                if (tag != 51022) continue;
                 _ = Rectilinear.init(&.{}, g, op.data) catch continue;
                 applied.distortion = true;
                 applied.chromatic = dng.word(op.data, .big) == 3;
@@ -1051,21 +1062,20 @@ pub fn corrections(root: Ifd) !@import("lens_corrections.zig").Set {
 fn crop(raw: Ifd, g: Geometry, camera: []Camera) ![]Camera {
     var list = Opcodes.open(raw, 51022, g);
     var projection: ?Rectilinear = null;
-    while (list.next(g)) |op| {
+    while (try list.next(g, 51022)) |op| {
         if (projection != null) {
+            if (op.id == 1 or op.id == 14) return error.UnsupportedGeometry;
             if (!op.optional) g.estimated.* = true;
             continue;
         }
         switch (op.id) {
-            1 => projection = Rectilinear.init(camera, g, op.data) catch {
-                g.estimated.* = true;
-                continue;
-            },
+            1 => projection = Rectilinear.init(camera, g, op.data) catch return error.UnsupportedGeometry,
             3, 14 => {
                 // A radial polynomial can fail at the last corner.
                 const corrected = try allocator.dupe(Camera, camera);
                 defer allocator.free(corrected);
                 optics.radial(op.id, op.data, g.w, g.h, .{ .pixels = corrected, .allocator = allocator }) catch |err| {
+                    if (op.id == 14 and err != error.OutOfMemory) return error.UnsupportedGeometry;
                     try skipCorrection(g, err);
                     continue;
                 };
@@ -1078,7 +1088,11 @@ fn crop(raw: Ifd, g: Geometry, camera: []Camera) ![]Camera {
     const out = try allocator.alloc(Camera, g.cols * g.rows);
     errdefer allocator.free(out);
     if (projection) |*p| {
-        if (warp.correct(allocator, out, g.cols, p, Rectilinear.project, warp.clipped)) |_| return out else |err| try skipCorrection(g, err);
+        warp.correct(allocator, out, g.cols, p, Rectilinear.project, warp.clipped) catch |err| {
+            if (err == error.OutOfMemory) return error.OutOfMemory;
+            return error.UnsupportedGeometry;
+        };
+        return out;
     }
     for (0..g.rows) |y| @memcpy(out[y * g.cols ..][0..g.cols], camera[(y + g.y) * g.w + g.x ..][0..g.cols]);
     return out;
@@ -1174,6 +1188,12 @@ fn pixelLayout(root: Ifd, raw: Ifd) !void {
             if (!std.mem.eql(usize, &recorded, rule.allowed)) return rule.reason;
         }
     }
+}
+
+pub fn checkedProblem(root: Ifd) anyerror {
+    const raw = rawDirectory(root) catch return error.CheckedCamera;
+    checkScale(raw) catch return error.UnsupportedScale;
+    return error.CheckedCamera;
 }
 
 /// Parse the complete frame before handing ownership to the shared pipeline.
@@ -1403,6 +1423,33 @@ fn linearFixture() [640]u8 {
 fn appendField(bytes: []u8, tag: u16, kind: u16, count: u32, offset: u32) void {
     dng.field(bytes, 10 + 12 * @as(usize, bytes[8]), .little, tag, kind, count, offset);
     bytes[8] += 1;
+}
+
+test "DNG default levels match the full code range without a warning" {
+    var bytes = linearFixture();
+    const implicit = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(implicit.colour.storage);
+    try std.testing.expect(!implicit.estimated_start);
+    appendField(&bytes, 50717, 4, 3, 520);
+    for (0..3) |c| bytes[520 + 4 * c] = 255;
+    const explicit = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(explicit.colour.storage);
+    try std.testing.expectEqualSlices(Camera, implicit.colour.storage, explicit.colour.storage);
+}
+
+test "DNG non-square pixels cannot be shown as square" {
+    var bytes = linearFixture();
+    appendField(&bytes, 50718, 5, 2, 520);
+    for ([_]u8{ 1, 1, 2, 1 }, 0..) |v, i| bytes[520 + 4 * i] = v;
+    try std.testing.expectError(error.UnsupportedScale, prepare(try Ifd.root(&bytes)));
+}
+
+test "a required TrimBounds cannot leave the original edges in place" {
+    var bytes = linearFixture();
+    appendField(&bytes, 51022, 7, 36, 520);
+    for ([_]u32{ 1, 6, 0x01030000, 0, 16, 0, 0, 2, 2 }, 0..) |v, i|
+        std.mem.writeInt(u32, bytes[520 + 4 * i ..][0..4], v, .big);
+    try std.testing.expectError(error.UnsupportedGeometry, prepare(try Ifd.root(&bytes)));
 }
 
 test "interleaved DNG columns cannot be read in storage order" {
@@ -1992,8 +2039,16 @@ test "rectilinear DNG keeps both signs of radial correction without sampling out
         bytes[3] = 1;
         for ([_]f64{ 1, sign, 0, 0, 0, 0, 0.5, 0.5 }, 0..) |v, i|
             std.mem.writeInt(u64, bytes[4 + 8 * i ..][0..8], @bitCast(v), .big);
+        var file = linearFixture();
+        appendField(&file, 51022, 7, 88, 520);
+        for ([_]u32{ 1, 1, 0x01030000, 1, bytes.len }, 0..) |v, i|
+            std.mem.writeInt(u32, file[520 + i * 4 ..][0..4], v, .big);
+        @memcpy(file[540..608], &bytes);
+        const optional = try crop(try Ifd.root(&file), g, &src);
+        defer allocator.free(optional);
         const p = try Rectilinear.init(&src, g, &bytes);
         try warp.correct(std.testing.allocator, &out, g.cols, &p, Rectilinear.project, warp.clipped);
+        try std.testing.expectEqualSlices(Camera, &out, optional);
         try std.testing.expectEqual(src[40 * 96 + 48], out[40 * 96 + 48]);
         try std.testing.expect(out[0][0] > 0 and out[95][0] < src[95][0]);
         try std.testing.expect((out[0][0] > out[40 * 96][0]) == (sign < 0));

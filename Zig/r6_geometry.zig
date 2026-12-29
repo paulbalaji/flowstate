@@ -27,7 +27,7 @@ pub fn read(data: []const u8) !Geometry {
     const wide = wideLens(exif, maker(root)) catch false;
     const entry = raw.find(51022) orelse return uncorrected;
     const op = try raw.read(51022, 7, dng.word(entry[4..], raw.order));
-    if (op.len == 184 and dng.word(op[12..], .big) == 0)
+    if (op.len == 184 and dng.word(op[4..], .big) == 1)
         return geometry(op, wide);
     try raw.optionalOpcodes(51022);
     return uncorrected;
@@ -70,7 +70,9 @@ const header = [_]u32{ 1, 1, 0x01030000, 0, 164, 3 };
 
 fn geometry(op: []const u8, wide: bool) !Geometry {
     for (header, 0..) |word, i| {
-        if (dng.word(op[i * 4 ..], .big) != word) return error.InvalidWarp;
+        const value = dng.word(op[i * 4 ..], .big);
+        if (i == 3 and value == 1) continue; // Optional warp.
+        if (value != word) return error.InvalidWarp;
     }
     var planes: [3][4]f64 = undefined;
     for (&planes, 0..) |*plane, channel| {
@@ -118,6 +120,8 @@ test "R6 warp keeps the Bayer grid and uses the far active corner" {
     try std.testing.expectError(error.InvalidWarp, geometry(&bad, false));
     bad = op;
     bad[15] = 1; // Optional opcode.
+    try std.testing.expectEqual(result, try geometry(&bad, true));
+    bad[15] = 4;
     try std.testing.expectError(error.InvalidWarp, geometry(&bad, false));
     put(&op, 18, 0.5);
     try std.testing.expectError(error.InvalidCenter, geometry(&op, false));

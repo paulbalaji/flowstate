@@ -522,7 +522,7 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
     defer std.testing.allocator.free(data);
     @memcpy(data[0..header.len], &header);
     const input = try parse(data);
-    for ([_]u8{ 3, 6, 8 }) |tag| {
+    for ([_]u8{ 2, 3, 4, 5, 6, 7, 8 }) |tag| {
         data[54] = tag;
         try std.testing.expectEqual(tag, (try parse(data)).rotation.tag());
     }

@@ -436,11 +436,7 @@ pub const Start = struct {
         const row = i / self.width + p.top;
         const w = @max(self.width, p.width);
         const h = @max(self.height, p.height);
-        const x, const y = switch (p.turn) {
-            .left => .{ h - 1 - row, col },
-            .right => .{ row, w - 1 - col },
-            else => .{ col, row },
-        };
+        const x, const y = p.turn.inverse().point(col, row, w, h);
         // The map uses fractions of the image. Evaluate the centre of
         // this sample, without snapping to a native pixel on reductions.
         var field = self.field;

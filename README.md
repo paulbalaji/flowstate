@@ -51,6 +51,8 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 | Ricoh GR III | 100 to 51200 | Original DNG. Excludes the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | 20, 25 and 80 in ProRAW with lossless JPEG, 1250 in ProRAW with JPEG XL, 800 to 12500 in Bayer DNG | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
 
+RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet.
+
 **Other Canon CR2 files.** This development version opens more 12-bit and 14-bit full-size RAW files. Some reduced mRAW and sRAW files also open. Check the white balance and exposure in Develop when Profile says they’re estimated.
 
 **Other Canon CR3 files.** In this development version, flowstate can also read 14-bit RAW and C-RAW stills from the EOS R5, R5 C, R5 Mark II, R6 and R6 Mark II. It uses the main image in Dual Pixel RAW. The crop and white balance come from the file. Check reds and greens in Develop when Profile says colour and exposure are estimated. Lens corrections depend on the data in the file. RAW burst rolls don’t open.
