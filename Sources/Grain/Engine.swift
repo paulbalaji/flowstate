@@ -302,16 +302,48 @@ private final class NativeGuides: @unchecked Sendable {
     }
 }
 
-/// One read at a time from each drive. A drive that stops answering keeps one thread, and the others still get theirs.
-final class OriginalLine: Sendable {
-    private let busy = OSAllocatedUnfairLock(initialState: Set<String>())
+/// One read at a time from each drive, in the order they were asked for, or an older slider frame could follow the last one.
+/// A drive that stops answering keeps one thread, and the others still get theirs.
+package final class OriginalLine: Sendable {
+    private typealias Waiting = (id: UUID, turn: CheckedContinuation<Bool, Never>)
+    /// By drive. No entry while nobody reads from it.
+    private let waiting = OSAllocatedUnfairLock(uncheckedState: [String: [Waiting]]())
 
-    func enter(_ url: URL) async throws {
-        let drive = Photo.drive(url)
-        while !busy.withLock({ $0.insert(drive).inserted }) { try await Task.sleep(for: .milliseconds(4)) }
+    package init() {}
+
+    /// Queues before it leaves the caller's actor, so its requests stay in order.
+    package func enter(_ url: URL, isolation: isolated (any Actor)? = #isolation) async throws {
+        let drive = Photo.drive(url), id = UUID()
+        let admitted = await withTaskCancellationHandler {
+            await withCheckedContinuation { turn in
+                let answer: Bool? = waiting.withLockUnchecked {
+                    if $0[drive] == nil { $0[drive] = []; return true }
+                    // Cancelled before it could wait. Nobody would come for it.
+                    if Task.isCancelled { return false }
+                    $0[drive]?.append((id, turn))
+                    return nil
+                }
+                if let answer { turn.resume(returning: answer) }
+            }
+        } onCancel: {
+            let left = waiting.withLockUnchecked { waiting -> Waiting? in
+                guard let at = waiting[drive]?.firstIndex(where: { $0.id == id }) else { return nil }
+                return waiting[drive]?.remove(at: at)
+            }
+            // Never under the lock. Resuming takes a lock of the task, which a cancellation already holds.
+            left?.turn.resume(returning: false)
+        }
+        if !admitted { throw CancellationError() }
     }
 
-    func leave(_ url: URL) { busy.withLock { _ = $0.remove(Photo.drive(url)) } }
+    package func leave(_ url: URL) {
+        let drive = Photo.drive(url)
+        let next = waiting.withLockUnchecked { waiting -> Waiting? in
+            guard waiting[drive]?.isEmpty == false else { waiting[drive] = nil; return nil }
+            return waiting[drive]?.removeFirst()
+        }
+        next?.turn.resume(returning: true)
+    }
 
     private let drives = OSAllocatedUnfairLock(initialState: [String: DispatchQueue]())
 

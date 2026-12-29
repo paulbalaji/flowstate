@@ -128,7 +128,25 @@ extension Checks {
                 _exit(1)
             }
         }
+        // Reads of originals wait in the order they were asked for.
+        let line = OriginalLine()
+        var order = [Int]()
+        try await line.enter(photo.url)
+        let readers = (0..<8).map { i in
+            Task {
+                try await line.enter(photo.url)
+                order.append(i)
+                line.leave(photo.url)
+            }
+        }
+        await Task.yield()
+        line.leave(photo.url)
+        for reader in readers { try await reader.value }
+        try expect(order == Array(0..<8), "originals are read in the order they were asked for")
         for _ in 0..<600 {
+            // The same two locks where reads of one drive wait for each other.
+            try await line.enter(photo.url)
+            let reads = (0..<16).map { _ in Task.detached { if (try? await line.enter(photo.url)) != nil { line.leave(photo.url) } } }
             let finish = await viewer.startPhoto(photo, .screen)
             // Leaving a photo during its read wakes the queue as well, from inside the cancellation.
             let read = Task.detached {
@@ -138,15 +156,18 @@ extension Checks {
             }
             let queued = (0..<16).map { _ in Task.detached { await viewer.startPhoto(photo, .grid)() } }
             try await Task.sleep(for: .microseconds(150))
-            let cancellation = Task.detached { for task in queued { task.cancel() } }
+            let cancellation = Task.detached { for task in queued + reads { task.cancel() } }
             let leaving = Task.detached { read.cancel() }
             finish()
+            line.leave(photo.url)
             await cancellation.value
             await leaving.value
             await read.value
-            for task in queued { await task.value }
+            for task in queued + reads { await task.value }
             silent.withLock { $0 = 0 }
         }
+        try await line.enter(photo.url)
+        line.leave(photo.url)
         print("PASS queued thumbnails can be cancelled while a photo slot is released")
     }
 }
