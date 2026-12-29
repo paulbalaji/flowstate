@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- When JPEG and JPEG + RAW show the same photo, switching between them keeps the preview on screen.
 - Bayer RAW photos export faster.
 - Exporting a RAW photo and its virtual copies together to JPEG or TIFF is faster when they use the same colour noise reduction and have no brush strokes.
 - Before updating a project, flowstate saves a backup with **before v7** in its name. To go back to 0.9.0 or earlier, open a copy of that backup. It won’t include later edits.

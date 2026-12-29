@@ -23,8 +23,10 @@ struct ExportPicture: View {
             let original = options.format == .raw
             // The pair may have been chosen before Add verified its source.
             let source = paired[photo.id].flatMap { pair in photos.first { $0.id == pair.id } } ?? photo
+            // JPEG + RAW shows the same JPEG when pairing leaves the source unchanged.
             let request = Request(id: source.id, digest: source.digest, edits: source.edits,
-                                  format: options.format, space: options.space, edge: options.longEdge)
+                                  format: options.format.includesJPEG ? .jpeg : options.format,
+                                  space: options.format == .tiff ? options.space : .sRGB, edge: options.longEdge)
             VStack(spacing: 0) {
                 HStack {
                     Text(photoCountLabel(photos.count)).fontWeight(.medium)
