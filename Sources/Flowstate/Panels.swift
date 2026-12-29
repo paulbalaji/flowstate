@@ -135,6 +135,7 @@ struct Inspector: View {
             if open.wrappedValue {
                 VStack(alignment: .leading, spacing: 6) {
                     detail("Camera", photo.displayCamera)
+                    if photo.uncheckedDNG { detail("DNG", "Camera not yet checked") }
                     detail("Serial", photo.exif?.serial ?? "")
                     detail("Lens", photo.lens)
                     HStack(spacing: 7) {
@@ -273,6 +274,12 @@ struct Inspector: View {
                     .id(photo.id)
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
                     .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)").accessibilityLabel("Black and white")
+            }
+            if rawPhoto && loaded?.estimatedColour == true {
+                Text("Colour and exposure are estimated.")
+                    .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, Style.axis).padding(.bottom, 4)
             }
             named("WB", edited: whiteBalance.wrappedValue != "As Shot") {
                 StudioPicker("White balance", selection: whiteBalance,

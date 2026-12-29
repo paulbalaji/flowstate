@@ -30,57 +30,32 @@ pub const Model = struct {
 
 pub const minimum_measured_iso = 1600;
 
+// The first ISO is the lower limit. Later entries specify the top
+// of a one-stop transition to another conversion gain.
+pub const Gain = struct {
+    iso: u32,
+    a: RGB,
+    b: RGB,
+
+    fn model(self: Gain) Model {
+        return .{ .a = self.a, .b = self.b };
+    }
+};
+
 // Median fits to public mosaics, expressed at ISO 3200. Fit diagonal
 // differences on each colour plane against the block mean. Exclude clips
 // and use the lower 30th percentile within each signal band to limit
 // texture. Shot noise scales with gain, read variance with gain squared.
 // Do not extrapolate down into unmeasured conversion gain modes.
 pub fn measured(body: Body, iso: u32) ?Model {
-    if (iso < minimum_measured_iso) return null;
-    const reference: Model = switch (body) {
-        // Fotopolis church series, ISO 1600 to 50000.
-        .q3 => return between(iso, 25000, .{
-            .a = .{ 0.001246, 0.001282, 0.001151 },
-            .b = .{ 2.62e-6, 2.64e-6, 2.48e-6 },
-        }, .{
-            .a = .{ 0.000898, 0.000829, 0.000877 },
-            .b = .{ 9.23e-7, 1.05e-6, 9.16e-7 },
-        }),
-        // Photography Blog, FroKnowsPhoto and the ISO 6400 CR2.
-        .canon5d4 => if (iso >= 2000) .{
-            .a = .{ 0.000451, 0.000463, 0.000528 },
-            .b = .{ 7.22e-7, 7.70e-7, 1.03e-6 },
-        } else return null,
-        // Four lossless CR3s, black 2048, white 14351.
-        .r6 => if (iso >= 3200) .{
-            .a = .{ 0.000566, 0.000554, 0.000588 },
-            .b = .{ 8.49e-7, 9.34e-7, 1.15e-6 },
-        } else return null,
-        // Ten full-size ARWs across all three compression settings.
-        .a7iv => .{
-            .a = .{ 0.000524, 0.000523, 0.000386 },
-            .b = .{ 3.40e-7, 2.48e-7, 2.79e-7 },
-        },
-        // Six c't frames. The two highest sensitivities use a much
-        // narrower recorded span. Below them no positive intercept was
-        // resolved reliably in the chart shadows.
-        .gr3 => {
-            const middle: Model = .{
-                .a = .{ 0.000647, 0.001153, 0.000677 },
-                .b = .{ 9.76e-7, 1.26e-6, 1.34e-6 },
-            };
-            if (iso <= 25600) return between(iso, 25600, .{
-                .a = .{ 0.000492, 0.001181, 0.000549 },
-                .b = @splat(0),
-            }, middle);
-            return between(iso, 51200, middle, .{
-                .a = .{ 0.000752, 0.001008, 0.000784 },
-                .b = .{ 1.91e-6, 3.11e-6, 2.04e-6 },
-            });
-        },
-        .iphone, .zr => return null,
-    };
-    return atGain(reference, iso);
+    const gains = @import("camera_profiles.zig").cameras.get(body).gains;
+    if (gains.len == 0 or iso < gains[0].iso) return null;
+    var current = gains[0];
+    for (gains[1..]) |next| {
+        if (iso <= next.iso) return between(iso, next.iso, current.model(), next.model());
+        current = next;
+    }
+    return atGain(current.model(), iso);
 }
 
 fn atGain(reference: Model, iso: u32) Model {

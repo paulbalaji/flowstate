@@ -17,18 +17,19 @@ fn unpack(jpeg: []const u8, width: usize, height: usize, pixels: []u16) !void {
 
 pub fn unpackHorizontal14(
     comptime max_bits: u4,
-    comptime before_scan: []const u8,
+    before_scan: []const u8,
     jpeg: []const u8,
     width: usize,
     height: usize,
     pixels: []u16,
 ) !void {
-    const scan = before_scan ++ "\xff\xda\x00\x0a\x02\x00\x00\x01\x00\x01\x00\x00";
+    const scan = "\xff\xda\x00\x0a\x02\x00\x00\x01\x00\x01\x00\x00";
     const offset = start.len + 4 + frame.len;
-    const payload = offset + 31 + scan.len;
+    const payload = offset + 31 + before_scan.len + scan.len;
     if (jpeg.len < payload + 2 or !std.mem.startsWith(u8, jpeg, start) or
         !std.mem.eql(u8, jpeg[start.len + 4 .. offset], frame) or
-        !std.mem.eql(u8, jpeg[offset + 31 .. payload], scan) or
+        !std.mem.eql(u8, jpeg[offset + 31 .. payload - scan.len], before_scan) or
+        !std.mem.eql(u8, jpeg[payload - scan.len .. payload], scan) or
         !std.mem.endsWith(u8, jpeg, "\xff\xd9")) return error.UnsupportedJpeg;
     const rows = std.mem.readInt(u16, jpeg[start.len..][0..2], .big);
     const pairs = std.mem.readInt(u16, jpeg[start.len + 2 ..][0..2], .big);

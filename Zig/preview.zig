@@ -781,7 +781,11 @@ const Tables = extern struct {
     destination: [3]sdr.Linear,
     camera_matrix: [3]sdr.Linear,
     neutral: sdr.Linear,
+    red: [2]f32,
+    soften_green: u32,
     warm_cast: f32,
+    dng_shoulder: f32,
+    dng_weight: f32,
     noise_scale: f32,
     sigma: [256]f32,
     unfiltered: tone.Table,
@@ -887,6 +891,15 @@ pub const Preview = struct {
             for (&t.sigma, noise.sigma) |*v, x| v.* = @floatCast(x);
             for (&t.unfiltered, noise.response) |*v, x| v.* = @floatCast(x);
         }
+        t.dng_shoulder = 0;
+        t.dng_weight = 0;
+        if (job.sensor.matrix_only == .dng) {
+            const shoulder = job.sensor.matrix_only.dng;
+            t.dng_shoulder = @floatCast(shoulder.amount);
+            t.dng_weight = @floatCast(shoulder.weight);
+        }
+        for (&t.red, job.red) |*v, c| v.* = @floatCast(c);
+        t.soften_green = @intFromBool(job.soften_green);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,
@@ -1870,16 +1883,31 @@ test "Metal previews and thumbnails integrate the same grain for the whole photo
 }
 
 test "reduced RAW keeps fractional camera colours and reverses the crop across profile and exposure changes" {
+    const profiles = @import("camera_profiles.zig");
+    const sony = profiles.cameras.get(.arw).sony.?;
+    try checkReducedColour(.{ .arw = .{ .red = profiles.arw_red } }, profiles.arw);
+    try checkReducedColour(.{ .a7iv = .compressed }, profiles.a7iv);
+    try checkReducedColour(.{ .arw = .{ .red = sony.red } }, sony.matrices);
+}
+
+fn checkReducedColour(model: @FieldType(raw.Prepared, "model"), profile: @import("dcp.zig").Profile) !void {
     const pixels = [_][3]f32{
-        @splat(0),                .{ 335, 690, 432 },       .{ 5111.5, 12456.25, 16789.75 },
-        .{ 27391, 34012, 26098 }, .{ 65535, 33012, 21005 }, @splat(65535),
+        .{ 6500, 22000, 6400 },
+        .{ 7000, 4063, 1638 },
+        @splat(0),
+        .{ 335, 690, 432 },
+        .{ 5111.5, 12456.25, 16789.75 },
+        .{ 27391, 34012, 26098 },
+        .{ 65535, 33012, 21005 },
+        @splat(65535),
     };
     const w = pixels.len;
     const samples = try allocator.dupe(sdr.Linear, &pixels);
     defer allocator.free(samples);
     const frame = raw.Prepared{
-        .model = .{ .a7iv = .compressed },
-        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .model = model,
+        .estimated_profile = model == .arw and profile.forward1 != null,
+        .camera_profile = profile,
         .colour = .{ .averages = samples },
         .width = w,
         .height = 1,

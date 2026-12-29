@@ -26,15 +26,26 @@ extension Imaging {
     package static let extensions = raw + ["jpg", "jpeg", "heic", "png", "tif", "tiff"]
 
     package func files(in roots: [URL], found: (@Sendable (Int) -> Void)? = nil) throws -> [URL] {
-        try contents(of: roots, found: found).photos
+        try contents(of: roots, importing: false, found: found).photos
+    }
+
+    static func offeredForImport(_ url: URL) -> Bool {
+        let ext = url.pathExtension
+        if sg_raw_import(ext, nil, 0) { return true }
+        // The Model field is in the first TIFF directory, before the preview.
+        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              let file = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? file.close() }
+        guard let header = try? file.read(upToCount: 64 << 10) else { return false }
+        return header.withUnsafeBytes { sg_raw_import(ext, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
     }
 
     /// The photos, and the files that Import leaves alone, such as videos.
-    package func contents(of roots: [URL], found: (@Sendable (Int) -> Void)? = nil) throws -> (photos: [URL], others: [URL]) {
+    package func contents(of roots: [URL], importing: Bool = true, found: (@Sendable (Int) -> Void)? = nil) throws -> (photos: [URL], others: [URL]) {
         var paths = Set<URL>(), others = Set<URL>()
         let manager = FileManager.default
         func insert(_ url: URL) {
-            if Self.extensions.contains(url.pathExtension.lowercased()) {
+            if Self.extensions.contains(url.pathExtension.lowercased()), !importing || Self.offeredForImport(url) {
                 paths.insert(url.standardizedFileURL.resolvingSymlinksInPath())
                 if paths.count.isMultiple(of: 250) { found?(paths.count) }
             } else { others.insert(url.standardizedFileURL.resolvingSymlinksInPath()) }
@@ -314,10 +325,6 @@ extension Imaging {
         return [kCGImageSourceTypeIdentifierHint: type.identifier] as CFDictionary
     }
 
-    func cameraPreview(_ data: Data, edits: Edits) throws -> CGImage {
-        try develop(EngineFrame(data).forLoupe(edits), edits: edits, edge: 2048)
-    }
-
     // A reduced decode can succeed after only the first progressive scans.
     // Require an end marker after the last scan, allowing appended metadata.
     static func hasJPEGEnd(_ data: Data) -> Bool {
@@ -329,13 +336,23 @@ extension Imaging {
         try Task.checkCancellation()
         let digest = PreviewKey.hex(SHA256.hash(data: bytes))
         if let expected, digest != expected { throw Failure("Original changed during import.") }
-        guard let source = CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input)),
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
+        let source = CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input))
+        let metadata = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+        let ext = input.pathExtension.lowercased()
+        guard metadata != nil || ext == "dng" || ext == "arw" else {
+            if Self.raw.contains(ext) { try EngineFrame.checkDamage(bytes) }
             throw Failure("Invalid or unsupported image.")
         }
+        var properties = metadata ?? [:]
+        // ImageIO may see only a thumbnail. Use the developed size for unfamiliar DNGs.
+        let model = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
+        let readDNG = ext == "dng" && (metadata == nil || !sg_camera_tuned(model, "DNG"))
+        let useEmbedded = embedded && metadata != nil && !readDNG
         var corrections: sg_lens_corrections?
         let image: CGImage
-        if embedded {
+        if useEmbedded, let source {
+            // Keep the camera thumbnail, but verify the ARW behind it before Add succeeds.
+            if ext == "arw" { _ = try EngineFrame(bytes) }
             let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
             let damaged = Failure("The JPEG is damaged or incomplete.")
             if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }
@@ -357,8 +374,17 @@ extension Imaging {
             }
             image = tile
             try Task.checkCancellation()
-        } else if Self.raw.contains(input.pathExtension.lowercased()) {
-            image = try cameraPreview(bytes, edits: .rawDefaults)
+        } else if Self.raw.contains(ext) {
+            let frame = try EngineFrame(bytes)
+            if readDNG || metadata == nil {
+                // Store the sensor dimensions and the turn separately.
+                let turn = Int(sg_dng_orientation(frame.handle))
+                if turn != 0 { properties[kCGImagePropertyOrientation] = turn }
+                let sideways = (5...8).contains(properties[kCGImagePropertyOrientation] as? Int ?? 1)
+                properties[kCGImagePropertyPixelWidth] = sideways ? frame.height : frame.width
+                properties[kCGImagePropertyPixelHeight] = sideways ? frame.width : frame.height
+            }
+            image = try develop(frame.forLoupe(.rawDefaults), edits: .rawDefaults, edge: 2048)
         } else {
             image = try savedPicture(reducedPicture(decodedPicture(input, data: bytes, readOrientation: false).image, edge: 2048))
         }
@@ -370,9 +396,9 @@ extension Imaging {
             photo.takeCorrection(corrected, from: bytes)
         }
         photo.picture = Picture(image)?.signature
-        let preview = !embedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
+        let preview = !useEmbedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
-            if !embedded { try savePreview(image, for: photo, to: file) }
+            if !useEmbedded { try savePreview(image, for: photo, to: file) }
             else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
         }
         // Ingest has already verified the original and any destination copy.

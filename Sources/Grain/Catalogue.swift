@@ -316,10 +316,12 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     var creditKeywords: Keywords? { get { record[0].creditKeywords } set { record[0].creditKeywords = newValue } }
     package var albums: Set<String> { get { record[0].albums } set { record[0].albums = newValue } }
     package var name: String { url.lastPathComponent }
+    package var uncheckedDNG: Bool { format == "DNG" && !sg_camera_tuned(camera, format) }
     package var displayCamera: String {
         let model = camera.trimmingCharacters(in: .whitespacesAndNewlines)
         switch model.uppercased() {
         case "RICOH GR III": return "Ricoh GR III"
+        case "ILCE-7": return "Sony α7"
         case "ILCE-7M4": return "Sony α7 IV"
         case "LEICA Q3": return "Leica Q3"
         case "NIKON ZR": return "Nikon ZR"
@@ -647,7 +649,7 @@ package final class Catalogue {
                 if photo.renderingVersion < 3 && rendering >= 3 {
                     if photo.isRaw {
                         let model = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !sg_known_raw(model.uppercased(), photo.format) {
+                        if photo.format != "DNG" && !sg_camera_tuned(model, photo.format) {
                             rawReview.insert(id)
                         }
                     }

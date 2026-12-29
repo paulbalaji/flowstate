@@ -5,7 +5,7 @@
   Scripts/real_files.py --save 0.7.0  keep today's numbers as that release
 
 The photos stay out of git. .build/real-files.tsv in the main checkout lists them, one per line: a label with
-camera and ISO, a tab and the path. REAL_FILES names another list. Labels are printed, paths are not."""
+camera and ISO, a tab and the path. Include both the original Sony α7 and the α7 IV. REAL_FILES names another list. Labels are printed, paths are not."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -106,6 +106,10 @@ def main():
     for label in before.keys() - now.keys():
         failed = True
         print(f"{label}: FAILED, not in the list")
+    # Both cameras use ARW. A second copy of either cannot cover the other.
+    for model in ("ILCE-7", "ILCE-7M4"):
+        if not any(photo and f"As Shot {model}" in photo for photo in now.values()):
+            sys.exit(f"No completed check for {model}")
     if "--save" in sys.argv:
         if None in now.values() or before.keys() - now.keys():
             sys.exit("Nothing saved. Every camera has to run first.")

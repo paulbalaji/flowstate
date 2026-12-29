@@ -14,8 +14,10 @@ package enum EngineState: Equatable, Sendable {
 }
 
 package struct UnsupportedByEngine: LocalizedError {
-    package init() {}
-    package var errorDescription: String? { "This camera or RAW format isn’t supported yet." }
+    package let errorDescription: String?
+    package init(_ reason: String = "This camera or RAW format isn’t supported yet.") {
+        errorDescription = reason
+    }
 }
 
 package struct RawColour: Equatable, Sendable {
@@ -75,6 +77,12 @@ package final class EngineFrame: @unchecked Sendable {
         return Failure("Couldn’t finish this photo. Try again.")
     }
 
+    static func checkDamage(_ raw: Data) throws {
+        if raw.withUnsafeBytes({ sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) {
+            throw Failure("This RAW file is damaged or incomplete.")
+        }
+    }
+
     init(_ raw: Data) throws {
         try Task.checkCancellation()
         var frame: OpaquePointer?, w = 0, h = 0
@@ -84,9 +92,8 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_prepare(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &input, &frame, &w, &h)
         }
         if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
-        if status != 0, raw.withUnsafeBytes({ sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) {
-            throw Failure("This RAW file is damaged or incomplete.")
-        }
+        if status != 0 { try Self.checkDamage(raw) }
+        if let reason = sg_raw_problem(status) { throw UnsupportedByEngine(String(cString: reason)) }
         if status == 1 { throw UnsupportedByEngine() }
         if status == 11 { throw Failure("Multiple exposures aren’t supported yet.") }
         if status == 12 { throw Failure("High Efficiency RAW isn’t supported yet. Choose lossless compression on the camera.") }
@@ -190,7 +197,8 @@ package final class EngineFrame: @unchecked Sendable {
         return EngineFrame(base, handle: frame, width: width, height: height, filtered: next)
     }
 
-    // What As Shot means for this photo.
+    package var estimatedColour: Bool { sg_raw_estimated(handle) }
+
     package var asShotWhite: WhiteBalance { WhiteBalance(asShot.temperature, asShot.tint) }
 
     // Nil if the values read as this photo's own, so typing them restores As Shot.
@@ -200,8 +208,9 @@ package final class EngineFrame: @unchecked Sendable {
 
     // The copy owns its pixels and can outlive the full frame.
     func reduced(edge: Int, changing next: RawColour? = nil) throws -> EngineFrame {
-        let scale = Double(edge) / Double(max(width, height))
-        guard scale < 1 else { return try filtered(next ?? colour) }
+        // Fit consumes camera averages even when each covers just one sensor pixel.
+        let scale = min(1, Double(edge) / Double(max(width, height)))
+        if scale == 1 && next == nil { return self }
         let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
         var frame: OpaquePointer?
         let status: Int32

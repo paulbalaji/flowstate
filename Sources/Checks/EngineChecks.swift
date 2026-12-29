@@ -2,6 +2,7 @@ import CoreGraphics
 import CryptoKit
 import Foundation
 @testable import Grain
+import GrainZig
 import ImageIO
 
 extension Checks {
@@ -15,8 +16,37 @@ extension Checks {
         let engine = Imaging(previews: previews)
 
         let input = folder.appending(path: "ricoh.dng")
-        try syntheticDNG(model: "RICOH GR III", at: input)
-        let unsupported = UnsupportedByEngine().localizedDescription
+        let calibrated = folder.appending(path: "calibrated.dng")
+        try syntheticDNG(model: "Synthetic", at: calibrated, orientation: 6)
+        let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        guard let listed = try await add.list([calibrated]).first else { throw Failure("Missing DNG") }
+        var added = try await engine.reference(listed)
+        await engine.finishAdding()
+        let copies = folder.appending(path: "copies")
+        try files.createDirectory(at: copies, withIntermediateDirectories: false)
+        var opened = try await engine.ingest(calibrated, copyTo: copies)
+        let upright = CGSize(width: 512, height: 768)
+        try expect(added.uprightSize == upright && opened.uprightSize == upright,
+                   "Add and Copy apply DNG orientation once for a portrait crop")
+        try await checkRawCanvas(added, viewer: engine)
+        var unfiltered = opened
+        unfiltered.edits = Edits()
+        try await checkRawCanvas(unfiltered, viewer: engine)
+        let settings = Data("s = { ProcessVersion = \"15.4\", Exposure2012 = 0.5 }".utf8)
+        try Preset(url: folder.appending(path: "light.lrtemplate"), data: settings, source: SG_CATALOGUE).apply(to: &added)
+        opened.edits = try added.edits.applying(to: [opened], fromRaw: true, groups: [.exposure], previous: nil).changes[0].edits
+        let output = try await deliver(opened, engine: engine, folder: folder, format: .tiff)
+        try expect(added.uncheckedDNG && opened.width == 768 && opened.height == 512 &&
+                   opened.edits.exposure == 0.5 && output.written.count == 1,
+                   "Add, Copy, preset, Sync and TIFF export use the DNG’s own calibration")
+        let estimated = folder.appending(path: "estimated.dng")
+        try syntheticDNG(model: "Synthetic", at: estimated, omitting: 50721)
+        let recovered = try await engine.ingest(estimated)
+        try await checkRawCanvas(recovered, viewer: engine)
+        try expect(engine.engine.frame(recovered.digest)?.estimatedColour == true,
+                   "Develop marks a missing colour matrix as estimated")
+        try syntheticDNG(model: "Synthetic", at: input, omitting: 33422)
+        let unsupported = "This DNG has no colour filter pattern."
         do {
             _ = try await engine.ingest(input)
             throw Failure("Accepted an unsupported RAW layout")

@@ -1460,7 +1460,7 @@ package actor Imaging {
     }
 
     nonisolated(nonsending) func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb,
-                                 includeCredit: Bool? = nil, guide: BrushGuide? = nil) async throws -> (image: CGImage, metadata: [CFString: Any]) {
+                                 includeCredit: Bool? = nil, guide: BrushGuide? = nil) async throws -> (image: CGImage, metadata: [CFString: Any], estimatedColour: Bool?) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         if photo.isRaw {
@@ -1476,7 +1476,7 @@ package actor Imaging {
             try Task.checkCancellation()
             let image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: edge, geometryOnly: false, prepared: masks)
             try Task.checkCancellation()
-            return (try context.convert(image, format: format, space: outputSpace), metadata)
+            return (try context.convert(image, format: format, space: outputSpace), metadata, frame.estimatedColour)
         }
         guard let stamp = try await photo.askStamp() else { throw Failure.changedOriginal }
         let data = try await Self.verifiedOriginal(photo, limit: Int(memory / 4))
@@ -1485,7 +1485,7 @@ package actor Imaging {
         let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
         guard try await stamp.recheckOriginal(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
         photo.verifiedOrientation(orientation)?.publish()
-        return (image, metadata)
+        return (image, metadata, nil)
     }
 
     // Use the reference only for its embedded output profile. Keep the original
@@ -1503,12 +1503,14 @@ package actor Imaging {
         return space
     }
 
+    @discardableResult
     package func writeComparisonTIFF(_ photo: Photo, to destination: URL,
-                                     proPhotoReference: URL? = nil) async throws {
+                                     proPhotoReference: URL? = nil) async throws -> Bool? {
         do {
             let space = try proPhotoReference.map(Self.referenceSpace) ?? Self.rgb
             let result = try await exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: space)
             try writeRenderedTIFF(result.image, to: destination)
+            return result.estimatedColour
         }
     }
 

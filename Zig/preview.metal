@@ -17,7 +17,9 @@ struct GainMap {
 struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
-    float warmCast, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
+    float red[2];
+    uint softenGreen;
+    float warmCast, dngShoulder, dngWeight, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
@@ -333,7 +335,13 @@ float3 softenWhite(float3 v, float3 colour, float cast) {
         float offset = blue * .00008563272085539291f / .9999143672791446f;
         return colour + float3(-offset, -offset, blue);
     }
-    float fraction = (2 * lo - 1) * max(0.f, 1 - 3 * (high(v) - lo));
+    float peak = high(v), spread = peak - lo;
+    float fraction = min(1.f, (2 * lo - 1) * max(0.f, 1 - 3 * spread));
+    if (peak > 1) {
+        float saturation = spread / peak;
+        float fade = min(1.f, min(peak - 1, 2 * lo - 1));
+        fraction = max(fraction, fade * (1 - saturation * saturation));
+    }
     return colour + fraction * (y - colour);
 }
 // Curve.Projection.node in raw_preview.zig, for noisy reductions only.
@@ -396,10 +404,17 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         if (high(value)==0 && high(scene)<0) return high(scene);
         return value;
     }
+    if ((t.red[0] != 0 || t.red[1] != 0) && scene.r > max(scene.g, scene.b)) {
+        float angle = (scene.g - scene.b) / (scene.r - min(scene.g, scene.b));
+        float w = saturate(min(1 + 3 * angle, 2 - 5 * angle));
+        float amount = (scene.r - scene.g) * w * w * (3 - 2 * w);
+        scene.gb += float2(t.red[0], t.red[1]) * amount;
+    }
     float3 src = codes / 65535.f;
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
-    if (middle > 15.f / 16) {
-        float weight = saturate(16 * middle - 15) * saturate(2 * low(src / float3(t.neutral)) - 1);
+    float level = mix(middle, high(src), t.dngWeight);
+    if (level > 15.f / 16) {
+        float weight = saturate(16 * level - 15) * saturate(2 * low(src / float3(t.neutral)) - 1);
         scene += weight * (grey(scene) - scene);
     }
     scene = sceneColour(scene);
@@ -414,8 +429,19 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
     }
     toned = skyBlue(toned);
     if (t.warmCast >= 0) toned = softenWhite(v, toned, t.warmCast);
+    if (t.dngWeight > 0 && high(scene) > 0) {
+        float peak = high(scene);
+        float root = 1 + sqrt(t.dngShoulder * peak);
+        float value = cameraTone(t, saturate(peak / (root * root)) * 4096, gain);
+        toned = mix(toned, softenWhite(scene, scene * (value / peak), 0), t.dngWeight);
+    }
     float3 colour = holdHue(scene, toned);
     if (high(colour) != low(colour)) colour = compress<false>(colour, t);
+    if (t.softenGreen && colour.g > 0.25f && colour.g > max(colour.r, colour.b)) {
+        float excess = colour.g - max(colour.r, colour.b);
+        float amount = excess * smoothstep(0.f, colour.g / 8, excess) * smoothstep(0.25f, 0.75f, colour.g);
+        colour.rb += float2(0.5f, 0.25f) * amount;
+    }
     if (low(colour) == 1 && low(scene) > 1) return low(scene);
     if (high(colour) == 0 && high(scene) < 0) return high(scene);
     return colour;
@@ -2645,7 +2671,7 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
     uint2 sensor(a.width, a.height);
     uint2 lo = p * sensor, hi = lo + sensor;
     uint2 first = lo / size, last = (hi - 1) / size;
-    int3 base = int3(src[first.y * sensor.x + first.x]);
+    int3 base = 0;
     long3 sum = 0, squares = 0, pairs = 0;
     for (uint y = first.y; y <= last.y; ++y) {
         uint dy = min(hi.y, (y+1)*size.y) - max(lo.y, y*size.y);
@@ -2653,6 +2679,8 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
             uint dx = min(hi.x, (x+1)*size.x) - max(lo.x, x*size.x);
             ushort3 code = features & 2 ? restored(src, cells, a.filter, uint2(x,y), features & 4, table)
                                         : ushort3(src[y*sensor.x+x]);
+            // Centre on the same rounded sample as the already filtered path.
+            if (x == first.x && y == first.y) base = int3(code);
             long3 delta = long3(int3(code) - base);
             long3 weighted = delta * long(dx * dy);
             sum += weighted;

@@ -885,7 +885,7 @@ extension Imaging {
                 source = try context.convert(image, format: .RGBA16, space: working)
                 metadata = photo.deliveryProperties(includeCredit: options.includeCredit, raw: data)
             } else {
-                (source, metadata) = try await exportFrame(photo, edge: options.longEdge, format: .RGBA16,
+                (source, metadata, _) = try await exportFrame(photo, edge: options.longEdge, format: .RGBA16,
                                                      outputSpace: working, includeCredit: includeCredit, guide: activeGuide)
             }
             return (try Self.exportRGB(source, tiff: options.format == .tiff ? options.space : nil), metadata)

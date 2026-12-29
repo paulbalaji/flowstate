@@ -1,4 +1,4 @@
-//! Optional common-plane distortion for upright ILCE-7M4 imports.
+//! Sony common-plane distortion for the sensor crop and offline imports.
 const std = @import("std");
 const arw = @import("arw2_input.zig");
 const radial = @import("radial.zig");
@@ -49,6 +49,30 @@ fn fit(p: Polynomial, near: f64, far: f64) !Polynomial {
         power *= s * s;
     }
     return result;
+}
+
+// The measured α7 IV treatment keeps its existing geometry. File-based
+// profiles can use either Auto or the lens's compulsory correction.
+pub fn embedded(input: *const arw.Input) ?Polynomial {
+    if (input.profile == null) return null;
+    const knots = input.distortionTable() catch return null;
+    if (std.mem.allEqual(i16, &knots, 0)) return null;
+    const optics = input.optics();
+    return fit(radial.fromKnots(knots, 16384), (optics.cy - 1) / optics.radius, 1) catch null;
+}
+
+// Evaluate lateral CA at the distorted radius. Project the combined shift
+// onto the same grid, so the GPU still resamples each colour just once.
+pub fn compose(common: Polynomial, lateral: Polynomial) Polynomial {
+    const projection = comptime radial.weights(15);
+    var scale: Polynomial = .{ 1, 0, 0, 0 };
+    for (projection, 1..) |row, i| {
+        const r = @as(f64, @floatFromInt(i)) / 15;
+        const d = value(common, r * r);
+        const shift = d * value(lateral, r * r * d * d) - 1;
+        for (&scale, row) |*v, weight| v.* += shift * weight;
+    }
+    return scale;
 }
 
 fn project(knots: [16]i16, optics: arw.Optics, zoom: bool) !Polynomial {
