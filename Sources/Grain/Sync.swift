@@ -107,7 +107,7 @@ extension Edits {
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
                           preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false,
                           removingLastSample: Bool = false,
-                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (edits: [Edits], skipped: Int, skippedLimits: Int) {
+                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (edits: [Edits], skipped: Int, skippedLimits: [String]) {
         var targets = photos.map(\.edits), protected = preservingBalance
         // As Shot has no stored axes. A single slider needs the recipient's
         // other value. Never open a RAW on the main thread to find it.
@@ -173,20 +173,20 @@ extension Edits {
                 values[i] = item.edits
             }
         }
-        return (values, skipped, result.skippedLimits)
+        return (values, skipped, result.skippedLimits.map { photos[$0].name })
     }
 
     private func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil,
-                          removingLastSample: Bool = false) throws -> (edits: [Edits], skippedLimits: Int) {
+                          removingLastSample: Bool = false) throws -> (edits: [Edits], skippedLimits: [Int]) {
         // Bound the transient JSON arena even for Select All on a large shoot.
         let selected = groups.map(\.rawValue)
         // Apply once to a selection with identical settings. White balance
         // eligibility is still checked per original by the caller.
         if targets.count > 1, let first = targets.first, targets.dropFirst().allSatisfy({ $0 == first }) {
             let result = try applying(to: [first], groups: groups, previous: previous, removingLastSample: removingLastSample)
-            return (Array(repeating: result.edits[0], count: targets.count), result.skippedLimits * targets.count)
+            return (Array(repeating: result.edits[0], count: targets.count), result.skippedLimits.isEmpty ? [] : Array(targets.indices))
         }
-        var results = [Edits](), skippedLimits = 0
+        var results = [Edits](), skippedLimits = [Int]()
         results.reserveCapacity(targets.count)
         for start in stride(from: 0, to: targets.count, by: 256) {
             let batch = Array(targets[start..<min(start + 256, targets.count)])
@@ -196,8 +196,10 @@ extension Edits {
             for i in values.indices {
                 let own = batch[i].masks
                 if let previous {
+                    var skipped = false
                     values[i].masks = previous.masks == masks ? own : MaskSet.sync(
-                        own, from: previous.masks, to: masks, removingLastSample: removingLastSample, skippedLimits: &skippedLimits)
+                        own, from: previous.masks, to: masks, removingLastSample: removingLastSample, skipped: &skipped)
+                    if skipped { skippedLimits.append(start + i) }
                 } else {
                     values[i].masks = groups.contains(.masks) ? MaskSet.replace(own, with: masks) : own
                 }

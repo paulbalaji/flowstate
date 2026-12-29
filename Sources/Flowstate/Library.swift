@@ -1575,8 +1575,8 @@ final class Library {
                     ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
                     : "White Balance skipped for \(photoCountLabel(skipped))."
             }
-            if skippedLimits > 0 {
-                message += (message.isEmpty ? "" : " ") + "Mask limit skipped for \(photoCountLabel(skippedLimits))."
+            if !skippedLimits.isEmpty {
+                message += (message.isEmpty ? "" : " ") + "Mask limit skipped for \(photoCountLabel(skippedLimits.count)) · \(fileList(skippedLimits))"
             }
             let skipMasks = if let source {
                 source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)

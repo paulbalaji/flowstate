@@ -425,12 +425,23 @@ fn syncLimit(before: ?m.Range, after: ?m.Range, target: *?m.Range, removing_last
     if (removing_last and before != null and before.?.count == 1 and after == null) {
         return if (target.*) |*own| removeSample(own, before.?.picks[0]) else false;
     }
-    if (before == null or after == null or (before.?.count == 0) != (after.?.count == 0)) {
-        target.* = after;
+    const next = after orelse {
+        target.* = null;
+        return true;
+    };
+    if (before == null or (before.?.count == 0) != (next.count == 0)) {
+        // Colour is pending until the first pick. Commit both together,
+        // keeping an existing recipient's samples and Width.
+        if (next.count == 0) {
+            if (target.* == null or target.*.?.count != 0) target.* = next;
+            return true;
+        }
+        if (next.count != 1) return false;
+        if (target.* == null or target.*.?.count == 0) target.* = .{};
+        target.*.?.add(next.picks[0]) catch return false;
         return true;
     }
     const prev = before.?;
-    const next = after.?;
     const own = if (target.*) |*value| value else return false;
     if ((own.count == 0) != (next.count == 0)) return false;
     if (next.count == 0) {
@@ -1160,7 +1171,7 @@ test "Auto Sync respects the recipient's limit kind and only changes the selecte
         .{ .before = pair, .after = red, .own = broad, .want = wide_red },
         .{ .before = light, .after = null, .own = red, .want = null },
         .{ .before = null, .after = light, .own = red, .want = light },
-        .{ .before = light, .after = red, .own = other, .want = red },
+        .{ .before = light, .after = red, .own = other, .want = .{ .count = 1, .picks = red.picks } },
     }) |case| {
         var before = try m.Set.init(&.{.{ .id = "sky", .components = &.{}, .limit = case.before }});
         defer before.deinit();

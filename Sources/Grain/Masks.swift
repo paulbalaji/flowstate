@@ -276,12 +276,9 @@ package final class MaskSet {
 
     /// What Auto Sync leaves on another photo. When the two can't be combined, its own masks stay.
     static func sync(_ target: MaskRecord?, from before: MaskRecord?, to after: MaskRecord?,
-                     removingLastSample: Bool, skippedLimits: inout Int) -> MaskRecord? {
+                     removingLastSample: Bool, skipped: inout Bool) -> MaskRecord? {
         guard after?.hasSubject != true, before?.hasSubject != true else { return target }
-        var skipped = false
-        let result = merging(target, from: before, to: after, removingLastSample: removingLastSample, skipped: &skipped)
-        if skipped { skippedLimits += 1 }
-        return result
+        return merging(target, from: before, to: after, removingLastSample: removingLastSample, skipped: &skipped)
     }
 
     // A gesture edits the photo it started on. Keep other changes that

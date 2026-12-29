@@ -322,6 +322,8 @@ extension Checks {
         let full = colour([red, green, red, green, red])
         // Columns are Off, Brightness, Colour with a match, without it, full, and a single matching sample.
         let recipients: [MaskLimit?] = [nil, other, own, colour([green]), full, one]
+        let first: [MaskLimit?] = [colour([red], 50), colour([red], 50), colour([green, red, red], 85),
+                                   colour([green, red]), full, colour([red, red])]
         let changes: [(String, MaskLimit?, MaskLimit?, [MaskLimit?])] = [
             ("add", one, pair, [nil, other, colour([green, red, blue], 85), colour([green, blue]), full, pair]),
             ("remove", pair, colour([blue]), [nil, other, colour([green], 85), colour([green]), colour([green, red, green, red]), one]),
@@ -330,11 +332,11 @@ extension Checks {
             ("From", bright, light(30, 77), [nil, light(30, 67), own, colour([green]), full, one]),
             ("To", bright, light(20, 62), [nil, light(16, 62), own, colour([green]), full, one]),
             ("Off", bright, nil, Array(repeating: nil, count: recipients.count)),
-            ("Brightness", one, bright, Array(repeating: bright, count: recipients.count)),
-            ("Colour", bright, one, Array(repeating: one, count: recipients.count)),
+            ("Brightness", one, bright, [bright, other, bright, bright, bright, bright]),
+            ("Colour", bright, one, first),
             ("stop", one, nil, Array(repeating: nil, count: recipients.count)),
-            ("start colour", nil, one, Array(repeating: one, count: recipients.count)),
-            ("start", nil, bright, Array(repeating: bright, count: recipients.count)),
+            ("start colour", nil, one, first),
+            ("start", nil, bright, [bright, other, bright, bright, bright, bright]),
         ]
         let targets = try recipients.map { limit in
             var target = photo
@@ -345,8 +347,8 @@ extension Checks {
             let source = try edits(after)
             let auto = try source.applying(to: targets, fromRaw: photo.isRaw, groups: [], previous: edits(before),
                                            removingLastSample: action == "last")
-            let skipped = ["add": 3, "remove": 4, "last": 4, "Width": 2, "From": 5, "To": 5]
-            try expect(auto.skippedLimits == skipped[action, default: 0], "Skipped limits for \(action)")
+            let skipped = ["Colour": 1, "start colour": 1, "add": 3, "remove": 4, "last": 4, "Width": 2, "From": 5, "To": 5]
+            try expect(auto.skippedLimits.count == skipped[action, default: 0], "Skipped limits for \(action)")
             for i in targets.indices {
                 try expect(try limits(auto.edits[i]) == [expected[i]], "Auto Sync \(action), recipient \(i)")
             }
