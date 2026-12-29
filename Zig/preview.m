@@ -206,7 +206,9 @@ bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, ui
                 id<MTLComputePipelineState> state = pipeline(&passes[i]);
                 if (!state) { [encoder endEncoding]; return false; }
                 [encoder setComputePipelineState:state];
-                [encoder dispatchThreads:MTLSizeMake(i == 0 ? (w + 1) / 2 : w, h, 1)
+                // Votes cover a pair, green one pixel and colour four adjacent pixels.
+                NSUInteger columns = i == 0 ? (w + 1) / 2 : i == 1 ? w : (w + 3) / 4;
+                [encoder dispatchThreads:MTLSizeMake(columns, h, 1)
                    threadsPerThreadgroup:groupSize(state, h)];
             }
             [encoder endEncoding];

@@ -2098,22 +2098,46 @@ kernel void bayerColour(device const ushort *raw [[buffer(0)]], device packed_us
                         device const ushort *green [[buffer(2)]], constant bayer::Sensor &s [[buffer(4)]],
                         uint2 pos [[thread_position_in_grid]]) {
     using namespace bayer;
-    int x = pos.x, y = pos.y, i = y * s.width + x, g = green[i], row = 2 * (y & 1);
-    bool relative = features != 0 && margin(x, y, s) >= 2;
+    int x = 4 * pos.x, y = pos.y, odd = y & 1, row = 2 * odd;
     float n = row ? s.blue : s.red, other = row ? s.red : s.blue;
     float scale = 65535.f / (s.white - s.black);
-    ushort3 pixel;
-    pixel.y = g;
-    if ((x ^ y) & 1) {
-        pixel[row] = pairCode(site(raw, green, x-1, y, s), site(raw, green, x+1, y, s), g, n, s.chroma, relative, scale);
-        pixel[2-row] = pairCode(site(raw, green, x, y-1, s), site(raw, green, x, y+1, s), g, other, s.chroma, relative, scale);
-    } else {
-        pixel[row] = scaled(16 * raw[i], s);
-        pixel[2-row] = diagonalCode(site(raw, green, x-1, y-1, s), site(raw, green, x+1, y+1, s),
-                                     site(raw, green, x+1, y-1, s), site(raw, green, x-1, y+1, s),
-                                     g, pixel[row], other, s.chroma, relative, scale);
+
+    // Two Bayer pairs share the middle column of each row. On blue rows
+    // green comes first, so the centre row starts one site to the left.
+    Site centre[3], above[3], below[3];
+    #pragma unroll
+    for (int k = 0; k < 3; ++k) {
+        int column = x + 2 * k;
+        // Only the first missing column can be needed as a mirror sample.
+        int side = min(column + odd - 1, s.width);
+        centre[k] = site(raw, green, min(column - odd, s.width), y, s);
+        above[k] = site(raw, green, side, y - 1, s);
+        below[k] = site(raw, green, side, y + 1, s);
     }
-    rgb[i] = pixel;
+
+    #pragma unroll
+    for (int k = 0; k < 2; ++k) {
+        int colourX = x + 2 * k + odd, greenX = x + 2 * k + 1 - odd;
+        if (colourX < s.width) {
+            Site c = centre[k + odd];
+            bool relative = features != 0 && margin(colourX, y, s) >= 2;
+            ushort3 pixel;
+            pixel.y = c.g;
+            pixel[row] = c.c;
+            pixel[2-row] = diagonalCode(above[k], below[k+1], above[k+1], below[k],
+                                         c.g, c.c, other, s.chroma, relative, scale);
+            rgb[y * s.width + colourX] = pixel;
+        }
+        if (greenX < s.width) {
+            int i = y * s.width + greenX, g = green[i], side = k + 1 - odd;
+            bool relative = features != 0 && margin(greenX, y, s) >= 2;
+            ushort3 pixel;
+            pixel.y = g;
+            pixel[row] = pairCode(centre[k], centre[k+1], g, n, s.chroma, relative, scale);
+            pixel[2-row] = pairCode(above[side], below[side], g, other, s.chroma, relative, scale);
+            rgb[i] = pixel;
+        }
+    }
 }
 
 struct Rectilinear {
