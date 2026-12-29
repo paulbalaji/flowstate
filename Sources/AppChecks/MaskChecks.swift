@@ -189,7 +189,7 @@ import SwiftUI
     var mixed = try (0..<2).map { try workspacePhoto(root.appending(path: "mixed-\($0).jpg"), bytes: Data([UInt8($0 + 60)]), width: 600, height: 400) }
     let side = MaskRecord(json: #"{"version":1,"orientation":6,"masks":[{"id":"own","name":"Own","components":[{"id":"a","shape":{"linear":{"start":[0.1,0.5],"end":[0.4,0.5]}}}]}]}"#)
     mixed[1].edits.masks = side
-    try catalogue.save(mixed)
+    try catalogue.afterSaves().save(mixed)
     let pair = try Library(catalogue: catalogue)
     for photo in mixed { pair.masks.learnFrame(of: photo, portrait: false) }
     /// Where each mask's gradient starts and ends on the picture you see.

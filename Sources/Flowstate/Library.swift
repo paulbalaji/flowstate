@@ -1121,6 +1121,7 @@ final class Library {
     private static let warmPreview = Task.detached(priority: .utility) { sg_metal_warm() }
 
     convenience init(catalogue: Catalogue) throws {
+        guard !catalogue.saves.running else { throw Failure("Wait for the project to finish saving before reopening it.") }
         try self.init(catalogue: catalogue, loaded: catalogue.loadUpdated(), folders: catalogue.trackedFolders(), filters: catalogue.savedFilters())
     }
 
@@ -2637,8 +2638,9 @@ final class Library {
                 if folder == nil { try await discovery.recheck(reviewed.map(\.url)) }
                 guard generation == jobGeneration else { return }
                 if let initial = reviewed.first {
+                    // Stop keeps copies already checked by this review.
                     try await catalogue.saves.drain()
-                    try Task.checkCancellation()
+                    guard generation == jobGeneration else { return }
                     try catalogue.save(reviewed, admission: "")
                     accepted()
                     photos.append(contentsOf: reviewed)

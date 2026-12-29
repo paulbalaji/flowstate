@@ -52,7 +52,7 @@ import SwiftUI
     lib.paste()
     guard try catalogue.savedPhotos()[1].edits.repairs?.count == 2 else { throw Failure("Lost or duplicated repairs") }
     lib.applyPrevious()
-    let reopened = try Library(catalogue: catalogue)
+    let reopened = try Library(catalogue: catalogue.afterSaves())
     reopened.select(photos[0])
     reopened.send(.develop)
     reopened.beginSettings(.copySettings)
@@ -142,7 +142,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard let preset = presets.scan().presets.first else { throw Failure("Missing personal preset") }
     other.apply(preset)
     guard try other.catalogue.savedPhotos()[0].edits == saved, other.error == nil else { throw Failure("Incomplete personal preset") }
-    let reopened = try Library(catalogue: lib.catalogue)
+    let reopened = try Library(catalogue: lib.catalogue.afterSaves())
     reopened.select(reopened.photos[0])
     reopened.send(.develop)
     guard let snapshot = reopened.active?.snapshots?.first else { throw Failure("No snapshot") }

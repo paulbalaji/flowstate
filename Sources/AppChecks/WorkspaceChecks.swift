@@ -619,7 +619,7 @@ private func checkImportMode() throws {
     guard hasSession else { return false }
     _ = NSApplication.shared
     for panel in ["Lens Corrections", "Basic"] {
-        let lib = try Library(catalogue: catalogue)
+        let lib = try Library(catalogue: catalogue.afterSaves())
         let undo = UndoManager()
         undo.groupsByEvent = false
         lib.undo = undo
@@ -989,7 +989,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     lib.selected = [negative.id, copy.id]
     lib.change(editsOnly: true) { $0.edits.exposure = -1 }
     lib.change { $0.rating = 4 }
-    let next = try Library(catalogue: db)
+    let next = try Library(catalogue: db.afterSaves())
     guard next.upgrade == nil, next.photos.prefix(4).map(\.edits.exposure) == [1, 0, -1, 0],
           next.photos.prefix(4).map(\.rating) == [4, 0, 4, 0] else { throw Failure("An unreadable original lost its edits") }
 }
@@ -1322,7 +1322,7 @@ private enum Interruption { case cancel, abandon, move }
     lib.undo = undo
     lib.ingest([files[0]], destination: nil, photographer: "", tracking: folder)
     try waitFor("Initial folder Add") { lib.job == nil }
-    guard try db.trackedFolders() == [folder], lib.trackingIncludes(day), lib.photos.count == 1 else {
+    guard try db.afterSaves().trackedFolders() == [folder], lib.trackingIncludes(day), lib.photos.count == 1 else {
         throw Failure(lib.error ?? "Add lost the tracked folder")
     }
     for i in 1...3 { try bytes[i].write(to: files[i]) }
@@ -2340,7 +2340,7 @@ private struct LateField: View {
     }
     func untouched(_ what: String) throws {
         guard lib.job == nil, lib.photos.map(\.url) == [first], lib.photos[0].rating == 0, lib.photos[0].flag == .none,
-              lib.trackedFolders.isEmpty, try catalogue.trackedFolders().isEmpty, try catalogue.importDestinations().isEmpty,
+              lib.trackedFolders.isEmpty, try catalogue.afterSaves().trackedFolders().isEmpty, try catalogue.importDestinations().isEmpty,
               try files() == before else { throw Failure("\(what) changed the project or the folder") }
     }
 
@@ -2386,7 +2386,7 @@ private struct LateField: View {
     try waitFor("Add did not finish") { lib.job == nil }
     guard lib.error == nil, lib.photos.count == 4, Set(lib.photos.dropFirst().map(\.url.lastPathComponent)) == Set(before.keys),
           lib.photos.dropFirst().allSatisfy({ $0.url.deletingLastPathComponent().path == folder.path }),
-          try catalogue.trackedFolders().map(\.path) == [folder.path], try files() == before else {
+          try catalogue.afterSaves().trackedFolders().map(\.path) == [folder.path], try files() == before else {
         throw Failure(lib.error ?? "Add did not use the photos where they are")
     }
 
@@ -3002,7 +3002,7 @@ private struct LateField: View {
     // Three, the last import by Cy.
     let three = try stage(["Ann Lee", long, "Cy Moss"]), lib = three.lib, spoken = three.spoken
     defer { three.close() }
-    try lib.catalogue.remember(CardImport.Destination(shoot, subfolder: true), for: "Ann Lee")
+    try lib.catalogue.afterSaves().remember(CardImport.Destination(shoot, subfolder: true), for: "Ann Lee")
     let names = ["From the photo", "Cy Moss", "Ann Lee", long, "Someone new…"]
     try three.open(plain, "Import 2 photos")
     guard order(three, names.sorted()) == names, spoken.isSelected("From the photo") else { throw Failure("Order: \(order(three, names.sorted()))") }
@@ -3105,8 +3105,8 @@ private struct LateField: View {
     }
     let stage = try Stage(base.appending(path: "Project"), photo: first, others: people), lib = stage.lib, spoken = stage.spoken
     defer { stage.close() }
-    try lib.catalogue.remember(CardImport.Destination(gone, subfolder: true), for: "Ann Lee")
-    try lib.catalogue.remember(CardImport.Destination(shoot, subfolder: true), for: "Cy Moss")
+    try lib.catalogue.afterSaves().remember(CardImport.Destination(gone, subfolder: true), for: "Ann Lee")
+    try lib.catalogue.afterSaves().remember(CardImport.Destination(shoot, subfolder: true), for: "Cy Moss")
     try manager.removeItem(at: gone)
     let names = ["From the photo", "Ann Lee", "ann lee", "Cy Moss"], count = lib.photos.count
     var wrong = [String]()
@@ -3382,6 +3382,7 @@ private struct LateField: View {
               lib.photos.last?.url.deletingLastPathComponent().path == (i == 1 ? other : shoot.appending(path: credit)).path else {
             throw Failure(lib.error ?? "Copy used another photographer’s folder")
         }
+        _ = try lib.catalogue.afterSaves()
         guard try Catalogue.fixture(at: project).importDestinations()[""]?.folder.path == [shoot, other, shoot][i].path else {
             throw Failure("A new photographer does not start in the last folder")
         }
@@ -4872,7 +4873,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         throw Failure("Locate Folder opened the wrong review")
     }
     library.cancelPresentation()
-    guard library.locatingFolder == nil, try catalogue.trackedFolders() == [watched] else {
+    guard library.locatingFolder == nil, try catalogue.afterSaves().trackedFolders() == [watched] else {
         throw Failure("Cancelling Locate Folder changed the watch")
     }
     library.possibleMoves = [master]
@@ -6273,6 +6274,7 @@ private func checkImportSafety() throws -> Bool {
     undo.beginUndoGrouping()
     lib.change([photos[0].id]) { $0.edits.exposure = 1 }
     undo.endUndoGrouping()
+    _ = try lib.catalogue.afterSaves()
     guard try Catalogue.fixture(at: folder).load().first(where: { $0.id == photos[0].id })?.edits.exposure == 1 else {
         throw Failure("Edit blocked by replacement")
     }
