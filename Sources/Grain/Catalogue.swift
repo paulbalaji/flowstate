@@ -415,23 +415,25 @@ package final class Catalogue {
     private let location: WriteLocation
     @MainActor package private(set) lazy var saves = Saves(self)
 
-    func saveBatch(_ changes: [Saves.Change]) throws {
+    func saveBatch(_ changes: ArraySlice<Saves.Change>, token: String, retry: Bool) throws {
         guard let first = changes.first else { return }
         var name = first.name
         do {
             guard let openedIdentity, (try? FileStamp(file))?.identity == openedIdentity else {
                 throw Failure("The project was moved or disconnected.")
             }
-            try check(sg_catalogue_begin_batch(db))
+            let result = sg_catalogue_begin_batch(db, retry ? token : nil)
+            guard result >= 0 else { throw failure() }
             defer { sg_catalogue_cancel_batch(db) }
             guard (try? FileStamp(file))?.identity == openedIdentity, atOriginalPath else {
                 throw Failure("The project was moved or disconnected.")
             }
-            for (index, change) in changes.enumerated() {
+            if result == 1 { return }
+            for change in changes {
                 name = change.name
                 try change.write(self)
-                try check(sg_catalogue_saved(db, change.token, index == changes.count - 1))
             }
+            try check(sg_catalogue_saved(db, token))
         } catch {
             throw Failure("Couldn’t save \(name). " + error.localizedDescription)
         }

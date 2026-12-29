@@ -11,10 +11,12 @@ extension Catalogue {
         struct Change: Sendable {
             let submitted = ContinuousClock.now
             let name: String
-            let token = UUID().uuidString
             let write: @Sendable (Catalogue) throws -> Void
         }
         @ObservationIgnored private var changes = [Change]()
+        // Retry exactly the failed batch. The drive may have saved it before
+        // disappearing, and new edits may already be waiting behind it.
+        @ObservationIgnored private var failedBatch: (count: Int, token: String)?
         @ObservationIgnored private var warning: Task<Void, Never>?
         package private(set) var notice: String?
         package private(set) var paused = false
@@ -91,14 +93,20 @@ extension Catalogue {
                 return
             }
             running = true
+            let batch = failedBatch ?? (count: changes.count, token: UUID().uuidString)
+            let retry = failedBatch != nil
             writer.async { [self, changes, connection = Connection(catalogue: catalogue)] in
-                let result = Result { try connection.catalogue.saveBatch(changes) }
-                let count = changes.count
+                let result = Result {
+                    try connection.catalogue.saveBatch(changes.prefix(batch.count), token: batch.token, retry: retry)
+                }
                 DispatchQueue.main.async { [self, connection] in
                     defer { withExtendedLifetime(connection) {} }
                     switch result {
-                    case .success: self.changes.removeFirst(count)
+                    case .success:
+                        failedBatch = nil
+                        self.changes.removeFirst(batch.count)
                     case .failure(let error):
+                        failedBatch = batch
                         let message = error.localizedDescription
                         failure = message
                         refused?(message)
