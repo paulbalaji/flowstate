@@ -2557,6 +2557,8 @@ func menuStep(_ name: String) {
         try stage.write("ab")
         try typeAfterError(lib, in: stage.window, keys: [(8, "c")])
         guard stage.typed == "abc" else { throw Failure("Lost text before clicking \(destination)") }
+        // Escape and the next letter land together, before the workspace is visible again.
+        try waitFor("The error still covers \(destination)") { !stage.spoken.contains("OK") }
         try stage.click(destination)
         try waitFor("Did not reach \(destination)") { destination == "Library" ? !lib.develop : lib.current == lib.photos[1].id }
         let saved = try lib.catalogue.savedPhotos()

@@ -85,10 +85,25 @@ package actor Imaging {
             dragGuide?.trackLimits(true)
         }
     }
+    private let requestedDrag = OSAllocatedUnfairLock<String?>(initialState: nil)
     private var brushDrag: String?
     private var brushInput: (frame: EngineFrame, record: MaskRecord, masks: MaskSet)?
 
-    package func trackBrushDrag(_ digest: String?) {
+    // Publish before SwiftUI can request the first frame. A separate task can
+    // arrive after Fit has already cached a full render for the whole drag.
+    package nonisolated func trackBrushDrag(_ digest: String?) {
+        requestedDrag.withLock { $0 = digest }
+        if digest == nil { Task { await updateBrushDrag() } }
+    }
+
+    private func stopBrushDrag() {
+        requestedDrag.withLock { $0 = nil }
+        updateBrushDrag()
+    }
+
+    private func updateBrushDrag() {
+        let digest = requestedDrag.withLock { $0 }
+        guard digest != brushDrag else { return }
         brushDrag = digest
         dragGuide = digest != nil && activeGuide?.digest == digest ? activeGuide : nil
         brushInput = nil
@@ -101,7 +116,7 @@ package actor Imaging {
     // used to recompute it on every slider change.
     package func returnToGrid() async {
         PhotoBudget.returnToGrid(self)
-        trackBrushDrag(nil)
+        stopBrushDrag()
         await engine.retainOnly(nil)
         guard !Task.isCancelled else { return }
         discardFocus()
@@ -114,14 +129,14 @@ package actor Imaging {
     // The visible canvas and detail tile own their pixels. A later pan
     // can read the native samples again after a large export.
     func releaseNativeSamples() async {
-        trackBrushDrag(nil)
+        stopBrushDrag()
         activePicture?.original = nil
         await engine.releaseNativeSamples()
         context.clearCaches()
     }
 
     package func trimCaches(keeping photo: Photo?) async {
-        trackBrushDrag(nil)
+        stopBrushDrag()
         frames.withLock { cache in
             cache = cache.mapValues { frames in
                 frames.filter { $0.source.digest == photo?.digest && $0.edits == photo?.edits }
@@ -147,6 +162,7 @@ package actor Imaging {
         let masks = photo.edits.masks
         // While dragging, read native coverage over the Fit picture.
         // The settled photo and export apply the limit before reduction.
+        updateBrushDrag()
         let quickLimit = scrubbing && masks?.limited == true && masks?.book == nil && brushDrag == photo.digest
         let guide = quickLimit ? try await savedGuide(photo) : nil
         if let guide, brushDrag == photo.digest { dragGuide = guide }
