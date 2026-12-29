@@ -27,6 +27,12 @@ pub const Input = struct {
     multiple: bool = false,
     reduced: ?reduced_raw.Reduced = null,
 
+    pub fn checkHeader(self: Input) !void {
+        if (self.reduced) |r| {
+            _ = try reduced_raw.scanWidth(if (r.size == .medium) 2 else 1, r.size.width(), r.size.height(), self.payload);
+        } else try @import("cr2_jpeg.zig").decode(self.payload, null);
+    }
+
     // The detail filters use the sensor grid or its counterclockwise turn.
     // Apply the remaining turn or reflection after filtering.
     pub fn grid(self: Input) u16 {
@@ -403,10 +409,15 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
         },
         4 => {
             if (payload.len < 107) return error.DamagedFile;
-            unit = switch (payload[83]) {
-                0x21 => 2,
-                0x22 => 3,
+            const vertical: usize = switch (payload[83]) {
+                0x21 => 1,
+                0x22 => 2,
                 else => return error.ReducedColour,
+            };
+            unit = 1 + vertical;
+            _ = reduced_raw.scanWidth(vertical, stride, rows, payload) catch |err| switch (err) {
+                error.UnsupportedJpeg => return error.ReducedColour,
+                else => return err,
             };
             if (stride % 2 != 0 or rows % 2 != 0 or colour.len < 2) return error.ReducedColour;
             const version = tiff.short(colour, .little);

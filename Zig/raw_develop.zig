@@ -216,10 +216,19 @@ pub export fn sg_raw_check(bytes: ?[*]const u8, len: usize) c_int {
     return decode((bytes orelse return 1)[0..len], null, .{ .built_in = true }, null);
 }
 
+test "Add rejects a CR2 whose primary strip has markers but no JPEG header" {
+    const file = cr2.fixture();
+    _ = try cr2.parse(&file);
+    try std.testing.expectEqual(5, sg_raw_check(&file, file.len));
+}
+
 fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
     if (cr2.parse(data)) |input| {
         if (input.multiple) return 11;
-        const frame = destination orelse return 0;
+        const frame = destination orelse {
+            input.checkHeader() catch return 5;
+            return 0;
+        };
         if (options.imported and (!input.uprightIso100() or options.detail)) return 8;
         if (options.detail and (input.iso < 2500 or input.iso > 8000)) return 9;
         const w, const h = input.dimensions();

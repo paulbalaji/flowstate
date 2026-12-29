@@ -99,19 +99,23 @@ const start = "\xff\xd8\xff\xc4\x00\x44\x00";
 const sof = "\xff\xc3\x00\x11\x0f";
 const scan = "\x00\x02\x11\x00\x03\x11\x00\xff\xda\x00\x0c\x03\x01\x00\x02\x10\x03\x10\x01\x00\x00";
 
-fn unpack(comptime vertical: usize, w: usize, h: usize, regular: usize, count_regular: usize, payload: []const u8, pixels: []Pixel) !void {
+pub fn scanWidth(vertical: usize, w: usize, h: usize, payload: []const u8) !usize {
     if (payload.len < 107) return error.DamagedFile;
     const columns: usize = tiff.short(payload[79..], .big);
     const rows: usize = tiff.short(payload[77..], .big);
-    if (columns == 0 or columns % 2 != 0 or columns * rows != w * h or h % vertical != 0 or
-        regular % 2 != 0 or count_regular * regular >= w) return error.InvalidDimensions;
-    if (pixels.len != @as(usize, w) * h) return error.InvalidDimensions;
+    if (columns == 0 or columns % 2 != 0 or columns * rows != w * h or h % vertical != 0) return error.InvalidDimensions;
     if (!std.mem.startsWith(u8, payload, start) or payload[39] != 1 or
         !std.mem.eql(u8, payload[72..77], sof) or
         payload[81] != 3 or payload[82] != 1 or
         payload[83] != 0x20 + vertical or !std.mem.eql(u8, payload[84..105], scan) or
         !std.mem.endsWith(u8, payload, "\xff\xd9")) return error.UnsupportedJpeg;
 
+    return columns;
+}
+
+fn unpack(comptime vertical: usize, w: usize, h: usize, regular: usize, count_regular: usize, payload: []const u8, pixels: []Pixel) !void {
+    const columns = try scanWidth(vertical, w, h, payload);
+    if (regular % 2 != 0 or count_regular * regular >= w or pixels.len != w * h) return error.InvalidDimensions;
     var tables: [2][1 << 15]jpeg.Code = undefined;
     try jpeg.table(15, 15, payload[7..39], &tables[0]);
     try jpeg.table(15, 15, payload[40..72], &tables[1]);

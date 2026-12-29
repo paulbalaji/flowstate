@@ -2,19 +2,19 @@
 const std = @import("std");
 const jpeg = @import("lossless_jpeg.zig");
 
-pub fn decode(payload: []const u8, dst: []u16) !void {
+pub fn decode(payload: []const u8, dst: ?[]u16) !void {
     return unpack(payload, 3440, 2272, dst);
 }
 
 // The two DC tables precede SOF3. Scan components 1,2,3,4 use tables
 // 0,1,0,1 with unit sampling, predictor 1 and no point transform.
-fn unpack(payload: []const u8, columns: usize, rows: usize, dst: []u16) !void {
+fn unpack(payload: []const u8, columns: usize, rows: usize, dst: ?[]u16) !void {
     const m = try Mosaic.read(payload);
     if (m.bits != 14 or m.components != 4 or m.rows != rows or m.stride != columns * 4) return error.InvalidDimensions;
     // Both strips use the same code lengths, leaving the all-ones prefix free.
     const counts = [_]u8{ 0, 1, 4, 2, 3, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0 };
     if (!std.mem.eql(u8, m.dc[0..16], &counts)) return error.UnsupportedTable;
-    try m.decodeScan(dst);
+    if (dst) |pixels| try m.decodeScan(pixels);
 }
 
 // Canon stores a single predictor stream. Slice boundaries are applied

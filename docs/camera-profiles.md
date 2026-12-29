@@ -8,7 +8,7 @@ A missing Bayer colour transform can use the general pair. Develop says “Colou
 
 ## Other Canon CR2 stills
 
-The primary lossless JPEG can carry two or four interleaved components at 12 or 14 bits. Prediction follows the JPEG rows before the vertical slices are placed on the sensor. A JPEG row holds one or two sensor rows. Each slice starts on the same Bayer phase. SensorInfo gives the crop. The sensor pattern selects the first red row before interpolation. As Shot comes from recognised ColorData records, with equal gains if absent. The covered columns supply black for the mosaic. Reduced 15-bit colour samples have their own chroma and gain reconstruction. The 5D Mark IV keeps its calibration. Other files use the [all-sensors pair](../Zig/camera_profiles.zig) with zero exposure offset.
+The primary lossless JPEG can carry two or four interleaved components at 12 or 14 bits. Prediction follows the JPEG rows before the vertical slices are placed on the sensor. A JPEG row holds one or two sensor rows. Each slice starts on the same Bayer phase. SensorInfo gives the crop. The sensor pattern selects the first red row before interpolation. As Shot comes from recognised ColorData records, with equal gains if absent. The covered columns supply black for the mosaic. Reduced 15-bit colour samples have their own chroma and gain reconstruction. Add checks the JPEG header even when a preview opens. Errors in the compressed samples can still surface in Develop. The 5D Mark IV keeps its calibration. Other files use the [all-sensors pair](../Zig/camera_profiles.zig) with zero exposure offset.
 
 ## Other Canon CR3 stills
 
