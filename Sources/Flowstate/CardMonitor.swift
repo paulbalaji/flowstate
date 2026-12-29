@@ -64,7 +64,7 @@ struct CardMonitor: ViewModifier {
     }
 
     private func didRenameVolume(_ event: Notification) {
-        guard let old = event.userInfo?[NSWorkspace.volumeOldURLUserInfoKey] as? URL,
+        guard let old = event.userInfo?[NSWorkspace.oldVolumeURLUserInfoKey] as? URL,
               let volume = event.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL else { return }
         Task { await PhotoBudget.renamed(old, to: volume) }
     }
