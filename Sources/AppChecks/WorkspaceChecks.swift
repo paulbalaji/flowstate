@@ -4640,7 +4640,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     undo.undo()
     lib.select(second)
     grouped { lib.paste() }
-    guard profiles() == [.mono, .mono, .colour] else { throw Failure("Paste Monochrome") }
+    guard profiles() == [.mono, .mono, .colour], try catalogue.savedPhotos().map(\.edits) == lib.photos.map(\.edits) else {
+        throw Failure("Paste Monochrome")
+    }
 
     // A selected slider remains the keyboard target when the photo changes.
     func tint(_ photo: Photo) -> AdjustmentTarget {
