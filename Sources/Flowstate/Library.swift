@@ -725,7 +725,7 @@ final class Library {
         } else if replacement != nil { replacement = nil }
         else if originalSearch != nil { originalSearch = nil }
         else if subsetAction != nil { subsetAction = nil }
-        else if upgrade != nil { upgrade = nil }
+        else if upgrade != nil { dismissUpgrade() }
         else if presetTrial != nil { endTrial() }
         else if sheet == .classicImport { closeClassic() }
         else if sheet == nil, exportSummary != nil { unreadExports.removeLast() }
@@ -853,10 +853,17 @@ final class Library {
     private var pendingBalances = [String: [Int]]()
     @ObservationIgnored private var unorientedCopies = [URL: [Int]]()
 
+    private func dismissUpgrade() {
+        do {
+            try catalogue.dismissUpgrade()
+            upgrade = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
     func showUpdated() {
         let show = upgrade?.count ?? 0
-        upgrade = nil
-        guard show > 0 else { return }
+        dismissUpgrade()
+        guard upgrade == nil, show > 0 else { return }
         send(.grid)
         clearFilters()
         scope = .updated

@@ -418,13 +418,16 @@ package final class Catalogue {
     private let rendering: Int
 
     // A restored backup can have the same path and photos but is a different file.
-    package var positionKey: String? {
+    package var positionKey: String? { positionKey(for: rendering) }
+
+    package func positionKey(for version: Int) -> String? {
         guard let identity = openedIdentity, let volume = location.uuid else { return nil }
-        return "position.\(volume).\(identity.inode).\(rendering)"
+        return "position.\(volume).\(identity.inode).\(version)"
     }
 
     private var schemaBackup: URL?
-    package struct Upgrade {
+    package struct Upgrade: Codable {
+        package let previous: Int
         package let slots: Set<Int>
         package let rawReview: Set<Int>
         package let changedRAW: [String: Int]
@@ -433,6 +436,12 @@ package final class Catalogue {
         package var count: Int { slots.count }
     }
     package private(set) var upgrade: Upgrade?
+
+    package func dismissUpgrade() throws {
+        guard upgrade != nil else { return }
+        try check(sg_catalogue_dismiss_update(db))
+        upgrade = nil
+    }
 
     /// A disposable project shared by checks and local tools.
     package static func fixture(at root: URL) throws -> Catalogue {
@@ -576,6 +585,7 @@ package final class Catalogue {
         }
         upgrade = nil
         var photos = [Photo](), changes = [Photo]()
+        var previous = 1
         var affected = Set<Int>(), formerPairs = Set<PathKey>(), rawReview = Set<Int>()
         var changedRAW = [String: Int](), uncertainRAW = [String: Int]()
         var checked = Set<String>(), colour = [String: Bool]()
@@ -583,6 +593,7 @@ package final class Catalogue {
         try readPhotos { original, record in
             var photo = original
             if photo.renderingVersion < rendering {
+                previous = max(previous, photo.renderingVersion)
                 var profile: String?
                 if photo.renderingVersion < 3 && rendering >= 3 {
                     if photo.isRaw {
@@ -626,9 +637,19 @@ package final class Catalogue {
                 }
             }
             let backup = try schemaBackup ?? backupBeforeUpdate(to: rendering)
-            try save(changes)
-            upgrade = Upgrade(slots: affected, rawReview: rawReview, changedRAW: changedRAW,
-                              uncertainRAW: uncertainRAW, backup: backup)
+            let notice = Upgrade(previous: previous, slots: affected, rawReview: rawReview, changedRAW: changedRAW,
+                                 uncertainRAW: uncertainRAW, backup: backup)
+            try save(changes, notice: notice)
+            upgrade = notice
+        } else {
+            guard let rows = sg_catalogue_update_notice(db) else { throw failure() }
+            defer { sg_catalogue_rows_close(rows) }
+            if let data = try next(rows) {
+                let notice = try JSONDecoder().decode(Upgrade.self, from: data)
+                guard notice.slots.allSatisfy(photos.indices.contains), notice.rawReview.allSatisfy(photos.indices.contains)
+                else { throw Failure("Cannot read the list of photos affected by the update.") }
+                upgrade = notice
+            }
         }
         closeInBackground = true
         return photos
@@ -814,7 +835,7 @@ package final class Catalogue {
         try check(sg_catalogue_commit(db))
     }
 
-    package func save(_ photos: [Photo], admission pending: String? = nil) throws {
+    package func save(_ photos: [Photo], admission pending: String? = nil, notice: Upgrade? = nil) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         var books = [OpaquePointer?]()
@@ -846,10 +867,11 @@ package final class Catalogue {
         let order = importOrder.isEmpty ? [] : photos.map { importOrder[$0.id] ?? 0 }
         let edited = photos.compactMap { $0.classicID != nil && $0.edits != $0.initialEdits ? $0.classicID : nil }
         let ids = edited.isEmpty ? nil : String(decoding: try encoder.encode(edited), as: UTF8.self)
+        let message = try notice.map { String(decoding: try encoder.encode($0), as: UTF8.self) }
         try order.withUnsafeBufferPointer { rows in
             try withExtendedLifetime(photos) {
                 try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count, pending,
-                                            rows.isEmpty ? nil : rows.baseAddress, books, books.count, ids))
+                                            rows.isEmpty ? nil : rows.baseAddress, books, books.count, ids, message))
             }
         }
     }

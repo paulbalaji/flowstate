@@ -111,6 +111,7 @@ import os
             try checkPackage(packaged, root)
             print("PASS the packaged app opens its window, keeps to its own home and quits")
         }
+        check("an interrupted update keeps the backup, notice, selection and target") { try checkInterruptedUpdate(root); return true }
         try checkUpdatedPhotos(root)
         print("PASS upgrade review lists only changed edits and protects unreadable originals")
         // 449 starts with virtual copy, export and Undo. 6 also exercises Redo.
@@ -933,6 +934,33 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     record["exifOrientation"] = orientation
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+}
+
+@MainActor private func checkInterruptedUpdate(_ root: URL) throws {
+    let file = root.appending(path: "Interrupted.flowstate")
+    let prior = try Catalogue.project(file, cache: root, create: true, rendering: 3)
+    let first = try workspacePhoto(root.appending(path: "a.jpg"), bytes: Data([1]), version: 3)
+    var second = try workspacePhoto(root.appending(path: "b.jpg"), bytes: Data([2]), width: 3000, height: 2000, version: 3)
+    second.edits.finishing = FinishingEdits()
+    second.edits.finishing?.grain = 40
+    second.albums.insert("Print")
+    try prior.save([first, second])
+    let before = try Library(catalogue: prior)
+    before.select(second)
+    before.targetCollection = "Print"
+    before.savePosition()
+    func open() throws -> Library { try Library(catalogue: Catalogue.project(file, cache: root)) }
+    let updated = try open()
+    guard updated.upgrade?.slots == [1] else { throw Failure("The update missed the edited photo") }
+    // Stop after committing the update, before the user sees the notice.
+    let next = try open()
+    var lost = [String]()
+    if updated.current != second.id || updated.targetCollection != "Print" { lost.append("selection or target") }
+    if next.upgrade?.backup != updated.upgrade?.backup || next.upgrade?.slots != [1] { lost.append("notice") }
+    guard lost.isEmpty else { throw Failure("Interrupted update lost " + lost.joined(separator: ", ")) }
+    next.showUpdated()
+    guard next.visible.map(\.id) == [second.id] else { throw Failure("Lost After update") }
+    guard try open().upgrade == nil else { throw Failure("Dismissed update came back") }
 }
 
 @MainActor private func checkUpdatedPhotos(_ root: URL) throws {

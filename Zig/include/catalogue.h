@@ -108,7 +108,9 @@ int64_t sg_brush_version(void);
 int32_t sg_catalogue_brushes(sg_catalogue *, const struct sg_masks *, struct sg_brush_book **out);
 int32_t sg_catalogue_save(sg_catalogue *catalogue, const uint8_t *data, size_t length,
                           const uint8_t *defaults, size_t size, const char *pending, const int64_t *reserved,
-                          const struct sg_brush_book *const *books, size_t count, const char *edited);
+                          const struct sg_brush_book *const *books, size_t count, const char *edited, const char *notice);
+sg_catalogue_rows *sg_catalogue_update_notice(sg_catalogue *catalogue);
+int32_t sg_catalogue_dismiss_update(sg_catalogue *catalogue);
 void sg_catalogue_rows_close(sg_catalogue_rows *rows);
 
 sg_catalogue_rows *sg_catalogue_import_destinations(sg_catalogue *catalogue);

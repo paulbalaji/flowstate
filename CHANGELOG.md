@@ -29,6 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Updating a project keeps the selected photo and target collection. If interrupted, flowstate reuses a matching backup and shows the update notice again until you dismiss it.
+- With the original offline, Loupe can show a brushed JPEG saved only in Grid. If there’s no saved picture with the strokes, Loupe explains how to see them.
 - At Fit, Develop now shows the same sharpening as the export once you stop adjusting a RAW photo.
 - After you dismiss an error, typing in Search no longer flags or rates the photo.
 - Reopening Import straight after Add leaves the photos you just added unticked.

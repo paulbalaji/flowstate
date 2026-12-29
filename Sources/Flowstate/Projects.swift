@@ -563,9 +563,11 @@ struct ProjectActions: View {
 // the digest distinguishes an original from a new file at the same path.
 struct ProjectPosition: Codable {
     static func read(_ catalogue: Catalogue) -> Self? {
-        guard catalogue.upgrade == nil, let key = catalogue.positionKey,
-              let data = UserDefaults.standard.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: data)
+        func saved(_ key: String?) -> Self? {
+            guard let key, let data = UserDefaults.standard.data(forKey: key) else { return nil }
+            return try? JSONDecoder().decode(Self.self, from: data)
+        }
+        return saved(catalogue.positionKey) ?? catalogue.upgrade.flatMap { saved(catalogue.positionKey(for: $0.previous)) }
     }
 
     let scope: Scope
