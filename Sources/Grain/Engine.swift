@@ -324,6 +324,9 @@ private final class NativeGuides: @unchecked Sendable {
 // Prepare apart from the actor that draws previews. A cancelled request
 // leaves the queue before opening the original.
 package actor EngineQueue {
+    private weak var maskGuide: BrushGuide?
+    func share(_ guide: BrushGuide) { maskGuide = guide }
+
     nonisolated let reductions: RawPreviews
 
     init(previews: URL) { reductions = RawPreviews(previews) }
@@ -411,7 +414,7 @@ package actor EngineQueue {
     private var preparingGuides = false
 
     package func prepareGuides(_ photo: Photo, rect: CGRect, scene: Bool) async {
-        guard let frame = decoded(photo.digest), frame.suits(photo.edits), !Task.isCancelled, !preparingGuides else { return }
+        guard photo.edits.masks?.limited != true, let frame = decoded(photo.digest), frame.suits(photo.edits), !Task.isCancelled, !preparingGuides else { return }
         preparingGuides = true
         defer { preparingGuides = false }
         if original?.guides?.rect != rect || original?.guides?.edits != photo.edits {
@@ -427,7 +430,7 @@ package actor EngineQueue {
     }
 
     package func guidedImage(_ photo: Photo, rect: CGRect) throws -> CGImage? {
-        guard decoded(photo.digest)?.suits(photo.edits) == true, let guides = original?.guides, guides.rect == rect else { return nil }
+        guard photo.edits.masks?.limited != true, decoded(photo.digest)?.suits(photo.edits) == true, let guides = original?.guides, guides.rect == rect else { return nil }
         return try guides.image(photo.edits)
     }
 
@@ -456,9 +459,14 @@ package actor EngineQueue {
         return try autoreleasepool {
             let glow = try light(for: photo)
             let image: CIImage
-            if let live = try original?.section?.preview.section(photo.edits, light: glow, device: base.texture.device) {
+            var prepared: MaskSet?
+            if let record = photo.edits.masks, record.limited {
+                guard let maskGuide, maskGuide.matches(photo) else { return nil }
+                prepared = try maskGuide.prepared(record)
+            }
+            if let live = try original?.section?.preview.section(photo.edits, light: glow, device: base.texture.device, prepared: prepared) {
                 image = live
-            } else if changingColour {
+            } else if changingColour || prepared != nil {
                 return nil
             } else if let guides = original?.guides, guides.rect == rect,
                       let live = try guides.texture(photo.edits, light: glow, device: base.texture.device) {
@@ -652,7 +660,7 @@ package actor EngineQueue {
         let result = try await reduce(photo, retain: .none, grid: imaging, refine: refine)
         let prepared = frame(photo)
         guard let original = result.original,
-              photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.book == nil,
+              photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.needsPlane != true,
               let fit = try await gridFit(photo, original, imaging) else { return (prepared, nil) }
         return (prepared, try imaging.gridImage(fit))
     }
@@ -1062,7 +1070,7 @@ extension EngineQueue {
         }
         // Brush and Subject already need the full finished picture. Keep
         // that instead of a second scene, and still check the original.
-        if photo.edits.masks?.book != nil {
+        if photo.edits.masks?.needsPlane == true {
             if panning, let image = pan?.painted {
                 do {
                     guard try Imaging.digest(photo.url) == photo.digest else { throw Failure.changedOriginal }

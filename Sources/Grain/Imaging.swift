@@ -73,16 +73,19 @@ extension Edits {
 
 extension MaskRecord {
     // Every picture with these is drawn from the original, so Fit is sharp from the start.
-    var needsOriginal: Bool { book != nil && (!hasSubject || book?.guided == true) }
+    var needsOriginal: Bool { limited || book != nil && (!hasSubject || book?.guided == true) }
 }
 
 package actor Imaging {
     private var livePicture: PicturePreview?
+    weak var activeGuide: BrushGuide?
+    private var dragGuide: BrushGuide?
     private var brushDrag: String?
     private var brushInput: (frame: EngineFrame, record: MaskRecord, masks: MaskSet)?
 
     package func trackBrushDrag(_ digest: String?) {
         brushDrag = digest
+        dragGuide = nil
         brushInput = nil
     }
 
@@ -135,7 +138,11 @@ package actor Imaging {
         let release = await startCanvas(photo)
         defer { release() }
         let masks = photo.edits.masks
-        let native = masks?.needsOriginal == true
+        // While dragging, read native coverage over the Fit picture.
+        // The settled photo and export apply the limit before reduction.
+        let quickLimit = masks?.limited == true && masks?.book == nil && brushDrag == photo.digest
+        if quickLimit { dragGuide = try await savedGuide(photo) }
+        let native = masks?.needsOriginal == true && !quickLimit
         // Coalesce cold requests with preparation for the inspector. The
         // actor stays available for thumbnails while the original loads.
         if photo.isRaw, !hasEngineFrame(photo) {
@@ -174,6 +181,7 @@ package actor Imaging {
             }
             if let livePicture, livePicture.opaque {
                 let prepared = try masks.flatMap { record -> MaskSet? in
+                    if quickLimit, let dragGuide { return try dragGuide.prepared(record) }
                     guard let book = record.book else { return nil }
                     let set = try MaskSet(record)
                     try BrushGuide(width: livePicture.width, height: livePicture.height, rgba: nil).bind(set.handle, book: book)
@@ -319,7 +327,7 @@ package actor Imaging {
         if let exact = try await savedThumbnail(photo) { return exact }
         if let url = try loupeFile(photo), let image = Self.read(url, edge: 640) { return Preview(image) }
         // Grid draws a brush or a Subject from the original too. A saved RAW lacks the highlights a mask can bring back.
-        guard photo.edits.masks?.book == nil, !photo.mayHaveAlpha else { return nil }
+        guard photo.edits.masks?.needsPlane != true, !photo.mayHaveAlpha else { return nil }
         // The RAW settings already in a saved picture have to match.
         let saved = photo.isRaw ? engineProxy(photo) : file(neutralKey(photo, lens: photo.edits.lens))
         guard let saved, let proxy = Self.read(saved, edge: photo.edits.needsDetail ? 2048 : 640) else { return nil }
@@ -980,7 +988,7 @@ package actor Imaging {
     // launch a second decode or cache this as the final Develop picture.
     @concurrent package nonisolated func openingPreview(_ photo: Photo) async throws -> (image: CGImage, size: CGSize)? {
         try Task.checkCancellation()
-        guard photo.edits.masks?.book == nil, !photo.needsDetails, !photo.pendingBalance, !hasEngineFrame(photo),
+        guard photo.edits.masks?.needsPlane != true, !photo.needsDetails, !photo.pendingBalance, !hasEngineFrame(photo),
               engineFailure(photo) == nil else { return nil }
         let complete = photo.edits == (photo.isRaw ? Self.baked(photo.edits) : Edits())
         let edge = complete || photo.edits.needsDetail ? 2048 : 640
@@ -1061,7 +1069,7 @@ package actor Imaging {
     private func previousRAW(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool) throws -> CGImage? {
         guard let rendering = photo.rendering, let latest = rendering.earlier else { return nil }
         // A brush needs the original.
-        let geometryOnly = geometryOnly || photo.edits.masks?.book != nil
+        let geometryOnly = geometryOnly || photo.edits.masks?.needsPlane == true
         let proxyEdge = photo.edits.needsDetail ? 2048 : edge
         var prior = photo
         func proxy(_ edits: Edits) -> CGImage? {
@@ -1181,7 +1189,9 @@ package actor Imaging {
             _ = try Self.verifiedOriginal(photo)
             try checkMemory(painted.width, painted.height)
             frame = painted
-            masks = try brushMasks(edits, on: painted)
+            if record.limited, let activeGuide, activeGuide.matches(photo) {
+                masks = try activeGuide.prepared(record)
+            } else { masks = try brushMasks(edits, on: painted) }
         } else {
             let input = try EngineFrame.forExport(Self.verifiedOriginal(photo), edits: edits, imaging: self)
             frame = try input.0.repaired(edits.repairs)
@@ -1235,14 +1245,15 @@ package actor Imaging {
             let edits = photo.edits
             // A brush is rasterised on the original, including its guide.
             // Reduce after applying edits, never paint on a JPEG proxy.
-            if let record = edits.masks, record.book != nil, !geometryOnly {
+            if let record = edits.masks, record.needsPlane, !geometryOnly {
                 if photo.isRaw, edge == 2048, brushDrag == photo.digest, record.needsOriginal {
                     return try brushPreview(photo, record: record, painted: painted)
                 }
                 if let painted {
                     // As for export, verify the bytes even on a native hit.
                     _ = try Self.verifiedOriginal(photo)
-                    return try develop(painted, edits: edits, edge: edge)
+                    let guide = record.limited && activeGuide?.matches(photo) == true ? activeGuide : nil
+                    return try develop(painted, edits: edits, edge: edge, prepared: guide?.prepared(record))
                 }
                 return try exportFrame(photo, edge: edge, format: .RGBA8).image
             }

@@ -84,6 +84,117 @@ final class MaskSession {
     private var sideways = [String: Bool]()
     let brush = BrushTool()
     var guide: BrushGuide?
+    private(set) var picking = false
+    private(set) var cursor = CGPoint(x: 0.5, y: 0.5)
+    private var pickStart: CGPoint?
+    private var pickPhoto: Photo.ID?
+
+    enum Mode: String, CaseIterable { case off = "Off", brightness = "Brightness", colour = "Colour" }
+    var mode: Mode {
+        if picking { return .colour }
+        guard let limit = selected?.limit else { return .off }
+        return limit.picks.isEmpty ? .brightness : .colour
+    }
+
+    func chooseLimit(_ mode: Mode) {
+        guard !dragging, let mask = selectedIndex, let photo else { return }
+        pending = nil
+        if mode == .colour {
+            guard (selected?.limit?.picks.count ?? 0) < 5 else { return }
+            brush.close()
+            (picking, pickPhoto, quiet) = (true, photo.id, false)
+            cursor = CGPoint(x: 0.5, y: 0.5)
+            announce("Click or drag to sample a colour. Use the arrow keys and Return.")
+        } else {
+            stopPicking()
+            send(.limit(mask: mask, mode == .brightness ? MaskLimit() : nil))
+            (shaped, quiet) = (true, false)
+        }
+    }
+
+    func stopPicking() {
+        guard picking else { return }
+        picking = false
+        pickStart = nil
+        pickPhoto = nil
+    }
+
+    func changeLimit(_ key: WritableKeyPath<MaskLimit, Double>, _ value: Double) {
+        guard !dragging, let mask = selectedIndex, var next = selected?.limit else { return }
+        next[keyPath: key] = value
+        if key == \.low { next.low = min(next.low, next.high) }
+        if key == \.high { next.high = max(next.high, next.low) }
+        (sliding, shaped, quiet) = (true, true, false)
+        stage(.limit(mask: mask, next))
+    }
+
+    func removeSample(_ index: Int) {
+        guard let mask = selectedIndex, var next = selected?.limit, next.picks.indices.contains(index) else { return }
+        next.picks.remove(at: index)
+        send(.limit(mask: mask, next.picks.isEmpty ? nil : next))
+        if next.picks.isEmpty { stopPicking() }
+    }
+
+    func startPick(_ p: CGPoint, in size: CGSize) {
+        guard picking, guide != nil else { return }
+        movePick(p, in: size)
+        pickStart = cursor
+    }
+
+    func movePick(_ p: CGPoint, in size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        cursor = CGPoint(x: min(1, max(0, p.x / size.width)), y: min(1, max(0, p.y / size.height)))
+    }
+
+    private func sample() -> [Float]? {
+        guard let guide, let photo, photo.id == pickPhoto, guide.matches(photo) else { return nil }
+        return frame?.sample(guide, from: pickStart ?? cursor, to: cursor, in: CGSize(width: 1, height: 1))
+    }
+
+    func finishPick() {
+        guard picking, pickStart != nil, let mask = selectedIndex else { return }
+        let rgb = sample()
+        pickStart = nil
+        guard let rgb else { host?.status = "Choose a colour inside the original photo."; return }
+        var next = selected?.limit ?? MaskLimit()
+        if next.picks.isEmpty { next = MaskLimit() }
+        guard next.picks.count < 5 else { return }
+        next.picks.append(rgb)
+        send(.limit(mask: mask, next))
+        (shaped, quiet) = (true, false)
+        announce("Sample \(next.picks.count) of 5, \(Self.channels(rgb))")
+        if next.picks.count == 5 { stopPicking() }
+    }
+
+    static func channels(_ rgb: [Float]) -> String {
+        "Red \(Int(rgb[0].rounded())), green \(Int(rgb[1].rounded())), blue \(Int(rgb[2].rounded()))"
+    }
+
+    private func announce(_ message: String) {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                             userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    func pickKey(_ event: NSEvent) -> Bool {
+        guard picking, event.modifierFlags.isDisjoint(with: [.command, .control, .option]) else { return false }
+        let step = event.modifierFlags.contains(.shift) ? 0.1 : 0.01
+        switch event.keyCode {
+        case 123: cursor.x = max(0, cursor.x - step)
+        case 124: cursor.x = min(1, cursor.x + step)
+        case 125: cursor.y = min(1, cursor.y + step)
+        case 126: cursor.y = max(0, cursor.y - step)
+        case 36, 76:
+            if !event.isARepeat, pickStart == nil { pickStart = cursor; finishPick() }
+            return true
+        case 53: stopPicking(); return true
+        default: return false
+        }
+        if let rgb = sample() {
+            announce("\(Int((cursor.x * 100).rounded()))% across, \(Int((cursor.y * 100).rounded()))% down. \(Self.channels(rgb))")
+        }
+        return true
+    }
+
     var colour: OverlayColour = .red
     var renaming: String?
 
@@ -123,7 +234,7 @@ final class MaskSession {
         return record
     }
 
-    var dragging: Bool { drag != nil || brush.drawing }
+    var dragging: Bool { drag != nil || brush.drawing || pickStart != nil }
     var newBrush: Bool {
         if case .new = brush.target { return true }
         return false
@@ -148,6 +259,7 @@ final class MaskSession {
     // MARK: Changing
 
     func select(mask: String, part: String? = nil) {
+        stopPicking()
         cancelSubject()
         if maskID != mask || part != nil { partID = part }
         maskID = mask
@@ -189,6 +301,7 @@ final class MaskSession {
     }
 
     func armBrush(part: MaskCombine? = nil) {
+        stopPicking()
         cancelSubject()
         guard !newer, !sliding, part == nil || selected?.locked == false else { return }
         cancelDrag()
@@ -206,12 +319,13 @@ final class MaskSession {
     }
 
     func restoreGuide() async {
-        guard let photo, let host, guide == nil else { return }
+        guard let photo, let host, guide?.matches(photo) != true else { return }
+        guide = nil
         do {
-            let next = try await host.viewer.savedGuide(photo)
+            let next = try await host.viewer.savedGuide(photo, picking: picking)
             if !Task.isCancelled, self.photo?.digest == photo.digest { guide = next }
         } catch {
-            if !Task.isCancelled { host.status = error.localizedDescription }
+            if !Task.isCancelled { stopPicking(); host.status = error.localizedDescription }
         }
     }
 
@@ -270,6 +384,7 @@ final class MaskSession {
     }
 
     func selectSubject(part: MaskCombine? = nil) {
+        stopPicking()
         cancelSubject()
         guard !newer, !dragging, !sliding, let source = photo, let imaging = host?.viewer,
               part == nil || selected?.locked == false else { return }
@@ -293,6 +408,7 @@ final class MaskSession {
     }
 
     func arm(radial: Bool, part: MaskCombine? = nil) {
+        stopPicking()
         cancelSubject()
         cancelDrag()
         guard !newer, part == nil || selected?.locked == false else { return }
@@ -305,6 +421,7 @@ final class MaskSession {
     }
 
     func close() {
+        stopPicking()
         cancelSubject()
         cancelDrag()
         brush.close()
@@ -318,6 +435,7 @@ final class MaskSession {
     func handle(_ key: WorkspaceShortcut) -> Bool {
         switch key {
         case .escape:
+            if picking { stopPicking(); return true }
             // First the drag, then the gradient about to be drawn. After that Escape closes Masking.
             if cancelDrag() { return true }
             if brush.armed { brush.close(); shaped = false; return true }
@@ -425,6 +543,7 @@ final class MaskSession {
     }
 
     func finish() {
+        if pickStart != nil { stopPicking() }
         brush.finish(in: self)
         release()
         if sliding { finishSlider() }
@@ -443,6 +562,7 @@ final class MaskSession {
     /// True when there was something to call off.
     @discardableResult
     func cancelDrag() -> Bool {
+        if picking { stopPicking(); return true }
         if brush.drawing { brush.discard(); return true }
         guard let drag else { return false }
         self.drag = nil

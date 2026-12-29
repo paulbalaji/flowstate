@@ -197,12 +197,12 @@ final class PicturePreview {
 
     // The part on screen at 100%, wherever crop and Transform have moved it.
     // Nil when the edits need the whole photo. Glow takes its light from the photo at Fit.
-    func section(_ edits: Edits, light: PicturePreview?, device: MTLDevice) throws -> CIImage? {
+    func section(_ edits: Edits, light: PicturePreview?, device: MTLDevice, prepared: MaskSet? = nil) throws -> CIImage? {
         guard let camera else { return nil }
         var settings = camera.settings(edits)
-        return try edits.withEngineSettings(edge: 0, raw: true) { develop in
+        return try edits.withEngineSettings(edge: 0, raw: true, prepared: prepared) { develop in
             // Saved brushes and Subject need coverage from the full image.
-            if develop.pointee.masks != nil, edits.masks?.book != nil { return nil }
+            if prepared == nil, develop.pointee.masks != nil, edits.masks?.needsPlane == true { return nil }
             guard sg_preview_local(develop) else { return nil }
             settings.develop = develop
             return try Self.image(device, width: width, height: height) { target in

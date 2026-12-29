@@ -26,10 +26,17 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     package static func == (lhs: Self, rhs: Self) -> Bool { lhs.json == rhs.json && lhs.brushFailure == rhs.brushFailure && lhs.maskWarning == rhs.maskWarning }
     package func hash(into hasher: inout Hasher) { hasher.combine(json) }
 
-    package init(json: String) { self.json = json }
+    let limited: Bool
+    var needsPlane: Bool { limited || book != nil }
+
+    package init(json: String) {
+        self.json = json
+        struct Header: Decodable { let version: UInt32 }
+        limited = (try? JSONDecoder().decode(Header.self, from: Data(json.utf8)))?.version == 2
+    }
 
     package init(from decoder: any Decoder) throws {
-        json = try decoder.singleValueContainer().decode(String.self)
+        self.init(json: try decoder.singleValueContainer().decode(String.self))
     }
 
     package func encode(to encoder: any Encoder) throws {
@@ -74,12 +81,37 @@ package struct MaskPart: Identifiable, Equatable, Sendable {
     package let gradient: MaskGradient?
 }
 
+package struct MaskLimit: Equatable, Sendable {
+    package var low = 0.0, high = 100.0, width = 50.0
+    package var picks: [[Float]] = []
+    package init() {}
+
+    fileprivate init(_ raw: sg_mask_limit) {
+        (low, high, width) = (Double(raw.low), Double(raw.high), Double(raw.width))
+        picks = withUnsafeBytes(of: raw.picks) { bytes in
+            let rgb = bytes.bindMemory(to: Float.self)
+            return (0..<Int(raw.count)).map { Array(rgb[3 * $0 ..< 3 * $0 + 3]) }
+        }
+    }
+
+    fileprivate var raw: sg_mask_limit {
+        var value = sg_mask_limit()
+        (value.low, value.high, value.width, value.count) = (Float(low), Float(high), Float(width), UInt32(picks.count))
+        withUnsafeMutableBytes(of: &value.picks) { bytes in
+            let rgb = bytes.bindMemory(to: Float.self)
+            for (i, channel) in picks.joined().enumerated() { rgb[i] = channel }
+        }
+        return value
+    }
+}
+
 package struct MaskItem: Identifiable, Equatable, Sendable {
     package let id, name: String
     /// What a mask was made with when this version cannot read it.
     package let lockedKind: String?
     package let enabled, invert: Bool
     package let amount: Double
+    package let limit: MaskLimit?
     package let parts: [MaskPart]
     /// In the order of `MaskSlider.all`.
     package let values: [Double]
@@ -124,6 +156,7 @@ package enum MaskChange: Sendable {
     case invertPart(mask: Int, part: Int), deletePart(mask: Int, part: Int)
     case duplicate(mask: Int), delete(mask: Int), reorder(mask: Int, to: Int)
     case rename(mask: Int, String), enable(mask: Int), invert(mask: Int)
+    case limit(mask: Int, MaskLimit?)
     case amount(mask: Int, Double), slide(mask: Int, slider: Int, Double), reset(mask: Int)
 }
 
@@ -177,7 +210,7 @@ package final class MaskSet {
                                 gradient: part.editable ? MaskGradient(part.gradient) : nil)
             }
             return MaskItem(id: item.id.text, name: item.name.text, lockedKind: item.locked ? item.kind.text : nil,
-                            enabled: item.enabled, invert: item.invert, amount: item.amount, parts: parts,
+                            enabled: item.enabled, invert: item.invert, amount: item.amount, limit: item.limit.map { MaskLimit($0.pointee) }, parts: parts,
                             values: MaskSlider.all.map { sg_masks_value(handle, index, $0.id) })
         }
     }
@@ -200,6 +233,12 @@ package final class MaskSet {
         case .rename(let mask, let text): (raw.action, raw.mask, name) = (SG_MASK_RENAME, mask, Array(text.utf8))
         case .enable(let mask): (raw.action, raw.mask) = (SG_MASK_ENABLE, mask)
         case .invert(let mask): (raw.action, raw.mask) = (SG_MASK_INVERT, mask)
+        case .limit(let mask, let value):
+            guard (value?.picks.count ?? 0) <= 5, value?.picks.allSatisfy({ $0.count == 3 }) != false else {
+                throw Failure("Choose up to five colours.")
+            }
+            (raw.action, raw.mask, raw.limited) = (SG_MASK_LIMIT, mask, value != nil)
+            if let value { raw.limit = value.raw }
         case .amount(let mask, let value): (raw.action, raw.mask, raw.value) = (SG_MASK_AMOUNT, mask, value)
         case .slide(let mask, let slider, let value):
             (raw.action, raw.mask, raw.slider, raw.value) = (SG_MASK_SLIDE, mask, slider, value)
@@ -322,6 +361,15 @@ package struct MaskFrame: Equatable, Sendable {
         return withView { body($0, CGFloat($1) / size.width, CGFloat($2) / size.height) } ?? nil
     }
 
+    package func sample(_ guide: BrushGuide, from start: CGPoint, to end: CGPoint, in size: CGSize) -> [Float]? {
+        guard let bytes = guide.rgba, guide.width == width, guide.height == height else { return nil }
+        return withPoints(size) { view, x, y in
+            var rgb = [Float](repeating: 0, count: 3)
+            let a = sg_mask_point(x: start.x * x, y: start.y * y), b = sg_mask_point(x: end.x * x, y: end.y * y)
+            return sg_mask_pick(view, bytes, a, b, &rgb) ? rgb : nil
+        }
+    }
+
     /// The result's size in pixels.
     package var size: CGSize { withView { CGSize(width: $1, height: $2) } ?? .zero }
 
@@ -374,11 +422,11 @@ package struct MaskFrame: Equatable, Sendable {
     /// One mask's coverage, in a colour for the photo or in grey for the list.
     package func paint(_ record: MaskRecord, mask: Int, edge: Int, colour: [Float]?, guide: BrushGuide? = nil) -> CGImage? {
         guard let set = try? MaskSet(record), !set.newer else { return nil }
-        if let book = record.book {
+        if record.needsPlane {
             let source = guide ?? BrushGuide(width: width, height: height, rgba: nil)
-            do { try source.bind(set.handle, book: book) } catch { return nil }
+            do { try source.bind(set.handle, book: record.book) } catch { return nil }
         }
-        return paint(set, mask: mask, edge: edge, colour: colour, native: record.book != nil)
+        return paint(set, mask: mask, edge: edge, colour: colour, native: record.needsPlane)
     }
 
     func paint(_ set: MaskSet, mask: Int, edge: Int, colour: [Float]?, native: Bool) -> CGImage? {

@@ -50,7 +50,7 @@ package struct Delivery: Sendable {
     fileprivate var copySource: Photo? {
         guard outputs.count == 1, let output = outputs.first, output.kind != .original,
               output.replacing == nil, output.skip == nil, output.problem == nil, output.source.isRaw,
-              output.source.edits.masks?.book == nil else { return nil }
+              output.source.edits.masks?.needsPlane != true else { return nil }
         return output.source
     }
 

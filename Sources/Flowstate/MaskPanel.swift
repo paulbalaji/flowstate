@@ -88,6 +88,7 @@ struct MaskPanel: View {
                 DevelopSlider("Feather", value: Binding(get: { session.selected?.parts[safe: part]?.gradient?.feather ?? 50 },
                                                         set: { session.soften($0) }), range: 0...100, neutral: 50)
             }
+            limit(item)
             DevelopSlider("Amount", value: Binding(get: { session.selected?.amount ?? 100 }, set: { session.setAmount($0) }),
                           range: 0...200, neutral: 100)
             ForEach(Self.groups, id: \.name) { group in
@@ -104,6 +105,44 @@ struct MaskPanel: View {
         .adjustmentGroup(Self.group)
         // A typed value or a drag belongs to the mask it began on.
         .id(item.id)
+    }
+
+    @ViewBuilder private func limit(_ item: MaskItem) -> some View {
+        Picker("Limit to", selection: Binding(get: { session.mode }, set: { session.chooseLimit($0) })) {
+            ForEach(MaskSession.Mode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
+        }.pickerStyle(.menu).frame(height: Style.row)
+        if session.mode == .brightness {
+            end("From", \.low, 0)
+            end("To", \.high, 100)
+        } else if session.mode == .colour {
+            let samples = item.limit?.picks ?? []
+            HStack(spacing: 5) {
+                ForEach(samples.indices, id: \.self) { index in
+                    let rgb = samples[index]
+                    Button { session.removeSample(index) } label: {
+                        Circle().fill(Color(.sRGB, red: Double(rgb[0]) / 255, green: Double(rgb[1]) / 255, blue: Double(rgb[2]) / 255))
+                            .overlay(Circle().stroke(Color.restInk, lineWidth: 1)).frame(width: 18, height: 18)
+                    }
+                    .accessibilityLabel("Remove sample \(index + 1), \(MaskSession.channels(rgb))")
+                    .help("Remove sample \(index + 1)")
+                }
+                Spacer(minLength: 0)
+                if session.picking {
+                    Button("Done") { session.stopPicking() }
+                } else if samples.count < 5 {
+                    Button("Add sample") { session.chooseLimit(.colour) }
+                }
+            }.frame(height: Style.row)
+            end("Width", \.width, 50).disabled(samples.isEmpty)
+            if session.picking {
+                notice(session.guide == nil ? "Reading original…" : "Click or drag to sample up to five colours. Or use the arrow keys and Return.")
+            }
+        }
+    }
+
+    private func end(_ name: String, _ key: WritableKeyPath<MaskLimit, Double>, _ neutral: Double) -> some View {
+        DevelopSlider(name, value: Binding(get: { session.selected?.limit?[keyPath: key] ?? neutral },
+                                          set: { session.changeLimit(key, $0) }), range: 0...100, neutral: neutral)
     }
 
     private static let colours: [String: [Color]] = ["Temp": [.blue, .yellow], "Tint": [.green, .purple]]
