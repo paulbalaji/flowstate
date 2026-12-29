@@ -4,11 +4,7 @@ flowstate has two profiles, Colour and Monochrome, on eight cameras. Both start 
 
 On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
 
-## When a camera gains its first tuning
-
-The eight cameras below have had a calibration since first support. A missing Bayer colour transform can use the general pair. Develop says “Colour and exposure are estimated.” under Profile when the reader estimated a starting value. A later colour tuning can replace an estimated matrix. It cannot recover missing framing, levels or capture white.
-
-For a camera previously using the file or the general pair, set `since` on its first colour record to the new rendering version. Keep the earlier transform and file exposure on the frame. Only the transform and the extra exposure change at render time, so copies can share sensor pixels. Existing photos and snapshots retain the earlier start. **After update** lists the affected cameras. Choosing **Colour** on one copy opts it in. Reset, Copy and Sync leave that choice alone. The separate ProRAW update above has its own reset rule.
+A missing Bayer colour transform can use the general pair. Develop says “Colour and exposure are estimated.” under Profile when the reader estimated a starting value.
 
 ## Where each camera's colour comes from
 

@@ -10,10 +10,7 @@ extension Edits {
 
 extension Photo {
     package var initialEdits: Edits {
-        guard isRaw else { return Edits() }
-        var start = Edits.rawDefaults
-        start.earlierCamera = edits.earlierCamera
-        return start
+        isRaw ? .rawDefaults : Edits()
     }
 }
 

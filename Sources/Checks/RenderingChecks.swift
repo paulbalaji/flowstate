@@ -219,23 +219,11 @@ extension Checks {
         let synced = try plain.edits.applying(to: [edited], fromRaw: true, groups: [.profile], previous: nil)
         try expect(pasted.edits.first?.exposure == 1 && pasted.edits.first?.earlierProRAW == nil &&
                    synced.edits.first?.earlierProRAW == true, "Paste keeps each phone’s starting point")
-        var general = camera
-        general.edits = general.initialEdits
-        general.snapshots = [.init(name: "General", edits: general.edits)]
-        general.keepCameraStart()
-        let saved = try JSONDecoder().decode(Photo.self, from: JSONEncoder().encode(general))
-        var tuned = saved.copyVersion()
-        tuned.edits.earlierCamera = nil
-        try expect(saved.edits == saved.initialEdits && saved.edits.earlierCamera == true &&
-                   saved.snapshots?.first?.edits == saved.edits && tuned.initialEdits.earlierCamera == nil &&
-                   Imaging.key(saved, "grid") != Imaging.key(tuned, "grid"),
-                   "A new camera tuning keeps unedited photos, snapshots and independent copies distinct")
         let all = Set(EditGroup.allCases)
-        for (sender, targets) in [(edited, [plain, camera, phoneJPEG, bayer]), (plain, [edited]), (saved, [tuned]), (tuned, [saved])] {
+        for (sender, targets) in [(edited, [plain, camera, phoneJPEG, bayer]), (plain, [edited])] {
             for prior in [nil, Optional(targets[0].edits)] {
                 let applied = try sender.edits.applying(to: targets, fromRaw: true, groups: all, previous: prior)
-                try expect(applied.edits.map(\.earlierProRAW) == targets.map(\.edits.earlierProRAW) &&
-                           applied.edits.map(\.earlierCamera) == targets.map(\.edits.earlierCamera),
+                try expect(applied.edits.map(\.earlierProRAW) == targets.map(\.edits.earlierProRAW),
                            "Previous, Check all and Auto Sync preserve the recipient’s start")
             }
         }
@@ -245,11 +233,10 @@ extension Checks {
         </r:RDF>
         """
         let preset = try Preset(url: folder.appending(path: "Light.xmp"), data: Data(xml.utf8), source: SG_XMP)
-        for original in phones + [saved, tuned] {
+        for original in phones {
             var after = original
             preset.apply(to: &after)
             try expect(after.edits.earlierProRAW == original.edits.earlierProRAW &&
-                       after.edits.earlierCamera == original.edits.earlierCamera &&
                        after.edits.basic?.highlights == -25 && after.edits.basic?.shadows == 15,
                        "Lightroom presets adjust Highlights and Shadows on the phone’s saved starting point")
         }

@@ -180,7 +180,7 @@ const Request = struct {
             // lens correction and camera starting point even in Check all.
             const own = target.*;
             target.* = try mutable(a, r.source);
-            inline for (.{ "lens", "earlierProRAW", "earlierCamera" }) |key| try set(a, target, key, get(own, key));
+            inline for (.{ "lens", "earlierProRAW" }) |key| try set(a, target, key, get(own, key));
             return;
         }
         for (groups) |g| {
@@ -471,12 +471,10 @@ test "Previous and Check all keep the recipient's camera response" {
         try set(a, &source, "exposure", .{ .integer = 1 });
         try set(a, &source, "basic", none);
         try set(a, if (earlier) &target else &source, "earlierProRAW", .{ .bool = true });
-        try set(a, if (earlier) &target else &source, "earlierCamera", .{ .bool = true });
         const request = Request{ .defaults = defaults, .channel = none, .targets = &.{}, .source = source, .selected = &all, .modified = false };
         try request.apply(a, &target);
         try std.testing.expect(same(get(target, "exposure"), .{ .integer = 1 }));
         try std.testing.expectEqual(earlier, get(target, "earlierProRAW") != .null);
-        try std.testing.expectEqual(earlier, get(target, "earlierCamera") != .null);
         try std.testing.expect(same(get(target, "basic"), none));
     }
 }

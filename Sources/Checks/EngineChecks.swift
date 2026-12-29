@@ -43,7 +43,7 @@ extension Checks {
         try syntheticDNG(model: "Synthetic", at: estimated, omitting: 50721)
         let recovered = try await engine.ingest(estimated)
         try await checkRawCanvas(recovered, viewer: engine)
-        try expect(engine.engine.frame(recovered.digest)?.estimatedColour(recovered.edits) == true,
+        try expect(engine.engine.frame(recovered.digest)?.estimatedColour == true,
                    "Develop marks a missing colour matrix as estimated")
         try syntheticDNG(model: "Synthetic", at: input, omitting: 33422)
         let unsupported = "This DNG has no colour filter pattern."
@@ -876,7 +876,7 @@ extension Checks {
         try expect(try difference(develop, grid, scaled: true).size < 3, "\(name) grid applies exposure before the RAW curve")
         other.edits = Edits()
 
-        guard let white = engine.engine.frame(photo.digest)?.asShotWhite(photo.edits) else { throw Failure("FAIL \(name) frame") }
+        guard let white = engine.engine.frame(photo.digest)?.asShotWhite else { throw Failure("FAIL \(name) frame") }
         print("As Shot \(name): \(white.temperature.rounded()) K, tint \(white.tint.rounded())")
         var own = photo
         own.edits.white = white

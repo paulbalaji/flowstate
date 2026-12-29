@@ -28,7 +28,7 @@ extension Checks {
 
         // Nobody can add a saved setting without a check here.
         // RenderingChecks exercises earlierProRAW on upgraded projects and snapshots.
-        let elsewhere: Set = ["earlierProRAW", "earlierCamera", "white", "basic", "curves", "colour", "finishing", "framing", "crop", "turns", "lens", "basic.profile",
+        let elsewhere: Set = ["earlierProRAW", "white", "basic", "curves", "colour", "finishing", "framing", "crop", "turns", "lens", "basic.profile",
                               "finishing.roughness", "finishing.grainType", "finishing.perspective", "masks", "repairs", "glow"]
         func fields(_ value: Any, _ prefix: String = "") -> [String] {
             Mirror(reflecting: value).children.compactMap { $0.label.map { prefix + $0 } }

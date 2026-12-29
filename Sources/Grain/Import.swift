@@ -346,7 +346,7 @@ extension Imaging {
         var properties = metadata ?? [:]
         // ImageIO may see only a thumbnail. Use the developed size for unfamiliar DNGs.
         let model = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
-        let readDNG = ext == "dng" && (metadata == nil || sg_camera_tuned_in(model, "DNG") == 0)
+        let readDNG = ext == "dng" && (metadata == nil || !sg_camera_tuned(model, "DNG"))
         let useEmbedded = embedded && !readDNG
         var corrections: sg_lens_corrections?
         let image: CGImage

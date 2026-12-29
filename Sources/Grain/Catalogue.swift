@@ -96,7 +96,6 @@ package struct WhiteBalance: Codable, Hashable, Sendable {
 package struct Edits: Codable, Hashable, Sendable {
     // Belongs to this edit or snapshot, never to a group copied between photos.
     package var earlierProRAW: Bool?
-    package var earlierCamera: Bool?
     package var basic: BasicEdits?
     package var curves: CurveEdits?
     package var colour: ColourEdits?
@@ -126,7 +125,6 @@ package struct Edits: Codable, Hashable, Sendable {
     package var withoutAdjustments: Edits {
         var start = Edits()
         start.earlierProRAW = earlierProRAW
-        start.earlierCamera = earlierCamera
         return start
     }
 }
@@ -331,7 +329,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     var creditKeywords: Keywords? { get { record[0].creditKeywords } set { record[0].creditKeywords = newValue } }
     package var albums: Set<String> { get { record[0].albums } set { record[0].albums = newValue } }
     package var name: String { url.lastPathComponent }
-    package var uncheckedDNG: Bool { format == "DNG" && cameraTuning == 0 }
+    package var uncheckedDNG: Bool { format == "DNG" && !sg_camera_tuned(camera, format) }
     package var displayCamera: String {
         let model = camera.trimmingCharacters(in: .whitespacesAndNewlines)
         switch model.uppercased() {
@@ -644,7 +642,7 @@ package final class Catalogue {
                 if photo.renderingVersion < 3 && rendering >= 3 {
                     if photo.isRaw {
                         let model = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if photo.format != "DNG" && sg_camera_tuned_in(model, photo.format) == 0 {
+                        if photo.format != "DNG" && !sg_camera_tuned(model, photo.format) {
                             rawReview.insert(id)
                         }
                     }
@@ -666,9 +664,7 @@ package final class Catalogue {
                     photo.proRAWColour = colour[photo.digest]
                     if photo.proRAWColour == nil { pendingColour.insert(id) }
                 }
-                let tune = photo.cameraTuning
-                let newCamera = photo.renderingVersion < tune && tune <= rendering
-                if newCamera || Rendering.changes(photo, profile: profile, to: rendering) {
+                if Rendering.changes(photo, profile: profile, to: rendering) {
                     affected.insert(id)
                 }
                 photo.updateRendering(to: rendering, previousProfile: profile)
