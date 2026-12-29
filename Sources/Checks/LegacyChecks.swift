@@ -1,5 +1,5 @@
 import Foundation
-import Grain
+@testable import Grain
 
 extension Checks {
     static func legacyChecks() throws {

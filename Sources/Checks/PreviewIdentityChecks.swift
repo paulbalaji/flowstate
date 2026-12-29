@@ -1,6 +1,6 @@
 import CoreImage
 import Foundation
-import Grain
+@testable import Grain
 import ImageIO
 import UniformTypeIdentifiers
 

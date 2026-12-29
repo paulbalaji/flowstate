@@ -640,8 +640,8 @@ func withoutPanel(_ title: String, _ current: Edits) -> Edits {
         edits.vibrance = nil
         edits.saturation = 1
     case "Tone Curve": edits.curves = nil
-    case EditGroup.mixer.title: edits.apply(Edits(), groups: [.mixer])
-    case EditGroup.grayMixer.title: edits.apply(Edits(), groups: [.grayMixer])
+    case EditGroup.mixer.title: edits.reset([.mixer])
+    case EditGroup.grayMixer.title: edits.reset([.grayMixer])
     case "Colour Grading": edits.colour?.grading = [:]
     case "Calibration":
         edits.colour?.primaries = [:]

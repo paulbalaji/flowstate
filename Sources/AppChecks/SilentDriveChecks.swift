@@ -1,6 +1,6 @@
 @testable import Flowstate
 import Foundation
-import Grain
+@testable import Grain
 import GrainZig
 import os
 
@@ -195,20 +195,27 @@ private final class TestDrive: Sendable {
         try waitFor("No preset check") { drive.asked == 1 }
         var edits = lib.photos[0].edits
         edits.exposure = 2
+        edits.turns = 1
         step(undo) { lib.saveGesture(lib.photos[0], edits) }
         try expect(lib, [2], "gesture")
-        step(undo) { lib.apply(preset, to: lib.selected) }
+        let xml = xmp.replacingOccurrences(of: "/>", with: #" c:PerspectiveRotate="-4.2" c:PerspectiveScale="116" c:PerspectiveX="-5.4"/>"#)
+        let tilt = try Preset(url: folder.appending(path: "Tilt.xmp"), data: Data(xml.utf8), source: SG_XMP)
+        step(undo) { lib.apply(tilt, to: lib.selected) }
+        let notice = lib.status
+        guard notice.contains("Scale") else { throw Failure("No word about Scale: \(notice)") }
         let away = folder.appending(path: "Away.jpg")
         try FileManager.default.moveItem(at: photo.url, to: away)
         drive.speak(missing: [photo.url])
         try waitFor("No missing original after the last preset") {
-            lib.status == "1 original is missing. Your edits are saved." && lib.issue(for: photo) == .offline
+            lib.status.contains("1 original is missing. Your edits are saved.") && lib.issue(for: photo) == .offline
         }
+        guard lib.status.contains(notice) else { throw Failure("The drive hid “\(notice)” with “\(lib.status)”") }
         drive.speak()
         try FileManager.default.moveItem(at: away, to: photo.url)
         try waitFor("The returning original still appears missing") {
             lib.issue(for: photo) == nil && !lib.status.contains("original is missing")
         }
+        guard lib.status == notice else { throw Failure("Reconnecting lost “\(notice)”: \(lib.status)") }
         try expect(lib, [0.5], "The drive undid the second preset")
         undo.undo()
         try expect(lib, [2], "Undo did not restore the slider")

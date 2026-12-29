@@ -1,6 +1,6 @@
 import CoreImage
 import Foundation
-import Grain
+@testable import Grain
 
 extension Checks {
     static func grayMixerPixelChecks(engine: isolated Imaging) throws {

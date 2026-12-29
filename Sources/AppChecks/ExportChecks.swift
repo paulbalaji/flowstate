@@ -38,8 +38,24 @@ private enum ExportExit: String, CaseIterable {
             throw Failure("Cannot see \(name) in \(lib.page)")
         }
         stage.window.passDoubleClickTime()
-        try stage.click(label)
-        guard lib.selected.count == 1, lib.active?.name == name else { throw Failure("Click on \(name): \(stage.state)") }
+        let frame = stage.window.convertFromScreen(stage.spoken.frame(label))
+        guard !frame.isEmpty else { throw Failure("No frame for \(label) in \(lib.page)") }
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        func trace() -> String {
+            let hit = stage.window.contentView?.hitTest(point).map { String(describing: type(of: $0)) } ?? "none"
+            return "\(lib.page) \(stage.window.convertFromScreen(stage.spoken.frame(label))) hit \(hit), \(stage.state)"
+        }
+        let before = trace()
+        try stage.window.click(point)
+        if lib.selected.count != 1 || lib.active?.name != name {
+            menuStep("Click on \(name) at \(point) before \(before), after release \(trace())")
+            // SwiftUI can deliver the tap after the first main-queue turn.
+            // Observe the original click. Never send a second one.
+            try waitFor("Click on \(name) at \(point): \(trace())") {
+                lib.selected.count == 1 && lib.active?.name == name
+            }
+            menuStep("Selection arrived after release: \(trace())")
+        }
     }
     func leave(_ way: ExportExit) throws {
         switch way {
@@ -82,7 +98,9 @@ private enum ExportExit: String, CaseIterable {
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         if lib.develop { try stage.click("Library") }
         if lib.scope != .all { try stage.click("All photos") }
+        if way == .develop && next == .enter { menuStep("Before Library click: \(stage.state)") }
         try pick(all[0])
+        if way == .develop && next == .enter { menuStep("After Library click: \(stage.state)") }
         try stage.key(0, "a", .command)
         var options = ExportOptions()
         options.conflict = .number

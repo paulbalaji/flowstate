@@ -3,7 +3,7 @@ import CryptoKit
 import CoreImage
 import Metal
 @testable import Flowstate
-import Grain
+@testable import Grain
 import GrainZig
 import SwiftUI
 import SQLite3
@@ -291,7 +291,7 @@ extension Catalogue {
                 runEditSequences(count: 1, seed: 60071) == 0
         }
         check("generated Adds, exports and project changes keep edits and never stand still") { try runOrderSequences(count: 10, seed: 1) == 0 }
-        try checkSilentOriginals(root)
+        check("a late drive reply keeps the edit notice") { try checkSilentOriginals(root); return true }
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
@@ -358,6 +358,7 @@ extension Catalogue {
         check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
+        check("Transform checks the exported crop for each recipient and command") { try checkAppMenu(root, transform: true) }
         check("Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows") {
             try checkAppMenu(root, export: true)
         }
@@ -403,7 +404,7 @@ extension Catalogue {
     check("marks for photos an export did not write") { try checkExportMarks(root) }
     check("After export keeps the chosen app in settings and presets") { try checkAfterExport() }
     check("Return exports from Develop with the name on screen and keeps zoom") { try checkQuickExport(root) }
-    check("Export with edits for Lightroom keeps both files of a photo and its virtual copy, and Escape saves nothing") { try checkLightroomExport(root) }
+    check("Original RAW keeps both copies unchanged, Escape saves nothing and Replace keeps the previous file without a Trash") { try checkRawExport(root) }
 }
 
 @MainActor private func checkThirdPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
@@ -1664,15 +1665,15 @@ private enum Interruption { case cancel, abandon, move }
 /// Starts the app in a process of its own to check its menu bar, which does not exist outside the running app.
 let menuCheck = "--check-menu"
 
-@MainActor private func checkAppMenu(_ root: URL, export: Bool = false) throws -> Bool {
+@MainActor private func checkAppMenu(_ root: URL, export: Bool = false, transform: Bool = false) throws -> Bool {
     guard hasSession else { return false }
-    let root = root.appending(path: export ? "Export visits" : "Menus")
+    let root = root.appending(path: transform ? "Transform" : export ? "Export visits" : "Menus")
     let app = Process(), output = root.appending(path: "Menu.txt"), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     // Keep colour for the before/after Monochrome check, at a fraction of the export work.
     let jpeg: Data, width: Int, height: Int
-    if export {
+    if export || transform {
         guard let source = CGImageSourceCreateWithURL(sample as CFURL, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 96
@@ -1680,10 +1681,12 @@ let menuCheck = "--check-menu"
               let small = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:]) else { throw Failure("No menu photo") }
         (jpeg, width, height) = (small, image.width, image.height)
     } else { (jpeg, width, height) = (try Data(contentsOf: sample), 1600, 1067) }
-    let photos = try (0..<3).map { i in
-        let url = shoot.appending(path: "\(i).jpg"), data = jpeg + Data([UInt8(i)])
+    let photos = try (0..<(transform ? TransformCase.allCases.count + 1 : 3)).map { i in
+        let mirrored = transform && i == TransformCase.mirrored.rawValue + 1
+        let data = try (mirrored ? mirroredJPEG(jpeg) : jpeg) + Data([UInt8(i)])
+        let url = shoot.appending(path: "\(i).jpg")
         try data.write(to: url)
-        var photo = try workspacePhoto(url, bytes: data, width: width, height: height)
+        var photo = try workspacePhoto(url, bytes: data, width: width, height: height, orientation: mirrored ? 2 : 1)
         if export, i == 2 { photo.albums.insert("Finalists") }
         return photo
     }
@@ -1696,7 +1699,7 @@ let menuCheck = "--check-menu"
     _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
     _ = listed.opened(shootProject.file, identity: ProjectIdentity(at: shootProject.file), bookmark: nil)
     app.executableURL = Bundle.main.executableURL
-    app.arguments = export ? [menuCheck, "Export"] : [menuCheck]
+    app.arguments = transform ? [menuCheck, "Transform"] : export ? [menuCheck, "Export"] : [menuCheck]
     app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
     try Data().write(to: output)
     let log = try FileHandle(forWritingTo: output)
@@ -1712,7 +1715,7 @@ let menuCheck = "--check-menu"
     guard app.terminationStatus == 0 else {
         throw Failure(trace())
     }
-    if export { return true }
+    if export || transform { return true }
     // It ended like a force quit, long after the project had opened.
     var list = ProjectList(home: home)
     guard list.records.map(\.name) == ["Shoot", "Menu Other"], list.takeUnfinished() == nil else {
@@ -2202,7 +2205,8 @@ func menuStep(_ name: String) {
         }
         throw Failure("Timed out after 10 s: \(failure())")
     }
-    if CommandLine.arguments.last == "Export" {
+    let transform = CommandLine.arguments.last == "Transform"
+    if transform || CommandLine.arguments.last == "Export" {
         // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
         let order = Flowstate.goBehind
         Flowstate.goBehind = {
@@ -2210,7 +2214,10 @@ func menuStep(_ name: String) {
             order()
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
-                    do { try checkExportVisits(projects); exit(0) }
+                    do {
+                        if transform { try checkTransformTransfers(projects) } else { try checkExportVisits(projects) }
+                        exit(0)
+                    }
                     catch { print(error.localizedDescription); exit(1) }
                 }
             }
@@ -2822,11 +2829,10 @@ private struct LateField: View {
     return true
 }
 
-/// The tick in Export, with the mouse and the keyboard.
-@MainActor private func checkLightroomExport(_ root: URL) throws -> Bool {
+@MainActor private func checkRawExport(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
-    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Lightroom", directoryHint: .isDirectory)
-    let folder = base.appending(path: "Copies", directoryHint: .isDirectory), tick = "Include edits for Lightroom"
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "RawExport", directoryHint: .isDirectory)
+    let folder = base.appending(path: "Copies", directoryHint: .isDirectory)
     try manager.createDirectory(at: folder, withIntermediateDirectories: true)
     let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
     try jpeg.write(to: first)
@@ -2838,17 +2844,11 @@ private struct LateField: View {
     var copy = raw
     copy.virtualCopy = "Second"
     copy.edits.exposure = -1
-    var film = FinishingEdits()
-    (film.grain, film.grainType, film.vertical) = (20, .coarse, 10)
-    copy.edits.finishing = film
     copy.edits.crop = .square
     let stage = try Stage(base.appending(path: "Project"), photo: first, others: [raw, copy]), lib = stage.lib
     defer { stage.close(); lib.previousExport = nil }
     lib.selected = [raw.id, copy.id]
     func names() throws -> [String] { try manager.contentsOfDirectory(atPath: folder.path).sorted() }
-    func exposure(_ name: String) throws -> String? {
-        try XMLDocument(contentsOf: folder.appending(path: name)).nodes(forXPath: "//@*[local-name()='Exposure2012']").first?.stringValue
-    }
     var options = ExportOptions()
     (options.format, options.conflict) = (.raw, .replace)
     var plan: Result<DeliveryBatch.Previous, Error>?
@@ -2860,12 +2860,11 @@ private struct LateField: View {
     lib.previousExport = try plan?.get()
     func open() throws {
         try stage.click(Page.export.rawValue)
-        try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.folderLabel) && stage.spoken.contains(tick) }
+        try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.folderLabel) }
     }
     try open()
-    try stage.click(tick)
     try stage.key(53, "\u{1b}")
-    guard lib.sheet == nil, try names().isEmpty, lib.previousExport?.options.includeLightroomEdits == false else { throw Failure("Escape saved the tick or wrote a file") }
+    guard lib.sheet == nil, try names().isEmpty else { throw Failure("Escape wrote a file") }
 
     try open()
     try waitFor("Export is not ready: \(stage.spoken.texts)") {
@@ -2874,25 +2873,11 @@ private struct LateField: View {
     try stage.click("Export 2 photos")
     try waitFor("Export did not start: \(stage.spoken.texts) \(lib.error ?? "")") { lib.sheet == nil }
     try waitFor("Export did not finish") { lib.job == nil }
-    let written = ["raw-2.CR3", "raw-2.xmp", "raw.CR3", "raw.xmp"]
-    guard try names() == written, try exposure("raw.xmp") == "1", try exposure("raw-2.xmp") == "-1",
-          lib.previousExport?.options.writesLightroomEdits == true, lib.previousExport?.options.conflict == .skip,
-          lib.exportSummary?.title == "Exported for Lightroom", lib.exportSummary?.details == ["Left out · Transform · raw-2.CR3", "Changed · Grain uses the Standard type · raw-2.CR3",
-                                         "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
-        throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
-    }
-    try stage.click("Exported for Lightroom")
-    try stage.click("Done")
-    // The saved choice comes back with Export Again, which leaves what is there.
-    try Data([1]).write(to: folder.appending(path: "raw.xmp"))
-    lib.exportAgain()
-    try waitFor("Export Again did not finish") { lib.job == nil }
-    guard try names() == written, try Data(contentsOf: folder.appending(path: "raw.xmp")) == Data([1]), try Data(contentsOf: raw.url) == bytes,
-          lib.exportSummary?.title == "Nothing exported" else { throw Failure("Export Again changed files: \(lib.exportSummary?.title ?? "no summary")") }
-    try stage.click("Nothing exported")
-    try stage.click("Done")
+    guard try names() == ["raw-2.CR3", "raw.CR3"],
+          try Data(contentsOf: folder.appending(path: "raw.CR3")) == bytes,
+          try Data(contentsOf: folder.appending(path: "raw-2.CR3")) == bytes,
+          try Data(contentsOf: raw.url) == bytes else { throw Failure("Original RAW changed the files") }
 
-    // No edits go along here, so Lightroom is no part of it, even when a drive without a Trash keeps the previous file.
     let plain = base.appending(path: "Plain", directoryHint: .isDirectory)
     try manager.createDirectory(at: plain, withIntermediateDirectories: true)
     try Data([2]).write(to: plain.appending(path: "raw.CR3"))
