@@ -2130,6 +2130,7 @@ kernel void bayerGreen(device const ushort *raw [[buffer(0)]], device ushort *gr
         h[j] = raw[y * s.width + mirror(x + offset, s.width)];
         v[j] = raw[mirror(y + offset, s.height) * s.width + x];
     }
+    if (h.x + h.y + v.x + v.y == 4 * s.white) { green[i] = 65535; return; }
     int edge = margin(x, y, s);
     float n = y & 1 ? s.blue : s.red;
     if (features == 0 || edge < 2 || c == s.white) {
