@@ -379,12 +379,6 @@ extension Imaging {
                 ?? sensitivity(exif[kCGImagePropertyExifISOSpeed])
                 ?? sensitivity(exif[kCGImagePropertyExifRecommendedExposureIndex]),
             shutter: positive(exif[kCGImagePropertyExifExposureTime]))
-        var settings = [String]()
-        if let mm = metadata.focalLength { settings.append(MetadataField.focalLength.label(.number(mm))) }
-        if let f = metadata.aperture { settings.append(MetadataField.aperture.label(.number(f))) }
-        if let s = metadata.shutter { settings.append(MetadataField.shutter.label(.number(s))) }
-        if let iso = metadata.iso { settings.append("ISO " + MetadataField.iso.label(.number(iso))) }
-
         let camera = tiff[kCGImagePropertyTIFFModel] as? String ?? ""
         let width = properties[kCGImagePropertyPixelWidth] as? Int ?? width
         let height = properties[kCGImagePropertyPixelHeight] as? Int ?? height
@@ -394,7 +388,7 @@ extension Imaging {
                      camera: camera,
                      lens: exif[kCGImagePropertyExifLensModel] as? String ?? aux[kCGImagePropertyExifAuxLensModel] as? String ?? "",
                      capture: exif[kCGImagePropertyExifDateTimeOriginal] as? String ?? "",
-                     settings: settings.joined(separator: "  ·  "),
+                     settings: metadata.display,
                      correctable: correctable)
         photo.exifOrientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
         photo.edits = photo.initialEdits
