@@ -372,8 +372,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input, sensor: ?*signed.G
         if (!calibrated and options.imported) return 8;
         frame.* = .{
             .model = if (calibrated) .zr else .nef,
-            .estimated_start = !calibrated,
-            .camera_profile = if (calibrated) null else measured.all_sensors,
+            .estimated_profile = !calibrated,
             .rotation = input.rotation,
             .width = w,
             .height = h,

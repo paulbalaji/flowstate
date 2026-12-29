@@ -26,6 +26,17 @@ pub const arw = Profile{
     .illuminant2 = 21,
 };
 
+// The D850 and Z f contribute equally at both lights.
+const nef = Profile{
+    .matrix1 = .{ 1.13798465, -0.37687671, -0.05788130, -0.62774230, 1.56470417, 0.35091552, -0.14184544, 0.26260224, 0.99547175 },
+    .matrix2 = .{ 0.78911126, -0.18950402, -0.09006876, -0.57877493, 1.31361423, 0.21718453, -0.22029557, 0.32423102, 0.69449973 },
+    .model = "Nikon sensors",
+    .forward1 = .{ 0.60880893, 0.25421595, 0.10117198, 0.18939853, 0.88696543, -0.07636396, 0.10157770, -0.46819739, 1.19174228 },
+    .forward2 = .{ 0.73867053, 0.17182878, 0.05369755, 0.32123151, 0.86802756, -0.18925907, 0.05197424, -0.24963556, 1.02278391 },
+    .illuminant1 = 17,
+    .illuminant2 = 21,
+};
+
 pub const eos5d4 = Profile{
     .matrix1 = .{ 0.73884827, -0.04733766, -0.04691949, -0.49974427, 1.38896980, 0.44938800, -0.12489853, 0.30618377, 0.85563304 },
     .matrix2 = .{ 0.50004575, 0.03217579, -0.06800088, -0.51183452, 1.20453056, 0.25974133, -0.20176320, 0.35029645, 0.57894079 },
@@ -184,7 +195,7 @@ pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
         // Ten full-size ARWs across all three compression settings.
         .gains = &.{.{ .iso = 1600, .a = .{ 0.000524, 0.000523, 0.000386 }, .b = .{ 3.40e-7, 2.48e-7, 2.79e-7 } }},
     },
-    .nef = .{ .noise_curve = true, .estimate_floor = false },
+    .nef = .{ .matrices = nef, .noise_curve = true, .estimate_floor = false },
     .zr = .{
         .model = "NIKON ZR",
         .format = "NEF",

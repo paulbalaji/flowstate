@@ -6,7 +6,7 @@ On linear ProRAW with the embedded Apple profile, the file’s map and curve rep
 
 A missing Bayer colour transform can use the general pair. Develop says “Colour and exposure are estimated.” under Profile when the reader estimated a starting value.
 
-An NEF can open without a camera profile. Read packed samples directly, reconstruct lossless differences or apply the compressed file’s curve after prediction. Reduce medium and small images after lens correction. The mosaic directory supplies precision, Bayer order and sensor dimensions. Nikon’s records supply the active crop, black level and white balance. Where the crop is absent, use recorded margins for that raster and body, then the whole sensor. Without a white level, use the full code range. Measure noise on the mosaic. Without a colour matrix, use the shared pair and zero extra exposure. The Nikon ZR retains its calibrated starting point.
+An NEF can open without a camera profile. Read packed samples directly, reconstruct lossless differences or apply the compressed file’s curve after prediction. Reduce medium and small images after lens correction. The mosaic directory supplies precision, Bayer order and sensor dimensions. Nikon’s records supply the active crop, black level and white balance. Where the crop is absent, use recorded margins for that raster and body, then the whole sensor. Without a white level, use the full code range. Measure noise on the mosaic. Estimate colour with equal weights for the D850 and Z f sensor measurements at both illuminants, with zero extra exposure. The Nikon ZR retains its calibrated starting point.
 
 | NEF data | Decision |
 | --- | --- |
