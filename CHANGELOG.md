@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If saving fails, your changes stay on screen. Choose **Try Again** after reconnecting the drive or making space.
 - Full-size RAW exports can finish sooner and use less memory, especially on Macs with 8 GB.
 
+### Fixed
+
+- When an original goes missing, flowstate waits for the project to finish saving before saying your edits are saved.
+
 ## [0.10.0] - 2026-12-29
 
 **Back up each project before updating.** Choose **File → Back Up Project…** in 0.9.0 and back up your original photos separately. Once 0.10.0 updates a project, 0.9.0 can’t open it. Before the update, 0.10.0 automatically saves a dated **before v7** backup in the same folder as the project. To go back, open a copy of that backup in 0.9.0. It won’t include later edits.

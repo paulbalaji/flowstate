@@ -850,12 +850,18 @@ final class Library {
     private(set) var burstOffer: (photos: [Photo.ID], earlier: [Photo.ID], label: String)?
     private var driveWait = DriveWait()
     var progressMessage: String { job == nil ? status : driveWait.message ?? status }
-    var status = "Ready" {
-        didSet {
+    private var statusText = "Ready"
+    var status: String {
+        get {
+            guard !reportedMissing.isEmpty, catalogue.saves.failure == nil else { return statusText }
+            return statusText + (catalogue.saves.running ? " Saving…" : " Your edits are saved.")
+        }
+        set {
+            statusText = newValue
             exportedFolder = nil
             reportedMissing = []
             statusIsAboutEdit = editing
-            if !editing { otherStatus = status }
+            if !editing { otherStatus = newValue }
         }
     }
     /// Undo and Redo take back what such a message says, so it goes with them. Anything else on the line stays.
@@ -871,7 +877,7 @@ final class Library {
     }
     /// Takes `said` off the line, unless something else is there by now. An export that is still running shows how far it is again.
     private func unsay(_ said: String) {
-        if status == said { status = job == nil ? "Ready" : otherStatus }
+        if statusText == said { status = job == nil ? "Ready" : otherStatus }
     }
     /// Find Exported Edit says this about one photo only.
     @ObservationIgnored var matchStatus: String?
@@ -959,7 +965,7 @@ final class Library {
 
     @ObservationIgnored var presence = OriginalPresence()
     @ObservationIgnored private var editCheck = 0
-    @ObservationIgnored private var reportedMissing = Set<URL>()
+    private var reportedMissing = Set<URL>()
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) async throws -> Bool {
         guard !updates.isEmpty else { return false }
@@ -979,7 +985,7 @@ final class Library {
 
     func showOriginalIssues(_ issues: [URL: OriginalIssue], complete: Bool = true) {
         // The drive can return between the edit and the very first audit.
-        if complete, !reportedMissing.isEmpty, reportedMissing.allSatisfy({ issues[$0] != .offline }) { unsay(status) }
+        if complete, !reportedMissing.isEmpty, reportedMissing.allSatisfy({ issues[$0] != .offline }) { unsay(statusText) }
         // A drive can go offline and return during one edit, while the
         // monitor is paused. Retry provisional RAW frames even then.
         originalRevision &+= 1
@@ -2021,7 +2027,7 @@ final class Library {
             if self.editCheck == editCheck {
                 let count = missing.count
                 self.edited()
-                status = (count == 1 ? "1 original is missing." : "\(count) originals are missing.") + " Your edits are saved."
+                status = count == 1 ? "1 original is missing." : "\(count) originals are missing."
                 reportedMissing = missing
             }
             monitor.request()
@@ -2144,7 +2150,7 @@ final class Library {
             MainActor.assumeIsolated {
                 guard let library = self else { return }
                 library.burstOffer = nil
-                let said = library.statusIsAboutEdit ? library.status : nil
+                let said = library.statusIsAboutEdit ? library.statusText : nil
                 library.edited()
                 // Native Undo can also arrive through the responder chain.
                 if library.holdingDrag { library.cancelHeldDrag() }

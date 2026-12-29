@@ -285,6 +285,11 @@ private final class TestDrive: Sendable {
         lib.select(lib.photos[0])
         lib.selectAll()
         drive.fallSilent()
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        try catalogue.saves.submit("the project") { _ in
+            guard gate.wait(timeout: .now() + 30) == .success else { throw Failure("The project drive did not return") }
+        }
         step(undo) { lib.apply(preset, to: lib.selected) }
         var answered = false
         lib.presence.ask([first]) { _ in answered = true }
@@ -292,9 +297,12 @@ private final class TestDrive: Sendable {
         guard !lib.status.contains("Your edits are saved") else { throw Failure("Announced a partial count") }
         for url in [first, second] { try FileManager.default.removeItem(at: url) }
         drive.speak(missing: [second])
+        try waitFor("No combined notice while saving") { lib.status.hasPrefix("2 originals are missing.") }
+        guard lib.status == "2 originals are missing. Saving…" else { throw Failure("Before commit: \(lib.status)") }
+        gate.signal()
         try waitFor("No combined notice") { lib.status == "2 originals are missing. Your edits are saved." }
         undo.undo()
-        guard !lib.status.contains("Your edits are saved") else { throw Failure("Undo kept the notice") }
+        guard !lib.status.contains("originals are missing") else { throw Failure("Undo kept the notice") }
         try expect(lib, [0, 0], "Undo across drives")
         print("PASS one notice across drives until Undo")
     }
