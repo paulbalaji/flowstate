@@ -338,8 +338,8 @@ pub const Frame = struct {
 
     // Rotate the patch so the other non-green neighbour is below us.
     // All sixteen red and blue phases then share the same filters.
-    fn stroke(f: Frame, x: usize, y: usize, plane: Rows, estimate: f32) f32 {
-        if (x < 3 or y < 3 or x + 3 >= f.width or y + 3 >= f.height) return estimate;
+    fn stroke(f: Frame, x: usize, y: usize, plane: Rows, initial: f32) f32 {
+        if (x < 3 or y < 3 or x + 3 >= f.width or y + 3 >= f.height) return initial;
         const width: isize = @intCast(f.width);
         const down: isize = if (f.colour(x, y + 1) != 1) width else if (f.colour(x, y - 1) != 1) -width else if (f.colour(x + 1, y) != 1) 1 else -1;
         const across: isize = if (down == width) 1 else if (down == -width) -1 else if (down == 1) -width else width;
@@ -348,7 +348,8 @@ pub const Frame = struct {
         const range: f32 = @floatFromInt(f.white - f.black);
         var patch: [49]f32 = undefined;
         var diff: [3]f32 = @splat(0);
-        var low = estimate;
+        var low = initial;
+        var green_low = range;
         var peak: [3]f32 = @splat(0);
         const tile = comptime pattern();
         for (0..7) |j| {
@@ -359,11 +360,20 @@ pub const Frame = struct {
                 const c = if (site == 1) 1 else if (site == 0) channel else 2 - channel;
                 const v = f.sample(index, c);
                 patch[7 * j + i] = v;
-                if (c != 1) diff[site] += plane.data[index - plane.top * f.width] - v;
+                if (c == 1) {
+                    green_low = @min(green_low, v);
+                } else {
+                    diff[site] += plane.data[index - plane.top * f.width] - v;
+                }
                 low = @min(low, v);
                 peak[site] = @max(peak[site], v);
             }
         }
+        // A coloured thread can have strong contrast in red alone. Allow
+        // some overshoot on narrow lines, but do not copy the entire
+        // red or blue step into an otherwise flat green neighbourhood.
+        const margin = 0.015 * range + 0.25 * (peak[1] - green_low);
+        const estimate = std.math.clamp(initial, green_low - margin, peak[1] + margin);
         // Near neutral, the measured site already carries the fine detail.
         // Sharp neutral stripes can bias the mean by filter phase.
         // Require colour in the measured highlights as well.
@@ -406,7 +416,7 @@ pub const Frame = struct {
             }
         }
         const prediction = (u + (v - u) * (angle - @as(f32, @floatFromInt(bin)))) / 8192;
-        return estimate + weight * (prediction - estimate);
+        return std.math.clamp(estimate + weight * (prediction - estimate), green_low - margin, peak[1] + margin);
     }
 
     fn pixel(f: Frame, x: usize, y: usize, plane: Rows, method: Method) Pixel {
@@ -587,6 +597,33 @@ test "X-Trans keeps a thin dark line continuous against coloured light" {
         total += (green - expected[y]) * (green - expected[y]);
     }
     try std.testing.expect(@sqrt(total / (h - 32)) < 0.03);
+}
+
+test "X-Trans keeps a thin red thread on blue cloth dark in green" {
+    const w = 84;
+    const h = 96;
+    const cfa = pattern();
+    var src: [w * h]u16 = undefined;
+    for (&src, 0..) |*v, i| {
+        const x = i % w;
+        const y = i / w;
+        const c = cfa[y % 6 * 6 + x % 6];
+        const d: f32 = @floatFromInt(@as(i32, @intCast(3 * x)) - @as(i32, @intCast(y)) - 72);
+        const thread = @exp(-d * d / 18);
+        const blue = [3]f32{ 0.04, 0.09, 0.47 };
+        const red = [3]f32{ 0.61, 0.06, 0.055 };
+        v.* = @intFromFloat(@round((blue[c] + thread * (red[c] - blue[c])) * 65535));
+    }
+    const frame = Frame{ .width = w, .height = h, .raw = &src, .black = 0, .white = 65535, .neutral = .{ 1, 1, 1 }, .cfa = cfa };
+    var pixels: [w * h]Pixel = undefined;
+    try frame.render(std.testing.allocator, .relative, 1, &pixels);
+    // Neither material has more than 9% green. Allow some overshoot,
+    // but never the white pinpoints from copying the red contrast.
+    for (12..h - 12) |y| {
+        const x = 24 + (y + 1) / 3;
+        const rgb = pixels[y * w + x];
+        try std.testing.expect(rgb[1] < 8192);
+    }
 }
 
 test "Metal X-Trans agrees with the scalar reference across bands and partial edges" {

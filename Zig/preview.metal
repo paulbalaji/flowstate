@@ -2055,7 +2055,7 @@ inline float stroke(device const ushort *raw, device const float *plane,
     int across = down == s.width ? 1 : down == -s.width ? -1 : down == 1 ? -s.width : s.width;
     int centre = p.y * s.width + p.x;
     float range = float(s.white - s.black);
-    float low = estimate;
+    float low = estimate, greenLow = range;
     float3 diff = 0, peak = 0;
     constexpr int tile[] = {0,1,1,2,1,1, 2,1,1,0,1,1, 1,0,2,1,2,0,
                             2,1,1,0,1,1, 0,1,1,2,1,1, 1,2,0,1,0,2};
@@ -2067,11 +2067,14 @@ inline float stroke(device const ushort *raw, device const float *plane,
             int site = tile[j % 6 * 6 + i % 6];
             int c = site == 1 ? 1 : site == 0 ? channelAtCentre : 2 - channelAtCentre;
             float v = value(raw, index, c, s);
-            if (c != 1) diff[site] += plane[index - top * s.width] - v;
+            if (c == 1) greenLow = min(greenLow, v);
+            else diff[site] += plane[index - top * s.width] - v;
             low = min(low, v);
             peak[site] = max(peak[site], v);
         }
     }
+    float margin = .015f * range + .25f * (peak.y - greenLow);
+    estimate = clamp(estimate, greenLow - margin, peak.y + margin);
     float high = max(peak.x, max(peak.y, peak.z));
     float spread = high - min(peak.x, min(peak.y, peak.z));
     float chroma = min(spread, max(abs(diff.x) / 12, abs(diff.z) / 11));
@@ -2109,7 +2112,7 @@ inline float stroke(device const ushort *raw, device const float *plane,
         }
     }
     float prediction = (u + (v - u) * (angle - bin)) / 8192;
-    return estimate + weight * (prediction - estimate);
+    return clamp(estimate + weight * (prediction - estimate), greenLow - margin, peak.y + margin);
 }
 
 struct Axes {

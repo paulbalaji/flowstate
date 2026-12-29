@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Import, edit and export Fujifilm X-Trans RAF photos. Thin lines against coloured backgrounds stay more continuous. Develop tells you when colour and exposure are estimated.
+- Import, edit and export Fujifilm X-Trans RAF photos. Thin lines against coloured backgrounds stay more continuous and pick up fewer white specks. Develop tells you when colour and exposure are estimated.
 
 ### Changed
 
