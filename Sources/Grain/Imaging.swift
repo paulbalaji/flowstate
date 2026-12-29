@@ -396,7 +396,7 @@ package actor Imaging {
         // A RAW drawn before is drawn again rather than showing the camera's picture.
         if photo.isRaw, prepared == nil,
            try photo.edits != photo.initialEdits || !Self.exists(file(Self.key(photo, "embedded"))) ||
-               Self.exists(beforeLamps(Self.engineKey(photo))),
+               Self.exists(previousRAWFile(Self.engineKey(photo))),
            !Self.exists(engineProxy(photo)) {
             (prepared, tile) = try await engine.prepareThumbnail(photo, imaging: self, refine: refine)
         }
@@ -453,11 +453,12 @@ package actor Imaging {
     }
 
     package static func key(_ photo: Photo, _ picture: String) -> PreviewKey {
-        // raw2 keeps the light of blue and violet lamps. Pictures saved as raw can
-        // show it black. Take the next name whenever the pixels of a RAW change.
-        // Embedded pictures come from the camera, and earlier versions are not redrawn.
-        let decoder = photo.isRaw ? (picture != "embedded" && photo.renderingVersion >= 4 ? "raw2" : "raw")
-            : (picture == "embedded" ? "image" : "linear")
+        let decoder: String
+        if photo.isRaw {
+            decoder = picture == "embedded" || photo.renderingVersion < 4 ? "raw" : photo.rawDecoder
+        } else {
+            decoder = picture == "embedded" ? "image" : "linear"
+        }
         return PreviewKey(digest: photo.digest, version: photo.renderingVersion, decoder: decoder, picture: picture)
     }
 
@@ -468,8 +469,12 @@ package actor Imaging {
 
     static func exists(_ url: URL?) -> Bool { url.map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
 
-    nonisolated func beforeLamps(_ key: PreviewKey?) -> URL? {
-        guard let key, key.decoder == "raw2" else { return nil }
+    nonisolated func previousRAWFile(_ key: PreviewKey?) -> URL? {
+        guard let key, key.decoder == "raw2" || key.decoder == "raw3" else { return nil }
+        if key.decoder == "raw3" {
+            let prior = file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw2", picture: key.picture))
+            if Self.exists(prior) { return prior }
+        }
         return file(PreviewKey(digest: key.digest, version: key.version, decoder: "raw", picture: key.picture))
     }
 
@@ -483,7 +488,7 @@ package actor Imaging {
     nonisolated func savedFile(_ key: PreviewKey?, of photo: Photo) -> URL? {
         guard let key else { return nil }
         let url = file(key)
-        guard !Self.exists(url), let earlier = beforeLamps(key), Self.exists(earlier), cannotDraw(photo) else { return url }
+        guard !Self.exists(url), let earlier = previousRAWFile(key), Self.exists(earlier), cannotDraw(photo) else { return url }
         return earlier
     }
 
@@ -507,7 +512,7 @@ package actor Imaging {
         photo.edits == photo.initialEdits ? Self.key(photo, "grid") : try finishedKey(photo, grid: true)
     }
 
-    func savePreview(_ image: CGImage, for photo: Photo, to url: URL) throws {
+    package func savePreview(_ image: CGImage, for photo: Photo, to url: URL) throws {
         try saved.write(jpeg(image, quality: 0.94), to: url)
         // Losing a thumbnail must never fail an import or lose a usable preview.
         _ = try? saveThumbnail(image, for: photo)
@@ -522,10 +527,10 @@ package actor Imaging {
     }
 
     // Only renew older thumbnails when the photographer opens the picture.
-    // A RAW picture from before the lamp change never takes the new name. The grid
+    // A picture from an earlier RAW decoder never takes the new name. The grid
     // draws a new one, except for a noisy photo's Loupe preview.
     package func renewThumbnail(_ photo: Photo) async throws {
-        if photo.isRaw, !photo.needsDetails, try Self.exists(beforeLamps(loupeKey(photo))) { try await saveLoupe(photo) }
+        if photo.isRaw, !photo.needsDetails, try Self.exists(previousRAWFile(loupeKey(photo))) { try await saveLoupe(photo) }
         guard !photo.needsDetails, !photo.pendingBalance, let grid = try file(gridKey(photo)),
               !FileManager.default.fileExists(atPath: grid.path),
               let url = try file(loupeKey(photo)), let image = Self.read(url, edge: 2048) else { return }
@@ -684,7 +689,7 @@ package actor Imaging {
         return CGImageSourceCreateWithData(data as CFData, nil)
     }
 
-    static func read(_ url: URL, edge: Int) -> CGImage? {
+    package static func read(_ url: URL, edge: Int) -> CGImage? {
         guard let data = try? Data(contentsOf: url), let source = previewSource(data) else { return nil }
         return thumbnail(source, edge: edge)
     }

@@ -2,9 +2,9 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.9.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.9.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-New in 0.8.0: open, zoom, edit and export with far less waiting. Photos look the same, and you can go back to 0.7.0. [See what we measured](https://flowstate.rocks/blog/0-8-0/).
+New in 0.9.0: Import, Library, Develop and Export in one bar, a project for every shoot, and JPEGs with full colour detail. [See what changed](https://flowstate.rocks/blog/0-9-0/).
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -65,6 +65,8 @@ In our [0.3.0 comparisons](https://github.com/paulbalaji/flowstate/blob/v0.3.0/R
 
 </details>
 
+iPhone 18 Pro RAWs saved with JPEG XL no longer turn nearly black as they did in 0.8.1. flowstate redraws previews for all RAWs from this phone once.
+
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. For Bayer DNGs, flowstate skips optional lens corrections it cannot apply and keeps the others. If a required correction is unavailable, flowstate explains why the photo cannot open. Front camera files and colour accuracy on the newer file types remain unverified.
 
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
@@ -113,7 +115,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.8.1 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.9.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -124,8 +126,6 @@ open .build/flowstate.app
 Run `Scripts/install.sh` to install or update the copy in `/Applications`.
 
 ## First shoot
-
-These instructions cover the upcoming 0.9.0. For the current download, see the [0.8.0 guide](https://github.com/paulbalaji/flowstate/blob/v0.8.0/README.md#first-shoot).
 
 Choose **New Project…** and save the project. The bar at the top switches between Import, Library, Develop and Export. Drag the space between the project name and the views to move the window.
 
@@ -201,7 +201,9 @@ Use **+** beside **Glow** to add Diffusion, Bloom, Halation, Motion or Streak. C
 
 In Develop, **Previous** (⌥⌘V) applies the previous photo’s settings to the current photo, even with several selected. Copy with ⇧⌘C, paste with ⇧⌘V or sync the selection with ⇧⌘S. You choose which settings to include and can save that list as a subset. Copy and Sync start with the changes on this photo except Heal, masks, crop and 90° turns. Choosing Heal or Masking adds new repairs or masks once and keeps existing ones. Auto Sync leaves repairs alone. **Modified** restores that selection. White Balance only transfers between RAW photos or between finished pictures.
 
-**Auto Sync** applies each change to the selection and switches off when you leave Develop. A glow slider moves only the same glow on each photo, or adds that glow where there is none. Adding or deleting a glow does the same on all of them. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
+**Auto Sync** applies each change to the selection and switches off when you leave Develop. Temp and Tint move separately. If the other RAW’s As Shot balance is still unknown, that adjustment is skipped. Choosing White Balance in Copy or Sync transfers both values. A glow slider moves only the same glow on each photo, or adds that glow where there is none. Adding or deleting a glow does the same on all of them. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
+
+With Auto Sync on, each photo keeps its own mask parts. Adding a part puts it last on each matching mask. **Subtract** takes it out of that photo’s selection and **Intersect** keeps only the overlap. Moving or deleting a part affects just that part. Older imports numbered masks from the start of each preset, so they sync only while the masks still match.
 
 **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
 
@@ -252,6 +254,8 @@ Resized, recompressed or slightly cropped pictures can give several possible mat
 On first start choose **New Project…** or drop photos, a folder or a card on Projects. Choose a name and a folder. Press Return to review the photos you dropped in Import.
 
 If you added photos without naming a project in an earlier version, look for **Photos.flowstate** in `~/Pictures/flowstate`. **Photos Backup.flowstate** is beside it. If the name is taken, flowstate uses **Photos 2**, **Photos 3** and so on.
+
+If the move takes a moment, flowstate shows a message while it makes the backup. A project you open from Finder waits for the move to finish.
 
 If the earlier file is read-only, flowstate leaves it in place. Work in **Photos.flowstate** from then on. If the move stops partway through, open flowstate again to finish it.
 
@@ -347,7 +351,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1), latest** · Scrolling or opening Projects while photos load no longer freezes flowstate.
+- **[0.9.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.9.0), latest** · 29 December 2026 · [One bar](https://github.com/paulbalaji/flowstate/issues/152) for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. RAWs keep up while you drag Colour under Noise Reduction.
+- **[0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1)** · Scrolling or opening Projects while photos load no longer freezes flowstate.
 - **[0.8.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.0)** · [Less waiting](https://github.com/paulbalaji/flowstate/issues/140) when you open RAWs, zoom, move around at 100%, apply presets, export and add photos. How much depends on the camera and your Mac. Photos look the same as in 0.7.0.
 - **[0.7.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0)** · [Find a project by its photos](https://github.com/paulbalaji/flowstate/issues/139). Take RAW copies with your crop and most edits [to Lightroom Classic](https://github.com/paulbalaji/flowstate/issues/137), which is experimental. Bright skies [keep more detail](https://github.com/paulbalaji/flowstate/issues/145) when you raise Exposure in a mask on a RAW. [Flags and stars](https://github.com/paulbalaji/flowstate/issues/147) no longer crowd each other.
 - **[0.6.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.6.0)** · [Stack a burst](https://github.com/paulbalaji/flowstate/issues/48) under one thumbnail or [try a preset](https://github.com/paulbalaji/flowstate/issues/136) on every selected photo. [Import](https://github.com/paulbalaji/flowstate/issues/132) remembers each photographer’s folder. Press B to add photos to a target collection. Strong blue and violet light [no longer turns black](https://github.com/paulbalaji/flowstate/issues/126) in RAWs. Dark skin keeps more colour in many shots at ISO 1600 or above. Previews take up less space.
@@ -362,8 +367,9 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.9.0** · One bar for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. Faster RAW previews while you drag Colour under Noise Reduction.
-- **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) once the fills look right, [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) once it can match enough photos, and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
+- **0.10.0, in progress** · [iPhone RAWs](https://github.com/paulbalaji/flowstate/issues/149) start closer to the iPhone’s picture, with brighter shadows and more colour. Photos you’ve edited keep their look. [Less waiting](https://github.com/paulbalaji/flowstate/issues/140) when importing from a card, applying a preset to many RAWs in Grid or using Brush and Heal. Full detail at 100% as you drag Noise Reduction, Sharpening, Texture and Grain. The window stays responsive with a [slow or disconnected drive](https://github.com/paulbalaji/flowstate/issues/144). Light edits also export on the graphics chip. Viewing at 100% uses less memory during export.
+- **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142). Dark stays the default. There won’t be a light mode.
+- **[Later](https://flowstate.rocks/roadmap/)** · A Sky mask needs a model we can distribute. A small neural network for noise reduction needs real photos to train on. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127) needs better colour on some DNGs. [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
 

@@ -8,15 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Grid uses less processor time after a batch edit and finishes high ISO photos sooner. On Macs with at least 24 GB of memory, it can work on more of them together.
+- In Loupe at 100%, you can check focus sooner as you step through photos, even when a RAW photo has no saved preview.
+
+### Fixed
+
+- Develop stays responsive while Grid opens RAWs on a slow drive. The edited photo appears sooner when you return to Grid.
+- Grid, import and export keep making progress while you drag a slider or paint a mask.
+
+## [0.9.0] - 2026-12-29
+
+### Changed
+
 - Start with **New Project…** or drop photos, a folder or a card on Projects. Choose where to save the project. Your originals stay in place.
-- Earlier photos you added without naming a project are in **Photos.flowstate** in `~/Pictures/flowstate`, with **Photos Backup.flowstate** beside it. If the name is taken, look for **Photos 2**. If flowstate can’t write to Pictures, both files go in your home folder.
+- Earlier photos you added without naming a project are in **Photos.flowstate** in `~/Pictures/flowstate`, with **Photos Backup.flowstate** beside it. You’ll see a message if the move takes a moment. If the name is taken, look for **Photos 2**. If flowstate can’t write to Pictures, both files go in your home folder.
 - You can go back to 0.7.0, 0.8.0 or 0.8.1: it opens **Photos** with your latest edits, so leave the backup alone.
 - Click the project name or press ⇧⌘O to see all projects. Rest the pointer on one to see more of its photos. The largest stays put. Nothing moves with Reduce Motion or Low Power Mode on.
 - Switch between Import, Library, Develop and Export in one bar. Import and Export keep unfinished choices. Drag the space between the buttons to move the window. F5 no longer hides the bar.
 - Import loads visible photos first. Tab to a photographer and press Space to choose them. Select none clears the ticks without leaving Import.
 - In Develop and Loupe, use ← and → to move through selected photos without losing the selection. B adds just the current photo to the target collection. Back in Grid, marks apply to the whole selection.
-- Grid uses less processor time after a batch edit and finishes high ISO photos sooner. On Macs with at least 24 GB of memory, it can work on more of them together.
-- In Loupe at 100%, you can check focus sooner as you step through photos, even when a RAW photo has no saved preview.
 - In Develop, dragging the Colour slider under Noise Reduction updates the RAW preview faster at Fit.
 - Export follows your Library selection. Use ← and → to check the photos, Tab to reach the settings and Return to export. File naming shows an example and the bottom line counts the files. Removing a photo in Export deselects it in Library too. Press ⌘Z before leaving Export to bring it back.
 - JPEGs keep full colour resolution at every quality. New exports start at 80%. Saved settings and presets keep their quality. At 92%, files can be larger than before. Display P3 and sRGB TIFFs keep more precise colours. TIFF exports use less memory and release more of it when they finish.
@@ -24,7 +34,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Develop stays responsive when Grid is busy opening RAWs on a slow drive. Thumbnails wait for a pause while you drag a slider.
+- iPhone 18 Pro RAWs saved with JPEG XL no longer turn nearly black after import or in exports as they did in 0.8.1. flowstate redraws previews for all RAWs from this phone once.
+- If you restore an earlier project while flowstate is moving it, the restored file stays safe.
+- If the project can’t be saved, flowstate asks before quitting without saving. Try Again saves the latest change on the photos you edited, even after switching collections.
+- In Develop, ⌘[ and ⌘] turn all selected photos with Auto Sync on, even when Crop is closed.
+- Auto Sync keeps Tint when you change Temp and keeps Temp when you change Tint. Changing just the crop angle or frame keeps the other setting. Copy All leaves each photo’s own lens correction in place.
+- The status line shows how many photos skipped White Balance even when a mask warning is present.
+- Auto Sync keeps the other photos’ own mask parts. Deleting an imported mask no longer removes a different mask from another preset.
+- Opening Export while Add is still reading a photo no longer says the original changed.
 - Flags keep the same colour across thumbnail sizes, even if the preview takes time to load. At 100%, the flag follows the part of the photo behind it. Grid, the filmstrip and filters remember Command and Shift clicks even when the Mac is busy. If a filter hides every selected photo, Export no longer picks a different one.
 - Transparent areas stay white in JPEG exports larger than 4,096 pixels. If the keywords don’t fit in IPTC, the JPEG keeps them in XMP.
 
@@ -459,7 +476,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/paulbalaji/flowstate/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/paulbalaji/flowstate/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/paulbalaji/flowstate/compare/v0.6.0...v0.7.0

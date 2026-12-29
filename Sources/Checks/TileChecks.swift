@@ -124,7 +124,11 @@ extension Checks {
         // Every directory with an ISO.
         while let iso = data.range(of: Data([0x27, 0x88, 3, 0, 1, 0, 0, 0, 0x00, 0x64])) { data.replaceSubrange(iso.upperBound - 1..<iso.upperBound, with: [0x19]) }
         try data.write(to: source)
-        var photo = try await Imaging(previews: folder).ingest(source)
+        let viewer = Imaging(previews: folder)
+        var photo = try await viewer.ingest(source)
+        try expect(try await viewer.prepareEngine(photo) == .ready && !viewer.needsFit(photo), "The quiet DNG uses the ordinary RAW preview")
+        try await checkRAWWhites(photo, engine: viewer, folder: folder)
+
         photo.edits.exposure = 0.5
         // The first start saves the larger picture. The next one has it, but no tile.
         let before = Imaging(previews: folder)

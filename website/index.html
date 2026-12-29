@@ -48,27 +48,33 @@
       <h1 id="title">Sort and edit RAW photos on your Mac</h1>
       <div>
         <p>Compare frames at 100% and edit just the sky or the whole photo. Your originals stay untouched. RAW support is limited to seven cameras.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.8.1/flowstate-0.8.1.zip">Download 0.8.1</a> <span>Early preview, free and open source. <br>Apple Silicon, macOS 14 or later. <a href="/install/">How to install</a></span></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.9.0/flowstate-0.9.0.zip">Download 0.9.0</a> <span>Early preview, free and open source. <br>Apple Silicon, macOS 14 or later. <a href="/install/">How to install</a></span></p>
       </div>
     </section>
 
     <fieldset class="pick app">
-      <legend>Workspace</legend>
-      <h2>Library and Develop</h2>
-      <p>Press P to pick a photo in Library or 1 to 5 to rate it. In Develop, preview a preset or try a different grain. Make a virtual copy to keep both edits.</p>
-      <input id="develop" name="workspace" type="radio" checked>
-      <input id="library" name="workspace" type="radio">
+      <legend>View</legend>
+      <h2>Import, Library, Develop and Export</h2>
+      <p>Press P to pick a photo in Library or 1 to 5 to rate it. In Develop, preview a preset or try a different grain. Check the selected photos once more in Export, then press Return.</p>
+      <input id="import" name="view" type="radio">
+      <input id="library" name="view" type="radio">
+      <input id="develop" name="view" type="radio" checked>
+      <input id="export" name="view" type="radio">
       <p class="bar">
-        <label for="develop">Develop</label>
+        <label for="import">Import</label>
         <label for="library">Library</label>
-        <a class="one" href="/screenshots/develop.jpg" tabindex="-1">Full size</a>
+        <label for="develop">Develop</label>
+        <label for="export">Export</label>
+        <a class="one" href="/screenshots/import.jpg" tabindex="-1">Full size</a>
         <a class="two" href="/screenshots/library.jpg" tabindex="-1">Full size</a>
+        <a class="three" href="/screenshots/develop.jpg" tabindex="-1">Full size</a>
+        <a class="four" href="/screenshots/export.jpg" tabindex="-1">Full size</a>
       </p>
-      <a class="one" href="/screenshots/develop.jpg" aria-label="Develop, full size">
+      <a class="one" href="/screenshots/import.jpg" aria-label="Import, full size">
         <picture>
-          <source type="image/avif" srcset="/screenshots/develop-1320.avif 1320w, /screenshots/develop.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
-          <img src="/screenshots/develop-1320.jpg" width="2640" height="1660" loading="lazy"
-               alt="A sunlit cliff in Develop with the histogram and tone sliders on the right and twelve photos in the filmstrip">
+          <source type="image/avif" srcset="/screenshots/import-1320.avif 1320w, /screenshots/import.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <img src="/screenshots/import-1320.jpg" width="2640" height="1648" loading="lazy"
+               alt="Twelve photos in Import, all ticked, with the source on the left and Add or Copy on the right">
         </picture>
       </a>
       <a class="two" href="/screenshots/library.jpg" aria-label="Library, full size">
@@ -76,6 +82,20 @@
           <source type="image/avif" srcset="/screenshots/library-1320.avif 1320w, /screenshots/library.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
           <img src="/screenshots/library-1320.jpg" width="2640" height="1660" loading="lazy"
                alt="Twelve photos in Library with flags and star ratings. Folders are grouped by day on the left, with camera details on the right">
+        </picture>
+      </a>
+      <a class="three" href="/screenshots/develop.jpg" aria-label="Develop, full size">
+        <picture>
+          <source type="image/avif" srcset="/screenshots/develop-1320.avif 1320w, /screenshots/develop.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <img src="/screenshots/develop-1320.jpg" width="2640" height="1660" loading="lazy"
+               alt="A sunlit cliff in Develop with the histogram and tone sliders on the right and twelve photos in the filmstrip">
+        </picture>
+      </a>
+      <a class="four" href="/screenshots/export.jpg" aria-label="Export, full size">
+        <picture>
+          <source type="image/avif" srcset="/screenshots/export-1320.avif 1320w, /screenshots/export.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <img src="/screenshots/export-1320.jpg" width="2640" height="1648" loading="lazy"
+               alt="The same cliff in Export with six photos in the filmstrip, and format, quality, names and folder on the right">
         </picture>
       </a>
     </fieldset>
@@ -157,19 +177,18 @@
       </div>
       <ol class="releases">
         <li class="released">
-          <h3><a href="/blog/0-8-1/">0.8.1</a> <span class="when">Latest, 28 December 2026</span></h3>
+          <h3><a href="/blog/0-9-0/">0.9.0</a> <span class="when">Latest, 29 December 2026</span></h3>
           <ul>
-            <li><strong>Freeze while photos load</strong> Scrolling or opening Projects no longer freezes flowstate. Update if you use 0.8.0.</li>
+            <li><strong><a href="/blog/0-9-0/">Four views in one bar</a></strong> Import and Export are now views of their own beside Library and Develop.</li>
+            <li><strong><a href="/features/projects/">Every shoot is a project</a></strong> Start with a new project or drop a folder. There’s no default project any more.</li>
+            <li><strong><a href="/features/export/">JPEGs with full colour detail</a></strong> New exports start at 80% and are smaller than before.</li>
+            <li><strong><a href="/blog/0-9-0/#noise-title">Colour Noise keeps up</a></strong> The photo follows when you drag Colour under Noise Reduction on a RAW.</li>
           </ul>
         </li>
         <li>
-          <h3><a href="/blog/0-8-0/">0.8.0</a> <span class="when">28 December 2026</span></h3>
-          <picture><source type="image/avif" srcset="/photos/move-row.avif"><img src="/photos/move-row.jpg" loading="lazy" width="1320" height="550" alt="A cliff at 100% just after a move. The left half, from 0.7.0, is still blurred. The right half, from 0.8.0, is sharp"></picture>
+          <h3><a href="/blog/0-8-1/">0.8.1</a> <span class="when">28 December 2026</span></h3>
           <ul>
-            <li><strong><a href="/blog/0-8-0/">Open RAWs sooner</a></strong> Most RAWs open on the graphics chip. How much you gain depends on the camera.</li>
-            <li><strong>Move around at 100%</strong> The next part of an edited photo is usually sharp at once. This needs 16 GB of memory, or 24 GB with Brush or Subject masks.</li>
-            <li><strong>Grid and exports</strong> Both finish a batch in much less time. After a restart, edited photos appear finished in Grid.</li>
-            <li><strong>Same photos</strong> Edits and exports look the same as in 0.7.0, on all seven cameras.</li>
+            <li><strong>Freeze while photos load</strong> Scrolling or opening Projects no longer freezes flowstate.</li>
           </ul>
         </li>
       </ol>

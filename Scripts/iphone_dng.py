@@ -107,8 +107,9 @@ def read(path, folder):
     if codes.dtype != np.uint16 or codes.shape != raw.shape:
         raise ValueError("Expected decoded 10-bit iPhone RGB codes")
     if raw.compression == 52546:
-        codes = codes >> 6
-    if codes.max() >= len(lut):
+        # DNG 1.7.1 p. 99 maps an overshoot to the last entry.
+        codes = np.minimum(codes, len(lut) - 1)
+    elif codes.max() >= len(lut):
         raise ValueError("Invalid linearisation index")
     with (folder / "camera.bin").open("xb") as stream:
         for y in range(0, len(codes), 128):
