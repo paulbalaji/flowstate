@@ -4,8 +4,15 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-29T12:00:00Z</updated>
+  <updated>2026-12-29T12:10:00Z</updated>
   <author><name>flowstate</name></author>
+  <entry>
+    <title>0.10.0 Release Notes</title>
+    <link href="https://flowstate.rocks/blog/0-10-0/"/>
+    <id>https://flowstate.rocks/blog/0-10-0/</id>
+    <updated>2026-12-29T12:10:00Z</updated>
+    <summary>Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.</summary>
+  </entry>
   <entry>
     <title>0.9.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-9-0/"/>

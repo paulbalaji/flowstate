@@ -470,7 +470,7 @@ pub export fn sg_catalogue_query_photos(self: *Catalogue) ?*Rows {
         \\SELECT CASE WHEN dng IS NOT NULL THEN json_set(record,'$.dngDigest',lower(hex(dng)),'$.rendering',json(rendering))
         \\ WHEN rendering IS NULL THEN record
         \\  ELSE json_set(record,'$.rendering',json(rendering)) END, path,
-        \\  (SELECT max(json_extract(rendering,'$.version')) FROM photos) > ?
+        \\  (SELECT max(json_extract(rendering,'$.version')) FROM photos) > ?, rowid
         \\FROM photos ORDER BY rowid
     ) catch return null;
     _ = c.sqlite3_bind_int64(rows, 1, self.newest);
@@ -745,6 +745,8 @@ pub export fn sg_catalogue_page(self: *Catalogue, rows: *Rows, length: *usize, d
             _ = status(self.fail("A photo does not match its project entry."));
             return null;
         }
+        const row = c.sqlite3_column_int64(rows, 3);
+        bytes.appendSlice(alloc, std.mem.asBytes(&row)) catch @panic("out of memory");
         bytes.appendSlice(alloc, key[0..n]) catch @panic("out of memory");
         bytes.append(alloc, 0) catch @panic("out of memory");
         bytes.appendSlice(alloc, record[0..size]) catch @panic("out of memory");

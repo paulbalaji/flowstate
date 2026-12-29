@@ -8,13 +8,16 @@ extension Imaging {
         -> (record: MaskRecord, mask: Int, part: Int) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
-        let image = try autoreleasepool {
-            if photo.isRaw {
-                let frame = try engine.frame(photo) ?? EngineFrame(Self.verifiedOriginal(photo)).reduced(edge: 2048)
-                return try develop(frame, edits: Edits(), edge: 0)
-            }
-            guard let source = try picturePreview(photo) else { throw Failure("Reconnect the original to select a subject.") }
-            return try develop(source, edits: Edits(), edge: 0, nativeEdge: max(photo.width, photo.height))
+        let start = photo.edits.withoutAdjustments
+        let image: CGImage
+        if photo.isRaw {
+            let frame: EngineFrame
+            if let held = engine.frame(photo) { frame = held }
+            else { frame = try EngineFrame(await Self.verifiedOriginal(photo)).reduced(edge: 2048) }
+            image = try develop(frame, edits: start, edge: 0)
+        } else {
+            guard let source = try await picturePreview(photo) else { throw Failure("Reconnect the original to select a subject.") }
+            image = try develop(source, edits: start, edge: 0, nativeEdge: max(photo.width, photo.height))
         }
         let request = ForegroundRequest()
         return try await withTaskCancellationHandler {

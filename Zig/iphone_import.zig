@@ -413,14 +413,11 @@ test "import restores more fine texture in midtones than in shadows and highligh
     try std.testing.expect(gains[0] < gains[2] and gains[2] < gains[1]);
 }
 
-pub const Tuning = enum(u32) { new, depth, fuller };
-
 // Map coordinates refer to the clockwise sensor plane. A reduction can
 // already include a quarter turn, and a meter sample only part of it.
 pub const Start = struct {
     field: Profile,
     baseline: f64,
-    iso: u32,
     width: usize,
     height: usize,
     placement: Placement,
@@ -448,12 +445,12 @@ pub const Start = struct {
         // this sample, without snapping to a native pixel on reductions.
         var field = self.field;
         field.width, field.height = p.turn.size(w, h);
-        return colourStart(field, capture, x, y, gain, self.iso, field.tuning);
+        return colourStart(field, capture, x, y, gain);
     }
 };
 
 // Read gain at capture brightness, before Basic or mask Exposure.
-fn colourStart(field: Profile, capture: Pixel, x: usize, y: usize, exposure: f64, iso: u32, version: Tuning) Pixel {
+fn colourStart(field: Profile, capture: Pixel, x: usize, y: usize, exposure: f64) Pixel {
     const gain = field.gain(x, y, capture);
     // For positive edits this has slope exposure at zero and fixes one.
     // For darkening, keep over-range light available until after the edit.
@@ -464,53 +461,14 @@ fn colourStart(field: Profile, capture: Pixel, x: usize, y: usize, exposure: f64
         const t = std.math.clamp(light, 0, 1);
         out.* = level(light * exposure / @sqrt(1 + shoulder * t * t));
     }
-    const base = field.curve.apply(rgb);
-    if (version == .new or iso >= 800) return base;
-
-    // Keep shadow noise and high sensitivity captures on the original
-    // curve. Ease into the change over the stop below ISO 800.
-    const l, const a, const b = scene.toLab(base);
-    const weight = ramp(@as(f64, @floatFromInt(800 - iso)) / 400) * ramp((l - 15) / 25);
-    if (weight == 0) return base;
-
-    // Anchor the curve at the brightest channel. Bend the lower channels
-    // down, retaining their order and evaluating the middle one directly
-    // to reduce the hue drift from interpolation. Leave greys alone.
-    const peak = @max(base[0], base[1], base[2]);
-    const chroma = @sqrt(a * a + b * b);
-    const colour = weight * ramp((chroma - 12) / 30);
-    const extra = if (version == .fuller) weight * ramp((chroma - 8) / 16) *
-        (0.065 + 0.7 * ramp((chroma - 35) / 33)) else 0;
-    var result: Pixel = undefined;
-    var denser: Pixel = undefined;
-    for (&result, &denser, rgb, base) |*out, *strong, c, v| {
-        const curved = v + 0.375 * colour * (field.curve.eval(c) - v);
-        const gap = 1 - curved / peak;
-        out.* = curved / (1 + 0.125 * colour * gap);
-        strong.* = curved / (1 + (0.125 * colour + extra) * gap);
-    }
-    // Share the same lightness. Scaling linear RGB here would take
-    // colour back out of bright midtones, especially pale blues.
-    if (l <= 35 and extra == 0) return result;
-    var lab = scene.toLab(if (extra > 0) denser else result);
-    if (extra > 0) lab[0] = scene.toLab(result)[0];
-    lab[0] -= 1.5 * weight * ramp((l - 35) / 25) * ramp((100 - l) / 15);
-    const deeper = scene.fromLab(lab);
-    if (result[0] == result[1] and result[1] == result[2]) return @splat(deeper[2]);
-    for (&result, deeper) |*out, c| out.* = std.math.clamp(c, 0, 1);
-    return result;
-}
-
-fn ramp(value: f64) f64 {
-    const t = std.math.clamp(value, 0, 1);
-    return t * t * (3 - 2 * t);
+    return field.curve.apply(rgb);
 }
 
 test "ProRAW at plus two stops still separates sunlit surfaces" {
     const field = try @import("iphone_profile.zig").testProfile(false);
     defer field.deinit(std.testing.allocator);
-    const dark = colourStart(field, @splat(0.375), 0, 0, 4, 100, field.tuning);
-    const light = colourStart(field, @splat(0.5), 0, 0, 4, 100, field.tuning);
+    const dark = colourStart(field, @splat(0.375), 0, 0, 4);
+    const light = colourStart(field, @splat(0.5), 0, 0, 4);
     try std.testing.expect(dark[0] < light[0] and light[0] < 1);
 }
 
@@ -518,24 +476,16 @@ test "ProRAW Exposure still lifts a blue sky with one channel at white" {
     const field = try @import("iphone_profile.zig").testProfile(false);
     defer field.deinit(std.testing.allocator);
     const sky = Pixel{ 0.125, 0.25, 1 };
-    const base = colourStart(field, sky, 0, 0, 1, 100, field.tuning);
-    const brighter = colourStart(field, sky, 0, 0, 4, 100, field.tuning);
+    const base = colourStart(field, sky, 0, 0, 1);
+    const brighter = colourStart(field, sky, 0, 0, 4);
     try std.testing.expect(brighter[0] > base[0] and brighter[1] > base[1]);
     try std.testing.expect(brighter[0] < brighter[1] and brighter[1] < brighter[2]);
 }
 
-test "ProRAW tunings preserve greys and agree at high ISO" {
+test "ProRAW preserves greys" {
     const field = try @import("iphone_profile.zig").testProfile(true);
     defer field.deinit(std.testing.allocator);
-    const rgb = Pixel{ 0.69, 0.46, 0.28 };
-    const depth = scene.toLab(colourStart(field, rgb, 0, 0, 1, 100, .depth));
-    const fuller = scene.toLab(colourStart(field, rgb, 0, 0, 1, 100, .fuller));
-    try std.testing.expectApproxEqAbs(depth[0], fuller[0], 1e-6);
-    try std.testing.expect(fuller[1] > depth[1]);
-    for ([_]Tuning{ .new, .depth, .fuller }) |choice| {
-        try std.testing.expectEqual(colourStart(field, rgb, 0, 0, 4, 800, .new), colourStart(field, rgb, 0, 0, 4, 800, choice));
-        const grey = colourStart(field, @splat(0.5), 0, 0, 1, 100, choice);
-        try std.testing.expectEqual(grey[0], grey[1]);
-        try std.testing.expectEqual(grey[0], grey[2]);
-    }
+    const grey = colourStart(field, @splat(0.5), 0, 0, 1);
+    try std.testing.expectEqual(grey[0], grey[1]);
+    try std.testing.expectEqual(grey[0], grey[2]);
 }

@@ -764,8 +764,6 @@ const GainMap = extern struct {
     first: i32,
     dx: i32,
     dy: i32,
-    tuning: u32,
-    iso: u32,
     exposure: f32,
     position: [4]f32,
     weights: [5]f32,
@@ -862,8 +860,6 @@ pub const Preview = struct {
                 .first = first,
                 .dx = dx,
                 .dy = dy,
-                .tuning = @backingInt(field.tuning),
-                .iso = start.iso,
                 .exposure = @floatCast(job.ramp / start.baseline),
                 .position = undefined,
                 .weights = undefined,
@@ -2599,8 +2595,7 @@ test "ProRAW gain follows sensor coordinates through Metal, masks and saved rota
     const m = @import("masks.zig");
     var mask = try m.Set.init(&.{.{ .components = &.{.{ .shape = .{ .linear = .{ .start = .{ 0, 0 }, .end = .{ 0, 1 } } } }}, .edits = .{ .exposure = -1 } }});
     defer mask.deinit();
-    for (std.enums.values(@TypeOf(field.tuning))) |tuning| for (std.enums.values(@TypeOf(frame.rotation))) |rotation| {
-        frame.model.iphone.embedded.?.tuning = tuning;
+    for (std.enums.values(@TypeOf(frame.rotation))) |rotation| {
         frame.rotation = rotation;
         var small: ?*raw.Prepared = null;
         try t.expectEqual(0, raw.sg_raw_reduce(&frame, w / 2, h / 2, &small));
@@ -2619,5 +2614,5 @@ test "ProRAW gain follows sensor coordinates through Metal, masks and saved rota
             const drawn = sg_preview_render(canvas, &options, &seconds) orelse return error.Metal;
             for (pixels, drawn[0..pixels.len]) |a, b| for (a, b) |x, y| try t.expect(@max(x, y) - @min(x, y) <= 2);
         }
-    };
+    }
 }

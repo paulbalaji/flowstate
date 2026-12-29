@@ -40,7 +40,6 @@ pub const Profile = struct {
     curve: Curve,
     grid: []const f32,
     colour_grid: []const f32,
-    tuning: @import("iphone_import.zig").Tuning = .new,
     position: [4]f64,
     weights: [5]f64,
 

@@ -9,44 +9,68 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Include edits for Lightroom** carries Rotate, Scale and the X and Y offsets as a crop. When importing presets or catalogue edits, flowstate skips Transform settings that would move the wrong edge or leave empty corners. Presets check the photo after rotation and name the settings left out across a selection. Existing edits keep their framing.
-- iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.
-- Saving edited Grid previews takes less time when the preview folder is full of small files.
-- When JPEG and JPEG + RAW show the same photo, switching between them keeps the preview on screen.
-- Bayer RAW photos export faster.
-- Exporting a RAW photo and its virtual copies together to JPEG or TIFF is faster when they use the same colour noise reduction and have no brush strokes.
-- Before updating a project, flowstate saves a backup with **before v7** in its name. To go back to 0.9.0 or earlier, open a copy of that backup. It won’t include later edits.
-- Brush starts faster with Follow edges off. Painting over a gradient and moving a Heal pin away from other repairs on a RAW photo update the picture faster.
-- Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.
-- At 100% and 200% on a RAW, linear and radial gradients keep fine detail while you adjust Exposure, colour, Texture or Sharpness, unless another edit needs the whole photo.
-- While you adjust a Brush or Subject mask at 100% or 200%, you see an enlarged preview until you release the slider.
-- At 100% and 200%, you can see the full detail of a RAW while dragging Grain or Colour Noise. Noise Reduction also keeps its detail at 200% once the area is ready.
-- Dragging sliders at 100% or 200% uses less memory when you move quickly between RAW photos.
-- Exporting a full-size JPEG from an edited JPEG uses less memory.
-- On Macs with less than 16 GB of memory, the Colour slider in Noise Reduction responds faster after opening a RAW.
-- In Heal, dragging Threshold with Show Spots on updates the overlay faster.
-- Large RAW photos with light edits export faster. Develop stays more responsive while they export.
-- Grid uses less processor time after a batch edit and finishes high ISO photos sooner. On Macs with at least 24 GB of memory, it can work on more of them together.
-- In Loupe at 100%, you can check focus sooner as you step through photos, even when a RAW photo has no saved preview.
 
 ### Fixed
 
 - Lightroom catalogue imports now follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available. Export names mirrored originals before writing any copies with Lightroom edits.
 - Saved presets, Lightroom presets and copied settings now keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Even a preset that resets only Scale tells you what was left out.
-- Updating a project keeps the selected photo and target collection. If interrupted, flowstate reuses a matching backup and shows the update notice again until you dismiss it.
-- With the original offline, Loupe can show a brushed JPEG saved only in Grid. If there’s no saved picture with the strokes, Loupe explains how to see them.
-- At Fit, Develop now shows the same sharpening as the export once you stop adjusting a RAW photo.
-- After you dismiss an error, typing in Search no longer flags or rates the photo.
-- Reopening Import straight after Add leaves the photos you just added unticked.
-- With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.
-- If Show Spots cannot load a preview, the old spots disappear. Moving Threshold tries again.
-- Loading a nearby thumbnail or checking another photo’s white balance keeps the open RAW available at 100%, even offline. Dragging a slider on another photo no longer shows the previous photo’s detail.
-- Develop stays responsive while Grid opens RAWs on a slow drive. The edited photo appears sooner when you return to Grid.
-- Grid, import and export keep making progress while you drag a slider or paint a mask.
+
+## [0.10.0] - 2026-12-29
+
+**Back up each project before updating.** Choose **File → Back Up Project…** in 0.9.0 and back up your original photos separately. Once 0.10.0 updates a project, 0.9.0 can’t open it. Before the update, 0.10.0 automatically saves a dated **before v7** backup in the same folder as the project. To go back, open a copy of that backup in 0.9.0. It won’t include later edits.
+
+[See what changed in 0.10.0](https://flowstate.rocks/blog/0-10-0/)
+
+### Changed
+
+- ProRAW photos from the iPhone 18 Pro start closer to the phone’s picture. Bright areas keep more detail when you raise Exposure. Edited photos and snapshots keep their colours. Auto tone, Auto white balance and the eyedropper use those colours too. If Profile says **(earlier)**, choose **Colour** for the new starting point with your edits, or **Reset** to start again.
+- After **Copy** checks the files, Grid selects the first new photo as it opens. Start editing while the rest open. Import keeps multiple selections, selections you make during import and the photos shown in Export.
+- With **Second copy**, flowstate can write to the second drive while checking the first. It still reads back every file on both drives.
+- **Add** shows and checks the first photo while reading the dates of the rest. Earlier shots join the end of Grid until you sort by **Capture time** again or switch collections. On Macs with at least 16 GB of memory, Add can read several photos at once from the internal drive even when some are already in the project.
+- On Macs with at least 24 GB of memory, **Copy** can open two checked RAWs at once from the internal drive. While you drag a slider, it waits for both to finish before opening another.
+- Grid fills sooner with JPEGs and HEICs. It limits how many originals it reads ahead. Other photos can appear while one loads slowly. Switching between JPEG and JPEG + RAW keeps the preview on screen when both show the same photo.
+- Large JPEGs open faster at Fit. Macs with Metal can also use the graphics chip for HEICs, PNGs and TIFFs, except for 16-bit files without an alpha channel.
+- After a batch exposure change, Grid finishes high ISO RAWs sooner and uses less processor time, but peak memory rises because Macs with at least 24 GB of memory can work on several full-size photos at once. When the preview folder fills up, Grid makes room for several small previews together.
+- In Loupe at 100%, flowstate checks the original while it opens the camera’s preview.
+- At 100% or 200% on a lightly edited RAW, you can judge Grain and Colour Noise as you drag. Noise Reduction also keeps fine detail at 200% once the area is ready.
+- At both zoom levels, linear and radial gradients keep fine detail as you adjust Exposure, colour, Texture or Sharpness, unless another edit needs the whole photo. With Brush or Subject, you see an enlarged preview until you release the slider.
+- At 100% or 200%, dragging a slider takes priority over loading the filmstrip. On Macs with under 16 GB of memory, the first change to Colour under Noise Reduction can reuse the RAW you just opened.
+- Changing a mask’s adjustments keeps its thumbnail. Each thumbnail redraws only its own brush strokes.
+- With Follow edges off, the first Brush stroke appears sooner. Painting over a gradient keeps the parts of the mask that haven’t changed. When you move a Heal pin on a RAW, flowstate can reuse repairs clear of that pin and its source. Show Spots reuses the same preview as you drag Threshold.
+- At Fit, an open RAW can reuse a saved brush stroke as you adjust the photo. With masks off, flowstate can skip the strokes when it draws the full photo.
+- Large RAWs with light edits and no masks can use the graphics chip during export. Develop can update the picture while an export is running.
+- Exporting RAWs with their virtual copies was faster in our JPEG test. When you save new JPEGs or TIFFs, consecutive copies can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
+- When you export an edited JPEG at full size, flowstate can reuse the memory that holds the original picture.
+
+### Fixed
+
+- In 0.9.0, **Replace** could send an original to the Trash if you’d moved it in Finder and then exported to its new location. In 0.10.0, **Replace** skips a moved or linked original if its contents still match the project.
+- Press Esc after an error to keep typing in Search, names, credits or keywords. The keys no longer rate or flag the photo.
+- Updating a project keeps your selected photo and target collection. The notice returns after a restart until you dismiss it.
+- **After update** follows moved originals and includes ProRAW photos identified later. Removing a photo no longer stops the project reopening.
+- When a JPEG is offline, Loupe can show the Grid preview with your brush strokes or explain how to see them.
+- At Fit, let go of Sharpening on a RAW to see the detail you’ll get in the export.
+- During Add, a photo you open at Fit no longer waits behind a busy export.
+- If a drive disconnects during Add, flowstate reports the missing photos together and retries failed reads when the drive returns.
+- Ejecting a drive ends waits for photos opened through a symbolic link or before you renamed the drive.
+- While Show Spots waits for a drive, you can still open and export other photos.
+- If a project update stops partway through, flowstate reuses the backup on the next attempt if it still matches the project.
+- Export checks every project folder, so it waits even for drives with no photos selected. When a photo is slow to load, Export, Add, Locate Original and Try now name the drive and let other photos load while they wait. Projects marks previews that don’t yet show your edits.
+- Edits such as Paste, Sync, Auto Sync and presets no longer freeze the window while a drive looks for originals. flowstate keeps your edits and shows one count of missing originals across drives. Undo or reconnect the originals to clear it. In Try, Apply checks only the originals you included. Esc leaves without applying.
+- Reopening Import straight after Add leaves the photos you just added unticked. If you rate a photo and stop Add immediately, it keeps the capture date so you can locate the original after moving it.
+- When you quit during Copy, the warning counts only photos still to import. Once Copy checks the files, Grid keeps opening them even if you eject a card mounted inside another drive.
+- Copy reports an XMP file that changed on the card after flowstate found a matching copy elsewhere.
+- Canon EOS 5D Mark IV Dual Pixel RAWs at ISO 102400 open without a false warning that the file is damaged. Dark areas can still look purple.
 - flowstate reports unsupported JPEG XL bit depths in iPhone RAWs instead of showing the wrong brightness.
-- Resuming an interrupted move from 0.9.0 can now pick up Photos without making a second copy. Projects you removed stay off the list.
-- Offline iPhone 18 Pro RAWs keep their saved edits on screen, including on Projects. For unedited photos, the camera thumbnail replaces a black preview from 0.8.1.
+- Offline iPhone 18 Pro RAWs show their saved edits, including in Projects. For unedited photos, the camera thumbnail replaces a black preview from 0.8.1.
+- With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.
+- If Show Spots can’t load a preview, the old spots disappear. Moving Threshold tries again.
+- Loading a nearby thumbnail or checking another photo’s white balance keeps the open RAW available at 100%, even offline. Dragging a slider on another photo no longer shows the previous photo’s detail.
+- Develop stays responsive while Grid opens RAWs on a slow drive. Returning to Grid ends the pause between slider movements. Grid, import and export keep working while you drag a slider or paint a mask.
 - Crop uses the Auto Sync switch when you save. Changing collections or clicking **Try Again** keeps the photos you chose.
 - Repeating a rating or flag, or leaving Crop by marking a photo, no longer adds an empty Undo step.
+- Apertures in photo information, filters and statistics now read ƒ/1.8 instead of ƒ/1.79986. Apertures below ƒ/1 keep up to two decimal places.
+- Resuming an interrupted move from 0.9.0 can pick up the Photos project without making a second copy. Projects you removed stay off the list.
 - Before replacing a DNG, flowstate warns you about Lightroom edits saved inside it. A note saying there was no crop no longer triggers the warning.
 
 ## [0.9.0] - 2026-12-29
@@ -509,7 +533,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/paulbalaji/flowstate/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/paulbalaji/flowstate/compare/v0.7.0...v0.8.0

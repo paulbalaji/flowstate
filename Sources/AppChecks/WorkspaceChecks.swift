@@ -29,6 +29,20 @@ import os
     }
 }
 
+@MainActor func result<T: Sendable>(_ name: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
+    var result: Result<T, Error>?
+    Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
+    try waitFor(name) { result != nil }
+    guard let result else { throw Failure(name) }
+    return try result.get()
+}
+
+extension Catalogue {
+    @MainActor func relinkForCheck(_ photo: Photo, to file: URL) throws -> [Photo] {
+        try result("Locating the original") { try await self.relinkInWorkspace(photo, to: file) }
+    }
+}
+
 // For negative assertions, let the queued callback run before checking its effect.
 @MainActor func nextTurn(_ failure: String) throws {
     var reached = false
@@ -135,6 +149,10 @@ import os
             try checkAddInterruption(root)
             return true
         }
+        check("Copy keeps Export and a reselected photo on the Library selection") { try checkImportSelection(root) }
+        check("Add keeps ratings, flags, edits, Undo and range selection on the chosen photos") { try checkAddOrder(root) }
+        check("Locate matches a rated photo after stopping a paused Add") { try checkPausedImport(root, copy: false) }
+        check("Quit excludes the first copy while the next pair waits") { try checkPausedImport(root, copy: true) }
         try checkImportCulling(root)
         print("PASS Add and Copy keep the next rating on the chosen photo")
         check("Track Folder waits for review, rejects a changed file, undoes a batch without touching originals and offers nothing twice") {
@@ -273,6 +291,7 @@ import os
                 runEditSequences(count: 1, seed: 60071) == 0
         }
         check("generated Adds, exports and project changes keep edits and never stand still") { try runOrderSequences(count: 10, seed: 1) == 0 }
+        try checkSilentOriginals(root)
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
@@ -944,7 +963,9 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
 }
 
-@MainActor private func checkInterruptedUpdate(_ root: URL) throws {
+@MainActor private func checkInterruptedUpdate(_ parent: URL) throws {
+    let root = parent.appending(path: "Update checks")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     let file = root.appending(path: "Interrupted.flowstate")
     let prior = try Catalogue.project(file, cache: root, create: true, rendering: 3)
     let first = try workspacePhoto(root.appending(path: "a.jpg"), bytes: Data([1]), version: 3)
@@ -966,9 +987,56 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     if updated.current != second.id || updated.targetCollection != "Print" { lost.append("selection or target") }
     if next.upgrade?.backup != updated.upgrade?.backup || next.upgrade?.slots != [1] { lost.append("notice") }
     guard lost.isEmpty else { throw Failure("Interrupted update lost " + lost.joined(separator: ", ")) }
-    next.showUpdated()
-    guard next.visible.map(\.id) == [second.id] else { throw Failure("Lost After update") }
-    guard try open().upgrade == nil else { throw Failure("Dismissed update came back") }
+    // Another build with the same rendering version can remove a photo before dismissal.
+    _ = try Catalogue.project(file, cache: root).remove([first])
+    let reopened = try open()
+    guard reopened.upgrade?.slots == [0] else { throw Failure("Review points to the wrong photo") }
+    reopened.showUpdated()
+    guard reopened.visible.map(\.id) == [second.id] else { throw Failure("Lost After update") }
+    let restarted = try open()
+    guard restarted.upgrade == nil, restarted.current == second.id, restarted.targetCollection == "Print" else {
+        throw Failure("Interrupted dismissal lost the previous selection or target, or restored the notice")
+    }
+
+    // Locate Original keeps the entry. A duplicate at the old path is a different entry.
+    let reuse = root.appending(path: "Reuse.flowstate")
+    try Catalogue.project(reuse, cache: root, create: true, rendering: 3).save([second])
+    let writer = try Catalogue.project(reuse, cache: root)
+    guard let edited = try writer.loadUpdated().first, writer.upgrade?.slots == [0] else {
+        throw Failure("Expected an edited photo in After update")
+    }
+    let moved = root.appending(path: "moved.jpg")
+    try Data([2]).write(to: moved)
+    _ = try writer.relinkForCheck(edited, to: moved)
+    try writer.save([workspacePhoto(second.url, bytes: Data([2]))])
+    let located = try Library(catalogue: Catalogue.project(reuse, cache: root))
+    guard located.upgrade?.slots == [0], located.photos.first?.url == moved.resolvingSymlinksInPath() else {
+        throw Failure("After update did not follow the edited photo through Locate Original")
+    }
+    // Another connection can reuse a deleted row number.
+    _ = try writer.remove(located.photos)
+    let replacement = try workspacePhoto(second.url, bytes: Data([99]))
+    try Catalogue.project(reuse, cache: root).save([replacement])
+    let replaced = try Library(catalogue: Catalogue.project(reuse, cache: root))
+    guard replaced.photos.map(\.digest) == [replacement.digest], replaced.upgrade?.slots == [] else {
+        throw Failure("After update includes a different photo added at the removed photo’s path")
+    }
+
+    // Verification can be saved after the notice, even by a build that does not know about it.
+    let late = root.appending(path: "LatePhone.flowstate")
+    var phone = try workspacePhoto(root.appending(path: "later.dng"), bytes: Data([3]), camera: "iPhone 18 Pro", version: 6)
+    phone.edits = phone.initialEdits
+    try Catalogue.project(late, cache: root, create: true, rendering: 6).save([phone])
+    let db = try Catalogue.project(late, cache: root)
+    guard var pending = try db.loadUpdated().first, pending.pendingPhoneColour, db.upgrade?.count == 0 else {
+        throw Failure("Expected an unverified phone photo")
+    }
+    pending.resolveColour(true)
+    try db.save([pending])
+    let verified = try Library(catalogue: Catalogue.project(late, cache: root))
+    guard verified.upgrade?.slots == [0], verified.upgrade?.changedRAW[phone.displayCamera] == 1 else {
+        throw Failure("Lost the verified ProRAW from After update")
+    }
 }
 
 @MainActor private func checkUpdatedPhotos(_ root: URL) throws {
@@ -1083,8 +1151,8 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         let history = UndoManager()
         interrupted.undo = history
         interrupted.ingest(files, destination: nil, photographer: "")
-        try waitFor("Add did not publish the last pending photo") { interrupted.photos.last?.needsDetails == true || interrupted.job == nil }
-        guard let item = interrupted.photos.last, item.needsDetails else { throw Failure("No unfinished photo to cancel") }
+        try waitFor("Add did not publish the last pending photo") { interrupted.photos.last?.url == last || interrupted.job == nil }
+        guard let item = interrupted.photos.last, item.url == last, item.needsDetails else { throw Failure("No unfinished photo to cancel") }
         interrupted.select(item)
         interrupted.change { $0.rating = 5 }
         guard try Catalogue.fixture(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
@@ -1234,11 +1302,11 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         defer { lib.stopMonitoring() }
         lib.ingest(files, destination: nil, photographer: "")
         try waitFor("Add did not start committing photos") {
-            lib.incoming?.added.isEmpty == false || lib.job == nil
+            lib.incoming?.added.isEmpty == false && lib.photos.last?.needsDetails == true || lib.job == nil
         }
         guard let count = lib.incoming?.added.count, count > 0, count < files.count,
               lib.unfinished?.left == files.count - count, let last = lib.photos.last, last.needsDetails else {
-            throw Failure("Add lost track of the remaining files")
+            throw Failure("Add reports \(lib.unfinished?.left ?? -1) left after saving \(lib.incoming?.added.count ?? -1) of \(files.count)")
         }
         lib.mark({ $0.rating = 4 }, on: [last.id])
         // Let reads finish out of order while the catalogue owner is busy.
@@ -1276,20 +1344,18 @@ private enum Interruption { case cancel, abandon, move }
     let files = (1...30).map { root.appending(path: "References/frame-\($0).jpg") }
     let last = files[29], moved = root.appending(path: last.lastPathComponent)
     lib.ingest(files, destination: nil, photographer: "")
-    try waitFor("Add did not publish a photo to rate") { lib.photos.count > 1 || lib.job == nil }
-    guard let pending = lib.photos.last, pending.needsDetails else { throw Failure("Expected an unfinished photo") }
+    try waitFor("Add did not publish a photo to rate") { lib.photos.last?.url == last || lib.job == nil }
+    guard let pending = lib.photos.last, pending.url == last, pending.needsDetails else { throw Failure("Expected an unfinished photo") }
     rate([first.id, pending.id], 5)
     if interruption == .move {
-        try waitFor("Add did not collect the rated photo’s capture time") { lib.photos.last?.pendingCapture != nil || lib.job == nil }
-        guard lib.photos.last?.pendingCapture != nil else { throw Failure("Missing evidence on the unfinished row") }
         try FileManager.default.moveItem(at: last, to: moved)
         defer { try? FileManager.default.moveItem(at: moved, to: last) }
         try waitFor("Add did not report the missing file") { lib.job == nil }
         guard lib.error?.contains(last.path) == true,
               let live = lib.photos.last, live.id == pending.id, live.needsDetails, live.rating == 5,
               let saved = try db.load().last, saved.id == live.id else { throw Failure("Lost an unfinished rating") }
-        _ = try VerifiedMove.verify([(saved, moved)])
-        _ = try VerifiedMove.verify([(live, moved)])
+        _ = try result("Checking the original") { try await VerifiedMove.verify([(saved, moved)]) }
+        _ = try result("Checking the original") { try await VerifiedMove.verify([(live, moved)]) }
     } else {
         rate([pending.id], 0)
         if interruption == .abandon {
@@ -1312,9 +1378,176 @@ private enum Interruption { case cancel, abandon, move }
     return true
 }
 
+@MainActor private func checkImportSelection(_ root: URL) throws -> Bool {
+    let base = root.appending(path: "Import selection")
+    let out = base.appending(path: "Copies"), delivery = base.appending(path: "Delivery")
+    for folder in [out, delivery] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let file = try cardPhoto(base.appending(path: "Selected.jpg"), 0)
+    let next = try cardPhoto(base.appending(path: "Next.jpg"), 1)
+    let stage = try Stage(base.appending(path: "Project"), photo: file, others: [workspacePhoto(next, bytes: Data(contentsOf: next))])
+    let lib = stage.lib, previous = lib.previousExport
+    defer { stage.close(); lib.previousExport = previous }
+    var plan: Result<DeliveryBatch.Previous, Error>?
+    Task {
+        do { plan = .success(try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos, folder: delivery, options: ExportOptions()).previous) }
+        catch { plan = .failure(error) }
+    }
+    try waitFor("No previous export") { plan != nil }
+    lib.previousExport = try plan?.get()
+    let incoming = try cardPhoto(base.appending(path: "Incoming.jpg"), 2)
+    lib.ingest([incoming], destination: out, photographer: "")
+    try stage.sendKey(14, "e", [.shift, .command])
+    guard lib.sheet == .export, lib.photos.count == 2 else { throw Failure("Missed Export during Copy") }
+    try waitFor("Copy did not finish in Export") { lib.job == nil }
+    guard lib.photos.count == 3, lib.selection.map(\.url) == [file] else { throw Failure("Copy replaced the photo in Export: \(stage.state)") }
+    try stage.key(36, "\r")
+    try waitFor("Return did not export") { lib.sheet == nil && lib.job == nil }
+    guard try FileManager.default.contentsOfDirectory(atPath: delivery.path) == [file.lastPathComponent] else {
+        throw Failure("Return did not export the displayed photo")
+    }
+    let again = try cardPhoto(base.appending(path: "Another.jpg"), 3)
+    lib.ingest([again], destination: out, photographer: "")
+    try stage.sendKey(124, "\u{f703}")
+    guard lib.current != PathKey(file.path) else { throw Failure("Right did not select another photo") }
+    try stage.sendKey(123, "\u{f702}")
+    try waitFor("Copy did not finish after reselecting") { lib.job == nil }
+    guard lib.photos.count == 4, lib.selection.map(\.url) == [file] else { throw Failure("Copy ignored a new selection of the same photo") }
+    return true
+}
+
+@MainActor private func checkAddOrder(_ root: URL) throws -> Bool {
+    let base = root.resolvingSymlinksInPath().appending(path: "Add order")
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    let files = try (1...3).map { try cardPhoto(base.appending(path: "\($0).jpg"), 4 - $0) }
+    let db = try Catalogue.fixture(at: base.appending(path: "Project"))
+    let prior = try cardPhoto(base.appending(path: "Existing.jpg"), 0)
+    try db.save([workspacePhoto(prior, bytes: Data(contentsOf: prior))])
+    let lib = try Library(catalogue: db)
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    lib.ordering = .time
+    // Keep the originals queued until the keys and range click have reached
+    // the pending rows. Identify the result by the file bytes, even after sorting.
+    let digests = try files.map { try workspacePhoto($0, bytes: Data(contentsOf: $0)).digest }
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    lib.undo = undo
+    guard let screen = lib.active else { throw Failure("No prior photo") }
+    var release: PhotoBudget.Turn?
+    Task { release = await lib.viewer.startPhoto(screen, .screen) }
+    try waitFor("No screen reservation") { release != nil }
+    defer { release?() }
+    lib.ingest(files, destination: nil, photographer: "")
+    try waitFor("No pending photos") { lib.visible.count == 4 || lib.job == nil }
+    try stage.sendKey(124, "\u{f703}")
+    func key(_ code: UInt16, _ text: String) throws {
+        undo.beginUndoGrouping()
+        defer { undo.endUndoGrouping() }
+        try stage.sendKey(code, text)
+    }
+    try key(23, "5")
+    try key(35, "p")
+    try key(9, "v")
+    try key(7, "x")
+    guard lib.active?.flag == .reject, !lib.waitsForCatalogue(redo: false) else { throw Failure("Cannot undo a flag during Add") }
+    undo.undo()
+    try stage.sendKey(51, "\u{7f}")
+    guard lib.job != nil, !lib.canVersion, lib.sheet == nil, lib.active?.flag == .pick,
+          let label = stage.spoken.labels.first(where: { $0 == "3.jpg" || $0.hasPrefix("3.jpg · ") }) else {
+        throw Failure("Delete or Undo changed the pending selection: \(stage.state)")
+    }
+    try stage.click(label, modifiers: .shift)
+    let range = Set(files.suffix(2).map { PathKey($0.path) })
+    guard lib.selected == range else { throw Failure("Shift-click selected another range: \(stage.state)") }
+    release?()
+    release = nil
+    try waitFor("Add did not finish") { lib.job == nil }
+    let saved = try db.load()
+    guard saved.dropFirst().map(\.digest) == digests, saved.map(\.rating) == [0, 0, 5, 0],
+          saved.filter({ $0.flag == .pick && $0.edits.profile == .mono }).map(\.digest) == [digests[1]],
+          lib.selected == range, lib.visible.map(\.url) == [prior] + files else {
+        throw Failure("Verification moved an edit, rating, flag or selection to another photo")
+    }
+    guard let edited = stage.spoken.labels.first(where: { $0 == "2.jpg" || $0.hasPrefix("2.jpg · ") }) else {
+        throw Failure("No edited tile")
+    }
+    stage.window.passDoubleClickTime()
+    try stage.click(edited)
+    lib.ordering = .time
+    guard lib.visible.map(\.url) == files.reversed() + [prior], lib.active?.url == files[1] else {
+        throw Failure("Sorting again lost the selected photo or the capture order")
+    }
+    let actions = try SpokenView(VStack { ProjectActions(projects: Projects(library: lib), library: lib) },
+                                 size: CGSize(width: 400, height: 700))
+    defer { actions.close() }
+    try actions.press("Remove Photo from Project…")
+    try waitFor("Remove did not ask") { stage.spoken.contains("Remove") }
+    undo.beginUndoGrouping()
+    try stage.click("Remove")
+    undo.endUndoGrouping()
+    guard try db.load().map(\.digest) == saved.filter({ $0.digest != digests[1] }).map(\.digest) else {
+        throw Failure("Removal changed the wrong photo")
+    }
+    undo.undo()
+    guard try db.load().map(\.digest) == saved.map(\.digest), lib.active?.digest == digests[1],
+          lib.active?.flag == .pick, lib.active?.edits.profile == .mono else {
+        throw Failure("Undo did not restore the selected edit")
+    }
+    return true
+}
+
+@MainActor private func checkPausedImport(_ root: URL, copy: Bool) throws -> Bool {
+    let base = root.resolvingSymlinksInPath().appending(path: copy ? "Paused Copy" : "Paused Add")
+    let input = base.appending(path: "Input", directoryHint: .isDirectory), out = base.appending(path: "Output", directoryHint: .isDirectory)
+    let dcim = input.appending(path: "DCIM", directoryHint: .isDirectory)
+    for folder in [dcim, out] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    // The first JPEG opens alone. The extensions of the following two
+    // files put them in the paired queue, which stops before decoding.
+    let files = try (1...3).map { i in
+        try cardPhoto(dcim.appending(path: "\(i)." + (copy && i > 1 ? "dng" : "jpg")), i)
+    }
+    let db = try Catalogue.fixture(at: base.appending(path: "Project"))
+    let prior = try cardPhoto(base.appending(path: "Existing.jpg"), 0)
+    let screen = try workspacePhoto(prior, bytes: Data(contentsOf: prior))
+    try db.save([screen])
+    let lib = Library(catalogue: db, loaded: [screen], folders: [], filters: [], memory: 24 << 30)
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    try stage.open(input, "Import 3 photos")
+    try stage.click(copy ? "Copy" : "Add")
+    if copy { lib.importDraft?.picked = out }
+    var release: PhotoBudget.Turn?
+    Task { release = await lib.viewer.startPhoto(screen, .screen) }
+    try waitFor("No screen reservation") { release != nil }
+    defer { release?() }
+    try CardImport.$testDrives.withValue([input, out]) { try stage.click("Import 3 photos") }
+    try waitFor("Import did not pause: \(stage.state)") { lib.visible.count == (copy ? 2 : 4) && stage.spoken.contains("Stop") || lib.job == nil }
+    if !copy {
+        try stage.sendKey(0, "a", .command)
+        try stage.sendKey(23, "5")
+    }
+    let rated = try db.load().last
+    let question = lib.unfinished?.question.informativeText, working = lib.workingFile
+    try stage.click("Stop")
+    try waitFor("Stop did not end import") { lib.job == nil }
+    let saved = try db.load()
+    if copy {
+        guard saved.count == 2, question?.hasPrefix("2 of 3 photos") == true, working == files[1].lastPathComponent else {
+            throw Failure("After one admission Quit says \(question ?? "nothing") while opening \(working ?? "nothing")")
+        }
+    } else {
+        guard let last = saved.last, let rated, rated.id == last.id, last.url == files[2], last.needsDetails, last.rating == 5 else { throw Failure("Stop lost the last rating: \(stage.state)") }
+        let moved = out.appending(path: last.name)
+        try FileManager.default.moveItem(at: last.url, to: moved)
+        _ = try result("Checking the original") { try await VerifiedMove.verify([(rated, moved)]) }
+        _ = try result("Checking the original") { try await VerifiedMove.verify([(last, moved)]) }
+    }
+    return true
+}
+
 @MainActor private func checkImportCulling(_ root: URL) throws {
     // An import can finish between two keystrokes. Keep rating the same burst.
-    let files = (1...3).map { root.appending(path: "References/frame-\($0).jpg") }
+    let files = (1...6).map { root.appending(path: "References/frame-\($0).jpg") }
     let out = root.appending(path: "Card")
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
     for destination in [nil, out] {
@@ -1322,13 +1555,19 @@ private enum Interruption { case cancel, abandon, move }
         try db.save(files.prefix(2).map { try workspacePhoto($0, bytes: Data(contentsOf: $0)) })
         let lib = try Library(catalogue: db)
         defer { lib.stopMonitoring() }
-        lib.ingest([files[2]], destination: destination, photographer: "")
+        // Add has to skip the known path without shifting the next new row.
+        let input = destination == nil ? [files[2], files[3], files[0], files[4], files[5]] : [files[2]]
+        lib.ingest(input, destination: destination, photographer: "")
         _ = lib.cull(.flag(.pick, advance: true))
         try waitFor("Import did not finish between ratings") { lib.job == nil }
         _ = lib.cull(.rate(5, advance: false))
         let saved = try db.load()
         guard lib.job == nil, lib.error == nil, saved.first?.flag == .pick,
-              saved.map(\.rating) == [0, 5, 0] else { throw Failure("Import redirected a rating to another photo") }
+              saved.map(\.rating) == (destination == nil ? [0, 5, 0, 0, 0, 0] : [0, 5, 0]) else { throw Failure("Import redirected a rating to another photo") }
+        if destination == nil {
+            let expected = try files.map { try workspacePhoto($0, bytes: Data(contentsOf: $0)).digest }
+            guard saved.map(\.url) == files, saved.map(\.digest) == expected else { throw Failure("Add shifted a photo past a known path") }
+        }
     }
 }
 
@@ -2116,9 +2355,15 @@ func menuStep(_ name: String) {
 
     /// Before macOS 26 a text field follows the mouse in a loop of its own, which ends only with a release that is already waiting.
     func clickField(_ name: String) throws {
-        let frame = window.convertFromScreen(spoken.frame(name))
-        guard frame.width > 0 else { throw Failure("Nothing on screen is called \(name)") }
-        window.mouse = CGPoint(x: frame.midX, y: frame.midY)
+        // On macOS 15 the scroll view can still take the click after the field has its final frame.
+        try waitFor("The mouse cannot reach \(name)") {
+            let frame = window.convertFromScreen(spoken.frame(name))
+            guard !frame.isEmpty else { return false }
+            window.mouse = CGPoint(x: frame.midX, y: frame.midY)
+            let hit = window.contentView?.hitTest(window.mouse)
+            let field = hit as? NSTextField ?? (hit as? NSTextView)?.delegate as? NSTextField
+            return field?.accessibilityLabel() == name && field?.isEnabled == true && field?.isEditable == true
+        }
         let events = [NSEvent.EventType.leftMouseDown, .leftMouseUp].compactMap {
             NSEvent.mouseEvent(with: $0, location: window.mouse, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: $0 == .leftMouseUp ? 0 : 1)
@@ -2187,6 +2432,20 @@ func menuStep(_ name: String) {
         if spoken.texts.contains(where: { $0.hasPrefix("Choose a folder on the left") }) { throw Failure("Import asks for a folder that is already chosen") }
         try waitFor("The folder was not listed") { self.spoken.contains(button) }
     }
+}
+
+@MainActor private func typeAfterError(_ lib: Library, in window: NSWindow) throws {
+    lib.error = "Could not read the photo"
+    let view = SpokenView(reading: window)
+    try waitFor("The error did not open") { view.contains("OK") }
+    // A busy main thread can deliver all three keys before the next view update.
+    for (code, text) in [(UInt16(53), "\u{1b}"), (35, "p"), (23, "5")] {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
+        NSApp.sendEvent(event)
+    }
+    guard lib.error == nil else { throw Failure("Escape left the error open") }
 }
 
 /// Each one opens twice, always with the photo holding the keyboard before.
@@ -2276,6 +2535,16 @@ func menuStep(_ name: String) {
         empty.lib.cancelPresentation()
         try nextTurn("Save Preset did not close")
         try empty.photoHasKeys(after: "Save Preset")
+    }
+    for (sheet, field) in [(Sheet.album, "Collection name"), (.savePreset, "Preset name"), (.credit, "Keywords")] {
+        empty.lib.sheet = sheet
+        try empty.clickField(field)
+        try empty.write("x")
+        try typeAfterError(empty.lib, in: empty.window)
+        try waitFor("Typing after Escape missed \(field)") { empty.typed == "xp5" }
+        NSApp.sendEvent(try empty.keyEvent(53, "\u{1b}"))
+        try waitFor("Escape left \(field) open") { empty.lib.sheet == nil && !empty.lib.presenting }
+        try empty.photoHasKeys(after: field)
     }
     // Someone who clicks into a field in the turn between keeps the keyboard.
     for clicks in [false, true] {
@@ -2879,7 +3148,20 @@ private struct LateField: View {
     let opened = other.photos.count
     try manager.moveItem(at: card, to: base.appending(path: "Card gone"))
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: card])
+    // Admission appends a row before the grid indexes it. Rate the first
+    // copy as soon as it appears, while the rest are still opening.
+    try waitFor("No checked copy to rate") { other.visible.count > 1 || other.job == nil }
+    guard other.visible.count > 1, other.photos.count < files.count + 1 else { throw Failure("Missed the first copy") }
+    let copiedID = other.photos[1].id
+    guard other.current == copiedID else { throw Failure("Copy left the previous shoot selected: \(stage.state)") }
+    try stage.sendKey(18, "1")
+    guard other.photos[1].rating == 1, other.photos[0].rating == 0 else {
+        throw Failure("The first rating during opening missed the selected copy: \(stage.state)")
+    }
     try waitFor("The import did not finish without the card") { other.job == nil }
+    guard try other.catalogue.load().first(where: { $0.id == copiedID })?.rating == 1 else {
+        throw Failure("Finishing Copy lost the rating on the first photo")
+    }
     guard opened < files.count, other.error == nil, other.photos.count == files.count + 1 else {
         throw Failure("Taking the card out stopped the import at \(other.photos.count) photos: \(other.error ?? other.status)")
     }
@@ -4944,7 +5226,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     edit([master.id]) { TimeCorrection.shift(seconds: 60).apply(to: &$0) }
     edit([copy.id]) { $0.edits.exposure = 1 }
     library.scope = .unavailable
-    let family = try catalogue.relink(copy, to: moved)
+    let family = try catalogue.relinkForCheck(copy, to: moved)
     library.applyRelinks([missing: family])
     guard library.unavailableCount == 0, library.scope == .all, undo.canUndo, library.selected == Set(family.map(\.id)),
           library.selection.count == 2, library.selection.allSatisfy({ $0.url == moved }),
@@ -4955,17 +5237,17 @@ func checkMixedDeliveries(_ root: URL) throws {
 
     // A different row with identical bytes now occupies the master's first path.
     try data.write(to: missing)
-    library.applyRelinks([duplicate.url: try catalogue.relink(duplicate, to: missing)])
+    library.applyRelinks([duplicate.url: try catalogue.relinkForCheck(duplicate, to: missing)])
     library.ordering = .rating
     undo.undo()
     guard undo.canRedo, library.active?.edits.exposure == 0 else { throw Failure("Undo after first move") }
     try FileManager.default.moveItem(at: moved, to: final)
     let wrong = root.appending(path: "wrong.dng")
     try Data("mismatched bytes".utf8).write(to: wrong)
-    guard (try? catalogue.relink(active, to: wrong)) == nil, undo.canUndo, undo.canRedo else {
+    guard (try? catalogue.relinkForCheck(active, to: wrong)) == nil, undo.canUndo, undo.canRedo else {
         throw Failure("Failed move changed the catalogue or history")
     }
-    library.applyRelinks([moved: try catalogue.relink(active, to: final)])
+    library.applyRelinks([moved: try catalogue.relinkForCheck(active, to: final)])
 
     // Check both memory and SQLite after each operation. A stale snapshot can
     // otherwise appear to work until the next launch or recreate a missing row.
@@ -5004,8 +5286,8 @@ func checkMixedDeliveries(_ root: URL) throws {
     try FileManager.default.moveItem(at: final, to: archive)
     try Data("other".utf8).write(to: extra)
     let history = library.history(proof.id)
-    library.applyRelinks([final: try catalogue.relink(proof, to: archive),
-                          other.url: try catalogue.relink(other, to: extra)])
+    library.applyRelinks([final: try catalogue.relinkForCheck(proof, to: archive),
+                          other.url: try catalogue.relinkForCheck(other, to: extra)])
     guard let activeCopy = library.active, activeCopy.url == archive, activeCopy.virtualCopy == "proof",
           library.selected == [PathKey(archive.path), activeCopy.id, PathKey(extra.path)],
           history != nil, library.history(activeCopy.id) == history, library.history(proof.id) == nil else {
@@ -5606,13 +5888,20 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.filter.search == "x" && lib.current == photos[1].id && lib.visible.count == 1
     }
     let match = lib.active
-    lib.error = "Could not read the photo"
-    try waitFor("The error did not open") { lib.keyboard.view?.presenting == true }
-    try press(53, "\u{1b}")
+    let composing = try editor("Search lost the editor")
+    composing.setSelectedRange(NSRange(location: composing.string.utf16.count, length: 0))
+    composing.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: composing.selectedRange())
+    guard composing.hasMarkedText() else { throw Failure("Expected marked text in Search") }
+    try typeAfterError(lib, in: window)
+    guard lib.filter.search.hasPrefix("x") else {
+        throw Failure("Typing after an interrupted composition replaced the committed search")
+    }
     try waitFor("Escape did not dismiss the error") { lib.keyboard.view?.presenting == false }
     try update()
-    try press(35, "p")
-    try press(23, "5")
+    guard let saved = try catalogue.load().first(where: { $0.id == match?.id }),
+          saved.flag == match?.flag, saved.rating == match?.rating else {
+        throw Failure("Typing p5 immediately after Escape wrote a flag or rating")
+    }
     guard lib.filter.search == "xp5" else {
         throw Failure("Search after an error received \(lib.filter.search), flag \(String(describing: lib.active?.flag)), rating \(lib.active?.rating ?? -1)")
     }
@@ -6406,13 +6695,6 @@ private func checkImportSafety() throws -> Bool {
         let url = folder.appending(path: "photo-\(index + 1).jpg")
         try manager.copyItem(at: source, to: url)
         return url
-    }
-    func result<T: Sendable>(_ name: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
-        var result: Result<T, Error>?
-        Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
-        try waitFor(name) { result != nil }
-        guard let result else { throw Failure(name) }
-        return try result.get()
     }
     let catalogue = try Catalogue.fixture(at: folder.appending(path: "Catalogue"))
     let lib = try Library(catalogue: catalogue)

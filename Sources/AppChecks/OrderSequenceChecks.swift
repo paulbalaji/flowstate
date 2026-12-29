@@ -21,7 +21,7 @@ enum OrderStep: CaseIterable {
     let projects: Projects
     let undo = UndoManager()
     var incoming: [URL]
-    var held: (@Sendable () -> Void)?
+    var held: PhotoBudget.Turn?
     var drawing = [Task<Void, Never>]()
     var asleep: URL?, stopped = false
     var log = [String]()
@@ -153,7 +153,7 @@ enum OrderStep: CaseIterable {
         case .abandon: if lib.job != nil { stopped = true; lib.abandonJob() }
         case .hold:
             guard held == nil, let photo = lib.photos.first else { break }
-            var got: (@Sendable () -> Void)?
+            var got: PhotoBudget.Turn?
             let viewer = lib.viewer
             Task { got = await viewer.startPhoto(photo, .screen) }
             try until("the photo on screen") { got != nil }

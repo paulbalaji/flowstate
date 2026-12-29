@@ -23,7 +23,22 @@ final class ImportSelection {
     /// How far a scan is: the files it has found, then what it says about them.
     private(set) var found = 0
     private(set) var progress: String?
-    fileprivate private(set) var previews = ImportPreviews()
+    private(set) var previews = ImportPreviews()
+    private var picture: (URL, FileStamp, Imaging.Preview)?
+
+    // Start alongside the first date, even if Import has not drawn its tiles yet.
+    func prepareGrid(_ url: URL) async {
+        let source = previews
+        let preview = await source.leading(url)
+        if source === previews, !Task.isCancelled { picture = preview }
+    }
+
+    func camera(for photo: Photo) -> Imaging.Preview? {
+        guard let (url, stamp, preview) = picture, url == photo.url,
+              stamp == photo.pendingStamp, photo.edits == photo.initialEdits else { return nil }
+        return preview
+    }
+
     var listing: ObjectIdentifier { ObjectIdentifier(previews) }
 
     // Check all / none stays constant time even on a full card. Only materialise
@@ -113,6 +128,7 @@ final class ImportSelection {
         sizes = [:]
         error = nil
         previews = ImportPreviews()
+        picture = nil
         selectAll(true)
         self.folderCount = folderCount
     }
@@ -174,35 +190,6 @@ final class ImportSelection {
             parts.append("\(rest.formatted()) \(kind)")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " and ")
-    }
-}
-
-// A single decoder bounds simultaneous reads from a card. A new scan gets a
-// new cache, since two cards can mount at exactly the same path.
-actor ImportPreviews {
-    private let images = NSCache<NSURL, CGImage>()
-
-    init() {
-        images.countLimit = 128
-        images.totalCostLimit = 32 * 1024 * 1024
-    }
-
-    func thumbnail(_ url: URL) -> CGImage? {
-        guard !Task.isCancelled else { return nil }
-        if let image = images.object(forKey: url as NSURL) { return image }
-        return autoreleasepool {
-            // A damaged card can claim any size. ImageIO on macOS 15 crashes from 141 TB.
-            guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 40,
-                  let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                    kCGImageSourceCreateThumbnailFromImageIfAbsent: CardImport.volume(containing: url) == nil,
-                    kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 320,
-                    kCGImageSourceShouldCacheImmediately: true
-                  ] as CFDictionary), !Task.isCancelled else { return nil }
-            images.setObject(image, forKey: url as NSURL, cost: image.bytesPerRow * image.height)
-            return image
-        }
     }
 }
 
@@ -373,7 +360,7 @@ private struct ImportPhotos: NSViewRepresentable {
             reading = Task {
                 for tile in pending {
                     guard !Task.isCancelled else { return }
-                    let image = await previews.thumbnail(tile.url)
+                    let image = await previews.thumbnail(tile.url, leading: tile.url == files.first)
                     guard !Task.isCancelled else { return }
                     tile.show(image)
                 }

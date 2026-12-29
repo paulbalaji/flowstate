@@ -267,7 +267,7 @@ package final class PhotoSurface: NSView {
             guard let self, !Task.isCancelled else { release(); return }
             opening = Task(priority: .medium) { [weak self] in
                 defer { release() }
-                await view.engine.engine.prepareZoom(photo)
+                await release.hold { await view.engine.engine.prepareZoom(photo) }
                 if !Task.isCancelled { self?.opening = nil }
             }
         }

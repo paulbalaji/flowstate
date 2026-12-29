@@ -553,7 +553,7 @@ fn include(dirty: *Changes, mask: Mask) void {
     };
 }
 
-fn sameComponents(a: []const Component, b: []const Component) bool {
+pub fn sameComponents(a: []const Component, b: []const Component) bool {
     if (a.len != b.len) return false;
     for (a, b) |left, right| {
         if (left.combine != right.combine or left.invert != right.invert or std.meta.activeTag(left.shape) != std.meta.activeTag(right.shape)) return false;

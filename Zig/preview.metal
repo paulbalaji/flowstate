@@ -12,7 +12,6 @@ struct Span {
 struct GainMap {
     uint rows, columns, width, height, left, top, stride, turn;
     int first, dx, dy;
-    uint tuning, iso;
     float exposure, position[4], weights[5];
 };
 struct Tables {
@@ -382,28 +381,8 @@ float3 mappedColour(float3 rgb, device const Tables &t, float gain, uint index) 
     v = select(saturate(straight-.002f*saturate((straight-.96f)/.04f)), v*v/.0199f, v<.01f);
     float a = low(v), b = high(v);
     float dark = phoneTone(t,a), bright = phoneTone(t,b);
-    float3 base = a == b ? float3(dark) : select(dark + (bright-dark)*((v-a)/(b-a)),float3(bright),v==b);
-    if (!m.tuning || m.iso>=800) return base;
-    float3 lab = labPoint(base);
-    float y = 116*lab.y-16;
-    float weight = (1-smoothstep(400.f,800.f,float(m.iso))) * smoothstep(15.f,40.f,y);
-    if (!weight) return base;
-    float c = length(float2(500*(lab.x-lab.y),200*(lab.y-lab.z)));
-    float colour = weight*smoothstep(12.f,42.f,c);
-    float extra = m.tuning == 2 ? weight*smoothstep(8.f,24.f,c)*(.065f+.7f*smoothstep(35.f,68.f,c)) : 0;
-    float3 direct = float3(phoneTone(t,v.r),phoneTone(t,v.g),phoneTone(t,v.b));
-    float3 curved = mix(base,direct,.375f*colour);
-    float3 gap = 1-curved/high(base);
-    float3 result = curved/(1+.125f*colour*gap);
-    if (y<=35 && !extra) return result;
-    float3 deeper = labPoint(result);
-    if (extra>0) {
-        float3 rich = labPoint(curved/(1+(.125f*colour+extra)*gap));
-        deeper = rich + (deeper.y-rich.y);
-    }
-    deeper -= (1.5f/116)*weight*smoothstep(35.f,60.f,y)*(1-smoothstep(85.f,100.f,y));
-    float3 out = fromLab(deeper);
-    return low(result)==high(result) ? float3(out.b) : saturate(out);
+    return a == b ? float3(dark) : select(dark + (bright-dark)*((v-a)/(b-a)),float3(bright),v==b);
+
 }
 
 float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
@@ -1639,6 +1618,40 @@ fragment float4 photoFragment(PhotoVertex point [[stage_in]], texture2d<float> p
         }
     }
     return pixel;
+}
+
+// Core Image associates alpha after encoding. Interpolate associated light.
+inline float4 pictureLight(texture2d<float, access::read> source, uint2 p) {
+    float4 code = source.read(p);
+    float3 straight = saturate(code.rgb / max(code.a, 1.f / 65535));
+    return float4(powr(straight, float3(461.f / 256)) * code.a, code.a);
+}
+
+// The bilinear sample grid in geometry.resample, for a neutral Fit frame.
+// Keep the centres as fractions until the final weights, so an offset
+// near the far edge has the same precision as one in the first column.
+kernel void pictureReduce(texture2d<float, access::read> source [[texture(0)]],
+                          device ushort4 *out [[buffer(0)]], constant uint4 &size [[buffer(1)]],
+                          constant uint2 &origin [[buffer(2)]], uint2 p [[thread_position_in_grid]]) {
+    uint2 shape = size.xy, dest = size.zw;
+    p.y += origin.y;
+    uint2 n = (shape + 2 * dest - 1) / (2 * dest), grid = dest * n;
+    float4 sum = 0;
+    for (uint j = 0; j < n.y; ++j) for (uint i = 0; i < n.x; ++i) {
+        uint2 numerator = (2 * (p * n + uint2(i, j)) + 1) * shape - grid;
+        uint2 a = numerator / (2 * grid);
+        float2 f = float2(numerator - a * (2 * grid)) / float2(2 * grid);
+        uint2 b = min(a + 1, shape - 1);
+        a.y -= origin.x;
+        b.y -= origin.x;
+        float4 top = mix(pictureLight(source, a), pictureLight(source, uint2(b.x, a.y)), f.x);
+        float4 bottom = mix(pictureLight(source, uint2(a.x, b.y)), pictureLight(source, b), f.x);
+        sum += mix(top, bottom, f.y);
+    }
+    float4 v = sum / float(n.x * n.y);
+    float3 straight = v.a > 0 ? saturate(v.rgb / v.a) : float3(0);
+    float3 code = round(65535 * powr(straight, float3(256.f / 461)));
+    out[p.y * dest.x + p.x] = ushort4(round(float4(code * v.a, 65535 * v.a)));
 }
 
 // Count the unmarked sRGB photo. Each group reduces locally before merging
