@@ -388,18 +388,22 @@ import SQLite3
         undo.undo()
         turn()
         let expected = lib.cropEdits
+        _ = try lib.catalogue.afterSaves()
         var writer: OpaquePointer?
         defer { sqlite3_close(writer) }
         guard undo.canRedo, sqlite3_open(root.appending(path: "Walk failed/Catalogue/Shoot.flowstate").path, &writer) == SQLITE_OK,
               sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
-        let saved = lib.keepTool()
-        guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
-        guard !saved, undo.canRedo, lib.cropEdits == expected else { throw Failure("A crop that could not be saved takes Redo away") }
-        lib.cancelPresentation()
-        guard lib.keepTool(), lib.photos[0].edits == expected else { throw Failure("Save the crop again") }
-        turn()
+        // Accepting the crop is a new edit. Its Undo must already work
+        // before either the refusal or the next window event arrives.
+        guard lib.keepTool(), !undo.canRedo, lib.photos[0].edits == expected else { throw Failure("Crop was not accepted") }
         undo.undo()
-        guard lib.photos[0].edits == photos[0].edits else { throw Failure("Undo the crop after saving it again") }
+        guard undo.canRedo, lib.photos[0].edits == photos[0].edits else { throw Failure("Undo waited for the crop") }
+        try waitFor("No refusal for the crop") { lib.saveFailure != nil }
+        guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
+        lib.retrySave()
+        guard try lib.catalogue.savedPhotos()[0].edits == photos[0].edits, undo.canRedo else { throw Failure("Retry lost Undo or Redo") }
+        undo.redo()
+        guard try lib.catalogue.savedPhotos()[0].edits == expected else { throw Failure("Redo after retry lost the crop") }
         return true
     }
 

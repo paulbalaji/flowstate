@@ -667,6 +667,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
                                          windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) else { throw Failure("No event") }
     NSApp.postEvent(event, atStart: false)
     try await wait("No Undo before Try") { undo.canUndo && undo.groupingLevel == 0 }
+    try await lib.catalogue.saves.drain()
     let before = try edits(lib)
 
     // In Try, Undo would take back what came before it.
@@ -675,6 +676,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try press(6, "z", .command)
     try press(53, "\u{1b}")
     try await wait("Escape does not leave Try") { lib.presetTrial == nil }
+    try await lib.catalogue.saves.drain()
     guard lib.visible[0].rating == 3, undo.canUndo, try edits(lib) == before else { throw Failure("⌘Z in Try took back an earlier change") }
 
     // Even in the same moment, ⌘Z takes back Apply, whole and alone.
@@ -686,6 +688,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try press(6, "z", .command)
     if lib.status != "Ready" { stale.append(lib.status) }
     let after = lib.visible.map { "\($0.edits.exposure) \($0.rating)" }
+    try await lib.catalogue.saves.drain()
     guard after == ["0.0 3", "0.0 0", "0.0 0"], undo.canUndo, undo.canRedo, try edits(lib) == before else {
         throw Failure("⌘Z after Apply does not take back Apply alone: \(after), Undo \(undo.canUndo), Redo \(undo.canRedo), \(lib.error ?? lib.catalogueWait ?? "")")
     }

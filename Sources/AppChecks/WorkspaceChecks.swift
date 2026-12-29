@@ -283,7 +283,7 @@ extension Catalogue {
         }
         check("generated Adds, exports and project changes keep edits and never stand still") { try runOrderSequences(count: 10, seed: 1) == 0 }
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
-        check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
+        check("a queued crop keeps Undo and Redo through refusal and retry") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
         check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }
         check("a known upright crop keeps the edited RAW in a pair") { try walks.pairedCrop() }
@@ -1064,11 +1064,14 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
         interrupted.change { $0.rating = 5 }
         // Stop before the nested run loop can finish reading the last frame.
         interrupted.job?.cancel()
-        _ = try interrupted.catalogue.afterSaves()
-        guard try Catalogue.fixture(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
-            throw Failure("Lost an edit before Add completed")
-        }
+        guard interrupted.job != nil, interrupted.photos.last?.rating == 5 else { throw Failure("Lost an edit during Add") }
+        // Only the crash case waits. The other case must send Undo before
+        // cancellation can discard unedited placeholders.
         if !undoFirst {
+            _ = try interrupted.catalogue.afterSaves()
+            guard try Catalogue.fixture(at: project).load().contains(where: { $0.needsDetails && $0.rating == 5 }) else {
+                throw Failure("Lost an edit before Add completed")
+            }
             // Open a separate copy of the saved project, as after a crash.
             let copy = root.appending(path: UUID().uuidString)
             let saved = try Catalogue.fixture(at: copy)
@@ -1756,6 +1759,7 @@ let menuCheck = "--check-menu"
     guard projects.library === first, first.error != nil, first.monitor != nil else { throw Failure("A project does nothing after another one failed") }
     first.error = nil
     first.change([first.photos[0].id]) { $0.rating = 3 }
+    _ = try first.catalogue.afterSaves()
     guard try Catalogue.read(files[0], cache: home)[0].rating == 3 else { throw Failure("A project can’t save after another one failed") }
     projects.open(files[1])
     try opened(1)
@@ -2608,6 +2612,7 @@ private struct LateField: View {
         throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
     try stage.click("Exported for Lightroom")
+    try waitFor("Export summary did not appear") { stage.spoken.contains("Done") }
     try stage.click("Done")
     // The saved choice comes back with Export Again, which leaves what is there.
     try Data([1]).write(to: folder.appending(path: "raw.xmp"))
@@ -2616,6 +2621,7 @@ private struct LateField: View {
     guard try names() == written, try Data(contentsOf: folder.appending(path: "raw.xmp")) == Data([1]), try Data(contentsOf: raw.url) == bytes,
           lib.exportSummary?.title == "Nothing exported" else { throw Failure("Export Again changed files: \(lib.exportSummary?.title ?? "no summary")") }
     try stage.click("Nothing exported")
+    try waitFor("Export summary did not appear") { stage.spoken.contains("Done") }
     try stage.click("Done")
 
     // No edits go along here, so Lightroom is no part of it, even when a drive without a Trash keeps the previous file.
@@ -5671,7 +5677,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     try checkPresetTrial(root, preset: preset, saved: saved)
     for preset in [preset, saved] {
         for sync in [false, true] {
-            let lib = try Library(catalogue: catalogue)
+            let lib = try Library(catalogue: catalogue.afterSaves())
             lib.personal = personal
             let undo = UndoManager()
             undo.groupsByEvent = false
@@ -6215,7 +6221,7 @@ private func checkImportSafety() throws -> Bool {
     projects.open(db.file)
     try waitFor("Reopen did not finish after the drive returned") { !projects.opening }
     guard let lib = projects.library, lib.develop, lib.current == photos[1].id,
-          lib.cull(.rate(5, advance: false)), try db.savedPhotos().map(\.rating) == [0, 5] else {
+          lib.cull(.rate(5, advance: false)), try lib.catalogue.savedPhotos().map(\.rating) == [0, 5] else {
         throw Failure("Retry lost Develop or rated the wrong photo")
     }
     return true
