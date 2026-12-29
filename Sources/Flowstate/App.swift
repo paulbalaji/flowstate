@@ -517,6 +517,7 @@ struct Workspace: View {
         }
         .environment(lib)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            lib.masks.stopPicking()
             guard lib.keyboard.drag != nil else { return }
             lib.cancelSlider()
             if sliderFocused == true, !lib.presenting { photoTakesKeys() }
@@ -1151,7 +1152,7 @@ struct Workspace: View {
         // lost too, and the next key finds the button up. Nothing here keeps ⌘Q from the menu.
         let quits = event.modifierFlags.contains(.command) && event.characters(byApplyingModifiers: .command) == "q"
         if lib.keyboard.drag != nil, quits || !lib.keyboard.buttonDown() { lib.releaseSlider() }
-        if quits { return false }
+        if quits { lib.masks.stopPicking(); return false }
         if let trial = lib.presetTrial, lib.error == nil, [36, 76].contains(event.keyCode) {
             let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
             if modifiers == .command {
@@ -1173,6 +1174,7 @@ struct Workspace: View {
             if !event.isARepeat { lib.exportAsked = true }
             return true
         }
+        if lib.masking, !lib.editingText, !lib.presenting, lib.masks.pickKey(event) { return true }
         // During a drag Undo and Redo cancel that drag alone. The keys come here before the menu.
         // The same press can repeat after the drag is gone.
         if event.modifierFlags.contains(.command), event.modifierFlags.isDisjoint(with: [.option, .control]),

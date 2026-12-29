@@ -48,7 +48,7 @@ fn colour(rgb: [*]const [4]u8, width: u32, height: u32, pos: V) [3]f32 {
 
 // As in noise.zig, use the median diagonal residual. Use an
 // encoded guide, so measure in the same byte units used for matching.
-fn guideNoise(rgb: [*]const [4]u8, width: u32, height: u32) f32 {
+pub fn guideNoise(rgb: [*]const [4]u8, width: u32, height: u32) f32 {
     if (width < 2 or height < 2) return 0;
     var histogram: [256]u32 = @splat(0);
     for (0..64) |j| {
@@ -70,7 +70,7 @@ fn guideNoise(rgb: [*]const [4]u8, width: u32, height: u32) f32 {
 
 // Average across the segment, downweighting colours far from the median.
 // Crossing one thin wire must not turn it into the new target.
-fn sample(rgb: [*]const [4]u8, width: u32, height: u32, a: V, b: V) RGB {
+pub fn sample(rgb: [*]const [4]u8, width: u32, height: u32, a: V, b: V) RGB {
     var samples: [9]RGB = undefined;
     for (&samples, 0..) |*c, i| {
         const t: V = @splat((@as(f32, @floatFromInt(i)) + 0.5) / samples.len);

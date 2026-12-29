@@ -93,7 +93,7 @@ package struct PhotoBudget {
         update { if $0.pause?.viewer == ObjectIdentifier(viewer) { $0.pause = nil } }
     }
 
-    // A pan can keep part or all of its linear frame after the draw ends.
+    // Pan frames and cached mask limits can outlive the draw that made them.
     static func detail(from previous: UInt64, to current: UInt64) {
         guard previous != current else { return }
         update { $0.reserved = $0.reserved - previous + current }
@@ -313,9 +313,9 @@ package struct PhotoBudget {
 extension Imaging {
     // Keep the screen's place between slider frames, including Show Spots.
     // All background work must pass admit, even a late Grid refinement.
-    package func withCanvas<T>(_ photo: Photo, isolation: isolated (any Actor)? = #isolation,
+    package func withCanvas<T>(_ photo: Photo, bytesPerPixel: Int = 32, isolation: isolated (any Actor)? = #isolation,
                                _ draw: () async throws -> T) async rethrows -> T {
-        let release = await startPhoto(photo, .screen)
+        let release = await startPhoto(photo, .screen, bytesPerPixel: bytesPerPixel)
         defer { PhotoBudget.drew(ObjectIdentifier(self)); release() }
         return try await release.hold(isolation: isolation, draw)
     }

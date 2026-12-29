@@ -195,6 +195,10 @@ Return applies the crop and Escape cancels it. Moving to another photo or tool, 
 
 Press ⇧W for **Masking**. Press M and drag for a linear gradient or ⇧M for a radial one. Choose **Subject** to select the foreground on this Mac. Add, subtract or intersect selections under the mask, then set its sliders. On a RAW photo, Exposure in a mask adds to Exposure in Basic before highlights roll off. On JPEG, HEIC, PNG and TIFF photos, lowering Exposure in either place deepens mid-tones and keeps more colour in bright skies. Small changes leave white clouds bright. Pull the slider further to darken them too. O shows the overlay, ↑ and ↓ move through the list and Delete removes the selected part. Sync and Paste leave the destination’s masks alone if the source includes Subject.
 
+In the 0.11.0 build, **Limit to** narrows the selected mask. For bright clouds above trees, draw a gradient and choose **Brightness**. Raise **From** until the trees drop out. Lower **To** to leave the brightest spots alone.
+
+For **Colour**, click or drag across the photo to sample up to five colours. You can also move the sample point with the arrow keys and press Return. Shift takes bigger steps. Click a swatch to remove it. **Width** sets how close a match has to be. **Off** removes the limit and keeps the mask. Exposure and white balance leave the selection in place.
+
 Choose **Brush** to paint. Adjust Size with `[` and `]`, or hold Shift with those keys to change Feather. Flow sets how much a stroke adds. Turn on Follow edges for a clear boundary such as a skyline. On a RAW photo the brush follows the original edges, even after noise reduction or Heal. Hold Option to erase from the selected brush. Esc discards the current stroke and Undo removes one finished stroke at a time.
 
 Open **Transform** in Develop to straighten a building. Try **Auto** first. If it cannot find clear lines, the photo stays as it was. Choose **Guides** to draw along two to four edges that should be vertical or horizontal. Use **Vertical** and **Horizontal** to fine-tune the result. The crop trims empty corners automatically. Lightroom corrections with a saved result come across when selected. You can reset them in Transform.
@@ -214,6 +218,8 @@ In Develop, **Previous** (⌥⌘V) applies the previous photo’s settings to th
 **Auto Sync** applies each change to the selection and switches off when you leave Develop. The switch takes effect when you finish a drag or save a crop. Changing collections keeps the crop’s selection. Choosing photos yourself changes it. Temp and Tint move separately. If the other RAW’s As Shot balance is still unknown, that adjustment is skipped. Choosing White Balance in Copy or Sync transfers both values. A glow slider moves only the same glow on each photo, or adds that glow where there is none. Adding or deleting a glow does the same on all of them. Presets, Paste, Sync and Auto Sync skip offline photos and tell you how many they skipped.
 
 With Auto Sync on, each photo keeps its own mask parts. Adding a part puts it last on each matching mask. **Subtract** takes it out of that photo’s selection and **Intersect** keeps only the overlap. Moving or deleting a part affects just that part. Older imports numbered masks from the start of each preset, so they sync only while the masks still match.
+
+Auto Sync changes **From**, **To** or **Width** only on masks using the same kind of limit. The first colour you pick also switches matching masks to **Colour**. A mask already on **Colour** keeps its samples and **Width** and adds the new sample if there’s room. Removing one takes out the same colour, leaving at least one sample on the other photos. Choose **Off** to remove the limit on all matching masks. The status bar names photos that skipped a limit.
 
 **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
 
@@ -388,7 +394,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142), **Limit to** for masks and [opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127), starting with DNG and Sony ARW. Dark stays the default.
+- **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142), [Limit to for masks](https://github.com/paulbalaji/flowstate/issues/52) and [opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127), starting with DNG and Sony ARW. Dark stays the default.
 - **0.12.0, planned** · More Canon, Nikon and Fujifilm RAWs and a Sky mask. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. A small neural network for noise reduction needs real photos to train on. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 

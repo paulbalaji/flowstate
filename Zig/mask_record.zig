@@ -9,6 +9,11 @@ const Record = struct {
     masks: []const m.Mask,
 };
 
+pub fn version(masks: []const m.Mask) u32 {
+    for (masks) |mask| if (mask.limit != null) return 2;
+    return 1;
+}
+
 fn ids(a: std.mem.Allocator, items: anytype) !void {
     var seen: std.StringHashMapUnmanaged(void) = .empty;
     for (items) |item| {
@@ -18,10 +23,11 @@ fn ids(a: std.mem.Allocator, items: anytype) !void {
 
 const Snapshot = @import("edit_snapshot.zig");
 fn parse(a: std.mem.Allocator, snapshot: Snapshot) !Record {
-    try snapshot.checkVersion(a);
+    try snapshot.checkVersion(a, 2);
     const bytes = snapshot.bytes;
     const record = try std.json.parseFromSliceLeaky(Record, a, bytes, .{ .allocate = .alloc_always });
     if (record.orientation < 1 or record.orientation > 8) return error.InvalidMask;
+    if (record.version < version(record.masks)) return error.InvalidMask;
     try ids(a, record.masks);
     for (record.masks) |mask| {
         try ids(a, mask.components);
@@ -61,7 +67,7 @@ pub export fn sg_masks_read(bytes: ?[*]const u8, len: usize, out: ?*?*m.Set) c_i
 pub export fn sg_masks_json(ptr: ?*m.Set, len: ?*usize) ?[*]const u8 {
     const set = ptr orelse return null;
     if (set.snapshot.bytes.len == 0) {
-        set.snapshot.replace(Record{ .version = 1, .orientation = set.orientation, .masks = set.masks }) catch return null;
+        set.snapshot.replace(Record{ .version = version(set.masks), .orientation = set.orientation, .masks = set.masks }) catch return null;
     }
     return set.snapshot.json(len);
 }
@@ -88,7 +94,7 @@ comptime {
 }
 
 test "mask snapshots protect newer edits, reuse stable layers and invert twice without a seam" {
-    const future = "{\"version\":2,\"future\":42}";
+    const future = "{\"version\":3,\"future\":42}";
     var old: ?*m.Set = null;
     try std.testing.expectEqual(3, sg_masks_read(future, future.len, &old));
     defer sg_masks_release(old);
@@ -157,4 +163,19 @@ test "compact mask near the limit remains readable after saving" {
     try std.testing.expectEqual(0, sg_masks_read(saved, n, &reopened));
     defer sg_masks_release(reopened);
     try std.testing.expectEqual(raw.len - prefix.len - suffix.len, reopened.?.masks[0].name.len);
+}
+
+test "a mask with a limit stays locked on older readers, never applied everywhere" {
+    const raw =
+        \\{"version":2,"masks":[{"id":"a","limit":{"low":25,"high":75},"components":[]}]}
+    ;
+    var set: ?*m.Set = null;
+    defer sg_masks_release(set);
+    try std.testing.expectEqual(0, sg_masks_read(raw, raw.len, &set));
+    const crossed =
+        \\{"version":2,"masks":[{"id":"a","limit":{"low":90,"high":20},"components":[]}]}
+    ;
+    var invalid: ?*m.Set = null;
+    defer sg_masks_release(invalid);
+    try std.testing.expectEqual(2, sg_masks_read(crossed, crossed.len, &invalid));
 }

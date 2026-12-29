@@ -50,7 +50,7 @@ package struct Delivery: Sendable {
     fileprivate var copySource: Photo? {
         guard outputs.count == 1, let output = outputs.first, output.kind != .original,
               output.replacing == nil, output.skip == nil, output.problem == nil, output.source.isRaw,
-              output.source.edits.masks?.book == nil else { return nil }
+              output.source.edits.masks?.needsPlane != true else { return nil }
         return output.source
     }
 
@@ -886,7 +886,7 @@ extension Imaging {
                 metadata = photo.deliveryProperties(includeCredit: options.includeCredit, raw: data)
             } else {
                 (source, metadata) = try await exportFrame(photo, edge: options.longEdge, format: .RGBA16,
-                                                     outputSpace: working, includeCredit: includeCredit)
+                                                     outputSpace: working, includeCredit: includeCredit, guide: activeGuide)
             }
             return (try Self.exportRGB(source, tiff: options.format == .tiff ? options.space : nil), metadata)
         }
@@ -980,7 +980,9 @@ extension Imaging {
                 }
             }
             // Leave the viewer's actor free for navigation and Develop.
-            for _ in 0..<min(workers, batch.count) { submit(Imaging(sharingContextWith: self)) }
+            for _ in 0..<min(workers, batch.count) {
+                submit(Imaging(sharingContextWith: self, guide: await activeGuide))
+            }
             while let (index, worker, report) = try await group.next() {
                 results[index] = report
                 queue.finish(written: report.written.count, skipped: report.skipped.count, failed: report.missing.count)

@@ -376,11 +376,12 @@ final class Library {
 
     // A gesture already in progress needs only the catalogue. A drive can
     // disappear before release, even while a draft pauses the monitor.
-    func saveGesture(_ photo: Photo, _ edits: Edits) {
+    func saveGesture(_ photo: Photo, _ edits: Edits, removingLastSample: Bool = false) {
         guard edits != photo.edits else { return }
         savingGesture = true
         defer { savingGesture = false }
-        commitGesture(photo, edits)
+        if issue(for: photo) == .offline { change([photo.id]) { $0.edits = edits } }
+        else { commit(photo, edits, gesture: true, removingLastSample: removingLastSample) }
     }
 
     // Keep the actual edits for each photo, including Auto Sync recipients.
@@ -406,11 +407,6 @@ final class Library {
             if let edits = waitingEdits[photo.id] { photo.edits = edits }
         }
         saveChanges(at: slots, changed, editsOnly: true)
-    }
-
-    private func commitGesture(_ photo: Photo, _ edits: Edits) {
-        if issue(for: photo) == .offline { change([photo.id]) { $0.edits = edits } }
-        else { commit(photo, edits, gesture: true) }
     }
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
@@ -1565,7 +1561,7 @@ final class Library {
         commit(photo, edits)
     }
 
-    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false, gesture: Bool = false) {
+    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false, gesture: Bool = false, removingLastSample: Bool = false) {
         guard !reset || keepTool() else { return }
         endPreview()
         // A held pin still owns its staged position while an unrelated
@@ -1577,7 +1573,8 @@ final class Library {
             // A slider can start or finish exactly at As Shot. Compare
             // the values it displayed, but keep As Shot on the active photo.
             let resolve = gesture && photo.edits.white != edits.white && (photo.edits.white == nil || edits.white == nil)
-            apply(edits, raw: photo.isRaw, to: selected, from: photo, asShot: resolve ? engineFrame(photo)?.asShotWhite : nil)
+            apply(edits, raw: photo.isRaw, to: selected, from: photo, asShot: resolve ? engineFrame(photo)?.asShotWhite : nil,
+                  removingLastSample: removingLastSample)
         } else {
             guard !sync || canEdit(photo) else { reportSkipped(1); return }
             updateEdits(sync ? selected : [photo.id]) { item in
@@ -1590,7 +1587,7 @@ final class Library {
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
                from source: Photo? = nil, asShot: WhiteBalance? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "",
-               queue: Bool = false) {
+               queue: Bool = false, removingLastSample: Bool = false) {
         if let source, !canEdit(source) { reportSkipped(1); return }
         guard queue || canChangeSelection else { return }
         let all = model.positions(targets), online = all.filter { canEdit(photos[$0]) }
@@ -1613,9 +1610,10 @@ final class Library {
                 if previous?.white == nil { previous?.white = asShot }
                 if change.white == nil { change.white = asShot }
             }
-            let (changes, skipped) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
-                                                        groups: groups, previous: previous, preservingBalance: pending,
-                                                        cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite })
+            let (changes, skipped, skippedLimits) = try change.applying(
+                to: recipients.map { photos[$0] }, fromRaw: raw, groups: groups, previous: previous,
+                preservingBalance: pending, cropOf: made, preset: preset, removingLastSample: removingLastSample,
+                asShot: { engineFrame($0)?.asShotWhite })
             let notice = Preset.transformNotice(zip(recipients, changes).map { (photos[$0].name, $1.omitted) })
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, changes).map { (photos[$0].id, $1.edits) })
             if let source { replacements[source.id] = edits }
@@ -1636,6 +1634,11 @@ final class Library {
                     : "White Balance skipped for \(photoCountLabel(skipped))."
             }
             if let notice { message += (message.isEmpty ? "" : " ") + notice }
+            if !skippedLimits.isEmpty {
+                let names = skippedLimits.prefix(3).joined(separator: ", ")
+                let more = skippedLimits.count > 3 ? " and \((skippedLimits.count - 3).formatted()) more" : ""
+                message += (message.isEmpty ? "" : " ") + "Mask limit skipped for \(photoCountLabel(skippedLimits.count)) · \(names)\(more)"
+            }
             let skipMasks = if let source {
                 source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)
             } else { !preset && groups.contains(.masks) && edits.masks?.hasSubject == true }
@@ -1643,7 +1646,7 @@ final class Library {
                 message += (message.isEmpty ? "" : " ") + "Masks skipped because the selection includes Subject."
             }
             reportSkipped(all.count - online.count, unread: unread.count, after: message)
-            if error == nil, notice != nil { settingsNotice = status }
+            if error == nil, notice != nil || !skippedLimits.isEmpty { settingsNotice = status }
         } catch { self.error = error.localizedDescription }
     }
 
