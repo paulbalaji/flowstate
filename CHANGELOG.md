@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-29
+
 ### Changed
 
 - Start with **New Project…** or drop photos, a folder or a card on Projects. Choose where to save the project. Your originals stay in place.
@@ -464,7 +466,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/paulbalaji/flowstate/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/paulbalaji/flowstate/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/paulbalaji/flowstate/compare/v0.6.0...v0.7.0
