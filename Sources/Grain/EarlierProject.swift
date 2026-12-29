@@ -10,7 +10,7 @@ package enum EarlierProject {
     private static let suffixes = ["-journal", "-wal", "-shm"]
 
     /// Checks stop or hold the move here, on the worker.
-    package enum Step { case copied, published, listed, backedUp }
+    package enum Step { case copied, published, listed, backedUp, unlocked }
     @TaskLocal package static var reached: @Sendable (Step) -> Void = { _ in }
 
     package static func exists(in home: URL) -> Bool {
@@ -110,12 +110,16 @@ package enum EarlierProject {
         // A read-only source may stay. The checked project and backup already count.
         guard linked || writing >= 0 else { return list }
         guard try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
-        var expected = linked ? FileStamp(link) : original
+        let expected = linked ? FileStamp(link) : original
         if !linked, stamps.contains(where: { $0 != nil }) {
             // Fold the WAL into the database before separating their names, even across a crash.
             guard lseek(fd, 0, SEEK_SET) == 0, lockf(fd, F_ULOCK, 0) == 0,
-                  sg_catalogue_consolidate(source.path), lockf(fd, F_TLOCK, 0) == 0 else { throw busy }
-            expected = try FileStamp(descriptor: fd)
+                  sg_catalogue_consolidate(source.path) else { throw busy }
+            reached(.unlocked)
+            guard lockf(fd, F_TLOCK, 0) == 0 else { throw busy }
+            // SQLite released the lock. A restore could have changed the same file.
+            // A checkpoint can change it too. Verify that copy again on the next start.
+            guard !original.coarseTimes, try FileStamp(descriptor: fd) == original else { return list }
             guard try FileStamp(source) == expected else { throw changed }
             // SQLite can leave cold journals behind. Only remove ones we copied.
             for (i, stamp) in try sidecarStamps().enumerated() {
