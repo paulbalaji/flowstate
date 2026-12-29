@@ -58,6 +58,7 @@ const dng_problems = [_]struct { reason: anyerror, message: [:0]const u8 }{
     .{ .reason = error.UnsupportedCrop, .message = "This DNG uses an unsupported crop or scale." },
     .{ .reason = error.TruncatedBlock, .message = "The image data in this DNG is incomplete." },
     .{ .reason = error.InvalidExposure, .message = "This DNG records an invalid exposure adjustment." },
+    .{ .reason = error.InvalidLinearisationTable, .message = "This DNG has an empty or invalid linearisation table." },
     .{ .reason = error.InvalidBlackLevel, .message = "This DNG records an invalid black level." },
     .{ .reason = error.InvalidWhiteLevel, .message = "This DNG records an invalid white level." },
     .{ .reason = error.InvalidNoiseProfile, .message = "This DNG records invalid noise information." },

@@ -322,6 +322,21 @@ fn polynomial(data: []const u8, pixels: []Camera, g: Geometry) !void {
     }
 }
 
+// A missing table is the identity. A present table needs at least one
+// value, since codes beyond the recorded range use the final entry.
+fn linearisation(raw: Ifd, limit: usize) !?[]const u8 {
+    const entry = raw.find(50712) orelse return null;
+    const count = dng.word(entry[4..], raw.order);
+    if (count == 0 or count > limit) return error.InvalidLinearisationTable;
+    return raw.read(50712, 3, count) catch return error.InvalidLinearisationTable;
+}
+
+fn linearCode(table: ?[]const u8, order: std.lang.Endian, code: u16) u16 {
+    const lut = table orelse return code;
+    const index = @min(@as(usize, code), lut.len / 2 - 1);
+    return dng.short(lut[2 * index ..], order);
+}
+
 fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
     const depths = try integers(raw, 258, 3);
     const bits = depths[0];
@@ -329,7 +344,7 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
     if (raw.find(339) != null and !try raw.matches(339, &.{ 1, 1, 1 })) return error.UnsupportedSampleFormat;
     try raw.optionalOpcodes(51008);
     const limit = @as(usize, 1) << @intCast(bits);
-    const table = if (raw.find(50712) != null) try raw.read(50712, 3, @intCast(limit)) else null;
+    const table = try linearisation(raw, limit);
     const white: [3]usize = if (raw.find(50717) != null) try integers(raw, 50717, 3) else @splat(limit - 1);
     for (white) |w| if (w > 65535 or (table == null and w >= limit)) return error.InvalidWhiteLevel;
     const black = try Black(3).read(raw, g, white);
@@ -341,8 +356,8 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
     for (0..g.h) |y| {
         const src = camera[(y + g.top) * g.width + g.left ..][0..g.w];
         for (src, 0..) |p, x| for (p, 0..) |code, c| {
-            if (code >= limit) return error.InvalidSample;
-            const v = if (table) |lut| dng.short(lut[2 * @as(usize, code) ..], raw.order) else code;
+            if (table == null and code >= limit) return error.InvalidSample;
+            const v = linearCode(table, raw.order, code);
             active[y * g.w + x][c] = black.linear(x, y, c, v);
         };
     }
@@ -645,7 +660,7 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
     if (try value(raw, 339, 1) != 1) return error.UnsupportedSampleFormat;
     if ((red & 1 != 0 and g.w % 2 != 0) or (red & 2 != 0 and g.h % 2 != 0)) return error.UnsupportedOddPhase;
     const max = (@as(usize, 1) << @intCast(bits)) - 1;
-    const table = if (raw.find(50712) != null) try raw.read(50712, 3, @intCast(max + 1)) else null;
+    const table = try linearisation(raw, max + 1);
     const white = try value(raw, 50717, max);
     if (white > 65535 or (table == null and white > max)) return error.InvalidWhiteLevel;
     const black = try Black(1).read(raw, g, .{white});
@@ -664,7 +679,7 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
             for (row, 0..) |sample, x| {
                 // A vignette correction in List 1 can raise a valid highlight
                 // beyond the encoded range. The last table entry saturates.
-                const v = if (table) |lut| dng.short(lut[2 * @min(max, @as(usize, sample)) ..], raw.order) else sample;
+                const v = linearCode(table, raw.order, sample);
                 active[y * g.w + x] = black.linear(x, y, 0, v);
             }
         }
@@ -942,4 +957,28 @@ test "repeated RGB triplets and signed deltas scale by the highest actual black 
     }, pixel);
     bytes[540] = 0;
     try std.testing.expectError(error.InvalidRatio, prepare(try Ifd.root(&bytes)));
+}
+
+test "Bayer saturates past a short linearisation table" {
+    var bytes = bayerFixture();
+    appendField(&bytes, 50712, 3, 2, 4000 << 16);
+    const frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    for (frame.colour.storage) |pixel| try std.testing.expectEqual(@as(Camera, @splat(65535)), pixel);
+}
+
+test "a short linearisation table saturates before subtraction and an empty table is invalid" {
+    var bytes = linearFixture();
+    appendField(&bytes, 50712, 3, 3, 520);
+    @memcpy(bytes[520..526], "\x00\x00\x10\x00\x40\x00");
+    appendField(&bytes, 50714, 3, 3, 532);
+    bytes[532] = 16;
+    bytes[616] = 1;
+    const frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    for (frame.colour.storage, 0..) |pixel, i| try std.testing.expectEqual(Camera{
+        if (i == 0) 0 else warp.quantize(48.0 * 65535 / 239.0), 8224, 16448,
+    }, pixel);
+    bytes[10 + 14 * 12 + 4] = 0;
+    try std.testing.expectError(error.InvalidLinearisationTable, prepare(try Ifd.root(&bytes)));
 }
