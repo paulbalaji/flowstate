@@ -22,7 +22,7 @@ final class RawPreviews: Sendable {
     // precede reduction. No paths or photography metadata in the filename.
     private func checksum(_ photo: Photo, _ stamp: FileStamp, _ bytes: Data) -> SHA256.Digest {
         let c = photo.edits.rawColour
-        let key = "\(photo.digest) \(photo.renderingVersion) \(c.amount.bitPattern) \(c.detail.bitPattern) \(c.smoothness.bitPattern) " +
+        let key = "\(photo.digest) \(photo.previewVersion) \(c.amount.bitPattern) \(c.detail.bitPattern) \(c.smoothness.bitPattern) " +
             "\(stamp.identity.device) \(stamp.identity.inode) \(stamp.size) \(stamp.seconds) \(stamp.nanos) \(stamp.changeSeconds) \(stamp.changeNanos)"
         var hash = SHA256()
         if photo.rawDecoder == "raw3" { hash.update(data: Data(photo.rawDecoder.utf8)) }

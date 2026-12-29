@@ -63,6 +63,8 @@ Version 7 keeps the earlier Colour response on edited ProRAW photos and their sa
 
 Version 8 lists finished pictures with negative Exposure in Basic or across masks with the same selection. Matching masks that cancel out are skipped even when the drive is offline. Earlier versions darkened bright skies by the same factor as shadows.
 
+The same version checks RAW Colour Noise against the signed shadow grid on the verified native frame. ISO and saved reductions cannot tell whether that grid exists. Grid and the update review share a check per digest. The project saves the highest unaffected amount and applies it to the edits at upgrade, including copies and offline originals checked later. Unchanged v6 and v7 previews keep their names. Add further 0.11.0 changes to `changesInEight` so the review and saved pictures agree.
+
 ### Saved previews
 
 `PreviewKey` names a preview by the hash of the original, the rendering version, the kind of source and the edits. Edits at their defaults don't count, so **add a new group of settings to `PreviewKey.defaults`**. The grid saves a quicker picture of a noisy RAW as `quick_`, because the exact one takes up to ten times as long.

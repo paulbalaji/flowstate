@@ -899,6 +899,31 @@ final class Library {
         scope = .updated
     }
 
+    // Verify one original at a time, including after a drive returns.
+    // A copy may have changed or disappeared while the read was in flight.
+    func resolveShadows() async throws {
+        let pending = Dictionary(grouping: photos.filter(\.pendingShadows), by: \.digest)
+        for (digest, copies) in pending {
+            try Task.checkCancellation()
+            guard !closed, canUpdateOriginals || upgrade != nil else { return }
+            guard let photo = copies.first, let limit = await viewer.shadowLimit(photo) else { continue }
+            try Task.checkCancellation()
+            guard !closed, canUpdateOriginals || upgrade != nil else { return }
+            let slots = copies.compactMap { model.find($0.id) }.filter { photos[$0].digest == digest && photos[$0].pendingShadows }
+            guard !slots.isEmpty else { continue }
+            let changes = updated(slots) { $0.shadowLimit = limit }
+            try catalogue.save(changes)
+            for (slot, photo) in zip(slots, changes) {
+                photos[slot] = photo
+                if photo.changedShadows {
+                    model.updated.insert(slot)
+                    upgrade?.include(photo, at: slot)
+                }
+            }
+            index(changed: slots)
+        }
+    }
+
     private func resolveBalances(for digest: String) throws {
         guard !closed, let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
         let changes = updated(slots) { $0.resolveBalance(frame.asShotWhite) }

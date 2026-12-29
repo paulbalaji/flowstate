@@ -23,6 +23,71 @@ extension Checks {
         try await thirdVersionChecks(folder)
         try await laterVersionChecks(folder)
         try await updateListChecks(folder)
+        try await eighthVersionChecks(folder)
+    }
+
+    private static func eighthVersionChecks(_ root: URL) async throws {
+        let manager = FileManager.default
+        for version in [6, 7] {
+            let folder = root.appending(path: "From \(version)")
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appending(path: "Project.flowstate"), source = folder.appending(path: "Print.jpg")
+            try fixture(at: source, stripes: true)
+            let original = try await Imaging(previews: folder).ingest(source)
+            var photos = [original, original.copyVersion()]
+            photos[1].edits.exposure = -1
+            var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any] ?? [:]
+            fields["url"] = folder.appending(path: "Camera.dng").absoluteString
+            for (limit, amount) in [(0, 25), (100, 25), (0, 0), (25, 25), (25, 26)] {
+                fields["shadowLimit"] = limit
+                var copy = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields)).copyVersion()
+                copy.edits = .rawDefaults
+                copy.edits.finishing?.chroma = Double(amount)
+                photos.append(copy)
+            }
+            var pending = photos[2].copyVersion()
+            pending.shadowLimit = nil
+            photos.append(pending)
+            try Catalogue.project(file, cache: folder, create: true).save(photos)
+            try run(file, "UPDATE photos SET rendering='{\"version\":\(version)}'")
+            let db = try Catalogue.project(file, cache: folder, rendering: 8)
+            let old = try db.load()
+            let viewer = Imaging(previews: db.previews)
+            try await viewer.keepPreview(old[1])
+            let away = folder.appending(path: "Away.jpg")
+            try manager.moveItem(at: source, to: away)
+            let updated = try db.loadUpdated()
+            let keys = zip(old, updated).dropLast().map { Imaging.key($0, "grid") != Imaging.key($1, "grid") }
+            try expect(keys == [false, true, true, false, false, false, true],
+                       "v\(version) to 8 keeps unchanged previews and redraws darkened and noisy copies, got \(keys)")
+            try expect(db.upgrade?.slots == [1, 2, 6], "review only active darkening and shadow correction")
+            let grid = Imaging(previews: db.previews)
+            let disconnected = try await grid.thumbnail(updated[1])
+            try expect(disconnected.outdated, "keep the earlier darkened picture while its drive is away")
+            try manager.moveItem(at: away, to: source)
+            let connected = try await grid.thumbnail(updated[1])
+            try expect(!connected.outdated, "redraw the darkened picture when its drive returns")
+            await grid.tilesSaved()
+            var returned = updated[7]
+            try expect(returned.pendingShadows, "a missing RAW waits for its own noise measurement")
+            returned.edits.finishing?.chroma = 0
+            returned.shadowLimit = 0
+            try db.save([returned])
+            let reopened = try db.loadUpdated()
+            try expect(db.upgrade?.slots == [1, 2, 6, 7] && reopened[7].changedShadows,
+                       "reconnecting uses the RAW settings saved at upgrade, even after another edit")
+            let backups = try manager.contentsOfDirectory(atPath: folder.path).filter { $0.contains("before v") }
+            try expect(backups.count == 1 && reopened.allSatisfy { $0.renderingVersion == 8 && $0.rendering?.earlier?.version == version },
+                       "one backup and one step from v\(version) to 8")
+            let bytes = try Data(contentsOf: file)
+            do {
+                _ = try Catalogue.project(file, cache: folder, rendering: version)
+                throw Failure("An older build opened the project")
+            } catch {
+                try expect(error.localizedDescription == "Made with a newer version of flowstate. Update to open it." &&
+                           (try Data(contentsOf: file)) == bytes, "v\(version) refuses v8 without changing it")
+            }
+        }
     }
 
     // What each update changes, compared with earlier exports. docs/zig.md has the method.

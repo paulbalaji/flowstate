@@ -6,10 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Back up each project before updating.** This update saves one dated **before v8** backup beside the project. Older versions can open a copy of that backup. It won’t include later edits.
+
 ### Changed
 
 - With Colour Noise on, black hair and clothing look less purple in RAW photos taken at very high ISO. Faint colours no longer change abruptly just above ISO 1600. At 100%, the colour stays in place as you drag the slider.
-- Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos. Choose **After update** to review affected edits. Open the **before v8** backup to go back to the previous version.
+- Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
+- **After update** lists affected photos and virtual copies. RAW photos join the list as flowstate checks their noise. Reconnect missing originals to refresh their saved pictures.
 
 ## [0.10.0] - 2026-12-29
 

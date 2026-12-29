@@ -398,18 +398,27 @@ struct Workspace: View {
                     StudioForm {
                         VStack(alignment: .leading, spacing: 10) {
                             if !change.changedRAW.isEmpty || !change.uncertainRAW.isEmpty {
-                                Text("Estimates based on camera and file type").foregroundStyle(Color.quietInk)
+                                if change.previous < 3 {
+                                    Text("Estimates based on camera and file type").foregroundStyle(Color.quietInk)
+                                }
                                 let changed = change.changedRAW.values.reduce(0, +)
                                 Text("\(changed) RAW photo\(changed == 1 ? "" : "s") may look different.")
                                 cameraCounts(change.changedRAW)
-                                let uncertain = change.rawReview.count
-                                Text("\(uncertain) RAW photo\(uncertain == 1 ? "" : "s") may no longer open.")
-                                cameraCounts(change.uncertainRAW)
+                                if !change.rawReview.isEmpty {
+                                    let uncertain = change.rawReview.count
+                                    Text("\(uncertain) RAW photo\(uncertain == 1 ? "" : "s") may no longer open.")
+                                    cameraCounts(change.uncertainRAW)
+                                }
                             }
                             if change.count > 0 {
                                 Text("Review affected photos in **After update** until you close this project or quit flowstate.")
                             }
-                            Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
+                            if change.previous < 5 {
+                                Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
+                            }
+                            if change.checkingShadows {
+                                Text("RAW photos join **After update** as flowstate checks their noise. Reconnect missing originals to finish.")
+                            }
                             Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
                             Text("Older versions can’t open this project now. To go back, open a copy of the backup with your previous version of flowstate.")
                         }

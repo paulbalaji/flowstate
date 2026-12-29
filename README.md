@@ -275,6 +275,8 @@ If the earlier file is read-only, flowstate leaves it in place. Work in **Photos
 
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v7 …**. To go back to 0.9.0, open a copy of the **before v7** backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
+In the next release, projects from 0.9.0 and 0.10.0 will update in one step, with one **before v8** backup. **After update** lists darkened JPEG, HEIC, PNG and TIFF photos. RAW photos join the list as flowstate checks which ones use the new Colour Noise correction. Each virtual copy keeps its own settings. Reconnect missing originals to finish the check.
+
 If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. The review follows moved originals and keeps the remaining photos if you remove one. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
 For iPhone 18 Pro, **After update** lists unedited ProRAW photos with a supported colour map. If an older project doesn’t identify the file type, flowstate checks it when it next reads the original. Bayer DNGs keep their colours.
