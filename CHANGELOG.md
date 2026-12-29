@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Copy** selects the first new photo as soon as it opens in Grid. You can edit it while the rest open. Import keeps a selection of several photos, any selection you make while it runs and the photos shown in Export.
 - **Add** shows the first photo before it finishes reading dates. Earlier shots join the end of Grid until you sort by **Capture time** again or switch collections.
 - **Add** reads new photos faster from the internal drive when the selection includes photos already in the project.
-- On Macs with at least 24 GB of memory, **Copy** can open two checked RAWs at a time from the internal drive. While you drag a slider, it finishes the reads in progress and waits before starting more.
+- On Macs with at least 24 GB of memory, **Copy** can open two checked RAWs at a time from the internal drive. While you drag a slider, it starts another read only when the previous ones have finished.
 - Grid uses less processor time after a batch edit and finishes high ISO photos sooner. On Macs with at least 24 GB of memory, it can work on more of them together.
 - In Loupe at 100%, you can check focus sooner as you step through photos, even when a RAW photo has no saved preview.
 

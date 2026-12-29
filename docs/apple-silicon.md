@@ -443,7 +443,7 @@ A saved reduction may still need the original for noise reduction. These later r
 Once the camera frame is ready, Grid finishes the full-size rendering outside the queue that prepares the next photo. Each tile keeps its photo reservation until resizing finishes.
 From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. The first tiles avoid competing for the CPU during shader compilation. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
 On smaller Macs and under memory pressure, Grid prepares one original at a time. No Grid decode on this queue runs on the canvas actor.
-Develop holds new background starts until 200 ms after the last slider or brush draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job starts once a second between draws, subject to memory and worker limits.
+Develop holds new background starts until 200 ms after the last slider or brush draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job gets a turn once a second between draws, subject to memory and worker limits. Grid, import, export and previews each qualify only while idle. A second worker on the same batch can delay the next draw.
 
 ### Editing and moving at 100%
 

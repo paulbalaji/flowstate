@@ -182,7 +182,7 @@ extension Imaging {
 
     // Grid can finish a visible reference first. A speculative result never
     // replaces it, and reference checks the stamp again at admission.
-    package func prepareReference(_ photo: Photo, using reader: Imaging, priority: PhotoBudget.Work = .batch) async {
+    package func prepareReference(_ photo: Photo, using reader: Imaging, priority: PhotoBudget.Work = .importing) async {
         guard additions[photo.digest] == nil, !Task.isCancelled, let pending = photo.pending, let stamp = pending.stamp else { return }
         let release = await startPhoto(photo, priority)
         defer { release() }
@@ -191,7 +191,7 @@ extension Imaging {
         if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
     }
 
-    package func admitReference(_ photo: Photo, priority: PhotoBudget.Work = .batch) async throws -> Photo {
+    package func admitReference(_ photo: Photo, priority: PhotoBudget.Work = .importing) async throws -> Photo {
         if additions[photo.digest] != nil { return try reference(photo) }
         let release = await startPhoto(photo, priority)
         defer { release() }
@@ -1021,7 +1021,7 @@ package actor ImportBatch {
     private func prepare(_ item: Original, using reader: Imaging) async -> Original {
         // No dimensions until the read. Allow a 64 MP frame at the
         // same 32 bytes per pixel as Loupe, plus the original.
-        let release = await PhotoBudget.start(.batch, bytes: 64_000_000 * 32 + UInt64(item.stamp.size), memory: engine.memory)
+        let release = await PhotoBudget.start(.importing, bytes: 64_000_000 * 32 + UInt64(item.stamp.size), memory: engine.memory)
         defer { release() }
         var copy = item
         do {

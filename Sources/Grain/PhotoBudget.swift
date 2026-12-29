@@ -5,7 +5,18 @@ import os
 // All projects, including their independent export and preview actors, share
 // this queue. The canvas can always start ahead of a batch.
 package struct PhotoBudget {
-    package enum Work: Int { case screen, grid, batch, preview }
+    package enum Work {
+        case screen, grid, importing, export, preview
+
+        var priority: Int {
+            switch self {
+            case .screen: 0
+            case .grid: 1
+            case .importing, .export: 2
+            case .preview: 3
+            }
+        }
+    }
 
     private static let headroom: UInt64 = 400_000_000
 
@@ -39,8 +50,7 @@ package struct PhotoBudget {
         return lock
     }()
     private var waiting = [Request]()
-    private var running = 0
-    private var grids = 0
+    private var running = [Work: Int]()
     private var reserved: UInt64 = 0
     private var pressure = false
     private var screens = 0
@@ -94,13 +104,18 @@ package struct PhotoBudget {
     // Every Grid source needs a place, including a saved proxy that
     // turns out to need the original for a mask or a refinement.
     private func nextRequest() -> Int? {
-        let eligible = waiting.indices.lazy.filter { self.waiting[$0].work != .grid || self.grids < EngineQueue.limit }
-        if pause != nil { return eligible.first }
-        return eligible.min { waiting[$0].work.rawValue < waiting[$1].work.rawValue }
+        if pause != nil {
+            // Let an idle kind of work make progress without adding another
+            // worker to a batch that's already competing with the canvas.
+            return waiting.firstIndex { running[$0.work, default: 0] == 0 }
+        }
+        let gridFull = running[.grid, default: 0] >= EngineQueue.limit
+        let eligible = waiting.indices.lazy.filter { !gridFull || self.waiting[$0].work != .grid }
+        return eligible.min { waiting[$0].work.priority < waiting[$1].work.priority }
     }
 
     private mutating func admit() -> [Request] {
-        // Between draws give the oldest waiting job a turn each second.
+        // Between draws give the oldest eligible job a turn each second.
         // Never interrupt a job or bypass the memory and worker limits.
         if pause == nil { nextStart = nil }
         guard screens == 0, !waiting.isEmpty else { return [] }
@@ -116,13 +131,14 @@ package struct PhotoBudget {
         _ = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
-        while running < slots, let index = nextRequest() {
+        var count = running.values.reduce(0, +)
+        while count < slots, let index = nextRequest() {
             let next = waiting[index]
             // Leave room for the canvas and caches. A large original can
             // always run alone, subject to the decoder's own size check.
-            if running > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
-            if next.work == .grid { grids += 1 }
-            running += 1
+            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
+            running[next.work, default: 0] += 1
+            count += 1
             reserved += next.bytes
             ready.append(waiting.remove(at: index))
             if pause != nil {
@@ -163,8 +179,7 @@ package struct PhotoBudget {
         }
         return {
             update {
-                if work == .screen { $0.screens -= 1 } else { $0.running -= 1 }
-                if work == .grid { $0.grids -= 1 }
+                if work == .screen { $0.screens -= 1 } else { $0.running[work, default: 0] -= 1 }
                 $0.reserved -= cost
             }
         }
