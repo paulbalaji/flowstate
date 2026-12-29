@@ -2790,16 +2790,30 @@ private struct LateField: View {
                                          "Changed · Check the crop, which was made with Transform on · raw-2.CR3"] else {
         throw Failure("Export wrote \(try names()), \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
-    try stage.click("Exported for Lightroom")
-    try stage.click("Done")
+    // The report moves as Stop and the progress message leave the status line.
+    // Aim at the enabled button after its frame has settled between turns.
+    func readReport(_ title: String) throws {
+        var last = CGRect.zero
+        try waitFor("No report button for \(title)") {
+            stage.window.contentView?.layoutSubtreeIfNeeded()
+            let frame = stage.spoken.frame(title)
+            defer { last = frame }
+            return !frame.isEmpty && frame == last && stage.spoken.all().contains {
+                stage.spoken.label($0) == title && $0.value(forKey: "accessibilityEnabled") as? Bool == true
+            }
+        }
+        try stage.click(title)
+        try waitFor("\(title) did not open") { lib.sheet == .export && stage.spoken.frame("Done").width > 0 }
+        try stage.click("Done")
+    }
+    try readReport("Exported for Lightroom")
     // The saved choice comes back with Export Again, which leaves what is there.
     try Data([1]).write(to: folder.appending(path: "raw.xmp"))
     lib.exportAgain()
     try waitFor("Export Again did not finish") { lib.job == nil }
     guard try names() == written, try Data(contentsOf: folder.appending(path: "raw.xmp")) == Data([1]), try Data(contentsOf: raw.url) == bytes,
           lib.exportSummary?.title == "Nothing exported" else { throw Failure("Export Again changed files: \(lib.exportSummary?.title ?? "no summary")") }
-    try stage.click("Nothing exported")
-    try stage.click("Done")
+    try readReport("Nothing exported")
 
     // No edits go along here, so Lightroom is no part of it, even when a drive without a Trash keeps the previous file.
     let plain = base.appending(path: "Plain", directoryHint: .isDirectory)
