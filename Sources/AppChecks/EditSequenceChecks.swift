@@ -402,7 +402,7 @@ struct Broken: Error { let rule, detail: String }
             guard states[0] == before else { throw Broken(rule: "a restart shows something else", detail: difference(before, states[0])) }
         default:
             if let refusing {
-                let before = try state()
+                let before = try state(), targets = lib.markTargets
                 try self.refusing(refusing) { try play(kind, n, refused: true) }
                 if let owed {
                     self.owed = nil
@@ -414,9 +414,20 @@ struct Broken: Error { let rule, detail: String }
                     guard kept == was else { throw Broken(rule: "a refused crop cannot be saved again", detail: "\(kind)") }
                 }
                 if !refusalShown, try state() == before, ![.escape, .grid, .develop, .one, .several, .next, .scope].contains(kind) {
-                    let status = lib.status
-                    try play(kind, n, refused: false)
-                    guard try state() == before else { throw Broken(rule: "a refused write said nothing", detail: "\(kind): \(status)") }
+                    // An unchanged mark can still advance. Repeating the key would
+                    // test a different photo. Check the original targets directly.
+                    if (kind == .rate || kind == .flag), targets != lib.markTargets {
+                        let flag = [Flag.pick, .reject, .none][Int(n[0] % 3)]
+                        for photo in lib.photos where targets.contains(photo.id) {
+                            guard kind == .rate ? photo.rating == Int(n[0] % 6) : photo.flag == flag else {
+                                throw Broken(rule: "a refused mark said nothing", detail: "\(kind)")
+                            }
+                        }
+                    } else {
+                        let status = lib.status
+                        try play(kind, n, refused: false)
+                        guard try state() == before else { throw Broken(rule: "a refused write said nothing", detail: "\(kind): \(status)") }
+                    }
                 }
             } else { try play(kind, n, refused: false) }
             let now = try state()
