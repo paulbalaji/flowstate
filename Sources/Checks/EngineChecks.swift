@@ -34,7 +34,7 @@ extension Checks {
         try await checkRawCanvas(unfiltered, viewer: engine)
         let settings = Data("s = { ProcessVersion = \"15.4\", Exposure2012 = 0.5 }".utf8)
         try Preset(url: folder.appending(path: "light.lrtemplate"), data: settings, source: SG_CATALOGUE).apply(to: &added)
-        opened.edits = try added.edits.applying(to: [opened], fromRaw: true, groups: [.exposure], previous: nil).edits[0]
+        opened.edits = try added.edits.applying(to: [opened], fromRaw: true, groups: [.exposure], previous: nil).changes[0].edits
         let output = try await deliver(opened, engine: engine, folder: folder, format: .tiff)
         try expect(added.uncheckedDNG && opened.width == 768 && opened.height == 512 &&
                    opened.edits.exposure == 0.5 && output.written.count == 1,
