@@ -256,6 +256,27 @@ extension Checks {
         try expect(await !viewer.engine.hasPanDetail, "leaving the photo drops the section")
     }
 
+    // Drawing a filmstrip tile uses the canvas queue. It must never adopt
+    // the current photo's prepared section, even at the same coordinates.
+    private static func thumbnailDetail(_ original: Photo, neighbour: Photo, previews: URL) async throws {
+        let viewer = Imaging(previews: previews, memory: 8 << 30)
+        var a = original, b = neighbour
+        a.edits.finishing = FinishingEdits()
+        a.edits.finishing?.chroma = 0
+        a.edits.exposure = 0.6
+        b.edits = a.edits
+        let rect = CGRect(x: 400, y: 400, width: 640, height: 480)
+        let fit = try await viewer.canvas(a, revision: 0)
+        try await viewer.prepareOriginal(a, rect: rect)
+        guard try await viewer.engine.dragDetail(a, rect: rect, over: fit) != nil else { throw Failure("Missing first section") }
+        _ = try await viewer.thumbnail(b)
+        try expect(viewer.hasEngineFrame(b), "the neighbouring tile prepared its RAW")
+        try expect(try await viewer.engine.dragDetail(b, rect: rect, over: fit) == nil,
+                   "a thumbnail cannot borrow the open photo's 100% section")
+        try expect(try await viewer.engine.dragDetail(a, rect: rect, over: fit) != nil,
+                   "the open photo keeps its 100% section after a neighbouring tile")
+    }
+
     // At high ISO the grid draws a quicker, slightly noisier picture. Loupe once
     // kept it if the grid came first.
     private static func noisyPreviewChecks(_ record: [String: Any], folder: URL) async throws {
@@ -266,6 +287,14 @@ extension Checks {
         record["digest"] = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         var photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         photo.edits = photo.initialEdits
+        let other = folder.appending(path: "neighbour.dng"), copy = data + [0]
+        try copy.write(to: other)
+        record["url"] = other.absoluteString
+        record["digest"] = SHA256.hash(data: copy).map { String(format: "%02x", $0) }.joined()
+        let neighbour = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+        let detail = folder.appending(path: "detail")
+        try FileManager.default.createDirectory(at: detail, withIntermediateDirectories: false)
+        try await thumbnailDetail(photo, neighbour: neighbour, previews: detail)
         var files = [Data]()
         for add in [true, false] {
             let previews = folder.appending(path: UUID().uuidString)

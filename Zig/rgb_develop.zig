@@ -32,7 +32,7 @@ pub export fn sg_rgb_look(source: ?[*]const Pixel, w: usize, h: usize, full_long
     const output = out.?[0 .. width * height];
     const light = lighting(edits) catch return 8;
     if (edits.exposure_ev == 0 and light == null and edits.profile == null and std.meta.eql(develop, stages.Settings{})) {
-        @memcpy(output, input);
+        if (output.ptr != input.ptr) @memcpy(output, input);
         return 0;
     }
     const pixels = allocator.alloc(f32, area * 3) catch return 5;

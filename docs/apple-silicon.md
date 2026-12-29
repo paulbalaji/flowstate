@@ -404,6 +404,7 @@ Develop starts immediately. Grid and Try take the next places, then Add and expo
 The process budget is 2.5 GB below 16 GiB of RAM, 5 GB from 16 GiB, 8 GB from 24 GiB and 12 GB from 36 GiB.
 Memory pressure, serious heat or Low Power Mode restrict queued work to one photo at a time.
 Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial. The worker gives back its memory allowance once it has flushed and verified the temporary file, before moving the previous file to the Trash.
+When the destination can hold the original RGB picture, use the same ProPhoto16 pages for both. The last stage writes only after all source reads, including alpha and any Metal retry. Check full size, rotation and transparency against separate buffers.
 Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
 
@@ -441,6 +442,9 @@ Reuse unchanged colour during Texture and sharpening drags. A distant pan can re
 When wider filters allow, run Texture on just the section with a 21 px margin.
 
 Keep up to one quarter of a developed picture, including gradients, at 16 GiB, or a whole frame from 24 GiB when a filter already needed it.
+A thumbnail can borrow the open RAW but cannot replace it. The native frame owns its section, guides and light. A different decode, noise setting or repair gets a fresh set. Keep the photo, file digest and rendering version with developed frames so virtual copies can share camera samples safely.
+
+For a saved brush at Fit, reuse an open RAW only if its digest, colour noise settings and repairs match. Verify the file again before drawing. The brush holds no additional cache. Skip replay when every mask is inactive and mask data is complete.
 Brush and Subject need the whole finished image. From 24 GiB, reuse that image after verifying the original again.
 Limit this to 65 MP, charge the saved region to the shared budget and release it under memory pressure.
 
