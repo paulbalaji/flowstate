@@ -404,7 +404,8 @@ package struct DeliveryReport: Sendable {
             // then needs a write too, but repeating the same correction doesn’t.
             if let time = Photo.rawCapture(data) {
                 correcting = output.source.hasRawClock && time != output.source.displayCapture
-            } else if output.source.hasRawClock, Imaging.details(output.source.url, bytes: data)?.capture.isEmpty == true {
+            } else if output.source.dngDigest != nil, output.source.hasRawClock,
+                      Photo.rawTime(data)[kCGImagePropertyExifDateTimeOriginal] == nil {
                 // A metadata rewrite removed the field. There is no date to overwrite.
                 missingTime = true
             } else {
