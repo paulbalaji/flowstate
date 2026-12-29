@@ -119,6 +119,14 @@ package struct Edits: Codable, Hashable, Sendable {
     package var turns = 0
     package var lens = true
     package init() {}
+
+    // Start a calculation for this edit or snapshot. Before and Reset instead
+    // use Photo.initialEdits, which deliberately chooses today's response.
+    package var withoutAdjustments: Edits {
+        var start = Edits()
+        start.earlierProRAW = earlierProRAW
+        return start
+    }
 }
 
 extension Edits {

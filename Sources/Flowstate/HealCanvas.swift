@@ -95,6 +95,12 @@ struct HealCanvas: View {
         let threshold: Double
     }
 
+    private var guideStart: Edits {
+        var start = photo.edits.withoutAdjustments
+        start.profile = photo.edits.profile
+        return start
+    }
+
     var body: some View {
         let tool = lib.heal
         let picture = tool.showSpots ? Picture(source: photo.renderID, edits: photo.edits, revision: lib.revision(for: photo)) : nil
@@ -115,13 +121,12 @@ struct HealCanvas: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: photo.edits.profile) {
+        .task(id: guideStart) {
             guide = nil
             var plain = photo
-            plain.edits = Edits()
+            plain.edits = guideStart
             // With the same noise reduction Heal can use the original that Develop has open.
             plain.edits.apply(photo.edits, groups: [.colorNoise])
-            plain.edits.profile = photo.edits.profile
             do {
                 let image = try await lib.viewer.preview(plain, edge: 2048)
                 let size = lib.repairSize(plain)

@@ -1131,11 +1131,9 @@ package actor Imaging {
         }
         // A version 6 file was keyed before the saved edit acquired its
         // ProRAW response. Try that exact picture before the unedited one.
-        if photo.edits.earlierProRAW == true, latest.version < 7 {
-            prior.rendering?.version = latest.version
-            prior.edits.earlierProRAW = nil
-            if !geometryOnly, let saved = try finishedPreview(prior, edge: edge) { return saved.image }
-            if let image = proxy(prior.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
+        if let previous = photo.beforeProRAWColour {
+            if !geometryOnly, let saved = try finishedPreview(previous, edge: edge) { return saved.image }
+            if let image = proxy(previous.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
         }
         if let image = proxy(photo.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
         // Import saved the As Shot picture even if this copy was edited later.

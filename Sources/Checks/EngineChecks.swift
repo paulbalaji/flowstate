@@ -854,6 +854,22 @@ extension Checks {
             }
         }
         try expect(picked > 0, "\(name) eyedropper makes \(picked) areas neutral")
+        if photo.proRAWColour == true {
+            var earlier = photo
+            earlier.edits.earlierProRAW = true
+            let point = CGPoint(x: 0.2, y: 0.2)
+            do {
+                guard case .white(let white) = try await engine.meter(earlier, point: point) else {
+                    throw Failure("FAIL Colour (earlier) eyedropper")
+                }
+                earlier.edits.white = white
+                let cast = try patch(await engine.preview(earlier, edge: 2048), at: point)
+                try expect((cast.max() ?? 255) - (cast.min() ?? 0) <= 4,
+                           "Colour (earlier) eyedropper leaves a neutral patch, got \(cast)")
+            } catch where error.localizedDescription.hasPrefix("That area") {
+                print("Colour (earlier) eyedropper: \(error.localizedDescription)")
+            }
+        }
         photo.edits.turns = 0
         photo.edits.crop = .original
         for balance in [false, true] {

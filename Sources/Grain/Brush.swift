@@ -212,8 +212,7 @@ package final class BrushSession {
 extension EngineFrame {
     // Live strokes and saved masks both follow the original before noise reduction and Heal.
     func brushImage(_ edits: Edits) throws -> CIImage {
-        var start = Edits()
-        start.earlierProRAW = edits.earlierProRAW
+        let start = edits.withoutAdjustments
         return CIImage(cgImage: try applying(start).image(start, edge: 0, geometryOnly: false))
     }
 }

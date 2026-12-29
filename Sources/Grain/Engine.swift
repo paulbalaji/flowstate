@@ -757,9 +757,8 @@ extension Imaging {
     // Apply exposure before the camera curve, and white balance and B&W Mix
     // while the RAW colours are still available.
     static func baked(_ edits: Edits) -> Edits {
-        var saved = Edits()
+        var saved = edits.withoutAdjustments
         saved.profile = edits.profile
-        saved.earlierProRAW = edits.earlierProRAW
         saved.white = edits.white
         saved.exposure = edits.exposure
         if let whites = edits.basic?.whites, whites != 0 {
