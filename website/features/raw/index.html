@@ -63,7 +63,6 @@
       <div>
         <p>The ranges above show which ISO settings we’ve checked on real files. Up to and including 0.3.1, flowstate refused other ISO settings. Since 0.4.0, supported files open at any ISO, even if the camera didn’t record it. A separate bug kept a few Leica Q3 and EOS R6 Mark III files from opening until 0.5.0.</p>
         <p>In 0.8.1, iPhone 18 Pro RAWs saved with JPEG XL turned nearly black. 0.9.0 fixes this and redraws previews for all RAWs from this phone once.</p>
-        <p>From 0.10.0, iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas keep more detail when you raise Exposure. Your existing edits and snapshots keep their colours. Reset uses the new starting point.</p>
         <p>At high ISO, shadows and colours can differ from Lightroom. <a href="/features/high-iso/">What to check at high ISO</a></p>
       </div>
     </section>
@@ -96,18 +95,19 @@
     </section>
 
     <section class="prose" id="iphone" aria-labelledby="iphone-title">
-      <h2 id="iphone-title">Planned for 0.10.0</h2>
+      <h2 id="iphone-title">ProRAW on the iPhone 18 Pro in 0.10.0</h2>
       <div>
-        <p>We’re still choosing how ProRAW photos from the iPhone 18 Pro should look when you open them. We want to get closer to the iPhone’s own picture, with brighter shadows and more colour.</p>
-        <p>Photos you’ve already edited will keep their look.</p>
+        <p>On the iPhone 18 Pro, unedited ProRAW photos start closer to the phone’s picture. Colour uses the tone curve in the file and half the local brightness adjustment. Bright areas keep more detail when you raise Exposure. Bayer DNGs keep their colours.</p>
+        <p>Existing edits and snapshots keep their colours. If Profile says <strong>(earlier)</strong>, choose <strong>Colour</strong> to try the new starting point with your edits. Undo takes you back. Before shows the new starting point. Reset also removes your edits.</p>
+        <p>Choose Show photos after updating a project to find affected photos in <strong>After update</strong>. <a href="/blog/0-10-0/#iphone">See the change in 0.10.0</a></p>
       </div>
     </section>
 
     <section class="prose" id="next" aria-labelledby="next-title">
-      <h2 id="next-title">Later, more cameras through DNG</h2>
+      <h2 id="next-title">Planned RAW support</h2>
       <div>
-        <p>We want to open RAW files by format, starting with DNG.</p>
-        <p>In a local test, a development version opened 43 of 48 public DNGs from 40 cameras. Some colours were off. A Pentax K-3 II photo had a slight cyan tint, for example. We haven’t compared these files with Lightroom yet. There’s no release date.</p>
+        <p>0.10.0 opens RAWs from the seven cameras listed above. We plan to open files by format, starting with DNG and Sony ARW in 0.11.0. Some DNGs still give the wrong colours in our tests.</p>
+        <p>More Canon, Nikon and Fujifilm RAWs are planned for 0.12.0. <a href="/roadmap/#cameras">See the cameras we plan to check first</a>.</p>
       </div>
     </section>
 

@@ -98,11 +98,12 @@ extension Imaging {
         return image
     }
 
-    fileprivate func similarPhotos(_ query: Picture, in photos: [Photo]) throws -> [Photo] {
+    fileprivate func similarPhotos(_ query: Picture, in photos: [Photo]) async throws -> [Photo] {
         var found = [Photo]()
         for photo in photos where photo.virtualCopy == nil {
             try Task.checkCancellation()
-            if let signature = photo.picture ?? savedPicture(photo), query.matches(signature) {
+            let signature = photo.picture == nil ? await savedPicture(photo) : photo.picture
+            if let signature, query.matches(signature) {
                 found.append(photo)
             }
         }

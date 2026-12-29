@@ -7,13 +7,14 @@ import os
 final class OrientationReader: Sendable {
     /// By drive, the next one last. No entry once a drive has nothing left to do.
     private let waiting = OSAllocatedUnfairLock(initialState: [String: [Photo]]())
-    private let answers = OSAllocatedUnfairLock(initialState: (ready: [Photo](), sent: DispatchTime(uptimeNanoseconds: 0)))
+    // Dispatch treats zero as now when adding the delay. The first answer can go straight out.
+    private let answers = OSAllocatedUnfairLock(initialState: (ready: [Photo](), sent: DispatchTime(uptimeNanoseconds: 1)))
     private let found: @MainActor @Sendable ([Photo]) -> Void
 
     init(found: @escaping @MainActor @Sendable ([Photo]) -> Void) { self.found = found }
 
     func ask(_ photos: [Photo], first: Bool) {
-        let drives = Dictionary(grouping: photos) { $0.url.pathComponents.prefix(3).joined(separator: "/") }
+        let drives = Dictionary(grouping: photos) { Photo.drive($0.url) }
         for (drive, photos) in drives {
             let idle = waiting.withLock { waiting in
                 let old = waiting[drive] ?? [], known = Set((first ? photos : old).map(\.id))
@@ -21,7 +22,7 @@ final class OrientationReader: Sendable {
                 defer { waiting[drive] = first ? kept + photos : kept + old }
                 return waiting[drive] == nil
             }
-            if idle { DispatchQueue.global(qos: .utility).async { self.read(drive) } }
+            if idle { Task(priority: .utility) { await self.read(drive) } }
         }
     }
 
@@ -30,9 +31,9 @@ final class OrientationReader: Sendable {
         answers.withLock { $0.ready = [] }
     }
 
-    private func read(_ drive: String) {
+    private func read(_ drive: String) async {
         while let photo = next(drive) {
-            if let answer = autoreleasepool(invoking: photo.oriented) { send(answer) }
+            if let answer = try? await PhotoBudget.reading(photo.url, .separate(UUID()), { photo.oriented() }) { send(answer) }
         }
     }
 

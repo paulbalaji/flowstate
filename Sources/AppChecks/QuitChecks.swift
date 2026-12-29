@@ -13,7 +13,7 @@ import SQLite3
 @MainActor private func quitReply(_ quitting: Quitting) throws -> NSApplication.TerminateReply {
     var answer: Bool?
     quitting.end = { answer = $0 }
-    let reply = quitting.applicationShouldTerminate(NSApp)
+    let reply = quitting.applicationShouldTerminate(NSApplication.shared)
     guard reply == .terminateLater else { return reply }
     try waitFor("No answer after saving") { answer != nil }
     return answer == true ? .terminateNow : .terminateCancel

@@ -19,7 +19,26 @@ pub fn blackLevels(raw: []const u16, stride: usize, left: usize) ![4]u16 {
     const count = (raw.len / stride / 2) * ((left - 4) / 2);
     var black: [4]u16 = undefined;
     for (&black, sums) |*out, sum| out.* = @intCast(sum / count);
-    _ = try noise.commonBlack(black);
+    const low = std.mem.min(u16, &black);
+    const high = std.mem.max(u16, &black);
+    if (low < 256 or high > 4096) return error.UnsupportedBlack;
+    if (high - low > 1) {
+        // At high gain the noise in the covered columns can move even
+        // their averages by several codes. Pool only if the spread fits
+        // four standard errors of a difference on the quietest plane.
+        var squares: [4]u64 = @splat(0);
+        for (0..raw.len / stride) |y| {
+            for (2..left - 2) |x| {
+                const c = plane(x, y);
+                const delta: u64 = @abs(@as(i32, raw[y * stride + x]) - black[c]);
+                squares[c] += delta * delta;
+            }
+        }
+        const quietest: f64 = @floatFromInt(std.mem.min(u64, &squares));
+        const error_codes = @sqrt(2 * quietest) / @as(f64, @floatFromInt(count));
+        if (@as(f64, @floatFromInt(high - low)) > 1 + 4 * error_codes) return error.UnsupportedBlack;
+        return @splat(@intCast((sums[0] + sums[1] + sums[2] + sums[3]) / (4 * count)));
+    }
     return black;
 }
 
@@ -275,4 +294,32 @@ test "Monochrome detail halves only blue stops below the blend" {
     try std.testing.expectEqual(expected, actual);
     @memset(&rows, 511);
     try std.testing.expectError(error.ExpectedHighPedestal, developMono(true, alloc, &rows, 12, 8, &actual, .{ 1, 1, 1 }));
+}
+
+test "noisy masked columns can share black when phase averages differ by several codes" {
+    const stride = 72;
+    const left = 68;
+    var raw: [stride * 128]u16 = @splat(2048);
+    for (0..128) |y| {
+        for (2..left - 2) |x| {
+            const bias: u16 = if (plane(x, y) == 0) 4 else 0;
+            raw[y * stride + x] = bias + @as(u16, if (x & 2 == 0) 1998 else 2098);
+        }
+    }
+    const levels = try blackLevels(&raw, stride, left);
+    try std.testing.expectEqual([4]u16{ 2049, 2049, 2049, 2049 }, levels);
+    for (0..128) |y| {
+        for (2..left - 2) |x| {
+            if (plane(x, y) == 0) raw[y * stride + x] += 20;
+        }
+    }
+    try std.testing.expectError(error.UnsupportedBlack, blackLevels(&raw, stride, left));
+}
+
+test "a black clipped site survives pedestal alignment on the primary mosaic" {
+    var raw: [48]u16 = @splat(2048);
+    raw[8] = 0;
+    var rgb: [16]Camera = undefined;
+    _ = try develop(&raw, 12, 8, &rgb, .{ 1, 1, 1 }, false);
+    try std.testing.expectEqual(@as(u16, 0), rgb[0][0]);
 }

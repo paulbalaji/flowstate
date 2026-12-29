@@ -176,6 +176,8 @@ package final class PhotoModel {
         return VisiblePhotos()
     }
 
+    package func appendNew(_ append: Bool) { sg_model_append_new(model, append) }
+
     package func duplicate(_ digest: String) -> Bool { sg_model_duplicate(model, digest) }
 
     package func identities(_ keys: [Photo.ID]) throws -> [UInt64] {

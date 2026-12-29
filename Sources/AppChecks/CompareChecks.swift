@@ -206,7 +206,7 @@ import SQLite3
     for (photo, byte) in [(hidden, UInt8(3)), (top, 9)] {
         let found = elsewhere.appending(path: photo.name)
         try Data([byte]).write(to: found)
-        lib.applyRelinks([photo.url: try catalogue.afterSaves().relink(photo, to: found)])
+        lib.applyRelinks([photo.url: try catalogue.relinkForCheck(photo, to: found)])
         let reopened = try Library(catalogue: catalogue)
         for library in [lib, reopened] {
             guard library.photos.contains(where: { $0.url == found && $0.stack == photo.stack }), library.photos.map(\.stack) == stacks,

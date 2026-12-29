@@ -56,7 +56,7 @@ extension Checks {
         try library.save(burst)
         let moved = folder.appending(path: "Moved.jpg")
         try FileManager.default.moveItem(at: burst[0].url, to: moved)
-        _ = try library.relink(burst[0], to: moved)
+        _ = try await library.relink(burst[0], to: moved)
         let backup = folder.appending(path: "Bursts.flowstate")
         try await library.backup(to: backup)
         let saved = try Catalogue.project(backup, cache: folder.appending(path: "Preview")).load()
@@ -106,6 +106,13 @@ extension Checks {
                    MetadataField.aperture.value(of: first) == .number(2.8) &&
                    MetadataField.shutter.value(of: first) == .number(0.004) && first.settings.contains("1/250 s"),
                    "ingest structured EXIF and keep serial leading zeroes")
+        var phone = first
+        phone.exif?.aperture = 1.79986
+        try expect(phone.cameraSettings.display.contains("ƒ/1.8  ·") &&
+                   MetadataField.aperture.value(of: phone) == .number(1.79986) &&
+                   MetadataField.aperture.label(.number(0.94992)) == "ƒ/0.95" &&
+                   MetadataField.aperture.label(.number(4)) == "ƒ/4",
+                   "round the displayed aperture without rounding the EXIF or filter value")
         var filter = MetadataFilter()
         try expect(filter.counts(for: .camera, in: all) == [.text("Test Body"): 3, .missing: 1] &&
                    filter.counts(for: .body, in: all) == [.text("Test Body · 001"): 2, .text("Test Body · 002"): 1, .missing: 1],
@@ -181,11 +188,12 @@ extension Checks {
 
         var legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(first)) as? [String: Any] ?? [:]
         legacy["exif"] = nil
-        legacy["settings"] = "28 mm  ·  ƒ/2.8  ·  1/250 s  ·  ISO 80"
+        legacy["settings"] = "28 mm  ·  ƒ/1.79986  ·  1/250 s  ·  ISO 80"
         let old = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: legacy))
         try expect(old.exif == nil && MetadataField.body.value(of: old) == .missing &&
                    MetadataField.focalLength.value(of: old) == .number(28) && MetadataField.iso.value(of: old) == .number(80) &&
-                   MetadataField.aperture.value(of: old) == .number(2.8) && MetadataField.shutter.value(of: old) == .number(0.004),
+                   old.cameraSettings.display == "28 mm  ·  ƒ/1.8  ·  1/250 s  ·  ISO 80" &&
+                   MetadataField.aperture.value(of: old) == .number(1.79986) && MetadataField.shutter.value(of: old) == .number(0.004),
                    "older catalogues use stored display values without inventing a serial")
     }
 }

@@ -544,7 +544,9 @@ import SQLite3
             lib.confirmSettings([.crop])
             lib.send(.finishTool)
             lib.readOrientation(of: [photos[1]])
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+            // The answer comes when the Mac gets to it. Only "nothing arrives" can be given a time.
+            if name == "replaced" { try waitFor("The replaced original was not read") { !lib.photos[1].needsOrientation } }
+            else { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4)) }
             guard lib.photos[1].needsOrientation == (name == "unreadable") else { throw Failure("The \(name) original was not read") }
             lib.change([photos[1].id]) { $0.rating = 4 }
             guard try catalogue.savedPhotos()[1].needsOrientation else { throw Failure("The catalogue keeps what the \(name) original says") }
