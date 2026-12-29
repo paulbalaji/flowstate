@@ -176,11 +176,10 @@ const Request = struct {
 
     fn apply(r: Request, a: Allocator, target: *Json) !void {
         if (r.previous == null and r.selected.len == groups.len) {
-            // Keep explicit neutral sections, but retain the recipient’s
-            // lens correction and camera starting point even in Check all.
-            const own = target.*;
+            // Keep explicit neutral sections and the recipient’s lens correction.
+            const lens = get(target.*, "lens");
             target.* = try mutable(a, r.source);
-            inline for (.{ "lens", "earlierProRAW", "earlierCamera" }) |key| try set(a, target, key, get(own, key));
+            try set(a, target, "lens", lens);
             return;
         }
         for (groups) |g| {
@@ -202,6 +201,13 @@ const Request = struct {
                     if (!paired and same(get(old, key), next)) continue;
                     const prior_value = get(old, key);
                     const own = get(result, key);
+                    // A quarter turn is relative to each photo. An explicit
+                    // copy of Crop & Rotation still uses the source's turn.
+                    if (eq(key, "turns") and prior_value == .integer and next == .integer and own == .integer) {
+                        const turns = @as(i128, own.integer) + next.integer - prior_value.integer;
+                        try set(a, &result, key, .{ .integer = @intCast(@mod(turns, 4)) });
+                        continue;
+                    }
                     if ((eq(key, "white") or eq(key, "framing")) and prior_value == .object and next == .object and own == .object) {
                         var value = try mutable(a, own);
                         for (next.object.keys(), next.object.values()) |field, v| {
@@ -454,29 +460,4 @@ test "Auto Sync of RAW temperature preserves a recipient's custom tint" {
     const white = get(target, "white");
     try std.testing.expectEqual(@as(i64, 5100), get(white, "temperature").integer);
     try std.testing.expectEqual(@as(i64, -20), get(white, "tint").integer);
-}
-
-test "Previous and Check all keep the recipient's camera response" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const a = arena.allocator();
-    var all: [groups.len]Json = undefined;
-    for (groups, &all) |g, *item| item.* = .{ .string = g.name };
-    const none = Json{ .object = .empty };
-    var defaults = try mutable(a, none);
-    try set(a, &defaults, "basic", none);
-    for ([_]bool{ true, false }) |earlier| {
-        var source = try mutable(a, none);
-        var target = try mutable(a, none);
-        try set(a, &source, "exposure", .{ .integer = 1 });
-        try set(a, &source, "basic", none);
-        try set(a, if (earlier) &target else &source, "earlierProRAW", .{ .bool = true });
-        try set(a, if (earlier) &target else &source, "earlierCamera", .{ .bool = true });
-        const request = Request{ .defaults = defaults, .channel = none, .targets = &.{}, .source = source, .selected = &all, .modified = false };
-        try request.apply(a, &target);
-        try std.testing.expect(same(get(target, "exposure"), .{ .integer = 1 }));
-        try std.testing.expectEqual(earlier, get(target, "earlierProRAW") != .null);
-        try std.testing.expectEqual(earlier, get(target, "earlierCamera") != .null);
-        try std.testing.expect(same(get(target, "basic"), none));
-    }
 }

@@ -1,6 +1,6 @@
 import Foundation
 @testable import Flowstate
-import Grain
+@testable import Grain
 
 @MainActor func checkVersions(_ root: URL) throws {
     let cache = root.appending(path: "Versions")

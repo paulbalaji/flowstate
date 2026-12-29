@@ -398,20 +398,24 @@ struct Workspace: View {
                     StudioForm {
                         VStack(alignment: .leading, spacing: 10) {
                             if !change.changedRAW.isEmpty || !change.uncertainRAW.isEmpty {
-                                Text("Estimates based on camera and file type").foregroundStyle(Color.quietInk)
+                                if change.previous < 3 {
+                                    Text("Estimates based on camera and file type").foregroundStyle(Color.quietInk)
+                                }
                                 let changed = change.changedRAW.values.reduce(0, +)
-                                Text("\(changed) RAW photo\(changed == 1 ? "" : "s") may look different.")
+                                Text("\(changed) RAW photo\(changed == 1 ? "" : "s")")
                                 cameraCounts(change.changedRAW)
-                                let uncertain = change.rawReview.count
-                                if uncertain > 0 {
+                                if !change.rawReview.isEmpty {
+                                    let uncertain = change.rawReview.count
                                     Text("\(uncertain) RAW photo\(uncertain == 1 ? "" : "s") may no longer open.")
                                     cameraCounts(change.uncertainRAW)
                                 }
                             }
                             if change.count > 0 {
-                                Text("Review affected photos in **After update** until you close this project or quit flowstate.")
+                                Text("Until you close this project, **After update** lists photos that may look slightly different.")
                             }
-                            Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
+                            if change.previous < 5 {
+                                Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
+                            }
                             Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
                             Text("Older versions can’t open this project now. To go back, open a copy of the backup with your previous version of flowstate.")
                         }
@@ -1270,7 +1274,7 @@ struct Workspace: View {
         case .auto(let balance): if lib.job == nil { lib.autoAdjust(photo, whiteBalance: balance) }
         case .reveal: Finder.reveal(photo.url)
         case .selectAll: lib.selectAll()
-        case .rotate(let turn): lib.change(lib.editTargets, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
+        case .rotate(let turn): lib.rotateCrop(turn)
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
         case .rate, .flag, .star, .addTarget, .comparePhotos, .stack, .unstack, .toggleStack, .promote: return false
         // Consumed above by Zig or the import handler. Enumerate them so

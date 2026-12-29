@@ -55,7 +55,7 @@ extension Imaging {
             throw Failure(engine.failure(photo.digest) ?? "Wait until \(photo.edits.profile.title) has loaded, then try again.")
         }
         var plain = photo
-        plain.edits = photo.edits.withoutAdjustments
+        plain.edits = Edits()
         plain.edits.apply(photo.edits, groups: [.distortion, .transform, .rotation, .crop])
         // Monochrome has no colour to measure, and the same lightness.
         plain.edits.profile = .colour
@@ -69,7 +69,7 @@ extension Imaging {
             guard raw, let frame else { return try Drawn(await preview(next, edge: 480), wide: false) }
             var drawn = next.edits
             if point != nil {
-                drawn = next.edits.withoutAdjustments
+                drawn = Edits()
                 drawn.apply(next.edits, groups: [.profile, .exposure, .whiteBalance])
             }
             return try Drawn(frame.image(drawn, edge: 0, geometryOnly: false), wide: true)
@@ -95,7 +95,7 @@ extension Imaging {
             try await search({ first, now in now.measure(first) { sg_meter_exposure(&state, $0, $1) } }) { $0.exposure = state.exposure }
             return .exposure(state.exposure)
         }
-        let start = raw ? engineFrame?.asShotWhite(photo.edits) : nil
+        let start = raw ? engineFrame?.asShotWhite : nil
         var state = sg_meter_white_search()
         // On a finished photo, 6500 K and no tint stand for the photo as shot.
         (state.temperature, state.tint, state.highest) = (min(max(start?.temperature ?? 6500, 2000), raw ? 50_000 : 10_000),

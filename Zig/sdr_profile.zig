@@ -91,16 +91,18 @@ pub fn tables() *const Tables {
 
 // Keep the full active area until bicubic correction has sampled the margins.
 // Only the upright crop and one strip of floating point codes are needed here.
-pub fn corrected(allocator: std.mem.Allocator, data: []const u8, geometry: [17]f64, neutral: RGB, w: usize, h: usize, relative: bool, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model) ![]Camera {
+pub fn corrected(allocator: std.mem.Allocator, data: []const u8, geometry: [17]f64, neutral: RGB, w: usize, h: usize, relative: bool, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
     const frame = if (relative)
-        try q3.relativeFrame(allocator, data, h > w, neutral, noise, model)
+        try q3.relativeFrame(allocator, data, h > w, neutral, noise, model, shadows)
     else
         try q3.cameraFrame(allocator, data, h > w, neutral);
     defer pages.discard(allocator, frame);
     const camera = try pages.buffer(allocator, Camera, w * h);
     errdefer pages.discard(allocator, camera);
     const warp = @import("warp_probe.zig");
-    try warp.cameraCrop(allocator, frame, camera, w, q3.cameraProjection(geometry, h > w));
+    const projection = q3.cameraProjection(geometry, h > w);
+    try warp.cameraCrop(allocator, frame, camera, w, projection);
+    if (shadows) |grid| grid.map = projection;
     return camera;
 }
 

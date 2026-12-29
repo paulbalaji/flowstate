@@ -10,7 +10,7 @@ pub export fn sg_raw_import(format: [*:0]const u8, bytes: ?[*]const u8, len: usi
     const ext = std.mem.span(format);
     const formats = [_]struct { extension: []const u8, general: bool }{
         .{ .extension = "DNG", .general = true },
-        .{ .extension = "ARW", .general = true },
+        .{ .extension = "ARW", .general = false },
     };
     for (formats) |entry| {
         if (std.ascii.eqlIgnoreCase(ext, entry.extension) and !entry.general) {
@@ -81,6 +81,8 @@ const dng_problems = [_]struct { reason: anyerror, message: [:0]const u8 }{
     .{ .reason = error.UnsupportedDngVersion, .message = "This DNG needs a newer version of the format." },
     .{ .reason = error.UnsupportedBitDepth, .message = "flowstate can’t read the bit depth of this DNG." },
     .{ .reason = error.UnsupportedSampleFormat, .message = "flowstate can’t read how this DNG stores pixel values." },
+    .{ .reason = error.UnsupportedColumns, .message = "flowstate can’t read the order of the columns in this DNG." },
+    .{ .reason = error.UnsupportedColourReference, .message = "flowstate can’t read a DNG whose colours are already adjusted for display." },
     .{ .reason = error.UnsupportedInterleave, .message = "flowstate can’t read the order of the rows in this DNG." },
     .{ .reason = error.UnsupportedPlanarLayout, .message = "flowstate can’t read separate colour layers in this DNG." },
     .{ .reason = error.InvalidTable, .message = "The compressed image data in this DNG is invalid." },

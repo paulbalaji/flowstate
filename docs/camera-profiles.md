@@ -4,11 +4,7 @@ flowstate has two profiles, Colour and Monochrome, on eight cameras. Both start 
 
 On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
 
-## When a camera gains its first tuning
-
-The eight cameras below have had a calibration since first support. A missing Bayer colour transform can use the general pair. Develop says “Colour and exposure are estimated.” under Profile when the reader estimated a starting value. A later colour tuning can replace an estimated matrix. It cannot recover missing framing, levels or capture white.
-
-For a camera previously using the file or the general pair, set `since` on its first colour record to the new rendering version. Keep the earlier transform and file exposure on the frame. Only the transform and the extra exposure change at render time, so copies can share sensor pixels. Existing photos and snapshots retain the earlier start. **After update** lists the affected cameras. Choosing **Colour** on one copy opts it in. Reset, Copy and Sync leave that choice alone. The separate ProRAW update above has its own reset rule.
+A missing Bayer colour transform can use the general pair. Develop says “Colour and exposure are estimated.” under Profile when the reader estimated a starting value.
 
 ## Where each camera's colour comes from
 
@@ -103,6 +99,10 @@ Edits run on linear ProPhoto. Delivery happens once, after the last edit, and on
 [raw_chroma.zig](../Zig/raw_chroma.zig) estimates colour once on the camera's own samples, in 8 × 8 pixel cells, before the picture is reduced. Each site keeps its own luminance. Below ISO 1600 the default strength follows estimated shot noise.
 
 From ISO 1600 it uses per-channel noise to correct the bias from clipping at black. It restores colour above a threshold set by Smoothness and Amount, two standard errors at their defaults. With one standard error, single noisy cells stayed behind as coloured spots in dark skin. With two there can still be faint olive or purple patches in the darkest skin.
+
+Where read noise is high, patches of similar colour can span several cells. The filter compares brightness and colour up to 48 sensor pixels away, allowing less difference on the dark side of a bright stroke so that fine lettering keeps its colour. It uses the same fade as the black correction below. Check even skin, fine coloured thread and lettering together at 100%.
+
+When read noise lifts black, [raw_shadows.zig](../Zig/raw_shadows.zig) also averages the signed values in 16 × 16 blocks on the 5D Mark IV, R6 Mark III, α7 IV, GR III and Q3. Cutting off negative readings before averaging raises the floor. White balance can then turn black purple. The filter uses the signed colour where enough sites fell below black and even the strongest channel is close to the noise floor. The correction fades in between half and one 8-bit linear code of read noise. Each pixel keeps its brightness. Check black hair alongside dark coloured fabric at 100%.
 
 A dead pixel below black must not switch off the black correction, and a channel without measurable shot noise must not pull the others along under violet light.
 

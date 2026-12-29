@@ -6,16 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Back up each project before updating.** This update saves one dated **before v8** backup beside the project. Older versions can open a copy of that backup. It won’t include later edits.
+
 ### Added
 
 - Open compressed RAW photos from the original Sony α7, including APS-C crops. Colour is provisional.
-- Open compressed, lossless and uncompressed ARWs from more Sony cameras with estimated colour, lighter shadows and less orange in dark reds.
 - Open more Bayer and linear DNGs. Metadata shows which cameras we haven’t checked.
 - Develop tells you when it estimated colour or exposure, including when a DNG correction was unreadable.
+
+### Changed
+
+- When importing presets or catalogue edits, flowstate skips Transform settings that would move the wrong edge or leave empty corners. Presets check the photo after rotation and name up to three photos for each setting left out, with a count of any others. Existing edits keep their framing.
+- With Colour Noise on, skin and cloth have fewer coloured patches in RAW photos taken at very high ISO. Black hair and clothing look less purple. Faint colours no longer change abruptly just above ISO 1600. At 100%, the colour stays in place as you drag the slider.
+- Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
+- **After update** immediately lists photos and virtual copies that may look slightly different, even when their drive is away. For RAW photos with Colour Noise on, it uses ISO 6,400 as a guide.
+- iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different. Your adjustments and snapshots stay as you set them. Open a copy of the backup with your previous version of flowstate to see the old colours.
+- Full-size RAW exports can finish sooner and use less memory.
+
+### Removed
+
+- **Include edits for Lightroom** in Export. 0.10.0 is the last version that writes these edits. Copies you exported earlier stay as they are. With Original RAW, you can now tick **Include corrected capture time**. It’s off by default, even in earlier presets. To take a finished photo into any editor, export a 16-bit TIFF.
 
 ### Fixed
 
 - Keep black corners out of Sony photos with shorter lens correction tables and retain DNG lens corrections that need a little more room at the edges.
+- Lightroom catalogue imports now follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available and crops that reach the edge of the photo.
+- Saved presets, Lightroom presets and copied settings now keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Scale below 100 now works when all four corners of the crop fit.
+- **Try** keeps the existing crop when it skips a turn. With **Auto Sync**, turning a selection inside or outside Crop turns each photo by the same amount or tells you which settings were left out. A missing original no longer hides that notice.
+- Add checks the Sony RAW itself before counting a photo with a readable preview.
+- Files with interleaved DNG columns or an ambiguous Sony row width are refused before they can show a scrambled picture.
 - A damaged or incomplete RAW no longer makes a supported camera appear unsupported.
 - RAW thumbnails stay the same when you reopen a project after changing Colour Noise.
 

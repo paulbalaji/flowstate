@@ -36,13 +36,6 @@ final class RawPreviews: Sendable {
         return folder.appending(path: photo.digest + ".frame")
     }
 
-    func phoneColour(_ photo: Photo) -> Bool? {
-        guard let url = file(photo), FileManager.default.fileExists(atPath: url.path),
-              let stamp = try? FileStamp(photo.url), let frame = read(photo, stamp: stamp) else { return nil }
-        let result = sg_stored_proraw_colour(frame.handle)
-        return result < 0 ? nil : result == 1
-    }
-
     func read(_ photo: Photo, stamp: FileStamp) -> EngineFrame? {
         guard available, !stamp.placeholder, !stamp.coarseTimes, let url = file(photo),
               let data = try? Imaging.readCameraFile(url, limit: Self.limit), data.count > 36 else { return nil }
@@ -60,10 +53,6 @@ final class RawPreviews: Sendable {
         }
         guard decoded == count, available, let frame = EngineFrame(restoring: &buffer, size: count, colour: photo.edits.rawColour),
               (try? FileStamp(photo.url)) == stamp else { return nil }
-        if photo.pendingPhoneColour {
-            let result = sg_stored_proraw_colour(frame.handle)
-            if result >= 0 { OriginalAudit.PhoneColour(digest: photo.digest, available: result == 1).publish() }
-        }
         return frame
     }
 

@@ -1151,6 +1151,31 @@ fn noiseModel(raw: Ifd, pixels: []const Camera, g: Geometry) ?noise.Model {
     return recorded;
 }
 
+// DNG 1.7.1 pp. 20–23, 47, 56, 97. Only the listed defaults are
+// safe for row-major, unsigned, scene-referred samples. Interpret CFA,
+// bit depth, compression, levels and corrections in their readers.
+// DNGBackwardVersion guards future required extensions, not private tags.
+fn pixelLayout(root: Ifd, raw: Ifd) !void {
+    const rules = [_]struct { tag: u16, allowed: []const usize, reason: anyerror }{
+        .{ .tag = 266, .allowed = &.{1}, .reason = error.UnsupportedFillOrder },
+        .{ .tag = 284, .allowed = &.{1}, .reason = error.UnsupportedPlanarLayout },
+        .{ .tag = 317, .allowed = &.{1}, .reason = error.UnsupportedPredictor },
+        .{ .tag = 338, .allowed = &.{}, .reason = error.UnsupportedSampleFormat }, // ExtraSamples
+        .{ .tag = 50879, .allowed = &.{0}, .reason = error.UnsupportedColourReference },
+        .{ .tag = 50974, .allowed = &.{ 1, 1 }, .reason = error.UnsupportedInterleave },
+        .{ .tag = 50975, .allowed = &.{1}, .reason = error.UnsupportedInterleave },
+        .{ .tag = 52547, .allowed = &.{1}, .reason = error.UnsupportedColumns },
+    };
+    inline for (rules) |rule| {
+        const ifd = if (rule.tag == 50879) root else raw;
+        if (ifd.find(rule.tag) != null) {
+            if (rule.allowed.len == 0) return rule.reason;
+            const recorded = integers(ifd, rule.tag, rule.allowed.len) catch return rule.reason;
+            if (!std.mem.eql(usize, &recorded, rule.allowed)) return rule.reason;
+        }
+    }
+}
+
 /// Parse the complete frame before handing ownership to the shared pipeline.
 pub fn prepare(root: Ifd) !develop.Prepared {
     if (root.find(50706) == null) return error.MissingDngVersion;
@@ -1170,10 +1195,7 @@ pub fn prepare(root: Ifd) !develop.Prepared {
     }
     const linear = try value(raw, 262, null) == 34892 and try value(raw, 277, 1) == 3;
     const red = if (linear) 0 else try bayerPhase(raw);
-    if (try value(raw, 266, 1) != 1) return error.UnsupportedFillOrder;
-    if (try value(raw, 284, 1) != 1) return error.UnsupportedPlanarLayout;
-    if (try value(raw, 317, 1) != 1) return error.UnsupportedPredictor;
-    if (try value(raw, 50975, 1) != 1 or raw.find(50974) != null) return error.UnsupportedInterleave;
+    try pixelLayout(root, raw);
 
     var estimated = false;
     const g = try Geometry.read(raw, &estimated);
@@ -1381,6 +1403,42 @@ fn linearFixture() [640]u8 {
 fn appendField(bytes: []u8, tag: u16, kind: u16, count: u32, offset: u32) void {
     dng.field(bytes, 10 + 12 * @as(usize, bytes[8]), .little, tag, kind, count, offset);
     bytes[8] += 1;
+}
+
+test "interleaved DNG columns cannot be read in storage order" {
+    inline for (.{ linearFixture, bayerFixture }) |fixture| {
+        var bytes = fixture();
+        appendField(&bytes, 52547, 4, 1, 2);
+        try std.testing.expectError(error.UnsupportedColumns, prepare(try Ifd.root(&bytes)));
+    }
+    const support = @import("raw_support.zig");
+    const message = support.sg_raw_problem(support.dngStatus(error.UnsupportedColumns)) orelse return error.MissingMessage;
+    try std.testing.expect(std.mem.findPos(u8, std.mem.span(message), 0, "columns") != null);
+}
+
+test "output-referred DNG values cannot be treated as scene light" {
+    for ([_]u32{ 1, 2 }) |reference| {
+        var bytes = linearFixture();
+        appendField(&bytes, 50879, 3, 1, reference);
+        try std.testing.expectError(error.UnsupportedColourReference, prepare(try Ifd.root(&bytes)));
+    }
+}
+
+test "DNG extra samples cannot stand in for camera channels" {
+    var bytes = linearFixture();
+    appendField(&bytes, 338, 3, 1, 1);
+    try std.testing.expectError(error.UnsupportedSampleFormat, prepare(try Ifd.root(&bytes)));
+}
+
+test "explicit DNG pixel layout defaults preserve linear samples" {
+    var bytes = linearFixture();
+    appendField(&bytes, 52547, 3, 1, 1);
+    appendField(&bytes, 50975, 4, 1, 1);
+    appendField(&bytes, 50974, 3, 2, 0x00010001);
+    appendField(&bytes, 50879, 3, 1, 0);
+    const frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    for (frame.colour.storage) |pixel| try std.testing.expectEqual(Camera{ 25700, 12850, 25700 }, pixel);
 }
 
 test "linear tiles honour edge padding and per-plane corrections and reject damaged input" {

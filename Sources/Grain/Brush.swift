@@ -64,8 +64,6 @@ package struct BrushGuide: Sendable {
     let width, height: Int
     package let rgba: [UInt8]?
     var rawDigest: String?
-    var earlierProRAW = false
-    var earlierCamera = false
 
     func bind(_ set: OpaquePointer, book: BrushBook?, live: OpaquePointer? = nil) throws {
         defer { withExtendedLifetime(book) {} }
@@ -212,8 +210,8 @@ package final class BrushSession {
 
 extension EngineFrame {
     // Live strokes and saved masks both follow the original before noise reduction and Heal.
-    func brushImage(_ edits: Edits) throws -> CIImage {
-        let start = edits.withoutAdjustments
+    func brushImage() throws -> CIImage {
+        let start = Edits()
         return CIImage(cgImage: try applying(start).image(start, edge: 0, geometryOnly: false))
     }
 }
@@ -241,17 +239,14 @@ extension Imaging {
     }
 
     nonisolated func brushMasks(_ edits: Edits, on camera: EngineFrame) throws -> MaskSet? {
-        try brushMasks(edits, camera.width, camera.height) { try camera.brushImage(edits) }
+        try brushMasks(edits, camera.width, camera.height) { try camera.brushImage() }
     }
 
     private func rawGuide(_ camera: EngineFrame, for photo: Photo, reusing guide: BrushGuide? = nil) throws -> BrushGuide {
-        if let guide, guide.rawDigest == photo.digest, guide.earlierProRAW == (photo.edits.earlierProRAW == true),
-           guide.earlierCamera == (photo.edits.earlierCamera == true) { return guide }
+        if let guide, guide.rawDigest == photo.digest { return guide }
         try checkMemory(camera.width, camera.height)
-        var result = try brushGuide(camera.width, camera.height, guided: true) { try camera.brushImage(photo.edits) }
+        var result = try brushGuide(camera.width, camera.height, guided: true) { try camera.brushImage() }
         result.rawDigest = photo.digest
-        result.earlierProRAW = photo.edits.earlierProRAW == true
-        result.earlierCamera = photo.edits.earlierCamera == true
         return result
     }
 

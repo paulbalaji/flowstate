@@ -26,11 +26,10 @@ package struct ExportOptions: Sendable, Codable, Equatable {
     package var action: AfterExport { afterExport ?? .nothing }
     package var format = ExportFormat.jpeg
     package var includeCredit = false
-    // Nil in settings saved before 0.7.0.
-    private var lightroom: Bool?
+    private var correctedTime: Bool?
     package var includeLightroomEdits: Bool {
-        get { lightroom == true }
-        set { lightroom = newValue ? true : nil }
+        get { correctedTime == true }
+        set { correctedTime = newValue ? true : nil }
     }
     package var writesLightroomEdits: Bool { format == .raw && includeLightroomEdits }
     package var longEdge = 0
@@ -336,7 +335,7 @@ package actor Imaging {
         if photo.isRaw {
             let image = try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false)
             // A finished JPEG has already lost the highlights. Never remember it as the preset's result.
-            if photo.edits.masks?.changesExposure == true {
+            if photo.edits.masks?.changesExposure() == true {
                 try Task.checkCancellation()
                 await draft(Preview(image))
                 return nil
@@ -476,9 +475,7 @@ package actor Imaging {
     package static func key(_ photo: Photo, _ picture: String) -> PreviewKey {
         let decoder: String
         if photo.isRaw {
-            if picture == "embedded" || photo.renderingVersion < 4 { decoder = "raw" }
-            else if photo.edits.earlierCamera == true { decoder = "general" }
-            else { decoder = photo.rawDecoder }
+            decoder = picture == "embedded" || photo.renderingVersion < 4 ? "raw" : photo.rawDecoder
         } else {
             decoder = picture == "embedded" ? "image" : "linear"
         }
@@ -1134,23 +1131,6 @@ package actor Imaging {
                 return self.engineProxy(prior).flatMap { Self.read($0, edge: proxyEdge) }
             }.first
         }
-        if photo.edits.earlierCamera == true {
-            let tune = photo.cameraTuning
-            for old in rendering.previous where old.version < tune {
-                prior.rendering?.version = old.version
-                prior.edits.earlierCamera = nil
-                if !geometryOnly, let saved = try await finishedPreview(prior, edge: edge) { return saved.image }
-                if let image = engineProxy(prior).flatMap({ Self.read($0, edge: proxyEdge) }) {
-                    return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly)
-                }
-            }
-        }
-        // A version 6 file was keyed before the saved edit acquired its
-        // ProRAW response. Try that exact picture before the unedited one.
-        if let previous = photo.beforeProRAWColour {
-            if !geometryOnly, let saved = try await finishedPreview(previous, edge: edge) { return saved.image }
-            if let image = proxy(previous.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
-        }
         if let image = proxy(photo.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
         // Import saved the As Shot picture even if this copy was edited later.
         if let image = proxy(photo.initialEdits) ?? proxy(Edits()) {
@@ -1280,10 +1260,10 @@ package actor Imaging {
         if let reason = engineFailure(photo) { throw Failure(reason) }
         if photo.pendingBalance {
             if let frame = prepared ?? engine.frame(photo) {
-                photo.resolveBalance(frame.asShotWhite(photo.edits))
+                photo.resolveBalance(frame.asShotWhite)
             } else if let stamp = try? await photo.askStamp(), !stamp.placeholder {
                 let frame = try EngineFrame(await Self.verifiedOriginal(photo)).preview(photo.edits)
-                photo.resolveBalance(frame.asShotWhite(photo.edits))
+                photo.resolveBalance(frame.asShotWhite)
                 return Preview(try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly))
             }
         }
@@ -1323,7 +1303,7 @@ package actor Imaging {
             }
             if photo.isRaw {
                 // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
-                if edge == 640, !geometryOnly, edits.masks?.changesExposure == true {
+                if edge == 640, !geometryOnly, edits.masks?.changesExposure() == true {
                     if let frame = prepared ?? engine.frame(photo) { return try develop(frame, edits: edits, edge: edge) }
                     if let stamp = try? await photo.askStamp(), !stamp.placeholder {
                         return try develop(await tileOriginal(photo).repaired(edits.repairs), edits: edits, edge: edge)
@@ -1451,7 +1431,7 @@ package actor Imaging {
     }
 
     nonisolated(nonsending) func exportFrame(_ photo: Photo, edge: Int, format: CIFormat, outputSpace: CGColorSpace = Imaging.rgb,
-                                 includeCredit: Bool? = nil) async throws -> (image: CGImage, metadata: [CFString: Any]) {
+                                 includeCredit: Bool? = nil) async throws -> (image: CGImage, metadata: [CFString: Any], estimatedColour: Bool?) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         if photo.isRaw {
@@ -1463,7 +1443,7 @@ package actor Imaging {
             try Task.checkCancellation()
             let image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: edge, geometryOnly: false, prepared: masks)
             try Task.checkCancellation()
-            return (try context.convert(image, format: format, space: outputSpace), metadata)
+            return (try context.convert(image, format: format, space: outputSpace), metadata, frame.estimatedColour)
         }
         guard let stamp = try await photo.askStamp() else { throw Failure.changedOriginal }
         let data = try await Self.verifiedOriginal(photo, limit: Int(memory / 4))
@@ -1472,7 +1452,7 @@ package actor Imaging {
         let metadata = includeCredit.map { photo.deliveryProperties(includeCredit: $0, raw: data) } ?? [:]
         guard try await stamp.recheckOriginal(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
         photo.verifiedOrientation(orientation)?.publish()
-        return (image, metadata)
+        return (image, metadata, nil)
     }
 
     // Use the reference only for its embedded output profile. Keep the original
@@ -1490,12 +1470,14 @@ package actor Imaging {
         return space
     }
 
+    @discardableResult
     package func writeComparisonTIFF(_ photo: Photo, to destination: URL,
-                                     proPhotoReference: URL? = nil) async throws {
+                                     proPhotoReference: URL? = nil) async throws -> Bool? {
         do {
             let space = try proPhotoReference.map(Self.referenceSpace) ?? Self.rgb
             let result = try await exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: space)
             try writeRenderedTIFF(result.image, to: destination)
+            return result.estimatedColour
         }
     }
 

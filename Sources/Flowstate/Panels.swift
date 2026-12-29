@@ -268,16 +268,14 @@ struct Inspector: View {
         let rainbow = Color.railRainbow
         return VStack(alignment: .leading, spacing: 0) {
             let mono = values.wrappedValue.profile.isMonochrome
-            let earlier = edits.earlierCamera == true || (photo.proRAWColour == true && edits.earlierProRAW == true)
-            named("Profile", edited: mono || earlier) {
-                StudioPicker("Profile", selection: setting(\.chosenProfile), options: Profile.allCases, inline: .leading,
-                             edited: mono || earlier, suffix: earlier ? " (earlier)" : "",
+            named("Profile", edited: mono) {
+                StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, inline: .leading, edited: mono,
                              hover: { lib.hover(.profile($0), inside: $1) }) { $0.title }
                     .id(photo.id)
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
                     .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)").accessibilityLabel("Black and white")
             }
-            if rawPhoto && loaded?.estimatedColour(edits) == true {
+            if rawPhoto && loaded?.estimatedColour == true {
                 Text("Colour and exposure are estimated.")
                     .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                     .fixedSize(horizontal: false, vertical: true)
@@ -398,10 +396,10 @@ struct Inspector: View {
     // A keyboard target can retain this binding after switching between RAW and JPEG.
     private var rawPhoto: Bool { lib.active?.isRaw ?? photo.isRaw }
     private var loaded: EngineFrame? { lib.active.flatMap { lib.engineFrame(lib.previewPhoto($0)) } }
-    private var asShot: WhiteBalance? { rawPhoto ? loaded?.asShotWhite(edits) : WhiteBalance(6500, 0) }
+    private var asShot: WhiteBalance? { rawPhoto ? loaded?.asShotWhite : WhiteBalance(6500, 0) }
 
     private func shownWhite(_ edits: Edits) -> WhiteBalance? {
-        rawPhoto ? edits.white ?? loaded?.asShotWhite(edits) : WhiteBalance(edits.temperature, edits.tintAmount)
+        rawPhoto ? edits.white ?? loaded?.asShotWhite : WhiteBalance(edits.temperature, edits.tintAmount)
     }
 
     func balance(_ key: WritableKeyPath<WhiteBalance, Double>) -> Binding<Double> {
@@ -410,7 +408,7 @@ struct Inspector: View {
             guard var white = shownWhite(stored.wrappedValue) else { return }
             white[keyPath: key] = $0
             if rawPhoto {
-                if let loaded { stored.wrappedValue.white = loaded.stored(white, for: edits) } else { stored.wrappedValue.white = white }
+                if let loaded { stored.wrappedValue.white = loaded.stored(white) } else { stored.wrappedValue.white = white }
             } else if key == \.temperature { stored.wrappedValue.temperature = $0 } else { stored.wrappedValue.tintAmount = $0 }
         })
     }
@@ -458,21 +456,6 @@ struct Inspector: View {
             updated[keyPath: key] = value
             lib.commit(current, updated)
         })
-    }
-}
-
-extension Edits {
-    // Only a direct choice of Colour changes the starting point. Hover
-    // previews that same choice, while presets change treatment alone.
-    var chosenProfile: Profile {
-        get { profile }
-        set {
-            profile = newValue
-            if newValue == .colour {
-                earlierProRAW = nil
-                earlierCamera = nil
-            }
-        }
     }
 }
 
@@ -664,8 +647,8 @@ func withoutPanel(_ title: String, _ current: Edits) -> Edits {
         edits.vibrance = nil
         edits.saturation = 1
     case "Tone Curve": edits.curves = nil
-    case EditGroup.mixer.title: edits.apply(Edits(), groups: [.mixer])
-    case EditGroup.grayMixer.title: edits.apply(Edits(), groups: [.grayMixer])
+    case EditGroup.mixer.title: edits.reset([.mixer])
+    case EditGroup.grayMixer.title: edits.reset([.grayMixer])
     case "Colour Grading": edits.colour?.grading = [:]
     case "Calibration":
         edits.colour?.primaries = [:]

@@ -211,9 +211,8 @@ const Model = struct {
 
 // A catalogue can identify a camera and a container without mounting the
 // drive. Only the decoder can verify compression, crop and file integrity.
-export fn sg_camera_tuned_in(camera: [*:0]const u8, format: [*:0]const u8) u16 {
-    const record = @import("camera_profiles.zig").find(std.mem.span(camera), std.mem.span(format)) orelse return 0;
-    return record.since;
+export fn sg_camera_tuned(camera: [*:0]const u8, format: [*:0]const u8) bool {
+    return @import("camera_profiles.zig").find(std.mem.span(camera), std.mem.span(format)) != null;
 }
 
 export fn sg_model_create() ?*Model {

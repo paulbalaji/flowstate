@@ -339,18 +339,20 @@ extension Imaging {
         let source = CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input))
         let metadata = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
         let ext = input.pathExtension.lowercased()
-        guard metadata != nil || ext == "dng" else {
+        guard metadata != nil || ext == "dng" || ext == "arw" else {
             if Self.raw.contains(ext) { try EngineFrame.checkDamage(bytes) }
             throw Failure("Invalid or unsupported image.")
         }
         var properties = metadata ?? [:]
         // ImageIO may see only a thumbnail. Use the developed size for unfamiliar DNGs.
         let model = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
-        let readDNG = ext == "dng" && (metadata == nil || sg_camera_tuned_in(model, "DNG") == 0)
-        let useEmbedded = embedded && !readDNG
+        let readDNG = ext == "dng" && (metadata == nil || !sg_camera_tuned(model, "DNG"))
+        let useEmbedded = embedded && metadata != nil && !readDNG
         var corrections: sg_lens_corrections?
         let image: CGImage
         if useEmbedded, let source {
+            // Keep the camera thumbnail, but verify the ARW behind it before Add succeeds.
+            if ext == "arw" { _ = try EngineFrame(bytes) }
             let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
             let damaged = Failure("The JPEG is damaged or incomplete.")
             if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }
@@ -374,7 +376,7 @@ extension Imaging {
             try Task.checkCancellation()
         } else if Self.raw.contains(ext) {
             let frame = try EngineFrame(bytes)
-            if readDNG {
+            if readDNG || metadata == nil {
                 // Store the sensor dimensions and the turn separately.
                 let turn = Int(sg_dng_orientation(frame.handle))
                 if turn != 0 { properties[kCGImagePropertyOrientation] = turn }
@@ -390,7 +392,6 @@ extension Imaging {
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
         photo.dngDigest = Self.dngDigest(input, bytes)
-        photo.proRAWColour = photo.phoneColour(bytes)
         if photo.isRaw, let corrected = LightroomCopy.correctedTime(photo, bytes) {
             photo.takeCorrection(corrected, from: bytes)
         }

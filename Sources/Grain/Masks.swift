@@ -10,9 +10,9 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     var brushFailure: String?
     var incomplete: Bool { brushFailure != nil || book.map { sg_brush_incomplete($0.handle) } == true }
     package var hasSubject: Bool { book.map { sg_has_subject($0.handle) } ?? false }
-    var changesExposure: Bool {
+    func changesExposure(lowerOnly: Bool = false) -> Bool {
         guard let set = try? MaskSet(self) else { return false }
-        return withExtendedLifetime(set) { sg_masks_change_exposure(set.handle) }
+        return withExtendedLifetime(set) { sg_masks_change_exposure(set.handle, lowerOnly) }
     }
     package var maskWarning: String? {
         guard let book, sg_brush_incomplete(book.handle), let set = try? MaskSet(self) else { return nil }
@@ -304,7 +304,7 @@ package struct MaskFrame: Equatable, Sendable {
 
     init(_ photo: Photo, width: Int, height: Int) {
         (self.width, self.height) = (width, height)
-        var edits = photo.edits.withoutAdjustments
+        var edits = Edits()
         (edits.crop, edits.framing, edits.turns) = (photo.edits.crop, photo.edits.framing, photo.edits.turns)
         (edits.centerX, edits.centerY) = (photo.edits.centerX, photo.edits.centerY)
         edits.finishing = photo.edits.finishing

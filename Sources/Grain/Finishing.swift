@@ -9,12 +9,7 @@ extension Edits {
 }
 
 extension Photo {
-    package var initialEdits: Edits {
-        guard isRaw else { return Edits() }
-        var start = Edits.rawDefaults
-        start.earlierCamera = edits.earlierCamera
-        return start
-    }
+    package var initialEdits: Edits { isRaw ? .rawDefaults : Edits() }
 }
 
 package enum GrainType: String, Codable, CaseIterable, Sendable {

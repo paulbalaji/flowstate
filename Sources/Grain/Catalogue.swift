@@ -52,7 +52,7 @@ package struct CropFraming: Codable, Hashable, Sendable {
 
     package init?(rect: [Double], angle: Double, sensorOrientation: Int? = nil) {
         if let sensorOrientation {
-            guard angle == 0, [1, 3, 6, 8].contains(sensorOrientation) else { return nil }
+            guard angle == 0, (1...8).contains(sensorOrientation) else { return nil }
         }
         self.sensorOrientation = sensorOrientation
         guard rect.count == 4, rect.allSatisfy({ (0...1).contains($0) }),
@@ -78,7 +78,7 @@ package struct CropFraming: Codable, Hashable, Sendable {
         var output = sg_render_bounds()
         guard sg_render_framing(&input, angle, Int64(width), Int64(height), Int64(orientation), &output) == 0 else { return nil }
         return Self(rect: [output.left, output.top, output.right, output.bottom],
-                    angle: angle, sensorOrientation: angle == 0 ? orientation : nil)
+                    angle: sg_exif_mirrored(Int64(orientation)) ? -angle : angle, sensorOrientation: angle == 0 ? orientation : nil)
     }
 }
 
@@ -94,9 +94,6 @@ package struct WhiteBalance: Codable, Hashable, Sendable {
 }
 
 package struct Edits: Codable, Hashable, Sendable {
-    // Belongs to this edit or snapshot, never to a group copied between photos.
-    package var earlierProRAW: Bool?
-    package var earlierCamera: Bool?
     package var basic: BasicEdits?
     package var curves: CurveEdits?
     package var colour: ColourEdits?
@@ -117,18 +114,9 @@ package struct Edits: Codable, Hashable, Sendable {
     package var framing: CropFraming?
     package var centerX = 0.5
     package var centerY = 0.5
-    package var turns = 0
+    package internal(set) var turns = 0
     package var lens = true
     package init() {}
-
-    // Start a calculation for this edit or snapshot. Before and Reset instead
-    // use Photo.initialEdits, which deliberately chooses today's response.
-    package var withoutAdjustments: Edits {
-        var start = Edits()
-        start.earlierProRAW = earlierProRAW
-        start.earlierCamera = earlierCamera
-        return start
-    }
 }
 
 extension Edits {
@@ -194,7 +182,6 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         var pending: Pending?
         var digest: String
         var dngDigest: String?
-        var proRAWColour: Bool?
         var width, height: Int
         var exifOrientation: Int?
         /// Asked from the original after opening. The file could be another one by now, so this is never saved.
@@ -239,7 +226,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     package struct Snapshot: Equatable, Codable, Identifiable, Sendable {
         package let id: UUID
         package var name: String
-        package internal(set) var edits: Edits
+        var edits: Edits
 
         package init(name: String, edits: Edits) {
             self.id = UUID()
@@ -266,7 +253,6 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         copy.url = original.url
         copy.digest = original.digest
         copy.dngDigest = original.dngDigest
-        copy.proRAWColour = original.proRAWColour
         copy.exifOrientation = original.exifOrientation
         copy.orientationRead = original.orientationRead
         return copy
@@ -300,7 +286,6 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     }
     package internal(set) var digest: String { get { record[0].digest } set { record[0].digest = newValue } }
     package internal(set) var dngDigest: String? { get { record[0].dngDigest } set { record[0].dngDigest = newValue } }
-    package internal(set) var proRAWColour: Bool? { get { record[0].proRAWColour } set { record[0].proRAWColour = newValue } }
     package fileprivate(set) var width: Int { get { record[0].width } set { record[0].width = newValue } }
     package fileprivate(set) var height: Int { get { record[0].height } set { record[0].height = newValue } }
     var exifOrientation: Int? { get { record[0].exifOrientation } set { record[0].exifOrientation = newValue } }
@@ -331,7 +316,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     var creditKeywords: Keywords? { get { record[0].creditKeywords } set { record[0].creditKeywords = newValue } }
     package var albums: Set<String> { get { record[0].albums } set { record[0].albums = newValue } }
     package var name: String { url.lastPathComponent }
-    package var uncheckedDNG: Bool { format == "DNG" && cameraTuning == 0 }
+    package var uncheckedDNG: Bool { format == "DNG" && !sg_camera_tuned(camera, format) }
     package var displayCamera: String {
         let model = camera.trimmingCharacters(in: .whitespacesAndNewlines)
         switch model.uppercased() {
@@ -383,7 +368,6 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         restored.url = url
         restored.digest = digest
         restored.dngDigest = dngDigest
-        if let proRAWColour { restored.resolveColour(proRAWColour) }
         return restored
     }
 
@@ -444,7 +428,7 @@ package final class Catalogue {
             let source: String
         }
         let previous: Int
-        let affected, rawReview, pendingColour: Set<Member>
+        let affected, rawReview: Set<Member>
         let backup: URL
     }
 
@@ -468,15 +452,12 @@ package final class Catalogue {
                     let camera = photo.displayCamera
                     uncertainRAW[camera.isEmpty ? "Unknown camera" : camera, default: 0] += 1
                 }
-                if notice.affected.contains(id) || notice.pendingColour.contains(id) && photo.changedPhoneColour {
-                    include(photo, at: slot)
+                if notice.affected.contains(id) {
+                    slots.insert(slot)
+                    if photo.isRaw, !rawReview.contains(slot) {
+                        changedRAW[photo.displayCamera, default: 0] += 1
+                    }
                 }
-            }
-        }
-
-        package mutating func include(_ photo: Photo, at slot: Int) {
-            if slots.insert(slot).inserted, photo.isRaw, !rawReview.contains(slot) {
-                changedRAW[photo.displayCamera, default: 0] += 1
             }
         }
     }
@@ -631,10 +612,8 @@ package final class Catalogue {
         upgrade = nil
         var photos = [UpdatePhoto](), changes = [Photo]()
         var previous = 1
-        var affected = Set<UpdateNotice.Member>(), rawReview = Set<UpdateNotice.Member>(), pendingColour = Set<UpdateNotice.Member>()
+        var affected = Set<UpdateNotice.Member>(), rawReview = Set<UpdateNotice.Member>()
         var formerPairs = Set<PathKey>()
-        var checked = Set<String>(), colour = [String: Bool]()
-        let reductions = RawPreviews(previews)
         try readPhotos { original, record, row in
             var photo = original
             let id = UpdateNotice.Member(row: row, source: photo.virtualCopy ?? photo.digest)
@@ -644,7 +623,7 @@ package final class Catalogue {
                 if photo.renderingVersion < 3 && rendering >= 3 {
                     if photo.isRaw {
                         let model = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if photo.format != "DNG" && sg_camera_tuned_in(model, photo.format) == 0 {
+                        if photo.format != "DNG" && !sg_camera_tuned(model, photo.format) {
                             rawReview.insert(id)
                         }
                     }
@@ -659,16 +638,7 @@ package final class Catalogue {
                     }
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
                 }
-                if photo.renderingVersion < 7, rendering >= 7, photo.needsPhoneColour {
-                    if !Thread.isMainThread, checked.insert(photo.digest).inserted {
-                        colour[photo.digest] = reductions.phoneColour(photo)
-                    }
-                    photo.proRAWColour = colour[photo.digest]
-                    if photo.proRAWColour == nil { pendingColour.insert(id) }
-                }
-                let tune = photo.cameraTuning
-                let newCamera = photo.renderingVersion < tune && tune <= rendering
-                if newCamera || Rendering.changes(photo, profile: profile, to: rendering) {
+                if try Rendering.changes(photo, profile: profile, record: record, to: rendering) {
                     affected.insert(id)
                 }
                 photo.updateRendering(to: rendering, previousProfile: profile)
@@ -684,8 +654,7 @@ package final class Catalogue {
                 }
             }
             let backup = try schemaBackup ?? backupBeforeUpdate(to: rendering)
-            let notice = UpdateNotice(previous: previous, affected: affected, rawReview: rawReview,
-                                      pendingColour: pendingColour, backup: backup)
+            let notice = UpdateNotice(previous: previous, affected: affected, rawReview: rawReview, backup: backup)
             try save(changes, notice: notice)
             upgrade = Upgrade(notice, photos: photos)
         } else {
