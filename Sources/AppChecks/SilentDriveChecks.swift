@@ -107,6 +107,7 @@ private final class TestDrive: Sendable {
         try expect(lib, bright, "Missing originals lost Auto Sync")
         undo.undo()
         try expect(lib, all, "Undo Auto Sync after a silent drive")
+        guard !lib.status.contains("Your edits are saved") else { throw Failure("Undo kept the missing originals message") }
         undo.undo()
         try expect(lib, before, "Undo Paste after a silent drive")
         undo.redo()
@@ -203,6 +204,39 @@ private final class TestDrive: Sendable {
         defer { reopened.stopMonitoring() }
         try waitFor("Not offline") { reopened.issue(for: photo) == .offline }
         try expect(reopened, [0.5], "Closing before a reply lost an edit")
+    }
+    do {
+        let place = folder.appending(path: "Two drives")
+        let catalogue = try Catalogue.fixture(at: place)
+        let first = place.appending(path: "one.jpg"), second = URL(filePath: "/tmp/" + UUID().uuidString + ".jpg")
+        defer { try? FileManager.default.removeItem(at: second) }
+        guard Photo.drive(first) != Photo.drive(second) else { throw Failure("Only one drive") }
+        try catalogue.save([first, second].enumerated().map { i, url in
+            let bytes = jpeg + Data([UInt8(i)])
+            try bytes.write(to: url)
+            return try workspacePhoto(url, bytes: bytes, width: 24, height: 16)
+        })
+        let lib = try Library(catalogue: catalogue), undo = UndoManager(), drive = TestDrive()
+        undo.groupsByEvent = false
+        lib.undo = undo
+        lib.presence = OriginalPresence { url in url == second && drive.exists(url) }
+        lib.startMonitoring()
+        defer { drive.speak(); lib.stopMonitoring() }
+        try waitFor("Checking originals") { !lib.checkingOriginals }
+        lib.select(lib.photos[0])
+        lib.selectAll()
+        drive.fallSilent()
+        step(undo) { lib.apply(preset, to: lib.selected) }
+        var answered = false
+        lib.presence.ask([first]) { _ in answered = true }
+        try waitFor("No first drive") { answered && drive.asked > 0 }
+        guard !lib.status.contains("Your edits are saved") else { throw Failure("Announced a partial count") }
+        drive.speak(missing: [second])
+        try waitFor("No combined notice") { lib.status == "2 originals are missing. Your edits are saved." }
+        undo.undo()
+        guard !lib.status.contains("Your edits are saved") else { throw Failure("Undo kept the notice") }
+        try expect(lib, [0, 0], "Undo across drives")
+        print("PASS one notice across drives until Undo")
     }
     print("PASS late replies preserve edits, Undo, virtual copies and reopened photos")
 }

@@ -794,6 +794,7 @@ final class Library {
     var status = "Ready" {
         didSet {
             exportedFolder = nil
+            reportedMissing = []
             statusIsAboutEdit = editing
             if !editing { otherStatus = status }
         }
@@ -867,6 +868,8 @@ final class Library {
     private func canEdit(_ photo: Photo) -> Bool { viewer.canEdit(photo, issue: issue(for: photo)) && issue(for: photo) != .offline }
 
     @ObservationIgnored var presence = OriginalPresence()
+    @ObservationIgnored private var editCheck = 0
+    @ObservationIgnored private var reportedMissing = Set<URL>()
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) throws -> Bool {
         guard !updates.isEmpty else { return false }
@@ -891,6 +894,7 @@ final class Library {
         if let active, issues[active.url] == .offline, !originalOffline, keepTool() { endTools() }
         // Loupe can hold a picture that was only good enough while the drive was away.
         for photo in photos where originalIssues[photo.url] == .offline && issues[photo.url] == nil { viewer.discardLoupe(photo) }
+        if reportedMissing.contains(where: { originalIssues[$0] == .offline && issues[$0] != .offline }) { unsay(status) }
         originalIssues = issues
         // What was read from a file that is not the original doesn't count.
         for slot in photos.indices where photos[slot].orientationRead != nil {
@@ -1874,11 +1878,15 @@ final class Library {
         saveChanges(at: edited.map(\.0), edited.map(\.1), editsOnly: true)
         // A late answer must never rewrite a newer edit or its Undo step. Try already checked before applying.
         guard error == nil, monitor != nil, presetTrial == nil else { return }
-        var count = 0
-        presence.ask(Set(edited.map { $0.1.url })) { [weak self] missing in
+        editCheck &+= 1
+        presence.ask(Set(edited.map { $0.1.url })) { [weak self, editCheck] missing in
             guard let self, !closed, let monitor, !missing.isEmpty else { return }
-            count += missing.count
-            status = (count == 1 ? "1 original is missing." : "\(count) originals are missing.") + " Your edits are saved."
+            if self.editCheck == editCheck {
+                let count = missing.count
+                self.edited()
+                status = (count == 1 ? "1 original is missing." : "\(count) originals are missing.") + " Your edits are saved."
+                reportedMissing = missing
+            }
             monitor.request()
         }
     }
@@ -1995,6 +2003,7 @@ final class Library {
                 do {
                     if catalogueChange, let reason = library.catalogueWait { throw Failure(reason) }
                     try action(library)
+                    library.editCheck &+= 1
                 } catch { library.error = error.localizedDescription }
                 guard library.error != nil, let undo = library.undo else {
                     // Unless the step had something to say itself.

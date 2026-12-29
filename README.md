@@ -82,7 +82,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 - New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. Reset restores these defaults. Existing photos keep their settings.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
-- When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. Grid and the filmstrip mark camera previews until your RAW colours are ready.
+- When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. **Preview out of date** on Projects means the saved picture doesn’t yet show your edits. Grid and the filmstrip mark camera previews until your RAW colours are ready.
 
 ## Export TIFFs
 

@@ -149,23 +149,39 @@ private struct ProjectTile: View {
     private var current: Bool { record.id == projects.current }
     private var words: ProjectWords { ProjectWords(record, projects.places[record.id], mounted: projects.mounted, current: current) }
 
+    private var warning: String? {
+        guard let picture, ProjectPicture.outdated(picture.key) else { return nil }
+        return "Preview out of date"
+    }
+
+    private func preview(_ usable: Bool) -> some View {
+        ZStack {
+            Color(white: 30 / 255)
+            if let picture {
+                Image(decorative: picture.image, scale: 2).resizable()
+                if hovering, usable, case .ready = projects.places[record.id] {
+                    OtherPhotos(projects: projects, project: record.id, picture: picture, pointer: pointer, visit: pointer.visit)
+                        .id(pointer.visit)
+                        .transition(.opacity.animation(OtherPhotos.back))
+                }
+            } else if record.summary?.photos == 0 { Text("No photos yet") }
+            // Without a picture of a project that was read, there's nothing to show, as with only rejects.
+            else if record.summary == nil, record.picture == nil { Text("Preview unavailable") }
+        }.frame(width: layout.picture_width, height: layout.picture_height)
+            .overlay(alignment: .bottomLeading) {
+                if let warning {
+                    Label(warning, systemImage: "clock.arrow.circlepath")
+                        .padding(5).background(.black.opacity(0.75)).foregroundStyle(.white)
+                }
+            }
+    }
+
     var body: some View {
         let words = words, usable = current || projects.locked == nil
+        let spoken = [record.name] + words.spoken + [warning].compactMap { $0 }
         Button { projects.choose(record) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                ZStack {
-                    Color(white: 30 / 255)
-                    if let picture {
-                        Image(decorative: picture.image, scale: 2).resizable()
-                        if hovering, usable, case .ready = projects.places[record.id] {
-                            OtherPhotos(projects: projects, project: record.id, picture: picture, pointer: pointer, visit: pointer.visit)
-                                .id(pointer.visit)
-                                .transition(.opacity.animation(OtherPhotos.back))
-                        }
-                    } else if record.summary?.photos == 0 { Text("No photos yet") }
-                    // Without a picture of a project that was read, there's nothing to show, as with only rejects.
-                    else if record.summary == nil, record.picture == nil { Text("Preview unavailable") }
-                }.frame(width: layout.picture_width, height: layout.picture_height)
+                preview(usable)
                 HStack(spacing: 6) {
                     Text(record.name).font(.system(size: Style.heading, weight: .semibold))
                         .foregroundStyle(current ? Color.active : usable ? .ink : .quietInk)
@@ -196,7 +212,7 @@ private struct ProjectTile: View {
             Divider()
             Button("Remove from List") { projects.remove(record) }.disabled(current || projects.opening)
         }
-        .accessibilityLabel(([record.name] + words.spoken).filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityLabel(spoken.filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(current ? .isSelected : [])
         .task(id: record.picture) {
             guard let key = record.picture else { picture = nil; return }
