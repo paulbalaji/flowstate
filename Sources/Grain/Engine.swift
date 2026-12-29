@@ -840,18 +840,20 @@ extension Imaging {
         let width = Int(picture.extent.width), height = Int(picture.extent.height)
         try Self.checkMemory(width, height, memory: memory)
         let image = try autoreleasepool {
-            let bytes = width * height * 8
-            let pages = try Self.allocatePages(bytes)
-            defer { munmap(pages, bytes) }
-            let source = pages.bindMemory(to: UInt16.self, capacity: bytes / 2)
-            try renderProPhoto(picture, width, source)
-            try edits.repairs?.apply(to: source, width: width, height: height, nativeEdge: nativeEdge)
             let prepared = try geometryOnly ? nil : brushMasks(edits, width, height) { picture }
             return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, prepared: prepared) { develop in
                 try (geometryOnly ? Edits() : edits).withPictureSettings(develop) { settings in
                     settings.cancelled = Self.cancelled(width, height)
                     return try Self.engineImage(width, height, develop, alpha: true) { output, w, h in
-                        sg_rgb_look(source, width, height, max(nativeEdge, width, height), &settings, output.baseAddress, w, h)
+                        // The last stage writes only after all input reads, including
+                        // alpha and a possible Metal retry. Reuse the full-size pages.
+                        guard let target = output.baseAddress else { return 2 }
+                        let temporary = width * height > w * h ? try PictureSamples(width: width, height: height) : nil
+                        defer { withExtendedLifetime(temporary) {} }
+                        let source = temporary?.pixels ?? target
+                        try renderProPhoto(picture, width, source)
+                        try edits.repairs?.apply(to: source, width: width, height: height, nativeEdge: nativeEdge)
+                        return sg_rgb_look(source, width, height, max(nativeEdge, width, height), &settings, target, w, h)
                     }
                 }
             }
