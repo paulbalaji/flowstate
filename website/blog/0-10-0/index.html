@@ -164,7 +164,7 @@
       </div>
       <figure class="drag-map">
         <img src="/photos/drive-wait.svg" width="560" height="250" alt="While Export waits for a drive, other photos can load. Export continues when the drive wakes up unless you choose Stop.">
-        <figcaption>We simulated a sleeping drive by holding up reads of the originals.<!-- TODO-NUMBER: wake --></figcaption>
+        <figcaption>We simulated a sleeping drive by holding up reads of the originals.<!-- wake --> After 8 seconds the drive answered. All 20 JPEGs exported.<!-- /wake --></figcaption>
       </figure>
     </section>
 
@@ -201,13 +201,25 @@
       </div>
     </section>
 
-    <template id="measurements">
     <section class="measured" aria-labelledby="importing-title">
       <div>
         <h2 id="importing-title">Time to import</h2>
-        <p>We copied the same 100 RAWs to two folders on one Mac, then added them in place in a fresh project. Differences under 5% count as level.</p>
+        <p>We copied 100 RAWs to two folders on one Mac. In a separate run we added the same files in place. Copy finished sooner. Add took about the same time. Differences under 5% count as level.</p>
       </div>
-      <!-- TODO-NUMBER: importing -->
+        <!-- times: importing -->
+        <figure class="times bars">
+          <div role="img" aria-label="Copy 100 RAWs to two folders, 34.1 s before and 22.0 s now. Add 100 RAWs in place, 2.5 s before and 2.6 s now.">
+            <p>Copy 100 RAWs to two folders <strong>1.5x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>34.1 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="64.505%"><rect width="100%" height="100%"/></svg><span>22.0 s</span></div>
+            <p>Add 100 RAWs in place <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="7.421%"><rect width="100%" height="100%"/></svg><span>2.5 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="7.596%"><rect width="100%" height="100%"/></svg><span>2.6 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="58.728%" x2="58.728%" y2="100%"/><text x="58.728%" y="100%" dy="1.4em">20 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. With Second copy, both versions checked all 100 files in each folder and opened the same 92. They couldn’t open the other eight. Add ends when the project has saved the details of all the originals. Medians of three runs on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
     </section>
 
     <section class="measured" aria-labelledby="tiles-title">
@@ -215,39 +227,183 @@
         <h2 id="tiles-title">Time to fill Grid</h2>
         <p>We started with no saved previews. We used 46 JPEGs more than once and made the HEICs from one 24 MP photo. Each file had a different identifier.</p>
       </div>
-      <!-- TODO-NUMBER: tiles -->
+        <!-- times: tiles -->
+        <figure class="times bars">
+          <div role="img" aria-label="100 JPEGs in Grid, 15.6 s before and 7.1 s now. 100 HEICs in Grid, 5.8 s before and 2.4 s now.">
+            <p>100 JPEGs in Grid <strong>2.1x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>15.6 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="45.875%"><rect width="100%" height="100%"/></svg><span>7.1 s</span></div>
+            <p>100 HEICs in Grid <strong>2.3x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="37.560%"><rect width="100%" height="100%"/></svg><span>5.8 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="15.706%"><rect width="100%" height="100%"/></svg><span>2.4 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="64.278%" x2="64.278%" y2="100%"/><text x="64.278%" y="100%" dy="1.4em">10 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. From asking for all 100 thumbnails until the last one was ready. The Mac may have the files in memory. Medians of three runs on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
     </section>
 
     <section class="measured" aria-labelledby="open-title">
       <div>
         <h2 id="open-title">Time to see an edit or a photo</h2>
-        <p>For the first edit we added the same 100 RAWs under ten paths each and raised Exposure on the first photo. For Brush we started with a Leica Q3 RAW open and Follow edges off. Golden Valley is a JPEG.</p>
+        <p>For the first edit we added the same 100 RAWs under ten paths each and raised Exposure on the first photo. For Brush we started with a Leica Q3 RAW open and Follow edges off. For the edited JPEG we raised Exposure on Golden Valley. The time to the first edit during Add was level.</p>
       </div>
-      <!-- TODO-NUMBER: open -->
+        <!-- times: open -->
+        <figure class="times bars">
+          <div role="img" aria-label="First edit during Add (1,000 entries), 231 ms before and 224 ms now. 24 MP JPEG at Fit, 239 ms before and 146 ms now. 60 MP JPEG at Fit, 532 ms before and 281 ms now. Edited JPEG at Fit, 248 ms before and 140 ms now. Start a Brush stroke, 500 ms before and 178 ms now.">
+            <p>First edit during Add (1,000 entries) <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="43.366%"><rect width="100%" height="100%"/></svg><span>231 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="42.161%"><rect width="100%" height="100%"/></svg><span>224 ms</span></div>
+            <p>24 MP JPEG at Fit <strong>1.6x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="44.989%"><rect width="100%" height="100%"/></svg><span>239 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="27.402%"><rect width="100%" height="100%"/></svg><span>146 ms</span></div>
+            <p>60 MP JPEG at Fit <strong>1.8x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>532 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="52.726%"><rect width="100%" height="100%"/></svg><span>281 ms</span></div>
+            <p>Edited JPEG at Fit <strong>1.7x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="46.669%"><rect width="100%" height="100%"/></svg><span>248 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="26.377%"><rect width="100%" height="100%"/></svg><span>140 ms</span></div>
+            <p>Start a Brush stroke <strong>2.8x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="93.849%"><rect width="100%" height="100%"/></svg><span>500 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="33.479%"><rect width="100%" height="100%"/></svg><span>178 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="37.574%" x2="37.574%" y2="100%"/><text x="37.574%" y="100%" dy="1.4em">200 ms</text><line x1="75.148%" x2="75.148%" y2="100%"/><text x="75.148%" y="100%" dy="1.4em">400 ms</text></svg>
+          </div>
+          <figcaption>Shorter is better. From starting Add to the first edited picture, from asking for Fit to the finished picture, or from starting Brush to the first stroke. Excludes screen refresh. Medians of three runs on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
     </section>
 
     <section class="measured" aria-labelledby="batch-title">
       <div>
         <h2 id="batch-title">Through a shoot</h2>
-        <p>We stepped through RAWs in Loupe with no saved Loupe previews. Grid had six high ISO RAWs with an exposure change. We exported a Leica Q3 and a Canon EOS R6 Mark III RAW to JPEG at full size, first on their own and then with two copies each.</p>
+        <p>We stepped through RAWs at 100% with no saved Loupe previews. Grid had six high ISO RAWs with an exposure change. We exported a Leica Q3 and a Canon EOS R6 Mark III RAW to JPEG at full size, first on their own and then with two copies each.</p>
       </div>
-      <!-- TODO-NUMBER: batch -->
+        <!-- times: batch -->
+        <figure class="times bars">
+          <div role="img" aria-label="Step through 16 photos at 100%, 2.2 s before and 2.0 s now. Redraw six edited RAWs in Grid, 1.8 s before and 1.0 s now. Peak memory rose from 1,795 MB to 4,437 MB as Grid held several full-size RAWs at once. Export two RAWs, 0.6 s before and 0.6 s now. Export two RAWs and four virtual copies, 1.5 s before and 1.3 s now.">
+            <p>Step through 16 photos at 100% <strong>1.1x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>2.2 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="90.310%"><rect width="100%" height="100%"/></svg><span>2.0 s</span></div>
+            <p>Redraw six edited RAWs in Grid <strong>1.8x faster</strong><span>Peak memory rose from 1,795 MB to 4,437 MB as Grid held several full-size RAWs at once</span></p>
+            <div><span>0.9.0</span><svg class="old" width="83.532%"><rect width="100%" height="100%"/></svg><span>1.8 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="44.073%"><rect width="100%" height="100%"/></svg><span>1.0 s</span></div>
+            <p>Export two RAWs <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="29.372%"><rect width="100%" height="100%"/></svg><span>0.6 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="28.164%"><rect width="100%" height="100%"/></svg><span>0.6 s</span></div>
+            <p>Export two RAWs and four virtual copies <strong>1.1x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="68.348%"><rect width="100%" height="100%"/></svg><span>1.5 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="57.434%"><rect width="100%" height="100%"/></svg><span>1.3 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="45.268%" x2="45.268%" y2="100%"/><text x="45.268%" y="100%" dy="1.4em">1 s</text><line x1="90.536%" x2="90.536%" y2="100%"/><text x="90.536%" y="100%" dy="1.4em">2 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Until the last step, edited thumbnail or full-size JPEG. For 15 of 16 steps in each version we saw the camera’s full-size preview. The other step ended when Loupe stopped moving. Exports include preparation and writing. Medians of three runs on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
     </section>
 
     <section class="costs" aria-label="The same jobs on your Mac">
       <div>
         <h2>Processor work</h2>
         <p>Several cores can work at once, so their total time can be longer than your wait. This leaves out the graphics chip.</p>
-        <!-- TODO-NUMBER: cpu -->
+          <!-- times: cpu -->
+        <figure class="times bars">
+          <div role="img" aria-label="Copy 100 RAWs to two folders, 71,503 ms before and 72,633 ms now. Add 100 RAWs in place, 6,444 ms before and 6,496 ms now. First edit during Add (1,000 entries), 780 ms before and 701 ms now. 100 JPEGs in Grid, 16,366 ms before and 9,191 ms now. 100 HEICs in Grid, 4,263 ms before and 4,299 ms now. 24 MP JPEG at Fit, 400 ms before and 192 ms now. 60 MP JPEG at Fit, 676 ms before and 233 ms now. Edited JPEG at Fit, 311 ms before and 76 ms now. Start a Brush stroke, 757 ms before and 469 ms now. Step through 16 photos at 100%, 2,688 ms before and 2,722 ms now. Redraw six edited RAWs in Grid, 8,928 ms before and 4,811 ms now. Export two RAWs, 1,914 ms before and 1,923 ms now. Export two RAWs and four virtual copies, 5,858 ms before and 3,959 ms now.">
+            <p>Copy 100 RAWs to two folders <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="98.444%"><rect width="100%" height="100%"/></svg><span>71,503 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>72,633 ms</span></div>
+            <p>Add 100 RAWs in place <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="8.871%"><rect width="100%" height="100%"/></svg><span>6,444 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="8.943%"><rect width="100%" height="100%"/></svg><span>6,496 ms</span></div>
+            <p>First edit during Add (1,000 entries) <strong>10% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="1.074%"><rect width="100%" height="100%"/></svg><span>780 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="0.965%"><rect width="100%" height="100%"/></svg><span>701 ms</span></div>
+            <p>100 JPEGs in Grid <strong>43% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="22.533%"><rect width="100%" height="100%"/></svg><span>16,366 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="12.654%"><rect width="100%" height="100%"/></svg><span>9,191 ms</span></div>
+            <p>100 HEICs in Grid <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="5.870%"><rect width="100%" height="100%"/></svg><span>4,263 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="5.919%"><rect width="100%" height="100%"/></svg><span>4,299 ms</span></div>
+            <p>24 MP JPEG at Fit <strong>51% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="0.550%"><rect width="100%" height="100%"/></svg><span>400 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="0.264%"><rect width="100%" height="100%"/></svg><span>192 ms</span></div>
+            <p>60 MP JPEG at Fit <strong>65% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="0.931%"><rect width="100%" height="100%"/></svg><span>676 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="0.321%"><rect width="100%" height="100%"/></svg><span>233 ms</span></div>
+            <p>Edited JPEG at Fit <strong>75% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="0.428%"><rect width="100%" height="100%"/></svg><span>311 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="0.104%"><rect width="100%" height="100%"/></svg><span>76 ms</span></div>
+            <p>Start a Brush stroke <strong>38% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="1.043%"><rect width="100%" height="100%"/></svg><span>757 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="0.646%"><rect width="100%" height="100%"/></svg><span>469 ms</span></div>
+            <p>Step through 16 photos at 100% <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="3.701%"><rect width="100%" height="100%"/></svg><span>2,688 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="3.747%"><rect width="100%" height="100%"/></svg><span>2,722 ms</span></div>
+            <p>Redraw six edited RAWs in Grid <strong>46% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="12.292%"><rect width="100%" height="100%"/></svg><span>8,928 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="6.624%"><rect width="100%" height="100%"/></svg><span>4,811 ms</span></div>
+            <p>Export two RAWs <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="2.635%"><rect width="100%" height="100%"/></svg><span>1,914 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="2.648%"><rect width="100%" height="100%"/></svg><span>1,923 ms</span></div>
+            <p>Export two RAWs and four virtual copies <strong>32% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="8.065%"><rect width="100%" height="100%"/></svg><span>5,858 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="5.451%"><rect width="100%" height="100%"/></svg><span>3,959 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="68.840%" x2="68.840%" y2="100%"/><text x="68.840%" y="100%" dy="1.4em">50,000 ms</text></svg>
+          </div>
+          <figcaption>Shorter is better. Time added across processor cores over the same work. Medians of three runs on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
       </div>
       <div>
         <h2>Peak memory</h2>
-        <p>The most memory macOS counted for flowstate at once.</p>
-        <!-- TODO-NUMBER: memory -->
+        <p>The most memory macOS counted for flowstate at once, including setup. Copy and Grid took less time but used more memory. Starting a Brush stroke took less of both.</p>
+          <!-- times: memory -->
+        <figure class="times bars">
+          <div role="img" aria-label="Copy 100 RAWs to two folders, 1,451 MB before and 1,900 MB now. On this Mac, Copy can open two checked RAWs at once while it adds them to the project. Add 100 RAWs in place, 1,092 MB before and 1,090 MB now. First edit during Add (1,000 entries), 644 MB before and 718 MB now. Add keeps reading other RAWs while you edit the first photo. 100 JPEGs in Grid, 61 MB before and 198 MB now. Grid can open several JPEGs at once and keeps their file data in memory while it makes the thumbnails. 100 HEICs in Grid, 30 MB before and 100 MB now. Grid can read the next HEIC files while it still holds the ones being opened. 24 MP JPEG at Fit, 302 MB before and 283 MB now. 60 MP JPEG at Fit, 529 MB before and 523 MB now. Edited JPEG at Fit, 367 MB before and 338 MB now. Start a Brush stroke, 1,831 MB before and 1,114 MB now. Step through 16 photos at 100%, 1,402 MB before and 1,386 MB now. Redraw six edited RAWs in Grid, 1,795 MB before and 4,437 MB now. On this Mac, Grid can hold several full-size RAWs at once while it makes the edited thumbnails. Export two RAWs, 1,642 MB before and 1,769 MB now. Both versions can export the two photos at once, so the peak depends on how much of each full-size picture is in memory at the same time. Export two RAWs and four virtual copies, 4,011 MB before and 4,122 MB now.">
+            <p>Copy 100 RAWs to two folders <strong>31% more</strong><span>On this Mac, Copy can open two checked RAWs at once while it adds them to the project</span></p>
+            <div><span>0.9.0</span><svg class="old" width="32.697%"><rect width="100%" height="100%"/></svg><span>1,451 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="42.809%"><rect width="100%" height="100%"/></svg><span>1,900 MB</span></div>
+            <p>Add 100 RAWs in place <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="24.604%"><rect width="100%" height="100%"/></svg><span>1,092 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="24.555%"><rect width="100%" height="100%"/></svg><span>1,090 MB</span></div>
+            <p>First edit during Add (1,000 entries) <strong>12% more</strong><span>Add keeps reading other RAWs while you edit the first photo</span></p>
+            <div><span>0.9.0</span><svg class="old" width="14.522%"><rect width="100%" height="100%"/></svg><span>644 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="16.176%"><rect width="100%" height="100%"/></svg><span>718 MB</span></div>
+            <p>100 JPEGs in Grid <strong>224% more</strong><span>Grid can open several JPEGs at once and keeps their file data in memory while it makes the thumbnails</span></p>
+            <div><span>0.9.0</span><svg class="old" width="1.378%"><rect width="100%" height="100%"/></svg><span>61 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="4.461%"><rect width="100%" height="100%"/></svg><span>198 MB</span></div>
+            <p>100 HEICs in Grid <strong>227% more</strong><span>Grid can read the next HEIC files while it still holds the ones being opened</span></p>
+            <div><span>0.9.0</span><svg class="old" width="0.686%"><rect width="100%" height="100%"/></svg><span>30 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="2.243%"><rect width="100%" height="100%"/></svg><span>100 MB</span></div>
+            <p>24 MP JPEG at Fit <strong>6% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="6.804%"><rect width="100%" height="100%"/></svg><span>302 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="6.388%"><rect width="100%" height="100%"/></svg><span>283 MB</span></div>
+            <p>60 MP JPEG at Fit <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="11.911%"><rect width="100%" height="100%"/></svg><span>529 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="11.788%"><rect width="100%" height="100%"/></svg><span>523 MB</span></div>
+            <p>Edited JPEG at Fit <strong>8% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="8.279%"><rect width="100%" height="100%"/></svg><span>367 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="7.613%"><rect width="100%" height="100%"/></svg><span>338 MB</span></div>
+            <p>Start a Brush stroke <strong>39% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="41.263%"><rect width="100%" height="100%"/></svg><span>1,831 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="25.117%"><rect width="100%" height="100%"/></svg><span>1,114 MB</span></div>
+            <p>Step through 16 photos at 100% <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="31.589%"><rect width="100%" height="100%"/></svg><span>1,402 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="31.240%"><rect width="100%" height="100%"/></svg><span>1,386 MB</span></div>
+            <p>Redraw six edited RAWs in Grid <strong>148% more</strong><span>On this Mac, Grid can hold several full-size RAWs at once while it makes the edited thumbnails</span></p>
+            <div><span>0.9.0</span><svg class="old" width="40.443%"><rect width="100%" height="100%"/></svg><span>1,795 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>4,437 MB</span></div>
+            <p>Export two RAWs <strong>8% more</strong><span>Both versions can export the two photos at once, so the peak depends on how much of each full-size picture is in memory at the same time</span></p>
+            <div><span>0.9.0</span><svg class="old" width="37.007%"><rect width="100%" height="100%"/></svg><span>1,642 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="39.870%"><rect width="100%" height="100%"/></svg><span>1,769 MB</span></div>
+            <p>Export two RAWs and four virtual copies <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="90.394%"><rect width="100%" height="100%"/></svg><span>4,011 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="92.906%"><rect width="100%" height="100%"/></svg><span>4,122 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="45.073%" x2="45.073%" y2="100%"/><text x="45.073%" y="100%" dy="1.4em">2,000 MB</text><line x1="90.145%" x2="90.145%" y2="100%"/><text x="90.145%" y="100%" dy="1.4em">4,000 MB</text></svg>
+          </div>
+          <figcaption>Shorter is better. Highest memory use across three runs, including opening the files for the test, on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
       </div>
     </section>
-
-    </template>
 
     <p class="more"><a href="/releases/">Releases</a> · <a href="/roadmap/">Roadmap</a></p>
 
