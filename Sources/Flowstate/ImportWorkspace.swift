@@ -385,7 +385,8 @@ struct ImportWorkspace: View {
                     empty(area.size.height - 2 * appearance.frame.edge).modifier(PanelSurface(appearance: appearance, dark: .clear))
                 } else {
                     ImportGrid(selection: selection, project: projects.title, checking: draft.checking)
-                        .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
+                        .modifier(PanelSurface(appearance: appearance,
+                                               dark: appearance == .shell ? appearance.frame.background : .well, neutral: true))
                     settings(area.size.height - 2 * appearance.frame.edge).frame(width: min(310, max(260, area.size.width * 0.24)))
                         .modifier(PanelSurface(appearance: appearance))
                 }

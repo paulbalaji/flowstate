@@ -264,7 +264,7 @@ struct ImportGrid: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .font(.system(size: 12)).background(Color.well)
+        .font(.system(size: 12))
     }
 }
 
