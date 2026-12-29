@@ -52,7 +52,8 @@ package struct PhotoBudget {
     private var nextStart: DispatchTime?
 
     private mutating func waitForNextStart() {
-        let deadline = DispatchTime.now() + .seconds(1)
+        // Leave room within the second for timer coalescing and the next gap between draws.
+        let deadline = DispatchTime.now() + .milliseconds(950)
         nextStart = deadline
         DispatchQueue.global().asyncAfter(deadline: deadline) { Self.update { _ in } }
     }
