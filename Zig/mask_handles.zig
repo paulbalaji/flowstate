@@ -254,8 +254,8 @@ test "mask drag and overlay agree on the same pixel after framing and orientatio
         try std.testing.expectEqual(0, sg_masks_overlay(&set, 0, &view, plane.ptr, plane.len));
         const data = try std.testing.allocator.alloc(f32, view.width * view.height * 3);
         defer std.testing.allocator.free(data);
-        @memset(data, 0.125);
-        // Negative Exposure on a finished picture is a plain gain.
+        // Half light follows the gain in stops at every mask weight.
+        @memset(data, 0.5);
         var pic = d.Picture{ .pixels = data, .width = view.width, .height = view.height, .full_long_edge = view.width };
         var unedited = pic;
         unedited.pixels = try std.testing.allocator.dupe(f32, data);
