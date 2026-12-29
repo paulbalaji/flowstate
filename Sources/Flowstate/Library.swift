@@ -2022,7 +2022,9 @@ final class Library {
 
     /// True if what is registered next is a step of its own, whatever else the same event does.
     private func startUndoStep() -> Bool {
-        guard ownUndoStep, let undo, undo.groupsByEvent, undo.groupingLevel == 0 else { return false }
+        // A mark can hide the photo and discard its crop steps in this same event.
+        // Removing those steps with the mark's group open leaves an empty Undo.
+        guard ownUndoStep || pendingCrop != nil, let undo, undo.groupsByEvent, undo.groupingLevel == 0 else { return false }
         undo.groupsByEvent = false
         undo.beginUndoGrouping()
         return true

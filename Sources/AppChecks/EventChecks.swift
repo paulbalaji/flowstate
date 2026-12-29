@@ -49,3 +49,41 @@ import Grain
     }
     return true
 }
+
+@MainActor func checkUndoAfterCrop(_ root: URL) throws -> Bool {
+    for unflag in [false, true] {
+        let lib = try localLibrary(root.appending(path: unflag ? "Unflag" : "Rate"))
+        let stage = try Stage(lib), undo = UndoManager()
+        defer { stage.close() }
+        if unflag {
+            lib.selectAll()
+            lib.change { $0.flag = .pick }
+            lib.scope = .picks
+            lib.select(lib.photos[0])
+        }
+        lib.undo = undo
+        let first = lib.photos[0]
+        var edits = first.edits
+        edits.exposure = 1
+        lib.commit(first, edits)
+        try nextTurn("Exposure")
+        try stage.key(15, "r")
+        try stage.key(30, "]", .command)
+        guard lib.cropTool, lib.cropEdits.turns == 1 else { throw Failure("No pending turn") }
+        if unflag { try stage.key(32, "u") }
+        else { try stage.key(23, "%", .shift) }
+        try waitFor("The mark did not leave the crop") { lib.current != first.id && lib.photos[0].edits.turns == 1 }
+        guard unflag ? lib.photos[0].flag == .none : lib.photos[0].rating == 5 else { throw Failure("Missing mark") }
+        for _ in 0..<3 where undo.canUndo {
+            let before = lib.photos[0]
+            let event = try stage.keyEvent(6, "z", .command)
+            if try !stage.window.handles(event, in: lib) { undo.undo() }
+            try nextTurn("Undo")
+            guard lib.photos[0].mark != before.mark || lib.photos[0].edits != before.edits else { throw Failure("Empty Undo after leaving Crop") }
+        }
+        guard !undo.canUndo, lib.photos[0].mark == first.mark, lib.photos[0].edits == first.edits else {
+            throw Failure("Undo did not end at the starting photo")
+        }
+    }
+    return true
+}
