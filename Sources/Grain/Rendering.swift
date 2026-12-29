@@ -9,7 +9,7 @@ package struct Rendering: Codable, Hashable, Sendable {
     // catalogue opens. See Catalogue.loadUpdated. Older builds then refuse to open it.
     package static let current = 1 + updates.count
 
-    /// Which photos look different since each version, from version 2 on. After update lists them.
+    /// Which photos may look different since each version, from version 2 on.
     /// Add an entry to raise the version, and examples of both kinds of photo to updateListChecks.
     /// A photo has the edits it was saved with. Its profile only counts before version 3.
     private static let updates: [@Sendable (Photo, _ profile: String?) -> Bool] = [
@@ -32,10 +32,9 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 5, in 0.5.0. Transform and Distortion left empty edges before.
         { photo, _ in photo.showsAnotherPart },
         // 6, in 0.7.0. Mask Exposure comes before highlight recovery, in both directions.
-        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true },
+        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure() == true },
         // 7, in 0.10.0. Follow Edges used to replay on filtered or repaired pixels.
         { photo, _ in
-            if photo.phoneRAW && photo.proRAWColour == true && photo.modifiedGroups.isEmpty { return true }
             guard photo.isRaw, let record = photo.edits.masks, let book = record.book, let set = try? MaskSet(record),
                   withExtendedLifetime((book, set), { sg_brush_changes_edges(book.handle, set.handle) }) else { return false }
             if photo.edits.rawColour.amount > 0 { return true }
@@ -44,12 +43,26 @@ package struct Rendering: Codable, Hashable, Sendable {
                 var item = sg_repair()
                 return (0..<repairs.count).contains { sg_spots_item(spots, $0, &item) && item.opacity > 0 }
             }) == true
+        },
+        // 8, in 0.11.0. Estimate noise from the catalogue, even offline.
+        { photo, _ in
+            if photo.isRaw { return (photo.cameraSettings.iso ?? 0) >= 6400 && photo.edits.rawColour.amount > 0 }
+            return photo.edits.exposure < 0 || photo.edits.masks?.changesExposure(lowerOnly: true) == true
         }
     ]
 
-    /// Whether a photo looks different after its update to a version.
-    static func changes(_ photo: Photo, profile: String?, to version: Int) -> Bool {
-        updates.prefix(version - 1).dropFirst(photo.renderingVersion - 1).contains { $0(photo, profile) }
+    /// Whether to list the photo in After update.
+    static func changes(_ photo: Photo, profile: String?, record: Data, to version: Int) throws -> Bool {
+        if updates.prefix(version - 1).dropFirst(photo.renderingVersion - 1).contains(where: { $0(photo, profile) }) { return true }
+        guard version >= 8, photo.renderingVersion < 8, photo.isRaw, photo.camera == "iPhone 18 Pro" else { return false }
+        // Before 0.10.0 a project couldn't distinguish ProRAW from Bayer DNG.
+        if photo.renderingVersion < 7 { return true }
+        // Version 7 marked individual edits and snapshots. Read the marker only here.
+        func marked(_ item: [String: Any]) -> Bool {
+            (item["edits"] as? [String: Any])?["earlierProRAW"] as? Bool == true
+        }
+        let fields = try JSONSerialization.jsonObject(with: record) as? [String: Any] ?? [:]
+        return marked(fields) || (fields["snapshots"] as? [[String: Any]])?.contains(where: marked) == true
     }
 
     package struct Earlier: Codable, Hashable, Sendable {
@@ -118,50 +131,6 @@ extension Photo {
     // the camera but not the compression, so refresh this phone's RAWs once.
     package var rawDecoder: String { camera == "iPhone 18 Pro" ? "raw3" : "raw2" }
 
-    fileprivate var phoneRAW: Bool { camera == "iPhone 18 Pro" && isRaw }
-    var needsPhoneColour: Bool { phoneRAW && proRAWColour == nil }
-    package var pendingPhoneColour: Bool {
-        needsPhoneColour && (rendering?.earlier?.version ?? 7) < 7
-    }
-
-    func phoneColour(_ bytes: Data) -> Bool? {
-        guard needsPhoneColour else { return nil }
-        let result = bytes.withUnsafeBytes { sg_proraw_colour($0.bindMemory(to: UInt8.self).baseAddress, bytes.count) }
-        return result < 0 ? nil : result == 1
-    }
-
-    // The decision to preserve a saved edit is made at upgrade, even offline.
-    // While pending, only a frame with a usable map can act on that decision.
-    package mutating func resolveColour(_ available: Bool) {
-        proRAWColour = available
-        if !available {
-            edits.earlierProRAW = nil
-            if var saved = snapshots {
-                for i in saved.indices { saved[i].edits.earlierProRAW = nil }
-                snapshots = saved
-            }
-        }
-    }
-
-    package var changedPhoneColour: Bool {
-        guard proRAWColour == true, let earlier = rendering?.earlier, earlier.version < 7 else { return false }
-        var previous = self
-        previous.edits = earlier.edits
-        return previous.modifiedGroups.isEmpty
-    }
-
-    var cameraTuning: Int { isRaw ? Int(sg_camera_tuned_in(camera, format)) : 0 }
-
-    // A camera gaining its first tuning must leave even unedited originals
-    // and snapshots alone. Later updates must also respect an explicit opt-in.
-    package mutating func keepCameraStart() {
-        edits.earlierCamera = true
-        if var saved = snapshots {
-            for i in saved.indices { saved[i].edits.earlierCamera = true }
-            snapshots = saved
-        }
-    }
-
     package var renderingVersion: Int { max(1, rendering?.version ?? 1) }
 
     package mutating func updateRendering(to version: Int, previousProfile: String? = nil) {
@@ -169,16 +138,6 @@ extension Photo {
         let earlier = Rendering.Earlier(version: renderingVersion, edits: edits, profile: previousProfile)
         var history = rendering?.history
         if let last = rendering?.earlier { history = (history ?? []) + [last] }
-        let tune = cameraTuning
-        if renderingVersion < tune, tune <= version { keepCameraStart() }
-        if renderingVersion < 7, version >= 7, phoneRAW, proRAWColour != false {
-            if !modifiedGroups.isEmpty { edits.earlierProRAW = true }
-            // A snapshot stores a particular picture, even one taken before editing.
-            if var saved = snapshots {
-                for i in saved.indices { saved[i].edits.earlierProRAW = true }
-                snapshots = saved
-            }
-        }
         rendering = Rendering(version: version, earlier: earlier, history: history)
         guard previousProfile != nil else { return }
         if isRaw {
@@ -248,7 +207,6 @@ package struct PreviewKey: Hashable, Sendable {
               found < 3 || parts[2] == "none"
         else { return nil }
         if decoder == "raw3", !edited, parts[1] != decoder { return nil }
-        if (decoder == "general") != (parts[1] == "general") { return nil }
         if let profile, !parts[2].hasPrefix(Self.token(profile) + "_") { return nil }
         return found
     }

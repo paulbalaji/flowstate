@@ -28,18 +28,22 @@ pub fn correct(allocator: std.mem.Allocator, camera: []const Camera, pixels: []C
 }
 
 fn warpCrop(allocator: std.mem.Allocator, camera: []const Camera, pixels: []Camera, comptime w: usize, comptime h: usize, comptime margin: usize, planes: [3][4]f64, radius: f64) !void {
+    const map = projection(w, h, margin, planes, radius);
+    const cols = w + 2 * margin;
+    const rows = h + 2 * margin;
+    if (pixels.len != cols * rows or camera.len != map.stride * (map.height + 2)) return error.InvalidDimensions;
+    try warp.cameraCrop(allocator, camera, pixels, cols, map);
+}
+
+pub fn projection(comptime w: usize, comptime h: usize, comptime margin: usize, planes: [3][4]f64, radius: f64) warp.Projection {
     // The crop has 10 active pixels above and left, 12 below and right.
     // DHT/DCB used another four columns and two rows outside ActiveArea.
     const origin = 10;
     const aw = w + origin + 12;
     const ah = h + origin + 12;
     const stride = aw + 4;
-    const cols = w + 2 * margin;
-    const rows = h + 2 * margin;
-    if (pixels.len != cols * rows or camera.len != stride * (ah + 2)) return error.InvalidDimensions;
-
     // Limit the cubic footprint to ActiveArea while retaining the original stride.
-    try warp.cameraCrop(allocator, camera, pixels, cols, .{
+    return .{
         .width = aw,
         .height = ah,
         .stride = stride,
@@ -50,7 +54,7 @@ fn warpCrop(allocator: std.mem.Allocator, camera: []const Camera, pixels: []Came
         .cy = origin + h / 2,
         .radius = radius,
         .planes = planes,
-    });
+    };
 }
 
 const identity: [3][4]f64 = @splat(.{ 1, 0, 0, 0 });

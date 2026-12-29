@@ -22,6 +22,8 @@
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.
 - A photo keeps its identity while the project is open, also when its path changes.
 
+An edit goes by the last check of the originals, is saved at once and only then asks the drives, in [OriginalPresence](../Sources/Flowstate/OriginalPresence.swift). A drive can take for ever to answer, so nothing on the main thread may ask one. A missing original changes the message and triggers a check of availability. Taking edits back on a late reply could erase a later edit and its Undo step. Try asks before it applies, because there the photo must still be the file on screen.
+
 ## Rendering
 
 Export starts from the original. [EngineFrame](../Sources/Grain/Engine.swift) hands the RAW bytes to `sg_raw_prepare` in [raw_develop.zig](../Zig/raw_develop.zig). JPEG, HEIC, PNG and TIFF go through [rgb_develop.zig](../Zig/rgb_develop.zig) after Core Image has converted their colour. An unsupported or damaged file gives an error. There is no second decoder.
@@ -34,9 +36,11 @@ Moving one RAW repair starts from a copy of the unmodified plane. Keep the previ
 
 [PhotoCanvas](../Sources/Flowstate/PhotoCanvas.swift) has one request in flight and replaces waiting ones with the newest edit.
 
+For JPEG, HEIC, PNG and TIFF, Core Image converts overlapping bands to 16-bit ProPhoto RGB. [Metal](../Zig/preview.metal) averages the same grid of linear-light samples as `sg_rgb_reduce` directly into the 2048 px Fit frame. Zig still reduces 16-bit pictures without an alpha channel because Core Image can repeat rows when several bands are in flight. It also handles pictures above 16384 px on either axis and Macs without Metal.
+
 - **During a drag at Fit** it draws a copy of the whole photo with a long edge of 2048 px on the [GPU](../Zig/preview.zig).
 - **At rest** a crop gets its pixels from the original, reduced to 2048 px by the export stage. The 2048 px copy alone left a crop of 10% with 205 px and as little as an eighth of its edge strength. A larger copy for drags would need 8192 px for a 25% crop of a Leica Q3 photo, and the live preview takes at most 4096.
-- **A noisy RAW** is also drawn from the full frame at rest, because averaging the samples before the curve shifts dark colours. `sg_raw_needs_fit` holds the ISO per camera from which either profile differed by more than one 8-bit code on average.
+- **A noisy RAW or one with Sharpening** also uses the full frame at rest. Averaging before the curve shifts dark colours and hides edges from Sharpening. Grid keeps the faster reduction for Sharpening. `sg_raw_needs_fit` holds the ISO per camera from which either profile differed by more than one 8-bit code on average.
 - **At 100% and 200%** a [region](../Zig/region.zig) covers the visible part. The live RAW preview keeps the sensor grid for colour noise and the photo coordinates for grain. Both read enough extra pixels for their neighbours. At 200% the noise slider uses the local guides without preparing the whole scene. Linear and radial gradients keep their original coordinates through the filter margin. Brush and Subject need full coverage. Masks with Highlights, Shadows, Clarity, Dehaze, Noise or Glow need more than the section. In those cases, or with missing guides, the canvas enlarges Fit until release.
 
 A covered window can finish a frame before Metal can show it. Fit and Navigator keep their picture until the new one is on screen. If Metal gives no answer for a second, the canvas shows the latest frame again.
@@ -45,7 +49,7 @@ A covered window can finish a frame before Metal can show it. Fit and Navigator 
 
 [Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. A build draws only the current one. Nobody can choose a renderer per photo.
 
-`Catalogue.loadUpdated` runs when a project opens. It saves a verified backup beside an older project, then updates all records in one transaction. If the save fails, the project doesn't open. A build refuses a project with photos from a newer version before it writes anything, because saving would drop edits it doesn't know.
+`Catalogue.loadUpdated` runs when a project opens. It saves a verified backup beside an older project, then updates all records in one transaction. The same transaction saves the notice in `catalogue_metadata`. Dismissing it clears that record. Until then, reopening restores the review lists and can use the previous version’s viewing position. A restart before the transaction reuses the backup only if its schema, keys, import order and records still match. If the save fails, the project doesn't open. A build refuses a project with photos from a newer version before it writes anything, because saving would drop edits it doesn't know.
 
 `Rendering.updates` has one rule per version for whose picture it changed. **After update** lists a photo if any rule since its version applies. To raise the version, add a rule and an example of a RAW and a JPEG to `updateListChecks` in [RenderingChecks.swift](../Sources/Checks/RenderingChecks.swift). To find the rule:
 
@@ -55,13 +59,21 @@ A covered window can finish a frame before Metal can show it. Fit and Navigator 
 
 Two differences aren't listed: JPEGs decode up to 2 levels differently since 0.4.0, and the project doesn't record transparency.
 
-Version 7 keeps the earlier Colour response on edited ProRAW photos and their saved snapshots. A verified older reduction can rule out Bayer for the Colour change. A linear reduction without a map needs the original, so After update waits for the next verified read and uses the edits saved at upgrade. The choice follows the edits through Undo and virtual copies. It isn’t a setting that Paste or Sync can send. Before and Reset start fresh. The version alone invalidates saved pictures and reductions. Linear ProRAW reductions now carry the curve, map and any quarter turn already applied to the pixels.
+Version 8 uses one Colour profile for ProRAW. The upgrade reads the version 7 marker on edits and snapshots once for the review, then drops it. Before version 7 the project couldn’t distinguish Bayer from ProRAW, so the review includes both. All adjustments stay unchanged.
+
+Version 8 lists finished pictures with negative Exposure in Basic or across masks with the same selection. Matching masks that cancel out are skipped even when the drive is offline. Earlier versions darkened bright skies by the same factor as shadows.
+
+The review lists RAW photos with Colour Noise on and a saved ISO of 6,400 or higher. This was the lowest ISO in the sample where more than one pixel in 1,000 changed by more than 4 of 255 levels. The estimate can miss changes at lower or unknown ISO. Every preview and reduction therefore uses the new version when redrawn. The list and backup need no original.
 
 ### Saved previews
 
 `PreviewKey` names a preview by the hash of the original, the rendering version, the kind of source and the edits. Edits at their defaults don't count, so **add a new group of settings to `PreviewKey.defaults`**. The grid saves a quicker picture of a noisy RAW as `quick_`, because the exact one takes up to ten times as long.
 
 All projects share the folder, and one of them may be on a drive that is offline. [SavedPreviews](../Sources/Grain/SavedPreviews.swift) therefore deletes a file only if the same picture exists under a newer name, or if this session drew it, an edit replaced it and no virtual copy shows it. It skips this cleanup while another flowstate runs.
+
+Add, Grid and the canvas share a pending read by its temporary ID. The first caller admitted starts the read, so a queued Add never blocks Fit. Each caller checks the file stamp again before using the result. Only successful reads are kept. Separate readers let other tiles start within the shared memory and worker limits.
+
+Add checks a JPEG’s main image at one eighth size before asking ImageIO for the 640 px thumbnail. An embedded thumbnail can survive a damaged main image. Checking first lets ImageIO reuse the decoded scan.
 
 Grid saves a finished 640 px JPEG at quality 0.94 when edits settle. Quick pictures and offline stand-ins never replace it.
 Incomplete masks have no saved key, so missing brush strokes in one project cannot affect a healthy copy. A saved JPEG needs an end marker.
@@ -83,7 +95,7 @@ A mask record is one JSON value for saving, Copy, Sync and Undo. This one darken
 - IDs are unique among siblings and survive moves and edits. A duplicate gets a new one. The first component always starts the selection. A group holds components and no further groups.
 - Add is a union, subtract multiplies by the complement, intersect multiplies. Inverting a linear gradient swaps its ends, as in Lightroom, so the slow part of the falloff changes sides. Everything else inverts to the complement.
 - Masks add their weighted amounts before each stage. `Edits.strength` in [masks.zig](../Zig/masks.zig) converts local Sharpness, Clarity and Dehaze to the global scale first. The factors come from Lightroom sweeps.
-- On RAW photos the Exposure of all masks joins Basic Exposure before white recovery and the camera curve. Recovery still weighs the original sensor values. A finished picture keeps its white point.
+- On RAW photos the Exposure of all masks joins Basic Exposure before white recovery and the camera curve. Recovery still weighs the original sensor values. On finished pictures Basic and masks use the same highlight protection, first for Basic and then for the combined mask amounts.
 - Raising Whites in a mask brightens all tones alike and rolls off at white. Classic gave 1.18 times the light at +25 and 1.37 at +50. Larger amounts are extrapolated.
 - A record from a newer version is locked: keep its bytes and don't edit. If an edit fails, the caller keeps the previous record.
 - An imported mask with one unsupported field is left out whole, with its name and reason, because half a mask is a different edit. Negative Sharpness and local Hue are unsupported.
@@ -130,6 +142,7 @@ Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a tempor
 - `controls` finds the sliders itself, so a new one is covered. Add a new drag on the photo to its list of tools. Keys go straight to the app's key handler. Check by hand that macOS delivers them during a drag.
 - Pixels sampled off screen don't prove that a control is visible. Look at the window after changing one.
 - `real_files.py` prints `WORSE` if an export is further from Develop and `CHANGED` for a different colour, brightness or white balance. If you meant it, run it again with `--save` and the version, and commit the numbers with the reason.
+- The iPhone comparison uses the new 0.10.0 Colour response alongside the seven 0.9.0 records. At (0.8, 0.8) the eyedropper rounds to tint 10 on a fresh frame and 11 after the saved 13-bit reduction. Either complete reading must match within the usual tolerances.
 
 ### CI
 

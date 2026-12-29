@@ -39,6 +39,7 @@ typedef struct { size_t rejected, files, protected_shots; } sg_stack_decision;
 sg_stack_decision sg_model_promote(const sg_model *model, size_t slot, sg_stack_change *changes);
 size_t sg_model_matched(const sg_model *model);
 void sg_model_hide(sg_model *model);
+void sg_model_append_new(sg_model *model, bool append);
 sg_stack sg_model_stack(const sg_model *model, size_t slot);
 void sg_model_expand(sg_model *model, size_t slot, bool expanded);
 size_t sg_model_members(const sg_model *model, size_t slot, size_t *slots, bool representatives);
@@ -52,7 +53,7 @@ typedef struct {
 } sg_query;
 enum { SG_ALL, SG_PICKS, SG_REJECTS, SG_DUPLICATES, SG_UNAVAILABLE, SG_FOLDER, SG_ALBUM, SG_UPDATED, SG_RAW_REVIEW };
 enum { SG_ADDED, SG_TIME, SG_RATING };
-uint16_t sg_camera_tuned_in(const char *camera, const char *format);
+bool sg_camera_tuned(const char *camera, const char *format);
 sg_model *sg_model_create(void);
 void sg_model_destroy(sg_model *model);
 // Existing slots keep their identity even when a file moves. Append in order.

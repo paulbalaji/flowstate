@@ -24,6 +24,7 @@ import SwiftUI
     /// These could not be drawn. They stay out of every preset until Try is opened again.
     private(set) var failures = [Photo.ID: String]()
     private var changed = Set<Photo.ID>()
+    let driveWait = DriveWait()
     var message: String?
     private var planned: UUID?
     @ObservationIgnored private var plans = [UUID: [Change]]()
@@ -58,6 +59,7 @@ import SwiftUI
         var stamp: FileStamp?
         var skip: Skip?
         var missing = [String]()
+        var omitted = [String]()
     }
 
     init(_ items: [Photo], hidden: Int, viewer: Imaging, issues: [URL: OriginalIssue], preset: Preset?) {
@@ -67,14 +69,50 @@ import SwiftUI
         self.viewer = viewer
         staggerRAWs = viewer.memory >= 24 << 30 && items.allSatisfy(Imaging.canReduce)
         self.issues = issues
-        stamps = Task.detached { items.map(\.localStamp) }
+        stamps = Self.stamps(of: items, wait: driveWait)
         choose(preset)
+    }
+
+    /// Apply waits for the originals. Said only if a drive takes its time.
+    var checking = false {
+        didSet {
+            slow?.cancel()
+            if message == Self.asking { message = nil }
+            guard checking else { return }
+            slow = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                self?.message = Self.asking
+            }
+        }
+    }
+    @ObservationIgnored private var slow: Task<Void, Never>?
+    private static let asking = "Checking the originals. Press Esc to leave without applying."
+
+    @ObservationIgnored private var applying: Task<[FileStamp?], Never>?
+
+    func currentStamps(at positions: [Int]) async -> [FileStamp?] {
+        let request = Self.stamps(of: positions.map { items[$0] }, wait: driveWait)
+        applying = request
+        defer { applying = nil }
+        return await request.value
+    }
+
+    private static func stamps(of items: [Photo], wait: DriveWait) -> Task<[FileStamp?], Never> {
+        Task {
+            await PhotoBudget.$waitingForDrive.withValue(wait.update) {
+                var result = [FileStamp?]()
+                for photo in items where !Task.isCancelled { result.append(try? await photo.askStamp()) }
+                return result
+            }
+        }
     }
 
     var showing: Preset? { temporary ?? pinned }
 
     func close() {
         closed = true
+        stamps.cancel()
+        applying?.cancel()
         work?.cancel()
         originals = []
     }
@@ -119,10 +157,9 @@ import SwiftUI
             }
             // A crop fits only a photo that is known the right way up.
             guard !preset.needsOrientation(of: original) else { return Change(edits: original.edits, skip: .unread) }
-            var photo = original
-            preset.apply(to: &photo)
-            return Change(edits: photo.edits, stamp: stamp, skip: photo.edits == original.edits ? .unchanged : nil,
-                          missing: preset.missing(on: original))
+            let result = preset.applying(to: original)
+            return Change(edits: result.edits, stamp: stamp, skip: result.edits == original.edits ? .unchanged : nil,
+                          missing: preset.missing(on: original, omitted: result.omitted), omitted: result.omitted)
         }
     }
 
@@ -143,7 +180,7 @@ import SwiftUI
     func keepsEdits(_ photo: Photo) async -> Bool {
         guard let i = index[photo.id], items[i].edits == photo.edits else { return false }
         if issues[photo.url] != nil { return true }
-        return await Task.detached { photo.localStamp == nil }.value
+        return (try? await EngineQueue.stamp(photo)) == nil
     }
 
     func failed(_ id: Photo.ID, _ reason: String) {
@@ -168,8 +205,11 @@ import SwiftUI
     /// What every included photo misses. The bar says it once, so the tiles don’t.
     private(set) var missingEverywhere = [String]()
 
+    private(set) var transformNotice: String?
+
     /// “3 without White Balance”, or how many miss something when that differs.
     var partial: String? {
+        if let transformNotice { return transformNotice }
         guard summary.partial > 0 else { return nil }
         let missing = Set(positions.map { plan[$0].missing }.filter { !$0.isEmpty })
         if !missingEverywhere.isEmpty { return "Without \(missingEverywhere.joined(separator: ", "))" }
@@ -238,7 +278,7 @@ import SwiftUI
             admit()
         }
         try Task.checkCancellation()
-        return try await work()
+        return try await PhotoBudget.$waitingForDrive.withValue(driveWait.update) { try await work() }
     }
 
     // Going back to a preset, such as after a glance at another, needs no second drawing.
@@ -250,6 +290,7 @@ import SwiftUI
     }
 
     private func review() {
+        transformNotice = nil
         guard !plan.isEmpty else {
             positions = []
             missingEverywhere = []
@@ -264,6 +305,16 @@ import SwiftUI
         var indices = [Int](repeating: 0, count: candidates.count)
         summary = sg_preset_review(candidates, candidates.count, temporary == nil && pinned != nil && planned == pinned?.reading, &indices)
         positions = Array(indices.prefix(summary.included))
+        // An omitted setting can be the only change. Count those photos
+        // even though Apply has nothing to write for them.
+        if let showing, planned == showing.reading {
+            let always = showing.unsupported.filter { $0.hasPrefix("Perspective") }
+            transformNotice = Preset.transformNotice(plan.indices.compactMap { i in
+                guard !candidates[i].excluded, !candidates[i].unavailable,
+                      plan[i].skip == nil || plan[i].skip == .unchanged else { return nil }
+                return (items[i].name, always + plan[i].omitted)
+            })
+        }
         let first = positions.first.map { plan[$0].missing } ?? []
         missingEverywhere = positions.allSatisfy { plan[$0].missing == first } ? first : []
     }
@@ -287,7 +338,10 @@ struct PresetTrialBar: View {
                 if counts.skipped > 0 {
                     Text("\(counts.skipped) skipped").foregroundStyle(Color.warning).help("These photos stay as they are. Each one says why.")
                 }
-                if let partial = session.partial { Text(partial).foregroundStyle(Color.warning).help(session.missingEverywhere.isEmpty ? "Each photo says what it leaves out." : "These photos cannot take this part of the preset.") }
+                if let partial = session.partial {
+                    let hint = session.missingEverywhere.isEmpty ? "Each photo says what it leaves out." : "These photos cannot take this part of the preset."
+                    Text(partial).foregroundStyle(Color.warning).help(session.transformNotice ?? hint)
+                }
                 Spacer(minLength: 0)
                 Button("Cancel", action: lib.cancelPresentation).help("Cancel (Esc)")
                 Button(counts.included == 0 ? "Apply" : "Apply to \(counts.included)", action: lib.applyTrial)
@@ -295,7 +349,7 @@ struct PresetTrialBar: View {
                     .disabled(!counts.can_apply).help("Apply to the included photos (⌘Return)")
             }
             .padding(10)
-            if let message = session.message {
+            if let message = session.driveWait.message ?? session.message {
                 Text(message).foregroundStyle(Color.warning).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.bottom, 10)
             }

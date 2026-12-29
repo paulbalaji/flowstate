@@ -11,7 +11,9 @@ let package = Package(
     products: [.library(name: "FlowstateMac", type: .static, targets: ["Flowstate"])],
     targets: [
         .systemLibrary(name: "GrainZig", path: "Zig/include"),
-        .target(name: "Grain", dependencies: ["GrainZig"], linkerSettings: [.linkedLibrary("sqlite3")]),
+        // Only Checks can exercise the group merge without a destination photo.
+        .target(name: "Grain", dependencies: ["GrainZig"], swiftSettings: [.unsafeFlags(["-enable-testing"])],
+                linkerSettings: [.linkedLibrary("sqlite3")]),
         // -enable-testing lets AppChecks reach the internals of the same library that the app ships with.
         .target(name: "Flowstate", dependencies: ["Grain", "GrainZig"],
                 swiftSettings: [.unsafeFlags(["-enable-testing"])] + (timing ? [.define("TIMING")] : [])),

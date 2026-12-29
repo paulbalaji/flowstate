@@ -173,8 +173,8 @@ fn track(movie: *Bytes, id: u32, file: Bytes, lower: *usize) !Track {
     if (offsets.len >= 8 and be32(offsets[4..]) == 0) return error.DamagedFile;
     if (table.len != 0 or offsets.len != 16 or be64(offsets) != 1) return invalid;
     const offset = be64(offsets[8..]);
-    if (offset < lower.* or offset > file.len or size == 0) return error.DamagedFile;
-    const sample = slice(file, @intCast(offset), size) catch return error.DamagedFile;
+    if (offset < lower.* or offset > file.len or size == 0 or size > file.len - offset) return error.DamagedFile;
+    const sample = try slice(file, @intCast(offset), size);
     lower.* = @as(usize, @intCast(offset)) + size;
     return .{ .entry = entry, .sample = sample };
 }
@@ -216,7 +216,7 @@ fn complete(file: Bytes) bool {
         const large = be32(rest) == 1;
         if (large and rest.len < 16) return false;
         const size: u64 = if (large) be64(rest[8..]) else be32(rest);
-        if (size < @as(u64, if (large) 16 else 8)) return false;
+        if (size < (if (large) @as(u64, 16) else 8)) return false;
         if (size > rest.len) return false;
         rest = rest[@intCast(size)..];
     }
@@ -352,6 +352,8 @@ pub fn parse(file: Bytes) !Container {
     if (movie.len != 0) return invalid;
     const raw = picture orelse return invalid;
     if (raw.entry.len < 82 or be32(raw.entry[78..]) != 0x10001) return invalid;
+    const dimensions = be32(raw.entry[24..]);
+    if (dimensions >> 16 == 0 or dimensions & 0xffff == 0) return error.DamagedFile;
     const details = raw.entry[82..];
     const cmp1 = try child(details, "CMP1");
     if (cmp1.len != 52) return invalid;

@@ -21,6 +21,14 @@ def run(name):
 
 def main():
     names = sys.argv[1:] or sorted(path.stem for path in Path(__file__).parent.glob("test_*.py"))
+    if sys.platform == "darwin" and any(name in names for name in ("test_reference_render", "test_app_tools", "test_iphone_import")):
+        build = Path(__file__).resolve().parents[1] / ".build"
+        for key, tool in (("RENDER_PAIRS", "RenderPairs"), ("SCREENSHOTS", "Screenshots")):
+            if key == "SCREENSHOTS" and "test_app_tools" not in names:
+                continue
+            path = os.environ.setdefault(key, str(build / tool))
+            if not Path(path).is_file() or not os.access(path, os.X_OK):
+                sys.exit(f"Missing {key} executable at {path}. Run Scripts/zig.sh tools first.")
     failed, tests, skipped = [], 0, 0
     with ProcessPoolExecutor(os.cpu_count()) as pool:
         jobs = {pool.submit(run, name): name for name in names}

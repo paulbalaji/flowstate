@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-29T12:10:00Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-10-0/">
+  <meta property="og:title" content="0.10.0 Release Notes · flowstate">
+  <meta property="og:description" content="Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/0-10-0/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="flowstate 0.10.0. Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours. Part of a picture: Golden Valley in 0.10.0, with more light in the forest">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>0.10.0 Release Notes · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-10-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">29 December 2026</p>
+        <h1 id="title">0.10.0 Release Notes</h1>
+        <p class="line">Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.</p>
+      </div>
+      <div>
+        <p>Start editing the first photo while the rest of the shoot opens. At 100%, check the grain and the detail under a gradient as you drag. On the iPhone 18 Pro, ProRAW photos start closer to the phone’s picture.</p>
+        <p id="before"><strong>Back up each project before updating.</strong> Choose File → Back Up Project… and back up your originals separately. Once 0.10.0 updates a project, 0.9.0 can’t open it. Before the update, 0.10.0 automatically saves a dated <a href="/features/projects/#restore">before v7 backup</a> in the same folder as the project. To go back, open a copy in 0.9.0. It won’t include later edits.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.10.0/flowstate-0.10.0.zip">Download 0.10.0</a> <span>Free and open source. <a href="/install/">How to install</a></span></p>
+      </div>
+    </section>
+
+    <section class="prose" id="import" aria-labelledby="import-title">
+      <h2 id="import-title">Start with the first photo</h2>
+      <div>
+        <p>Choose <a href="/features/import/#add">Copy</a> in Import. Once flowstate checks all the copies, Grid selects the first new photo as it opens. You can edit it while the rest open. If you’ve selected several photos, they stay selected.</p>
+        <p>With <strong>Second copy</strong>, flowstate can start writing to the second drive while it checks the first copy. It still reads back every file on both drives.</p>
+        <p>Choose <strong>Add</strong> to leave the originals where they are. You can work on the first photo while flowstate reads the dates of the rest. Earlier shots can appear at the end. Choose Capture time again to put them in order.</p>
+      </div>
+    </section>
+
+    <section class="pick photo" id="detail" role="radiogroup" aria-labelledby="detail-title">
+      <input id="drag-one" name="drag" type="radio">
+      <input id="drag-two" name="drag" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/drag-090.avif"><img src="/photos/drag-090.jpg" loading="lazy" width="1500" height="1000" alt="An enlarged Fit preview while the Exposure slider is held in 0.9.0"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/drag-0100.avif"><img src="/photos/drag-0100.jpg" loading="lazy" width="1500" height="1000" alt="The same part of the RAW at full detail with Exposure still held in 0.10.0"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="detail-title">While you drag at 100%</h2>
+        <p class="bar">
+          <label for="drag-one">0.9.0</label>
+          <label for="drag-two">0.10.0</label>
+        </p>
+        <p>Look at the layers of rock on the right. Darken the sky with a <a href="/features/masks/#ways">linear gradient</a>. Zoom in, wait for the RAW to sharpen and drag Exposure. In 0.9.0 the detail came back when you let go. Now it stays in view.</p>
+        <p class="note">A crop from Develop in each version, enlarged. Both use the same test DNG, the earlier colours and the same gradient. Exposure is at +0.65 EV.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="judge-title">
+      <h2 id="judge-title">Check the grain as you go</h2>
+      <div>
+        <p>At 100% or 200%, you can also judge <a href="/features/grain/">Grain</a> and <a href="/features/high-iso/#now-title">Colour under Noise Reduction</a> as you drag on a lightly edited RAW.</p>
+        <p>With a Brush or Subject mask, or an edit that needs the whole photo, you’ll still see an enlarged preview. Let go to check fine detail.</p>
+      </div>
+    </section>
+
+    <section class="measured whole" aria-labelledby="path-title">
+      <div>
+        <h2 id="path-title">Where the detail comes from</h2>
+        <p>In 0.9.0, flowstate drew the gradient on a smaller copy of the whole photo and enlarged the part you could see. Now the graphics chip draws the gradient straight onto the pixels in view, using its position on the whole photo.</p>
+      </div>
+      <figure class="drag-map">
+        <img src="/photos/drag-map.svg" width="600" height="526" alt="In 0.9.0 the graphics chip applies Exposure and the gradient to the Fit preview and enlarges part of it. In 0.10.0 the processor gives it the area in view and the position of the gradient on the whole RAW. It draws that area at full detail over Fit.">
+        <figcaption>Dragging Exposure with a gradient on an open RAW at 100%. Both versions have the original in memory.</figcaption>
+      </figure>
+    </section>
+
+    <section class="prose" aria-labelledby="phone-title">
+      <h2 id="phone-title">Colour on the iPhone 18 Pro</h2>
+      <div>
+        <p>Open a ProRAW photo from an iPhone 18 Pro and the shadows have more colour. It’s closer to the picture you saw on the phone. Turn up Exposure and you’ll keep more detail in the highlights.</p>
+        <p>Photos you’ve edited and snapshots keep their colours.</p>
+      </div>
+    </section>
+
+    <section class="pick photo" id="iphone" role="radiogroup" aria-labelledby="iphone-title">
+      <input id="start-one" name="start" type="radio">
+      <input id="start-two" name="start" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/start-090.avif"><img src="/photos/start-090.jpg" width="1500" height="1000" alt="Golden Valley in 0.9.0, with the forest below the cliffs in shadow"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/start-0100.avif"><img src="/photos/start-0100.jpg" data-card="48% 50%" fetchpriority="high" width="1500" height="1000" alt="Golden Valley in 0.10.0, with more light in the forest"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="iphone-title">The same photo in Colour</h2>
+        <p class="bar">
+          <label for="start-one">0.9.0</label>
+          <label for="start-two">0.10.0</label>
+        </p>
+        <p>Look below the cliffs. flowstate now uses the tone curve in the file and half the phone’s local brightness adjustment.</p>
+        <p class="note">Illustration using Golden Valley, National Park Service. We made a test DNG from the public JPEG and added a sample tone curve and brightness map. This isn’t a phone capture.</p>
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="earlier-title">
+      <h2 id="earlier-title">Try it on an older edit</h2>
+      <div>
+        <p>In Develop, look for <strong>(earlier)</strong> beside <a href="/features/profiles/#start">Profile</a>. Choose <strong>Colour</strong> to try the new starting point with your edits. Press ⌘Z to go back.</p>
+        <p>Before shows the new starting point. Reset takes you there and removes your edits. <a href="/features/raw/#iphone">Which iPhone photos change</a></p>
+      </div>
+    </section>
+
+    <section class="prose" id="opening" aria-labelledby="opening-title">
+      <h2 id="opening-title">Opening JPEGs and HEICs</h2>
+      <div>
+        <p>Grid fills sooner with JPEGs and HEICs. It limits how many originals it reads ahead. Large JPEGs open faster at Fit too.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="edges" aria-labelledby="edges-title">
+      <h2 id="edges-title">The edge stays put</h2>
+      <div>
+        <p>Changing a mask’s adjustments keeps its thumbnail. Each thumbnail redraws only its own brush strokes.</p>
+        <p>With Follow edges off, the first <a href="/features/masks/#ways">Brush</a> stroke appeared sooner on a Leica Q3 RAW.</p>
+        <p>With <a href="/features/masks/#rest">Follow edges</a> on, a stroke on a RAW could move when you let go. Now the brush follows the same edge while you paint, when you let go and in the export.</p>
+        <p>In <a href="/features/heal/">Heal</a>, turn on Show Spots and drag Threshold to find faint dust. If the preview fails to load, the old spots disappear. Move Threshold to try again.</p>
+        <p>When you update a project, choose <strong>Show photos</strong>. In <strong>After update</strong> you’ll find older strokes that can change with colour noise reduction or Heal, along with affected iPhone photos.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="focus" aria-labelledby="focus-title">
+      <h2 id="focus-title">Check focus at 100%</h2>
+      <div>
+        <p>Press <strong>E</strong> for <a href="/features/compare/#loupe">Loupe</a>, then <strong>Z</strong> to zoom in. Use the arrow keys to step through the same part of each photo.</p>
+      </div>
+    </section>
+
+    <section class="measured whole" id="drives" aria-labelledby="drives-title">
+      <div>
+        <h2 id="drives-title">Which drive is asleep?</h2>
+        <p>Export checks every folder in the project to protect your originals. If a drive is asleep, Export waits for it to wake up, even if you haven’t selected any photos on it.</p>
+        <p>Now you’ll see <strong>Waiting for</strong> and the drive’s name when a photo takes a while to load. Other photos can load while you wait. Leave the drive connected to finish the export or choose <strong>Stop</strong> to cancel. <a href="/features/projects/#drives">Add, Locate Original and Try</a> name the drive too.</p>
+      </div>
+      <figure class="drag-map">
+        <img src="/photos/drive-wait.svg" width="560" height="250" alt="While Export waits for a drive, other photos can load. Export continues when the drive wakes up unless you choose Stop.">
+        <figcaption>We simulated a sleeping drive by holding up reads of the originals.<!-- wake --> After 8 seconds the drive answered. All 20 JPEGs exported.<!-- /wake --></figcaption>
+      </figure>
+    </section>
+
+    <section class="prose" id="edit" aria-labelledby="edit-title">
+      <h2 id="edit-title">Grid after a batch edit</h2>
+      <div>
+        <p>We changed Exposure on six high ISO RAWs at once. Grid finished sooner and used less processor time. Peak memory rose because Grid held several full-size RAWs at once as it made the thumbnails.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="export" aria-labelledby="export-title">
+      <h2 id="export-title">Exporting virtual copies</h2>
+      <div>
+        <p>Made a black and white copy and a tighter crop? Select them with the original and <a href="/features/export/#formats">export them together</a> as JPEGs or TIFFs.</p>
+        <p>In our test, exporting the RAWs with their virtual copies to JPEG was faster than in 0.9.0. When you save new files, flowstate can open the RAW once for consecutive copies if they have the same Colour setting under Noise Reduction and no brush strokes. Each gets its own edits.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="fixed" aria-labelledby="fixed-title">
+      <h2 id="fixed-title">Fixed</h2>
+      <div>
+        <p>In 0.9.0, <strong>Replace</strong> could send an original to the Trash if you’d moved it in Finder and then exported to its new location. In 0.10.0, <strong>Replace</strong> skips a moved or linked original if its contents still match the project.</p>
+        <p>Press Esc after an error to keep typing in Search, names, credits or keywords. The keys no longer rate or flag the photo.</p>
+        <p>Updating a project keeps your selected photo and target collection. The notice returns after a restart until you dismiss it.</p>
+        <p><strong>After update</strong> follows moved originals and includes ProRAW photos identified later. Removing a photo no longer stops the project reopening.</p>
+        <p>When a JPEG is offline, Loupe can show the Grid preview with your brush strokes or explain how to see them.</p>
+        <p>At Fit, let go of Sharpening on a RAW to see the detail you’ll get in the export.</p>
+        <p>During Add, a photo you open at Fit no longer waits behind a busy export.</p>
+        <p>If a drive disconnects during Add, flowstate retries failed reads when the drive returns.</p>
+        <p>Ejecting a drive ends waits for photos opened through a symbolic link or before you renamed the drive.</p>
+        <p>While Show Spots waits for a drive, you can still open and export other photos.</p>
+        <p>If a project update stops partway through, flowstate reuses the backup on the next attempt if it still matches the project.</p>
+        <p>Canon EOS 5D Mark IV Dual Pixel RAWs at ISO 102400 open without a false warning that the file is damaged. Dark areas can still look purple.</p>
+      </div>
+    </section>
+
+    <section class="measured" aria-labelledby="importing-title">
+      <div>
+        <h2 id="importing-title">Time to import</h2>
+        <p>We copied 100 RAWs to two folders on one Mac. In a separate run we added the same files in place. Copy finished sooner. Add took about the same time. Differences under 5% count as level.</p>
+      </div>
+        <!-- times: importing -->
+        <figure class="times bars">
+          <div role="img" aria-label="Copy 100 RAWs to two folders, 34.1 s before and 22.0 s now. Add 100 RAWs in place, 2.5 s before and 2.6 s now.">
+            <p>Copy 100 RAWs to two folders <strong>1.5x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>34.1 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="64.505%"><rect width="100%" height="100%"/></svg><span>22.0 s</span></div>
+            <p>Add 100 RAWs in place <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="7.421%"><rect width="100%" height="100%"/></svg><span>2.5 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="7.596%"><rect width="100%" height="100%"/></svg><span>2.6 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="58.728%" x2="58.728%" y2="100%"/><text x="58.728%" y="100%" dy="1.4em">20 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. With Second copy, both versions checked all 100 files in each folder and opened the same 92. They couldn’t open the other eight. Add ends when the project has saved the details of all the originals. Medians of three runs on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
+    </section>
+
+    <section class="measured" aria-labelledby="tiles-title">
+      <div>
+        <h2 id="tiles-title">Time to fill Grid</h2>
+        <p>We started with no saved previews. We used 46 JPEGs more than once and made the HEICs from one 24 MP photo. Each file had a different identifier.</p>
+      </div>
+        <!-- times: tiles -->
+        <figure class="times bars">
+          <div role="img" aria-label="100 JPEGs in Grid, 15.6 s before and 7.1 s now. 100 HEICs in Grid, 5.8 s before and 2.4 s now.">
+            <p>100 JPEGs in Grid <strong>2.1x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>15.6 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="45.875%"><rect width="100%" height="100%"/></svg><span>7.1 s</span></div>
+            <p>100 HEICs in Grid <strong>2.3x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="37.560%"><rect width="100%" height="100%"/></svg><span>5.8 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="15.706%"><rect width="100%" height="100%"/></svg><span>2.4 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="64.278%" x2="64.278%" y2="100%"/><text x="64.278%" y="100%" dy="1.4em">10 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. From asking for all 100 thumbnails until the last one was ready. The Mac may have the files in memory. Medians of three runs on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
+    </section>
+
+    <section class="measured" aria-labelledby="open-title">
+      <div>
+        <h2 id="open-title">Time to see an edit or a photo</h2>
+        <p>For the first edit we added the same 100 RAWs under ten paths each and raised Exposure on the first photo. For Brush we started with a Leica Q3 RAW open and Follow edges off. For the edited JPEG we raised Exposure on Golden Valley. The time to the first edit during Add was level.</p>
+      </div>
+        <!-- times: open -->
+        <figure class="times bars">
+          <div role="img" aria-label="First edit during Add (1,000 entries), 231 ms before and 224 ms now. 24 MP JPEG at Fit, 239 ms before and 146 ms now. 60 MP JPEG at Fit, 532 ms before and 281 ms now. Edited JPEG at Fit, 248 ms before and 140 ms now. Start a Brush stroke, 500 ms before and 178 ms now.">
+            <p>First edit during Add (1,000 entries) <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="43.366%"><rect width="100%" height="100%"/></svg><span>231 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="42.161%"><rect width="100%" height="100%"/></svg><span>224 ms</span></div>
+            <p>24 MP JPEG at Fit <strong>1.6x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="44.989%"><rect width="100%" height="100%"/></svg><span>239 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="27.402%"><rect width="100%" height="100%"/></svg><span>146 ms</span></div>
+            <p>60 MP JPEG at Fit <strong>1.8x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>532 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="52.726%"><rect width="100%" height="100%"/></svg><span>281 ms</span></div>
+            <p>Edited JPEG at Fit <strong>1.7x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="46.669%"><rect width="100%" height="100%"/></svg><span>248 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="26.377%"><rect width="100%" height="100%"/></svg><span>140 ms</span></div>
+            <p>Start a Brush stroke <strong>2.8x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="93.849%"><rect width="100%" height="100%"/></svg><span>500 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="33.479%"><rect width="100%" height="100%"/></svg><span>178 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="37.574%" x2="37.574%" y2="100%"/><text x="37.574%" y="100%" dy="1.4em">200 ms</text><line x1="75.148%" x2="75.148%" y2="100%"/><text x="75.148%" y="100%" dy="1.4em">400 ms</text></svg>
+          </div>
+          <figcaption>Shorter is better. From starting Add to the first edited picture, from asking for Fit to the finished picture, or from starting Brush to the first stroke. Excludes screen refresh. Medians of three runs on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
+    </section>
+
+    <section class="measured" aria-labelledby="batch-title">
+      <div>
+        <h2 id="batch-title">Through a shoot</h2>
+        <p>We stepped through RAWs at 100% with no saved Loupe previews. Grid had six high ISO RAWs with an exposure change. We exported a Leica Q3 and a Canon EOS R6 Mark III RAW to JPEG at full size, first on their own and then with two copies each.</p>
+      </div>
+        <!-- times: batch -->
+        <figure class="times bars">
+          <div role="img" aria-label="Step through 16 photos at 100%, 2.2 s before and 2.0 s now. Redraw six edited RAWs in Grid, 1.8 s before and 1.0 s now. Peak memory rose from 1,795 MB to 4,437 MB as Grid held several full-size RAWs at once. Export two RAWs, 0.6 s before and 0.6 s now. Export two RAWs and four virtual copies, 1.5 s before and 1.3 s now.">
+            <p>Step through 16 photos at 100% <strong>1.1x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>2.2 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="90.310%"><rect width="100%" height="100%"/></svg><span>2.0 s</span></div>
+            <p>Redraw six edited RAWs in Grid <strong>1.8x faster</strong><span>Peak memory rose from 1,795 MB to 4,437 MB as Grid held several full-size RAWs at once</span></p>
+            <div><span>0.9.0</span><svg class="old" width="83.532%"><rect width="100%" height="100%"/></svg><span>1.8 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="44.073%"><rect width="100%" height="100%"/></svg><span>1.0 s</span></div>
+            <p>Export two RAWs <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="29.372%"><rect width="100%" height="100%"/></svg><span>0.6 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="28.164%"><rect width="100%" height="100%"/></svg><span>0.6 s</span></div>
+            <p>Export two RAWs and four virtual copies <strong>1.1x faster</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="68.348%"><rect width="100%" height="100%"/></svg><span>1.5 s</span></div>
+            <div><span>0.10.0</span><svg class="new" width="57.434%"><rect width="100%" height="100%"/></svg><span>1.3 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="45.268%" x2="45.268%" y2="100%"/><text x="45.268%" y="100%" dy="1.4em">1 s</text><line x1="90.536%" x2="90.536%" y2="100%"/><text x="90.536%" y="100%" dy="1.4em">2 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. Until the last step, edited thumbnail or full-size JPEG. For 15 of 16 steps in each version we saw the camera’s full-size preview. The other step ended when Loupe stopped moving. Exports include preparation and writing. Medians of three runs on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
+    </section>
+
+    <section class="costs" aria-label="The same jobs on your Mac">
+      <div>
+        <h2>Processor work</h2>
+        <p>Several cores can work at once, so their total time can be longer than your wait. This leaves out the graphics chip.</p>
+          <!-- times: cpu -->
+        <figure class="times bars">
+          <div role="img" aria-label="Copy 100 RAWs to two folders, 71,503 ms before and 72,633 ms now. Add 100 RAWs in place, 6,444 ms before and 6,496 ms now. First edit during Add (1,000 entries), 780 ms before and 701 ms now. 100 JPEGs in Grid, 16,366 ms before and 9,191 ms now. 100 HEICs in Grid, 4,263 ms before and 4,299 ms now. 24 MP JPEG at Fit, 400 ms before and 192 ms now. 60 MP JPEG at Fit, 676 ms before and 233 ms now. Edited JPEG at Fit, 311 ms before and 76 ms now. Start a Brush stroke, 757 ms before and 469 ms now. Step through 16 photos at 100%, 2,688 ms before and 2,722 ms now. Redraw six edited RAWs in Grid, 8,928 ms before and 4,811 ms now. Export two RAWs, 1,914 ms before and 1,923 ms now. Export two RAWs and four virtual copies, 5,858 ms before and 3,959 ms now.">
+            <p>Copy 100 RAWs to two folders <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="98.444%"><rect width="100%" height="100%"/></svg><span>71,503 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>72,633 ms</span></div>
+            <p>Add 100 RAWs in place <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="8.871%"><rect width="100%" height="100%"/></svg><span>6,444 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="8.943%"><rect width="100%" height="100%"/></svg><span>6,496 ms</span></div>
+            <p>First edit during Add (1,000 entries) <strong>10% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="1.074%"><rect width="100%" height="100%"/></svg><span>780 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="0.965%"><rect width="100%" height="100%"/></svg><span>701 ms</span></div>
+            <p>100 JPEGs in Grid <strong>43% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="22.533%"><rect width="100%" height="100%"/></svg><span>16,366 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="12.654%"><rect width="100%" height="100%"/></svg><span>9,191 ms</span></div>
+            <p>100 HEICs in Grid <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="5.870%"><rect width="100%" height="100%"/></svg><span>4,263 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="5.919%"><rect width="100%" height="100%"/></svg><span>4,299 ms</span></div>
+            <p>24 MP JPEG at Fit <strong>51% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="0.550%"><rect width="100%" height="100%"/></svg><span>400 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="0.264%"><rect width="100%" height="100%"/></svg><span>192 ms</span></div>
+            <p>60 MP JPEG at Fit <strong>65% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="0.931%"><rect width="100%" height="100%"/></svg><span>676 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="0.321%"><rect width="100%" height="100%"/></svg><span>233 ms</span></div>
+            <p>Edited JPEG at Fit <strong>75% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="0.428%"><rect width="100%" height="100%"/></svg><span>311 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="0.104%"><rect width="100%" height="100%"/></svg><span>76 ms</span></div>
+            <p>Start a Brush stroke <strong>38% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="1.043%"><rect width="100%" height="100%"/></svg><span>757 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="0.646%"><rect width="100%" height="100%"/></svg><span>469 ms</span></div>
+            <p>Step through 16 photos at 100% <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="3.701%"><rect width="100%" height="100%"/></svg><span>2,688 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="3.747%"><rect width="100%" height="100%"/></svg><span>2,722 ms</span></div>
+            <p>Redraw six edited RAWs in Grid <strong>46% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="12.292%"><rect width="100%" height="100%"/></svg><span>8,928 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="6.624%"><rect width="100%" height="100%"/></svg><span>4,811 ms</span></div>
+            <p>Export two RAWs <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="2.635%"><rect width="100%" height="100%"/></svg><span>1,914 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="2.648%"><rect width="100%" height="100%"/></svg><span>1,923 ms</span></div>
+            <p>Export two RAWs and four virtual copies <strong>32% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="8.065%"><rect width="100%" height="100%"/></svg><span>5,858 ms</span></div>
+            <div><span>0.10.0</span><svg class="new" width="5.451%"><rect width="100%" height="100%"/></svg><span>3,959 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="68.840%" x2="68.840%" y2="100%"/><text x="68.840%" y="100%" dy="1.4em">50,000 ms</text></svg>
+          </div>
+          <figcaption>Shorter is better. Time added across processor cores over the same work. Medians of three runs on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+      <div>
+        <h2>Peak memory</h2>
+        <p>The most memory macOS counted for flowstate at once, including setup. Copy and Grid took less time but used more memory. Starting a Brush stroke took less of both.</p>
+          <!-- times: memory -->
+        <figure class="times bars">
+          <div role="img" aria-label="Copy 100 RAWs to two folders, 1,451 MB before and 1,900 MB now. On this Mac, Copy can open two checked RAWs at once while it adds them to the project. Add 100 RAWs in place, 1,092 MB before and 1,090 MB now. First edit during Add (1,000 entries), 644 MB before and 718 MB now. Add keeps reading other RAWs while you edit the first photo. 100 JPEGs in Grid, 61 MB before and 198 MB now. Grid can open several JPEGs at once and keeps their file data in memory while it makes the thumbnails. 100 HEICs in Grid, 30 MB before and 100 MB now. Grid can read the next HEIC files while it still holds the ones being opened. 24 MP JPEG at Fit, 302 MB before and 283 MB now. 60 MP JPEG at Fit, 529 MB before and 523 MB now. Edited JPEG at Fit, 367 MB before and 338 MB now. Start a Brush stroke, 1,831 MB before and 1,114 MB now. Step through 16 photos at 100%, 1,402 MB before and 1,386 MB now. Redraw six edited RAWs in Grid, 1,795 MB before and 4,437 MB now. On this Mac, Grid can hold several full-size RAWs at once while it makes the edited thumbnails. Export two RAWs, 1,642 MB before and 1,769 MB now. Both versions can export the two photos at once, so the peak depends on how much of each full-size picture is in memory at the same time. Export two RAWs and four virtual copies, 4,011 MB before and 4,122 MB now.">
+            <p>Copy 100 RAWs to two folders <strong>31% more</strong><span>On this Mac, Copy can open two checked RAWs at once while it adds them to the project</span></p>
+            <div><span>0.9.0</span><svg class="old" width="32.697%"><rect width="100%" height="100%"/></svg><span>1,451 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="42.809%"><rect width="100%" height="100%"/></svg><span>1,900 MB</span></div>
+            <p>Add 100 RAWs in place <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="24.604%"><rect width="100%" height="100%"/></svg><span>1,092 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="24.555%"><rect width="100%" height="100%"/></svg><span>1,090 MB</span></div>
+            <p>First edit during Add (1,000 entries) <strong>12% more</strong><span>Add keeps reading other RAWs while you edit the first photo</span></p>
+            <div><span>0.9.0</span><svg class="old" width="14.522%"><rect width="100%" height="100%"/></svg><span>644 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="16.176%"><rect width="100%" height="100%"/></svg><span>718 MB</span></div>
+            <p>100 JPEGs in Grid <strong>224% more</strong><span>Grid can open several JPEGs at once and keeps their file data in memory while it makes the thumbnails</span></p>
+            <div><span>0.9.0</span><svg class="old" width="1.378%"><rect width="100%" height="100%"/></svg><span>61 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="4.461%"><rect width="100%" height="100%"/></svg><span>198 MB</span></div>
+            <p>100 HEICs in Grid <strong>227% more</strong><span>Grid can read the next HEIC files while it still holds the ones being opened</span></p>
+            <div><span>0.9.0</span><svg class="old" width="0.686%"><rect width="100%" height="100%"/></svg><span>30 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="2.243%"><rect width="100%" height="100%"/></svg><span>100 MB</span></div>
+            <p>24 MP JPEG at Fit <strong>6% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="6.804%"><rect width="100%" height="100%"/></svg><span>302 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="6.388%"><rect width="100%" height="100%"/></svg><span>283 MB</span></div>
+            <p>60 MP JPEG at Fit <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="11.911%"><rect width="100%" height="100%"/></svg><span>529 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="11.788%"><rect width="100%" height="100%"/></svg><span>523 MB</span></div>
+            <p>Edited JPEG at Fit <strong>8% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="8.279%"><rect width="100%" height="100%"/></svg><span>367 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="7.613%"><rect width="100%" height="100%"/></svg><span>338 MB</span></div>
+            <p>Start a Brush stroke <strong>39% less</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="41.263%"><rect width="100%" height="100%"/></svg><span>1,831 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="25.117%"><rect width="100%" height="100%"/></svg><span>1,114 MB</span></div>
+            <p>Step through 16 photos at 100% <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="31.589%"><rect width="100%" height="100%"/></svg><span>1,402 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="31.240%"><rect width="100%" height="100%"/></svg><span>1,386 MB</span></div>
+            <p>Redraw six edited RAWs in Grid <strong>148% more</strong><span>On this Mac, Grid can hold several full-size RAWs at once while it makes the edited thumbnails</span></p>
+            <div><span>0.9.0</span><svg class="old" width="40.443%"><rect width="100%" height="100%"/></svg><span>1,795 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>4,437 MB</span></div>
+            <p>Export two RAWs <strong>8% more</strong><span>Both versions can export the two photos at once, so the peak depends on how much of each full-size picture is in memory at the same time</span></p>
+            <div><span>0.9.0</span><svg class="old" width="37.007%"><rect width="100%" height="100%"/></svg><span>1,642 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="39.870%"><rect width="100%" height="100%"/></svg><span>1,769 MB</span></div>
+            <p>Export two RAWs and four virtual copies <strong>level</strong></p>
+            <div><span>0.9.0</span><svg class="old" width="90.394%"><rect width="100%" height="100%"/></svg><span>4,011 MB</span></div>
+            <div><span>0.10.0</span><svg class="new" width="92.906%"><rect width="100%" height="100%"/></svg><span>4,122 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="45.073%" x2="45.073%" y2="100%"/><text x="45.073%" y="100%" dy="1.4em">2,000 MB</text><line x1="90.145%" x2="90.145%" y2="100%"/><text x="90.145%" y="100%" dy="1.4em">4,000 MB</text></svg>
+          </div>
+          <figcaption>Shorter is better. Highest memory use across three runs, including opening the files for the test, on an Apple M5 Pro with 48 GB.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+    </section>
+
+    <section class="prose" aria-labelledby="all-title">
+      <h2 id="all-title">Release notes and plans</h2>
+      <div>
+        <p><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.10.0">Full release notes for 0.10.0</a> · <a href="/roadmap/">Roadmap</a></p>
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+  </footer>
+</body>
+</html>

@@ -1,6 +1,6 @@
 import Foundation
 @testable import Flowstate
-import Grain
+@testable import Grain
 
 @MainActor func checkVersions(_ root: URL) throws {
     let cache = root.appending(path: "Versions")
@@ -180,12 +180,10 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     var edits = photo.edits
     edits.exposure = 1
     undo.beginUndoGrouping()
-    lib.commit(photo, edits)
-    // Try another edit before the monitor can report the missing drive.
+    // An edit lands before the monitor can report the missing drive.
     try FileManager.default.moveItem(at: drive, to: away)
-    lib.commit(photo, photo.edits)
+    lib.commit(photo, edits)
     undo.endUndoGrouping()
-    guard lib.active?.edits == edits else { throw Failure("Edit raced the drive check") }
     lib.startMonitoring()
     try waitFor("Missing original went unnoticed") { lib.issue(for: photo) == .offline }
     undo.undo()

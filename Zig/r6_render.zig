@@ -49,7 +49,7 @@ fn correctionLens(file: cr3.Frame) !@import("r6_lens.zig").Lens {
 
 // Keep the extra four columns and two rows outside ActiveArea used in
 // the original CR3 interpolation. Both offsets preserve the RGGB phase.
-fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibration) ![]Pixel {
+fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibration, shadows: ?*@import("raw_shadows.zig").Grid) ![]Pixel {
     defer allocator.free(raw);
     const w = mosaic.sensor_width - 158;
     const h = mosaic.sensor_height - 96;
@@ -62,6 +62,7 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibratio
     }
     const rgb = try allocator.alloc(Pixel, active.len);
     errdefer allocator.free(rgb);
+    if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
     try @import("bayer.zig").r6(levels.black, levels.white, active, w, h, rgb, cal.neutral);
     const noise = @import("raw_noise.zig");
     if (cal.noise == null and levels.iso >= noise.minimum_measured_iso) cal.noise = noise.measure(active, rgb, w, levels.black, levels.white);
@@ -188,7 +189,7 @@ test "CR3 keeps the lens sampling margin until after colour correction" {
 }
 
 /// Fill in the noise model of a file that has none.
-pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel) !f64 {
+pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel, shadows: ?*@import("raw_shadows.zig").Grid) !f64 {
     const allocator = std.heap.page_allocator;
     if (file.general) |area| {
         if (lens) return error.UnsupportedLens;
@@ -199,7 +200,7 @@ pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel) !f6
     }
     const correction = if (lens) try correctionLens(try cr3.read(data)) else null;
     const raw = if (file.planes) |planes| try crx.decode(allocator, planes) else try mosaic.decode(allocator, data);
-    const rgb = try reconstruct(allocator, raw, &file.cal);
+    const rgb = try reconstruct(allocator, raw, &file.cal, shadows);
     defer allocator.free(rgb);
     const g = file.geometry;
     if (correction) |value| {
@@ -210,6 +211,7 @@ pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel) !f6
         try @import("camera_chroma.zig").cross(warped, pixels, camera.width, 0, file.cal.neutral, true);
         return floor;
     }
+    if (shadows) |grid| grid.map = camera.projection(camera.width, camera.height, 0, g.planes, g.radius);
     return camera.prepare(allocator, rgb, pixels, g.planes, g.radius, file.cal.neutral);
 }
 

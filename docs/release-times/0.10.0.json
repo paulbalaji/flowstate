@@ -1,0 +1,408 @@
+{
+  "settings": [
+    "200%",
+    "5%",
+    "8 seconds"
+  ],
+  "versions": [
+    "0.9.0",
+    "0.10.0"
+  ],
+  "preliminary": false,
+  "sources": {
+    "commits": [
+      "33c688aaeb0f9ddad469ecd869e716196cb4b1f2",
+      "0276199b788928d133af28a11ac542865a9a8935"
+    ],
+    "method": "Three alternating pairs after one warm-up pair on an Apple M5 Pro with 48 GB. Each run starts a fresh process. Wall and CPU time exclude setup. Peak footprint includes it.",
+    "wake": {
+      "delay": 8,
+      "written": 20,
+      "total": 20
+    },
+    "nativeSteps": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16
+    ],
+    "copyRefusals": [
+      92,
+      93,
+      94,
+      95,
+      96,
+      97,
+      98,
+      99
+    ]
+  },
+  "charts": {
+    "importing": {
+      "rows": [
+        "copy",
+        "add"
+      ],
+      "unit": "s",
+      "step": 20000,
+      "how": "With Second copy, both versions checked all 100 files in each folder and opened the same 92. They couldn’t open the other eight. Add ends when the project has saved the details of all the originals. Medians of three runs on an Apple M5 Pro with 48 GB."
+    },
+    "tiles": {
+      "rows": [
+        "jpggrid",
+        "heicgrid"
+      ],
+      "unit": "s",
+      "step": 10000,
+      "how": "From asking for all 100 thumbnails until the last one was ready. The Mac may have the files in memory. Medians of three runs on an Apple M5 Pro with 48 GB."
+    },
+    "open": {
+      "rows": [
+        "first",
+        "fit24",
+        "fit60",
+        "jpeg",
+        "brush"
+      ],
+      "unit": "ms",
+      "step": 200,
+      "how": "From starting Add to the first edited picture, from asking for Fit to the finished picture, or from starting Brush to the first stroke. Excludes screen refresh. Medians of three runs on an Apple M5 Pro with 48 GB."
+    },
+    "batch": {
+      "rows": [
+        "arrows",
+        "grid",
+        "singles",
+        "copies"
+      ],
+      "unit": "s",
+      "step": 1000,
+      "how": "Until the last step, edited thumbnail or full-size JPEG. For 15 of 16 steps in each version we saw the camera’s full-size preview. The other step ended when Loupe stopped moving. Exports include preparation and writing. Medians of three runs on an Apple M5 Pro with 48 GB."
+    }
+  },
+  "table": [
+    {
+      "name": "Jobs",
+      "rows": [
+        {
+          "id": "copy",
+          "name": "Copy 100 RAWs to two folders",
+          "ms": [
+            34055.503,
+            21967.555
+          ],
+          "includes": ""
+        },
+        {
+          "id": "add",
+          "name": "Add 100 RAWs in place",
+          "ms": [
+            2527.265,
+            2586.88
+          ],
+          "includes": ""
+        },
+        {
+          "id": "first",
+          "name": "First edit during Add (1,000 entries)",
+          "ms": [
+            230.83,
+            224.415
+          ],
+          "includes": ""
+        },
+        {
+          "id": "jpggrid",
+          "name": "100 JPEGs in Grid",
+          "ms": [
+            15557.448,
+            7136.963
+          ],
+          "includes": ""
+        },
+        {
+          "id": "heicgrid",
+          "name": "100 HEICs in Grid",
+          "ms": [
+            5843.338,
+            2443.502
+          ],
+          "includes": ""
+        },
+        {
+          "id": "fit24",
+          "name": "24 MP JPEG at Fit",
+          "ms": [
+            239.472,
+            145.855
+          ],
+          "includes": ""
+        },
+        {
+          "id": "fit60",
+          "name": "60 MP JPEG at Fit",
+          "ms": [
+            532.285,
+            280.65
+          ],
+          "includes": ""
+        },
+        {
+          "id": "jpeg",
+          "name": "Edited JPEG at Fit",
+          "ms": [
+            248.413,
+            140.401
+          ],
+          "includes": ""
+        },
+        {
+          "id": "brush",
+          "name": "Start a Brush stroke",
+          "ms": [
+            499.542,
+            178.203
+          ],
+          "includes": ""
+        },
+        {
+          "id": "arrows",
+          "name": "Step through 16 photos at 100%",
+          "ms": [
+            2209.068,
+            1995.001
+          ],
+          "includes": ""
+        },
+        {
+          "id": "grid",
+          "name": "Redraw six edited RAWs in Grid",
+          "ms": [
+            1845.273,
+            973.604
+          ],
+          "includes": "",
+          "why": "Peak memory rose from 1,795 MB to 4,437 MB as Grid held several full-size RAWs at once"
+        },
+        {
+          "id": "singles",
+          "name": "Export two RAWs",
+          "ms": [
+            648.844,
+            622.17
+          ],
+          "includes": ""
+        },
+        {
+          "id": "copies",
+          "name": "Export two RAWs and four virtual copies",
+          "ms": [
+            1509.86,
+            1268.748
+          ],
+          "includes": ""
+        }
+      ]
+    }
+  ],
+  "work": {
+    "rows": [
+      {
+        "id": "copy",
+        "name": "Copy 100 RAWs to two folders",
+        "cpu": [
+          71502.809,
+          72632.627
+        ],
+        "memory": [
+          1450.855,
+          1899.548
+        ],
+        "includes": "",
+        "why": "On this Mac, Copy can open two checked RAWs at once while it adds them to the project"
+      },
+      {
+        "id": "add",
+        "name": "Add 100 RAWs in place",
+        "cpu": [
+          6443.556,
+          6495.59
+        ],
+        "memory": [
+          1091.733,
+          1089.57
+        ],
+        "includes": ""
+      },
+      {
+        "id": "first",
+        "name": "First edit during Add (1,000 entries)",
+        "cpu": [
+          780.415,
+          700.542
+        ],
+        "memory": [
+          644.384,
+          717.784
+        ],
+        "includes": "",
+        "why": "Add keeps reading other RAWs while you edit the first photo"
+      },
+      {
+        "id": "jpggrid",
+        "name": "100 JPEGs in Grid",
+        "cpu": [
+          16366.103,
+          9191.275
+        ],
+        "memory": [
+          61.129,
+          197.969
+        ],
+        "includes": "",
+        "why": "Grid can open several JPEGs at once and keeps their file data in memory while it makes the thumbnails"
+      },
+      {
+        "id": "heicgrid",
+        "name": "100 HEICs in Grid",
+        "cpu": [
+          4263.231,
+          4299.161
+        ],
+        "memory": [
+          30.459,
+          99.55
+        ],
+        "includes": "",
+        "why": "Grid can read the next HEIC files while it still holds the ones being opened"
+      },
+      {
+        "id": "fit24",
+        "name": "24 MP JPEG at Fit",
+        "cpu": [
+          399.574,
+          191.914
+        ],
+        "memory": [
+          301.909,
+          283.461
+        ],
+        "includes": ""
+      },
+      {
+        "id": "fit60",
+        "name": "60 MP JPEG at Fit",
+        "cpu": [
+          676.242,
+          232.972
+        ],
+        "memory": [
+          528.533,
+          523.077
+        ],
+        "includes": ""
+      },
+      {
+        "id": "jpeg",
+        "name": "Edited JPEG at Fit",
+        "cpu": [
+          310.987,
+          75.562
+        ],
+        "memory": [
+          367.38,
+          337.823
+        ],
+        "includes": ""
+      },
+      {
+        "id": "brush",
+        "name": "Start a Brush stroke",
+        "cpu": [
+          757.253,
+          469.302
+        ],
+        "memory": [
+          1830.948,
+          1114.491
+        ],
+        "includes": ""
+      },
+      {
+        "id": "arrows",
+        "name": "Step through 16 photos at 100%",
+        "cpu": [
+          2688.259,
+          2721.735
+        ],
+        "memory": [
+          1401.704,
+          1386.205
+        ],
+        "includes": ""
+      },
+      {
+        "id": "grid",
+        "name": "Redraw six edited RAWs in Grid",
+        "cpu": [
+          8928.336,
+          4811.466
+        ],
+        "memory": [
+          1794.591,
+          4437.284
+        ],
+        "includes": "",
+        "why": "On this Mac, Grid can hold several full-size RAWs at once while it makes the edited thumbnails"
+      },
+      {
+        "id": "singles",
+        "name": "Export two RAWs",
+        "cpu": [
+          1913.591,
+          1923.175
+        ],
+        "memory": [
+          1642.105,
+          1769.163
+        ],
+        "includes": "",
+        "why": "Both versions can export the two photos at once, so the peak depends on how much of each full-size picture is in memory at the same time"
+      },
+      {
+        "id": "copies",
+        "name": "Export two RAWs and four virtual copies",
+        "cpu": [
+          5857.681,
+          3959.088
+        ],
+        "memory": [
+          4011.053,
+          4122.497
+        ],
+        "includes": ""
+      }
+    ],
+    "cpu": {
+      "unit": "ms",
+      "step": 50000,
+      "how": "Time added across processor cores over the same work. Medians of three runs on an Apple M5 Pro with 48 GB."
+    },
+    "memory": {
+      "unit": "MB",
+      "step": 2000,
+      "how": "Highest memory use across three runs, including opening the files for the test, on an Apple M5 Pro with 48 GB."
+    }
+  }
+}

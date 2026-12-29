@@ -56,12 +56,13 @@ failed=0
 for folder in Sources/*/; do
     name=$(basename "$folder")
     [[ $name != WindowBench ]] || continue # needs the timing build, which CI does not make
-    check "$name" -enable-batch-mode -j "$(sysctl -n hw.ncpu)" -typecheck > "$out/results/$name" 2>&1 || {
+    check "$name" -enable-batch-mode -j "$(sysctl -n hw.ncpu)" -typecheck -Xfrontend -warn-long-expression-type-checking=300 > "$out/results/$name" 2>&1 || {
         failed=1
         echo "FAIL $name"
         # Without the warnings, and each error once.
         awk '/^[^ ].*: (error|warning|note): /{show = /: error: / && !seen[$0]++} /^error: /{show = 1} show' "$out/results/$name"
     }
+    grep -E ": warning: expression took [0-9]+ms to type-check" "$out/results/$name" || true
 done
 [[ $failed == 0 ]] && echo "PASS all Swift targets compile with Swift $version"
 exit $failed

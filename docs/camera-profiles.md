@@ -1,14 +1,10 @@
 # Camera colour, Colour and Monochrome
 
-flowstate has two profiles, Colour and Monochrome. Both start from camera data in the photo or from published sensor measurements. The seven cameras below have their own calibrations. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
+flowstate has two profiles, Colour and Monochrome. Both start from camera data in the photo or from published sensor measurements. The cameras in the table below have their own calibrations. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
 
 On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
 
-## When a camera gains its first tuning
-
-All seven cameras below have had a calibration since first support. No reader currently substitutes the general pair for a required matrix. A reader using both an estimated pair and an estimated exposure sets `estimated_start` on the prepared frame. Develop then says “Colour and exposure are estimated.” under Profile.
-
-For a camera previously using the file or the general pair, set `since` on its first colour record to the new rendering version. Keep the earlier transform and file exposure on the frame. Only the transform and the extra exposure change at render time, so copies can share sensor pixels. Existing photos and snapshots retain the earlier start. **After update** lists the affected cameras. Choosing **Colour** on one copy opts it in. Reset, Copy and Sync leave that choice alone. The separate ProRAW update above has its own reset rule.
+A missing Bayer colour transform can use the general pair. Develop says “Colour and exposure are estimated.” under Profile when the reader estimated a starting value.
 
 ## Other Canon CR2 stills
 
@@ -16,7 +12,7 @@ The primary lossless JPEG can carry two or four interleaved components at 12 or 
 
 ## Other Canon CR3 stills
 
-The main sensor track must have a bounded, decodable 14-bit RGGB layout. The crop comes from IAD1, then SensorInfo, then the whole sensor. Unknown extra boxes are skipped within their parent. As Shot and levels come from ColorData. Without them the reader uses equal gains, a masked black estimate where available and the full code range. Missing orientation leaves the image unrotated. Invalid optional lens corrections are omitted. Without a measured profile it uses the [all-sensors pair](../Zig/camera_profiles.zig) and zero exposure offset. This can shift red towards raspberry. The R6 Mark III full-size calibration stays separate.
+The main sensor track must have a bounded, decodable 14-bit RGGB layout. The crop comes from IAD1, then SensorInfo, then the whole sensor. Unknown extra boxes are skipped within their parent. As Shot and levels come from ColorData. Without them the reader uses equal gains, a masked black estimate where available and the full code range. Missing orientation leaves the image unrotated. Invalid optional lens corrections are omitted. For other CR3s, averaging six measured Canon sensors at A and D65 improves red saturation. The same estimate exaggerates colour under blue light in CR2s, so they keep the wider average. The R6 Mark III full-size calibration stays separate.
 
 ## Where each camera's colour comes from
 
@@ -25,23 +21,32 @@ The main sensor track must have a bounded, decodable 14-bit RGGB layout. The cro
 | Leica Q3, Ricoh GR III | A and D65 pair in the DNG | None |
 | iPhone 18 Pro | A and D65 pair per camera module in the DNG | DNG baseline. Earlier edits retain the telephoto correction. |
 | Canon EOS 5D Mark IV | Measured sensor | +1/3 EV |
+| Sony α7 | Sony α7 III as a provisional base, with the original α7’s own red correction | +1/6 EV, with one stop less light at ISO 50 |
 | Sony α7 IV | Measured sensor, with separate forward matrices | +1/3 EV |
 | Canon EOS R6 Mark III | **Donor**: measured EOS R6 Mark II, with separate forward matrices | The stops between the sensor's normal white and the white in the file |
 | Nikon ZR | **Donor**: measured Z f | +1/6 EV |
 
 The [donors](../Zig/camera_profiles.zig) are provisional. Sensor identity is unverified. Replace them with measured sensitivities or a maker matrix when available.
 
-For the three cameras with embedded matrices, use the DNG baseline. Interpolate in reciprocal temperature. Forward matrices take balanced samples straight to D50. Otherwise invert the interpolated colour matrix and adapt the white to D50 with Bradford. Linear ProRAW samples are already balanced. Infer the light from reciprocal `AnalogBalance` and undo the gain once.
+For the three cameras with embedded DNG matrices, use the DNG baseline. Interpolate in reciprocal temperature. Forward matrices take balanced samples straight to D50. Otherwise invert the interpolated colour matrix and adapt the white to D50 with Bradford. Linear ProRAW samples are already balanced. Infer the light from reciprocal `AnalogBalance` and undo the gain once.
 
-The Sony SR2 matrix (0x7800) lacks a verified illuminant and target space.
+The original α7 keeps black, white, capture gains and a colour matrix in [SR2SubIFD](https://exiftool.org/TagNames/Sony.html#SR2SubIFD). The file supplies the key. See the [directory layout](https://github.com/storytold/photocraft/blob/main/docs/sony-arw-metadata.md). The target primaries of 0x7800 are unknown. The original α7 uses the measured α7 III matrices because they came closest to a chart estimate under warm light. White balance still comes from the photo.
+
+On the original α7 the base matrices turn warm reds pink. Replacing the whole matrix from one studio light shifts greens and cyans. Instead, a second matrix adds a fraction of the red minus green signal to green and subtracts a fraction from blue in linear ProPhoto. It fades out towards magenta and yellow and applies at half strength in daylight. Check a red chart patch, orange fabric and green foliage against the camera JPEG in both Develop and export.
+
+The [original α7 below ISO 100](https://helpguide.sony.net/gbmig/44840601/v1/eng/contents/TP0000226587.html) exposes longer without lowering sensor gain. Scale the light by ISO divided by 100 before applying the curve. Check the same scene at ISO 50 and 200. Files with no ISO keep their original level.
+
+Other ARWs keep the recorded white balance. Interpreting the file matrix as sRGB left strong colours too pale. Use the average of the four measured Sony sensors at A and D65. Average XYZ-to-camera matrices to estimate the light and white-balanced forward matrices to convert colour to D50. Keep the full red correction under both lights to keep bright oranges from turning pink. No extra exposure offset.
+
+Estimated colour can make bright foliage look fluorescent even inside sRGB. After tone, mix half the excess green into red and a quarter into blue. Fade the adjustment out towards grey and in shadow. It leaves warm highlights alone, so a sunset keeps its gold.
 
 The exposure offset is `g·x / (1 + (g − 1)·x)`, with `g` as 2 to the power of the offset. It lifts by `g` near black and keeps white at white. A plain multiplier clipped more sky on the α7 IV.
 
 ### Sources and licences
 
-[camera_matrices.py](../Scripts/camera_matrices.py) generates the four measured pairs and one estimate from [rawtoaces-data at e9b8503](https://github.com/AcademySoftwareFoundation/rawtoaces-data/tree/e9b8503cf8a0641f40e5345d9757bde60c15f423/data):
+[camera_matrices.py](../Scripts/camera_matrices.py) generates the measured pairs and estimates from [rawtoaces-data at e9b8503](https://github.com/AcademySoftwareFoundation/rawtoaces-data/tree/e9b8503cf8a0641f40e5345d9757bde60c15f423/data):
 
-- Sensor measurements by Weta Digital: [5D Mark IV](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_5D_Mark_IV_380_780_5.json), [ILCE-7M4](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Sony_ILCE-7M4_380_780_5.json), [R6 Mark II](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_R6m2_380_780_5.json) and [Z f](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Nikon_Z_f_380_780_5.json). With scitech's [190 reflectances](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/training/training_spectral.json) they carry [Apache 2.0](rawtoaces-LICENSE.txt).
+- Sensor measurements by Weta Digital: [5D Mark IV](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_5D_Mark_IV_380_780_5.json), [ILCE-7M3](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Sony_ILCE-7M3_380_780_5.json), [ILCE-7M4](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Sony_ILCE-7M4_380_780_5.json), [R6 Mark II](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_R6m2_380_780_5.json) and [Z f](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Nikon_Z_f_380_780_5.json). With scitech's [190 reflectances](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/training/training_spectral.json) they carry [Apache 2.0](rawtoaces-LICENSE.txt).
 - The observer: International Commission on Illumination (CIE), Vienna, 2019, [CIE 1931 colour-matching functions](https://doi.org/10.25039/CIE.DS.xvudnb9b), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 For a missing optional matrix, the general pair averages the XYZ-to-camera matrices at each light across 12 [Weta Digital sensors](https://github.com/AcademySoftwareFoundation/rawtoaces-data/tree/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera) under the same Apache 2.0 licence. The script lists them explicitly so adding data upstream cannot change a photo. The estimate uses the recorded neutral with no extra exposure offset. It cannot replace missing required DNG tags or damaged calibration.
@@ -100,6 +105,10 @@ Edits run on linear ProPhoto. Delivery happens once, after the last edit, and on
 [raw_chroma.zig](../Zig/raw_chroma.zig) estimates colour once on the camera's own samples, in 8 × 8 pixel cells, before the picture is reduced. Each site keeps its own luminance. Below ISO 1600 the default strength follows estimated shot noise.
 
 From ISO 1600 it uses per-channel noise to correct the bias from clipping at black. It restores colour above a threshold set by Smoothness and Amount, two standard errors at their defaults. With one standard error, single noisy cells stayed behind as coloured spots in dark skin. With two there can still be faint olive or purple patches in the darkest skin.
+
+Where read noise is high, patches of similar colour can span several cells. The filter compares brightness and colour up to 48 sensor pixels away, allowing less difference on the dark side of a bright stroke so that fine lettering keeps its colour. It uses the same fade as the black correction below. Check even skin, fine coloured thread and lettering together at 100%.
+
+When read noise lifts black, [raw_shadows.zig](../Zig/raw_shadows.zig) also averages the signed values in 16 × 16 blocks on the 5D Mark IV, R6 Mark III, α7 IV, GR III and Q3. Cutting off negative readings before averaging raises the floor. White balance can then turn black purple. The filter uses the signed colour where enough sites fell below black and even the strongest channel is close to the noise floor. The correction fades in between half and one 8-bit linear code of read noise. Each pixel keeps its brightness. Check black hair alongside dark coloured fabric at 100%.
 
 A dead pixel below black must not switch off the black correction, and a channel without measurable shot noise must not pull the others along under violet light.
 

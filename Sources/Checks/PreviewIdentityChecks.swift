@@ -1,6 +1,6 @@
 import CoreImage
 import Foundation
-import Grain
+@testable import Grain
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -172,6 +172,26 @@ extension Checks {
         let sized = try await engine.develop(input, edits: Edits(), edge: 2048, nativeEdge: 0)
         let fit = try await engine.preview(wide, edge: 2048)
         try expect(try matches(fit, sized), "Fit reduces bright and dark JPEG stripes in the same light as export")
+
+        // Equal-sized bands can reuse the same upload in a three-channel
+        // 16-bit TIFF. A vertical ramp makes a repeated band visible.
+        let tiff = folder.appending(path: "ramp.tif")
+        let w = 2197, h = 1297
+        var ramp = [UInt16]()
+        ramp.reserveCapacity(w * h * 3)
+        for y in 0..<h { ramp.append(contentsOf: repeatElement(UInt16(y * 65535 / (h - 1)), count: w * 3)) }
+        guard let provider = CGDataProvider(data: ramp.withUnsafeBytes { Data($0) } as CFData),
+              let chart = CGImage(width: w, height: h, bitsPerComponent: 16, bitsPerPixel: 48, bytesPerRow: w * 6,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: .byteOrder16Little, provider: provider,
+                                  decode: nil, shouldInterpolate: false, intent: .defaultIntent),
+              let destination = CGImageDestinationCreateWithURL(tiff as CFURL, UTType.tiff.identifier as CFString, 1, nil)
+        else { throw Failure("Cannot create the TIFF ramp.") }
+        CGImageDestinationAddImage(destination, chart, nil)
+        guard CGImageDestinationFinalize(destination), let gradient = CIImage(contentsOf: tiff) else { throw Failure("Missing TIFF ramp.") }
+        let record = try await engine.ingest(tiff)
+        let reduced = try await engine.preview(record, edge: 2048)
+        let reference = try engine.develop(gradient, edits: Edits(), edge: 2048, nativeEdge: 0)
+        try expect(try matches(reduced, reference), "Fit keeps each row of a 16-bit RGB TIFF in order")
     }
 
     static func previewFile(_ photo: Photo, _ picture: String) -> String {

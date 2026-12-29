@@ -33,7 +33,7 @@ pub const Shadows = struct {
     storage: ?[]Camera = null,
 };
 
-fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruction, mosaic: ?*detail.Sensor, shadows: ?*Shadows) !Frame {
+fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruction, mosaic: ?*detail.Sensor, shadows: ?*Shadows, guide: ?*@import("raw_shadows.zig").Grid) !Frame {
     if (input.reduced) |r| {
         if (mode == .mono_detail or mode == .color_detail) return error.ExpectedHighPedestal;
         const pixels = try r.cameraFrame(allocator, input.payload);
@@ -69,6 +69,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         }
         // The directional decoder already checked the four optical black levels.
         const pedestal = std.mem.min(u16, &black);
+        if (guide) |grid| try grid.capture(allocator, rows[cr2.crop_y * cr2.active_width + cr2.crop_x ..], cr2.active_width, cr2.width, cr2.height, pedestal, cr2.white, input.grid() == 8);
         high_pedestal = pedestal >= 2047;
         if (input.iso >= raw_noise.minimum_measured_iso) noise = raw_noise.measure(rows[0..active.len], active, cr2.active_width, pedestal, cr2.white);
         if (mode == .color_detail and !high_pedestal) return error.ExpectedHighPedestal;
@@ -104,12 +105,12 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
 
 /// Match the high-pedestal --mono-detail probe before the profile and Look.
 pub fn monoFrame(allocator: std.mem.Allocator, input: cr2.Input, mosaic: ?*detail.Sensor) ![]Camera {
-    return (try uprightFrame(allocator, input, .mono_detail, mosaic, null)).pixels;
+    return (try uprightFrame(allocator, input, .mono_detail, mosaic, null, null)).pixels;
 }
 
-pub fn cameraFrame(allocator: std.mem.Allocator, input: cr2.Input, imported: bool, color_detail: bool, shadows: ?*Shadows) !Frame {
+pub fn cameraFrame(allocator: std.mem.Allocator, input: cr2.Input, imported: bool, color_detail: bool, shadows: ?*Shadows, guide: ?*@import("raw_shadows.zig").Grid) !Frame {
     const mode: Reconstruction = if (color_detail) .color_detail else if (imported) .imported else .directional;
-    const upright = try uprightFrame(allocator, input, mode, null, shadows);
+    const upright = try uprightFrame(allocator, input, mode, null, shadows, guide);
     if (!imported) return upright;
     // Paired imports need the unfiltered crop for the scene floor.
     // Their caller cross-filters the two estimates separately.
