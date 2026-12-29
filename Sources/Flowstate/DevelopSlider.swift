@@ -257,7 +257,7 @@ struct DevelopSlider: View {
         content.hold(.resizeLeftRight, help: help) { press in
             // The drag owns the keys until release. Leave the photo focused when
             // it would take them straight back and has no Tab ring to clear.
-            if press.first, !photoFocused { focused = true }
+            if press.first, width == nil || !photoFocused { focused = true }
             if let next = scale.update(&drag, value: value, startX: press.start.x, x: press.point.x, width: width, fine: press.fine) {
                 value = next
             }
@@ -269,7 +269,9 @@ struct DevelopSlider: View {
             case .edit:
                 focused = true
                 editing = true
-            case .idle: break
+            case .idle:
+                // A click on the thumb leaves the arrow keys on this slider.
+                focused = true
             }
             if width != nil, press.double { reset() }
         } reset: { drag = SliderScale.Drag() }
