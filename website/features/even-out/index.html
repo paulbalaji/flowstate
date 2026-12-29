@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="We tried matching brightness and white balance to one photo across a shoot, but it can’t match enough photos yet. Match Total Exposures works today.">
+  <meta name="description" content="Match Total Exposures compensates for changes in camera settings. We stopped trying to match brightness and white balance across a shoot.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/even-out/">
   <meta property="og:title" content="Even out a shoot · flowstate">
-  <meta property="og:description" content="We tried matching brightness and white balance to one photo across a shoot, but it can’t match enough photos yet. Match Total Exposures works today.">
+  <meta property="og:description" content="Match Total Exposures compensates for changes in camera settings. We stopped trying to match brightness and white balance across a shoot.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/features/even-out/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Even out a shoot, Held back. Two rows of five drawn landscapes. In the first, four differ in brightness and one is a night scene. In the second, the four match the first photo and the night scene is still dark">
+  <meta property="og:image:alt" content="Even out a shoot, No longer planned. Two rows of five drawn landscapes. In the first, four differ in brightness and one is a night scene. In the second, the four match the first photo and the night scene is still dark">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="We tried matching brightness and white balance to one photo across a shoot, but it can’t match enough photos yet. Match Total Exposures works today.">
+  <meta name="twitter:description" content="Match Total Exposures compensates for changes in camera settings. We stopped trying to match brightness and white balance across a shoot.">
   <meta name="theme-color" content="#0e0e0e">
   <title>Even out a shoot · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/features/even-out/">
@@ -39,56 +39,24 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when"><a href="/roadmap/">Held back</a>, no release date</p>
+        <p class="when">No longer planned</p>
         <h1 id="title">Even out a shoot</h1>
       </div>
       <div>
-        <p>If a cloud passes over the sun halfway through a shoot, the camera settings alone can’t tell you how much darker it got. We tried matching brightness and white balance to a photo you choose. It can’t match enough photos yet, so this isn’t in flowstate.</p>
-      </div>
-    </section>
-
-    <section class="prose" aria-labelledby="trial-title">
-      <h2 id="trial-title">What went wrong</h2>
-      <div>
-        <p>The trial looked for the same surfaces in two photos, then changed Exposure, Temp and Tint until they looked alike. That worked if both showed the same wall, room or view.</p>
-        <p>On photos from real events, it could match only 15% of those that looked different and left the rest alone. Our bar was a third.</p>
+        <p>We tried matching brightness and white balance across a shoot. It worked when two photos showed the same wall or view, but matched too few photos from real events. We’ve stopped work on it.</p>
       </div>
     </section>
 
     <figure>
       <img src="/photos/even-sketch.svg" width="824" height="232" alt="Two rows of five drawn landscapes. In the first, four differ in brightness and one is a night scene. In the second, the four match the first photo and the night scene is still dark">
-      <figcaption>Sketch of the aim. The first photo sets the brightness for the daylight shots. The night scene stays dark.</figcaption>
+      <figcaption>What we tried. Match the daylight shots and leave the night scene alone.</figcaption>
     </figure>
 
-    <section class="prose" aria-labelledby="now-title">
-      <h2 id="now-title">What Match Total Exposures can’t see</h2>
+    <section class="prose" id="now" aria-labelledby="now-title">
+      <h2 id="now-title">Match Total Exposures</h2>
       <div>
-        <p>Match Total Exposures (⌥⇧⌘M) already compensates for changes in aperture, shutter speed and ISO.</p>
-        <p>It can’t see a change in the light or how two cameras record the same scene. Sync gives every photo the same settings, so it can’t correct those differences either.</p>
-      </div>
-    </section>
-
-    <section class="prose" aria-labelledby="stay-title">
-      <h2 id="stay-title">When to skip a photo</h2>
-      <div>
-        <p>A sunset should stay warm and a dark room should stay dark. That means comparing the pictures and recognising when a difference is deliberate.</p>
-        <p>If flowstate can’t match a photo, it should say so and leave it alone. A wrong match is worse than none.</p>
-      </div>
-    </section>
-
-    <section class="steps" aria-labelledby="steps-title">
-      <h2 id="steps-title">How it should work</h2>
-      <ol>
-        <li>Pick a reference photo.</li>
-        <li>Review the proposed changes and leave out any photos you want to keep as they are.</li>
-        <li>Apply it to the rest. One Undo takes it all back.</li>
-      </ol>
-    </section>
-
-    <section class="prose" aria-labelledby="again-title">
-      <h2 id="again-title">When we’ll try again</h2>
-      <div>
-        <p>We’ll try again when flowstate can match photos that share people or light, not just surfaces. It has to cope with people moving through changing light.</p>
+        <p>Select a sequence with the photo you want to match as the active photo. Press ⌥⇧⌘M to compensate for changes in aperture, shutter speed and ISO. One Undo restores the whole selection.</p>
+        <p>If a cloud passed over the sun and the camera settings stayed the same, you’ll still need to adjust Exposure yourself.</p>
       </div>
     </section>
   </main>

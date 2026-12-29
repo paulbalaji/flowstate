@@ -367,8 +367,9 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.10.0** · Select the sky with one click. Try a small neural network on high ISO RAWs and a new way to measure depth. Less work per export, and less memory for 100% while you export on Macs with 8 GB.
-- **Later** · [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36), [removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) once the fills look right, [evening out a shoot](https://github.com/paulbalaji/flowstate/issues/135) once it can match enough photos, and [reading RAW files by format instead of by camera model](https://github.com/paulbalaji/flowstate/issues/127).
+- **0.10.0, in progress** · [iPhone RAWs](https://github.com/paulbalaji/flowstate/issues/149) start closer to the iPhone’s picture, with brighter shadows and more colour. Photos you’ve edited keep their look. [Less waiting](https://github.com/paulbalaji/flowstate/issues/140) when importing from a card, applying a preset to many RAWs in Grid or using Brush and Heal. Full detail at 100% as you drag Noise Reduction, Sharpening, Texture and Grain. The window stays responsive with a [slow or disconnected drive](https://github.com/paulbalaji/flowstate/issues/144). Light edits also export on the graphics chip. Viewing at 100% uses less memory during export.
+- **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142). Dark stays the default. There won’t be a light mode.
+- **[Later](https://flowstate.rocks/roadmap/)** · A Sky mask needs a model we can distribute. A small neural network for noise reduction needs real photos to train on. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127) needs better colour on some DNGs. [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
 
