@@ -266,9 +266,10 @@ struct Inspector: View {
         let rainbow = Color.railRainbow
         return VStack(alignment: .leading, spacing: 0) {
             let mono = values.wrappedValue.profile.isMonochrome
-            named("Profile", edited: values.wrappedValue.profile != .colour) {
-                StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, inline: .leading,
-                             edited: values.wrappedValue.profile != .colour,
+            let earlier = photo.proRAWColour == true && edits.earlierProRAW == true
+            named("Profile", edited: mono || earlier) {
+                StudioPicker("Profile", selection: setting(\.chosenProfile), options: Profile.allCases, inline: .leading,
+                             edited: mono || earlier, suffix: earlier ? " (earlier)" : "",
                              hover: { lib.hover(.profile($0), inside: $1) }) { $0.title }
                     .id(photo.id)
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
@@ -449,6 +450,18 @@ struct Inspector: View {
             updated[keyPath: key] = value
             lib.commit(current, updated)
         })
+    }
+}
+
+extension Edits {
+    // Only a direct choice of Colour changes the starting point. Hover
+    // previews that same choice, while presets change treatment alone.
+    var chosenProfile: Profile {
+        get { profile }
+        set {
+            profile = newValue
+            if newValue == .colour { earlierProRAW = nil }
+        }
     }
 }
 

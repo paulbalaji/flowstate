@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. **Reset** uses the new starting point.
+- iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.
 - Before updating a project, flowstate saves a backup with **before v7** in its name. To go back to 0.9.0 or earlier, open a copy of that backup. It won’t include later edits.
 - Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.
 - Exporting a full-size JPEG from an edited JPEG uses less memory.

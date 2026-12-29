@@ -134,6 +134,8 @@ extension Checks {
         add(6, raw, "phone", true)
         add(6, raw, "phone with edits", false) { $0.exposure = 1 }
         add(6, jpeg, "phone", false)
+        add(6, raw, "phone Bayer", false)
+        add(6, raw, "phone unknown", false)
         let folder = root.appending(path: "Update list"), source = folder.appending(path: "listed.jpg")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         try fixture(at: source, stripes: false)
@@ -142,7 +144,12 @@ extension Checks {
         fields["url"] = folder.appending(path: "listed.dng").absoluteString
         let camera = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         fields["camera"] = "iPhone 18 Pro"
+        let unknown = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        fields["proRAWColour"] = false
+        let bayer = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        fields["proRAWColour"] = true
         let phone = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        fields["proRAWColour"] = nil
         fields["url"] = source.absoluteString
         let phoneJPEG = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         // 0.7.0 to 0.9.0. Replay sampled the filtered, repaired RAW.
@@ -154,6 +161,7 @@ extension Checks {
         add(6, both, "disabled Follow Edges with Heal", false) { $0.repairs = repair; $0.masks = disabled }
         add(6, both, "plain brush with noise reduction", false) { finish([\.chroma: 70])(&$0); $0.masks = unguided }
         add(6, raw, "phone with Follow Edges and Heal", true) { $0.repairs = repair; $0.masks = guided }
+        add(6, raw, "phone Bayer Follow Edges", true) { $0.repairs = repair; $0.masks = guided }
         for kind in both {
             add(6, [kind], "Follow Edges with noise reduction", kind) { finish([\.chroma: 70])(&$0); $0.masks = guided }
             add(6, [kind], "Follow Edges with Heal", kind) { $0.repairs = repair; $0.masks = guided }
@@ -167,6 +175,8 @@ extension Checks {
         let photos = examples.enumerated().map { index, example in
             let apple = example.name.hasPrefix("phone")
             var photo = example.raw ? (apple ? phone : camera) : (apple ? phoneJPEG : finished)
+            if example.name.hasPrefix("phone Bayer") { photo = bayer }
+            if example.name == "phone unknown" { photo = unknown }
             photo.virtualCopy = "\(index)"
             photo.edits = apple ? photo.initialEdits : Edits()
             if apple { photo.snapshots = [.init(name: "As shot", edits: photo.edits)] }
@@ -185,7 +195,16 @@ extension Checks {
             "\n  \($1.raw ? "RAW" : "JPEG") from version \($1.version) with \($1.name) is \($1.listed ? "missing" : "listed")"
         }
         try expect(wrong.isEmpty, "After update lists the photos whose picture changes, from every version\(wrong.joined())")
-        let phones = updated.filter { $0.isRaw && $0.camera == "iPhone 18 Pro" }
+        let phones = updated.filter { $0.proRAWColour == true }
+        let unchanged = updated.filter { $0.proRAWColour == false }
+        try expect(unchanged.count == 2 && unchanged.allSatisfy {
+            $0.edits.earlierProRAW == nil && $0.snapshots?.first?.edits.earlierProRAW == nil
+        }, "Bayer keeps its one starting point, even when Follow Edges changes")
+        guard var deferred = updated.first(where: \.pendingPhoneColour) else { throw Failure("Missing offline phone") }
+        deferred.edits.exposure = 1
+        deferred.resolveColour(true)
+        try expect(deferred.changedPhoneColour && deferred.edits.earlierProRAW == nil &&
+                   deferred.snapshots?.first?.edits.earlierProRAW == true, "Verified colour uses the edits at upgrade")
         guard phones.count == 3 else { throw Failure("Missing phone records") }
         let plain = phones[0], edited = phones[1]
         try expect(phones[2].edits.earlierProRAW == true && phones[2].rendering?.earlier?.version == 6,
@@ -198,6 +217,14 @@ extension Checks {
         let synced = try plain.edits.applying(to: [edited], fromRaw: true, groups: [.profile], previous: nil)
         try expect(pasted.edits.first?.exposure == 1 && pasted.edits.first?.earlierProRAW == nil &&
                    synced.edits.first?.earlierProRAW == true, "Paste keeps each phone’s starting point")
+        let all = Set(EditGroup.allCases)
+        for (sender, targets) in [(edited, [plain, camera, phoneJPEG, bayer]), (plain, [edited])] {
+            for prior in [nil, Optional(targets[0].edits)] {
+                let applied = try sender.edits.applying(to: targets, fromRaw: true, groups: all, previous: prior)
+                try expect(applied.edits.map(\.earlierProRAW) == targets.map(\.edits.earlierProRAW),
+                           "Previous, Check all and Auto Sync preserve the recipient’s start")
+            }
+        }
         let xml = """
         <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
           <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Highlights2012="-25" c:Shadows2012="15"/>

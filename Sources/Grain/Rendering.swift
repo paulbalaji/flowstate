@@ -35,8 +35,7 @@ package struct Rendering: Codable, Hashable, Sendable {
         { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true },
         // 7, in 0.10.0. Follow Edges used to replay on filtered or repaired pixels.
         { photo, _ in
-            // Older projects cannot distinguish Bayer DNG from linear ProRAW.
-            if photo.phoneRAW && photo.modifiedGroups.isEmpty { return true }
+            if photo.phoneRAW && photo.proRAWColour == true && photo.modifiedGroups.isEmpty { return true }
             guard photo.isRaw, photo.edits.rawColour.amount > 0 || photo.edits.repairs != nil,
                   let record = photo.edits.masks, let book = record.book, let set = try? MaskSet(record) else { return false }
             return withExtendedLifetime((book, set)) { sg_brush_changes_edges(book.handle, set.handle) }
@@ -114,7 +113,37 @@ extension Photo {
     // the camera but not the compression, so refresh this phone's RAWs once.
     package var rawDecoder: String { camera == "iPhone 18 Pro" ? "raw3" : "raw2" }
 
-    fileprivate var phoneRAW: Bool { isRaw && camera == "iPhone 18 Pro" }
+    fileprivate var phoneRAW: Bool { camera == "iPhone 18 Pro" && isRaw }
+    var needsPhoneColour: Bool { phoneRAW && proRAWColour == nil }
+    package var pendingPhoneColour: Bool {
+        needsPhoneColour && (rendering?.earlier?.version ?? 7) < 7
+    }
+
+    func phoneColour(_ bytes: Data) -> Bool? {
+        guard needsPhoneColour else { return nil }
+        let result = bytes.withUnsafeBytes { sg_proraw_colour($0.bindMemory(to: UInt8.self).baseAddress, bytes.count) }
+        return result < 0 ? nil : result == 1
+    }
+
+    // The decision to preserve a saved edit is made at upgrade, even offline.
+    // While pending, only a frame with a usable map can act on that decision.
+    package mutating func resolveColour(_ available: Bool) {
+        proRAWColour = available
+        if !available {
+            edits.earlierProRAW = nil
+            if var saved = snapshots {
+                for i in saved.indices { saved[i].edits.earlierProRAW = nil }
+                snapshots = saved
+            }
+        }
+    }
+
+    package var changedPhoneColour: Bool {
+        guard proRAWColour == true, let earlier = rendering?.earlier, earlier.version < 7 else { return false }
+        var previous = self
+        previous.edits = earlier.edits
+        return previous.modifiedGroups.isEmpty
+    }
 
     package var renderingVersion: Int { max(1, rendering?.version ?? 1) }
 
@@ -123,7 +152,7 @@ extension Photo {
         let earlier = Rendering.Earlier(version: renderingVersion, edits: edits, profile: previousProfile)
         var history = rendering?.history
         if let last = rendering?.earlier { history = (history ?? []) + [last] }
-        if renderingVersion < 7, version >= 7, phoneRAW {
+        if renderingVersion < 7, version >= 7, phoneRAW, proRAWColour != false {
             if !modifiedGroups.isEmpty { edits.earlierProRAW = true }
             // A snapshot stores a particular picture, even one taken before editing.
             if var saved = snapshots {

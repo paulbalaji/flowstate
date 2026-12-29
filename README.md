@@ -65,7 +65,7 @@ In our [0.3.0 comparisons](https://github.com/paulbalaji/flowstate/blob/v0.3.0/R
 
 </details>
 
-From 0.10.0, unedited iPhone 18 Pro ProRAW photos use the phone’s tone curve and half its local brightness adjustment. **Before** and **Reset** show this new starting point. Existing edits and snapshots keep their colours. Copy, Paste and presets leave each photo’s starting point alone.
+From 0.10.0, unedited iPhone 18 Pro ProRAW photos use the phone’s tone curve and half its local brightness adjustment. **Before** and **Reset** show this new starting point. Existing edits and snapshots keep their colours. The Profile row marks the earlier colours with **(earlier)**. Choose **Colour** there to change the starting point and keep the rest of your edits. Undo takes you back. Previous, Copy, Paste, Sync, Auto Sync and presets leave each recipient’s starting point alone.
 
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. For Bayer DNGs, flowstate skips optional lens corrections it cannot apply and keeps the others. If a required correction is unavailable, flowstate explains why the photo cannot open. Front camera files and colour accuracy on the newer file types remain unverified.
 
@@ -263,7 +263,7 @@ Before updating an older project, flowstate saves a dated backup beside it, such
 
 **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
-When you open a project from 0.9.0, **After update** includes unedited iPhone 18 Pro RAWs. Older projects don’t distinguish ProRAW from Bayer DNG, so you may see unchanged Bayer photos here too.
+For iPhone 18 Pro, **After update** lists unedited ProRAW photos with a supported colour map. If an older project doesn’t identify the file type, flowstate checks it when it next reads the original. Bayer DNGs keep their colours.
 
 **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the project or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 

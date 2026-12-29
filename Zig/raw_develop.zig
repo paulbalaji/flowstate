@@ -843,6 +843,26 @@ fn profileTone(exposure_ev: f64, samples: *profile.Response) void {
     }
 }
 
+// Old reductions distinguish Bayer but lack the map. Only the original
+// can tell an old linear reduction from one with an unsupported map.
+pub export fn sg_stored_proraw_colour(frame: *const Prepared) i32 {
+    if (frame.model != .iphone) return -1;
+    if (!frame.linearPhone()) return 0;
+    return if (frame.model.iphone.embedded != null) 1 else -1;
+}
+
+pub export fn sg_proraw_colour(bytes: [*]const u8, len: usize) i32 {
+    const data = bytes[0..len];
+    const input = @import("iphone_dng.zig").parse(data) catch {
+        _ = @import("iphone_mosaic.zig").parse(data) catch return -1;
+        return 0;
+    };
+    const field = @import("iphone_profile.zig").Profile.init(allocator, data, &input) catch |err|
+        return if (err == error.OutOfMemory) -1 else 0;
+    field.deinit(allocator);
+    return 1;
+}
+
 // First measured high ISO where averaging before the profile shifts
 // either treatment by over one sRGB code on average. Use catalogue ISO only to shortlist
 // grid candidates. All seven decoders now read the original sensitivity.

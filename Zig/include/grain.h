@@ -198,6 +198,9 @@ enum { SG_COLOUR = 1, SG_MONOCHROME = 2 };
 int32_t sg_raw_profile(const sg_raw_frame *frame, int32_t selection,
                        uint16_t *rgba, size_t width, size_t height,
                        const sg_raw_settings *settings);
+// 1 for a usable Apple map, 0 for an unchanged file, -1 when undecided.
+int32_t sg_proraw_colour(const uint8_t *bytes, size_t len);
+int32_t sg_stored_proraw_colour(const sg_raw_frame *frame);
 // Check potential candidates again with the decoded frame.
 bool sg_raw_needs_fit(const sg_raw_frame *frame, double iso);
 // Same render before delivery with dimension-preserving settings.

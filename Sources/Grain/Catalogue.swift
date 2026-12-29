@@ -184,6 +184,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         var pending: Pending?
         var digest: String
         var dngDigest: String?
+        var proRAWColour: Bool?
         var width, height: Int
         var exifOrientation: Int?
         /// Asked from the original after opening. The file could be another one by now, so this is never saved.
@@ -255,6 +256,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         copy.url = original.url
         copy.digest = original.digest
         copy.dngDigest = original.dngDigest
+        copy.proRAWColour = original.proRAWColour
         copy.exifOrientation = original.exifOrientation
         copy.orientationRead = original.orientationRead
         return copy
@@ -292,6 +294,7 @@ package struct Photo: Identifiable, Codable, Sendable {
     }
     package internal(set) var digest: String { get { record[0].digest } set { record[0].digest = newValue } }
     package internal(set) var dngDigest: String? { get { record[0].dngDigest } set { record[0].dngDigest = newValue } }
+    package internal(set) var proRAWColour: Bool? { get { record[0].proRAWColour } set { record[0].proRAWColour = newValue } }
     package fileprivate(set) var width: Int { get { record[0].width } set { record[0].width = newValue } }
     package fileprivate(set) var height: Int { get { record[0].height } set { record[0].height = newValue } }
     var exifOrientation: Int? { get { record[0].exifOrientation } set { record[0].exifOrientation = newValue } }
@@ -372,6 +375,7 @@ package struct Photo: Identifiable, Codable, Sendable {
         restored.url = url
         restored.digest = digest
         restored.dngDigest = dngDigest
+        if let proRAWColour { restored.resolveColour(proRAWColour) }
         return restored
     }
 
@@ -574,6 +578,8 @@ package final class Catalogue {
         var photos = [Photo](), changes = [Photo]()
         var affected = Set<Int>(), formerPairs = Set<PathKey>(), rawReview = Set<Int>()
         var changedRAW = [String: Int](), uncertainRAW = [String: Int]()
+        var checked = Set<String>(), colour = [String: Bool]()
+        let reductions = RawPreviews(previews)
         try readPhotos { original, record in
             var photo = original
             if photo.renderingVersion < rendering {
@@ -596,6 +602,12 @@ package final class Catalogue {
                         formerPairs.insert(PathKey(photo.url.deletingPathExtension().path))
                     }
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
+                }
+                if photo.renderingVersion < 7, rendering >= 7, photo.needsPhoneColour {
+                    if !Thread.isMainThread, checked.insert(photo.digest).inserted {
+                        colour[photo.digest] = reductions.phoneColour(photo)
+                    }
+                    photo.proRAWColour = colour[photo.digest]
                 }
                 if Rendering.changes(photo, profile: profile, to: rendering) {
                     affected.insert(photos.count)
