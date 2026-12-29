@@ -270,7 +270,7 @@ extension Library {
             apply(saved.edits, raw: saved.raw, to: ids, groups: saved.groups, cropSize: saved.cropSize, preset: true,
                   confirmation: saved.edits.masks?.maskWarning ?? "")
         } else {
-            change(ids, editsOnly: true) { preset.apply(to: &$0) }
+            change(ids, editsOnly: true, report: { preset.transformNotice(on: $0) }) { preset.apply(to: &$0) }
         }
     }
 

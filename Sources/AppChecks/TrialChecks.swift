@@ -12,6 +12,7 @@ import GrainZig
     try checkTrialSave(folder.appending(path: "Save"), preset: preset, saved: saved)
     try checkTrialConflicts(folder.appending(path: "Conflicts"), preset: preset, other: saved)
     try checkTrialMasks(folder.appending(path: "Masks"))
+    try checkTrialTransform(folder.appending(path: "Transform"))
     try checkTrialCrop(folder.appending(path: "Crop"))
     try checkTrialMatches(folder.appending(path: "Same"))
     try checkTrialWork(folder.appending(path: "Work"), preset: preset)
@@ -230,6 +231,29 @@ import GrainZig
         guard counts == [1, 2] else { throw Failure("A preset replaced the masks on the photo: \(counts)") }
         undo.undo()
         undo.removeAllActions()
+    }
+}
+
+@MainActor private func checkTrialTransform(_ root: URL) throws {
+    let xml = """
+    <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+      <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"
+        c:Exposure2012="1" c:PerspectiveRotate="4" c:PerspectiveScale="115" c:PerspectiveX="5"/>
+    </r:RDF>
+    """
+    let tilt = try Preset(url: root.appending(path: "Tilt.xmp"), data: Data(xml.utf8), source: SG_XMP)
+    let (lib, undo) = try trialLibrary(root, count: 4) { photos in
+        for i in photos.indices { photos[i].edits.turns = i }
+    }
+    let session = try begin(lib, tilt)
+    guard let notice = session.partial, ["Rotate", "Scale", "X", "2 of 4 photos"].allSatisfy(notice.contains) else {
+        throw Failure("Try hid a Transform omission")
+    }
+    grouped(undo) { lib.applyTrial() }
+    let saved = try lib.catalogue.load()
+    guard saved.map({ $0.edits.finishing?.scale ?? 100 }) == [115, 100, 115, 100],
+          saved.allSatisfy({ $0.edits.exposure == 1 }), lib.status.contains(notice) else {
+        throw Failure("Transform silently zoomed a turned photo")
     }
 }
 

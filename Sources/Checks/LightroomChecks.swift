@@ -254,6 +254,13 @@ extension Checks {
                 }
             }
         }
+        var steep = Edits(), manual = FinishingEdits()
+        steep.framing = CropFraming(rect: [0.38, 0.4, 0.62, 0.6], angle: 44)
+        (manual.rotation, manual.scale, manual.offsetX, manual.offsetY) = (-5, 123, 3, -4)
+        steep.finishing = manual
+        guard try returned(steep, url).notes.left == ["Rotate", "Scale", "X", "Y"] else {
+            throw Failure("Missing settings when Straighten and Rotate exceed Lightroom’s range")
+        }
         print("PASS Rotate, Scale and offsets travel as a crop and the other controls are named")
     }
 

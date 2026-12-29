@@ -164,7 +164,10 @@ fn write(out: *Writer, raw: *const Raw, camera: Str, width: usize, height: usize
     const transformed = if (manual) blk: {
         transformCrop(&s, width, height, file) catch {
             omitted = true;
-            try out.left("Transform", .{});
+            if (s.rotation != 0) try out.left("Rotate", .{});
+            if (s.scale != 100) try out.left("Scale", .{});
+            if (s.offset_x != 0) try out.left("X", .{});
+            if (s.offset_y != 0) try out.left("Y", .{});
             break :blk false;
         };
         break :blk true;

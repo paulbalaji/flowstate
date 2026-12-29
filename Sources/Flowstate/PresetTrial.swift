@@ -168,8 +168,11 @@ import SwiftUI
     /// What every included photo misses. The bar says it once, so the tiles don’t.
     private(set) var missingEverywhere = [String]()
 
+    private(set) var transformNotice: String?
+
     /// “3 without White Balance”, or how many miss something when that differs.
     var partial: String? {
+        if let transformNotice { return transformNotice }
         guard summary.partial > 0 else { return nil }
         let missing = Set(positions.map { plan[$0].missing }.filter { !$0.isEmpty })
         if !missingEverywhere.isEmpty { return "Without \(missingEverywhere.joined(separator: ", "))" }
@@ -250,6 +253,7 @@ import SwiftUI
     }
 
     private func review() {
+        transformNotice = nil
         guard !plan.isEmpty else {
             positions = []
             missingEverywhere = []
@@ -264,6 +268,15 @@ import SwiftUI
         var indices = [Int](repeating: 0, count: candidates.count)
         summary = sg_preset_review(candidates, candidates.count, temporary == nil && pinned != nil && planned == pinned?.reading, &indices)
         positions = Array(indices.prefix(summary.included))
+        // An omitted setting can be the only change. Count those photos
+        // even though Apply has nothing to write for them.
+        if let showing, planned == showing.reading {
+            transformNotice = showing.transformNotice(on: plan.indices.compactMap { i in
+                guard !candidates[i].excluded, !candidates[i].unavailable,
+                      plan[i].skip == nil || plan[i].skip == .unchanged else { return nil }
+                return items[i]
+            })
+        }
         let first = positions.first.map { plan[$0].missing } ?? []
         missingEverywhere = positions.allSatisfy { plan[$0].missing == first } ? first : []
     }

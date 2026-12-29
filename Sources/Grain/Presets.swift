@@ -143,6 +143,10 @@ package struct Preset: Identifiable, Sendable {
             ("Vertical", ["PerspectiveVertical"]),
             ("Horizontal", ["PerspectiveHorizontal"]),
             ("Aspect", ["PerspectiveAspect"]),
+            ("Rotate", ["PerspectiveRotate"]),
+            ("Scale", ["PerspectiveScale"]),
+            ("X", ["PerspectiveX"]),
+            ("Y", ["PerspectiveY"]),
             ("Transform", ["Perspective"]),
             ("Vignette", ["PostCropVignette"]),
             ("Glow", ["Glow"]),
@@ -180,8 +184,13 @@ package struct Preset: Identifiable, Sendable {
     // A preset has no aspect ratio until it is applied to a photo.
     private static let manual: Set<String> = ["PerspectiveRotate", "PerspectiveScale", "PerspectiveX", "PerspectiveY"]
 
-    private func translated(_ size: CGSize) -> [String: Double]? {
+    private func dimensions(of photo: Photo) -> TurnedSize {
+        TurnedSize(upright: sourceSize ?? photo.uprightSize, turns: photo.edits.turns)
+    }
+
+    private func translated(_ turned: TurnedSize) -> [String: Double]? {
         guard !Self.manual.isDisjoint(with: controls.keys) else { return [:] }
+        let size = turned.size
         var angle = controls["PerspectiveRotate"] ?? 0, scale = controls["PerspectiveScale"] ?? 100
         var x = controls["PerspectiveX"] ?? 0, y = controls["PerspectiveY"] ?? 0
         guard sg_preset_transform(size.width, size.height, &angle, &scale, &x, &y) else { return nil }
@@ -189,8 +198,28 @@ package struct Preset: Identifiable, Sendable {
     }
 
     package func support(on photo: Photo) -> (supported: [String], unsupported: [String]) {
-        guard translated(sourceSize ?? photo.uprightSize) == nil else { return (supported, unsupported) }
+        guard translated(dimensions(of: photo)) == nil else { return (supported, unsupported) }
         return (supported.filter { !Self.manual.contains($0) }, unsupported + supported.filter(Self.manual.contains))
+    }
+
+    /// A preset's four manual settings travel together. Only the destination
+    /// can tell us whether Develop would zoom in to fill the corners.
+    package func transformNotice(on targets: @autoclosure () -> [Photo]) -> String? {
+        let always = unsupported.filter { $0.hasPrefix("Perspective") }
+        let manual = supported.filter(Self.manual.contains)
+        guard !always.isEmpty || !manual.isEmpty else { return nil }
+        let photos = targets()
+        guard !photos.isEmpty else { return nil }
+        let missed = manual.isEmpty ? 0 : photos.count { translated(dimensions(of: $0)) == nil }
+        func notice(_ keys: [String], _ count: Int) -> String? {
+            guard count > 0, !keys.isEmpty else { return nil }
+            let names = Self.labels(keys).formatted(.list(type: .and))
+            let number = photos.count == 1 ? "this photo" : "\(count) of \(photos.count) photos"
+            return "\(names) left out on \(number)."
+        }
+        if missed == photos.count { return notice(always + manual, missed) }
+        let parts = [notice(manual, missed), notice(always, photos.count)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
     package struct LensReport: Encodable, Sendable {
@@ -269,7 +298,7 @@ package struct Preset: Identifiable, Sendable {
         }
         controls = settings
         if width > 0, height > 0 {
-            sourceSize = orientation > 4 ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+            sourceSize = Photo.uprightSize(width: width, height: height, orientation: orientation)
         }
         adaptedControls = adapted
         if info.treatment {
@@ -341,13 +370,18 @@ package struct Preset: Identifiable, Sendable {
     }
 
     package func apply(to photo: inout Photo) {
-        let size = photo.uprightSize
+        let size = dimensions(of: photo)
         apply(to: &photo.edits, raw: photo.isRaw, size: size)
         if let size = saved?.cropSize { photo.adoptCrop(from: size) }
         if saved == nil, photo.edits.finishing == FinishingEdits() { photo.edits.finishing = nil }
     }
 
     package func apply(to edits: inout Edits, raw: Bool = false, size: CGSize? = nil) {
+        let turned = TurnedSize(upright: sourceSize ?? size ?? .zero, turns: edits.turns)
+        apply(to: &edits, raw: raw, size: turned)
+    }
+
+    private func apply(to edits: inout Edits, raw: Bool, size: TurnedSize) {
         if let saved {
             let groups = saved.applicable(raw: raw)
             edits.apply(saved.edits, groups: groups.subtracting([.masks]))
@@ -367,7 +401,7 @@ package struct Preset: Identifiable, Sendable {
         // Treatment may clear a neutral Basic record. Apply it first so
         // explicitly supplied zero sliders survive in either field order.
         if let mono = controls[Self.grayscale] { Self.assign(Self.grayscale, mono, to: &edits) }
-        let manual = translated(sourceSize ?? size ?? .zero)
+        let manual = translated(size)
         for (key, value) in controls where key != Self.grayscale {
             if Self.manual.contains(key) {
                 if let adjusted = manual?[key] { Self.assign(key, adjusted, to: &edits) }

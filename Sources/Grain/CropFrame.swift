@@ -128,16 +128,28 @@ extension CropFrame {
     }
 }
 
+/// The whole photo on the axes used by Transform, before cropping.
+struct TurnedSize {
+    let size: CGSize
+
+    init(upright: CGSize, turns: Int) {
+        size = turns % 2 == 0 ? upright : CGSize(width: upright.height, height: upright.width)
+    }
+}
+
 extension Photo {
+    static func uprightSize(width: Int, height: Int, orientation: Int) -> CGSize {
+        (5...8).contains(orientation) ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+    }
+
     /// Width and height the right way up, before the edits. The catalogue only has them as the sensor lies.
     package var uprightSize: CGSize {
-        (5...8).contains(exifOrientation ?? orientationRead ?? 1) ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+        Self.uprightSize(width: width, height: height, orientation: exifOrientation ?? orientationRead ?? 1)
     }
 
     /// The same with its quarter turns and its crop. Only the shape counts here.
     package var shownSize: CGSize {
-        let size = uprightSize
-        return edits.cropFrame(photo: edits.turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)).size
+        edits.cropFrame(photo: TurnedSize(upright: uprightSize, turns: edits.turns).size).size
     }
 
     /// What a copied crop was made for. Sizes arrive only once Add has read the photo.
@@ -169,7 +181,7 @@ extension Photo {
     /// Keep its shape here instead of stretching it to this one's.
     package mutating func adoptCrop(from source: CGSize) {
         guard edits.framing != nil, let cropSize else { return }
-        func shown(_ size: CGSize) -> CGSize { edits.turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width) }
+        func shown(_ size: CGSize) -> CGSize { TurnedSize(upright: size, turns: edits.turns).size }
         let old = shown(source), new = shown(cropSize)
         guard abs(old.width / old.height - new.width / new.height) > 0.005 else { return }
         edits.setCrop(edits.cropFrame(photo: old).moved(to: new))

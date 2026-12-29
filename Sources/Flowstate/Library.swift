@@ -482,7 +482,7 @@ final class Library {
         let unread = session.items.indices.filter { session.plan[$0].skip == .unread && !session.excluded.contains(session.items[$0].id) }
         if !unread.isEmpty { readOrientation(of: unread.map { session.items[$0] }) }
         reportSkipped(session.count(.offline, .unreadable), unread: unread.count,
-                      after: "Applied \(preset.name) to \(photoCountLabel(changes.count)).")
+                      after: session.transformNotice ?? "Applied \(preset.name) to \(photoCountLabel(changes.count)).")
         appliedTrial = session
         endTrial()
         Task { [weak self] in
@@ -1942,14 +1942,15 @@ final class Library {
         select(next, extending: extend || keepsSelection(next.id))
     }
 
-    func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, _ update: @escaping (inout Photo) -> Void) {
+    func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, report: (([Photo]) -> String?)? = nil,
+                _ update: @escaping (inout Photo) -> Void) {
         guard canChangeSelection else { return }
         let ids = targets ?? selected
         let all = model.positions(ids)
         let indices = editsOnly ? all.filter { canEdit(photos[$0]) } : all
         let changed = updated(indices, update)
-        if editsOnly { reportSkipped(all.count - indices.count) }
         saveChanges(at: indices, changed, editsOnly: editsOnly)
+        if editsOnly { reportSkipped(all.count - indices.count, after: report?(changed) ?? "") }
     }
 
     // Keep unchanged rows out of both the write and its Undo, including mixed selections.
