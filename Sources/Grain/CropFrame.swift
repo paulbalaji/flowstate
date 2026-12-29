@@ -118,7 +118,7 @@ extension CropFrame {
     }
 
     /// The same crop on another photo. Its shape stays, also between upright and level photos.
-    fileprivate func moved(to other: CGSize) -> CropFrame {
+    func moved(to other: CGSize) -> CropFrame {
         let scale = (other.width * other.height / (photo.width * photo.height)).squareRoot()
         var next = frame
         (next.x, next.y) = (frame.x / photo.width * other.width, frame.y / photo.height * other.height)
@@ -128,16 +128,31 @@ extension CropFrame {
     }
 }
 
+/// The whole photo on the axes used by Transform, before cropping.
+struct TurnedSize {
+    let size: CGSize
+
+    let orientation: Int
+
+    init(upright: CGSize, turns: Int, orientation: Int = 1) {
+        self.orientation = orientation
+        size = turns % 2 == 0 ? upright : CGSize(width: upright.height, height: upright.width)
+    }
+}
+
 extension Photo {
+    static func uprightSize(width: Int, height: Int, orientation: Int) -> CGSize {
+        (5...8).contains(orientation) ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+    }
+
     /// Width and height the right way up, before the edits. The catalogue only has them as the sensor lies.
     package var uprightSize: CGSize {
-        (5...8).contains(exifOrientation ?? orientationRead ?? 1) ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+        Self.uprightSize(width: width, height: height, orientation: exifOrientation ?? orientationRead ?? 1)
     }
 
     /// The same with its quarter turns and its crop. Only the shape counts here.
     package var shownSize: CGSize {
-        let size = uprightSize
-        return edits.cropFrame(photo: edits.turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)).size
+        edits.cropFrame(photo: TurnedSize(upright: uprightSize, turns: edits.turns).size).size
     }
 
     /// What a copied crop was made for. Sizes arrive only once Add has read the photo.
@@ -159,19 +174,4 @@ extension Photo {
         if exifOrientation == nil { orientationRead = other.exifOrientation ?? other.orientationRead }
     }
     package mutating func forgetOrientation() { orientationRead = nil }
-
-    package mutating func take(_ groups: Set<EditGroup>, from source: Photo) {
-        edits.apply(source.edits, groups: groups)
-        if groups.contains(.crop), let size = source.cropSize { adoptCrop(from: size) }
-    }
-
-    /// A crop from another photo or a preset is saved relative to the sides of the photo it was made for.
-    /// Keep its shape here instead of stretching it to this one's.
-    package mutating func adoptCrop(from source: CGSize) {
-        guard edits.framing != nil, let cropSize else { return }
-        func shown(_ size: CGSize) -> CGSize { edits.turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width) }
-        let old = shown(source), new = shown(cropSize)
-        guard abs(old.width / old.height - new.width / new.height) > 0.005 else { return }
-        edits.setCrop(edits.cropFrame(photo: old).moved(to: new))
-    }
 }

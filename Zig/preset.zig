@@ -11,7 +11,7 @@ const Node = file.Node;
 const Str = []const u8;
 const Allocator = std.mem.Allocator;
 const invalid = error.InvalidPreset;
-pub const process = "15.4";
+const process = "15.4";
 
 fn is(x: Str, y: Str) bool {
     return std.mem.eql(u8, x, y);
@@ -88,12 +88,6 @@ fn curve(a: Allocator, node: *const Node) !d.Curve {
     return .{ .points = (try a.dupe(Point, points[0..count])).ptr, .count = count };
 }
 
-fn slider(s: *d.Settings, node: *const Node) !bool {
-    const found = try visitSliders(s, Read{ .key = canonical(node.key), .node = node });
-    if (found and std.mem.startsWith(u8, node.key, "Glow")) s.glow.count = 1;
-    return found;
-}
-
 const Read = struct {
     key: Str,
     node: *const Node,
@@ -113,8 +107,8 @@ const Read = struct {
     }
 };
 
-// A reader stops at its key. The writer visits the same controls in order.
-pub fn visitSliders(s: *d.Settings, visitor: anytype) !bool {
+fn slider(s: *d.Settings, node: *const Node) !bool {
+    const input = Read{ .key = canonical(node.key), .node = node };
     const Field = struct { Str, *f32, f64, f64 };
     const cal = &s.calibration;
     const g = &s.glow.entries[0];
@@ -140,34 +134,34 @@ pub fn visitSliders(s: *d.Settings, visitor: anytype) !bool {
         .{ "Glow", &g.amount, 0, 100 },                                   .{ "GlowRange", &g.range, 0, 100 },                                       .{ "GlowSpread", &g.spread, 0, 100 },
         .{ "GlowWarmth", &g.warmth, -100, 100 },                          .{ "GlowDirection", &g.direction, -180, 180 },                            .{ "GlowDirectionalSoftness", &g.softness, 0, 100 },
     };
-    for (fields) |f| if (try visitor.field(f[0], f[1], f[2], f[3])) return true;
+    for (fields) |f| if (try input.field(f[0], f[1], f[2], f[3])) return true;
     inline for (.{ "Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta" }, 0..) |band, i| {
-        if (try visitor.field("HueAdjustment" ++ band, &s.mixer[i].hue, -100, 100) or
-            try visitor.field("SaturationAdjustment" ++ band, &s.mixer[i].saturation, -100, 100) or
-            try visitor.field("LuminanceAdjustment" ++ band, &s.mixer[i].luminance, -100, 100) or
-            try visitor.field("GrayMixer" ++ band, &s.grey_mix[i], -100, 100)) return true;
+        if (try input.field("HueAdjustment" ++ band, &s.mixer[i].hue, -100, 100) or
+            try input.field("SaturationAdjustment" ++ band, &s.mixer[i].saturation, -100, 100) or
+            try input.field("LuminanceAdjustment" ++ band, &s.mixer[i].luminance, -100, 100) or
+            try input.field("GrayMixer" ++ band, &s.grey_mix[i], -100, 100)) return true;
     }
     inline for (.{ "Shadow", "Midtone", "Highlight", "Global" }, 0..) |zone, i| {
-        if (try visitor.field("ColorGrade" ++ zone ++ "Hue", &s.grading[i].hue, 0, 360) or
-            try visitor.field("ColorGrade" ++ zone ++ "Sat", &s.grading[i].saturation, 0, 100) or
-            try visitor.field("ColorGrade" ++ zone ++ "Lum", &s.grading[i].luminance, -100, 100)) return true;
+        if (try input.field("ColorGrade" ++ zone ++ "Hue", &s.grading[i].hue, 0, 360) or
+            try input.field("ColorGrade" ++ zone ++ "Sat", &s.grading[i].saturation, 0, 100) or
+            try input.field("ColorGrade" ++ zone ++ "Lum", &s.grading[i].luminance, -100, 100)) return true;
     }
     inline for (.{ "Left", "Top", "Right", "Bottom" }, 0..) |edge, i| {
-        if (try visitor.field("Crop" ++ edge, &s.crop[i], 0, 1)) return true;
+        if (try input.field("Crop" ++ edge, &s.crop[i], 0, 1)) return true;
     }
-    return try visitor.field("GlowStyle", &g.style, 0, 4) or
-        try visitor.field("PostCropVignetteStyle", &s.vignette_style, 1, 3) or
-        try visitor.field("CropAngle", &s.straighten, -45, 45);
+    return try input.field("GlowStyle", &g.style, 0, 4) or
+        try input.field("PostCropVignetteStyle", &s.vignette_style, 1, 3) or
+        try input.field("CropAngle", &s.straighten, -45, 45);
 }
 
-pub const channels = [_]Str{ "ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue" };
+const channels = [_]Str{ "ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue" };
 fn channel(key: Str) ?usize {
     for (channels, 0..) |name, i| if (is(key, name)) return i;
     return null;
 }
 
 const Alias = struct { old: Str, current: Str };
-pub const aliases = [_]Alias{
+const aliases = [_]Alias{
     .{ .old = "SplitToningShadowHue", .current = "ColorGradeShadowHue" },
     .{ .old = "SplitToningShadowSaturation", .current = "ColorGradeShadowSat" },
     .{ .old = "SplitToningHighlightHue", .current = "ColorGradeHighlightHue" },
@@ -466,9 +460,12 @@ const Preset = struct {
         // Every setting of an untouched photo names a style. Zero is no glow.
         if (self.edits.glow.entries[0].amount == 0) self.edits.glow = .{};
         if (catalogue) {
-            if (!bad_crop and crop_fields == 4) {
+            // Classic leaves out edges at the full frame defaults in Settings.
+            const marked = is(root.value("HasCrop"), "true");
+            const left, const top, const right, const bottom = self.edits.crop;
+            if (!bad_crop and (crop_fields == 4 or (marked and crop_fields > 0)) and left < right and top < bottom) {
                 self.info.crop = true;
-            } else if (bad_crop or crop_fields != 0 or self.edits.straighten != 0 or is(root.value("HasCrop"), "true")) {
+            } else if (bad_crop or crop_fields != 0 or self.edits.straighten != 0 or marked) {
                 try self.record("Crop", false);
             }
         }
@@ -496,7 +493,16 @@ const Preset = struct {
             self.raw.exposure_ev = try scalar(node, -5, 5);
             return self.raw.exposure_ev;
         }
+        // Classic fixes the centre. Our perspective controls anchor an
+        // edge, so the same values move the corners in opposite directions.
+        if (oneOf(node.key, &.{ "PerspectiveVertical", "PerspectiveHorizontal", "PerspectiveAspect" }) and
+            try scalar(node, -100, 100) != 0) return null;
+        // The standalone reader has no destination dimensions to resolve
+        // offsets or to check for white corners.
+        if (self.source == .strict and oneOf(node.key, &.{ "PerspectiveRotate", "PerspectiveX", "PerspectiveY" }) and
+            try file.number(node.text) != 0) return null;
         if (!try slider(&self.edits, node)) return null;
+        if (std.mem.startsWith(u8, node.key, "Glow")) self.edits.glow.count = 1;
         return try file.number(node.text);
     }
 
@@ -580,6 +586,45 @@ const Preset = struct {
         self.raw.develop = &self.edits;
     }
 };
+
+// Classic measures offsets against 45% of the diagonal on the short
+// side. Positive Y moves up. The offset follows rotation and scaling.
+// Only translate axes here. A partial preset may rely on Scale already
+// present on the recipient, or fail with an offset that is already there.
+pub export fn sg_preset_axes(width: f64, height: f64, orientation: i64, degrees: *f64, scale: *f64, x: *f64, y: *f64) bool {
+    degrees.* = @round(degrees.* * 10) / 10;
+    scale.* = @round(scale.*);
+    if (degrees.* == 0 and x.* == 0 and y.* == 0) return true;
+    if (!(width > 0 and height > 0)) return false;
+    const factor = 0.45 * @sqrt(width * width + height * height) / @min(width, height);
+    x.* *= factor;
+    y.* *= -factor;
+    const axes = @import("render.zig").Axes.fromTag(orientation) orelse return false;
+    if (axes.swap) std.mem.swap(f64, x, y);
+    if (axes.reverse_x) x.* = -x.*;
+    if (axes.reverse_y) y.* = -y.*;
+    if (axes.mirrored()) degrees.* = -degrees.*;
+    return @abs(x.*) <= 100 and @abs(y.*) <= 100;
+}
+
+pub export fn sg_preset_inset(preset: *const Preset, width: f64, height: f64, orientation: i64, frame: *@import("crop_frame.zig").Frame) bool {
+    if (@import("render.zig").Axes.fromTag(orientation) == null or !(width > 0 and height > 0)) return false;
+    const s = &preset.edits;
+    var angle: f64 = s.rotation;
+    var scale: f64 = s.scale;
+    var x: f64 = s.offset_x;
+    var y: f64 = s.offset_y;
+    // Keep the sliders editable whenever the whole frame fits.
+    if (sg_preset_axes(width, height, orientation, &angle, &scale, &x, &y) and
+        @import("geometry.zig").sg_manual_fits(width, height, &.{
+            .rotation = @floatCast(angle),
+            .scale = @floatCast(scale),
+            .offset_x = @floatCast(x),
+            .offset_y = @floatCast(y),
+        })) return false;
+    frame.* = @import("crop_frame.zig").transformed(frame.*, width, height, angle, scale, x, y) orelse return false;
+    return true;
+}
 
 pub export fn sg_preset_read(bytes: ?[*]const u8, len: usize, out: ?*?*Preset) c_int {
     return sg_preset_translate(.strict, bytes, len, out);
@@ -853,13 +898,15 @@ test "preset keeps a mixed mask intact without applying its supported half" {
     const saved = copy.?.masks[0].unsupported.?;
     try std.testing.expectEqualStrings("Mask/Subject", saved.kind);
     try std.testing.expect(std.mem.indexOf(u8, saved.data, "Person") != null and std.mem.indexOf(u8, saved.data, "FullX") != null);
-    var pixels: [20 * 10 * 3]f32 = @splat(0.25);
+    var exposed: [3]f32 = @splat(0.5);
+    @import("rgb_develop.zig").expose(&exposed, -1);
+    var pixels: [20 * 10 * 3]f32 = @splat(0.5);
     var pic = d.Picture{ .width = 20, .height = 10, .pixels = &pixels, .full_long_edge = 20 };
     try d.apply(&pic, .{ .masks = copy }, std.testing.allocator);
     for (0..10) |y| for (0..20) |x| {
         const u = @as(f64, @floatFromInt(x)) - 9.5;
         const v = @as(f64, @floatFromInt(y)) - 4.5;
-        try std.testing.expectEqual(@as(f32, if (u * u + v * v < 25) 0.125 else 0.25), pixels[(y * 20 + x) * 3]);
+        try std.testing.expectEqual(@as(f32, if (u * u + v * v < 25) exposed[0] else 0.5), pixels[(y * 20 + x) * 3]);
     };
 }
 
@@ -894,4 +941,38 @@ test "a Glow preset projects a warm motion trail upwards" {
     const trail = picture[50 * w + 64];
     try std.testing.expect(trail[0] > trail[2] and trail[2] > 0.01);
     try std.testing.expectEqual(@as(f32, 0), picture[78 * w + 64][0]);
+}
+
+test "Classic default edges require HasCrop and a valid edge" {
+    const start_crop = "s={{ProcessVersion=\"15.4\", Exposure2012=1, ";
+    const Case = struct { fields: Str, crop: ?[4]f64 };
+    for ([_]Case{
+        .{ .fields = "HasCrop=true, CropLeft=0.2, CropRight=0.8, CropBottom=0.9", .crop = .{ 0.2, 0, 0.8, 0.9 } },
+        .{ .fields = "HasCrop=true, CropTop=0.1", .crop = .{ 0, 0.1, 1, 1 } },
+        .{ .fields = "HasCrop=true", .crop = null },
+        .{ .fields = "CropLeft=0.2", .crop = null },
+        .{ .fields = "HasCrop=true, CropLeft=0.2, CropRight=2", .crop = null },
+        .{ .fields = "HasCrop=true, CropLeft=0.8, CropRight=0.2", .crop = null },
+    }) |case| {
+        var buf: [256]u8 = undefined;
+        const input = try std.fmt.bufPrint(&buf, start_crop ++ "{s}}}", .{case.fields});
+        var handle: ?*Preset = null;
+        try std.testing.expectEqual(0, sg_preset_translate(.catalogue, input.ptr, input.len, &handle));
+        defer sg_preset_release(handle);
+        try std.testing.expectEqual(case.crop != null, handle.?.info.crop);
+        if (case.crop) |expected| try std.testing.expectEqual(expected, handle.?.edits.crop);
+    }
+}
+
+test "Lightroom manual perspective that would move the wrong edge stays out of presets" {
+    const input = start ++ "c:PerspectiveVertical=\"24\" c:PerspectiveHorizontal=\"-10\" c:PerspectiveScale=\"125\" c:PerspectiveRotate=\"0\">" ++ end;
+    var handle: ?*Preset = null;
+    try std.testing.expectEqual(0, sg_preset_translate(.xmp, input.ptr, input.len, &handle));
+    defer sg_preset_release(handle);
+    const s = sg_preset_settings(handle.?).develop.?;
+    try std.testing.expectEqual(0, s.vertical);
+    try std.testing.expectEqual(0, s.horizontal);
+    try std.testing.expectEqual(125, s.scale);
+    try std.testing.expectEqualStrings("PerspectiveVertical", std.mem.span(sg_preset_key(handle.?, false, 0).?));
+    try std.testing.expectEqualStrings("PerspectiveHorizontal", std.mem.span(sg_preset_key(handle.?, false, 1).?));
 }

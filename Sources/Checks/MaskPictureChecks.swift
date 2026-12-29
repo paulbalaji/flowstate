@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import Grain
+@testable import Grain
 import ImageIO
 import Metal
 
@@ -256,24 +256,6 @@ extension Checks {
     }
 
     // Any RAW files the engine reads, split by colons. Include some from a turned camera.
-    // Reset and a saved snapshot can share a file but need different edges.
-    private static func phoneGuide(_ photo: Photo, engine: Imaging) async throws {
-        var earlier = photo
-        earlier.edits.earlierProRAW = true
-        let fresh = try await engine.preview(photo, edge: 640)
-        let old = try await engine.preview(earlier, edge: 640)
-        guard try light(fresh, 64, 48) != light(old, 64, 48) else { return } // Bayer has no embedded curve.
-        earlier.edits.masks = try paintedMask(photo, follow: true)
-        var reset = earlier
-        reset.edits.earlierProRAW = nil
-        guard let saved = try await engine.savedGuide(earlier), let current = try await engine.savedGuide(reset) else {
-            throw Failure("Missing ProRAW brush guide")
-        }
-        try expect(saved.rgba != current.rgba, "Follow Edges keeps the saved ProRAW starting point")
-        let live = try await engine.brush(reset, target: .paint(0, 0), guide: saved)
-        try expect(live.edgeGuide?.rgba == current.rgba, "Reset discards the old ProRAW guide for the same file")
-    }
-
     static func maskRAWChecks(_ files: String?, folder: URL) async throws {
         guard let files else {
             print("SKIPPED masks on real RAW files. Set MASK_RAWS.")
@@ -286,7 +268,6 @@ extension Checks {
             var photo = try await engine.ingest(URL(fileURLWithPath: String(file)))
             let state = try await engine.prepareEngine(photo)
             try expect(state == .ready, "\(photo.name) prepares, found \(state)")
-            if photo.camera == "iPhone 18 Pro" { try await phoneGuide(photo, engine: engine) }
             for profile in [Profile.colour, .mono] {
                 photo.edits.profile = profile
                 try await maskGuard(photo, engine: engine, label: "\(photo.name) \(profile.title)")

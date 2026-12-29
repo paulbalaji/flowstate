@@ -367,26 +367,6 @@ pub const Frame = struct {
         return clamp(self.delta("exposure", i), -10, 10);
     }
 
-    // Raising Exposure on a finished photo keeps its white point, like the slider
-    // for the whole picture. Its hue follows the darkest and brightest channel.
-    fn expose(rgb: *[3]f32, ev: f32) void {
-        if (ev <= 0) {
-            const gain = @exp2(ev);
-            for (rgb) |*c| c.* *= gain;
-            return;
-        }
-        const lo = @min(rgb[0], rgb[1], rgb[2]);
-        const hi = @max(rgb[0], rgb[1], rgb[2]);
-        const dark = brightened(lo, ev);
-        const light = brightened(hi, ev);
-        const scale = if (hi > lo) (light - dark) / (hi - lo) else 0;
-        for (rgb) |*c| c.* = dark + (c.* - lo) * scale;
-    }
-
-    fn brightened(x: f32, ev: f32) f32 {
-        return if (x > 0 and x < 1) @floatCast(@import("rgb_develop.zig").brighten(x, @min(ev, 5))) else x;
-    }
-
     // Stops and relative white balance operate in the linear working space.
     // Absolute camera white balance has already run before Develop.
     pub fn gains(self: Frame, pic: *d.Picture, first: usize, end: usize) void {
@@ -394,7 +374,7 @@ pub const Frame = struct {
         for (pic.rows(first, end), first * pic.width..) |*rgb, i| {
             const ev = if (pic.camera == null) self.exposure(i) else 0;
             if (!wb) {
-                expose(rgb, ev);
+                @import("rgb_develop.zig").expose(rgb, ev);
                 continue;
             }
             // Relative white balance bends each channel between black and
@@ -413,7 +393,7 @@ pub const Frame = struct {
                 const x = value.*;
                 value.* = if (x > 0 and x < 1) x * gain[c] / (1 + x * (gain[c] - 1)) else x;
             }
-            if (ev != 0) expose(rgb, ev);
+            if (ev != 0) @import("rgb_develop.zig").expose(rgb, ev);
         }
     }
 };
@@ -469,6 +449,22 @@ pub const Set = struct {
             }
         }
         return self;
+    }
+
+    // The update list is built without opening the original. Matching
+    // selections have the same weight at every pixel, even on a lost drive.
+    pub fn lowersExposure(self: *const Set) bool {
+        for (self.masks) |mask| {
+            if (!mask.active() or mask.edits.exposure >= 0) continue;
+            var ev: f32 = 0;
+            for (self.masks) |other| {
+                if (other.active() and other.edits.exposure != 0 and mask.invert == other.invert and
+                    sameComponents(mask.components, other.components))
+                    ev += other.edits.exposure * (other.amount / 100);
+            }
+            if (ev < 0) return true;
+        }
+        return false;
     }
 
     pub fn markChanged(self: *Set) void {
@@ -664,7 +660,7 @@ test "an inverted linear gradient falls off like the one in Lightroom" {
 test "mask add, subtract and intersect stay distinct from overlapping exposures and zero edits" {
     const ramp = Component{ .shape = .{ .linear = .{ .start = .{ 0, 0 }, .end = .{ 1, 0 } } } };
     const edits = Edits{ .exposure = -1 };
-    const source = [_]f32{ 0.125, 0.125, 0.125 };
+    const source = [_]f32{ 0.5, 0.5, 0.5 };
     const cases = [_]struct { []const Mask, f32 }{
         .{ &.{}, 0 },
         .{ &.{.{ .components = &.{ramp}, .amount = 0, .edits = edits }}, 0 },
@@ -680,7 +676,9 @@ test "mask add, subtract and intersect stay distinct from overlapping exposures 
         var actual = source;
         var pic = d.Picture{ .pixels = &actual, .width = 1, .height = 1, .full_long_edge = 1 };
         try d.apply(&pic, .{ .masks = &set }, std.testing.allocator);
-        if (case[1] == 0) try std.testing.expectEqualSlices(f32, &source, &actual) else try std.testing.expectApproxEqAbs(0.125 * @exp2(-case[1]), actual[0], 0.00001);
+        var expected = source;
+        @import("rgb_develop.zig").expose(&expected, -case[1]);
+        if (case[1] == 0) try std.testing.expectEqualSlices(f32, &source, &actual) else try std.testing.expectApproxEqAbs(expected[0], actual[0], 0.00001);
     }
 }
 

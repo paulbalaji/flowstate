@@ -1,7 +1,7 @@
 import AppKit
 import CryptoKit
 @testable import Flowstate
-import Grain
+@testable import Grain
 import SQLite3
 
 // Imports and Finder moves survive Undo. Compare the editable state by original

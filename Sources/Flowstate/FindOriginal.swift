@@ -13,7 +13,7 @@ extension OriginalMatch {
     // export the file itself shows that edit, so show today's edit beside it.
     var comparison: Photo {
         var item = photo
-        if !exact { item.edits = record?.edits ?? photo.edits.withoutAdjustments }
+        if !exact { item.edits = record?.edits ?? Edits() }
         return item
     }
 }

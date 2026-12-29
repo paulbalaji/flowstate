@@ -40,11 +40,11 @@ fn develop(src: RGB, matrix: *const Matrix) RGB {
 }
 
 pub fn cameraFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, neutral: [3]f64) ![]Camera {
-    return decodeFrame(allocator, data, rotated, neutral, false, .{}, null);
+    return decodeFrame(allocator, data, rotated, neutral, false, .{}, null, null);
 }
 
-pub fn relativeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, neutral: [3]f64, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model) ![]Camera {
-    return decodeFrame(allocator, data, rotated, neutral, true, noise, model);
+pub fn relativeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, neutral: [3]f64, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
+    return decodeFrame(allocator, data, rotated, neutral, true, noise, model, shadows);
 }
 
 // Compute all replacements from the original sites before applying any.
@@ -114,12 +114,13 @@ fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !void 
     for (patches.items) |patch| raw[patch.index] = patch.value;
 }
 
-fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, neutral: [3]f64, comptime relative: bool, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model) ![]Camera {
+fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, neutral: [3]f64, comptime relative: bool, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
     const frame = try pages.buffer(allocator, Camera, width * height);
     errdefer pages.discard(allocator, frame);
     {
         const raw = try mosaic.decode(allocator, data);
         defer pages.discard(allocator, raw);
+        if (shadows) |grid| try grid.capture(allocator, raw, width, width, height, 512, 16383, false);
         if (std.mem.indexOfScalar(u16, raw, 0) != null) {
             // Require the Q3 FixBadPixelsConstant opcode (zero, RGGB).
             _ = try dng.q3Calibration(data);
@@ -213,7 +214,7 @@ pub fn main(init: std.process.Init) !void {
     const geometry = try dng.q3Geometry(data);
     const calibration = try dng.q3Calibration(data);
     const pixels = if (relative)
-        try relativeFrame(std.heap.page_allocator, data, false, calibration.neutral, .{}, null)
+        try relativeFrame(std.heap.page_allocator, data, false, calibration.neutral, .{}, null, null)
     else
         try cameraFrame(std.heap.page_allocator, data, false, calibration.neutral);
     defer std.heap.page_allocator.free(pixels);
