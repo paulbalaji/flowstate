@@ -900,6 +900,19 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
         owner.performActionForItem(at: owner.index(of: item))
         try nextTurn(name)
     }
+    func undo() throws {
+        let event = try stage.keyEvent(6, "z", .command)
+        if try stage.window.handles(event, in: lib) { return }
+        // Behind other apps the Edit menu has no key window to target.
+        let items = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
+        guard let item = items.first(where: { $0.action == Selector(("undo:")) }), let menu = item.menu else {
+            throw Failure("No Undo command")
+        }
+        let target = item.target
+        defer { item.target = target }
+        item.target = stage.window
+        guard menu.performKeyEquivalent(with: event) else { throw Failure("Undo did not receive ⌘Z") }
+    }
     var problems = [String]()
     func rectangle(_ edits: Edits) throws -> CropFrame {
         let size = edits.turns % 2 == 0 ? CGSize(width: 1800, height: 1200) : CGSize(width: 1200, height: 1800)
@@ -915,7 +928,8 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
     if !stage.spoken.contains(full.name) { try stage.click("Presets") }
     try waitFor("No tilt preset") { stage.spoken.contains(full.name) }
     enum Route: CaseIterable {
-        case saved, savedTrial, scale, xmp, trial, paste, sync, menu, previous, crop, cropTrial, turn, turnInCrop
+        // Exercise the menu before Try temporarily takes over ⌘Z.
+        case saved, scale, xmp, paste, sync, menu, previous, crop, savedTrial, trial, cropTrial, turn, turnInCrop
         case snapshot, copy, autoSync, catalogue
     }
     let states = TransformCase.allCases
@@ -986,7 +1000,7 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
                           try rectangle(actual) == rectangle(original.edits) else {
                         throw Failure("Wrong virtual copy of \(state): \(stage.state), \(lib.active?.edits.turns ?? -1), \(lib.error ?? "")")
                     }
-                    try stage.key(6, "z", .command)
+                    try undo()
                     try nextTurn("Undo virtual copy")
                     guard try edits(lib) == before else { throw Failure("Undo changed the originals or kept a copy of \(state)") }
                 } else {
@@ -1124,7 +1138,7 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
             }
         }
         if turning || [.crop, .cropTrial, .trial, .savedTrial].contains(route) {
-            try stage.key(6, "z", .command)
+            try undo()
             try nextTurn("Undo \(route)")
             if try edits(lib) != before { problems.append("One Undo did not restore \(route)") }
         }
