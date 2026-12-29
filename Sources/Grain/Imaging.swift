@@ -338,7 +338,7 @@ package actor Imaging {
         if photo.isRaw {
             let image = try developProxy(proxy, photo: photo, edge: 640, geometryOnly: false)
             // A finished JPEG has already lost the highlights. Never remember it as the preset's result.
-            if photo.edits.masks?.changesExposure == true {
+            if photo.edits.masks?.changesExposure() == true {
                 try Task.checkCancellation()
                 await draft(Preview(image))
                 return nil
@@ -1308,7 +1308,7 @@ package actor Imaging {
             }
             if photo.isRaw {
                 // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
-                if edge == 640, !geometryOnly, edits.masks?.changesExposure == true {
+                if edge == 640, !geometryOnly, edits.masks?.changesExposure() == true {
                     if let frame = prepared ?? engine.frame(photo) { return try develop(frame, edits: edits, edge: edge) }
                     if let stamp = try? await photo.askStamp(), !stamp.placeholder {
                         return try develop(await tileOriginal(photo).repaired(edits.repairs), edits: edits, edge: edge)

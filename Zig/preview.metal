@@ -550,6 +550,13 @@ float localLimit(float delta, float space) {
     float a = delta * delta, b = space * space;
     return delta * space / sqrt(sqrt(a * a + b * b));
 }
+// See darken in rgb_develop.zig. Preserve the middle channel's position.
+float3 darken(float3 v, float gain) {
+    float2 ends = float2(low(v), high(v)), t = saturate(ends);
+    float2 out = ends * gain * (1 + (1 - gain) * t * t * (2 * t - 1));
+    float scale = ends.y > ends.x ? (out.y - out.x) / (ends.y - ends.x) : 0;
+    return out.x + (v - ends.x) * scale;
+}
 // Raising Exposure and moving Whites follow the curves of the whole picture on
 // finished photos. See brighten in rgb_develop.zig and finishedWhites in develop_tone.zig.
 float localBrighten(float x, float ev) {
@@ -614,11 +621,11 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
         uint index = t.map.rows ? t.map.first + int(pos.x)*t.map.dx + int(pos.y)*t.map.dy : 0;
         v = (features & (1u << 25)) ? nativeColour(v,t,localGain(edits),index) : camera(v,t,localGain(edits),index);
     }
-    else if (features & (1u << 29))
-        v = transform(t.cameraMatrix, v);
-    else if (p.exposure <= 1)
-        v *= p.exposure;
-    if (!(features & 2) && p.exposure > 1) v = composite(t.sourceTone, v, false);
+    else {
+        if (features & (1u << 29)) v = transform(t.cameraMatrix, v);
+        if (p.exposure < 1) v = darken(v, p.exposure);
+        if (p.exposure > 1) v = composite(t.sourceTone, v, false);
+    }
     if (features & (1u << 30)) {
         for (uint c = 0; c < 3; ++c) v[c] = lookup(t.profileTone, v[c], false);
         float y = grey(v);
@@ -642,7 +649,7 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
             float strength = min(ev, 5.f), lo = low(v), hi = high(v);
             float dark = localBrighten(lo, strength), bright = localBrighten(hi, strength);
             v = dark + (v - lo) * (hi > lo ? (bright - dark) / (hi - lo) : 0.f);
-        } else if (finished) v *= exp2(ev);
+        } else if (finished && ev < 0) v = darken(v, exp2(ev));
     }
     // Where a mask changes nothing, use the table of the whole picture.
     if (early && edits.value[Contrast] != 0) {

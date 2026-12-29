@@ -29,7 +29,7 @@ typedef struct {
 size_t sg_masks_count(const struct sg_masks *set);
 // False when no mask would change a pixel. Then develop without the set.
 bool sg_masks_active(const struct sg_masks *set);
-bool sg_masks_change_exposure(const struct sg_masks *set);
+bool sg_masks_change_exposure(const struct sg_masks *set, bool lower_only);
 bool sg_masks_item(const struct sg_masks *set, size_t mask, sg_mask_item *out);
 // width and height are the photo's upright size before crop. Imported shapes need it.
 bool sg_masks_part(const struct sg_masks *set, size_t mask, size_t part, size_t width, size_t height, sg_mask_part *out);

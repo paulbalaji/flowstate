@@ -60,8 +60,10 @@ pub export fn sg_masks_active(set: ?*const m.Set) bool {
     return false;
 }
 
-pub export fn sg_masks_change_exposure(set: ?*const m.Set) bool {
-    if (set) |s| for (s.masks) |mask| if (mask.active() and mask.edits.exposure != 0) return true;
+pub export fn sg_masks_change_exposure(set: ?*const m.Set, lower_only: bool) bool {
+    for ((set orelse return false).masks) |mask| {
+        if (mask.active() and (mask.edits.exposure < 0 or (!lower_only and mask.edits.exposure > 0))) return true;
+    }
     return false;
 }
 

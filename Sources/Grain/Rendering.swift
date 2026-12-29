@@ -32,7 +32,7 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 5, in 0.5.0. Transform and Distortion left empty edges before.
         { photo, _ in photo.showsAnotherPart },
         // 6, in 0.7.0. Mask Exposure comes before highlight recovery, in both directions.
-        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true },
+        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure() == true },
         // 7, in 0.10.0. Follow Edges used to replay on filtered or repaired pixels.
         { photo, _ in
             if photo.phoneRAW && photo.proRAWColour == true && photo.modifiedGroups.isEmpty { return true }
@@ -44,6 +44,10 @@ package struct Rendering: Codable, Hashable, Sendable {
                 var item = sg_repair()
                 return (0..<repairs.count).contains { sg_spots_item(spots, $0, &item) && item.opacity > 0 }
             }) == true
+        },
+        // 8. Lowering Exposure protects highlights on finished pictures.
+        { photo, _ in
+            !photo.isRaw && (photo.edits.exposure < 0 || photo.edits.masks?.changesExposure(lowerOnly: true) == true)
         }
     ]
 

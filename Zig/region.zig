@@ -250,7 +250,7 @@ pub const Original = union(enum) {
                 var response: @import("develop_tone.zig").Table = undefined;
                 const ev = src.settings.exposure_ev;
                 if (ev > 0) rgb.buildExposure(&response, ev);
-                const job = rgb.Source{ .pixels = if (section) samples else src.pixels, .light = try rgb.lighting(src.settings), .response = if (ev > 0) &response else null };
+                const job = rgb.Source{ .pixels = if (section) samples else src.pixels, .light = try rgb.lighting(src.settings), .exposure = @floatCast(ev), .response = if (ev > 0) &response else null };
                 try d.parallel(pic, &job, rgb.Source.rows);
                 if (src.settings.profile) |profile| try d.apply(pic, profile.*, allocator);
             },

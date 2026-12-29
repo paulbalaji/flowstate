@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Lowering Exposure in Basic or a mask keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos. Choose **After update** to review affected edits. Open the **before v8** backup to go back to the previous version.
 - iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. Auto tone, Auto white balance and the eyedropper use those colours too. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.
 - Saving edited Grid previews takes less time when the preview folder is full of small files.
 - When JPEG and JPEG + RAW show the same photo, switching between them keeps the preview on screen.

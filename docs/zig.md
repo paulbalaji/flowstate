@@ -61,6 +61,8 @@ Two differences aren't listed: JPEGs decode up to 2 levels differently since 0.4
 
 Version 7 keeps the earlier Colour response on edited ProRAW photos and their saved snapshots. A verified older reduction can rule out Bayer for the Colour change. A linear reduction without a map needs the original, so After update waits for the next verified read and uses the edits saved at upgrade. The choice follows the edits through Undo and virtual copies. It isn’t a setting that Paste or Sync can send. Metering, mask guides and previews start from the response saved with the edit, even when they strip out the adjustments. Before and Reset start fresh. The version alone invalidates saved pictures and reductions. Linear ProRAW reductions now carry the curve, map and any quarter turn already applied to the pixels.
 
+Version 8 lists finished pictures with negative Exposure in Basic or an active mask. Earlier versions darkened bright skies by the same factor as shadows.
+
 ### Saved previews
 
 `PreviewKey` names a preview by the hash of the original, the rendering version, the kind of source and the edits. Edits at their defaults don't count, so **add a new group of settings to `PreviewKey.defaults`**. The grid saves a quicker picture of a noisy RAW as `quick_`, because the exact one takes up to ten times as long.
@@ -91,7 +93,7 @@ A mask record is one JSON value for saving, Copy, Sync and Undo. This one darken
 - IDs are unique among siblings and survive moves and edits. A duplicate gets a new one. The first component always starts the selection. A group holds components and no further groups.
 - Add is a union, subtract multiplies by the complement, intersect multiplies. Inverting a linear gradient swaps its ends, as in Lightroom, so the slow part of the falloff changes sides. Everything else inverts to the complement.
 - Masks add their weighted amounts before each stage. `Edits.strength` in [masks.zig](../Zig/masks.zig) converts local Sharpness, Clarity and Dehaze to the global scale first. The factors come from Lightroom sweeps.
-- On RAW photos the Exposure of all masks joins Basic Exposure before white recovery and the camera curve. Recovery still weighs the original sensor values. A finished picture keeps its white point.
+- On RAW photos the Exposure of all masks joins Basic Exposure before white recovery and the camera curve. Recovery still weighs the original sensor values. On finished pictures Basic and masks use the same highlight protection, first for Basic and then for the combined mask amounts.
 - Raising Whites in a mask brightens all tones alike and rolls off at white. Classic gave 1.18 times the light at +25 and 1.37 at +50. Larger amounts are extrapolated.
 - A record from a newer version is locked: keep its bytes and don't edit. If an edit fails, the caller keeps the previous record.
 - An imported mask with one unsupported field is left out whole, with its name and reason, because half a mask is a different edit. Negative Sharpness and local Hue are unsupported.

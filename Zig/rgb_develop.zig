@@ -192,7 +192,7 @@ const to_xyz = [9]f64{
 // A finished picture already has a white point. Increase the ratio of
 // light to remaining headroom, keeping both endpoints fixed. The toe,
 // midtone gain and breadth of the shoulder follow the grey wedge.
-pub fn brighten(x: f64, ev: f64) f64 {
+fn brighten(x: f64, ev: f64) f64 {
     // Start at the nominal gain near black, then lift the shadows
     // smoothly towards the measured strength at middle grey.
     const toe = x * (165 + 55 * ev);
@@ -210,12 +210,34 @@ pub fn buildExposure(table: *tone.Table, ev: f64) void {
     }
 }
 
-// Combine negative exposure and white balance in one matrix. The
-// picture is already balanced, so 6500 K and 0 mean as it is. Scaling the
-// Bradford cones moves the chosen white to that point.
+// At half light keep the gain in stops. Bend it smoothly towards white,
+// where the fraction of light lost is squared. Limit the bend so each
+// channel can still carry white balance outside the unit range.
+fn darken(x: f32, gain: f32) f32 {
+    const t = std.math.clamp(x, 0, 1);
+    return x * gain * (1 + (1 - gain) * t * t * (2 * t - 1));
+}
+
+fn brightened(x: f32, ev: f32) f32 {
+    return if (x > 0 and x < 1) @floatCast(brighten(x, @min(ev, 5))) else x;
+}
+
+// Keep the middle channel in the same position between the two extremes.
+pub fn expose(rgb: *[3]f32, ev: f32) void {
+    if (ev == 0) return;
+    const lo = @min(rgb[0], rgb[1], rgb[2]);
+    const hi = @max(rgb[0], rgb[1], rgb[2]);
+    const gain = @exp2(ev);
+    const dark = if (ev < 0) darken(lo, gain) else brightened(lo, ev);
+    const light = if (ev < 0) darken(hi, gain) else brightened(hi, ev);
+    const scale = if (hi > lo) (light - dark) / (hi - lo) else 0;
+    for (rgb) |*c| c.* = dark + (c.* - lo) * scale;
+}
+
+// The picture is already balanced. Scaling the Bradford cones moves
+// its white to the chosen point. Exposure follows this transform.
 pub fn lighting(edits: Settings) !?[3]@Vector(3, f32) {
-    const gain = @exp2(@min(0, edits.exposure_ev));
-    if (gain == 1 and edits.temperature == 6500 and edits.tint == 0) return null;
+    if (edits.temperature == 6500 and edits.tint == 0) return null;
     const from = try wb.sliderCones(edits.temperature, edits.tint);
     const to = try wb.sliderCones(6500, 0);
     var columns: [3]@Vector(3, f32) = undefined;
@@ -223,7 +245,7 @@ pub fn lighting(edits: Settings) !?[3]@Vector(3, f32) {
         var unit = [3]f64{ 0, 0, 0 };
         unit[i] = 1;
         var cone = wb.multiply(wb.bradford_matrix, wb.multiply(to_xyz, unit));
-        for (&cone, from, to) |*c, a, b| c.* *= gain * b / a;
+        for (&cone, from, to) |*c, a, b| c.* *= b / a;
         const rgb = try wb.solveLinear(to_xyz, try wb.solveLinear(wb.bradford_matrix, cone));
         column.* = .{ @floatCast(rgb[0]), @floatCast(rgb[1]), @floatCast(rgb[2]) };
     }
@@ -239,6 +261,7 @@ pub const Source = struct {
     pixels: []const Pixel,
     light: ?[3]@Vector(3, f32),
     response: ?*const tone.Table,
+    exposure: f32 = 0,
 
     pub fn rows(self: *const Source, picture: *stages.Picture, first: usize, end: usize) void {
         const table = &sdr.tables().decode;
@@ -258,7 +281,11 @@ pub const Source = struct {
                 rgb.* = sum;
             }
         }
-        if (self.response) |response| tone.endpointRows(response, picture, first, end);
+        if (self.response) |response| {
+            tone.endpointRows(response, picture, first, end);
+        } else if (self.exposure < 0) {
+            for (picture.rows(first, end)) |*rgb| expose(rgb, self.exposure);
+        }
     }
 };
 
@@ -296,6 +323,19 @@ test "RGB pictures keep every code without edits and brighten middle grey before
         for (one[0][0..3]) |v| try std.testing.expectApproxEqAbs(target, sdr.tables().decode[v], 0.003);
     }
     try std.testing.expectEqual(8, sg_rgb_look(&source, 2, 1, 2, &.{ .exposure_ev = 5.1 }, &out, 2, 1));
+}
+
+test "lowering exposure preserves separation in a bright blue sky and protects white" {
+    const sky = [3]f64{ 0.4, 0.6, 0.8 };
+    const source = [_]Pixel{
+        .{ sdr.proPhoto(sky[0]), sdr.proPhoto(sky[1]), sdr.proPhoto(sky[2]), 65535 },
+        @splat(65535),
+    };
+    var out: [2]Pixel = undefined;
+    try std.testing.expectEqual(0, sg_rgb_look(&source, 2, 1, 2, &.{ .exposure_ev = -1 }, &out, 2, 1));
+    const linear = &sdr.tables().decode;
+    try std.testing.expect(linear[out[1][0]] > 0.7);
+    try std.testing.expect(linear[out[0][2]] / linear[out[0][0]] > sky[2] / sky[0] + 0.1);
 }
 
 test "RGB white balance warms with Temp, turns magenta with Tint and holds at the ends" {

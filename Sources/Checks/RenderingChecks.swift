@@ -67,7 +67,7 @@ extension Checks {
         add(1, jpeg, "a turn", false) { $0.turns = 1 }
         add(1, jpeg, "a square crop", false) { $0.crop = .square }
         add(1, jpeg, "a crop", false) { $0.framing = inset }
-        add(1, jpeg, "a lower Exposure", false) { $0.exposure = -0.7 }
+        add(1, jpeg, "a lower Exposure", true) { $0.exposure = -0.7 }
         add(1, jpeg, "Contrast", true) { $0.contrast = 1.3 }
         add(1, jpeg, "Tint", true) { $0.tint = 20 }
         add(1, jpeg, "a straightened crop", true) { $0.framing = CropFraming(rect: [0.15, 0.15, 0.8, 0.8], angle: 5) }
@@ -78,7 +78,7 @@ extension Checks {
         add(2, raw, "no edits", true)
         add(2, jpeg, "no edits", false)
         for (name, listed) in [("Standard", false), ("Monochrome", false), ("Vivid", true), ("Soft", true)] { add(2, jpeg, name, listed, profile: name) { $0.basic = BasicEdits() } }
-        add(2, jpeg, "a lower Exposure", false) { $0.exposure = -0.7 }
+        add(2, jpeg, "a lower Exposure", true) { $0.exposure = -0.7 }
         add(2, jpeg, "a higher Exposure", true) { $0.exposure = 0.7 }
         add(2, jpeg, "Contrast", false) { $0.contrast = 1.3 }
         add(2, jpeg, "Vibrance", true) { $0.vibrance = -0.4 }
@@ -126,7 +126,7 @@ extension Checks {
         add(5, both, "Exposure and a crop", false) { $0.exposure = 1; $0.framing = inset }
         for exposure in [-2, 2] {
             add(5, raw, "mask Exposure \(exposure)", true, mask(#""exposure":\#(exposure)"#))
-            add(5, jpeg, "mask Exposure \(exposure)", false, mask(#""exposure":\#(exposure)"#))
+            add(5, jpeg, "mask Exposure \(exposure)", exposure < 0, mask(#""exposure":\#(exposure)"#))
         }
         add(5, both, "mask Contrast", false, mask(#""contrast":60"#))
         // 0.7.0 to 0.9.0
@@ -136,6 +136,12 @@ extension Checks {
         add(6, jpeg, "phone", false)
         add(6, raw, "phone Bayer", false)
         add(6, raw, "phone unknown", false)
+        add(7, jpeg, "lower Exposure", true) { $0.exposure = -0.7 }
+        add(7, raw, "lower Exposure", false) { $0.exposure = -0.7 }
+        add(7, jpeg, "lower mask Exposure", true, mask(#""exposure":-0.7"#))
+        add(7, raw, "lower mask Exposure", false, mask(#""exposure":-0.7"#))
+        add(7, both, "higher mask Exposure", false, mask(#""exposure":0.7"#))
+        add(7, both, "higher Exposure", false) { $0.exposure = 0.7 }
         let folder = root.appending(path: "Update list"), source = folder.appending(path: "listed.jpg")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         try fixture(at: source, stripes: false)
@@ -158,16 +164,17 @@ extension Checks {
         let disabled = try MaskSet.apply(.enable(mask: 0), to: guided).record
         let repair = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02}]}"#)
         let invisible = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02,"opacity":0}]}"#)
-        add(6, both, "Follow Edges with Heal at zero opacity", false) { $0.masks = guided; $0.repairs = invisible }
-        add(6, both, "Follow Edges alone", false) { $0.masks = guided }
+        // paintedMask lowers Exposure, so version 8 also lists active JPEG brushes.
         add(6, both, "disabled Follow Edges with Heal", false) { $0.repairs = repair; $0.masks = disabled }
-        add(6, both, "plain brush with noise reduction", false) { finish([\.chroma: 70])(&$0); $0.masks = unguided }
         add(6, raw, "phone with Follow Edges and Heal", true) { $0.repairs = repair; $0.masks = guided }
         add(6, raw, "phone Bayer Follow Edges", true) { $0.repairs = repair; $0.masks = guided }
         for kind in both {
-            add(6, [kind], "Follow Edges with noise reduction", kind) { finish([\.chroma: 70])(&$0); $0.masks = guided }
-            add(6, [kind], "Follow Edges with Heal", kind) { $0.repairs = repair; $0.masks = guided }
+            add(6, [kind], "Follow Edges with Heal at zero opacity", !kind) { $0.masks = guided; $0.repairs = invisible }
+            add(6, [kind], "Follow Edges alone", !kind) { $0.masks = guided }
+            add(6, [kind], "plain brush with noise reduction", !kind) { finish([\.chroma: 70])(&$0); $0.masks = unguided }
         }
+        add(6, both, "Follow Edges with noise reduction", true) { finish([\.chroma: 70])(&$0); $0.masks = guided }
+        add(6, both, "Follow Edges with Heal", true) { $0.repairs = repair; $0.masks = guided }
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")

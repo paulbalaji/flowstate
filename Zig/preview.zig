@@ -904,7 +904,7 @@ pub const Preview = struct {
                 if (t.map.rows != 0) t.map.first = @intCast(frame.sensorIndex(self.source.x, self.source.y));
             }
         } else if (options.custom_white) {
-            const light = try rgb_source.lighting(.{ .exposure_ev = options.exposure_ev, .temperature = options.temperature, .tint = options.tint });
+            const light = try rgb_source.lighting(.{ .temperature = options.temperature, .tint = options.tint });
             if (light) |columns| {
                 for (columns, 0..) |column, c| {
                     inline for (0..3) |r| t.camera_matrix[r][c] = column[r];
