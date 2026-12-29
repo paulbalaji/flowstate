@@ -229,7 +229,7 @@ private struct DevelopPhoto: View {
                             }
                         }
                         .clipShape(RoundedRectangle(cornerRadius: appearance != .dark && zoom > 0 && visible == area.size && openingIn?.workspace.full != true
-                                                   ? Style.inside(appearance.frame.radius, by: appearance.frame.photoInset.width) : 0))
+                                                   ? Style.inside(appearance.frame.radius, by: appearance.frame.zoomInset) : 0))
                         .overlay(alignment: .topLeading) {
                             if let navigator { NavigatorOutline(region: navigator, size: visible) }
                         }

@@ -10,6 +10,11 @@ enum WorkspaceAppearance: String, CaseIterable {
         let edge, gap: CGFloat
         let radius: CGFloat
         let photoInset: CGSize
+        private static let seam = WorkspaceLayout(size: .zero, leftVisible: true, rightVisible: true).gap
+        // The native viewport starts inside the column. The visible stage
+        // starts further in by the part of the gap the layout hasn't taken.
+        var side: CGFloat { max(0, gap - Self.seam) }
+        var zoomInset: CGFloat { photoInset.width - side }
         /// Space between adjacent panels. Dark keeps its single hairline.
         let divider: CGFloat
         let background: Color
@@ -291,7 +296,7 @@ extension WorkspaceAppearance {
     // The stage loses a gap at each side and one below it for the toolbar.
     // Fit is centred within that opening, even for a tall photo.
     @MainActor var maskGap: CGFloat {
-        min(panelGap, frame.photoInset.width - frame.gap, frame.photoInset.height - frame.gap / 2)
+        min(panelGap, frame.zoomInset, frame.photoInset.height - frame.gap / 2)
     }
     @MainActor var maskRadius: CGFloat {
         Style.inside(self == .dark ? Style.windowRadius : frame.radius, by: maskGap)

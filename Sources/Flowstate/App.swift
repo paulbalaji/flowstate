@@ -599,14 +599,14 @@ struct Workspace: View {
                                 RoundedRectangle(cornerRadius: frame.radius, style: .continuous)
                                     .fill(backdrop)
                                     .anchorPreference(key: PanelSource.self, value: .bounds) { PanelSource(stage: $0) }
-                                    .padding(.horizontal, max(0, frame.gap - layout.gap))
+                                    .padding(.horizontal, frame.side)
                                     .padding(.bottom, state.toolbar ? frame.gap : 0)
                             }
                         }
                         .overlay {
                             if appearance == .shell {
                                 FrameLip(shape: RoundedRectangle(cornerRadius: frame.radius, style: .continuous))
-                                    .padding(.horizontal, max(0, frame.gap - layout.gap))
+                                    .padding(.horizontal, frame.side)
                                     .padding(.bottom, state.toolbar ? frame.gap : 0)
                                     .allowsHitTesting(false)
                             }
@@ -629,13 +629,13 @@ struct Workspace: View {
                             // It goes with the sidebar that holds the sliders of its masks.
                             if lib.masking, state.inspector, !state.full, !lib.masks.items.isEmpty {
                                 GeometryReader { MaskListPanel(session: lib.masks, stage: $0.size) }
-                                    .padding(.horizontal, max(0, frame.gap - layout.gap))
+                                    .padding(.horizontal, frame.side)
                                     .padding(.bottom, state.toolbar ? frame.gap : 0)
                             }
                         }
                     if !state.full && state.toolbar {
                         toolbar(layout)
-                            .padding(.horizontal, max(0, frame.gap - layout.gap)).focusSection()
+                            .padding(.horizontal, frame.side).focusSection()
                     }
                 }.frame(width: layout.canvas).background(appearance == .dark ? backdrop : .clear)
                     .clipped()
@@ -975,9 +975,11 @@ struct Workspace: View {
                         }
                     }
                 }
-                // The same native viewport keeps the same detail tiles in every appearance.
+                // Native scale stays fixed. Both axes clear the visible stage by the same amount.
                 .padding(.horizontal, state.full ? 0 : appearance.frame.photoInset.width)
-                .padding(.vertical, state.full ? 0 : appearance.frame.photoInset.height)
+                .padding(.vertical, state.full ? 0 : state.zoom > 0 && !lib.cropTool
+                         ? appearance.frame.zoomInset + (state.toolbar ? appearance.frame.gap / 2 : 0)
+                         : appearance.frame.photoInset.height)
                 .offset(y: state.toolbar ? -appearance.frame.gap / 2 : 0)
                 .contentShape(Rectangle())
                 .contextMenu { backgroundMenu }
@@ -985,6 +987,7 @@ struct Workspace: View {
                 grid(lib.visible)
                     .padding(appearance == .shell ? 9 : 0)
                     .padding(.horizontal, appearance.frame.edge)
+                    .padding(.top, appearance.frame.edge - appearance.frame.side)
                     .padding(.bottom, state.toolbar ? appearance.frame.gap : 0)
             }
         } else if let folder = lib.selectedFolder {
