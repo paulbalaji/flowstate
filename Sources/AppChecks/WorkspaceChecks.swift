@@ -134,6 +134,7 @@ import os
             try checkAddInterruption(root)
             return true
         }
+        check("Copy keeps Export and a reselected photo on the Library selection") { try checkImportSelection(root) }
         try checkImportCulling(root)
         print("PASS Add and Copy keep the next rating on the chosen photo")
         check("Track Folder waits for review, rejects a changed file, undoes a batch without touching originals and offers nothing twice") {
@@ -1258,6 +1259,43 @@ private enum Interruption { case cancel, abandon, move }
         undo.redo()
         guard !undo.canRedo, lib.photos.first?.rating == 5 else { throw Failure("Redo missed the surviving rating") }
     }
+    return true
+}
+
+@MainActor private func checkImportSelection(_ root: URL) throws -> Bool {
+    let base = root.appending(path: "Import selection")
+    let out = base.appending(path: "Copies"), delivery = base.appending(path: "Delivery")
+    for folder in [out, delivery] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let file = try cardPhoto(base.appending(path: "Selected.jpg"), 0)
+    let next = try cardPhoto(base.appending(path: "Next.jpg"), 1)
+    let stage = try Stage(base.appending(path: "Project"), photo: file, others: [workspacePhoto(next, bytes: Data(contentsOf: next))])
+    let lib = stage.lib, previous = lib.previousExport
+    defer { stage.close(); lib.previousExport = previous }
+    var plan: Result<DeliveryBatch.Previous, Error>?
+    Task {
+        do { plan = .success(try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos, folder: delivery, options: ExportOptions()).previous) }
+        catch { plan = .failure(error) }
+    }
+    try waitFor("No previous export") { plan != nil }
+    lib.previousExport = try plan?.get()
+    let incoming = try cardPhoto(base.appending(path: "Incoming.jpg"), 2)
+    lib.ingest([incoming], destination: out, photographer: "")
+    try stage.sendKey(14, "e", [.shift, .command])
+    guard lib.sheet == .export, lib.photos.count == 2 else { throw Failure("Missed Export during Copy") }
+    try waitFor("Copy did not finish in Export") { lib.job == nil }
+    guard lib.photos.count == 3, lib.selection.map(\.url) == [file] else { throw Failure("Copy replaced the photo in Export: \(stage.state)") }
+    try stage.key(36, "\r")
+    try waitFor("Return did not export") { lib.sheet == nil && lib.job == nil }
+    guard try FileManager.default.contentsOfDirectory(atPath: delivery.path) == [file.lastPathComponent] else {
+        throw Failure("Return did not export the displayed photo")
+    }
+    let again = try cardPhoto(base.appending(path: "Another.jpg"), 3)
+    lib.ingest([again], destination: out, photographer: "")
+    try stage.sendKey(124, "\u{f703}")
+    guard lib.current != PathKey(file.path) else { throw Failure("Right did not select another photo") }
+    try stage.sendKey(123, "\u{f702}")
+    try waitFor("Copy did not finish after reselecting") { lib.job == nil }
+    guard lib.photos.count == 4, lib.selection.map(\.url) == [file] else { throw Failure("Copy ignored a new selection of the same photo") }
     return true
 }
 

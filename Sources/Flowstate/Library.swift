@@ -52,13 +52,21 @@ final class Library {
     private let model: PhotoModel
     private(set) var photos: [Photo]
     private(set) var visible = VisiblePhotos()
-    var selected = Set<Photo.ID>() { willSet { if newValue != selected { finishTyping() } } }
+    // Selecting the same photo again is still a choice made during import.
+    @ObservationIgnored private var selectionRevision = 0
+    var selected = Set<Photo.ID>() {
+        willSet {
+            selectionRevision += 1
+            if newValue != selected { finishTyping() }
+        }
+    }
     @ObservationIgnored var appliedPreset: AppliedPreset?
     @ObservationIgnored var gridPosition: Double?
     var current: Photo.ID? {
         willSet { if newValue != current { finishTyping() } }
         didSet {
             if oldValue != current {
+                selectionRevision += 1
                 if !develop { delayBuild() }
                 if develop || loupe || workspace.full || comparison != nil { gridPosition = nil }
                 if let current { captureRequests?.yield(current) }
@@ -2382,10 +2390,12 @@ final class Library {
         let discovery = reviewing ? monitor?.discovery : nil
         guard !reviewing || discovery != nil else { error = "Choose Library → Look for New Photos before importing."; return }
         // A photographer can keep culling while the card copies or Add lists files.
-        let anchor = current, selection = selected, place = scope, filters = filter
-        let canFollow = comparison == nil && !keepingCandidate && filters.search.isEmpty
+        let revision = selectionRevision, place = scope, filters = filter
+        let canFollow = selected.count <= 1 && comparison == nil && !keepingCandidate && filters.search.isEmpty
         @MainActor func follow() -> Bool {
-            canFollow && current == anchor && selected == selection && scope == place && filter == filters
+            canFollow && revision == selectionRevision && scope == place && filter == filters &&
+                !presenting && !develop && !loupe && !workspace.full && comparison == nil && !keepingCandidate &&
+                draft == nil && !toolOpen && (keyboard.view == nil || keyboard.free)
         }
         final class Folders { var made = [URL]() }
         let folders = Folders()
@@ -2444,7 +2454,7 @@ final class Library {
             var failures = plan.failures
             var first: Photo?
             @MainActor func showFirst(_ photo: Photo) {
-                guard follow(), comparison == nil, !keepingCandidate, draft == nil, !toolOpen else { return }
+                guard follow() else { return }
                 clearFilters()
                 scope = .all
                 select(photo)

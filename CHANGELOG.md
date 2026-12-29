@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Add** reads the camera and date together with the photo. Only photos you select or change need an early date check.
 - With **Second copy**, the second drive can start copying while the first checks its copy. Both still read back every file.
-- **Copy** selects the first new photo as soon as it opens, unless you moved on while the files were copying. You can edit it while the rest open.
+- **Copy** selects the first new photo as soon as it opens in Grid. You can edit it while the rest open. Import keeps a selection of several photos, any selection you make while it runs and the photos shown in Export.
 - **Add** reads new photos faster from the internal drive when the selection includes photos already in the project.
 - On Macs with at least 24 GB of memory, **Copy** opens RAWs faster once it has checked the copies on the internal drive.
 - Start with **New Project…** or drop photos, a folder or a card on Projects. Choose where to save the project. Your originals stay in place.
