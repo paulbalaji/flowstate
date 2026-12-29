@@ -184,6 +184,20 @@ fn stripe(bytes: []const u8, quant: []const u8, map: *const Map, stride: usize, 
     }
 }
 
+// Each stripe starts fresh predictors and owns a disjoint set of columns.
+// Validate the byte ranges first and collect errors after all workers join.
+const Stripe = struct {
+    bytes: []const u8,
+    quant: []const u8,
+
+    fn run(batch: anytype, _: []void, first: usize, end: usize) !void {
+        for (first..end) |i| {
+            const part = &batch.parts[i];
+            try stripe(part.bytes, part.quant, batch.map, batch.stride, i * width, batch.out);
+        }
+    }
+};
+
 pub fn decode(data: []const u8, lossy: bool, w: usize, h: usize, cfa: [36]u8, out: []u16) !void {
     if (w < 6 or w > 65535 or h == 0 or h > 65535 or h % 6 != 0 or out.len != w * h or data.len < 16) return invalid;
     const count = (w + width - 1) / width;
@@ -195,13 +209,16 @@ pub fn decode(data: []const u8, lossy: bool, w: usize, h: usize, cfa: [36]u8, ou
     const size = if (lossy) std.mem.alignForward(usize, h / 6, 16) else 0;
     var pos = table + count * size;
     if (pos > data.len) return invalid;
-    for (0..count) |i| {
+    var parts: [(65535 + width - 1) / width]Stripe = undefined;
+    for (parts[0..count], 0..) |*part, i| {
         const n = tiff.word(data[16 + i * 4 ..], .big);
         if (n > data.len - pos) return invalid;
-        try stripe(data[pos..][0..n], data[table + i * size ..][0..size], &map, w, i * width, out);
+        part.* = .{ .bytes = data[pos..][0..n], .quant = data[table + i * size ..][0..size] };
         pos += n;
     }
     // A padded strip may have bytes after its final declared stripe.
+    const batch = .{ .parts = parts[0..count], .map = &map, .stride = w, .out = out };
+    try @import("raw_blocks.zig").run(void, std.heap.page_allocator, 0, count, batch, Stripe.run);
 }
 
 test "RAF stripes allow trailing padding but never read a short final stripe" {
