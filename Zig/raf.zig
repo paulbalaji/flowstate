@@ -82,6 +82,7 @@ pub const Sensor = struct {
     iso: u32,
     rotation: Rotation,
     raw_bias: ?f64,
+    baseline: f64,
 
     pub fn read(file: Container) !Sensor {
         const meta = file.metadata;
@@ -146,6 +147,66 @@ pub const Sensor = struct {
         const length = tiff.short(jpeg[4..], .big);
         if (length < 16 or length > jpeg.len - 4) return invalid;
         const exif = try tiff.Ifd.root(jpeg[12..][0 .. length - 8]);
-        return .{ .width = w, .height = h, .left = left, .top = top, .cfa = cfa, .neutral = .{ green / red, 1, green / blue }, .black = @intCast(black), .white = white, .iso = try tiff.sensitivity(exif), .rotation = try Rotation.fromRoot(exif), .raw_bias = bias };
+        const offset = try long(exif, 34665);
+        const photo = try tiff.Ifd.init(exif.data, exif.order, offset);
+        return .{ .width = w, .height = h, .left = left, .top = top, .cfa = cfa, .neutral = .{ green / red, 1, green / blue }, .black = @intCast(black), .white = white, .iso = try tiff.exifSensitivity(photo), .rotation = try Rotation.fromRoot(exif), .raw_bias = bias, .baseline = exposure(photo) };
     }
 };
+
+// ExifTool FujiFilm tags. A MakerNote is optional and has its own
+// little-endian directory, including a version at tag zero.
+fn exposure(photo: tiff.Ifd) f64 {
+    const entry = photo.find(37500) orelse return 0;
+    const note = photo.read(37500, 7, tiff.word(entry[4..], photo.order)) catch return 0;
+    if (note.len < 12 or !std.mem.startsWith(u8, note, "FUJIFILM")) return 0;
+    const rows = tiff.entries(note, .little, tiff.word(note[8..], .little)) catch return 0;
+    return development(rows);
+}
+
+fn development(rows: []const [12]u8) f64 {
+    var range: ?u16 = null;
+    var priority: ?u16 = null;
+    for (rows) |*row| {
+        const field = switch (tiff.short(row, .little)) {
+            0x1403, 0x140b => &range, // DevelopmentDynamicRange, AutoDynamicRange
+            0x1444, 0x1445 => &priority, // D-Range Priority strength
+            else => continue,
+        };
+        if (field.* != null or tiff.short(row[2..], .little) != 3 or tiff.word(row[4..], .little) != 1) return 0;
+        field.* = tiff.short(row[8..], .little);
+    }
+    // The range actually used takes precedence. Never add both gains.
+    if (range) |percent| return switch (percent) {
+        200 => 1,
+        400 => 2,
+        else => 0,
+    };
+    return switch (priority orelse 0) {
+        1 => 1,
+        2 => 2,
+        else => 0,
+    };
+}
+
+test "RAF development restores only the recorded dynamic range stops" {
+    const expect = std.testing.expectEqual;
+    try expect(0.0, development(&.{}));
+    var row = [12]u8{ 3, 0x14, 3, 0, 1, 0, 0, 0, 100, 0, 0, 0 };
+    try expect(0.0, development(&.{row}));
+    std.mem.writeInt(u16, row[8..10], 400, .little);
+    try expect(2.0, development(&.{row}));
+    row[0] = 0x0b;
+    std.mem.writeInt(u16, row[8..10], 200, .little);
+    try expect(1.0, development(&.{row}));
+    const auto = row;
+    row[0] = 0x45;
+    row[8] = 1;
+    try expect(1.0, development(&.{row}));
+    row[0] = 0x44;
+    row[8] = 2;
+    try expect(2.0, development(&.{row}));
+    try expect(1.0, development(&.{ row, auto }));
+    try expect(0.0, development(&.{ row, row }));
+    row[8] = 3;
+    try expect(0.0, development(&.{row}));
+}

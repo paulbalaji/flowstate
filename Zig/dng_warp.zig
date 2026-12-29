@@ -69,7 +69,7 @@ pub fn byteOrder(bytes: []const u8) !Endian {
     return error.InvalidHeader;
 }
 
-fn entries(data: []const u8, order: Endian, offset: usize) ![]const [12]u8 {
+pub fn entries(data: []const u8, order: Endian, offset: usize) ![]const [12]u8 {
     const count: usize = short(try region(data, offset, 2), order);
     if (count > 1024) return error.InvalidDirectory;
     const ifd = try region(data, offset, 6 + count * 12);
