@@ -268,6 +268,15 @@ fn sensorBounds(raw: Ifd, w: u32, h: u32, reduced: bool) ![2]usize {
     return .{ if (reduced) right else right - 4, bottom };
 }
 
+// A complete extra sample, pair or packet could belong to the row
+// stride. Only a fragment smaller than one coding unit is safe to skip.
+fn fixedStrip(strip: []const u8, size: usize, unit: usize, estimated: *bool) ![]const u8 {
+    if (strip.len < size) return error.DamagedFile;
+    if (strip.len - size >= unit) return error.UnsupportedArw;
+    if (strip.len != size) estimated.* = true;
+    return strip[0..size];
+}
+
 pub fn parse(bytes: []const u8) !Input {
     if (bytes.len < 8 or !std.mem.eql(u8, bytes[0..4], "II*\x00")) return error.InvalidHeader;
     const first: usize = tiff.word(bytes[4..], .little);
@@ -366,20 +375,17 @@ pub fn parse(bytes: []const u8) !Input {
         }
         if (try raw.matches(259, &.{1})) {
             if (!try raw.matches(0x7000, &.{0})) return error.UnsupportedArw;
-            if (length < 2 * samples) return error.DamagedFile;
-            payload = payload[0 .. 2 * samples];
+            payload = try fixedStrip(payload, 2 * samples, 2, &estimated);
             break :blk .uncompressed;
         }
         if (!try raw.matches(259, &.{32767})) return error.UnsupportedArw;
         if (bits == 12 and try raw.matches(0x7000, &.{3})) break :blk .columns;
         if (bits == 12 and try raw.matches(0x7000, &.{1})) {
-            if (length < samples / 2 * 3) return error.DamagedFile;
-            payload = payload[0 .. samples / 2 * 3];
+            payload = try fixedStrip(payload, samples / 2 * 3, 3, &estimated);
             break :blk .pairs;
         }
         if (w % 32 != 0 or !try raw.matches(0x7000, &.{2})) return error.UnsupportedArw;
-        if (length < samples) return error.DamagedFile;
-        payload = payload[0..samples];
+        payload = try fixedStrip(payload, samples, 16, &estimated);
         const words = try raw.read(0x7010, 3, 4);
         var curve: [4]u16 = undefined;
         for (&curve, 0..) |*v, i| v.* = tiff.short(words[i * 2 ..], .little);
@@ -581,6 +587,45 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
     }
 }
 
+fn checkStripWidth(mode: u16, stride: u32) !void {
+    var data: [416 + 2 * 128 * 96 + 256]u8 = @splat(0);
+    data[0..416].* = fixture();
+    tiff.field(&data, 142, .little, 256, 3, 1, 128);
+    tiff.field(&data, 154, .little, 257, 3, 1, 96);
+    tiff.field(&data, 166, .little, 259, 3, 1, if (mode == 0) 1 else 32767);
+    tiff.field(&data, 238, .little, 0x7000, 3, 1, mode);
+    tiff.field(&data, 274, .little, 278, 3, 1, 96);
+    tiff.field(&data, 286, .little, 279, 4, 1, stride * 96);
+    tiff.field(&data, 358, .little, 258, 3, 1, if (mode == 1) 12 else 14);
+    std.mem.writeInt(u32, data[408..412], 80, .little);
+    std.mem.writeInt(u32, data[412..416], 80, .little);
+    try std.testing.expectEqual(stride * 96, (try parse(&data)).payload.len);
+    const unit: u32 = switch (mode) {
+        0 => 2,
+        1 => 3,
+        else => 16,
+    };
+    for ([_]u32{ unit, stride }) |extra| {
+        tiff.field(&data, 286, .little, 279, 4, 1, stride * 96 + extra);
+        try std.testing.expectError(error.UnsupportedArw, parse(&data));
+    }
+    tiff.field(&data, 286, .little, 279, 4, 1, stride * 96);
+    tiff.field(&data, 142, .little, 256, 3, 1, if (mode == 2) 96 else 126);
+    try std.testing.expectError(error.UnsupportedArw, parse(&data));
+}
+
+test "Sony plain strip must agree with its row width" {
+    try checkStripWidth(0, 256);
+}
+
+test "Sony pair strip must agree with its row width" {
+    try checkStripWidth(1, 192);
+}
+
+test "Sony packet strip must agree with its row width" {
+    try checkStripWidth(2, 128);
+}
+
 test "Sony readable strips survive missing optional metadata and complete trailing padding" {
     const header = fixture();
     const data = try std.testing.allocator.alloc(u8, header.len + strip_size + 12);
@@ -595,7 +640,9 @@ test "Sony readable strips survive missing optional metadata and complete traili
     }
     @memcpy(data[0..header.len], &header);
     tiff.field(data, 286, .little, 279, 4, 1, strip_size + 12);
-    try std.testing.expectEqual(strip_size, (try parse(data)).payload.len);
+    const padded = try parse(data);
+    try std.testing.expect(padded.estimated);
+    try std.testing.expectEqual(strip_size, padded.payload.len);
     try std.testing.expectError(error.DamagedFile, parse(data[0 .. data.len - 1]));
 }
 
