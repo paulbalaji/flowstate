@@ -406,7 +406,11 @@ pub const Render = struct {
                 if (peak <= 0) break :blk toned;
                 var rgb = light;
                 for (&rgb) |*c| c.* *= toned[0] / peak;
-                break :blk rgb;
+                // Retain the existing white point for weak casts. The
+                // shoulder recovers brightness differences even here.
+                var white = light;
+                for (&white) |*c| c.* = std.math.clamp(c.*, 0, 1);
+                break :blk softenWhite(white, rgb, 0);
             },
         };
         const balanced = gamut.working(holdHue(light, result));

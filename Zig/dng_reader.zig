@@ -1181,4 +1181,12 @@ test "positive DNG exposure keeps bright greys distinct and leaves room for expo
     try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &normal, 3, 4, &.{}));
     try std.testing.expectEqual(normal[0][0], normal[0][1]);
     try std.testing.expectEqual(normal[0][1], normal[0][2]);
+
+    // A weak cast in an overexposed white should not become a
+    // coloured fleck just because the shoulder brings it back.
+    frame.neutral = @splat(1);
+    @memset(frame.colour.storage, .{ 32768, 32000, 32768 });
+    try std.testing.expectEqual(0, develop.sg_raw_profile(frame, 1, &normal, 3, 4, &.{}));
+    try std.testing.expectEqual(normal[0][0], normal[0][1]);
+    try std.testing.expectEqual(normal[0][1], normal[0][2]);
 }

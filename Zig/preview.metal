@@ -369,7 +369,7 @@ float3 camera(float3 codes, device const Tables &t, float gain) {
     }
     toned = skyBlue(toned);
     if (t.warmCast >= 0) toned = softenWhite(v, toned, t.warmCast);
-    if (t.dngShoulder > 0 && high(scene) > 0) toned = scene * (h / high(scene));
+    if (t.dngShoulder > 0 && high(scene) > 0) toned = softenWhite(saturate(scene), scene * (h / high(scene)), 0);
     float3 colour = holdHue(scene, toned);
     if (high(colour) != low(colour)) colour = compress<false>(colour, t);
     if (low(colour) == 1 && low(scene) > 1) return low(scene);
