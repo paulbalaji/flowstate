@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - flowstate reports unsupported JPEG XL bit depths in iPhone RAWs instead of showing the wrong brightness.
+- If moving an earlier project is interrupted, trying again keeps projects you removed off the list and leaves other copies alone.
 
 ## [0.9.0] - 2026-12-29
 

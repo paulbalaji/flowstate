@@ -99,14 +99,18 @@ package enum EarlierProject {
                 let place = prior.map { ProjectList.look(for: $0) }
                 var saved = [list.file]
                 if let backup { saved.append(folder.appending(component: backup)) }
-                // A stop between backup and listing leaves an identical, unlisted project.
-                // A renamed, edited project can also have a backup but no matching name.
-                let needsProject = list.hasEarlier || backup == nil || place == .missing
-                let found = needsProject || prior == nil ? files.first {
-                    $0.wholeMatch(of: /Photos( [0-9]+)?\.flowstate/) != nil && identical($0)
-                } : nil
-                if needsProject || found != nil {
-                    let project = try found.map { folder.appending(component: $0) } ?? publish(copy, as: "Photos", in: folder)
+                // Identical bytes alone could be a copy someone else made. Once listing
+                // succeeds, removing the project from the list must also survive a retry.
+                if list.hasEarlier || backup == nil || place == .missing || list.publishing != nil {
+                    let found = list.publishing.flatMap { identity in
+                        files.first {
+                            $0.wholeMatch(of: /Photos( [0-9]+)?\.flowstate/) != nil &&
+                                ProjectIdentity(at: folder.appending(component: $0)) == identity && identical($0)
+                        }
+                    }
+                    let project = try found.map { folder.appending(component: $0) } ?? publish(copy, as: "Photos", in: folder) {
+                        try list.willPublish($0)
+                    }
                     reached(.published)
                     saved.append(project)
                     if backup == nil { saved.append(try publish(copy, as: project.deletingPathExtension().lastPathComponent + " Backup", in: folder)) }
@@ -185,7 +189,8 @@ package enum EarlierProject {
         rmdir(stage.path) // Only if empty.
     }
 
-    private static func publish(_ copy: URL, as name: String, in folder: URL) throws -> URL {
+    private static func publish(_ copy: URL, as name: String, in folder: URL,
+                                before: (URL) throws -> Void = { _ in }) throws -> URL {
         var index = 1
         while true {
             let file = folder.appending(component: name + (index == 1 ? "" : " \(index)") + ".flowstate")
@@ -195,6 +200,7 @@ package enum EarlierProject {
                 if !Catalogue.needsRecovery(file) {
                     let staged = copy.deletingLastPathComponent().appending(path: "Publish.flowstate")
                     try FileManager.default.copyItem(at: copy, to: staged)
+                    try before(staged)
                     try Catalogue.publishProject(staged, to: file)
                     return file
                 }
