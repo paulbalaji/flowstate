@@ -17,6 +17,8 @@ else:
 class CameraTests(unittest.TestCase):
     def test_distinguish_bodies_and_file_types(self):
         with patch.object(cameras.subprocess, "run") as probe:
+            probe.return_value.stdout = "  model: ILCE-7\n  format: arw\n  pixelWidth: 3936\n  pixelHeight: 2624\n"
+            self.assertEqual(cameras.identify(Path("crop.ARW")), ("ILCE-7", (3936, 2624)))
             probe.return_value.stdout = "  model: ILCE-7M4\n  format: arw\n  pixelWidth: 7008\n  pixelHeight: 4672\n"
             self.assertEqual(cameras.identify(Path("sample.ARW")), ("ILCE-7M4", (7008, 4672)))
             probe.return_value.stdout = "  model: ILCE-7RM4\n  format: arw\n"
@@ -50,13 +52,13 @@ class CameraTests(unittest.TestCase):
                 file.touch()
                 paths.append(file)
             identify.side_effect = lambda path: (path.stem, (12, 8))
-            self.assertEqual(len(paths), 7)
+            self.assertEqual(len(paths), 8)
             self.assertTrue(cameras.run(paths)["passed"])
             self.assertEqual(layout.call_count, 3)
             partial = cameras.run([path for path in paths if path.stem != "iPhone 18 Pro"] + paths[:1])
             self.assertFalse(partial["passed"])
             self.assertEqual(partial["missing_pass"], ["iPhone 18 Pro"])
-            check.side_effect = [[80, 120]] * 7 + [ValueError("Decode failed")]
+            check.side_effect = [[80, 120]] * len(paths) + [ValueError("Decode failed")]
             variant = cameras.run(paths + paths[:1])
             self.assertEqual(variant["missing_pass"], [])
             self.assertFalse(variant["passed"])

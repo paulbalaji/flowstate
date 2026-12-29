@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Open and edit compressed ARWs from the original Sony α7 (ILCE-7), including APS-C crops. Colour is provisional.
+
 ### Changed
 
 - Saving edited Grid previews takes less time when the preview folder is full of small files.

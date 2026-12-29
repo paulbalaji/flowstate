@@ -1,6 +1,6 @@
 # Camera colour, Colour and Monochrome
 
-flowstate has two profiles, Colour and Monochrome, on seven cameras. Both start from camera data in the photo or from published sensor measurements. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
+flowstate has two profiles, Colour and Monochrome, on eight cameras. Both start from camera data in the photo or from published sensor measurements. Neither needs Adobe software. The measurements behind them are in the [long version of this page](https://github.com/paulbalaji/flowstate/blob/8a7493f32a8a9f81c59e7716b7824fdcfc8728b8/docs/camera-profiles.md).
 
 ## Where each camera's colour comes from
 
@@ -9,15 +9,16 @@ flowstate has two profiles, Colour and Monochrome, on seven cameras. Both start 
 | Leica Q3, Ricoh GR III | A and D65 pair in the DNG | None |
 | iPhone 18 Pro | A and D65 pair per camera module in the DNG | −1/12 EV on the linear telephoto, and less of its weak yellow cast |
 | Canon EOS 5D Mark IV | Measured sensor | +1/3 EV |
+| Sony α7 | Matrix and white balance from the ARW, provisional | None |
 | Sony α7 IV | Measured sensor, with separate forward matrices | +1/3 EV |
 | Canon EOS R6 Mark III | **Donor**: measured EOS R6 Mark II, with separate forward matrices | The stops between the sensor's normal white and the white in the file |
 | Nikon ZR | **Donor**: measured Z f | +1/6 EV |
 
 The [donors](../Zig/camera_profiles.zig) are provisional. Sensor identity is unverified. Replace them with measured sensitivities or a maker matrix when available.
 
-For the three cameras with embedded matrices, use the DNG baseline. Interpolate in reciprocal temperature. Forward matrices take balanced samples straight to D50. Otherwise invert the interpolated colour matrix and adapt the white to D50 with Bradford. Linear ProRAW samples are already balanced. Infer the light from reciprocal `AnalogBalance` and undo the gain once.
+For the three cameras with embedded DNG matrices, use the DNG baseline. Interpolate in reciprocal temperature. Forward matrices take balanced samples straight to D50. Otherwise invert the interpolated colour matrix and adapt the white to D50 with Bradford. Linear ProRAW samples are already balanced. Infer the light from reciprocal `AnalogBalance` and undo the gain once.
 
-The Sony SR2 matrix (0x7800) lacks a verified illuminant and target space.
+The original α7 keeps black, white, the capture gains and a colour matrix in [SR2SubIFD](https://exiftool.org/TagNames/Sony.html#SR2SubIFD). The file supplies the key. See the [directory layout](https://github.com/storytold/photocraft/blob/main/docs/sony-arw-metadata.md). The target space of 0x7800 is unverified. We treat it as balanced RGB with sRGB primaries and use the camera’s tungsten and daylight gains to set the two whites. On the original α7, expanding colour differences from grey by half brings the colour range closer to the camera’s JPEGs. The α7 IV keeps its measured profile.
 
 The exposure offset is `g·x / (1 + (g − 1)·x)`, with `g` as 2 to the power of the offset. It lifts by `g` near black and keeps white at white. A plain multiplier clipped more sky on the α7 IV.
 
