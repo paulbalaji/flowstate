@@ -372,23 +372,23 @@ pub export fn sg_catalogue_matches_backup(source: [*:0]const u8, backup: [*:0]co
         c.sqlite3_step(attach) != c.SQLITE_DONE or
         c.sqlite3_exec(db, "BEGIN", null, null, null) != c.SQLITE_OK) return false;
 
-    // Only the three-table catalogues from before export records qualify.
+    // Reject unknown tables rather than ignoring records we cannot compare.
     if (!scalarEquals(db, "PRAGMA saved.application_id", std.fmt.comptimePrint("{d}", .{application_id})) or
         !scalarEquals(db, "PRAGMA saved.integrity_check", "ok") or
         !scalarEquals(db,
-            \\SELECT (SELECT count(*) FROM main.sqlite_schema WHERE type='table')=3
+            \\SELECT NOT EXISTS (SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name NOT IN
+            \\ ('photos','saved_filters','catalogue_metadata','exports','export_values','sqlite_sequence','classic_imports'))
             \\ AND NOT EXISTS (SELECT * FROM main.sqlite_schema EXCEPT SELECT * FROM saved.sqlite_schema)
             \\ AND NOT EXISTS (SELECT * FROM saved.sqlite_schema EXCEPT SELECT * FROM main.sqlite_schema)
         , "1")) return false;
-    inline for (.{
-        .{ "photos", "a.path IS b.path AND a.record IS b.record AND a.rendering IS b.rendering" },
-        .{ "saved_filters", "a.record IS b.record" },
-        .{ "catalogue_metadata", "a.key IS b.key AND a.record IS b.record" },
-    }) |table| {
-        const name, const fields = table;
-        if (!scalarEquals(db, "SELECT count(*)=(SELECT count(*) FROM main." ++ name ++ ")" ++
-            " AND count(*)=(SELECT count(*) FROM saved." ++ name ++ ")" ++
-            " FROM main." ++ name ++ " a JOIN saved." ++ name ++ " b ON a.rowid=b.rowid WHERE " ++ fields, "1")) return false;
+    // Compare every column, including DNG hashes and export history. Ordering
+    // on the unique first column lets SQLite merge two scans without sorting.
+    inline for (.{ "photos", "saved_filters", "catalogue_metadata", "exports", "export_values", "sqlite_sequence", "classic_imports" }) |name| {
+        const fields = if (comptime std.mem.eql(u8, name, "classic_imports")) "*" else "rowid,*";
+        if (!scalarEquals(db, "SELECT count(*) FROM main.sqlite_schema WHERE type='table' AND name='" ++ name ++ "'", "0") and
+            !scalarEquals(db, "SELECT (SELECT count(*) FROM main." ++ name ++ ")=(SELECT count(*) FROM saved." ++ name ++ ")" ++
+                " AND NOT EXISTS (SELECT " ++ fields ++ " FROM main." ++ name ++
+                " EXCEPT SELECT " ++ fields ++ " FROM saved." ++ name ++ " ORDER BY 1)", "1")) return false;
     }
     return stillAtPath(db);
 }
@@ -1272,6 +1272,34 @@ test "rollback discards the write, keeps the message and allows another write" {
     try testing.expectEqual(0, sg_catalogue_put_photo(self, "/a", "\"two\""));
     try testing.expectEqual(0, sg_catalogue_commit(self));
     try expectRecords(sg_catalogue_query_photos(self), self, &.{"\"two\""});
+}
+
+test "retry reuses only an unchanged backup including import order, DNGs and exports" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const source = try testPath(&tmp, "source");
+    defer testing.allocator.free(source);
+    const copy = try testPath(&tmp, "copy");
+    defer testing.allocator.free(copy);
+    const live = try testOpen(source, true);
+    defer sg_catalogue_close(live);
+    try live.exec(ledger_schema ++ ";" ++
+        \\INSERT INTO classic_imports VALUES('a',0);
+        \\INSERT INTO photos(path,record,dng) VALUES('/a','{}',x'01');
+        \\INSERT INTO export_values VALUES(1,'{}');
+        \\INSERT INTO exports VALUES(1,1,x'01',1,1,1,6,100);
+    );
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy", .data = "" });
+    try testing.expectEqual(0, sg_catalogue_backup(source, true, copy));
+    try testing.expect(sg_catalogue_matches_backup(source, copy));
+    try live.exec("UPDATE photos SET rowid=2");
+    try testing.expect(!sg_catalogue_matches_backup(source, copy));
+    try live.exec("UPDATE photos SET rowid=1,dng=x'02'");
+    try testing.expect(!sg_catalogue_matches_backup(source, copy));
+    try live.exec("UPDATE photos SET dng=x'01'; UPDATE exports SET finished=101");
+    try testing.expect(!sg_catalogue_matches_backup(source, copy));
+    try live.exec("UPDATE exports SET finished=100; UPDATE classic_imports SET edited=1");
+    try testing.expect(!sg_catalogue_matches_backup(source, copy));
 }
 
 test "backup snapshots committed WAL rows, preserves unknown data and opens as a project" {
