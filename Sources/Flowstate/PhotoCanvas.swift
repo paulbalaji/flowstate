@@ -284,7 +284,7 @@ package final class PhotoSurface: NSView {
             cancelRefinement()
             detail = nil
             guard view.live == nil, !view.previewing, ready.frame.source == .rendered else { return }
-            guard view.engine.needsFit(view.picture) else {
+            guard view.engine.needsFit(view.picture, canvas: true) else {
                 prepareZoom(view)
                 return
             }

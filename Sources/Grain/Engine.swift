@@ -609,11 +609,11 @@ package actor EngineQueue {
     // can finish while the queue prepares the next photo or answers a drag.
     @concurrent private nonisolated func gridFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) async throws -> CGImage? {
         try Task.checkCancellation()
+        guard frame.needsFit || photo.needsCropFit else { return nil }
         return try rawFit(photo, frame, imaging)
     }
 
-    private nonisolated func rawFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) throws -> CGImage? {
-        guard frame.needsFit || photo.needsCropFit else { return nil }
+    private nonisolated func rawFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) throws -> CGImage {
         try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
         let masks = try imaging.brushMasks(photo.edits, on: frame)
         return try frame.image(photo.edits, edge: 2048, geometryOnly: false, prepared: masks)
@@ -894,10 +894,13 @@ extension Imaging {
         }
     }
 
-    package nonisolated func needsFit(_ photo: Photo, prepared: EngineFrame? = nil) -> Bool {
+    package nonisolated func needsFit(_ photo: Photo, prepared: EngineFrame? = nil, canvas: Bool = false) -> Bool {
         guard photo.edits.masks?.needsOriginal != true, !photo.needsDetails, !photo.pendingBalance else { return false }
         if photo.needsCropFit { return true }
         guard photo.isRaw else { return false }
+        // Sharpening after reduction misses edges that affect the average even at Fit.
+        // Only the resting canvas and its histogram need the original for this.
+        if canvas, max(photo.width, photo.height) > 2048, (photo.edits.finishing?.sharpen ?? 0) > 0 { return true }
         return (prepared ?? engine.frame(photo))?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
     }
 

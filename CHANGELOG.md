@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Restarting an interrupted project update reuses its backup if the project and backup still match.
 - Canon EOS 5D Mark IV Dual Pixel RAW photos taken at ISO 102400 can open without a false warning that the file is damaged. Dark areas can still look purple.
 - Apertures in photo information, filters and statistics now read ƒ/1.8 instead of ƒ/1.79986. Apertures below ƒ/1 keep up to two decimal places.
+- At Fit, Develop now shows the same sharpening as the export once you stop adjusting a RAW photo.
 - Reopening Import straight after Add leaves the photos you just added unticked.
 - If a drive is slow to wake, Export, Add, Locate Original and Try name the drive and carry on when it answers. Grid, Develop and Export can still open photos on other drives. Projects marks a preview that doesn’t yet show your edits.
 - Paste, Sync, Auto Sync, presets and every other edit no longer freeze the window while a slow drive is asked for the originals. If any originals turn out to be missing, flowstate keeps your edits and gives one count across drives. The message clears on Undo or when the originals return. In Try, Apply checks only the originals you included. Esc leaves without applying.
