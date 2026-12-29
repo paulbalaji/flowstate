@@ -218,7 +218,11 @@ fn strip(bytes: []const u8, pitch: usize, bits: usize, compression: usize, order
                 if (len < 2 or len > bytes.len - 56) return error.InvalidStrip;
                 app = bytes[54 .. 56 + len];
             }
-            return @import("q3_mosaic.zig").unpackHorizontal14(12, app, bytes, pitch, h, out);
+            // StripByteCounts can include storage beyond EOI. Skip the
+            // variable APP0 data first. An FF in the entropy is stuffed,
+            // so FF D9 ends the JPEG. The decoder still checks every bit.
+            const end = std.mem.findPos(u8, bytes, 54 + app.len, "\xff\xd9") orelse return error.UnsupportedJpeg;
+            return @import("q3_mosaic.zig").unpackHorizontal14(12, app, bytes[0 .. end + 2], pitch, h, out);
         }
         // Two components, horizontal prediction and a single DC table.
         if (bits != 12 or !std.mem.startsWith(u8, bytes, "\xff\xd8\xff\xc3\x00\x0e\x0c") or
@@ -950,6 +954,21 @@ test "bad points and rectangles exclude masked borders and each other without di
     try std.testing.expectError(error.UnsupportedDefectPattern, badPixels(&list, g, 0, &raw));
     list[51] = 13;
     try std.testing.expectError(error.InvalidOpcode, badPixels(&list, g, 1, &raw));
+}
+
+test "a strip may pad storage after the JPEG end marker but cannot pad the scan" {
+    // Two zero differences, four bits apiece. APP0 also contains the marker bytes.
+    const header = "\xff\xd8\xff\xc3\x00\x0e\x0e\x00\x01\x00\x01\x02\x00\x11\x00\x01\x11\x00" ++
+        "\xff\xc4\x00\x22\x00\x00\x00\x00\x0f" ++ @as([12]u8, @splat(0)) ++
+        "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e" ++
+        "\xff\xe0\x00\x04\xff\xd9\xff\xda\x00\x0a\x02\x00\x00\x01\x00\x01\x00\x00";
+    const end = "\xff\xd9\xff\xff\x00\x12";
+    var pixels: [2]u16 = undefined;
+    try strip(header ++ "\x00" ++ end, 2, 16, 7, .little, &pixels);
+    try std.testing.expectEqualSlices(u16, &.{ 8192, 8192 }, &pixels);
+    try std.testing.expectError(error.Truncated, strip(header ++ end, 2, 16, 7, .little, &pixels));
+    try std.testing.expectError(error.InvalidPadding, strip(header ++ "\x00\x00" ++ end, 2, 16, 7, .little, &pixels));
+    try std.testing.expectError(error.UnsupportedJpeg, strip(header ++ "\x00", 2, 16, 7, .little, &pixels));
 }
 
 test "predictor 6 follows JPEG rows and floors negative odd gradients" {
