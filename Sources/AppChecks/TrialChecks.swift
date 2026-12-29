@@ -48,6 +48,13 @@ import GrainZig
     undo.endUndoGrouping()
 }
 
+/// Apply asks the drives first, apart from the window.
+@MainActor private func apply(_ lib: Library) throws {
+    let session = lib.presetTrial
+    lib.applyTrial()
+    try waitFor("Apply never answers") { session?.checking != true }
+}
+
 @MainActor private func edits(_ lib: Library) throws -> [Photo.ID: Edits] {
     try Dictionary(uniqueKeysWithValues: lib.catalogue.load().map { ($0.id, $0.edits) })
 }
@@ -147,7 +154,7 @@ import GrainZig
         let shown = Dictionary(uniqueKeysWithValues: session.positions.map { (session.items[$0].id, session.plan[$0].edits) })
         guard session.count(.offline) == 39, session.count(.unchanged) == 39, session.summary.excluded == 3,
               shown.count == session.summary.included, shown.count + 39 + 39 + 3 == 400 else { throw Failure("Wrong counts in Try") }
-        grouped(undo) { lib.applyTrial() }
+        try grouped(undo) { try apply(lib) }
         guard lib.presetTrial == nil, lib.status.contains("Skipped 39 photos because the originals are offline") else {
             throw Failure("Apply did not finish or explain what it skipped: \(lib.status)")
         }
@@ -193,12 +200,12 @@ import GrainZig
         let before = try edits(lib)
         undo.removeAllActions()
         undo.disableUndoRegistration()
-        lib.applyTrial()
+        try apply(lib)
         undo.enableUndoRegistration()
         guard lib.presetTrial === session, session.message != nil, session.summary.included == count - 1, !undo.canUndo, try edits(lib) == before else {
             throw Failure("Apply went ahead although a photo was \(name)")
         }
-        grouped(undo) { lib.applyTrial() }
+        try grouped(undo) { try apply(lib) }
         let after = try edits(lib)
         guard lib.presetTrial == nil, after.count == before.count, after.filter({ $1 != before[$0] }).count == count - 1,
               after[target.id] == before[target.id] else {
@@ -225,7 +232,7 @@ import GrainZig
     let own = try personal.store.save(name: "Ground", folder: "Studio", edits: source.edits, raw: false, groups: [.masks, .contrast])
     for preset in [ground, own] {
         _ = try begin(lib, preset)
-        grouped(undo) { lib.applyTrial() }
+        try grouped(undo) { try apply(lib) }
         let counts = try lib.visible.map { try $0.edits.masks.map { try MaskSet($0).items(width: 300, height: 200).count } ?? 0 }
         guard counts == [1, 2] else { throw Failure("A preset replaced the masks on the photo: \(counts)") }
         undo.undo()
@@ -245,7 +252,7 @@ import GrainZig
     let own = try personal.store.save(name: "Square", folder: "Studio", edits: source.edits, raw: false, groups: [.crop, .contrast], cropSize: source.cropSize)
     let before = try edits(lib), session = try begin(lib, own), unread = lib.visible[2].id
     guard session.count(.unread) == 1, session.summary.included == 2 else { throw Failure("Try fits a crop to a photo that may be on its side") }
-    grouped(undo) { lib.applyTrial() }
+    try grouped(undo) { try apply(lib) }
     guard lib.status.contains("Its original hasn’t been read yet") else { throw Failure("No reason for the skipped crop: \(lib.status)") }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
     guard try edits(lib)[unread] == before[unread], lib.visible[2].edits == before[unread] else { throw Failure("Part of a preset reached a photo that was skipped") }
@@ -320,7 +327,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
             guard round == 1 || !session.summary.can_apply && session.count(.unchanged) == items.count else {
                 throw Failure("\(preset.name) changes a photo that has it already")
             }
-            grouped(undo) { lib.applyTrial() }
+            try grouped(undo) { try apply(lib) }
             let tried = try edits(lib)
             guard tried.allSatisfy({ $1.repairs == before[$0]?.repairs }) else { throw Failure("\(preset.name) changed a repair") }
             if round == 2 { lib.cancelPresentation(); break }
@@ -677,11 +684,12 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try await wait("Escape does not leave Try") { lib.presetTrial == nil }
     guard lib.visible[0].rating == 3, undo.canUndo, try edits(lib) == before else { throw Failure("⌘Z in Try took back an earlier change") }
 
-    // Even in the same moment, ⌘Z takes back Apply, whole and alone.
+    // ⌘Z right after Apply takes it back, whole and alone.
     lib.tryPreset(preset)
     try await wait("The preset is not ready again") { lib.presetTrial?.summary.can_apply == true }
     try press(36, "\r", .command)
-    guard lib.presetTrial == nil, lib.visible.allSatisfy({ $0.edits.exposure == 0.5 }) else { throw Failure("⌘Return does not apply") }
+    try await wait("⌘Return does not apply") { lib.presetTrial == nil }
+    guard lib.visible.allSatisfy({ $0.edits.exposure == 0.5 }) else { throw Failure("⌘Return applies something else") }
     var stale = lib.status == "Applied Light to 3 photos." ? [String]() : ["Apply says " + lib.status]
     try press(6, "z", .command)
     if lib.status != "Ready" { stale.append(lib.status) }

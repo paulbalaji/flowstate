@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - If a drive stops answering while a photo opens, Grid and Export carry on with your other photos once you leave that photo or its project.
+- Paste, Sync, Auto Sync, presets and every other edit no longer freeze the window while a slow drive is asked for the originals. If an original turns out to be missing, its photo goes back to its earlier edits and the message says so, a moment later than before. Try waits for the drive before it applies a preset, and Esc leaves it.
 - Opening Export while Add is still reading a photo no longer says the original changed.
 - Flags keep the same colour across thumbnail sizes, even if the preview takes time to load. At 100%, the flag follows the part of the photo behind it. Grid, the filmstrip and filters remember Command and Shift clicks even when the Mac is busy. If a filter hides every selected photo, Export no longer picks a different one.
 - Transparent areas stay white in JPEG exports larger than 4,096 pixels. If the keywords don’t fit in IPTC, the JPEG keeps them in XMP.

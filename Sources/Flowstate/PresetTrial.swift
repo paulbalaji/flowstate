@@ -67,9 +67,28 @@ import SwiftUI
         self.viewer = viewer
         staggerRAWs = viewer.memory >= 24 << 30 && items.allSatisfy(Imaging.canReduce)
         self.issues = issues
-        stamps = Task.detached { items.map(\.localStamp) }
+        stamps = Self.stamps(of: items)
         choose(preset)
     }
+
+    /// Apply waits for the originals. Said only if a drive takes its time.
+    var checking = false {
+        didSet {
+            slow?.cancel()
+            if message == Self.asking { message = nil }
+            guard checking else { return }
+            slow = Task { [weak self] in
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                self?.message = Self.asking
+            }
+        }
+    }
+    @ObservationIgnored private var slow: Task<Void, Never>?
+    private static let asking = "Checking the originals. Press Esc to leave without applying."
+
+    func currentStamps() async -> [FileStamp?] { await Self.stamps(of: items).value }
+
+    private static func stamps(of items: [Photo]) -> Task<[FileStamp?], Never> { Task.detached { items.map { try? $0.askStamp() } } }
 
     var showing: Preset? { temporary ?? pinned }
 

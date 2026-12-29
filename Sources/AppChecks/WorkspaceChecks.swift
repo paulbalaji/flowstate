@@ -264,6 +264,7 @@ import os
         check("Export waits for a crop that could not be saved") { try walks.refusedCrop() }
         check("crops for photos of unknown orientation never hold up the window") { try walks.unknownOrientation() }
         check("a silent drive leaves its photos unchanged") { try walks.silentDrive() }
+        try checkSilentOriginals(root)
         check("leaving an unchanged crop keeps Redo") { try walks.redoAfterCrop() }
         check("a crop that could not be saved keeps Redo") { try walks.failedCropKeepsRedo() }
         check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }

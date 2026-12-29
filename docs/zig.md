@@ -20,6 +20,8 @@
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.
 - A photo keeps its identity while the project is open, also when its path changes.
 
+An edit goes by the last check of the originals, is saved at once and only then asks the drives, in [OriginalPresence](../Sources/Flowstate/OriginalPresence.swift). A drive can take for ever to answer, so nothing on the main thread may ask one. A photo whose original is missing gets its earlier edits back unless something else has changed it since, and leaves the Undo step. Try asks before it applies, because there the photo must still be the file on screen.
+
 ## Rendering
 
 Export starts from the original. [EngineFrame](../Sources/Grain/Engine.swift) hands the RAW bytes to `sg_raw_prepare` in [raw_develop.zig](../Zig/raw_develop.zig). JPEG, HEIC, PNG and TIFF go through [rgb_develop.zig](../Zig/rgb_develop.zig) after Core Image has converted their colour. An unsupported or damaged file gives an error. There is no second decoder.
