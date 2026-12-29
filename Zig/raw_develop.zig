@@ -2914,6 +2914,12 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
             defer sg_raw_release(cpu);
             try t.expectEqual(0, sg_raw_colour_reduce(&src, cols, cols * 2, amount, 62, 37, &metal));
             defer sg_raw_release(metal);
+            // A prepared frame filters first. A cold Grid tile filters
+            // while reducing. Reopening the project must give the same tile.
+            var prepared: ?*Prepared = null;
+            try t.expectEqual(0, sg_raw_reduce(filtered.?, cols, cols * 2, &prepared));
+            defer sg_raw_release(prepared);
+            try t.expectEqualSlices(Linear, prepared.?.colour.averages, metal.?.colour.averages);
             for (cpu.?.colour.averages, metal.?.colour.averages) |a, b| {
                 for (a, b) |x, y| try t.expectApproxEqAbs(x, y, 0.01);
             }
