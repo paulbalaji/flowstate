@@ -479,16 +479,16 @@ package actor EngineQueue {
     package func prepareZoom(_ photo: Photo) async {
         guard !underPressure, original == nil, !Task.isCancelled,
               let size = frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000,
-              let frame = try? await Self.openForZoom(photo),
+              let frame = try? await Self.openOriginal(photo, applyingEdits: true),
               !Task.isCancelled, !underPressure, original == nil else { return }
         original = (photo.digest, frame)
     }
 
-    @concurrent private static func openForZoom(_ photo: Photo) async throws -> EngineFrame {
+    @concurrent private static func openOriginal(_ photo: Photo, applyingEdits: Bool) async throws -> EngineFrame {
         try Task.checkCancellation()
         let frame = try EngineFrame(Imaging.verifiedOriginal(photo))
         try Task.checkCancellation()
-        return try frame.applying(photo.edits)
+        return applyingEdits ? try frame.applying(photo.edits) : frame
     }
 
     private func decoded(_ digest: String) -> EngineFrame? {
@@ -522,8 +522,12 @@ package actor EngineQueue {
         let image: CGImage
         if photo.isRaw {
             let frame: EngineFrame
-            if grid, decoded(photo.digest) == nil, let opened = try await openForGrid(photo, imaging) {
-                frame = opened
+            if grid {
+                if let held = decoded(photo.digest) {
+                    frame = try held.applying(photo.edits)
+                } else {
+                    frame = try await openForGrid(photo, imaging, refine: true)
+                }
             } else {
                 frame = try native(photo, keep: keep)
             }
@@ -598,9 +602,9 @@ package actor EngineQueue {
 
     // Finish a tile that has already waited for stillness while we have
     // the original. Never hold it across the delay or evict Develop's.
-    func prepareThumbnail(_ photo: Photo, refiningWith imaging: Imaging?) async throws -> CGImage? {
+    func prepareThumbnail(_ photo: Photo, imaging: Imaging, refine: Bool) async throws -> CGImage? {
         try await yieldToScreen()
-        guard let original = try await reduce(photo, keep: false, refiningWith: imaging).original, let imaging,
+        guard let original = try await reduce(photo, keep: false, grid: imaging, refine: refine).original,
               photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.book == nil,
               let fit = try rawFit(photo, original, imaging) else { return nil }
         return try imaging.gridImage(fit)
@@ -611,11 +615,17 @@ package actor EngineQueue {
     // already holds its own place in the photo budget.
     private var unpacking = 0
 
-    private func openForGrid(_ photo: Photo, _ imaging: Imaging) async throws -> EngineFrame? {
-        guard imaging.memory >= 24 << 30, !underPressure, unpacking < Self.limit else { return nil }
+    private func openForGrid(_ photo: Photo, _ imaging: Imaging, refine: Bool) async throws -> EngineFrame {
+        // A full queue must never send a read back onto the canvas actor.
+        while true {
+            try await yieldToScreen()
+            let limit = refine && imaging.memory >= 24 << 30 && !underPressure ? Self.limit : 1
+            if unpacking < limit { break }
+            try await Task.sleep(for: .milliseconds(16))
+        }
         unpacking += 1
         defer { unpacking -= 1 }
-        let source = try await Self.openForZoom(photo)
+        let source = try await Self.openOriginal(photo, applyingEdits: refine)
         try await yieldToScreen()
         return source
     }
@@ -627,7 +637,7 @@ package actor EngineQueue {
         try Task.checkCancellation()
     }
 
-    private func reduce(_ photo: Photo, keep: Bool, refiningWith imaging: Imaging? = nil) async throws -> (state: EngineState, original: EngineFrame?) {
+    private func reduce(_ photo: Photo, keep: Bool, grid: Imaging? = nil, refine: Bool = false) async throws -> (state: EngineState, original: EngineFrame?) {
         try Task.checkCancellation()
         if frame(photo) != nil { return (.ready, nil) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
@@ -646,14 +656,13 @@ package actor EngineQueue {
                 var plain = photo.edits
                 plain.repairs = nil
                 let source: EngineFrame
-                if held == nil, let imaging, let opened = try await openForGrid(photo, imaging) {
-                    source = opened
+                if let held {
+                    source = refine ? try held.applying(photo.edits) : held
+                } else if let grid {
+                    source = try await openForGrid(photo, grid, refine: refine)
                     // The canvas may have prepared the same RAW during the read.
-                    if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, source) }
-                } else if imaging == nil, let held {
-                    // Only a settled or zoomed request needs a new native plane.
-                    source = held
-                } else if imaging == nil, !keep {
+                    if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, refine ? source : nil) }
+                } else if !keep {
                     // Without a native cache, filter straight into Fit.
                     source = try EngineFrame(Imaging.verifiedOriginal(photo))
                     if !underPressure, source.width * source.height <= 65_000_000 {
@@ -662,7 +671,7 @@ package actor EngineQueue {
                 } else {
                     source = try native(photo, keep: keep)
                 }
-                full = imaging == nil ? nil : source
+                full = refine ? source : nil
                 frame = try source.preview(plain)
                 try Task.checkCancellation()
                 // Only a fresh decode verified the digest against this file.

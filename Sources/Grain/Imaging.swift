@@ -79,7 +79,6 @@ extension MaskRecord {
 package actor Imaging {
     private var livePicture: PicturePreview?
     private var canvasRenderer: CanvasFrame.Renderer?
-    private var canvasDrawn: ContinuousClock.Instant?
     private var lastCanvas: (id: Photo.ID, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
 
     // Grid can reuse the finished Fit texture without keeping the buffers
@@ -88,7 +87,6 @@ package actor Imaging {
         await engine.retainOnly(nil)
         guard !Task.isCancelled else { return }
         discardFocus()
-        canvasDrawn = nil
         livePicture = nil
         activePicture = nil
         activePreview = nil
@@ -122,10 +120,10 @@ package actor Imaging {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try reference(photo).restoringChanges(from: photo) : photo
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
-        // Keep the gap between successive slider frames free. Otherwise
-        // three full exports can start just as the next frame is due.
+        // Keep the screen's place between slider frames. All background
+        // work, including a late refinement, must pass PhotoBudget.admit.
         let release = await startPhoto(photo, .screen)
-        defer { DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(16), execute: release) }
+        defer { DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(200), execute: release) }
         let masks = photo.edits.masks
         let native = masks?.needsOriginal == true
         // Coalesce cold requests with preparation for the inspector. The
@@ -180,7 +178,6 @@ package actor Imaging {
             return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
                                    source: picture.source, nativeSize: native || livePicture != nil ? nativeSize(photo) : nil)
         }
-        canvasDrawn = .now
         lastCanvas = (photo.id, photo.digest, revision, photo.edits, frame)
         return frame
     }
@@ -271,11 +268,6 @@ package actor Imaging {
             } else { waitingThumbnails.removeFirst().resume() }
         }
         try Task.checkCancellation()
-        // A new canvas frame takes priority over missing filmstrip tiles.
-        // A saved picture has already returned without waiting above.
-        while let canvasDrawn, canvasDrawn + .milliseconds(200) > .now {
-            try await Task.sleep(until: canvasDrawn + .milliseconds(200))
-        }
         // Give the first visible tiles a quick picture. Count only time
         // spent waiting for a place, never time spent decoding the photo.
         let release = await startPhoto(photo, .grid)
@@ -410,7 +402,7 @@ package actor Imaging {
            try photo.edits != photo.initialEdits || !Self.exists(file(Self.key(photo, "embedded"))) ||
                Self.exists(beforeLamps(Self.engineKey(photo))),
            !showsProfile(photo) {
-            tile = try await engine.prepareThumbnail(photo, refiningWith: refine ? self : nil)
+            tile = try await engine.prepareThumbnail(photo, imaging: self, refine: refine)
         }
         // Keep the usual saved picture when the drive goes away.
         let preview = try load(photo, edge: 640)
