@@ -8,8 +8,14 @@ const frame = "\xff\xd8\xff\xc3\x00\x0e\x10\x01\x00\x00\x80\x02\x00\x11\x00\x01\
 const scan = "\xff\xda\x00\x0a\x02\x00\x00\x01\x10\x01\x00\x00";
 
 pub fn decode(jpeg: []const u8, pixels: []u16) !void {
-    if (pixels.len != 256 * 256) return error.InvalidDimensions;
-    if (!std.mem.startsWith(u8, jpeg, frame)) return error.UnsupportedJpeg;
+    return decodeMosaic(jpeg, 256, 256, false, pixels);
+}
+
+pub fn decodeMosaic(jpeg: []const u8, width: usize, height: usize, allow_escape: bool, pixels: []u16) !void {
+    if (jpeg.len < frame.len or !std.mem.startsWith(u8, jpeg, frame[0..7]) or
+        !std.mem.eql(u8, jpeg[11..frame.len], frame[11..])) return error.UnsupportedJpeg;
+    if (std.mem.readInt(u16, jpeg[7..9], .big) != height or
+        @as(usize, std.mem.readInt(u16, jpeg[9..11], .big)) * 2 != width) return error.InvalidDimensions;
     var rest = jpeg[frame.len..];
     var dc: [2][]const u8 = undefined;
     for (&dc, 0..) |*table, id| {
@@ -19,13 +25,15 @@ pub fn decode(jpeg: []const u8, pixels: []u16) !void {
         // code counts and one byte per category. A flat component
         // can use just the initial 15-bit difference and subsequent zeros.
         const len: usize = std.mem.readInt(u16, rest[2..4], .big);
-        if (len < 20 or len > 35 or rest.len < len + 2) return error.InvalidTable;
+        if (len < 20 or len > 36 or rest.len < len + 2) return error.InvalidTable;
         table.* = rest[5 .. len + 2];
+        // DNG 1.0 used incompatible category 16 semantics (DNG 1.7.1 p. 123).
+        if (!allow_escape and std.mem.findScalar(u8, table.*[16..], 16) != null) return error.UnsupportedTable;
         rest = rest[len + 2 ..];
     }
     if (rest.len <= scan.len + 2 or !std.mem.startsWith(u8, rest, scan) or
         !std.mem.endsWith(u8, rest, "\xff\xd9")) return error.UnsupportedJpeg;
-    try lossless.decodeScan16(dc, rest[scan.len .. rest.len - 2], 256, 256, pixels);
+    try lossless.decodeScan16(dc, rest[scan.len .. rest.len - 2], width, height, pixels);
 }
 
 // Synthetic sparse tables. Both use 0 for zero. The first uses 10 for

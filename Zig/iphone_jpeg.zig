@@ -51,7 +51,7 @@ pub fn unpackRgb(bytes: []const u8, width: usize, height: usize, bits: usize, ou
     return decode(bytes, width, height, bits, output, true);
 }
 
-fn decode(bytes: []const u8, width: usize, height: usize, bits: usize, output: [][3]u16, comptime allow_restart: bool) !void {
+fn decode(bytes: []const u8, width: usize, height: usize, bits: usize, output: [][3]u16, comptime linear_dng: bool) !void {
     if (bits < 8 or bits > 16 or !std.mem.startsWith(u8, bytes, "\xff\xd8") or
         !std.mem.endsWith(u8, bytes, "\xff\xd9")) return error.UnsupportedJpeg;
     const pos: usize = if (std.mem.startsWith(u8, bytes, start[0..20])) 20 else 2;
@@ -64,7 +64,7 @@ fn decode(bytes: []const u8, width: usize, height: usize, bits: usize, output: [
     var tables: [3]Table = undefined;
     for (&tables, 0..) |*table, c| rest = try readTable(rest, c, table, bits);
     var interval: usize = 0;
-    if (allow_restart and std.mem.startsWith(u8, rest, "\xff\xdd\x00\x04")) {
+    if (linear_dng and std.mem.startsWith(u8, rest, "\xff\xdd\x00\x04")) {
         if (rest.len < 6) return error.UnsupportedJpeg;
         interval = std.mem.readInt(u16, rest[4..6], .big);
         if (interval % width != 0) return error.UnsupportedJpeg;
@@ -81,15 +81,15 @@ fn decode(bytes: []const u8, width: usize, height: usize, bits: usize, output: [
     while (interval != 0 and pixels.len > interval) {
         const marker = [_]u8{ 0xff, 0xd0 + @as(u8, number) };
         const end = std.mem.indexOf(u8, rest, &marker) orelse return error.UnsupportedJpeg;
-        try rows(rest[0..end], width, bits, predictor, &tables, pixels[0..interval]);
+        try rows(linear_dng, rest[0..end], width, bits, predictor, &tables, pixels[0..interval]);
         pixels = pixels[interval..];
         rest = rest[end + 2 ..];
         number +%= 1;
     }
-    try rows(rest, width, bits, predictor, &tables, pixels);
+    try rows(linear_dng, rest, width, bits, predictor, &tables, pixels);
 }
 
-fn rows(bytes: []const u8, width: usize, bits: usize, predictor: u8, tables: *const [3]Table, output: [][3]u16) !void {
+fn rows(comptime linear_dng: bool, bytes: []const u8, width: usize, bits: usize, predictor: u8, tables: *const [3]Table, output: [][3]u16) !void {
     var reader = jpeg.Scan{ .rest = bytes };
     const limit = @as(i32, 1) << @intCast(bits);
     for (output, 0..) |*pixel, i| {
@@ -105,8 +105,15 @@ fn rows(bytes: []const u8, width: usize, bits: usize, predictor: u8, tables: *co
             else
                 (@as(i32, output[i - 1][c]) + output[i - width][c]) >> 1;
             const sample = prediction + try reader.difference(true, 13, 15, &tables[c]);
-            if (sample < 0 or sample >= limit) return error.InvalidSample;
-            value.* = @intCast(sample);
+            // T.81 H.1.2.1 adds modulo 65536. For narrower linear
+            // DNGs keep positive headroom until black/white mapping.
+            // Never turn underflow or a runaway predictor into white.
+            if (bits == 16) {
+                value.* = @truncate(@as(u32, @bitCast(sample)));
+            } else {
+                if (sample < 0 or sample > 65535 or (!linear_dng and sample >= limit)) return error.InvalidSample;
+                value.* = @intCast(sample);
+            }
         }
     }
     try reader.finish();
@@ -183,4 +190,33 @@ test "RGB restart rows reset prediction and verify marker order and padding" {
         damaged[change[0]] = @intCast(change[1]);
         if (unpackRgb(&damaged, 2, 3, 16, &pixels)) |_| return error.ExpectedRejection else |_| {}
     }
+}
+
+test "linear DNG keeps highlights above white for the next prediction" {
+    const counts = "\x01\x01" ++ @as([14]u8, @splat(0)) ++ "\x0b\x02";
+    const header = "\xff\xd8\xff\xc3\x00\x11\x0c\x00\x01\x00\x03" ++ frame ++
+        "\xff\xc4\x00\x15\x00" ++ counts ++ "\xff\xc4\x00\x15\x01" ++ counts ++
+        "\xff\xc4\x00\x15\x02" ++ counts ++ scan;
+    // Each channel adds 2047, then 3, then subtracts 3.
+    var pixels: [3][3]u16 = undefined;
+    try unpackRgb(header ++ "\x7f\xf7\xff\x00\x7f\xfb\xbb\x88\x8f\xff\xd9", 3, 1, 12, &pixels);
+    for (pixels, [_]u16{ 4095, 4098, 4095 }) |p, expected|
+        try std.testing.expectEqual([3]u16{ expected, expected, expected }, p);
+    // An underflow is not a highlight.
+    try std.testing.expectError(error.InvalidSample, unpackRgb(header ++ "\x00\x00\x00\x00\x08\x88\xbb\xbf\xff\xd9", 3, 1, 12, &pixels));
+}
+
+test "a narrow lossless scan cannot run past the 16-bit working range" {
+    // The shortest prefix adds 2048. The 31st pixel would be 65536.
+    const counts = "\x01" ++ @as([15]u8, @splat(0)) ++ "\x0c";
+    const header = "\xff\xd8\xff\xc3\x00\x11\x0c\x00\x01\x00\x1f" ++ frame ++
+        "\xff\xc4\x00\x14\x00" ++ counts ++ "\xff\xc4\x00\x14\x01" ++ counts ++
+        "\xff\xc4\x00\x14\x02" ++ counts ++ scan;
+    var data: [152]u8 = @splat(0);
+    for (0..93) |i| {
+        const bit = 13 * i + 1;
+        data[bit / 8] |= @as(u8, 128) >> @intCast(bit % 8);
+    }
+    var pixels: [31][3]u16 = undefined;
+    try std.testing.expectError(error.InvalidSample, unpackRgb(header ++ data ++ "\xff\xd9", 31, 1, 12, &pixels));
 }

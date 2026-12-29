@@ -4,15 +4,15 @@ const pages = @import("pages.zig");
 
 pub const Code = struct {
     total: u5 = 0,
-    category: u4 = 0,
+    category: u5 = 0,
 
     pub fn init(bits: usize, category: u8) Code {
-        return .{ .total = @intCast(bits + category), .category = @intCast(category) };
+        return .{ .total = @intCast(if (category == 16) bits else bits + category), .category = @intCast(category) };
     }
 };
 
 // The 14-bit cameras use every category. Converted 16-bit DNGs have
-// sparse tables and no category 16 escape. Bound code lengths per layout.
+// sparse tables, sometimes with a category 16 escape. Bound code lengths per layout.
 pub fn table(comptime max_bits: u4, comptime precision: u5, data: []const u8, lut: *[1 << max_bits]Code) !void {
     try buildTable(max_bits, precision, data, lut, false);
 }
@@ -22,7 +22,7 @@ fn buildTable(comptime max_bits: u4, comptime precision: u5, data: []const u8, l
     @memset(lut, .{});
     var cursor: usize = 0;
     var symbol: usize = 16;
-    var seen: [@min(precision + 1, 16)]bool = @splat(false);
+    var seen: [precision + 1]bool = @splat(false);
     for (data[0..16], 1..) |count, bits| {
         if (count == 0) continue;
         if (bits > max_bits) return error.UnsupportedTable;
@@ -41,7 +41,7 @@ fn buildTable(comptime max_bits: u4, comptime precision: u5, data: []const u8, l
         }
     }
     if (symbol != data.len) return error.InvalidTable;
-    if (precision >= 15 and (!seen[15] or cursor == lut.len)) return error.InvalidTable;
+    if (precision >= 15 and cursor == lut.len) return error.InvalidTable;
 }
 
 // Keep the next prefix in the high bits, zero-padded only for the
@@ -83,6 +83,8 @@ pub const Scan = struct {
         const tail: u32 = @truncate(self.buffer >> (0 -% @as(u6, code.total)));
         self.buffer <<= code.total;
         self.available -= code.total;
+        // T.81 H.1.2.2 gives -32768 a prefix but no amplitude bits.
+        if (amplitude == 15 and code.category == 16) return -32768;
         const mask = (@as(u32, 1) << code.category) - 1;
         const bits: i32 = @intCast(tail & mask);
         return if (bits <= mask / 2) bits - @as(i32, @intCast(mask)) else bits;
@@ -189,8 +191,12 @@ fn horizontal(comptime layout: Layout, comptime max_bits: u4, comptime precision
         while (x < width) : (x += components) {
             inline for (0..components) |c| {
                 const value = prior[c] + try reader.difference(layout == .jpeg, max_bits, @min(precision, 15), &lut[c % tables]);
-                if (value < @intFromBool(layout == .nef) or value >= 1 << precision) return error.InvalidSample;
-                prior[c] = @intCast(value);
+                if (precision == 16) {
+                    prior[c] = @truncate(@as(u32, @bitCast(value)));
+                } else {
+                    if (value < @intFromBool(layout == .nef) or value >= 1 << precision) return error.InvalidSample;
+                    prior[c] = @intCast(value);
+                }
             }
             pixels[base + x ..][0..components].* = prior;
         }

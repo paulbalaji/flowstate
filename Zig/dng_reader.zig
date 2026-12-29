@@ -210,8 +210,15 @@ fn strip(bytes: []const u8, pitch: usize, bits: usize, compression: usize, order
         if (bytes.len < 66) return error.Truncated;
         const h = out.len / pitch;
         if (bytes[6] == 14 and bits >= 14) {
-            if (bytes[55] == 0xe0) return @import("q3_mosaic.zig").unpackHorizontal14(12, "\xff\xe0\x00\x04\x00\x00", bytes, pitch, h, out);
-            return @import("q3_mosaic.zig").unpackHorizontal14(12, "", bytes, pitch, h, out);
+            // APP0 is application data, not part of the scan. Its length
+            // includes the length field and excludes the two marker bytes.
+            var app: []const u8 = "";
+            if (std.mem.startsWith(u8, bytes[54..], "\xff\xe0")) {
+                const len: usize = dng.short(bytes[56..], .big);
+                if (len < 2 or len > bytes.len - 56) return error.InvalidStrip;
+                app = bytes[54 .. 56 + len];
+            }
+            return @import("q3_mosaic.zig").unpackHorizontal14(12, app, bytes, pitch, h, out);
         }
         // Two components, horizontal prediction and a single DC table.
         if (bits != 12 or !std.mem.startsWith(u8, bytes, "\xff\xd8\xff\xc3\x00\x0e\x0c") or
@@ -245,9 +252,9 @@ fn strip(bytes: []const u8, pitch: usize, bits: usize, compression: usize, order
     }
 }
 
-fn block(bytes: []const u8, w: usize, h: usize, channels: usize, bits: usize, compression: usize, order: std.lang.Endian, samples: []u16) !void {
-    if (channels == 1 and compression == 7 and bits == 16 and w == 256 and h == 256)
-        return @import("r6_tile.zig").decode(bytes, samples);
+fn block(bytes: []const u8, w: usize, h: usize, channels: usize, bits: usize, compression: usize, order: std.lang.Endian, allow_escape: bool, samples: []u16) !void {
+    if (channels == 1 and compression == 7 and bits == 16 and std.mem.startsWith(u8, bytes, "\xff\xd8\xff\xc3\x00\x0e\x10"))
+        return @import("r6_tile.zig").decodeMosaic(bytes, w, h, allow_escape, samples);
     if (compression == 1 or channels == 1) return strip(bytes, w * channels, bits, compression, order, samples);
     const rgb: []Camera = @ptrCast(samples);
     switch (compression) {
@@ -280,6 +287,8 @@ fn unpack(raw: Ifd, g: Geometry, bits: usize, channels: usize, samples: []u16) !
     if (tiled and (raw.find(273) != null or raw.find(279) != null)) return error.ConflictingStorage;
     if (channels == 1 and compression == 7 and tiled and raw.order == .big and bits == 16)
         return optics.unpack(try @import("iphone_dng.zig").Tiles.init(raw), allocator, samples);
+    const allow_escape = channels == 1 and compression == 7 and bits == 16 and
+        (try (try Ifd.root(raw.data)).read(50706, 1, 4))[1] >= 1;
     const w = if (tiled) try value(raw, 322, null) else g.width;
     const h = if (tiled) try value(raw, 323, null) else @min(g.height, try value(raw, 278, g.height));
     if (w == 0 or h == 0 or w > 65535 or h > 65535 or w * h > 100_000_000) return error.InvalidBlockSize;
@@ -299,9 +308,9 @@ fn unpack(raw: Ifd, g: Geometry, bits: usize, channels: usize, samples: []u16) !
         const rows = @min(h, g.height - y);
         const pitch = g.width * channels;
         if (!partial) {
-            try block(bytes, w, rows, channels, bits, compression, raw.order, samples[y * pitch ..][0 .. rows * pitch]);
+            try block(bytes, w, rows, channels, bits, compression, raw.order, allow_escape, samples[y * pitch ..][0 .. rows * pitch]);
         } else {
-            try block(bytes, w, h, channels, bits, compression, raw.order, scratch);
+            try block(bytes, w, h, channels, bits, compression, raw.order, allow_escape, scratch);
             const n = @min(w, g.width - x) * channels;
             for (0..rows) |r| @memcpy(samples[(y + r) * pitch + x * channels ..][0..n], scratch[r * w * channels ..][0..n]);
         }
@@ -376,7 +385,6 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
     for (0..g.h) |y| {
         const src = camera[(y + g.top) * g.width + g.left ..][0..g.w];
         for (src, 0..) |p, x| for (p, 0..) |code, c| {
-            if (table == null and code >= limit) return error.InvalidSample;
             const v = linearCode(table, raw.order, code);
             active[y * g.w + x][c] = black.linear(x, y, c, v);
         };
@@ -1320,4 +1328,16 @@ test "a preview SubIFD using TIFF type 13 preserves the Bayer image" {
     const frame = try prepare(try Ifd.root(&bytes));
     defer allocator.free(frame.colour.storage);
     try std.testing.expectEqual(12, frame.colour.storage.len);
+}
+
+test "16-bit DNG mosaic reads sparse tables and the lossless JPEG category 16 escape" {
+    const frame = "\xff\xd8\xff\xc3\x00\x0e\x10\x00\x01\x00\x02\x02\x00\x11\x00\x01\x11\x00";
+    const one = "\x01" ++ @as([15]u8, @splat(0));
+    const bytes = frame ++ "\xff\xc4\x00\x14\x00" ++ one ++ "\x10" ++
+        "\xff\xc4\x00\x14\x01" ++ one ++ "\x00\xff\xda\x00\x0a\x02\x00\x00\x01\x10\x01\x00\x00\x0f\xff\xd9";
+    var pixels: [4]u16 = undefined;
+    try std.testing.expectError(error.UnsupportedTable, block(bytes, 4, 1, 1, 16, 7, .little, false, &pixels));
+    try block(bytes, 4, 1, 1, 16, 7, .little, true, &pixels);
+    try std.testing.expectEqualSlices(u16, &.{ 0, 32768, 32768, 32768 }, &pixels);
+    try std.testing.expectError(error.InvalidDimensions, block(bytes, 2, 2, 1, 16, 7, .little, true, &pixels));
 }
