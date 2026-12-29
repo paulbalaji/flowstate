@@ -355,6 +355,8 @@ extension Catalogue {
             try checkFirstMeeting(root)
             return true
         }
+        check("Fields take the first letters before the next view update") { try checkFirstLetters(root) }
+        check("A mask name takes the very next key") { try checkMaskTyping(root) }
         check("Changing photos or leaving Develop saves the mask name") { try checkLeavingName(root) }
         check("An error preserves an unfinished letter in a mask name") { try checkMarkedName(root) }
         check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
@@ -2351,7 +2353,7 @@ func menuStep(_ name: String) {
     }
 
     /// Before macOS 26 a text field follows the mouse in a loop of its own, which ends only with a release that is already waiting.
-    func clickField(_ name: String) throws {
+    func clickField(_ name: String, typing keys: [NSEvent] = []) throws {
         // On macOS 15 the scroll view can still take the click after the field has its final frame.
         try waitFor("The mouse cannot reach \(name)") {
             let frame = window.convertFromScreen(spoken.frame(name))
@@ -2369,6 +2371,7 @@ func menuStep(_ name: String) {
         NSApp.postEvent(events[1], atStart: false)
         window.sendEvent(events[0])
         if NSApp.nextEvent(matching: .leftMouseUp, until: nil, inMode: .default, dequeue: true) != nil { window.sendEvent(events[1]) }
+        try queued(keys)
         try waitFor("A click on \(name) does not let you type") { self.window.firstResponder is NSTextView }
     }
 
@@ -2461,6 +2464,82 @@ func menuStep(_ name: String) {
     return trace
 }
 
+/// Deliver the whole burst before SwiftUI gets a turn to put a field in the window.
+@MainActor private func queued(_ events: [NSEvent]) throws {
+    for event in events.reversed() { NSApp.postEvent(event, atStart: true) }
+    let burst = try events.map { key in
+        guard let event = NSApp.nextEvent(matching: .keyDown, until: nil, inMode: .default, dequeue: true),
+              event.window === key.window, event.keyCode == key.keyCode else { throw Failure("Lost a queued key") }
+        return event
+    }
+    for event in burst { NSApp.sendEvent(event) }
+}
+
+@MainActor private func checkFirstLetters(_ root: URL) throws -> Bool {
+    for name in ["Search photos", "Keywords", "Collection name", "Preset name", "Snapshot name", "Go to folder", "Exposure"] {
+        let lib = try localLibrary(root.appending(path: "Typing " + name), count: 1)
+        let stage = try Stage(lib)
+        defer { stage.close() }
+        let number = name == "Exposure"
+        let keys = try [number ? stage.keyEvent(19, "2") : stage.keyEvent(35, "p"), stage.keyEvent(23, "5")]
+        switch name {
+        case "Search photos", "Keywords":
+            if name == "Keywords" { lib.sheet = .credit } else { lib.send(.grid) }
+            try stage.clickField(name, typing: keys)
+        case "Collection name", "Preset name":
+            lib.sheet = name == "Collection name" ? .album : .savePreset
+            try queued(keys)
+        default:
+            let control = name == "Snapshot name" ? "New snapshot" : name
+            if name == "Go to folder" {
+                let card = root.appending(path: "Source")
+                try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
+                lib.offeredCard = card
+                lib.sheet = .ingest
+            }
+            try waitFor("No \(control)") { stage.spoken.frame(control).width > 0 }
+            let frame = stage.window.convertFromScreen(stage.spoken.frame(control))
+            let point = CGPoint(x: number ? frame.maxX - 18 : frame.midX, y: frame.midY)
+            try stage.window.send(.leftMouseDown, at: point)
+            try stage.window.send(.leftMouseUp, at: point)
+            for key in keys { NSApp.sendEvent(key) }
+        }
+        try waitFor("No editor for \(name)") { stage.typed != nil }
+        guard stage.typed == (number ? "25" : "p5"), lib.photos[0].rating == 0, lib.photos[0].flag == .none else {
+            throw Failure("Typing into \(name) gave \(stage.typed ?? "no text"), \(stage.state)")
+        }
+    }
+    return true
+}
+
+@MainActor private func checkMaskTyping(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let keys: [(UInt16, String)] = [(51, "\u{7f}"), (7, "x"), (35, "p"), (29, "0"), (18, "1"), (19, "2"), (20, "3"),
+                                    (21, "4"), (23, "5"), (1, "s"), (48, "\t"), (53, "\u{1b}")]
+    for (code, text) in keys {
+        let stage = try Stage(localLibrary(root.appending(path: "Rename-\(code)"), count: 1))
+        defer { stage.close() }
+        let lib = stage.lib
+        try paint(lib)
+        // Try one name with the panel that contains it hidden.
+        if text == "s" { try queued([stage.keyEvent(48, "\t", .option)]) }
+        let before = lib.photos[0], armed = lib.masks.brush.armed, sidebar = lib.workspace.sidebar
+        let ends = code == 48 || code == 53
+        let expected = (code == 51 ? "" : text) + "ab"
+        var burst = try [stage.keyEvent(36, "\r"), stage.keyEvent(code, text)]
+        if !ends { burst += try [stage.keyEvent(0, "a"), stage.keyEvent(11, "b"), stage.keyEvent(36, "\r")] }
+        try queued(burst)
+        try waitFor("Key \(code) left the rename open") { lib.masks.renaming == nil }
+        let saved = try lib.catalogue.load()[0]
+        guard saved.rating == before.rating, saved.flag == before.flag, lib.workspace.sidebar == sidebar, lib.workspace.inspector,
+              lib.masking, lib.masks.brush.armed == armed, lib.masks.items.count == 1, saved.edits == lib.photos[0].edits,
+              ends ? saved.edits == before.edits : lib.masks.items.first?.name == expected else {
+            throw Failure("Key \(code) left \(lib.masks.items.map(\.name)), flag \(saved.flag), rating \(saved.rating), \(stage.state)")
+        }
+    }
+    return true
+}
+
 @MainActor private func checkLeavingName(_ root: URL) throws -> Bool {
     for destination in ["Next photo", "Library"] {
         let lib = try localLibrary(root.appending(path: destination))
@@ -2534,13 +2613,7 @@ func menuStep(_ name: String) {
             guard named.lib.sheet == .ingest else { throw Failure("⇧⌘I did not open Import") }
         }
         let before = named.spoken.layouts()
-        let pair = try [named.keyEvent(48, "\t"), named.keyEvent(125, "\u{F701}")]
-        for event in pair.reversed() { NSApp.postEvent(event, atStart: true) }
-        for key in pair {
-            guard let event = NSApp.nextEvent(matching: .keyDown, until: nil, inMode: .default, dequeue: true),
-                  event.window === named.window, event.keyCode == key.keyCode else { throw Failure("Lost a queued key") }
-            try named.sendKey(event)
-        }
+        try queued([named.keyEvent(48, "\t"), named.keyEvent(125, "\u{F701}")])
         guard named.lib.importDraft?.name == "Cy Moss" else {
             throw Failure("↓ after Tab, \(turn) time: name “\(named.lib.importDraft?.name ?? "no draft")”, layouts \(before) → \(named.spoken.layouts()), \(named.state)")
         }
@@ -2571,8 +2644,7 @@ func menuStep(_ name: String) {
     for turn in ["first", "second"] {
         try empty.open(card, "Import 2 photos")
         guard empty.typed == nil else { throw Failure("Import starts typing a photographer") }
-        try empty.sendKey(48, "\t")
-        try empty.sendKey(35, "P", .shift)
+        try queued([empty.keyEvent(48, "\t"), empty.keyEvent(35, "P", .shift)])
         try waitFor("Tab does not let you type") { empty.typed != nil }
         try empty.write("ax")
         guard empty.typed == "Pax" else { throw Failure("Import does not take a name, \(turn) time: \(empty.state)") }
@@ -2705,18 +2777,18 @@ func menuStep(_ name: String) {
 private struct LateField: View {
     let keyboard: WorkspaceKeys.Focus
     let meanwhile: () -> Void
-    @ViewState private var late = false
+    @ViewState private var late: WorkspaceKeys.Typing?
     @ViewState private var typing = false
 
     var body: some View {
         VStack {
-            if late {
-                OpeningField(text: .constant(""), editing: $typing).accessibilityLabel("Late").onAppear(perform: meanwhile)
+            if let late {
+                OpeningField(text: .constant(""), editing: $typing, request: late).accessibilityLabel("Late").onAppear(perform: meanwhile)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(WorkspaceKeys(focus: keyboard, suspendHover: {}, handle: { _ in false }))
-        .task { late = true }
+        .task { late = WorkspaceKeys.Typing(keyboard) }
     }
 }
 
@@ -3479,9 +3551,7 @@ private struct LateField: View {
     try three.click("From the photo")
     try down(three, 4)
     // Return and the first letters can arrive before the field is in the window.
-    try three.sendKey(36, "\r")
-    try three.sendKey(35, "P", .shift)
-    try three.sendKey(0, "a")
+    try queued([three.keyEvent(36, "\r"), three.keyEvent(35, "P", .shift), three.keyEvent(0, "a")])
     try waitFor("Someone new does not let you type: \(three.state)") { three.window.firstResponder is NSTextView }
     try three.key(7, "x")
     guard three.typed == "Pax" else { throw Failure("Someone new kept “\(three.typed ?? "")” of “Pax”") }
@@ -5632,21 +5702,6 @@ func checkMixedDeliveries(_ root: URL) throws {
         if try window.firstResponder is NSTextView || !window.handles(event, in: lib) { window.sendEvent(event) }
     }
     try waitFor("No Exposure slider") { spoken.frame("Exposure").width > 0 && lib.keyboard.view?.handle != nil }
-
-    // Digits rate the photo, but not while a number is open and still waits for the keyboard.
-    try withExtendedLifetime(EntryField(string: "0")) { waiting in
-        lib.keyboard.entry = waiting
-        try press(23, "5")
-    }
-    let opening = EntryField(string: "0")
-    (opening.keyboard, lib.keyboard.entry) = (lib.keyboard, opening)
-    window.contentView?.addSubview(opening)
-    try press(23, "5")
-    guard opening.currentEditor()?.string == "5", lib.photos[0].rating == 0 else { throw Failure("A digit rates the photo while a number is open") }
-    opening.removeFromSuperview()
-    try press(23, "5")
-    guard lib.photos[0].rating == 5 else { throw Failure("Digits no longer rate the photo") }
-    try press(29, "0")
 
     try waitFor("The photo never took the keyboard") { window.firstResponder is NSView }
     let slider = window.convertFromScreen(spoken.frame("Exposure"))

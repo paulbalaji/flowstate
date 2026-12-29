@@ -8,6 +8,7 @@ import SwiftUI
     var viewer: Imaging { get }
     var status: String { get set }
     var brushEdge: Int { get }
+    var keyboard: WorkspaceKeys.Focus { get }
     func repairSize(_ photo: Photo) -> (width: Int, height: Int)
     /// Show masks without saving them.
     func stage(masks: MaskRecord?)
@@ -85,7 +86,13 @@ final class MaskSession {
     let brush = BrushTool()
     var guide: BrushGuide?
     var colour: OverlayColour = .red
-    var renaming: String?
+    private(set) var nameField: WorkspaceKeys.Typing?
+    var renaming: String? {
+        didSet {
+            nameField?.cancel()
+            nameField = renaming == nil ? nil : host.map { WorkspaceKeys.Typing($0.keyboard) }
+        }
+    }
 
     init(host: any MaskHost) { self.host = host }
 

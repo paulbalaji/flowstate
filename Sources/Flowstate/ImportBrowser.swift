@@ -40,7 +40,8 @@ struct ImportBrowser: View {
     @ViewState private var loading: Task<Void, Never>?
     @ViewState private var revision = 0
     @FocusState private var editingPath: Bool
-    @ViewState private var enteringPath = false
+    @Environment(Library.self) private var lib
+    @ViewState private var enteringPath: WorkspaceKeys.Typing?
 
     private let notifications = NSWorkspace.shared.notificationCenter
 
@@ -50,7 +51,7 @@ struct ImportBrowser: View {
                 SectionTitle(title)
                 Spacer(minLength: 2)
                 if importing {
-                    tool("Go to folder", "folder") { enteringPath = true }
+                    tool("Go to folder", "folder") { enteringPath = WorkspaceKeys.Typing(lib.keyboard) }
                 }
                 tool("Back", "chevron.left") {
                     if let last = history.last { browse(last, .back) }
@@ -60,10 +61,10 @@ struct ImportBrowser: View {
                 tool("Refresh folders", "arrow.clockwise") { refresh() }
             }.padding(.leading, Style.edge).padding(.trailing, Style.edge - 7).frame(height: 36)
             if !importing { currentFolder }
-            else if enteringPath {
+            else if enteringPath != nil {
                 pathEntry
             } else if selected, foundCard != nil {
-                Button { enteringPath = true } label: {
+                Button { enteringPath = WorkspaceKeys.Typing(lib.keyboard) } label: {
                     Text(folder.folderLabel).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -153,7 +154,7 @@ struct ImportBrowser: View {
     private var pathEntry: some View {
         HStack(spacing: 2) {
             if importing {
-                StudioField("Go to folder", text: $location, path: true, startsTyping: true, submit: go)
+                StudioField("Go to folder", text: $location, path: true, request: enteringPath, submit: go)
                     .accessibilityLabel("Go to \(title.lowercased()) folder")
             } else {
                 StudioField("Go to folder", text: $location, path: true)
@@ -230,9 +231,9 @@ struct ImportBrowser: View {
                 if navigation == .back { _ = history.popLast() }
                 if navigation == .select && !folder.path.utf8.elementsEqual(url.path.utf8) { history.append(folder) }
                 children = entries
-                location = url.path
                 displayed = url
-                if navigation != .refresh { enteringPath = false; folder = url }
+                // A refresh set the path before the read. Someone may be typing a new one by now.
+                if navigation != .refresh { location = url.path; enteringPath = nil; folder = url }
             } catch {
                 guard !Task.isCancelled else { return }
                 if navigation == .refresh { children = [] }

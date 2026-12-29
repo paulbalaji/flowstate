@@ -1154,11 +1154,6 @@ struct Workspace: View {
             if !event.isARepeat { lib.exportAsked = true }
             return true
         }
-        // A number opens a moment before it has the keyboard. Digits typed meanwhile must not rate the photo.
-        if let entry = lib.keyboard.entry {
-            if entry.takeKeyboard() { entry.window?.sendEvent(event) }
-            return true
-        }
         // During a drag Undo and Redo cancel that drag alone. The keys come here before the menu.
         // The same press can repeat after the drag is gone.
         if event.modifierFlags.contains(.command), event.modifierFlags.isDisjoint(with: [.option, .control]),

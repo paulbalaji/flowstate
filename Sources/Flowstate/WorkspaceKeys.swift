@@ -16,10 +16,38 @@ struct WorkspaceKeys: NSViewRepresentable {
         return window.makeFirstResponder(nil)
     }
 
+    /// Created by the action that opens a field, before SwiftUI can build it.
+    /// Only the same request can collect its keys, even if another field opens.
+    @MainActor final class Typing {
+        private weak var focus: Focus?
+        fileprivate var keys = [NSEvent]()
+
+        init(_ focus: Focus) {
+            self.focus = focus
+            focus.opening = self
+        }
+
+        var pending: Bool { focus?.opening === self }
+        func cancel() { if pending { focus?.opening = nil } }
+
+        func deliver(to field: NSTextField) {
+            guard pending, let window = field.window, let editor = field.currentEditor() as? NSTextView else { return }
+            cancel()
+            defer { keys.removeAll() }
+            for event in keys {
+                guard window === event.window, window.firstResponder === editor, field.currentEditor() === editor else { break }
+                if event.modifierFlags.contains(.command) || (event.keyCode == 53 && focus?.view?.presenting == true) {
+                    NSApp.sendEvent(event)
+                } else { editor.keyDown(with: event) }
+            }
+        }
+    }
+
     // A drag owns the keyboard from mouse down. A photo change revokes
     // its token synchronously, before another event can reach a new binding.
     @MainActor @Observable final class Focus {
         weak var view: KeyView?
+        @ObservationIgnored weak var opening: Typing?
         var drag: Library.SliderDrag?
         var buttonDown = { NSEvent.pressedMouseButtons & 1 != 0 }
         /// The slider number being typed.
@@ -88,7 +116,7 @@ struct WorkspaceKeys: NSViewRepresentable {
         let centre = NotificationCenter.default
         centre.addObserver(view, selector: #selector(KeyView.menuBegan), name: NSMenu.didBeginTrackingNotification, object: nil)
         centre.addObserver(view, selector: #selector(KeyView.menuEnded), name: NSMenu.didEndTrackingNotification, object: nil)
-        view.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDragged, .rightMouseDown]) { [weak view, weak library, suspendHover] event in
+        view.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .leftMouseDragged, .rightMouseDown]) { [weak view, weak focus, weak library, suspendHover] event in
             if event.type != .keyDown {
                 if let window = view?.window, window === event.window || window === event.window?.parent { suspendHover() }
                 return event
@@ -116,6 +144,11 @@ struct WorkspaceKeys: NSViewRepresentable {
                     default: break
                     }
                 }
+                return nil
+            }
+            if let typing = focus?.opening, !(window.firstResponder is NSTextView) || !typing.keys.isEmpty {
+                if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" { return event }
+                typing.keys.append(event)
                 return nil
             }
             if let editor = window.firstResponder as? NSTextView {
