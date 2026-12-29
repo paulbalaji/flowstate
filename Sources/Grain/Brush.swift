@@ -68,6 +68,18 @@ package final class BrushGuide: @unchecked Sendable {
     let earlierProRAW: Bool
     private let lock = NSLock()
     private var limits: OpaquePointer?
+    private var dragging = false
+
+    func trackLimits(_ active: Bool) {
+        lock.withLock {
+            dragging = active
+            if !active, let limits {
+                let before = UInt64(sg_limits_bytes(limits))
+                sg_limits_end_drag(limits)
+                PhotoBudget.detail(from: before, to: UInt64(sg_limits_bytes(limits)))
+            }
+        }
+    }
 
     init(width: Int, height: Int, rgba: [UInt8]?, photo: Photo? = nil) {
         (self.width, self.height, self.rgba) = (width, height, rgba)
@@ -99,7 +111,7 @@ package final class BrushGuide: @unchecked Sendable {
             let bound = lock.withLock {
                 guard let rgba else { return false }
                 let before = UInt64(sg_limits_bytes(limits))
-                let ok = sg_limits_bind(set, &limits, UInt32(width), UInt32(height), rgba)
+                let ok = sg_limits_bind(set, &limits, UInt32(width), UInt32(height), rgba, dragging)
                 PhotoBudget.detail(from: before, to: UInt64(sg_limits_bytes(limits)))
                 return ok
             }

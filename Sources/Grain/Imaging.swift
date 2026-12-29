@@ -79,13 +79,19 @@ extension MaskRecord {
 package actor Imaging {
     private var livePicture: PicturePreview?
     weak var activeGuide: BrushGuide?
-    private var dragGuide: BrushGuide?
+    private var dragGuide: BrushGuide? {
+        didSet {
+            guard oldValue !== dragGuide else { return }
+            oldValue?.trackLimits(false)
+            dragGuide?.trackLimits(true)
+        }
+    }
     private var brushDrag: String?
     private var brushInput: (frame: EngineFrame, record: MaskRecord, masks: MaskSet)?
 
     package func trackBrushDrag(_ digest: String?) {
         brushDrag = digest
-        dragGuide = nil
+        dragGuide = digest != nil && activeGuide?.digest == digest ? activeGuide : nil
         brushInput = nil
     }
 
@@ -166,7 +172,9 @@ package actor Imaging {
         if let frame = current() { return frame }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
-        func draw() async throws -> CanvasFrame {
+        // A drag can run for many frames without yielding the thread.
+        // Drain temporary textures before starting the next frame.
+        let live = try autoreleasepool { () throws -> CanvasFrame? in
             if native {
                 livePicture = nil
             } else if photo.isRaw {
@@ -201,14 +209,19 @@ package actor Imaging {
                 unreadable.withLock { _ = $0.remove(photo.id) }
                 return try CanvasFrame(renderer: renderer, context: context, image: image, nativeSize: nativeSize(photo))
             }
-            // Saved proxies and transparent pixels need their
-            // export stages. Never retry a failed live edit with different pixels.
+            return nil
+        }
+        let frame: CanvasFrame
+        if let live { frame = live }
+        else {
+            // Saved proxies and transparent pixels need their export stages.
             let picture = try await load(photo, edge: 2048, original: false, geometryOnly: false, prepared: nil, painted: painted)
             if let frame = current() { return frame }
-            return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
-                                   source: picture.source, nativeSize: native || livePicture != nil ? nativeSize(photo) : nil)
+            frame = try autoreleasepool {
+                try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
+                                source: picture.source, nativeSize: native || livePicture != nil ? nativeSize(photo) : nil)
+            }
         }
-        let frame = try await draw()
         try Task.checkCancellation()
         lastCanvas = (photo.renderID, revision, photo.edits, frame)
         return frame

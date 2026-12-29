@@ -100,7 +100,7 @@ Positions are fractions of the original's unrotated axes, and the record carries
 
 ### Mask limits
 
-[Limit to](../Zig/mask_range.zig) reads upright sRGB before Heal and adjustments. A click or drag saves one RGB sample. Copying a mask matches those colours against the new original. The overlay, preview and export multiply the finished selection, including inversion, by the same coverage. Metal keeps 16-bit weights through the fit and stores one byte per pixel for the result. The filtered source lasts for one draw. Develop and export share recent matches on the same original and count them against the photo budget.
+[Limit to](../Zig/mask_range.zig) reads upright sRGB before Heal and adjustments. A click or drag saves one RGB sample. Copying a mask matches those colours against the new original. The overlay, preview and export multiply the finished selection, including inversion, by the same coverage. Metal keeps 16-bit weights through the fit and stores one byte per pixel for the result. While dragging, the guide keeps the filtered RGB and reuses the private weight and fit buffers. Releasing the slider frees all three. Published coverage stays immutable. Develop and export share recent matches on the same original and count them against the photo budget.
 
 Only mask records with a limit use version 2. The project schema and rendering version stay the same. In 0.10.0 those records are preserved as newer masks. The photo cannot be rendered with those edits and Reset can remove them. Choose Off on every limited mask in 0.11.0 to save version 1 again.
 
