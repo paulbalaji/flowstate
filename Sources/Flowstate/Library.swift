@@ -924,11 +924,7 @@ final class Library {
             if newValue != nil, error == nil { keyboard.interruptTyping() }
         }
         didSet {
-            if error == nil, oldValue != nil {
-                keyboard.resumeTyping()
-                // A dialogue underneath stays open, so presenting won't change.
-                if presenting { keyboard.finishedInterruption() }
-            }
+            if error == nil, oldValue != nil { keyboard.resumeTyping() }
         }
     }
     @ObservationIgnored var monitor: OriginalMonitor?
