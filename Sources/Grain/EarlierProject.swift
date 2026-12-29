@@ -11,7 +11,7 @@ package enum EarlierProject {
 
     /// Checks stop or hold the move here, on the worker.
     package enum Step { case copied, published, listed, backedUp }
-    package nonisolated(unsafe) static var reached: @Sendable (Step) -> Void = { _ in }
+    @TaskLocal package static var reached: @Sendable (Step) -> Void = { _ in }
 
     package static func exists(in home: URL) -> Bool {
         var info = stat()

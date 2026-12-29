@@ -7,8 +7,9 @@ extension Checks {
     static func moveEarlierProject() async throws {
         guard let path = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] else { throw Failure("The move needs a home of its own") }
         let home = URL(fileURLWithPath: path), step = CommandLine.arguments.dropFirst(2).first
-        EarlierProject.reached = { if "\($0)" == step { kill(getpid(), SIGKILL) } }
-        _ = try await EarlierProject.move(ProjectList(home: home), to: home.appending(path: "Pictures/flowstate"))
+        try await EarlierProject.$reached.withValue({ if "\($0)" == step { kill(getpid(), SIGKILL) } }) {
+            _ = try await EarlierProject.move(ProjectList(home: home), to: home.appending(path: "Pictures/flowstate"))
+        }
     }
 
     static func earlierProjectChecks(_ engine: Imaging, root: URL) async throws {

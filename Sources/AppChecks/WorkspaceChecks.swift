@@ -1479,10 +1479,8 @@ let menuCheck = "--check-menu"
         // The list and backup have been written. A changed sidecar stops the old file being retired.
         let side = URL(fileURLWithPath: source.path + "-shm")
         try Data([0]).write(to: side)
-        EarlierProject.reached = { if $0 == .backedUp { try? Data([0, 0]).write(to: side) } }
-        let projects = Projects()
+        let projects = EarlierProject.$reached.withValue({ if $0 == .backedUp { try? Data([0, 0]).write(to: side) } }) { Projects() }
         try waitFor("The move never stopped") { !projects.opening }
-        EarlierProject.reached = { _ in }
         guard projects.message?.contains("file changed") == true else { throw Failure("The move ignored the changed file") }
         projects.open(other)
         try waitFor("The other project never opened") { !projects.opening }
@@ -1497,9 +1495,7 @@ let menuCheck = "--check-menu"
     _ = list.opened(source, identity: ProjectIdentity(at: source), bookmark: nil)
     // The new list is on disk, but the app doesn't have it yet.
     let listed = DispatchSemaphore(value: 0), go = DispatchSemaphore(value: 0)
-    EarlierProject.reached = { if $0 == .listed { listed.signal(); go.wait() } }
-    defer { EarlierProject.reached = { _ in } }
-    let projects = Projects()
+    let projects = EarlierProject.$reached.withValue({ if $0 == .listed { listed.signal(); go.wait() } }) { Projects() }
     do {
         defer { go.signal() }
         try waitFor("The move never listed Photos") { listed.wait(timeout: .now()) == .success }
