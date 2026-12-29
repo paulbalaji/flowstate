@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - When an original goes missing, flowstate waits for the project to finish saving before saying your edits are saved.
+- Export reports keep their photo counts if a drive replies while flowstate sends the files to another app.
 
 ## [0.10.0] - 2026-12-29
 

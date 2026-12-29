@@ -849,19 +849,18 @@ final class Library {
     /// something in the background updates the grid.
     private(set) var burstOffer: (photos: [Photo.ID], earlier: [Photo.ID], label: String)?
     private var driveWait = DriveWait()
-    var progressMessage: String { job == nil ? status : driveWait.message ?? status }
-    private var statusText = "Ready"
-    var status: String {
-        get {
-            guard !reportedMissing.isEmpty, catalogue.saves.failure == nil else { return statusText }
-            return statusText + (catalogue.saves.running ? " Saving…" : " Your edits are saved.")
-        }
-        set {
-            statusText = newValue
+    var progressMessage: String {
+        if job != nil, let message = driveWait.message { return message }
+        guard !reportedMissing.isEmpty, catalogue.saves.failure == nil else { return status }
+        return status + (catalogue.saves.hasPendingChanges ? " Saving…" : " Your edits are saved.")
+    }
+
+    var status = "Ready" {
+        didSet {
             exportedFolder = nil
             reportedMissing = []
             statusIsAboutEdit = editing
-            if !editing { otherStatus = newValue }
+            if !editing { otherStatus = status }
         }
     }
     /// Undo and Redo take back what such a message says, so it goes with them. Anything else on the line stays.
@@ -877,7 +876,7 @@ final class Library {
     }
     /// Takes `said` off the line, unless something else is there by now. An export that is still running shows how far it is again.
     private func unsay(_ said: String) {
-        if statusText == said { status = job == nil ? "Ready" : otherStatus }
+        if status == said { status = job == nil ? "Ready" : otherStatus }
     }
     /// Find Exported Edit says this about one photo only.
     @ObservationIgnored var matchStatus: String?
@@ -985,7 +984,7 @@ final class Library {
 
     func showOriginalIssues(_ issues: [URL: OriginalIssue], complete: Bool = true) {
         // The drive can return between the edit and the very first audit.
-        if complete, !reportedMissing.isEmpty, reportedMissing.allSatisfy({ issues[$0] != .offline }) { unsay(statusText) }
+        if complete, !reportedMissing.isEmpty, reportedMissing.allSatisfy({ issues[$0] != .offline }) { unsay(status) }
         // A drive can go offline and return during one edit, while the
         // monitor is paused. Retry provisional RAW frames even then.
         originalRevision &+= 1
@@ -2150,7 +2149,7 @@ final class Library {
             MainActor.assumeIsolated {
                 guard let library = self else { return }
                 library.burstOffer = nil
-                let said = library.statusIsAboutEdit ? library.statusText : nil
+                let said = library.statusIsAboutEdit ? library.status : nil
                 library.edited()
                 // Native Undo can also arrive through the responder chain.
                 if library.holdingDrag { library.cancelHeldDrag() }
@@ -2958,18 +2957,19 @@ final class Library {
         let lightroom = LightroomNotes.summary(results.flatMap(\.lightroom))
         var details = warnings + lightroom + skipped
         let count = batch.options.format == .both ? (written == 1 ? "1 file" : "\(written) files") : photoCountLabel(written)
-        status = "\(count) exported"
-        if !skipped.isEmpty { status += "  ·  \(skipped.count) skipped" }
-        if missing.count > stopped { status += "  ·  \(missing.count - stopped) failed" }
-        if stopped > 0 { status += "  ·  \(stopped) unfinished" }
+        var counts = "\(count) exported"
+        if !skipped.isEmpty { counts += "  ·  \(skipped.count) skipped" }
+        if missing.count > stopped { counts += "  ·  \(missing.count - stopped) failed" }
+        if stopped > 0 { counts += "  ·  \(stopped) unfinished" }
         let rendered = results.compactMap(\.renderedFile)
         var handoffFailed = false
         let action = batch.options.action
         if action != .nothing, !rendered.isEmpty, !Task.isCancelled {
+            status = counts
             do {
                 try await action.open(rendered)
                 try Task.checkCancellation()
-                if case .application(let app) = action { status += "  ·  Sent \(rendered.count) to \(app.name)" }
+                if case .application(let app) = action { counts += "  ·  Sent \(rendered.count) to \(app.name)" }
             } catch is CancellationError { }
             catch {
                 handoffFailed = true
@@ -2977,7 +2977,7 @@ final class Library {
             }
         }
         guard generation == jobGeneration else { return }
-        if Task.isCancelled { status = "Cancelled  ·  " + status }
+        if Task.isCancelled { counts = "Cancelled  ·  " + counts }
         for report in results {
             for url in report.written {
                 if let previous = report.replaced[url] { details.append("Replaced · " + url.lastPathComponent + " · " + previous) }
@@ -2986,9 +2986,10 @@ final class Library {
         }
         if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightroom.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
+            status = counts
             exportedFolder = batch.folder
             if sheet == .export {
-                viewedExport = ExportSummary(title: "Exported", batch: batch, counts: status, groups: [], details: [], retry: nil)
+                viewedExport = ExportSummary(title: "Exported", batch: batch, counts: counts, groups: [], details: [], retry: nil)
             }
             return
         }
@@ -2997,11 +2998,12 @@ final class Library {
         else if !missing.isEmpty || handoffFailed { title = "Export incomplete" }
         else if written == 0 {
             title = "Nothing exported"
-            status = skipped.count == 1 ? "1 photo skipped" : "\(skipped.count) files skipped"
+            counts = skipped.count == 1 ? "1 photo skipped" : "\(skipped.count) files skipped"
         } else if !skipped.isEmpty { title = "Some files skipped" }
         else if !warnings.isEmpty { title = "Exported with warnings" }
         else { title = lightroom.isEmpty ? "Exported" : "Exported for Lightroom" }
-        let summary = ExportSummary(title: title, batch: batch, counts: status,
+        status = counts
+        let summary = ExportSummary(title: title, batch: batch, counts: counts,
                                     groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
                                     details: details, retry: batch.retry(results))
         if sheet == .export { viewedExport = summary } else { unreadExports.append(summary) }

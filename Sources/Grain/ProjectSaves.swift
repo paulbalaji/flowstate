@@ -13,7 +13,8 @@ extension Catalogue {
             let name: String
             let write: @Sendable (Catalogue) throws -> Void
         }
-        @ObservationIgnored private var changes = [Change]()
+        private var changes = [Change]()
+        package var hasPendingChanges: Bool { !changes.isEmpty }
         // Retry exactly the failed batch. The drive may have saved it before
         // disappearing, and new edits may already be waiting behind it.
         @ObservationIgnored private var failedBatch: (count: Int, token: String)?
