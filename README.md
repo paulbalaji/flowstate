@@ -100,7 +100,9 @@ A photo that can’t be exported is listed with the reason, and the rest of the 
 
 Each RAW copy gets an XMP file with the same name. Keep the two together. A DNG copy carries its edits inside. The copies keep any location data and take stars, credit, copyright, keywords, crop, rotation, linear and radial gradients, and the Develop settings both apps have. Your originals aren’t touched. If a photo or XMP file already has the name, flowstate skips yours or adds a number. XMP files are never replaced, with or without the tick, because one can hold the only copy of its edits.
 
-Colours look close, not identical, because the profiles differ. After the export, a list shows what was left out or changed, such as Heal, Brush and Subject masks, everything in **Transform**, a second glow or the type of grain. If you cropped a photo with Transform on, check the crop in Lightroom. Picks, rejects, collections, snapshots and history stay in your project.
+**Rotate**, **Scale** and the **X** and **Y** offsets in Transform travel as part of the crop. In Lightroom, open Crop to change the framing. Vertical, Horizontal, Aspect, Auto and Guides stay behind. Check the crop if any of these are listed after export.
+
+Colours can differ because the profiles differ. The export summary also lists other changes and omissions, such as Heal, Brush and Subject masks, a second glow or the type of grain. Picks, rejects, collections, snapshots and history stay in your project.
 
 ## Install
 
@@ -196,6 +198,8 @@ Press ⇧W for **Masking**. Press M and drag for a linear gradient or ⇧M for a
 Choose **Brush** to paint. Adjust Size with `[` and `]`, or hold Shift with those keys to change Feather. Flow sets how much a stroke adds. Turn on Follow edges for a clear boundary such as a skyline. On a RAW photo the brush follows the original edges, even after noise reduction or Heal. Hold Option to erase from the selected brush. Esc discards the current stroke and Undo removes one finished stroke at a time.
 
 Open **Transform** in Develop to straighten a building. Try **Auto** first. If it cannot find clear lines, the photo stays as it was. Choose **Guides** to draw along two to four edges that should be vertical or horizontal. Use **Vertical** and **Horizontal** to fine-tune the result. The crop trims empty corners automatically. Lightroom corrections with a saved result come across when selected. You can reset them in Transform.
+
+When importing Lightroom presets and catalogue edits, flowstate skips Vertical, Horizontal and Aspect. It also skips combinations of Rotate, Scale and offsets that would leave empty corners. Existing edits keep their framing.
 
 Press **Q** for **Heal**. Click a spot to choose a source automatically or drag to paint. Move either circle to refine the repair. Clone copies the source directly. Use **Show Spots** to find dust, **[** and **]** to resize, **H** to hide markers, and Delete to remove the selected repair. Escape stops a drag. Press Return, **Q** or Escape again to close Heal. Each repair must fit inside 1% of the photo. Copy and Sync leave Heal unchecked by default.
 

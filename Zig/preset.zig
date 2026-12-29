@@ -496,6 +496,14 @@ const Preset = struct {
             self.raw.exposure_ev = try scalar(node, -5, 5);
             return self.raw.exposure_ev;
         }
+        // Classic fixes the centre. Our perspective controls anchor an
+        // edge, so the same values move the corners in opposite directions.
+        if (oneOf(node.key, &.{ "PerspectiveVertical", "PerspectiveHorizontal", "PerspectiveAspect" }) and
+            try scalar(node, -100, 100) != 0) return null;
+        // The standalone reader has no destination dimensions to resolve
+        // offsets or to check for white corners.
+        if (self.source == .strict and oneOf(node.key, &.{ "PerspectiveRotate", "PerspectiveX", "PerspectiveY" }) and
+            try file.number(node.text) != 0) return null;
         if (!try slider(&self.edits, node)) return null;
         return try file.number(node.text);
     }
@@ -580,6 +588,27 @@ const Preset = struct {
         self.raw.develop = &self.edits;
     }
 };
+
+// Classic measures offsets against 45% of the diagonal on the short
+// side. Positive Y moves up. The offset follows rotation and scaling.
+// An uncovered corner would cause Develop to zoom in and change the
+// framing, so leave that combination out instead.
+pub export fn sg_preset_transform(width: f64, height: f64, degrees: *f64, scale: *f64, x: *f64, y: *f64) bool {
+    degrees.* = @round(degrees.* * 10) / 10;
+    scale.* = @round(scale.*);
+    if (degrees.* == 0 and x.* == 0 and y.* == 0) return scale.* >= 100;
+    if (!(width > 0 and height > 0) or scale.* < 100) return false;
+    const factor = 0.45 * @sqrt(width * width + height * height) / @min(width, height);
+    x.* *= factor;
+    y.* *= -factor;
+    if (@abs(x.*) > 100 or @abs(y.*) > 100) return false;
+    return @import("geometry.zig").manualFits(.{ width, height }, .{
+        .rotation = @floatCast(degrees.*),
+        .scale = @floatCast(scale.*),
+        .offset_x = @floatCast(x.*),
+        .offset_y = @floatCast(y.*),
+    });
+}
 
 pub export fn sg_preset_read(bytes: ?[*]const u8, len: usize, out: ?*?*Preset) c_int {
     return sg_preset_translate(.strict, bytes, len, out);
@@ -894,4 +923,62 @@ test "a Glow preset projects a warm motion trail upwards" {
     const trail = picture[50 * w + 64];
     try std.testing.expect(trail[0] > trail[2] and trail[2] > 0.01);
     try std.testing.expectEqual(@as(f32, 0), picture[78 * w + 64][0]);
+}
+
+test "Lightroom keeps the four corners after Rotate, Scale, offsets and a tilted crop" {
+    const Plan = @import("geometry.zig").Plan;
+    const render = @import("render.zig");
+    const Report = struct {
+        fn note(_: ?*anyopaque, _: bool, _: [*:0]const u8) callconv(.c) void {}
+    };
+    for ([_]u16{ 1, 3, 6, 8 }) |orientation| {
+        const oriented = try @import("raw_rotation.zig").Rotation.fromTag(orientation);
+        const w, const h = oriented.size(6000, 4000);
+        for (0..4) |turns| {
+            const original = d.Settings{
+                .rotation = 4.7,
+                .scale = 113,
+                .offset_x = -12,
+                .offset_y = 6,
+                .crop = .{ 0.12, 0.26, 0.73, 0.85 },
+                .straighten = -2,
+                .turns = @intCast(turns),
+                .distortion = 15,
+            };
+            var len: usize = 0;
+            const bytes = @import("lightroom_xmp.zig").sg_lightroom_xmp(&.{ .develop = &original }, "", 6000, 4000, orientation, null, Report.note, &len) orelse return error.NoExport;
+            defer std.heap.c_allocator.free(bytes[0..len]);
+            var handle: ?*Preset = null;
+            try std.testing.expectEqual(0, sg_preset_translate(.catalogue, bytes, len, &handle));
+            defer sg_preset_release(handle);
+            var back = handle.?.edits;
+            back.turns = original.turns;
+            const l, const t, const r, const b = back.crop;
+            var box: render.Bounds = undefined;
+            try std.testing.expectEqual(0, render.sg_render_framing(&.{ .left = l, .top = t, .right = r, .bottom = b }, back.straighten, 6000, 4000, orientation, &box));
+            back.crop = .{ box.left, box.top, box.right, box.bottom };
+            const before = try Plan.init(w, h, original);
+            const after = try Plan.init(w, h, back);
+            for ([_]f64{ 0, 1 }) |x| {
+                for ([_]f64{ 0, 1 }) |y| {
+                    const a = before.place(x * before.size[0], y * before.size[1]).?;
+                    const z = after.place(x * after.size[0], y * after.size[1]).?;
+                    try std.testing.expect(@reduce(.Add, (z - a) * (z - a)) <= 4);
+                }
+            }
+        }
+    }
+}
+
+test "Lightroom manual perspective that would move the wrong edge stays out of presets" {
+    const input = start ++ "c:PerspectiveVertical=\"24\" c:PerspectiveHorizontal=\"-10\" c:PerspectiveScale=\"125\" c:PerspectiveRotate=\"0\">" ++ end;
+    var handle: ?*Preset = null;
+    try std.testing.expectEqual(0, sg_preset_translate(.xmp, input.ptr, input.len, &handle));
+    defer sg_preset_release(handle);
+    const s = sg_preset_settings(handle.?).develop.?;
+    try std.testing.expectEqual(0, s.vertical);
+    try std.testing.expectEqual(0, s.horizontal);
+    try std.testing.expectEqual(125, s.scale);
+    try std.testing.expectEqualStrings("PerspectiveVertical", std.mem.span(sg_preset_key(handle.?, false, 0).?));
+    try std.testing.expectEqualStrings("PerspectiveHorizontal", std.mem.span(sg_preset_key(handle.?, false, 1).?));
 }

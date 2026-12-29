@@ -49,8 +49,9 @@ package struct ClassicImport: Sendable {
                 photo.classicNote = .init(changes: [], adapted: [], skipped: ["All edits (unreadable settings)"])
                 return
             }
-            let skipped = Preset.labels(preset.unsupported)
-            guard !preset.supported.isEmpty else {
+            let (used, ignored) = preset.support(on: photo)
+            let skipped = Preset.labels(ignored)
+            guard !used.isEmpty else {
                 photo.classicNote = .init(changes: [], adapted: [], skipped: skipped)
                 return
             }
@@ -61,7 +62,7 @@ package struct ClassicImport: Sendable {
             let groups = photo.edits.modifiedGroups
             let changes = EditGroup.allCases.filter { groups.contains($0) && $0 != .profile }.map(\.title)
             let adapted = [preset.adaptedProfile].compactMap { $0 }
-            photo.classicNote = .init(changes: changes.isEmpty && adapted.isEmpty ? Preset.labels(preset.supported) : changes,
+            photo.classicNote = .init(changes: changes.isEmpty && adapted.isEmpty ? Preset.labels(used) : changes,
                                       adapted: adapted, skipped: skipped)
             if !skipped.isEmpty { partial += 1 }
         }

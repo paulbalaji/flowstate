@@ -25,6 +25,7 @@ extension Checks {
         <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
           <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/"
             c:Exposure2012="0.123456789" c:WhiteBalance="Custom" c:Temperature="7200" c:Tint="-7"
+            c:PerspectiveRotate="3.2" c:PerspectiveScale="130" c:PerspectiveX="4" c:PerspectiveY="-5"
             c:ColorGradeShadowSat="49" c:SplitToningShadowSaturation="10" c:GrainAmount="7" c:GrayMixerBlue="15">
             <c:Look><r:Description c:Name="B&amp;W 03"/></c:Look>
             <c:ToneCurvePV2012><r:Seq><r:li>5,8</r:li><r:li>210,230</r:li></r:Seq></c:ToneCurvePV2012>
@@ -34,6 +35,7 @@ extension Checks {
         """
         let settings = """
         s = { ProcessVersion = "15.4", Exposure2012 = 0.123456789, WhiteBalance = "Custom", Temperature = 7200, Tint = -7,
+              PerspectiveRotate = 3.2, PerspectiveScale = 130, PerspectiveX = 4, PerspectiveY = -5,
               ColorGradeShadowSat = 49, SplitToningShadowSaturation = 10, GrainAmount = 7, GrayMixerBlue = 15,
               Look = { Name = "B&W 03", Group = { ["en-US"] = "Fixtures" } }, ToneCurvePV2012 = {5,8,210,230},
               Masks = { { Exposure2012 = 3 } } }
@@ -41,8 +43,18 @@ extension Checks {
         let preset = try Preset(url: url, data: Data(xmp.utf8), source: SG_XMP)
         let photo = try Preset(url: url, data: Data(settings.utf8), source: SG_CATALOGUE)
         var a = Edits(), b = Edits()
-        preset.apply(to: &a, raw: true)
-        photo.apply(to: &b, raw: true)
+        let size = CGSize(width: 6000, height: 4000)
+        preset.apply(to: &a, raw: true, size: size)
+        photo.apply(to: &b, raw: true, size: size)
+        guard let manual = a.finishing, manual.rotation == 3.2, manual.scale == 130,
+              manual.offsetX > 3, manual.offsetX < 4, manual.offsetY > 4, manual.offsetY < 5 else {
+            throw Failure("The preset moved the photo in the wrong direction")
+        }
+        var thin = Edits()
+        preset.apply(to: &thin, raw: true, size: CGSize(width: 6000, height: 500))
+        guard thin.finishing?.scale == 100, thin.finishing?.rotation == 0 else {
+            throw Failure("A narrow panorama silently zoomed to remove empty corners")
+        }
         try expect(a == b && b.exposure == 0.123456789 && b.white == WhiteBalance(7200, -7) &&
                    b.profile == .mono && b.contrast == 1.2 && b.colour?.grading["Shadows"]?.saturation == 49 &&
                    b.curves?.composite.points.count == 2 && preset.supported == photo.supported &&

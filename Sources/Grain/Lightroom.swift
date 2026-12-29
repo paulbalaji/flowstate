@@ -35,6 +35,9 @@ extension Edits {
         final class Report { var notes = LightroomNotes() }
         let report = Report()
         if let repairs, repairs.count > 0 { report.notes.left.append("Heal") }
+        if let perspective = finishing?.perspective {
+            report.notes.left.append(perspective.source == .guides ? "Guides" : "Upright")
+        }
         if !lens { report.notes.changed.append("Lens corrections aren’t switched off") }
         let xmp = try withEngineSettings(edge: 0, everything: true) { develop in
             var raw = sg_raw_settings()

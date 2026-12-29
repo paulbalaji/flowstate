@@ -32,6 +32,7 @@ package struct Preset: Identifiable, Sendable {
     package var automaticWhiteBalance: Bool { whiteMode == SG_WB_AUTO }
     private let controls: [String: Double]
     private var perspective: Perspective?
+    private var sourceSize: CGSize?
     private var framing: CropFraming?
     private let glow: GlowList?
     private let pointCurves: [Channel: PointCurve]
@@ -110,8 +111,9 @@ package struct Preset: Identifiable, Sendable {
             if let photo, !canAddMasks(to: photo) { skipped.append(EditGroup.masks.title) }
             return Effect(changes: supported.filter { !skipped.contains($0) }, adapted: [], skipped: skipped + unsupported)
         }
-        let used = Self.labels(supported)
-        var unused = Self.labels(unsupported.filter { $0 != Self.maskField || lockedMasks.isEmpty })
+        let (included, omitted) = photo.map { support(on: $0) } ?? (supported, unsupported)
+        let used = Self.labels(included)
+        var unused = Self.labels(omitted.filter { $0 != Self.maskField || lockedMasks.isEmpty })
         unused += lockedMasks.map { "\($0.name) (\($0.lockedTitle) mask)" }
         if let photo, !canAddMasks(to: photo) { unused.append("Masks") }
         let treatment = adaptedProfile != nil ? Self.labels([Self.grayscale] + Array(adaptedControls.keys)) : []
@@ -137,7 +139,11 @@ package struct Preset: Identifiable, Sendable {
             ("Sharpening", ["Sharp"]),
             ("Noise reduction", ["LuminanceSmoothing", "LuminanceNoise", "ColorNoise"]),
             ("Lens corrections", ["LensProfile", "EmbeddedLens", "LensManual", "Vignette", "AutoLateralCA", "Defringe", "ChromaticAberration"]),
-            ("Transform", ["Perspective", "Upright"]),
+            ("Upright", ["PerspectiveUpright", "Upright"]),
+            ("Vertical", ["PerspectiveVertical"]),
+            ("Horizontal", ["PerspectiveHorizontal"]),
+            ("Aspect", ["PerspectiveAspect"]),
+            ("Transform", ["Perspective"]),
             ("Vignette", ["PostCropVignette"]),
             ("Glow", ["Glow"]),
             ("Grain", ["Grain"]),
@@ -171,8 +177,20 @@ package struct Preset: Identifiable, Sendable {
     package static let maskTitles = [maskField: "Masks", "LocalCorrections": "Masks", "PaintBasedCorrections": "Brush masks",
                                      "GradientBasedCorrections": "Linear gradient masks", "CircularGradientBasedCorrections": "Radial gradient masks"]
 
+    // A preset has no aspect ratio until it is applied to a photo.
+    private static let manual: Set<String> = ["PerspectiveRotate", "PerspectiveScale", "PerspectiveX", "PerspectiveY"]
+
+    private func translated(_ size: CGSize) -> [String: Double]? {
+        guard !Self.manual.isDisjoint(with: controls.keys) else { return [:] }
+        var angle = controls["PerspectiveRotate"] ?? 0, scale = controls["PerspectiveScale"] ?? 100
+        var x = controls["PerspectiveX"] ?? 0, y = controls["PerspectiveY"] ?? 0
+        guard sg_preset_transform(size.width, size.height, &angle, &scale, &x, &y) else { return nil }
+        return ["PerspectiveRotate": angle, "PerspectiveScale": scale, "PerspectiveX": x, "PerspectiveY": y]
+    }
+
     package func support(on photo: Photo) -> (supported: [String], unsupported: [String]) {
-        (supported, unsupported)
+        guard translated(sourceSize ?? photo.uprightSize) == nil else { return (supported, unsupported) }
+        return (supported.filter { !Self.manual.contains($0) }, unsupported + supported.filter(Self.manual.contains))
     }
 
     package struct LensReport: Encodable, Sendable {
@@ -250,6 +268,9 @@ package struct Preset: Identifiable, Sendable {
             index += 1
         }
         controls = settings
+        if width > 0, height > 0 {
+            sourceSize = orientation > 4 ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+        }
         adaptedControls = adapted
         if info.treatment {
             let mono = sg_preset_profile(handle) == SG_MONOCHROME
@@ -320,12 +341,13 @@ package struct Preset: Identifiable, Sendable {
     }
 
     package func apply(to photo: inout Photo) {
-        apply(to: &photo.edits, raw: photo.isRaw)
+        let size = photo.uprightSize
+        apply(to: &photo.edits, raw: photo.isRaw, size: size)
         if let size = saved?.cropSize { photo.adoptCrop(from: size) }
         if saved == nil, photo.edits.finishing == FinishingEdits() { photo.edits.finishing = nil }
     }
 
-    package func apply(to edits: inout Edits, raw: Bool = false) {
+    package func apply(to edits: inout Edits, raw: Bool = false, size: CGSize? = nil) {
         if let saved {
             let groups = saved.applicable(raw: raw)
             edits.apply(saved.edits, groups: groups.subtracting([.masks]))
@@ -345,7 +367,12 @@ package struct Preset: Identifiable, Sendable {
         // Treatment may clear a neutral Basic record. Apply it first so
         // explicitly supplied zero sliders survive in either field order.
         if let mono = controls[Self.grayscale] { Self.assign(Self.grayscale, mono, to: &edits) }
-        for (key, value) in controls where key != Self.grayscale { Self.assign(key, value, to: &edits) }
+        let manual = translated(sourceSize ?? size ?? .zero)
+        for (key, value) in controls where key != Self.grayscale {
+            if Self.manual.contains(key) {
+                if let adjusted = manual?[key] { Self.assign(key, adjusted, to: &edits) }
+            } else { Self.assign(key, value, to: &edits) }
+        }
         // Drawn masks are work, so the preset's join them.
         if let maskRecord, let masked = MaskSet.add(maskRecord, to: edits.masks) {
             edits.masks = masked

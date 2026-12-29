@@ -242,11 +242,19 @@ extension Checks {
             let whole = try returned(moved, url)
             moved.crop = .square
             let cropped = try returned(moved, url)
-            guard whole.notes.left == ["Transform"], whole.notes.changed.isEmpty, cropped.notes.left == ["Transform"],
-                  cropped.notes.changed == ["Check the crop, which was made with Transform on"],
-                  try numbers(whole.edits) == numbers(Edits()) else { throw Failure("Transform \(i) was not left out: \(cropped.notes)") }
+            let omissions = [0: "Vertical", 1: "Horizontal", 3: "Aspect", 7: "Guides"]
+            if let left = omissions[i] {
+                guard whole.notes.left == [left], whole.notes.changed.isEmpty, cropped.notes.left == [left],
+                      cropped.notes.changed == ["Check the crop, which was made with Transform on"],
+                      try numbers(whole.edits) == numbers(Edits()) else { throw Failure("Missing \(left) warning") }
+            } else {
+                guard whole.notes.left.isEmpty, whole.notes.changed.isEmpty, cropped.notes.left.isEmpty, cropped.notes.changed.isEmpty,
+                      whole.edits.framing != nil, cropped.edits.framing != nil else {
+                    throw Failure("Transform \(i) lost its crop")
+                }
+            }
         }
-        print("PASS Transform stays out of the XMP, and the crop made with it is named")
+        print("PASS Rotate, Scale and offsets travel as a crop and the other controls are named")
     }
 
     private static func lightroomCrops(_ url: URL) throws {
@@ -335,6 +343,22 @@ extension Checks {
                 let off = try difference(masks, again, mask: 0, photo: photo, sideways: orientation > 4)
                 if exact { worst = max(worst, off) }
                 count += 1
+            }
+            var combined = Edits()
+            var manual = FinishingEdits()
+            (manual.rotation, manual.scale, manual.offsetX, manual.offsetY, manual.distortion) = (3.4, 118, -7, 3, 12)
+            combined.finishing = manual
+            combined.framing = CropFraming(rect: [0.13, 0.17, 0.87, 0.81], angle: -2)
+            combined.turns = 1
+            combined.repairs = try repairFixture(
+                #"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"heal","target":[0.4,0.3],"source":[0.5,0.6],"size":0.02}]}"#)
+            let mask = try record([(oval, "add", false)], invert: false, orientation: orientation, edits: #""exposure":1"#)
+            combined.masks = mask
+            let back = try returned(combined, url, orientation: orientation)
+            guard back.notes.left == ["Heal"], back.notes.changed.isEmpty, back.edits.framing != nil,
+                  back.edits.turns == 1, back.edits.finishing?.distortion == 12, let again = back.edits.masks,
+                  try difference(mask, again, mask: 0, photo: photo, sideways: orientation > 4) <= 1 else {
+                throw Failure("Transform lost the gradient or changed what was left out")
             }
             for shape in shapes {
                 for invert in [false, true] {

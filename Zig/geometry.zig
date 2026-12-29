@@ -75,6 +75,11 @@ fn fits(m: Matrix, extent: Point, centre: Point, safe: Point) bool {
     return true;
 }
 
+/// Would the manual sliders cover the whole photo without auto-cropping?
+pub fn manualFits(size: Point, settings: Settings) bool {
+    return fits(manual(size, settings), size, .{ 0, 0 }, size * pair(0.5, 0.5));
+}
+
 // The preimage of the safe box is convex. Fit the requested aspect inside
 // it once per plan, keeping the requested centre whenever possible.
 fn constrain(m: Matrix, extent: Point, centre: Point, safe: Point) !Matrix {

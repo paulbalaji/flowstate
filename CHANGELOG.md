@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Include edits for Lightroom** carries Rotate, Scale and the X and Y offsets as a crop. When importing presets or catalogue edits, flowstate skips Transform settings that would move the wrong edge or leave empty corners. Existing edits keep their framing.
+
 - iPhone 18 Pro ProRAW photos start closer to the phone’s picture. Bright areas hold more detail when you raise Exposure. Photos you’ve edited and snapshots keep their colours. When Profile says **(earlier)**, choose **Colour** to use the new starting point without losing other edits. **Reset** also uses the new starting point.
 - Saving edited Grid previews takes less time when the preview folder is full of small files.
 - When JPEG and JPEG + RAW show the same photo, switching between them keeps the preview on screen.
