@@ -198,6 +198,14 @@ fn older(data: []const u8) !Metadata {
         },
         else => return error.UnsupportedNef,
     };
+    if (codec == .packed14 or codec == .packed12) {
+        // Different sensor widths can round to the same 16-byte pitch.
+        // CropHiSpeed also records the raster before the active crop.
+        if (maker.read(0x1b, 3, 7)) |crop| {
+            const columns = dng.short(crop[6..], maker.order);
+            if (columns != 0 and columns != w) return error.InvalidStrip;
+        } else |_| {}
+    }
     const area = try olderArea(maker, root, w, h);
     // Mode 8 already contains the final raster, not a sensor crop.
     var size = if (codec == .small) [2]usize{ w, h } else outputSize(maker, area);
@@ -309,6 +317,9 @@ fn strip(input: Metadata) ![]const u8 {
     const raw = input.raw;
     const offset = dng.word(try raw.read(273, 4, 1), raw.order);
     const size = dng.word(try raw.read(279, 4, 1), raw.order);
+    if (raw.overlaps(offset, size) or input.root.overlaps(offset, size)) return error.InvalidStrip;
+    if (raw.find(278) != null and dng.word(try raw.read(278, 4, 1), raw.order) < input.area.h) return error.InvalidStrip;
+    if (raw.find(284) != null and !try raw.matches(284, &.{1})) return error.InvalidStrip;
     return dng.region(raw.data, offset, size);
 }
 
@@ -319,12 +330,16 @@ pub fn decodeStrip(input: Metadata, payload: []const u8, raw: []u16) !void {
         .info => {
             const record = try input.records.read(14, 7, 52);
             if (!std.mem.startsWith(u8, record, "0100F0")) return error.UnsupportedNef;
-            try frame.predictOrdered(payload, record[4..50], area.w, raw, input.white, .little);
+            try frame.predictOrdered(payload, record[4..50], area.w, raw, input.white, .little, 0);
         },
         .small => return error.UnsupportedNef, // No mosaic.
         .packed14 => try frame.packedRows(14, true, payload, area.w, raw),
         .packed12 => try frame.packedRows(12, input.raw.find(0xc7d5) != null, payload, area.w, raw),
-        .predictive => |record| try frame.predictOrdered(payload, record, area.w, raw, input.white, input.records.order),
+        .predictive => |record| {
+            const count = input.raw.read(278, 4, 1) catch null;
+            const rows = if (count) |v| dng.word(v, input.raw.order) else area.h;
+            try frame.predictOrdered(payload, record, area.w, raw, input.white, input.records.order, rows -| area.h);
+        },
     }
 }
 
@@ -335,7 +350,9 @@ fn chroma(a: u48, b: u48) f64 {
 fn smallFrame(payload: []const u8, width: usize, pixels: []Camera, neutral: [3]f64) !void {
     // Nikon RAW Size S stores two lumas and a shared Cb, Cr pair in
     // little-endian 12-bit codes. Interpolate only within the current row.
-    if (width == 0 or width % 2 != 0 or pixels.len % width != 0 or payload.len < pixels.len * 3) return error.InvalidStrip;
+    if (width == 0 or width % 2 != 0 or pixels.len % width != 0) return error.InvalidStrip;
+    const expected = pixels.len * 3;
+    if (payload.len < expected or payload.len - expected >= 6) return error.InvalidStrip;
     for (0..pixels.len / 2) |i| {
         const pair = std.mem.readInt(u48, payload[6 * i ..][0..6], .little);
         const next = if ((i + 1) % (width / 2) == 0) pair else std.mem.readInt(u48, payload[6 * (i + 1) ..][0..6], .little);
@@ -541,4 +558,5 @@ test "NEF small pairs share chroma across columns only and undo capture gains on
     try std.testing.expectEqual(samples[0][2], samples[2][2]);
     try std.testing.expectApproxEqAbs(@as(f64, @floatFromInt(samples[0][1])), @as(f64, @floatFromInt(samples[0][0])) * 2, 1);
     try std.testing.expectError(error.InvalidStrip, smallFrame(encoded[0..23], 4, &samples, white));
+    try std.testing.expectError(error.InvalidStrip, smallFrame(&encoded, 2, samples[0..4], white));
 }

@@ -12,7 +12,7 @@ An NEF can open without a camera profile. Read packed samples directly, reconstr
 | --- | --- |
 | Cannot locate one bounded Bayer or RAW Size S raster, distinguish packing or decode every sample | Refuse. A missing predictor or curve can change every pixel. |
 | Missing or invalid crop, output size, orientation, black level, gains or optional corrections | Show an estimated start. Use the full image, no rotation, zero black, unit gains or no correction for the affected setting. |
-| Extra bytes after all declared samples or unrelated preview tags | Ignore. Keep offset, count and allocation checks. |
+| Padding at the end of a strip | Keep partial groups and declared extra prediction rows. Refuse surplus packed groups because they can change the stride of every row. |
 
 The older DX compression record stores its four predictors and a direct 567-entry curve in the original MakerNote. BGGR swaps red and blue around reconstruction. A 2:1 horizontal to vertical resolution ratio calls for twice as many output rows to preserve detail and show square pixels.
 

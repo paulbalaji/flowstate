@@ -202,6 +202,8 @@ test "NEF 12-bit F0 takes its prediction from each site in the record" {
     const flat = "\xf7\xbd\xef\x7b\xde";
     try predict(flat, &record, 4, &raw, 4095);
     try std.testing.expectEqual([8]u16{ 512, 513, 512, 513, 514, 515, 514, 515 }, raw);
+    // With zero differences a narrower raster still predicts valid samples.
+    try std.testing.expectError(error.InvalidStrip, predict(flat ++ flat, &record, 4, &raw, 4095));
     for (0..flat.len) |n| try std.testing.expectError(error.Truncated, predict(flat[0..n], &record, 4, &raw, 4095));
 }
 
@@ -263,10 +265,10 @@ fn linearise(record: []const u8, curve: *[4096]u16, rows: usize, white: u16, ord
 }
 
 fn predict(bytes: []const u8, record: []const u8, w: usize, raw: []u16, white: u16) !void {
-    return predictOrdered(bytes, record, w, raw, white, .little);
+    return predictOrdered(bytes, record, w, raw, white, .little, 0);
 }
 
-pub fn predictOrdered(bytes: []const u8, record: []const u8, w: usize, raw: []u16, white: u16, order: std.lang.Endian) !void {
+pub fn predictOrdered(bytes: []const u8, record: []const u8, w: usize, raw: []u16, white: u16, order: std.lang.Endian, extra_rows: usize) !void {
     if (w == 0 or w % 2 != 0 or raw.len % w != 0) return error.InvalidDimensions;
     const lossless = record.len == 46 and std.mem.startsWith(u8, record, "F0") and std.mem.readInt(u16, record[10..12], order) == @as(u16, if (white == 16383) 34 else 32);
     var curve: [4096]u16 = undefined;
@@ -304,8 +306,10 @@ pub fn predictOrdered(bytes: []const u8, record: []const u8, w: usize, raw: []u1
             sample.* = if (lossless) @intCast(prediction) else if (prediction >= last) white else curve[@intCast(@max(0, prediction))];
         }
     }
-    // The TIFF strip can include extra encoded rows or alignment bytes.
-    // Only the declared sensor rows contribute pixels.
+    // A shorter width can still predict valid samples on a flat image.
+    // Allow final word padding and only the extra rows declared by the
+    // strip. A difference takes at most 22 bits including its prefix.
+    if (scan.rest.len * 8 + scan.available > 31 + extra_rows * w * 22) return error.InvalidStrip;
 }
 
 // Nikon stores the low-order bits first, including the high bits of
@@ -316,7 +320,9 @@ pub fn packedRows(comptime bits: u5, aligned: bool, bytes: []const u8, w: usize,
     if (w == 0 or w % group != 0 or pixels.len % w != 0) return error.InvalidDimensions;
     const size = w / group * unit;
     const pitch = if (aligned) std.mem.alignForward(usize, size, 16) else size;
-    if (bytes.len < pitch * (pixels.len / w)) return error.InvalidStrip;
+    const expected = pitch * (pixels.len / w);
+    // A whole extra group could belong to a longer row.
+    if (bytes.len < expected or bytes.len - expected >= unit) return error.InvalidStrip;
     const Block = if (bits == 14) u56 else u24;
     for (0..pixels.len / w) |y| {
         for (0..w / group) |i| {
@@ -385,14 +391,15 @@ test "NEF 14-bit compressed strip switches precision at the recorded row" {
     try std.testing.expectEqual([4]u16{ 4096, 4096, 5128, 3064 }, raw);
 }
 
-test "NEF ignores storage bytes after the final complete sample" {
+test "NEF packed strips allow a final fragment but not another coding unit" {
     var raw: [4]u16 = undefined;
-    var bytes: [506]u8 = @splat(0x55);
-    @memcpy(bytes[0..6], "\xff\x1f\x00\x02\xf0\xff");
-    for (1..501) |n| {
-        try packedRows(12, false, bytes[0 .. 6 + n], 2, &raw);
-        try std.testing.expectEqual([4]u16{ 4095, 1, 2, 4095 }, raw);
-    }
+    const bytes = "\xff\x1f\x00\x02\xf0\xff" ++ "\x00\x00\x00";
+    try packedRows(12, false, bytes[0..8], 2, &raw);
+    try std.testing.expectEqual([4]u16{ 4095, 1, 2, 4095 }, raw);
+    try std.testing.expectError(error.InvalidStrip, packedRows(12, false, bytes, 2, &raw));
+    const aligned: [48]u8 = @splat(0);
+    var wide: [16]u16 = undefined;
+    try std.testing.expectError(error.InvalidStrip, packedRows(14, true, &aligned, 8, &wide));
 }
 
 test "NEF DX uses four row seeds and a direct 12-bit code table" {
@@ -403,9 +410,9 @@ test "NEF DX uses four row seeds and a direct 12-bit code table" {
     for (0..567) |i| std.mem.writeInt(u16, record[2122 + 2 * i ..][0..2], @intCast(i * 4095 / 566), .big);
     var raw: [8]u16 = undefined;
     const flat = "\xf7\xbd\xef\x7b\xde";
-    try predictOrdered(flat, &record, 4, &raw, 4095, .big);
+    try predictOrdered(flat, &record, 4, &raw, 4095, .big, 0);
     try std.testing.expectEqual([8]u16{ 72, 79, 72, 79, 86, 94, 86, 94 }, raw);
-    try std.testing.expectError(error.UnsupportedNef, predictOrdered(flat, record[0..3255], 4, &raw, 4095, .big));
+    try std.testing.expectError(error.UnsupportedNef, predictOrdered(flat, record[0..3255], 4, &raw, 4095, .big, 0));
     record[2121] = 0;
-    try std.testing.expectError(error.UnsupportedNef, predictOrdered(flat, &record, 4, &raw, 4095, .big));
+    try std.testing.expectError(error.UnsupportedNef, predictOrdered(flat, &record, 4, &raw, 4095, .big, 0));
 }
