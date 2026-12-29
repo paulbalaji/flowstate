@@ -60,9 +60,6 @@ final class Projects {
     }
 
     @objc private func willTerminate(_ notification: Notification) {
-        // A number typed without Return counts too, even if another app is in front.
-        if let entry = library?.keyboard.entry { entry.window?.makeFirstResponder(nil) }
-        _ = library?.keepEverything()
         forgetRemoved()
         remember()
         // Quitting is no crash, however long the drive takes.

@@ -314,16 +314,20 @@ final class Library {
     @discardableResult
     private func saveLeftCrops() -> Bool {
         while !leftCrops.isEmpty {
-            let crop = leftCrops.removeFirst()
+            let crop = leftCrops[0]
             guard save(crop.edits, to: crop.photo) else { return false }
+            leftCrops.removeFirst()
         }
         return true
     }
 
     /// Before leaving the project or quitting.
     func keepEverything() -> Bool {
-        let left = saveLeftCrops()
-        return keepTool() && left
+        if failedGesture != nil { retryGesture() }
+        // A number counts even if another app has the key window.
+        if let entry = keyboard.entry, entry.currentEditor() != nil, entry.window?.makeFirstResponder(nil) != true { return false }
+        guard failedGesture == nil, saveLeftCrops() else { return false }
+        return keepTool()
     }
 
     private func save(_ pending: Edits, to id: Photo.ID) -> Bool {
@@ -331,7 +335,7 @@ final class Library {
         var updated = photo.edits
         updated.apply(pending, groups: [.crop])
         guard updated != photo.edits else { return true }
-        saveGesture(photo, updated)
+        commitGesture(photo, updated)
         return error == nil
     }
 
@@ -346,6 +350,28 @@ final class Library {
     // disappear before release, even while a draft pauses the monitor.
     func saveGesture(_ photo: Photo, _ edits: Edits) {
         guard edits != photo.edits else { return }
+        commitGesture(photo, edits)
+        if error != nil { failedGesture = (photo, edits, selected, autoSync) }
+    }
+
+    // Releasing a slider, text field or brush ends its preview, sometimes before Quit reaches the menu.
+    // Keep its value with the save error until the photographer decides what to do.
+    private var failedGesture: (photo: Photo, edits: Edits, selection: Set<Photo.ID>, sync: Bool)?
+    var canRetryGesture: Bool { failedGesture != nil }
+
+    func retryGesture() {
+        guard let change = failedGesture else { return }
+        guard let active, active.id == change.photo.id, active.edits == change.photo.edits,
+              selected == change.selection, autoSync == change.sync else {
+            error = "The photo or selection changed. The adjustment couldn’t be saved."
+            return
+        }
+        failedGesture = nil
+        error = nil
+        saveGesture(active, change.edits)
+    }
+
+    private func commitGesture(_ photo: Photo, _ edits: Edits) {
         if isGone(photo) { change([photo.id]) { $0.edits = edits } }
         else { commit(photo, edits) }
     }
@@ -672,6 +698,7 @@ final class Library {
 
     func cancelPresentation() {
         if error != nil {
+            failedGesture = nil
             error = nil
             // UndoManager has finished moving each failed group to the other stack.
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }

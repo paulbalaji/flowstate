@@ -297,6 +297,7 @@ import os
             try checkProjectStart(root)
             return true
         }
+        check("Quit keeps a crop, a held slider, a mask and a typed number through a failed project save") { try checkQuitSave(root) }
         check("closing the window while the earlier project moves keeps it on the list, beside one that opens next") {
             try checkEarlierProject(root)
             return true
@@ -3879,16 +3880,15 @@ func checkMixedDeliveries(_ root: URL) throws {
     try event(.leftMouseDragged, 395)
     try event(.leftMouseUp, 395)
     guard lib.active?.edits == painted, lib.draft == nil else { throw Failure("Cancelled pin was saved") }
+    let projects = Projects(library: lib)
     // Every other way out keeps the pin where it is, and a stroke as far as it was painted.
     let exits: [(String, () -> Void)] = [
         ("Crop", { lib.send(.crop) }), ("Heal", { lib.send(.heal) }), ("Return", { lib.send(.finishTool) }),
         ("G", { lib.send(.grid) }), ("E", { lib.send(.loupe) }), ("D", { lib.send(.develop) }),
         ("arrow keys", { lib.step(1) }), ("a click in the filmstrip", { lib.select(other) }),
         ("a filter", { lib.filter.stars = 1; lib.filter.stars = 0 }),
-        ("quitting", { NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil) })
+        ("quitting", { _ = requestQuit(projects) })
     ]
-    let projects = Projects(library: lib)
-    defer { withExtendedLifetime(projects) {} }
     for (name, leave) in exits {
         for x in [384, 200] {
             lib.select(photo)
@@ -4269,7 +4269,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     lib.select(imported)
     try key("r")
     drag(.move, 30, 10)
-    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    guard requestQuit(projects) else { throw Failure("Cannot quit while cropping") }
     let quit = try catalogue.load()[2].edits.framing
     drag(.move, 20, 0)
     projects.showWall()
@@ -5210,7 +5210,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     }
     try open()
     for (code, text) in [(UInt16(18), "1"), (47, "."), (26, "7")] { try press(code, text) }
-    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    guard requestQuit(Projects(library: lib)) else { throw Failure("Cannot quit while typing") }
     let kept = try catalogue.load()[0].edits.exposure
     guard kept == 1.7 else { throw Failure("Quitting before Return keeps Exposure \(kept) instead of 1.7") }
     return true
@@ -5484,7 +5484,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     try mouse(.leftMouseDragged, moved)
     guard let held = lib.draft?.edits, held != unheld[0] else { throw Failure("No draft before quitting") }
     guard try quits(), lib.draft == nil, lib.photos[0].edits == held else { throw Failure("⌘Q does not save the held slider and go on to the menu") }
-    NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: nil)
+    guard requestQuit(Projects(library: lib)) else { throw Failure("Cannot quit with a slider held") }
     try mouse(.leftMouseUp, end)
     guard lib.photos[0].edits == held, try catalogue.load()[0].edits == held else { throw Failure("Quitting lost the held slider") }
     lib.commit(lib.photos[0], unheld[0])
@@ -6361,7 +6361,7 @@ private func checkImportSafety() throws -> Bool {
             asked = [alert.messageText, alert.informativeText] + alert.buttons.map(\.title)
             return answer
         }
-        quitting.end = { ended = true }
+        quitting.end = { ended = $0 }
         switch quitting.applicationShouldTerminate(NSApplication.shared) {
         case .terminateNow: return (asked, true)
         case .terminateCancel: return (asked, false)
