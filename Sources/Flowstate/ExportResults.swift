@@ -3,20 +3,22 @@ import Grain
 
 /// Keep the checked export set on screen, even when the selection in Library has changed.
 struct ExportProgress: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let lib: Library
     @ViewState private var current: Photo.ID?
 
     var body: some View {
         let batch = lib.exportSummary?.batch ?? lib.exportBatch
-        HStack(spacing: 1) {
+        HStack(spacing: appearance.frame.divider) {
             if let batch {
                 ExportPicture(lib: lib, photos: batch.pictures, current: $current, options: batch.options,
                               names: batch.names, remove: nil, undo: nil)
+                    .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if let summary = lib.exportSummary {
-                ExportResults(lib: lib, summary: summary)
+                ExportResults(lib: lib, summary: summary).modifier(PanelSurface(appearance: appearance))
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(lib.progressMessage).font(.figures(Style.heading))
@@ -33,9 +35,10 @@ struct ExportProgress: View {
                         Spacer()
                         Button("Stop") { lib.stopJob() }
                     }
-                }.padding(Style.margin).frame(width: 336, alignment: .leading).background(Color.panel)
+                }.padding(Style.margin).frame(width: 336, alignment: .leading).modifier(PanelSurface(appearance: appearance))
             }
-        }.background(Color.well).foregroundStyle(Color.ink).font(.system(size: Style.body)).buttonStyle(StudioButtonStyle())
+        }.padding(appearance.frame.edge)
+        .background(appearance == .dark ? Color.well : .clear).foregroundStyle(Color.ink).font(.system(size: Style.body)).buttonStyle(StudioButtonStyle())
     }
 }
 
@@ -100,6 +103,6 @@ struct ExportResults: View {
             }
         }
         .font(.system(size: Style.body)).foregroundStyle(Color.ink)
-        .buttonStyle(StudioButtonStyle()).padding(Style.margin).frame(width: 336).frame(maxHeight: .infinity, alignment: .top).background(Color.panel)
+        .buttonStyle(StudioButtonStyle()).padding(Style.margin).frame(width: 336).frame(maxHeight: .infinity, alignment: .top)
     }
 }

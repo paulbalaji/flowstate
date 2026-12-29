@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- In Develop, choose **Islands** in **Settings** or **View → Appearance** for separate panels on one even grey. At 100% the photo continues behind the controls. **Dark** stays the default.
+- Choose **Islands** in **Settings** or **View → Appearance** for separate panels on one even grey throughout the app. Zoom in on a photo in Develop and the Navigator outlines the area in view. The photo continues behind the controls. **Dark** stays the default.
 
 ### Changed
 

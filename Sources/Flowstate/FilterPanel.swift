@@ -114,7 +114,7 @@ private struct ChoiceList<T: Hashable>: View {
                 }
             }.buttonStyle(StudioMenuRowStyle())
         }.scrollBounceBehavior(.basedOnSize).frame(width: 210, height: CGFloat(min(14, choices.count)) * 24)
-            .padding(.vertical, 4).background(Color.panel)
+            .padding(.vertical, 4).modifier(FloatingSurface())
     }
 }
 

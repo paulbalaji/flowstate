@@ -67,6 +67,7 @@ struct BelowTopBar<Content: View>: View {
     var empty = false
     @ViewBuilder let content: (_ onBar: Bool) -> Content
     @FocusState private var onBar: Bool
+    @Environment(\.workspaceAppearance) private var appearance
 
     var body: some View {
         GeometryReader { area in
@@ -78,7 +79,7 @@ struct BelowTopBar<Content: View>: View {
                 content(onBar).frame(maxWidth: .infinity, maxHeight: .infinity)
             }.ignoresSafeArea(edges: .top)
         }
-        .background(Color.well.ignoresSafeArea())
+        .background(appearance.frame.background.ignoresSafeArea())
     }
 }
 
@@ -96,10 +97,7 @@ struct TopBar: View {
     /// Where the window's buttons end. Also kept in full screen, where they come down with the menu bar.
     static let inset: CGFloat = 83
 
-    @Environment(\.workspaceAppearance) private var choice
-    private var appearance: WorkspaceAppearance {
-        !onWall && projects.library?.page == .develop && projects.library?.comparison == nil ? choice : .dark
-    }
+    @Environment(\.workspaceAppearance) private var appearance
     private var onWall: Bool { projects.showsWall }
     private var onlyPhoto: Bool {
         guard !empty, !onWall, let library = projects.library else { return false }
@@ -178,6 +176,7 @@ private struct ProjectName: View {
 }
 
 private struct TopBarStyle: ButtonStyle {
+    @Environment(\.workspaceAppearance) private var appearance
     var active = false
     /// Fills the line under a word that isn't active.
     var progress: Double?
@@ -195,12 +194,17 @@ private struct TopBarStyle: ButtonStyle {
             .foregroundStyle(active ? (away ? Color.restInk : .active) : dimmed ?? !enabled ? .disabledInk : enabled && hovering ? .ink : .restInk)
             .frame(height: TopBar.height)
             .overlay(alignment: .bottom) {
-                if active { Rectangle().fill(away ? Color.quietInk : .activeFill).frame(height: 2) }
-                else if let progress { Rectangle().fill(Color.quietInk).frame(height: 2).scaleEffect(x: progress, anchor: .leading) }
+                if active && appearance == .dark { Rectangle().fill(away ? Color.quietInk : .activeFill).frame(height: 2) }
+                else if !active, let progress { Rectangle().fill(Color.quietInk).frame(height: 2).scaleEffect(x: progress, anchor: .leading) }
             }
             .background {
-                Color.clear.chip(!enabled ? .clear : configuration.isPressed ? .controlPressed : hovering ? .control : .clear)
-                    .frame(height: 24).padding(.horizontal, -Style.bleed)
+                if active && appearance != .dark {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.selected).frame(height: 24).padding(.horizontal, -8)
+                } else {
+                    Color.clear.chip(!enabled ? .clear : configuration.isPressed ? .controlPressed : hovering ? .control : .clear)
+                        .frame(height: 24).padding(.horizontal, -Style.bleed)
+                }
             }
             // Lower than the key, so that it leaves the line under the word alone.
             .overlay { Color.clear.frame(height: 20).padding(.horizontal, -Style.bleed + 3).focusRing(focused && enabled) }

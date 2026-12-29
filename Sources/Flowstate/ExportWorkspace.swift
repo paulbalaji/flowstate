@@ -16,6 +16,7 @@ import Grain
 }
 
 struct ExportWorkspace: View {
+    @Environment(\.workspaceAppearance) private var appearance
     @Bindable var lib: Library
     @Bindable var draft: ExportDraft
     @ViewState private var apps = ExportApp.recent
@@ -90,8 +91,8 @@ struct ExportWorkspace: View {
 
     var body: some View {
         GeometryReader { area in
-            VStack(spacing: 1) {
-                HStack(spacing: 1) {
+            VStack(spacing: appearance.frame.divider) {
+                HStack(spacing: appearance.frame.divider) {
                     ExportPicture(lib: lib, photos: photos, current: $lib.current,
                                   options: preview.options ?? options, paired: paired, names: names, remove: { remove() },
                                   undo: lib.canUndoRemoval ? { lib.undoRemoval() } : nil)
@@ -100,12 +101,14 @@ struct ExportWorkspace: View {
                             Color.clear.focusable().focusEffectDisabled().focused($onPhoto)
                                 .takesKeys(lib.keyboard) { if lib.sheet == .export { onPhoto = true } }
                         }
+                        .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
                     settings.frame(width: min(340, max(282, area.size.width * 0.24)))
+                        .modifier(PanelSurface(appearance: appearance))
                 }
-                footer
-            }
+                footer.modifier(PanelSurface(appearance: appearance))
+            }.padding(appearance.frame.edge)
         }
-        .font(.system(size: Style.body)).foregroundStyle(Color.ink).background(Color.well)
+        .font(.system(size: Style.body)).foregroundStyle(Color.ink).background(appearance == .dark ? Color.well : .clear)
         .buttonStyle(StudioButtonStyle()).toggleStyle(StudioToggleStyle())
         .onAppear {
             includeCredit = photos.contains { !$0.photographer.isEmpty || !($0.copyright ?? "").isEmpty }
@@ -195,7 +198,7 @@ struct ExportWorkspace: View {
                 }
             }.padding(Style.edge)
         }
-        .scrollBounceBehavior(.basedOnSize).background(Color.panel)
+        .scrollBounceBehavior(.basedOnSize)
         .disabled(checking != nil)
         .onSubmit { lib.keyboard.view?.window?.makeFirstResponder(nil); onPhoto = true }
     }
@@ -311,7 +314,7 @@ struct ExportWorkspace: View {
                 .buttonStyle(StudioButtonStyle(primary: true)).fixedSize()
                 .disabled(checking != nil || photos.isEmpty || lib.job != nil || managingPresets
                           || (!restoring && sample != nil && reason != nil))
-        }.padding(Style.edge).background(Color.panel)
+        }.padding(Style.edge)
     }
 
     private func submit() {

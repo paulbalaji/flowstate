@@ -6,6 +6,7 @@ import SwiftUI
 
 /// Every project on this Mac, each as one picture of its photos.
 struct Wall: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let projects: Projects
     /// Tab put the keyboard in the top bar.
     let onBar: Bool
@@ -24,16 +25,20 @@ struct Wall: View {
     var body: some View {
         GeometryReader { area in
             let layout = sg_wall_layout(records.count, area.size.width, area.size.height - Self.footer)
-            VStack(spacing: 0) {
-                if records.isEmpty {
-                    FirstProject(projects: projects, layout: layout)
-                } else { grid(layout) }
-                Hairline()
+            VStack(spacing: appearance.frame.gap) {
+                Group {
+                    if records.isEmpty {
+                        FirstProject(projects: projects, layout: layout)
+                    } else { grid(layout) }
+                }.modifier(PanelSurface(appearance: appearance, neutral: true))
+                if appearance == .dark { Hairline() }
                 tools.focused($onButton).padding(.horizontal, 2 * Self.edge).frame(height: Self.footer - 2)
+                    .modifier(PanelSurface(appearance: appearance))
             }
-            .background(Color.panel)
+            .background(appearance == .dark ? Color.panel : .clear)
             .background(WorkspaceKeys(focus: keyboard, presenting: false, suspendHover: {}) { press($0, layout) })
         }
+        .padding(appearance.frame.edge)
         .font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
         .disabled(projects.opening)
         .onAppear { projects.look() }

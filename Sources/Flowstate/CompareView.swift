@@ -3,11 +3,12 @@ import GrainZig
 import SwiftUI
 
 struct CompareView: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let lib: Library
     let session: Compare
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: appearance.frame.gap) {
             GeometryReader { area in
                 let count = session.state.count
                 let columns = count == 3 || count > 4 ? 3 : 2
@@ -52,9 +53,11 @@ struct CompareView: View {
                 .clipped()
             }
             .padding(6)
-            toolbar
+            .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
+            toolbar.modifier(PanelSurface(appearance: appearance, dark: .clear))
         }
-        .background(Color.well)
+        .padding(appearance.frame.edge)
+        .background(appearance == .dark ? Color.well : .clear)
     }
 
     private func frame(_ photo: Photo, pane: sg_compare_pane, slot: Int?) -> some View {

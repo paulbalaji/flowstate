@@ -63,7 +63,9 @@ struct FrameView: View {
     /// Set while the Heal tool is open.
     var heal: Library?
     var sampling: ((CGPoint) -> Void)?
+    var navigator: CGRect = .zero
     var underPanels: Photo?
+    var visibleRegion: Binding<CGRect> = .constant(.zero)
     var zoom = 0
     var centre: Binding<CGPoint> = .constant(CGPoint(x: 0.5, y: 0.5))
     var toggleZoom: (() -> Void)?
@@ -94,7 +96,8 @@ struct FrameView: View {
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
                          crop: before ? nil : crop, masks: before ? nil : masks, heal: before ? nil : heal, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
-                         underPanels: underPanels, zoom: zoom, centre: centre, toggleZoom: toggleZoom, stepping: stepping, openingIn: openingIn, plate: plate)
+                         navigator: navigator, underPanels: underPanels, visibleRegion: visibleRegion,
+                         zoom: zoom, centre: centre, toggleZoom: toggleZoom, stepping: stepping, openingIn: openingIn, plate: plate)
                 .id(source)
         }
     }
@@ -112,7 +115,9 @@ private struct DevelopPhoto: View {
     let main: Bool
     let scrubbing: Bool
     let previewing: Bool
+    let navigator: CGRect
     let underPanels: Photo?
+    let visibleRegion: Binding<CGRect>
     let zoom: Int
     let centre: Binding<CGPoint>
     let toggleZoom: (() -> Void)?
@@ -209,6 +214,8 @@ private struct DevelopPhoto: View {
                             if let underPanels, zoom > 0 {
                                 PanelPhoto(engine: engine, photo: underPanels, dimensions: dimensions, pixels: pixels, factor: factor)
                                     .allowsHitTesting(false)
+                                    .onChange(of: pixels.applying(CGAffineTransform(scaleX: 1 / dimensions.width, y: 1 / dimensions.height)),
+                                              initial: true) { _, region in visibleRegion.wrappedValue = region }
                             }
                             if zoom > 0, let opening, !shown, failure == nil {
                                 Image(decorative: opening.image, scale: 1).resizable()
@@ -216,6 +223,15 @@ private struct DevelopPhoto: View {
                                     .offset(x: -pixels.minX * factor, y: -pixels.minY * factor)
                                     .frame(width: visible.width, height: visible.height, alignment: .topLeading)
                                     .clipped()
+                            }
+                        }
+                        .overlay(alignment: .topLeading) {
+                            if !navigator.isEmpty {
+                                let box = navigator.applying(CGAffineTransform(scaleX: visible.width, y: visible.height))
+                                Rectangle().strokeBorder(.black.opacity(0.7), lineWidth: 2)
+                                    .overlay { Rectangle().strokeBorder(.white, lineWidth: 1) }
+                                    .frame(width: box.width, height: box.height)
+                                    .offset(x: box.minX, y: box.minY).allowsHitTesting(false)
                             }
                         }
                         .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }

@@ -257,8 +257,7 @@ struct Flowstate: App {
         }
 
         Settings {
-            AppearancePicker(choice: $appearance).pickerStyle(.radioGroup)
-                .padding(Style.margin).preferredColorScheme(.dark)
+            AppearanceSettings(choice: $appearance)
         }
 
         Window("About flowstate", id: "about") {
@@ -310,11 +309,12 @@ struct Workspace: View {
     @ViewState private var undoCancels = false
     @ViewState private var stageSize = CGSize.zero
     @Environment(\.workspaceAppearance) private var choice
-    private var appearance: WorkspaceAppearance { lib.develop && !state.full ? choice : .dark }
+    private var appearance: WorkspaceAppearance { state.full ? .dark : choice }
     private var overPhoto: Bool {
-        appearance != .dark && state.zoom > 0 && !lib.cropTool && !lib.compare
+        appearance != .dark && lib.develop && state.zoom > 0 && !lib.cropTool && !lib.compare
     }
     private var state: sg_workspace { lib.workspace }
+    @ViewState private var visibleRegion = CGRect.zero
     @ViewState private var centre = CGPoint(x: 0.5, y: 0.5)
     @ViewState private var secondary = SecondaryPreview()
     @ViewState private var selectedAdjustment: AdjustmentTarget?
@@ -366,7 +366,7 @@ struct Workspace: View {
             }
                 .frame(width: geometry.size.width, height: geometry.size.height)
         }
-        .background(Color.well)
+        .background(choice == .dark ? Color.well : .clear)
         .overlay(alignment: .bottom) {
             if (state.full || lib.comparison != nil), !lib.presenting, let summary = lib.exportSummary {
                 Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil).buttonStyle(StudioButtonStyle()).padding(Style.edge)
@@ -563,6 +563,14 @@ struct Workspace: View {
                         } else { stage }
                     }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            if appearance != .dark && !overPhoto {
+                                RoundedRectangle(cornerRadius: frame.radius, style: .continuous)
+                                    .fill(backdrop)
+                                    .padding(.horizontal, frame.gap - layout.gap)
+                                    .padding(.bottom, state.toolbar ? frame.gap : 0)
+                            }
+                        }
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { stageSize = $0 }
                         .contentShape(Rectangle()).focusable().focusEffectDisabled().focused($browsing)
                         .overlay {
@@ -585,10 +593,9 @@ struct Workspace: View {
                         }
                     if !state.full && state.toolbar {
                         toolbar(layout)
-                            .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto))
                             .padding(.horizontal, max(0, frame.gap - layout.gap)).focusSection()
                     }
-                }.frame(width: layout.canvas).background(backdrop)
+                }.frame(width: layout.canvas).background(appearance == .dark ? backdrop : .clear)
                     .clipShape(Rectangle().inset(by: overPhoto ? -max(size.width, size.height) : 0))
                 if state.inspector, !state.full, let photo = lib.active {
                     DraftContent {
@@ -613,7 +620,7 @@ struct Workspace: View {
             }
         }
         .padding(.vertical, frame.edge)
-        .background(frame.continuousBackground ? backdrop : Color.well)
+        .background(appearance == .dark ? Color.well : overPhoto ? backdrop : .clear)
         .clipped()
     }
 
@@ -624,7 +631,7 @@ struct Workspace: View {
                     DraftContent {
                         FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
                                   originalRevision: lib.revision(for: photo), before: lib.before, stepping: lib.stepping && !lib.develop, scrubbing: lib.drafting,
-                                  preview: lib.previewEdits(for: photo))
+                                  preview: lib.previewEdits(for: photo), navigator: overPhoto ? visibleRegion : .zero)
                     }
                         .frame(maxWidth: .infinity).frame(height: layout.navigator)
                         .onTapGesture { lib.send(.space) }
@@ -648,63 +655,76 @@ struct Workspace: View {
     }
 
     func toolbar(_ layout: WorkspaceLayout) -> some View {
-        HStack(spacing: layout.compactToolbar ? 2 : 4) {
-            Button { lib.send(.grid) } label: { Glyph(.grid) }
-                .buttonStyle(ToolButtonStyle(active: !single)).help("Grid (G)").accessibilityLabel("Grid")
-            Button {
-                if lib.compare { lib.send(.compare) }
-                else if !lib.develop { lib.send(.loupe) }
-                else if lib.before { lib.send(.before) }
-                else if state.zoom != 0 { lib.zoom(0) }
-            } label: { Glyph(.photo) }
-                .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe").disabled(lib.current == nil)
-            if !lib.develop {
-                if !lib.personal.presets.isEmpty || !lib.presets.isEmpty {
-                    Button("Try") { lib.tryPreset() }
-                        .buttonStyle(ToolButtonStyle(word: true, width: 35))
-                        .help("Try a preset on the selection").disabled(!lib.canTryPreset)
-                }
-                Button("Compare") { lib.send(.comparePhotos) }
-                    .buttonStyle(ToolButtonStyle(word: true, width: 62))
-                    .help(lib.incoming?.copied == false && !lib.canComparePhotos
-                          ? "Available when these photos have been added." : "Compare photos (C)")
-                    .disabled(!lib.canComparePhotos)
-            }
-            if single {
-                Button { lib.send(.compare) } label: { Glyph(stacked ? .compareStacked : .compare) }
-                    .buttonStyle(ToolButtonStyle(active: lib.compare)).help("Before and after (Y)").accessibilityLabel("Before and after")
-                // Compare shows both already.
-                if !lib.compare {
-                    Button { lib.send(.before) } label: { Text("Before").padding(.horizontal, 7) }
-                        .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil)).help("Show the photo without your edits" + (lib.develop ? " (\\)" : ""))
-                }
-                Spacer()
-                if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(Color.quietInk) }
-                // Both choices, so the lit one says how the photo is shown. Works with the side panels closed.
-                HStack(spacing: 0) {
-                    ForEach(0...2, id: \.self) { scale in
-                        Button(["Fit", "100%", "200%"][scale]) { lib.zoom(scale) }
-                            .buttonStyle(ToolButtonStyle(active: Int(state.zoom) == scale, word: true, width: scale == 0 ? 28 : 42))
+        let spacing: CGFloat = layout.compactToolbar ? 2 : 4
+        return HStack(spacing: spacing) {
+            HStack(spacing: spacing) {
+                Button { lib.send(.grid) } label: { Glyph(.grid) }
+                    .buttonStyle(ToolButtonStyle(active: !single)).help("Grid (G)").accessibilityLabel("Grid")
+                Button {
+                    if lib.compare { lib.send(.compare) }
+                    else if !lib.develop { lib.send(.loupe) }
+                    else if lib.before { lib.send(.before) }
+                    else if state.zoom != 0 { lib.zoom(0) }
+                } label: { Glyph(.photo) }
+                    .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe").disabled(lib.current == nil)
+                if !lib.develop {
+                    if !lib.personal.presets.isEmpty || !lib.presets.isEmpty {
+                        Button("Try") { lib.tryPreset() }
+                            .buttonStyle(ToolButtonStyle(word: true, width: 35))
+                            .help("Try a preset on the selection").disabled(!lib.canTryPreset)
                     }
-                }.help("Zoom (Z)").padding(.trailing, 4)
-            } else {
-                if !layout.compactToolbar { Text("Sort").foregroundStyle(Color.quietInk).padding(.leading, 6) }
-                StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
-                    .frame(width: 122)
-                if !layout.compactToolbar {
-                    Button { lib.sheet = .statistics } label: { Image(systemName: "chart.bar.xaxis").font(.system(size: 13)) }
-                        .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting statistics")
+                    Button("Compare") { lib.send(.comparePhotos) }
+                        .buttonStyle(ToolButtonStyle(word: true, width: 62))
+                        .help(lib.incoming?.copied == false && !lib.canComparePhotos
+                              ? "Available when these photos have been added." : "Compare photos (C)")
+                        .disabled(!lib.canComparePhotos)
                 }
-                Spacer(minLength: 0)
-                DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
-                            neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true, unit: "points")
-                    .frame(minWidth: 40, maxWidth: layout.thumbnailRail).help("Thumbnail size")
+                if single {
+                    Button { lib.send(.compare) } label: { Glyph(stacked ? .compareStacked : .compare) }
+                        .buttonStyle(ToolButtonStyle(active: lib.compare)).help("Before and after (Y)").accessibilityLabel("Before and after")
+                    // Compare shows both already.
+                    if !lib.compare {
+                        Button { lib.send(.before) } label: { Text("Before").padding(.horizontal, 7) }
+                            .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil)).help("Show the photo without your edits" + (lib.develop ? " (\\)" : ""))
+                    }
+                } else {
+                    if !layout.compactToolbar { Text("Sort").foregroundStyle(Color.quietInk).padding(.leading, 6) }
+                    StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
+                        .frame(width: 122)
+                    if !layout.compactToolbar {
+                        Button { lib.sheet = .statistics } label: { Image(systemName: "chart.bar.xaxis").font(.system(size: 13)) }
+                            .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting statistics")
+                    }
+                }
             }
-            Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel").accessibilityValue(state.sidebar ? "Shown" : "Hidden")
-            Button { lib.send(.inspector) } label: { Glyph(.rightPanel) }.help("Right panel (F8)").accessibilityLabel("Right panel").accessibilityValue(state.inspector ? "Shown" : "Hidden")
+            .padding(.leading, 6).padding(.trailing, appearance.frame.edge)
+            .frame(height: layout.toolbarHeight)
+            .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto))
+            Spacer(minLength: single ? nil : 0)
+            HStack(spacing: spacing) {
+                if single {
+                    if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(Color.quietInk) }
+                    // Both choices, so the lit one says how the photo is shown. Works with the side panels closed.
+                    HStack(spacing: 0) {
+                        ForEach(0...2, id: \.self) { scale in
+                            Button(["Fit", "100%", "200%"][scale]) { lib.zoom(scale) }
+                                .buttonStyle(ToolButtonStyle(active: Int(state.zoom) == scale, word: true, width: scale == 0 ? 28 : 42))
+                        }
+                    }.help("Zoom (Z)").padding(.trailing, 4)
+                } else {
+                    DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
+                                neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true, unit: "points")
+                        .frame(minWidth: 40, maxWidth: layout.thumbnailRail).help("Thumbnail size")
+                }
+                Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel").accessibilityValue(state.sidebar ? "Shown" : "Hidden")
+                Button { lib.send(.inspector) } label: { Glyph(.rightPanel) }.help("Right panel (F8)").accessibilityLabel("Right panel").accessibilityValue(state.inspector ? "Shown" : "Hidden")
+            }
+            .padding(.leading, appearance.frame.edge).padding(.trailing, 6)
+            .frame(height: layout.toolbarHeight)
+            .modifier(PanelSurface(appearance: appearance, overPhoto: overPhoto))
         }
-        .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small).padding(.horizontal, 6)
-        .frame(height: layout.toolbarHeight)
+        .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small)
+        .background(appearance == .dark ? Color.panel : .clear)
     }
 
     private var scopeTitle: String { lib.scope.title }
@@ -876,7 +896,7 @@ struct Workspace: View {
                                               masks: lib.masking ? lib.masks : nil,
                                               heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
-                                              underPanels: overPhoto ? photo : nil,
+                                              underPanels: overPhoto ? photo : nil, visibleRegion: $visibleRegion,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
                                               toggleZoom: { lib.send(.zoom) })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -904,6 +924,8 @@ struct Workspace: View {
                 .contextMenu { backgroundMenu }
             } else {
                 grid(lib.visible)
+                    .padding(.horizontal, appearance.frame.edge)
+                    .padding(.bottom, state.toolbar ? appearance.frame.gap : 0)
             }
         } else if let folder = lib.selectedFolder {
             let filtered = lib.filter != SavedFilter(name: "")
@@ -977,16 +999,16 @@ struct Workspace: View {
 
     private func trySelection(_ session: PresetTrial, size: CGSize) -> some View {
         let layout = WorkspaceLayout(size: size, leftVisible: true, rightVisible: false)
-        return HStack(spacing: layout.gap) {
+        return HStack(spacing: choice.frame.divider) {
             ScrollViewReader { scroll in
                 ScrollView { PresetPanel(lib: lib, scroll: scroll, session: session) }
             }
-            .padding(.horizontal, Style.edge).frame(width: layout.left).background(Color.panel)
+            .padding(.horizontal, Style.edge).frame(width: layout.left).modifier(PanelSurface(appearance: choice))
             VStack(spacing: 0) {
                 PresetTrialBar(lib: lib, session: session)
                 grid(session.items, session: session).background(backdrop)
-            }
-        }
+            }.modifier(PanelSurface(appearance: choice, dark: .clear, neutral: true))
+        }.padding(choice.frame.edge)
     }
 
     func trialTile(_ session: PresetTrial, index: Int, grid: WorkspaceLayout.Grid, height: CGFloat) -> some View {

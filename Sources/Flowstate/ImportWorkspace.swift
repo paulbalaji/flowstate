@@ -123,6 +123,7 @@ struct ImportMode: Equatable {
 }
 
 struct ImportWorkspace: View {
+    @Environment(\.workspaceAppearance) private var appearance
     /// The cards that hold these folders. The checks have none to put in.
     static var cards = CardImport.sources
     let lib: Library
@@ -365,12 +366,12 @@ struct ImportWorkspace: View {
             .buttonStyle(StudioButtonStyle(primary: true))
             .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil)))
             .padding(Style.edge)
-        }.background(Color.panel)
+        }
     }
 
     var body: some View {
         GeometryReader { area in
-            HStack(spacing: 1) {
+            HStack(spacing: appearance.frame.divider) {
                 VStack(spacing: 0) {
                     ImportBrowser(folder: Binding(get: { draft.source }, set: { select([$0]) }), title: "Source",
                                   importing: true, selected: !draft.reviewing && !draft.roots.isEmpty, other: chooseFiles, foundCard: useCard,
@@ -379,16 +380,18 @@ struct ImportWorkspace: View {
                         .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).padding(.bottom, Style.edge)
                         .accessibilityLabel("Import Lightroom Catalogue…")
                 }
-                .frame(width: min(220, max(176, area.size.width * 0.16))).background(Color.panel)
+                .frame(width: min(220, max(176, area.size.width * 0.16))).modifier(PanelSurface(appearance: appearance))
                 if draft.roots.isEmpty && draft.message == nil {
-                    empty(area.size.height)
+                    empty(area.size.height - 2 * appearance.frame.edge).modifier(PanelSurface(appearance: appearance, dark: .clear))
                 } else {
                     ImportGrid(selection: selection, checking: draft.checking)
-                    settings(area.size.height).frame(width: min(310, max(260, area.size.width * 0.24)))
+                        .modifier(PanelSurface(appearance: appearance, dark: .well, neutral: true))
+                    settings(area.size.height - 2 * appearance.frame.edge).frame(width: min(310, max(260, area.size.width * 0.24)))
+                        .modifier(PanelSurface(appearance: appearance))
                 }
-            }
+            }.padding(appearance.frame.edge)
         }
-        .foregroundStyle(Color.ink).background(Color.well)
+        .foregroundStyle(Color.ink).background(appearance == .dark ? Color.well : .clear)
         .overlay {
             if dropping { Rectangle().strokeBorder(Color.active, lineWidth: 2).allowsHitTesting(false) }
         }
