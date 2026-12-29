@@ -469,7 +469,7 @@ private struct ImportPhotos: NSViewRepresentable {
             NSColor(symbols.appearance.mount(selected: checked)).setFill()
             mount.fill()
             if current || symbols.increased {
-                let width: CGFloat = current && checked ? 3 : 1
+                let width: CGFloat = current ? (checked ? 3 : 1.5) : 1
                 let corner = radius - width / 2
                 let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: width / 2, dy: width / 2), xRadius: corner, yRadius: corner)
                 outline.lineWidth = width
