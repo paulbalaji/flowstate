@@ -30,7 +30,7 @@ typedef struct {
 
 static id<MTLLibrary> library;
 // Keep the number of competing queues independent of the export worker count.
-static id<MTLCommandQueue> nativeQueue;
+static id<MTLCommandQueue> nativeQueue, canvasQueue;
 static NSCache<NSString *, id<MTLComputePipelineState>> *pipelines;
 
 static id<MTLComputePipelineState> pipeline(const Pass *pass) {
@@ -80,6 +80,7 @@ void *sg_metal_library(void) {
 #endif
             if (!library) NSLog(@"Develop preview failed: %@", error);
             nativeQueue = [device newCommandQueue];
+            canvasQueue = [device newCommandQueue];
             pipelines = [NSCache new];
             pipelines.countLimit = 128;
         });
@@ -287,7 +288,8 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             selection = [library.device newBufferWithBytes:masks length:maskBytes options:MTLResourceStorageModeShared];
             if (!selection) return false;
         }
-        id<MTLCommandBuffer> command = [picture->queue commandBuffer];
+        // A live draw must not wait for earlier exports on the native queue.
+        id<MTLCommandBuffer> command = [(texture && canvasQueue ? canvasQueue : picture->queue) commandBuffer];
         id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
         if (!encoder) return false;
         for (size_t i = 0; i < brushCount; ++i)

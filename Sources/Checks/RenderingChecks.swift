@@ -25,7 +25,7 @@ extension Checks {
         try await updateListChecks(folder)
     }
 
-    // What each update changes, compared with exports from 0.1.0 to 0.6.0. docs/zig.md has the method.
+    // What each update changes, compared with earlier exports. docs/zig.md has the method.
     // Every version needs a RAW and a JPEG here, so raising it means deciding which photos change.
     private static func updateListChecks(_ root: URL) async throws {
         struct Example {
@@ -134,12 +134,6 @@ extension Checks {
         add(6, raw, "phone", true)
         add(6, raw, "phone with edits", false) { $0.exposure = 1 }
         add(6, jpeg, "phone", false)
-        for version in 1..<Rendering.current {
-            for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
-                throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
-            }
-        }
-
         let folder = root.appending(path: "Update list"), source = folder.appending(path: "listed.jpg")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         try fixture(at: source, stripes: false)
@@ -151,6 +145,25 @@ extension Checks {
         let phone = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         fields["url"] = source.absoluteString
         let phoneJPEG = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        // 0.7.0 to 0.9.0. Replay sampled the filtered, repaired RAW.
+        let guided = try paintedMask(finished, follow: true)
+        let unguided = try paintedMask(finished, follow: false)
+        let disabled = try MaskSet.apply(.enable(mask: 0), to: guided).record
+        let repair = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02}]}"#)
+        add(6, both, "Follow Edges alone", false) { $0.masks = guided }
+        add(6, both, "disabled Follow Edges with Heal", false) { $0.repairs = repair; $0.masks = disabled }
+        add(6, both, "plain brush with noise reduction", false) { finish([\.chroma: 70])(&$0); $0.masks = unguided }
+        add(6, raw, "phone with Follow Edges and Heal", true) { $0.repairs = repair; $0.masks = guided }
+        for kind in both {
+            add(6, [kind], "Follow Edges with noise reduction", kind) { finish([\.chroma: 70])(&$0); $0.masks = guided }
+            add(6, [kind], "Follow Edges with Heal", kind) { $0.repairs = repair; $0.masks = guided }
+        }
+        for version in 1..<Rendering.current {
+            for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
+                throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
+            }
+        }
+
         let photos = examples.enumerated().map { index, example in
             let apple = example.name.hasPrefix("phone")
             var photo = example.raw ? (apple ? phone : camera) : (apple ? phoneJPEG : finished)
@@ -173,8 +186,10 @@ extension Checks {
         }
         try expect(wrong.isEmpty, "After update lists the photos whose picture changes, from every version\(wrong.joined())")
         let phones = updated.filter { $0.isRaw && $0.camera == "iPhone 18 Pro" }
-        guard phones.count == 2 else { throw Failure("Missing phone records") }
+        guard phones.count == 3 else { throw Failure("Missing phone records") }
         let plain = phones[0], edited = phones[1]
+        try expect(phones[2].edits.earlierProRAW == true && phones[2].rendering?.earlier?.version == 6,
+                   "Follow Edges and ProRAW share one update and keep the earlier Colour response")
         try expect(plain.edits == plain.initialEdits && edited.edits.earlierProRAW == true &&
                    edited.copyVersion().edits == edited.edits && edited.initialEdits == plain.edits &&
                    plain.snapshots?.first?.edits.earlierProRAW == true,

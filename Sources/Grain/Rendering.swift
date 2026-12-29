@@ -33,8 +33,14 @@ package struct Rendering: Codable, Hashable, Sendable {
         { photo, _ in photo.showsAnotherPart },
         // 6, in 0.7.0. Mask Exposure comes before highlight recovery, in both directions.
         { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true },
-        // 7, in 0.10.0. The old record doesn't distinguish Bayer from linear DNG.
-        { photo, _ in photo.phoneRAW && photo.modifiedGroups.isEmpty }
+        // 7, in 0.10.0. Follow Edges used to replay on filtered or repaired pixels.
+        { photo, _ in
+            // Older projects cannot distinguish Bayer DNG from linear ProRAW.
+            if photo.phoneRAW && photo.modifiedGroups.isEmpty { return true }
+            guard photo.isRaw, photo.edits.rawColour.amount > 0 || photo.edits.repairs != nil,
+                  let record = photo.edits.masks, let book = record.book, let set = try? MaskSet(record) else { return false }
+            return withExtendedLifetime((book, set)) { sg_brush_changes_edges(book.handle, set.handle) }
+        }
     ]
 
     /// Whether a photo looks different after its update to a version.
@@ -63,6 +69,16 @@ package struct Rendering: Codable, Hashable, Sendable {
 }
 
 extension Photo {
+    // A displayed picture belongs to a particular copy, file and rendering
+    // version. Unedited camera samples can still be shared by digest.
+    package struct RenderID: Hashable, Sendable {
+        let photo: Photo.ID
+        let digest: String
+        let version: Int
+    }
+
+    package var renderID: RenderID { RenderID(photo: id, digest: digest, version: renderingVersion) }
+
     /// Edits other than turns, a level crop or a lower Exposure.
     fileprivate var hasMoreThanCrop: Bool {
         var rest = self

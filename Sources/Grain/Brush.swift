@@ -207,6 +207,13 @@ package final class BrushSession {
     }
 }
 
+extension EngineFrame {
+    // Live strokes and saved masks both follow the original before noise reduction and Heal.
+    func brushImage() throws -> CIImage {
+        CIImage(cgImage: try applying(Edits()).image(Edits(), edge: 0, geometryOnly: false))
+    }
+}
+
 extension Imaging {
     private nonisolated func brushGuide(_ width: Int, _ height: Int, guided: Bool, source: () throws -> CIImage) throws -> BrushGuide {
         var bytes: [UInt8]?
@@ -222,17 +229,21 @@ extension Imaging {
     nonisolated func brushMasks(_ edits: Edits, _ width: Int, _ height: Int, source: () throws -> CIImage) throws -> MaskSet? {
         guard let record = edits.masks, let book = record.book else { return nil }
         let set = try MaskSet(record)
+        // Develop omits inactive masks. Still bind incomplete books so
+        // missing layers are identified before inversion or subtraction.
+        if !record.incomplete, !sg_masks_active(set.handle) { return set }
         try brushGuide(width, height, guided: book.guided, source: source).bind(set.handle, book: book)
         return set
+    }
+
+    nonisolated func brushMasks(_ edits: Edits, on camera: EngineFrame) throws -> MaskSet? {
+        try brushMasks(edits, camera.width, camera.height, source: camera.brushImage)
     }
 
     private func rawGuide(_ camera: EngineFrame, digest: String, reusing guide: BrushGuide? = nil) throws -> BrushGuide {
         if let guide, guide.rawDigest == digest { return guide }
         try checkMemory(camera.width, camera.height)
-        // Follow Edges always samples the unfiltered original, before repairs.
-        var result = try brushGuide(camera.width, camera.height, guided: true) {
-            CIImage(cgImage: try camera.applying(Edits()).image(Edits(), edge: 0, geometryOnly: false))
-        }
+        var result = try brushGuide(camera.width, camera.height, guided: true, source: camera.brushImage)
         result.rawDigest = digest
         return result
     }

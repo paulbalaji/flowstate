@@ -189,7 +189,7 @@ Return applies the crop and Escape cancels it. Moving to another photo or tool, 
 
 Press ⇧W for **Masking**. Press M and drag for a linear gradient or ⇧M for a radial one. Choose **Subject** to select the foreground on this Mac. Add, subtract or intersect selections under the mask, then set its sliders. On a RAW photo, Exposure in a mask adds to Exposure in Basic before highlights roll off. O shows the overlay, ↑ and ↓ move through the list and Delete removes the selected part. Sync and Paste leave the destination’s masks alone if the source includes Subject.
 
-Choose **Brush** to paint. Adjust Size with `[` and `]`, or hold Shift with those keys to change Feather. Flow sets how much a stroke adds. Turn on Follow edges for a clear boundary such as a skyline. Hold Option to erase from the selected brush. Esc discards the current stroke and Undo removes one finished stroke at a time.
+Choose **Brush** to paint. Adjust Size with `[` and `]`, or hold Shift with those keys to change Feather. Flow sets how much a stroke adds. Turn on Follow edges for a clear boundary such as a skyline. On a RAW photo the brush follows the original edges, even after noise reduction or Heal. Hold Option to erase from the selected brush. Esc discards the current stroke and Undo removes one finished stroke at a time.
 
 Open **Transform** in Develop to straighten a building. Try **Auto** first. If it cannot find clear lines, the photo stays as it was. Choose **Guides** to draw along two to four edges that should be vertical or horizontal. Use **Vertical** and **Horizontal** to fine-tune the result. The crop trims empty corners automatically. Lightroom corrections with a saved result come across when selected. You can reset them in Transform.
 
@@ -261,7 +261,7 @@ If the earlier file is read-only, flowstate leaves it in place. Work in **Photos
 
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v7 …**. To go back, open the backup in your previous version of flowstate. If a project needs a newer version, update flowstate to open it.
 
-**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos where a mask raises or lowers Exposure. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
+**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
 When you open a project from 0.9.0, **After update** includes unedited iPhone 18 Pro RAWs. Older projects don’t distinguish ProRAW from Bayer DNG, so you may see unchanged Bayer photos here too.
 

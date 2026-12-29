@@ -264,7 +264,8 @@ pub const Original = union(enum) {
         const wide = s.clarity != 0 or s.dehaze != 0 or s.highlights != 0 or s.shadows != 0;
         // Stay within the native frame budget and the plan's pass count.
         // Glow needs its own working light.
-        if (!wide or s.glow.on() or area <= 2048 * 2048 or area > 65_000_000 or @max(size[0], size[1]) > 16384) return false;
+        if (!wide and (self != .camera or s.masks != null)) return false;
+        if (s.glow.on() or area <= 2048 * 2048 or area > 65_000_000 or @max(size[0], size[1]) > 16384) return false;
         return switch (self) {
             .camera => |src| preview.nativeAvailable(src.frame),
             .picture => preview.nativeMetal(),
@@ -273,7 +274,8 @@ pub const Original = union(enum) {
 
     // The first stage still to run, for both native detail and export.
     pub fn startScene(self: Original, pic: *d.Picture, s: d.Settings) !@import("develop_cache.zig").Stage {
-        if (pic.full_long_edge != @max(pic.width, pic.height) or !self.useMetal(.{ pic.width, pic.height }, s)) {
+        const size = pic.canvas orelse Size{ pic.width, pic.height };
+        if (pic.full_long_edge != @max(size[0], size[1]) or !self.useMetal(size, s)) {
             try self.read(pic, false);
             return .calibration;
         }
@@ -353,9 +355,9 @@ pub const Original = union(enum) {
                 }
             }
         } else {
-            try self.read(src, false);
+            const first = try self.startScene(src, s);
             if (denoise) src.noise_floor = try self.floor(size, s);
-            try d.applyRange(src, s, allocator, null, .calibration, .calibration, .dehaze);
+            if (first != .luminance) try d.applyRange(src, s, allocator, null, first, .calibration, .dehaze);
         }
         try d.applyRange(src, s, allocator, null, .luminance, .calibration, .distortion);
     }

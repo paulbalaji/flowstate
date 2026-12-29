@@ -1580,7 +1580,8 @@ kernel void exportRGB(device const ushort4 *src [[buffer(0)]], device uchar4 *ds
                       constant uint2 &format [[buffer(5)]], uint i [[thread_position_in_grid]]) {
     bool tiff = format.x, displayP3 = format.y;
     float4 pixel = float4(src[i]);
-    float3 v = pow(pixel.rgb / max(1.f, pixel.a), 461.f / 256.f);
+    float3 straight = pixel.rgb / max(1.f, pixel.a);
+    float3 v = tiff ? pow(straight, 461.f / 256.f) : fast::powr(straight, float3(461.f / 256.f));
     float3 rgb = saturate(displayP3
         ? float3(dot(v, float3(1.632446525f, -.379689747f, -.252756778f)),
                  dot(v, float3(-.153690285f, 1.166705034f, -.013014749f)),
@@ -1588,9 +1589,13 @@ kernel void exportRGB(device const ushort4 *src [[buffer(0)]], device uchar4 *ds
         : float3(dot(v, float3(2.034108421f, -.727685457f, -.306646278f)),
                  dot(v, float3(-.228782271f, 1.231842840f, -.002904299f)),
                  dot(v, float3(-.008538517f, -.153279664f, 1.161544874f))));
-    float3 code = select(12.92f * rgb, 1.055f * pow(rgb, 1.f / 2.4f) - .055f, rgb > .0031308f);
+    float3 power = tiff ? pow(rgb, 1.f / 2.4f) : fast::powr(rgb, float3(1.f / 2.4f));
+    float3 code = select(12.92f * rgb, 1.055f * power - .055f, rgb > .0031308f);
     if (tiff) reinterpret_cast<device ushort4 *>(dst)[i] = ushort4(ushort3(round(code * pixel.a)), src[i].a);
-    else dst[i] = uchar4(uchar3(round(255 * mix(float3(1), code, pixel.a / 65535.f))), 255);
+    else {
+        if (pixel.a != 65535.f) code = mix(float3(1), code, pixel.a / 65535.f);
+        dst[i] = uchar4(uchar3(round(255 * code)), 255);
+    }
 }
 
 // The source texture holds sRGB codes in photo order, top row first.
