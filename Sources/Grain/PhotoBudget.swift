@@ -49,7 +49,13 @@ package struct PhotoBudget {
     // extend the pause, and returning to Grid ends it for that viewer.
     private var pause: (viewer: ObjectIdentifier, until: DispatchTime)?
 
-    static var drawingScreen: Bool { shared.withLock { $0.screens != 0 || $0.pause != nil } }
+    private var nextStart: DispatchTime?
+
+    private mutating func waitForNextStart() {
+        let deadline = DispatchTime.now() + .seconds(1)
+        nextStart = deadline
+        DispatchQueue.global().asyncAfter(deadline: deadline) { Self.update { _ in } }
+    }
 
     fileprivate static func drew(_ viewer: ObjectIdentifier) {
         let until = DispatchTime.now() + .milliseconds(200)
@@ -84,8 +90,23 @@ package struct PhotoBudget {
         return result
     }
 
+    // Every Grid source needs a place, including a saved proxy that
+    // turns out to need the original for a mask or a refinement.
+    private func nextRequest() -> Int? {
+        let eligible = waiting.indices.lazy.filter { self.waiting[$0].work != .grid || self.grids < EngineQueue.limit }
+        if pause != nil { return eligible.first }
+        return eligible.min { waiting[$0].work.rawValue < waiting[$1].work.rawValue }
+    }
+
     private mutating func admit() -> [Request] {
-        guard screens == 0, pause == nil, !waiting.isEmpty else { return [] }
+        // Between draws give the oldest waiting job a turn each second.
+        // Never interrupt a job or bypass the memory and worker limits.
+        if pause == nil { nextStart = nil }
+        guard screens == 0, !waiting.isEmpty else { return [] }
+        if pause != nil {
+            if nextStart == nil { waitForNextStart() }
+            guard let nextStart, nextStart <= .now() else { return [] }
+        }
         var ready = [Request]()
         let mac = ProcessInfo.processInfo
         let serial = pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
@@ -94,9 +115,7 @@ package struct PhotoBudget {
         _ = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
         }
-        // Every Grid source needs a place, including a saved proxy that
-        // turns out to need the original for a mask or a refinement.
-        while running < slots, let index = waiting.firstIndex(where: { $0.work != .grid || grids < EngineQueue.limit }) {
+        while running < slots, let index = nextRequest() {
             let next = waiting[index]
             // Leave room for the canvas and caches. A large original can
             // always run alone, subject to the decoder's own size check.
@@ -105,6 +124,10 @@ package struct PhotoBudget {
             running += 1
             reserved += next.bytes
             ready.append(waiting.remove(at: index))
+            if pause != nil {
+                waitForNextStart()
+                break
+            }
         }
         return ready
     }
@@ -123,8 +146,7 @@ package struct PhotoBudget {
                 await withCheckedContinuation { turn in
                     let queued = update { queue in
                         guard !Task.isCancelled else { return false }
-                        let index = queue.waiting.firstIndex { $0.work.rawValue > work.rawValue } ?? queue.waiting.endIndex
-                        queue.waiting.insert(Request(id: id, work: work, bytes: cost, limit: limit, turn: turn), at: index)
+                        queue.waiting.append(Request(id: id, work: work, bytes: cost, limit: limit, turn: turn))
                         return true
                     }
                     if !queued { turn.resume(returning: false) }

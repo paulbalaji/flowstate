@@ -611,7 +611,6 @@ package actor EngineQueue {
     // Finish a tile that has already waited for stillness while we have
     // the original. Never hold it across the delay or evict Develop's.
     func prepareThumbnail(_ photo: Photo, imaging: Imaging, refine: Bool) async throws -> (EngineFrame?, CGImage?) {
-        try await yieldToScreen()
         let result = try await reduce(photo, keep: false, grid: imaging, refine: refine)
         let prepared = frame(photo)
         guard let original = result.original,
@@ -625,24 +624,12 @@ package actor EngineQueue {
     private var unpacking = 0
 
     private func openForGrid(_ photo: Photo, _ imaging: Imaging, refine: Bool) async throws -> EngineFrame {
-        // A full queue must never send a read back onto the canvas actor.
-        while true {
-            try await yieldToScreen()
-            if unpacking == 0 || (refine && imaging.memory >= 24 << 30 && !underPressure) { break }
+        while unpacking > 0 && (!refine || imaging.memory < 24 << 30 || underPressure) {
             try await Task.sleep(for: .milliseconds(16))
         }
         unpacking += 1
         defer { unpacking -= 1 }
-        let source = try await Self.openOriginal(photo, applyingEdits: refine)
-        try await yieldToScreen()
-        return source
-    }
-
-    // A tile can already own a slot when the canvas asks for the engine.
-    // Yield the actor, including between an overlapping read and its reduction.
-    private func yieldToScreen() async throws {
-        while PhotoBudget.drawingScreen { try await Task.sleep(for: .milliseconds(16)) }
-        try Task.checkCancellation()
+        return try await Self.openOriginal(photo, applyingEdits: refine)
     }
 
     private func reduce(_ photo: Photo, keep: Bool, grid: Imaging? = nil, refine: Bool = false) async throws -> (state: EngineState, original: EngineFrame?) {

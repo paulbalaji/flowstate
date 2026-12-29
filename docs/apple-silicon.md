@@ -434,12 +434,12 @@ Loupe can decode the camera picture while it checks the same bytes against the o
 Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together.
 Count the 600 ms for a tile to stay in view from its request. A photo that waited in the queue can refine as soon as its first picture arrives.
 For edited RAWs, Grid uses Develop's Metal preview to make the 2,048 px picture as soon as the shader library is ready. Until then it uses the CPU so the first tile needn't wait for compilation. Keep the JPEG for Loupe when the drive is away.
-From 24 GiB, once tiles have waited for stillness, Grid can overlap as many RAW reads as the reduced frame cache holds. Each read needs its own place in the photo budget. Even an admitted tile yields to the canvas before opening a RAW and after an overlapping read. A decode already in progress finishes before checking cancellation.
+From 24 GiB, once tiles have waited for stillness, Grid can overlap as many RAW reads as the reduced frame cache holds. The shared photo budget limits Grid to six jobs before choosing a source. Even a saved picture can need an original for an exposure mask.
 A saved reduction may still need the original for noise reduction. These later reads share the same places so they can overlap the next reduction.
 Once the camera frame is ready, Grid finishes the full-size rendering outside the queue that prepares the next photo. Each tile keeps its photo reservation until resizing finishes.
 From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. The first tiles avoid competing for the CPU during shader compilation. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
-On smaller Macs and under memory pressure, Grid opens one RAW at a time. A full queue waits. No Grid decode on this queue runs on the canvas actor.
-Develop keeps its place in the shared photo budget for 200 ms after drawing. This holds new background work between slider frames, including refinements that were already waiting. Saved tiles can still appear.
+On smaller Macs and under memory pressure, Grid prepares one original at a time. No Grid decode on this queue runs on the canvas actor.
+Develop holds new background starts until 200 ms after the last slider or brush draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job starts once a second between draws, subject to memory and worker limits.
 
 ### Editing and moving at 100%
 
