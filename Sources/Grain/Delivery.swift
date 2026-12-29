@@ -703,6 +703,7 @@ extension Imaging {
         let lightroom = options.writesLightroomEdits
         let replaces = options.conflict == .replace && !lightroom
         let originals = try await OriginalFiles(in: folder).checking(catalogue.map(\.url.path) + selection.map(\.url.path), replacing: replaces)
+        let known = replaces ? Dictionary(grouping: catalogue + selection, by: \.digest) : [:]
         var reserved = originals.names.union(plans.flatMap(\.filenames).map(OriginalFiles.fold))
         var stems = try lightroom ? LightroomCopy.stems(FileManager.default.contentsOfDirectory(atPath: folder.path) + originals.names) : []
         let wanted = lightroom ? LightroomCopy.stems(plans.flatMap(\.filenames)) : []
@@ -773,6 +774,18 @@ extension Imaging {
                         guard let digest = try? stamp.verifiedDigest(url) else {
                             try Task.checkCancellation()
                             output.problem = "Cannot verify the previous file."
+                            resolved.append(output)
+                            continue
+                        }
+                        // The project's path for an original can be out of date, or become a link later.
+                        // So a file with its bytes only counts as a copy while the original is still in place.
+                        let redelivers = output.kind == .original && digest == output.source.digest
+                        var copy = true
+                        for original in Set((known[digest] ?? []).map(\.url)) where copy {
+                            copy = try await stamp.isCopy(of: original, digest: redelivers ? nil : digest)
+                        }
+                        if !copy {
+                            output.skip = "Original photo protected."
                             resolved.append(output)
                             continue
                         }
@@ -883,7 +896,11 @@ extension Imaging {
 
     private func render(_ output: Delivery.Output, options: ExportOptions, original: ExportOriginal?) async throws -> (Data, Data?) {
         let photo = output.source
-        if output.kind == .original { return (try await PhotoBudget.reading(photo.url) { try Data(contentsOf: photo.url) }, nil) }
+        if output.kind == .original {
+            return (try await PhotoBudget.reading(photo.url) {
+                try Imaging.readCameraFile(photo.url.resolvingSymlinksInPath(), limit: Int.max)
+            }, nil)
+        }
         let shared = try await original?.open(photo, imaging: self)
         let (image, metadata) = try await exportPicture(photo, options: options, includeCredit: options.includeCredit, shared: shared)
         return try autoreleasepool {
@@ -908,18 +925,22 @@ extension Imaging {
 // One decode for a run of copies. Colour noise is already applied to this
 // frame. Each copy still applies its own repairs, other edits and credit.
 private actor ExportOriginal {
-    private var saved: (stamp: FileStamp, data: Data, frame: EngineFrame)?
+    private var frame: EngineFrame?
+    private var saved: (stamp: FileStamp, data: Data)?
 
     func open(_ photo: Photo, imaging: Imaging) async throws -> (Data, EngineFrame) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         let stamp = try await FileStamp.read(photo.url)
-        if let saved, saved.stamp == stamp, !saved.stamp.coarseTimes {
-            return (saved.data, saved.frame)
+        if let saved, let frame, saved.stamp == stamp, !saved.stamp.coarseTimes {
+            return (saved.data, frame)
         }
         let data = try await Imaging.verifiedOriginal(photo)
-        let frame = try saved?.frame ?? EngineFrame.forExport(data, edits: photo.edits, imaging: imaging).0
-        if let stamp, try await FileStamp.read(photo.url) == stamp { saved = (stamp, data, frame) }
+        // Other copies can enter while we recheck the stamp. Those that
+        // verified the same digest can already use the decoded frame.
+        let frame = try self.frame ?? EngineFrame.forExport(data, edits: photo.edits, imaging: imaging).0
+        self.frame = frame
+        if let stamp, try await FileStamp.read(photo.url) == stamp { saved = (stamp, data) }
         return (data, frame)
     }
 }

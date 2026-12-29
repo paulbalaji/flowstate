@@ -496,6 +496,10 @@ struct Workspace: View {
         .onChange(of: lib.presenting) {
             lib.cancelSlider()
             if lib.presenting { browsing = false; return }
+            if lib.keyboard.interruptedField != nil {
+                lib.keyboard.finishedInterruption()
+                return
+            }
             photoTakesKeys()
             // The dialogue still disables the photo here. macOS 15 then ignores it and gives Search the keyboard for good.
             DispatchQueue.main.async {

@@ -40,7 +40,7 @@ For JPEG, HEIC, PNG and TIFF, Core Image converts overlapping bands to 16-bit Pr
 
 - **During a drag at Fit** it draws a copy of the whole photo with a long edge of 2048 px on the [GPU](../Zig/preview.zig).
 - **At rest** a crop gets its pixels from the original, reduced to 2048 px by the export stage. The 2048 px copy alone left a crop of 10% with 205 px and as little as an eighth of its edge strength. A larger copy for drags would need 8192 px for a 25% crop of a Leica Q3 photo, and the live preview takes at most 4096.
-- **A noisy RAW** is also drawn from the full frame at rest, because averaging the samples before the curve shifts dark colours. `sg_raw_needs_fit` holds the ISO per camera from which either profile differed by more than one 8-bit code on average.
+- **A noisy RAW or one with Sharpening** also uses the full frame at rest. Averaging before the curve shifts dark colours and hides edges from Sharpening. Grid keeps the faster reduction for Sharpening. `sg_raw_needs_fit` holds the ISO per camera from which either profile differed by more than one 8-bit code on average.
 - **At 100% and 200%** a [region](../Zig/region.zig) covers the visible part. The live RAW preview keeps the sensor grid for colour noise and the photo coordinates for grain. Both read enough extra pixels for their neighbours. At 200% the noise slider uses the local guides without preparing the whole scene. Linear and radial gradients keep their original coordinates through the filter margin. Brush and Subject need full coverage. Masks with Highlights, Shadows, Clarity, Dehaze, Noise or Glow need more than the section. In those cases, or with missing guides, the canvas enlarges Fit until release.
 
 A covered window can finish a frame before Metal can show it. Fit and Navigator keep their picture until the new one is on screen. If Metal gives no answer for a second, the canvas shows the latest frame again.
@@ -49,7 +49,7 @@ A covered window can finish a frame before Metal can show it. Fit and Navigator 
 
 [Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. A build draws only the current one. Nobody can choose a renderer per photo.
 
-`Catalogue.loadUpdated` runs when a project opens. It saves a verified backup beside an older project, then updates all records in one transaction. If the save fails, the project doesn't open. A build refuses a project with photos from a newer version before it writes anything, because saving would drop edits it doesn't know.
+`Catalogue.loadUpdated` runs when a project opens. It saves a verified backup beside an older project, then updates all records in one transaction. The same transaction saves the notice in `catalogue_metadata`. Dismissing it clears that record. Until then, reopening restores the review lists and can use the previous version’s viewing position. A restart before the transaction reuses the backup only if its schema, keys, import order and records still match. If the save fails, the project doesn't open. A build refuses a project with photos from a newer version before it writes anything, because saving would drop edits it doesn't know.
 
 `Rendering.updates` has one rule per version for whose picture it changed. **After update** lists a photo if any rule since its version applies. To raise the version, add a rule and an example of a RAW and a JPEG to `updateListChecks` in [RenderingChecks.swift](../Sources/Checks/RenderingChecks.swift). To find the rule:
 
@@ -67,7 +67,7 @@ Version 7 keeps the earlier Colour response on edited ProRAW photos and their sa
 
 All projects share the folder, and one of them may be on a drive that is offline. [SavedPreviews](../Sources/Grain/SavedPreviews.swift) therefore deletes a file only if the same picture exists under a newer name, or if this session drew it, an edit replaced it and no virtual copy shows it. It skips this cleanup while another flowstate runs.
 
-Add, Grid and the canvas share a pending read by its temporary ID. Each caller checks the file stamp again before using the result. Separate readers let other tiles start within the shared memory and worker limits.
+Add, Grid and the canvas share a pending read by its temporary ID. The first caller admitted starts the read, so a queued Add never blocks Fit. Each caller checks the file stamp again before using the result. Only successful reads are kept. Separate readers let other tiles start within the shared memory and worker limits.
 
 Add checks a JPEG’s main image at one eighth size before asking ImageIO for the 640 px thumbnail. An embedded thumbnail can survive a damaged main image. Checking first lets ImageIO reuse the decoded scan.
 

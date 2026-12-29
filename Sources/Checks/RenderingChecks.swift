@@ -240,6 +240,7 @@ extension Checks {
                        after.edits.basic?.highlights == -25 && after.edits.basic?.shadows == 15,
                        "Lightroom presets adjust Highlights and Shadows on the phone’s saved starting point")
         }
+        try db.dismissUpgrade()
         let reopened = try db.loadUpdated()
         try expect(db.upgrade == nil && reopened.map(\.edits) == updated.map(\.edits), "ProRAW upgrades once")
         do {
@@ -510,6 +511,7 @@ extension Checks {
         let project = try Catalogue.project(file, cache: folder, rendering: 3)
         let moved = try project.loadUpdated()
         try expect(project.upgrade?.slots == Set(moved.indices), "the update identifies the affected copies")
+        try project.dismissUpgrade()
         let reopened = try project.loadUpdated()
         try expect(project.upgrade == nil && reopened.count == moved.count, "reopening does not upgrade twice")
         try expect(moved.count == names.count && moved.allSatisfy {

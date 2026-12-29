@@ -125,6 +125,7 @@ extension Catalogue {
             try checkPackage(packaged, root)
             print("PASS the packaged app opens its window, keeps to its own home and quits")
         }
+        check("an interrupted update keeps the backup, notice, selection and target") { try checkInterruptedUpdate(root); return true }
         try checkUpdatedPhotos(root)
         print("PASS upgrade review lists only changed edits and protects unreadable originals")
         // 449 starts with virtual copy, export and Undo. 6 also exercises Redo.
@@ -959,6 +960,82 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     record["exifOrientation"] = orientation
     if let iso { record["exif"] = ["iso": iso] }
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+}
+
+@MainActor private func checkInterruptedUpdate(_ parent: URL) throws {
+    let root = parent.appending(path: "Update checks")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+    let file = root.appending(path: "Interrupted.flowstate")
+    let prior = try Catalogue.project(file, cache: root, create: true, rendering: 3)
+    let first = try workspacePhoto(root.appending(path: "a.jpg"), bytes: Data([1]), version: 3)
+    var second = try workspacePhoto(root.appending(path: "b.jpg"), bytes: Data([2]), width: 3000, height: 2000, version: 3)
+    second.edits.finishing = FinishingEdits()
+    second.edits.finishing?.grain = 40
+    second.albums.insert("Print")
+    try prior.save([first, second])
+    let before = try Library(catalogue: prior)
+    before.select(second)
+    before.targetCollection = "Print"
+    before.savePosition()
+    func open() throws -> Library { try Library(catalogue: Catalogue.project(file, cache: root)) }
+    let updated = try open()
+    guard updated.upgrade?.slots == [1] else { throw Failure("The update missed the edited photo") }
+    // Stop after committing the update, before the user sees the notice.
+    let next = try open()
+    var lost = [String]()
+    if updated.current != second.id || updated.targetCollection != "Print" { lost.append("selection or target") }
+    if next.upgrade?.backup != updated.upgrade?.backup || next.upgrade?.slots != [1] { lost.append("notice") }
+    guard lost.isEmpty else { throw Failure("Interrupted update lost " + lost.joined(separator: ", ")) }
+    // Another build with the same rendering version can remove a photo before dismissal.
+    _ = try Catalogue.project(file, cache: root).remove([first])
+    let reopened = try open()
+    guard reopened.upgrade?.slots == [0] else { throw Failure("Review points to the wrong photo") }
+    reopened.showUpdated()
+    guard reopened.visible.map(\.id) == [second.id] else { throw Failure("Lost After update") }
+    let restarted = try open()
+    guard restarted.upgrade == nil, restarted.current == second.id, restarted.targetCollection == "Print" else {
+        throw Failure("Interrupted dismissal lost the previous selection or target, or restored the notice")
+    }
+
+    // Locate Original keeps the entry. A duplicate at the old path is a different entry.
+    let reuse = root.appending(path: "Reuse.flowstate")
+    try Catalogue.project(reuse, cache: root, create: true, rendering: 3).save([second])
+    let writer = try Catalogue.project(reuse, cache: root)
+    guard let edited = try writer.loadUpdated().first, writer.upgrade?.slots == [0] else {
+        throw Failure("Expected an edited photo in After update")
+    }
+    let moved = root.appending(path: "moved.jpg")
+    try Data([2]).write(to: moved)
+    _ = try writer.relinkForCheck(edited, to: moved)
+    try writer.save([workspacePhoto(second.url, bytes: Data([2]))])
+    let located = try Library(catalogue: Catalogue.project(reuse, cache: root))
+    guard located.upgrade?.slots == [0], located.photos.first?.url == moved.resolvingSymlinksInPath() else {
+        throw Failure("After update did not follow the edited photo through Locate Original")
+    }
+    // Another connection can reuse a deleted row number.
+    _ = try writer.remove(located.photos)
+    let replacement = try workspacePhoto(second.url, bytes: Data([99]))
+    try Catalogue.project(reuse, cache: root).save([replacement])
+    let replaced = try Library(catalogue: Catalogue.project(reuse, cache: root))
+    guard replaced.photos.map(\.digest) == [replacement.digest], replaced.upgrade?.slots == [] else {
+        throw Failure("After update includes a different photo added at the removed photo’s path")
+    }
+
+    // Verification can be saved after the notice, even by a build that does not know about it.
+    let late = root.appending(path: "LatePhone.flowstate")
+    var phone = try workspacePhoto(root.appending(path: "later.dng"), bytes: Data([3]), camera: "iPhone 18 Pro", version: 6)
+    phone.edits = phone.initialEdits
+    try Catalogue.project(late, cache: root, create: true, rendering: 6).save([phone])
+    let db = try Catalogue.project(late, cache: root)
+    guard var pending = try db.loadUpdated().first, pending.pendingPhoneColour, db.upgrade?.count == 0 else {
+        throw Failure("Expected an unverified phone photo")
+    }
+    pending.resolveColour(true)
+    try db.save([pending])
+    let verified = try Library(catalogue: Catalogue.project(late, cache: root))
+    guard verified.upgrade?.slots == [0], verified.upgrade?.changedRAW[phone.displayCamera] == 1 else {
+        throw Failure("Lost the verified ProRAW from After update")
+    }
 }
 
 @MainActor private func checkUpdatedPhotos(_ root: URL) throws {
@@ -2346,6 +2423,20 @@ func menuStep(_ name: String) {
     }
 }
 
+@MainActor private func typeAfterError(_ lib: Library, in window: NSWindow) throws {
+    lib.error = "Could not read the photo"
+    let view = SpokenView(reading: window)
+    try waitFor("The error did not open") { view.contains("OK") }
+    // A busy main thread can deliver all three keys before the next view update.
+    for (code, text) in [(UInt16(53), "\u{1b}"), (35, "p"), (23, "5")] {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
+        NSApp.sendEvent(event)
+    }
+    guard lib.error == nil else { throw Failure("Escape left the error open") }
+}
+
 /// Each one opens twice, always with the photo holding the keyboard before.
 @MainActor private func checkOpeningKeys(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
@@ -2433,6 +2524,17 @@ func menuStep(_ name: String) {
         empty.lib.cancelPresentation()
         try nextTurn("Save Preset did not close")
         try empty.photoHasKeys(after: "Save Preset")
+    }
+    for (sheet, field) in [(Sheet.album, "Collection name"), (.savePreset, "Preset name"), (.credit, "Keywords")] {
+        empty.lib.sheet = sheet
+        try waitFor("Missing \(field)") { empty.spoken.contains(field) }
+        try empty.clickField(field)
+        try empty.write("x")
+        try typeAfterError(empty.lib, in: empty.window)
+        try waitFor("Typing after Escape missed \(field)") { empty.typed == "xp5" }
+        NSApp.sendEvent(try empty.keyEvent(53, "\u{1b}"))
+        try waitFor("Escape left \(field) open") { empty.lib.sheet == nil && !empty.lib.presenting }
+        try empty.photoHasKeys(after: field)
     }
     // Someone who clicks into a field in the turn between keeps the keyboard.
     for clicks in [false, true] {
@@ -5478,7 +5580,7 @@ func checkMixedDeliveries(_ root: URL) throws {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
-        if try window.firstResponder is NSTextView || !window.handles(event, in: lib) { window.sendEvent(event) }
+        if try window.firstResponder is NSTextView && event.keyCode != 53 || !window.handles(event, in: lib) { window.sendEvent(event) }
     }
     func press(_ code: UInt16, _ text: String, _ flags: NSEvent.ModifierFlags = []) throws {
         try send(code, text, flags)
@@ -5776,9 +5878,23 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.filter.search == "x" && lib.current == photos[1].id && lib.visible.count == 1
     }
     let match = lib.active
-    try press(35, "p")
-    try press(23, "5")
-    try waitFor("Search did not receive xp5") { lib.filter.search == "xp5" }
+    let composing = try editor("Search lost the editor")
+    composing.setSelectedRange(NSRange(location: composing.string.utf16.count, length: 0))
+    composing.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: composing.selectedRange())
+    guard composing.hasMarkedText() else { throw Failure("Expected marked text in Search") }
+    try typeAfterError(lib, in: window)
+    guard lib.filter.search.hasPrefix("x") else {
+        throw Failure("Typing after an interrupted composition replaced the committed search")
+    }
+    try waitFor("Escape did not dismiss the error") { lib.keyboard.view?.presenting == false }
+    try update()
+    guard let saved = try catalogue.load().first(where: { $0.id == match?.id }),
+          saved.flag == match?.flag, saved.rating == match?.rating else {
+        throw Failure("Typing p5 immediately after Escape wrote a flag or rating")
+    }
+    guard lib.filter.search == "xp5" else {
+        throw Failure("Search after an error received \(lib.filter.search), flag \(String(describing: lib.active?.flag)), rating \(lib.active?.rating ?? -1)")
+    }
     if lib.active?.flag != match?.flag || lib.active?.rating != match?.rating {
         failures.append("Search typed a flag or rating")
     }

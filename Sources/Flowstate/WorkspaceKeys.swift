@@ -24,6 +24,32 @@ struct WorkspaceKeys: NSViewRepresentable {
         var buttonDown = { NSEvent.pressedMouseButtons & 1 != 0 }
         /// The slider number being typed.
         weak var entry: EntryField?
+        // An error disables the field before SwiftUI sees the change. Keep its
+        // claim on typing until the workspace is enabled again.
+        private(set) weak var interruptedField: NSTextField?
+        private var selection = NSRange()
+
+        func interruptTyping() {
+            guard let editor = view?.window?.firstResponder as? NSTextView else { return }
+            interruptedField = editor.delegate as? NSTextField
+            // Disabling the field discards marked text. Its selection can
+            // extend beyond the committed text that AppKit will restore.
+            selection = editor.hasMarkedText()
+                ? NSRange(location: editor.markedRange().location, length: 0)
+                : editor.selectedRange()
+        }
+
+        func resumeTyping() {
+            guard let field = interruptedField, let window = field.window else { return }
+            // The next key can arrive before SwiftUI removes the disabled overlay.
+            window.contentView?.layoutSubtreeIfNeeded()
+            guard window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView,
+                  NSMaxRange(selection) <= editor.string.utf16.count else { return }
+            editor.setSelectedRange(selection)
+        }
+
+        func finishedInterruption() { interruptedField = nil }
+
         /// Keyboard navigation in System Settings, which Control-F7 also changes.
         var reachesAll = { NSApp.isFullKeyboardAccessEnabled }
 
@@ -93,6 +119,14 @@ struct WorkspaceKeys: NSViewRepresentable {
                 return event
             }
             guard let view, let window = view.window, view.acceptsKeys, event.window === window else { return event }
+            // Text owns plain letters and digits, even between the field losing
+            // its editor and the error giving it back. Bypass photo key equivalents.
+            if window.firstResponder is NSTextView || focus.interruptedField != nil,
+               event.modifierFlags.isDisjoint(with: [.command, .control]),
+               let key = event.charactersIgnoringModifiers?.first, key.isLetter || key.isNumber {
+                if window.firstResponder is NSTextView { window.sendEvent(event) }
+                return nil
+            }
             if let editor = window.firstResponder as? NSTextView {
                 // An exhausted field editor forwards even canUndo and undo() to the window.
                 // Only run a named text action of its own. Always consume the shortcut.

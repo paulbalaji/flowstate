@@ -132,9 +132,7 @@ package actor Imaging {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try await admitReference(photo, priority: .screen).restoringChanges(from: photo) : photo
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
-        let release = await startPhoto(photo, .screen)
-        defer { PhotoBudget.drew(ObjectIdentifier(self)); release() }
-        return try await release.hold { try await drawCanvas(photo, revision: revision) }
+        return try await withCanvas(photo) { try await drawCanvas(photo, revision: revision) }
     }
 
     private func drawCanvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
@@ -221,7 +219,7 @@ package actor Imaging {
     private var activePreview: (file: URL, frame: CGImage)?
     private var listing: [String: [String]]?
     private nonisolated let unreadable: OSAllocatedUnfairLock<Set<Photo.ID>>
-    var additions = [String: Result<Photo, Error>]()
+    var additions = [String: Photo]()
     var readingReferences = [String: [UUID: CheckedContinuation<Void, Never>]]()
     private var savedPictures = [String: Data]()
 
@@ -1206,6 +1204,10 @@ package actor Imaging {
                     var requested = photo
                     if original { requested.edits = requested.initialEdits }
                     if let saved = try? await finishedPreview(requested, edge: edge) { return Preview(saved.image, source: .outdated) }
+                    if edge == 2048, !requested.isRaw, requested.edits.masks?.book != nil {
+                        if let tile = try? await savedGrid(requested) { return Preview(tile, source: .offline) }
+                        throw Failure("No saved preview with these brush strokes. Reconnect the original to see them.")
+                    }
                     if let saved = try? await previousRAW(requested, edge: edge, original: original, geometryOnly: false) {
                         return Preview(saved, source: .outdated)
                     }

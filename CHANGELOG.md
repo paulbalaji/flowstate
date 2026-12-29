@@ -35,13 +35,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- In 0.9.0, **Replace** could send an original to the Trash if you’d moved it in Finder and then exported to its new location. In 0.10.0, **Replace** skips a moved or linked original if its contents still match the project.
 - Press Esc after an error to keep typing in Search, names, credits or keywords. The keys no longer rate or flag the photo.
 - Updating a project keeps your selected photo and target collection. The notice returns after a restart until you dismiss it.
 - **After update** follows moved originals and includes ProRAW photos identified later. Removing a photo no longer stops the project reopening.
 - When a JPEG is offline, Loupe can show the Grid preview with your brush strokes or explain how to see them.
 - At Fit, let go of Sharpening on a RAW to see the detail you’ll get in the export.
 - During Add, a photo you open at Fit no longer waits behind a busy export.
-- If a drive disconnects during Add, flowstate retries failed reads when the drive returns.
+- If a drive disconnects during Add, flowstate reports the missing photos together and retries failed reads when the drive returns.
 - Ejecting a drive ends waits for photos opened through a symbolic link or before you renamed the drive.
 - While Show Spots waits for a drive, you can still open and export other photos.
 - If a project update stops partway through, flowstate reuses the backup on the next attempt if it still matches the project.
