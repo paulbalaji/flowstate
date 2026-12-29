@@ -1,6 +1,6 @@
 import Foundation
 
-package struct CameraSettings: Codable, Sendable {
+package struct CameraSettings: Equatable, Codable, Sendable {
     package var serial: String?
     var artist: String?
     var make: String?

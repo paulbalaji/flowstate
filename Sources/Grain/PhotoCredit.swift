@@ -3,7 +3,7 @@ import GrainZig
 import ImageIO
 
 extension Photo {
-    struct Keywords: Codable, Sendable {
+    struct Keywords: Equatable, Codable, Sendable {
         let words: [String]
 
         init(_ words: [String]) { self.words = words }

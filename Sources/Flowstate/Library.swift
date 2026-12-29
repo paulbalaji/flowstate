@@ -473,7 +473,7 @@ final class Library {
         }
         guard outdated.isEmpty else { session.outdated(outdated); return }
         let previous = active
-        saveEdits(at: slots, changes)
+        saveChanges(at: slots, changes, editsOnly: true)
         guard error == nil else { return }
         if let previous, let edited = changes.first(where: { $0.id == previous.id }) {
             appliedPreset = AppliedPreset(preset: preset.id, photo: edited.id, before: previous.edits)
@@ -1672,6 +1672,7 @@ final class Library {
     }
 
     private func saveMarks(_ marks: [Photo.Mark], at slots: [Int]) {
+        guard let (slots, marks) = changes(at: slots, marks, same: { $0.mark == $1 }) else { return }
         burstOffer = nil
         do {
             try catalogue.saveMarks(marks, in: photos, at: slots)
@@ -1923,22 +1924,18 @@ final class Library {
         let all = model.positions(ids)
         let indices = editsOnly ? all.filter { canEdit(photos[$0]) } : all
         let changed = updated(indices, update)
-        if editsOnly {
-            reportSkipped(all.count - indices.count)
-            saveEdits(at: indices, changed)
-        } else { saveChanges(at: indices, changed) }
+        if editsOnly { reportSkipped(all.count - indices.count) }
+        saveChanges(at: indices, changed, editsOnly: editsOnly)
     }
 
-    private func saveEdits(at indices: [Int], _ changed: [Photo]) {
-        let edited = zip(indices, changed).filter { photos[$0].edits != $1.edits }
-        guard !edited.isEmpty else { return }
-        before = false
-        saveChanges(at: edited.map(\.0), edited.map(\.1), editsOnly: true)
+    // Keep unchanged rows out of both the write and its Undo, including mixed selections.
+    private func changes<Value>(at slots: [Int], _ values: [Value], same: (Photo, Value) -> Bool) -> ([Int], [Value])? {
+        let changed = zip(slots, values).filter { !same(photos[$0], $1) }
+        guard !changed.isEmpty else { return nil }
+        return (changed.map(\.0), changed.map(\.1))
     }
 
     private func saveChanges(at indices: [Int], _ changed: [Photo], editsOnly: Bool = false) {
-        guard !indices.isEmpty else { return }
-        burstOffer = nil
         do {
             var changed = changed
             for i in changed.indices {
@@ -1946,6 +1943,9 @@ final class Library {
                 let size = repairSize(changed[i])
                 changed[i].edits.repairs = try record.fitted(width: size.width, height: size.height)
             }
+            guard let (indices, changed) = changes(at: indices, changed, same: { editsOnly ? $0.edits == $1.edits : $0 == $1 }) else { return }
+            if editsOnly { before = false }
+            burstOffer = nil
             let inverse = undo.map { _ in model.inverse(photos, slots: indices, replacingWith: changed, editsOnly: editsOnly) }
             try catalogue.save(changed)
             if let inverse {
