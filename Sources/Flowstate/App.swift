@@ -476,7 +476,7 @@ struct Workspace: View {
                     HStack {
                         Spacer()
                         if lib.canRetryGesture {
-                            Button("Discard Change", action: lib.cancelPresentation).buttonStyle(StudioButtonStyle())
+                            Button("Discard Change", action: lib.discardGesture).buttonStyle(StudioButtonStyle())
                         }
                         Button(lib.canRetryGesture ? "Try Again" : "OK") {
                             if lib.canRetryGesture { lib.retryGesture() } else { lib.cancelPresentation() }

@@ -103,6 +103,10 @@ import SQLite3
         guard let alert = question, alert.buttons.first?.keyEquivalent == "\r", alert.buttons.last?.keyEquivalent != "\r",
               alert.buttons.last?.hasDestructiveAction == true, lib.photos[0].edits == original else { throw Failure("No safe way back") }
         if tool == "crop", !discard || !lib.cropTool || lib.cropEdits != expected { throw Failure("Lost the crop") }
+        if tool == "number" {
+            try stage.key(53, "\u{1b}")
+            guard lib.canRetryGesture else { throw Failure("Escape discarded an unsaved number") }
+        }
         question = nil
     }
     guard try request() == .terminateNow, question == nil else { throw Failure("Cannot quit after reconnecting") }

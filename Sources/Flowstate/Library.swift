@@ -696,9 +696,15 @@ final class Library {
     }
     @ObservationIgnored private var returnTo: Sheet?
 
+    func discardGesture() {
+        failedGesture = nil
+        cancelPresentation()
+    }
+
     func cancelPresentation() {
         if error != nil {
-            failedGesture = nil
+            // Clicking outside the message or pressing Escape isn't consent to lose an edit.
+            guard failedGesture == nil else { return }
             error = nil
             // UndoManager has finished moving each failed group to the other stack.
             while undo?.redoActionName == "Retry Undo" { undo?.redo() }
