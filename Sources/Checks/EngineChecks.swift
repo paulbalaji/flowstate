@@ -205,12 +205,13 @@ extension Checks {
         let small = Imaging(previews: previews, memory: 8 << 30)
         var drag = photo
         drag.edits.finishing?.chroma = 37
-        small.engine.trackDrag(photo.digest)
-        try expect(try await small.prepareEngine(drag) == .ready && small.engine.hasDragSource, "Colour Noise holds the unfiltered RAW during a drag")
-        small.engine.trackDrag(nil)
-        try expect(!small.engine.hasDragSource, "release drops the unfiltered RAW")
+        try expect(try await small.prepareEngine(drag) == .ready, "Colour Noise prepares on a small Mac")
+        try expect(await small.engine.hasOriginal, "Fit keeps its decode for the first adjustment")
         drag.edits.finishing?.chroma = 62
-        try expect(try await small.prepareEngine(drag) == .ready && !small.engine.hasDragSource, "a late preview cannot keep the RAW again")
+        try expect(try await small.prepareEngine(drag) == .ready, "the next reduction uses the open RAW")
+        await small.engine.memoryPressure(true)
+        try expect(await !small.engine.hasOriginal, "memory pressure releases the open RAW")
+        await small.engine.memoryPressure(false)
 
         _ = try await small.nativeImage(photo, rect: first, pan: true)
         try expect(await !small.engine.hasPanDetail, "an 8 GB Mac keeps no extra section")

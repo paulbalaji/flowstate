@@ -432,9 +432,10 @@ A missing filmstrip preview waits for a pause in Develop redraws to leave the sl
 
 ### Editing and moving at 100%
 
+Show Spots measures local contrast once per edited preview. Threshold only changes the gain and packs the grey overlay. A repair, a changed original or a different photo needs a new measurement. The smaller, unedited guide still picks repair sources.
+
 Fit can show the reduced RAW while native detail finishes. Keep the opening cover for crops, clipping warnings and Reduce Motion.
-Below 16 GiB, Fit can keep one unfiltered RAW while dragging a colour noise slider so the next change needn’t reopen it.
-Release it when the drag ends, on memory pressure or before a rendered export.
+Below 16 GiB, when Fit decodes the current RAW it can keep one unfiltered original up to 65 MP. Colour noise changes reduce from it directly, including the first change. Moving on, returning to Grid, memory pressure or starting a rendered export releases it. A saved preview alone does not include the original.
 After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoom joins that read. Moving on cancels it without blocking the next canvas. Low Power Mode and serious thermal pressure skip it.
 Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
 When wider filters allow, run Texture on just the section with a 21 px margin.
@@ -459,6 +460,9 @@ For #141, measure the native profile through delivery directly. Scaling an idle 
 ### Full-size edits on Metal
 
 First zoom and full export share Metal passes through Dehaze on large photos with Highlights, Shadows, Clarity or Dehaze.
+Large RAWs without masks also use Metal for light edits. A section reads the full sensor plane from its own starting pixel.
+Submit independent colour work in bands of at most 256 rows. Live texture draws have a separate queue so they can start while exports are running.
+Check Exposure through a completed Fit draw while exporting a mixed batch, including the 8 GiB policy.
 Measure Clarity after Texture to preserve strong edits at 100%. The tone pyramid, a 256-row Texture buffer and the Clarity grid reuse one allocation.
 Glow keeps its CPU stages. Retry a failed command once from the original input and report a second failure.
 
