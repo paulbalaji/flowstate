@@ -177,10 +177,10 @@ const Request = struct {
     fn apply(r: Request, a: Allocator, target: *Json) !void {
         if (r.previous == null and r.selected.len == groups.len) {
             // Keep explicit neutral sections, but retain the recipient’s
-            // lens correction and ProRAW starting point even in Check all.
+            // lens correction and camera starting point even in Check all.
             const own = target.*;
             target.* = try mutable(a, r.source);
-            inline for (.{ "lens", "earlierProRAW" }) |key| try set(a, target, key, get(own, key));
+            inline for (.{ "lens", "earlierProRAW", "earlierCamera" }) |key| try set(a, target, key, get(own, key));
             return;
         }
         for (groups) |g| {
@@ -456,7 +456,7 @@ test "Auto Sync of RAW temperature preserves a recipient's custom tint" {
     try std.testing.expectEqual(@as(i64, -20), get(white, "tint").integer);
 }
 
-test "Previous and Check all keep the recipient's ProRAW response" {
+test "Previous and Check all keep the recipient's camera response" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -471,10 +471,12 @@ test "Previous and Check all keep the recipient's ProRAW response" {
         try set(a, &source, "exposure", .{ .integer = 1 });
         try set(a, &source, "basic", none);
         try set(a, if (earlier) &target else &source, "earlierProRAW", .{ .bool = true });
+        try set(a, if (earlier) &target else &source, "earlierCamera", .{ .bool = true });
         const request = Request{ .defaults = defaults, .channel = none, .targets = &.{}, .source = source, .selected = &all, .modified = false };
         try request.apply(a, &target);
         try std.testing.expect(same(get(target, "exposure"), .{ .integer = 1 }));
         try std.testing.expectEqual(earlier, get(target, "earlierProRAW") != .null);
+        try std.testing.expectEqual(earlier, get(target, "earlierCamera") != .null);
         try std.testing.expect(same(get(target, "basic"), none));
     }
 }

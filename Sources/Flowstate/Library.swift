@@ -901,7 +901,7 @@ final class Library {
 
     private func resolveBalances(for digest: String) throws {
         guard !closed, let slots = pendingBalances[digest], let frame = viewer.engine.frame(digest) else { return }
-        let changes = updated(slots) { $0.resolveBalance(frame.asShotWhite) }
+        let changes = updated(slots) { $0.resolveBalance(frame.asShotWhite($0.edits)) }
         try catalogue.save(changes)
         for (i, photo) in zip(slots, changes) { photos[i] = photo }
         pendingBalances[digest] = nil
@@ -1520,7 +1520,7 @@ final class Library {
             // A slider can start or finish exactly at As Shot. Compare
             // the values it displayed, but keep As Shot on the active photo.
             let resolve = gesture && photo.edits.white != edits.white && (photo.edits.white == nil || edits.white == nil)
-            apply(edits, raw: photo.isRaw, to: selected, from: photo, asShot: resolve ? engineFrame(photo)?.asShotWhite : nil)
+            apply(edits, raw: photo.isRaw, to: selected, from: photo, asShot: resolve ? engineFrame(photo)?.asShotWhite(photo.edits) : nil)
         } else {
             guard !sync || canEdit(photo) else { reportSkipped(1); return }
             updateEdits(sync ? selected : [photo.id]) { item in
@@ -1558,7 +1558,7 @@ final class Library {
             }
             let (values, skipped) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
                                                         groups: groups, previous: previous, preservingBalance: pending,
-                                                        cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite })
+                                                        cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite($0.edits) })
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
             if queue {

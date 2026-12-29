@@ -4,6 +4,12 @@ flowstate has two profiles, Colour and Monochrome, on seven cameras. Both start 
 
 On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
 
+## When a camera gains its first tuning
+
+All seven cameras below have had a calibration since first support. No reader currently substitutes the general pair for a required matrix. A reader using both an estimated pair and an estimated exposure sets `estimated_start` on the prepared frame. Develop then says “Colour and exposure are estimated.” under Profile.
+
+For a camera previously using the file or the general pair, set `since` on its first colour record to the new rendering version. Keep the earlier transform and file exposure on the frame. Only the transform and the extra exposure change at render time, so copies can share sensor pixels. Existing photos and snapshots retain the earlier start. **After update** lists the affected cameras. Choosing **Colour** on one copy opts it in. Reset, Copy and Sync leave that choice alone. The separate ProRAW update above has its own reset rule.
+
 ## Where each camera's colour comes from
 
 | Camera | Matrices | Exposure offset |
@@ -25,10 +31,12 @@ The exposure offset is `g·x / (1 + (g − 1)·x)`, with `g` as 2 to the power o
 
 ### Sources and licences
 
-[camera_matrices.py](../Scripts/camera_matrices.py) generates the four measured pairs from [rawtoaces-data at e9b8503](https://github.com/AcademySoftwareFoundation/rawtoaces-data/tree/e9b8503cf8a0641f40e5345d9757bde60c15f423/data):
+[camera_matrices.py](../Scripts/camera_matrices.py) generates the four measured pairs and one estimate from [rawtoaces-data at e9b8503](https://github.com/AcademySoftwareFoundation/rawtoaces-data/tree/e9b8503cf8a0641f40e5345d9757bde60c15f423/data):
 
 - Sensor measurements by Weta Digital: [5D Mark IV](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_5D_Mark_IV_380_780_5.json), [ILCE-7M4](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Sony_ILCE-7M4_380_780_5.json), [R6 Mark II](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Canon_EOS_R6m2_380_780_5.json) and [Z f](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera/Nikon_Z_f_380_780_5.json). With scitech's [190 reflectances](https://github.com/AcademySoftwareFoundation/rawtoaces-data/blob/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/training/training_spectral.json) they carry [Apache 2.0](rawtoaces-LICENSE.txt).
 - The observer: International Commission on Illumination (CIE), Vienna, 2019, [CIE 1931 colour-matching functions](https://doi.org/10.25039/CIE.DS.xvudnb9b), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+For a missing optional matrix, the general pair averages the XYZ-to-camera matrices at each light across 12 [Weta Digital sensors](https://github.com/AcademySoftwareFoundation/rawtoaces-data/tree/e9b8503cf8a0641f40e5345d9757bde60c15f423/data/camera) under the same Apache 2.0 licence. The script lists them explicitly so adding data upstream cannot change a photo. The estimate uses the recorded neutral with no extra exposure offset. It cannot replace missing required DNG tags or damaged calibration.
 
 Keep these notices with any distribution. No Lightroom image enters the calculation. We also fitted matrices to charts from photographers and from the DPReview studio. The rights to distribute those numbers are unclear, so none of them is in the app or this repository.
 

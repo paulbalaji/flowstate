@@ -150,6 +150,18 @@ extension Photo {
         return previous.modifiedGroups.isEmpty
     }
 
+    var cameraTuning: Int { isRaw ? Int(sg_camera_tuned_in(camera, format)) : 0 }
+
+    // A camera gaining its first tuning must leave even unedited originals
+    // and snapshots alone. Later updates must also respect an explicit opt-in.
+    package mutating func keepCameraStart() {
+        edits.earlierCamera = true
+        if var saved = snapshots {
+            for i in saved.indices { saved[i].edits.earlierCamera = true }
+            snapshots = saved
+        }
+    }
+
     package var renderingVersion: Int { max(1, rendering?.version ?? 1) }
 
     // Before version 7, an edited ProRAW preview had no Colour flag in its key.
@@ -166,6 +178,8 @@ extension Photo {
         let earlier = Rendering.Earlier(version: renderingVersion, edits: edits, profile: previousProfile)
         var history = rendering?.history
         if let last = rendering?.earlier { history = (history ?? []) + [last] }
+        let tune = cameraTuning
+        if renderingVersion < tune, tune <= version { keepCameraStart() }
         if renderingVersion < 7, version >= 7, phoneRAW, proRAWColour != false {
             if !modifiedGroups.isEmpty { edits.earlierProRAW = true }
             // A snapshot stores a particular picture, even one taken before editing.
@@ -243,6 +257,7 @@ package struct PreviewKey: Hashable, Sendable {
               found < 3 || parts[2] == "none"
         else { return nil }
         if decoder == "raw3", !edited, parts[1] != decoder { return nil }
+        if (decoder == "general") != (parts[1] == "general") { return nil }
         if let profile, !parts[2].hasPrefix(Self.token(profile) + "_") { return nil }
         return found
     }

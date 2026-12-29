@@ -3,6 +3,16 @@
 // Regenerate with Scripts/camera_matrices.py. See docs/camera-profiles.md.
 const Profile = @import("dcp.zig").Profile;
 
+// Mean XYZ-to-camera pair across the 12 sensors in camera_matrices.py.
+// Only for a missing optional transform with a valid capture neutral.
+pub const all_sensors = Profile{
+    .matrix1 = .{ 0.84878901, -0.18168294, -0.04328118, -0.56109606, 1.46828932, 0.41587506, -0.11577281, 0.23822130, 0.88324864 },
+    .matrix2 = .{ 0.58047530, -0.06501002, -0.06675683, -0.53353144, 1.23577491, 0.25062221, -0.17977227, 0.28380694, 0.61110271 },
+    .model = "All sensors",
+    .illuminant1 = 17,
+    .illuminant2 = 21,
+};
+
 pub const eos5d4 = Profile{
     .matrix1 = .{ 0.73884827, -0.04733766, -0.04691949, -0.49974427, 1.38896980, 0.44938800, -0.12489853, 0.30618377, 0.85563304 },
     .matrix2 = .{ 0.50004575, 0.03217579, -0.06800088, -0.51183452, 1.20453056, 0.25974133, -0.20176320, 0.35029645, 0.57894079 },
@@ -38,7 +48,19 @@ const zr_donor = Profile{
 
 pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr };
 
-const Calibration = struct {
+pub const Calibration = struct {
+    // Catalogue identity is a shortlist, never proof a file can be read.
+    model: []const u8 = "",
+    format: []const u8 = "",
+    converted_dng: bool = false,
+    // Rendering version of the first tuning. The original seven never
+    // had a general start. A later addition keeps both choices.
+    since: u16 = 1,
+    // For a new layout, favour a full Fit render until measured.
+    fit_iso: u32 = 0,
+    estimate_floor: bool = true,
+    pooled_black: bool = false,
+    gains: []const @import("raw_noise.zig").Gain = &.{},
     matrices: ?Profile = null,
     // Relative to the file baseline, or full-range codes without one.
     exposure_ev: f64 = 0,
@@ -55,11 +77,90 @@ pub const telephoto = Calibration{ .exposure_ev = -1.0 / 12.0, .warm_cast = 0.5 
 // manufacturer coefficients are distributed. All other pairs use the
 // Apache-2.0 measurements and CC BY 4.0 observer credited above.
 pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
-    .q3 = .{ .noise_curve = true, .sample_noise = true }, // Leica DNG
-    .gr3 = .{ .noise_curve = true }, // Ricoh DNG
-    .iphone = .{}, // Apple linear DNG, per module
-    .canon5d4 = .{ .noise_curve = true, .matrices = eos5d4, .exposure_ev = 1.0 / 3.0 }, // EOS 5D Mark IV
-    .r6 = .{ .noise_curve = true, .matrices = r6_donor }, // EOS R6 Mark II
-    .a7iv = .{ .noise_curve = true, .matrices = a7iv, .exposure_ev = 1.0 / 3.0 }, // ILCE-7M4
-    .zr = .{ .matrices = zr_donor, .exposure_ev = 1.0 / 6.0 }, // Z f
+    .q3 = .{
+        .model = "Leica Q3",
+        .format = "DNG",
+        .fit_iso = 3200,
+        .noise_curve = true,
+        .sample_noise = true,
+        // Fotopolis church series, ISO 1600 to 50000.
+        .gains = &.{
+            .{ .iso = 1600, .a = .{ 0.001246, 0.001282, 0.001151 }, .b = .{ 2.62e-6, 2.64e-6, 2.48e-6 } },
+            .{ .iso = 25000, .a = .{ 0.000898, 0.000829, 0.000877 }, .b = .{ 9.23e-7, 1.05e-6, 9.16e-7 } },
+        },
+    },
+    .gr3 = .{
+        .model = "RICOH GR III",
+        .format = "DNG",
+        .fit_iso = 12800,
+        .noise_curve = true,
+        // Six c't frames. The two highest sensitivities use a narrower
+        // span. Below them no positive intercept was resolved reliably.
+        .gains = &.{
+            .{ .iso = 1600, .a = .{ 0.000492, 0.001181, 0.000549 }, .b = @splat(0) },
+            .{ .iso = 25600, .a = .{ 0.000647, 0.001153, 0.000677 }, .b = .{ 9.76e-7, 1.26e-6, 1.34e-6 } },
+            .{ .iso = 51200, .a = .{ 0.000752, 0.001008, 0.000784 }, .b = .{ 1.91e-6, 3.11e-6, 2.04e-6 } },
+        },
+    },
+    .iphone = .{
+        .model = "iPhone 18 Pro",
+        .format = "DNG",
+        .fit_iso = 800,
+        .estimate_floor = false,
+    },
+    .canon5d4 = .{
+        .model = "Canon EOS 5D Mark IV",
+        .format = "CR2",
+        .converted_dng = true,
+        .matrices = eos5d4,
+        .exposure_ev = 1.0 / 3.0,
+        .fit_iso = 6400,
+        .estimate_floor = false,
+        .pooled_black = true,
+        .noise_curve = true,
+        // Photography Blog, FroKnowsPhoto and the ISO 6400 CR2.
+        .gains = &.{.{ .iso = 2000, .a = .{ 0.000451, 0.000463, 0.000528 }, .b = .{ 7.22e-7, 7.70e-7, 1.03e-6 } }},
+    },
+    .r6 = .{
+        .model = "Canon EOS R6 Mark III",
+        .format = "CR3",
+        .converted_dng = true,
+        .matrices = r6_donor,
+        .fit_iso = 6400,
+        .estimate_floor = false,
+        .pooled_black = true,
+        .noise_curve = true,
+        // Four lossless CR3s, black 2048, white 14351.
+        .gains = &.{.{ .iso = 3200, .a = .{ 0.000566, 0.000554, 0.000588 }, .b = .{ 8.49e-7, 9.34e-7, 1.15e-6 } }},
+    },
+    .a7iv = .{
+        .model = "ILCE-7M4",
+        .format = "ARW",
+        .matrices = a7iv,
+        .exposure_ev = 1.0 / 3.0,
+        .fit_iso = 6400,
+        .pooled_black = true,
+        .noise_curve = true,
+        // Ten full-size ARWs across all three compression settings.
+        .gains = &.{.{ .iso = 1600, .a = .{ 0.000524, 0.000523, 0.000386 }, .b = .{ 3.40e-7, 2.48e-7, 2.79e-7 } }},
+    },
+    .zr = .{
+        .model = "NIKON ZR",
+        .format = "NEF",
+        .matrices = zr_donor,
+        .exposure_ev = 1.0 / 6.0,
+        .fit_iso = 4000,
+        .estimate_floor = false,
+    },
 });
+
+pub fn find(camera: []const u8, format: []const u8) ?*const Calibration {
+    const std = @import("std");
+    const model = std.mem.trim(u8, camera, " ");
+    for (&cameras.values) |*record| {
+        if (record.model.len == 0 or !std.ascii.eqlIgnoreCase(model, record.model)) continue;
+        if (std.ascii.eqlIgnoreCase(format, record.format) or
+            (record.converted_dng and std.ascii.eqlIgnoreCase(format, "DNG"))) return record;
+    }
+    return null;
+}

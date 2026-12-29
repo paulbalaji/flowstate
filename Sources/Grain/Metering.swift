@@ -95,7 +95,7 @@ extension Imaging {
             try await search({ first, now in now.measure(first) { sg_meter_exposure(&state, $0, $1) } }) { $0.exposure = state.exposure }
             return .exposure(state.exposure)
         }
-        let start = raw ? engineFrame?.asShotWhite : nil
+        let start = raw ? engineFrame?.asShotWhite(photo.edits) : nil
         var state = sg_meter_white_search()
         // On a finished photo, 6500 K and no tint stand for the photo as shot.
         (state.temperature, state.tint, state.highest) = (min(max(start?.temperature ?? 6500, 2000), raw ? 50_000 : 10_000),
