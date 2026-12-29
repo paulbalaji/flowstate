@@ -102,6 +102,8 @@ private final class TestDrive: Sendable {
         }
         let bright = [1.0] + Array(repeating: 2.0, count: 50)
         try expect(lib, bright, "Auto Sync waits for a silent drive")
+        // The background audit checks the files independently of the edit.
+        for url in lost { try FileManager.default.removeItem(at: url) }
         drive.speak(missing: lost)
         try waitFor("No word about the missing originals") { lib.status == "2 originals are missing. Your edits are saved." }
         try expect(lib, bright, "Missing originals lost Auto Sync")
@@ -196,8 +198,17 @@ private final class TestDrive: Sendable {
         step(undo) { lib.saveGesture(lib.photos[0], edits) }
         try expect(lib, [2], "gesture")
         step(undo) { lib.apply(preset, to: lib.selected) }
+        let away = folder.appending(path: "Away.jpg")
+        try FileManager.default.moveItem(at: photo.url, to: away)
         drive.speak(missing: [photo.url])
-        try waitFor("No answer") { lib.status == "1 original is missing. Your edits are saved." }
+        try waitFor("No missing original after the last preset") {
+            lib.status == "1 original is missing. Your edits are saved." && lib.issue(for: photo) == .offline
+        }
+        drive.speak()
+        try FileManager.default.moveItem(at: away, to: photo.url)
+        try waitFor("The returning original still appears missing") {
+            lib.issue(for: photo) == nil && !lib.status.contains("original is missing")
+        }
         try expect(lib, [0.5], "The drive undid the second preset")
         undo.undo()
         try expect(lib, [2], "Undo did not restore the slider")
@@ -214,10 +225,14 @@ private final class TestDrive: Sendable {
         drive.fallSilent()
         step(undo) { lib.apply(preset, to: lib.selected) }
         step(undo) { lib.createCopy() }
+        // A dialogue holds the audit until after the drive has returned.
+        lib.beginSettings(.copySettings)
         drive.speak(missing: [photo.url])
         try waitFor("No word about the missing original") { lib.status == "1 original is missing. Your edits are saved." }
         try expect(lib, [0.5, 0.5], "Creating a copy lost the original’s edit")
         drive.speak()
+        lib.sheet = nil
+        lib.monitor?.resume()
         try waitFor("A drive back before the first audit left its missing message") {
             !lib.status.contains("original is missing")
         }
@@ -264,6 +279,7 @@ private final class TestDrive: Sendable {
         lib.presence.ask([first]) { _ in answered = true }
         try waitFor("No first drive") { answered && drive.asked > 0 }
         guard !lib.status.contains("Your edits are saved") else { throw Failure("Announced a partial count") }
+        for url in [first, second] { try FileManager.default.removeItem(at: url) }
         drive.speak(missing: [second])
         try waitFor("No combined notice") { lib.status == "2 originals are missing. Your edits are saved." }
         undo.undo()
