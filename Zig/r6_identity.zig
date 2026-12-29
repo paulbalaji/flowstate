@@ -65,10 +65,6 @@ fn short(bytes: []const u8, index: usize) u16 {
     return std.mem.readInt(u16, bytes[index * 2 ..][0..2], .little);
 }
 
-fn scalar(tiff: []const u8, tag: u16) !u16 {
-    return short(try cr3.field(tiff, tag, 3, 1), 0);
-}
-
 fn long(tiff: []const u8, tag: u16) !u32 {
     return std.mem.readInt(u32, (try cr3.field(tiff, tag, 4, 1))[0..4], .little);
 }
@@ -135,37 +131,25 @@ fn asShot(color: []const u8) ![3]f64 {
     return .{ 1024 / @as(f64, @floatFromInt(red)), 1, 1024 / @as(f64, @floatFromInt(blue)) };
 }
 
-pub fn read(boxes: cr3.Container) !Identity {
-    // The public TIFF directory can move inside CMT1. Maker records
-    // keep their own fixed layout and offsets.
-    const root = try @import("dng_warp.zig").Ifd.root(boxes.cmt1);
+pub fn read(boxes: cr3.Container) Identity {
+    const dng = @import("dng_warp.zig");
     const exif = boxes.cmt2;
     const maker = boxes.cmt3;
-    const dng = @import("dng_warp.zig");
     const iso = if (dng.Ifd.init(exif, .little, 8)) |directory| dng.exifSensitivity(directory) catch 0 else |_| 0;
-    if (!std.mem.eql(u8, try root.read(271, 2, 6), "Canon\x00")) return error.UnsupportedCamera;
-    const settings = try cr3.shorts(maker, 1);
-    if (settings.len < 8) return error.UnsupportedQuality;
-    const quality: u16 = if (boxes.compressed) 7 else raw_quality;
-    if (short(settings, 3) != quality) return error.UnsupportedQuality;
-    const sensor = try cr3.field(maker, 0xe0, 3, 17);
-    // SensorInfo stores inclusive left, top, right and bottom borders.
-    const area = boxes.layout;
-    if (short(sensor, 1) != area.sensor_width or short(sensor, 2) != area.sensor_height or
-        short(sensor, 5) != area.left or short(sensor, 6) != area.top or
-        short(sensor, 7) != area.left + area.width - 1 or short(sensor, 8) != area.top + area.height - 1 or
-        try scalar(exif, 40962) != area.width or try scalar(exif, 40963) != area.height) return error.UnsupportedCrop;
-    const levels = try sensorLevels(boxes.color, iso);
+    const orientation = if (dng.Ifd.root(boxes.cmt1)) |root| Rotation.fromRoot(root) catch null else |_| null;
+    const levels = sensorLevels(boxes.color, iso) catch null;
+    const neutral = asShot(boxes.color) catch null;
     const full = cr3.Layout{ .masked = 160, .sensor_width = 7144, .sensor_height = 4760, .top = 108, .left = 172, .width = 6960, .height = 4640 };
-    const calibrated = std.meta.eql(area, full) and short(boxes.color, 0) == 66 and
+    const calibrated = levels != null and neutral != null and orientation != null and
+        std.meta.eql(boxes.layout, full) and short(boxes.color, 0) == 66 and
         (long(maker, 0x10) catch 0) == model_id;
-    const prime = if (calibrated) calibratedPrime(exif, maker, boxes.lens) catch null else null;
     return .{
         .calibrated = calibrated,
-        .prime = prime,
-        .neutral = try asShot(boxes.color),
-        .levels = levels,
-        .rotation = try Rotation.fromRoot(root),
+        .prime = if (calibrated) calibratedPrime(exif, maker, boxes.lens) catch null else null,
+        .neutral = neutral orelse @splat(1),
+        // A zero pedestal requests measurement from masked sensor sites.
+        .levels = levels orelse .{ .iso = iso, .black = 0, .white = 16383 },
+        .rotation = orientation orelse .none,
     };
 }
 
@@ -255,4 +239,24 @@ test "CR3 v33 normalises individual black levels in RGGB order" {
     try std.testing.expectEqual([3]f64{ 0.5, 1, 0.5 }, try asShot(bytes));
     data[809] = 0;
     try std.testing.expectError(error.UnsupportedLevels, sensorLevels(bytes, 100));
+}
+
+test "CR3 missing maker records keep the sensor and a neutral estimated start" {
+    const file = read(.{
+        .layout = .{ .masked = 0, .sensor_width = 80, .sensor_height = 64, .left = 0, .top = 0, .width = 80, .height = 64 },
+        .compressed = false,
+        .tiles = 1,
+        .grid = false,
+        .cmt1 = "",
+        .cmt2 = "",
+        .cmt3 = "",
+        .color = "",
+        .lens = "",
+        .corrections = "",
+        .raw = "",
+    });
+    try std.testing.expect(!file.calibrated);
+    try std.testing.expectEqual([3]f64{ 1, 1, 1 }, file.neutral);
+    try std.testing.expectEqual(16383, file.levels.white);
+    try std.testing.expectEqual(.none, file.rotation);
 }

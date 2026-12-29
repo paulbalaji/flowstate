@@ -107,6 +107,23 @@ fn box(rest: *Bytes, name: *const [4]u8) !Bytes {
     return p[start..@intCast(end)];
 }
 
+// An unknown sibling is harmless. Every box still has to fit its
+// parent, and two copies of a requested box are ambiguous.
+fn child(parent: Bytes, name: *const [4]u8) !Bytes {
+    var rest = parent;
+    var found: ?Bytes = null;
+    while (rest.len != 0) {
+        if (rest.len < 8) return invalid;
+        const kind = rest[4..8];
+        const item = try box(&rest, kind);
+        if (std.mem.eql(u8, kind, name)) {
+            if (found != null) return invalid;
+            found = item;
+        }
+    }
+    return found orelse invalid;
+}
+
 // The camera leaves out the padding before the RAW data when none is needed.
 fn padding(rest: *Bytes) !void {
     if (rest.len >= 8 and std.mem.eql(u8, rest.*[4..8], "free")) _ = try box(rest, "free");
@@ -122,7 +139,7 @@ fn track(movie: *Bytes, id: u32, file: Bytes, lower: *usize) !Track {
     const meta = id == 4;
     var trak = try box(movie, "trak");
     const header = try box(&trak, "tkhd");
-    if (header.len != 84 or be32(header) != 7 or be32(header[12..]) != id) return invalid;
+    if (header.len < 16 or header[0] != 0 or be32(header[12..]) != id) return invalid;
     var media = try box(&trak, "mdia");
     _ = try box(&media, "mdhd");
     const handler = try box(&media, "hdlr");
@@ -139,7 +156,7 @@ fn track(movie: *Bytes, id: u32, file: Bytes, lower: *usize) !Track {
     if (desc.len != 0 or entry.len < 8 or be64(entry) != 1) return invalid;
     const times = try box(&table, "stts");
     if (times.len >= 12 and be32(times[8..]) > 1) return error.BurstRoll;
-    try words(times, &.{ 0, 1, 1, 1 });
+
     try words(try box(&table, "stsc"), &.{ 0, 1, 1, 1, 1 });
     try padding(&table);
     const sizes = try box(&table, "stsz");
@@ -222,30 +239,47 @@ fn be16(p: Bytes) u16 {
     return std.mem.readInt(u16, p[0..2], .big);
 }
 
-// IAD1 uses inclusive ends. Validate in sensor coordinates before subtracting.
-fn area(cdi: Bytes, w: u32, h: u32) !Layout {
-    if (w < 64 or h < 64 or w > 12288 or h > 12288 or w * h > 64_000_000 or (w | h) & 1 != 0) return invalid;
-    if (cdi.len != 60) return invalid;
-    try words(cdi[0..28], &.{ 0, 56, 0x49414431, 0, w << 16 | h, 0x10002, 0x10000 });
-    const left = be16(cdi[28..]);
-    const top = be16(cdi[30..]);
-    const right = be16(cdi[32..]);
-    const bottom = be16(cdi[34..]);
-    if (left < 24 or left >= right or right >= w or top >= bottom or bottom >= h or
+// Both IAD1 and SensorInfo store inclusive crop ends. Keep the whole
+// decoded RGGB rectangle if neither gives a safe phase-preserving crop.
+fn crop(full: Layout, left: u16, top: u16, right: u16, bottom: u16) !Layout {
+    if (left >= right or right >= full.sensor_width or top >= bottom or bottom >= full.sensor_height or
         (left | top) & 1 != 0 or (right & bottom) & 1 == 0 or right - left < 31 or bottom - top < 31) return invalid;
-    const x = be16(cdi[52..]);
-    const y = be16(cdi[54..]);
-    const end_x = be16(cdi[56..]);
-    const end_y = be16(cdi[58..]);
-    // In 1.6× mode the auxiliary rectangles can include padded rows
-    // or have a different origin. Keep the mask outside the visible crop.
-    if (x < 24 or x > left or y == 0 or y > top or end_x < x or end_y < y) return invalid;
-    try words(cdi[36..52], &.{ 0, @as(u32, x - 1) << 16 | end_y, @as(u32, x) << 16, @as(u32, end_x) << 16 | (y - 1) });
-    // If the auxiliary rectangle ends before the image, its origin
-    // must move by at least that difference to cover the crop.
-    const masked = x + (right -| end_x);
-    if (masked > left) return invalid;
-    return .{ .masked = masked, .sensor_width = @intCast(w), .sensor_height = @intCast(h), .left = left, .top = top, .width = right - left + 1, .height = bottom - top + 1 };
+    var result = full;
+    result.left = left;
+    result.top = top;
+    result.width = right - left + 1;
+    result.height = bottom - top + 1;
+    if (left >= 24) result.masked = 24;
+    return result;
+}
+
+fn sensorCrop(full: Layout, maker: Bytes) !Layout {
+    const info = try field(maker, 0xe0, 3, 17);
+    if (le16(info[2..]) != full.sensor_width or le16(info[4..]) != full.sensor_height) return invalid;
+    return crop(full, le16(info[10..]), le16(info[12..]), le16(info[14..]), le16(info[16..]));
+}
+
+fn imageCrop(full: Layout, cdi: Bytes) !Layout {
+    if (cdi.len < 36 or !std.mem.eql(u8, cdi[8..12], "IAD1") or
+        be16(cdi[16..]) != full.sensor_width or be16(cdi[18..]) != full.sensor_height) return invalid;
+    const right = be16(cdi[32..]);
+    var result = try crop(full, be16(cdi[28..]), be16(cdi[30..]), right, be16(cdi[34..]));
+    if (cdi.len >= 60) {
+        // A cropped frame can store the auxiliary mask at another origin.
+        const x = be16(cdi[52..]);
+        const end = be16(cdi[56..]);
+        if (x >= 24 and x <= result.left and x <= end) {
+            const masked = x + (right -| end);
+            if (masked <= result.left) result.masked = masked;
+        }
+    }
+    return result;
+}
+
+fn area(cdi: Bytes, maker: Bytes, w: u32, h: u32) !Layout {
+    if (w < 64 or h < 64 or w > 12288 or h > 12288 or w * h > 64_000_000 or (w | h) & 1 != 0) return invalid;
+    const full = Layout{ .masked = 0, .sensor_width = @intCast(w), .sensor_height = @intCast(h), .left = 0, .top = 0, .width = @intCast(w), .height = @intCast(h) };
+    return imageCrop(full, cdi) catch sensorCrop(full, maker) catch full;
 }
 
 fn sensorTrack(p: Bytes) !u32 {
@@ -270,7 +304,7 @@ pub fn parse(file: Bytes) !Container {
     if (file.len < 12 or !std.mem.eql(u8, file[4..12], "ftypcrx ")) return invalid;
     if (!complete(file)) return error.DamagedFile;
     var rest = file;
-    try words(try box(&rest, "ftyp"), &.{ 0x63727820, 1, 0x63727820, 0x69736f6d });
+    _ = try box(&rest, "ftyp");
     var movie = try box(&rest, "moov");
     while (rest.len >= 8 and std.mem.eql(u8, rest[4..8], "uuid")) {
         const item = try box(&rest, "uuid");
@@ -287,18 +321,12 @@ pub fn parse(file: Bytes) !Container {
 
     const uuid = try box(&movie, "uuid");
     try words(try slice(uuid, 0, 16), &.{ 0x85c0b687, 0x820f11e0, 0x8111f4ce, 0x462b6a48 });
-    var canon = uuid[16..];
-    _ = try box(&canon, "CNCV");
-    const pointers = try box(&canon, "CCTP");
+    const canon = uuid[16..];
+    const pointers = try child(canon, "CCTP");
     const primary = try sensorTrack(pointers);
-    _ = try box(&canon, "CTBO");
-    _ = try box(&canon, "free");
-    const cmt1 = try box(&canon, "CMT1");
-    const cmt2 = try box(&canon, "CMT2");
-    const cmt3 = try box(&canon, "CMT3");
-    _ = try box(&canon, "CMT4");
-    _ = try box(&canon, "THMB");
-    if (canon.len != 0) return invalid;
+    const cmt1 = child(canon, "CMT1") catch &.{};
+    const cmt2 = child(canon, "CMT2") catch &.{};
+    const cmt3 = child(canon, "CMT3") catch &.{};
 
     _ = try box(&movie, "mvhd");
     var picture: ?Track = null;
@@ -306,19 +334,18 @@ pub fn parse(file: Bytes) !Container {
         const t = try track(&movie, @intCast(id), file, &lower);
         if (id == primary) picture = t;
     }
-    const tables = try makers(try track(&movie, 4, file, &lower));
-    if (be32(pointers[8..]) == 4) _ = try track(&movie, 5, file, &lower);
-    if (movie.len != 0 or lower != media_end) return invalid;
+    var tables = [3]Bytes{ "", "", "" };
+    if (movie.len != 0) tables = makers(try track(&movie, 4, file, &lower)) catch tables;
+    if (be32(pointers[8..]) == 4 and movie.len != 0) _ = try track(&movie, 5, file, &lower);
+    if (movie.len != 0 or lower > media_end) return invalid;
     const raw = picture orelse return invalid;
     if (raw.entry.len < 82 or be32(raw.entry[78..]) != 0x10001) return invalid;
-    var details = raw.entry[82..];
-    const cmp1 = try box(&details, "CMP1");
+    const details = raw.entry[82..];
+    const cmp1 = try child(details, "CMP1");
     if (cmp1.len != 52) return invalid;
     const w = be32(cmp1[8..]);
     const h = be32(cmp1[12..]);
-    const layout = try area(try box(&details, "CDI1"), w, h);
-    const size = be32(raw.entry[24..]);
-    if (size != w << 16 | h and size != @as(u32, layout.width) << 16 | layout.height) return invalid;
+    const layout = try area(child(details, "CDI1") catch &.{}, cmt3, w, h);
     const tiles: u32 = if (be32(cmp1[16..]) == w) 1 else 2;
     if (w % (tiles * 2) != 0) return invalid;
     // Four unbalanced RGGB planes. Other precisions need a different Rice seed and validated level records.
@@ -346,11 +373,9 @@ pub fn parse(file: Bytes) !Container {
         0x01010000,
         0x01010000,
     });
-    try padding(&details);
-    if (details.len != 0) return invalid;
 
-    const color = try shorts(tables[0], 0x4001);
-    const lens = try lensTable(tables[1]);
+    const color = shorts(tables[0], 0x4001) catch &.{};
+    const lens = lensTable(tables[1]) catch &.{};
     return .{
         .layout = layout,
         .tiles = tiles,
@@ -431,4 +456,31 @@ test "CR3 burst roll is never mistaken for a single still or a cut-off file" {
     for (12..roll.len) |end| {
         if (parse(roll[0..end])) |_| return error.AcceptedCut else |_| {}
     }
+}
+
+test "CR3 damaged optional rectangles never extend the decoded sensor" {
+    var cdi: [60]u8 = @splat(0);
+    @memcpy(cdi[8..12], "IAD1");
+    std.mem.writeInt(u32, cdi[16..20], 256 << 16 | 128, .big);
+    std.mem.writeInt(u32, cdi[28..32], 32 << 16 | 8, .big);
+    std.mem.writeInt(u32, cdi[32..36], 223 << 16 | 119, .big);
+    try std.testing.expectEqual(192, (try area(&cdi, "", 256, 128)).width);
+    for (0..512) |i| {
+        std.mem.writeInt(u16, cdi[32..34], @intCast(256 + i), .big);
+        const full = try area(&cdi, "", 256, 128);
+        try std.testing.expectEqual(0, full.left);
+        try std.testing.expectEqual(256, full.width);
+    }
+    try std.testing.expectError(invalid, area(&cdi, "", 12288, 12288));
+    try std.testing.expectError(invalid, area(&cdi, "", 255, 128));
+}
+
+test "CR3 unknown sibling boxes preserve payload boundaries and duplicate detection" {
+    const sample = "\x00\x00\x00\x09CMP1A";
+    var extra = ("\x00\x00\x00\x0aTEST00" ++ sample).*;
+    for (0..512) |i| {
+        std.mem.writeInt(u16, extra[8..10], @intCast(i), .big);
+        try std.testing.expectEqualStrings("A", try child(&extra, "CMP1"));
+    }
+    try std.testing.expectError(invalid, child(sample ++ sample, "CMP1"));
 }

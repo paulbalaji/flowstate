@@ -123,8 +123,13 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     const w = area.width + 2 * margin;
     const h = area.height + 2 * margin;
     const stride: usize = area.sensor_width;
-    const levels = file.cal.levels;
-    try mosaic.checkMasked(raw, stride, area.top, area.masked, levels.black);
+    var levels = file.cal.levels;
+    if (area.masked >= 24) {
+        mosaic.checkMasked(raw, stride, area.top, area.masked, levels.black) catch {
+            levels.black = mosaic.estimateBlack(raw, stride, area.top, area.masked);
+            levels.offsets = @splat(0);
+        };
+    }
     const active = raw[0 .. w * h];
     for (0..h) |y| {
         const row = raw[(y + area.top - margin) * stride + area.left - margin ..][0..w];
@@ -138,7 +143,8 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     try @import("bayer.zig").rggb(active, w, h, rgb, file.cal.neutral, levels.black, levels.white);
     const noise = @import("raw_noise.zig");
     if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = noise.measure(active, rgb, w, levels.black, levels.white);
-    if (g.corrected) try @import("warp_probe.zig").cameraCrop(allocator, rgb, pixels, area.width, .{
+    if (!g.corrected) return;
+    @import("warp_probe.zig").cameraCrop(allocator, rgb, pixels, area.width, .{
         .width = w,
         .height = h,
         .stride = w,
@@ -148,7 +154,13 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
         .cy = @floatFromInt(h / 2),
         .radius = g.radius,
         .planes = g.planes,
-    });
+    }) catch |err| {
+        if (err != error.InvalidWarp) return err;
+        // A bad optional displacement must not discard a complete image.
+        for (0..area.height) |y| {
+            @memcpy(pixels[y * area.width ..][0..area.width], rgb[(y + margin) * w + margin ..][0..area.width]);
+        }
+    };
 }
 
 test "CR3 keeps the lens sampling margin until after colour correction" {

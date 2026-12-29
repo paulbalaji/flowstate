@@ -20,9 +20,10 @@ pub fn read(data: []const u8) !Frame {
 }
 
 pub fn fromContainer(boxes: container.Container) !Frame {
-    const camera = try identity.read(boxes);
+    const camera = identity.read(boxes);
     const planes = try crx.parse(boxes);
-    if (!camera.calibrated) return .{
+    const measured = if (camera.calibrated) calibration(camera.levels, camera.neutral, std.mem.bytesAsSlice(u16, boxes.color)) catch null else null;
+    var cal = measured orelse return .{
         .general = boxes.layout,
         .cal = .{
             .neutral = camera.neutral,
@@ -36,7 +37,6 @@ pub fn fromContainer(boxes: container.Container) !Frame {
         .planes = planes,
         .calibrated_lens = &.{},
     };
-    var cal = try calibration(camera.levels, camera.neutral, std.mem.bytesAsSlice(u16, boxes.color));
     cal.rotation = camera.rotation;
     const lens = std.mem.bytesAsSlice(u16, boxes.lens);
     return .{

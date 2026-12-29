@@ -296,6 +296,25 @@ fn strip(raw: []const u16, stride: usize, top: usize, end: usize, black: u16) !v
     if (@max(below, above) >= (height - top) * 10) return error.InvalidBlack;
 }
 
+// Only consult covered sites when the colour record is absent or
+// inconsistent. A crop starting at the sensor origin has no such strip.
+pub fn estimateBlack(raw: []const u16, stride: usize, top: usize, end: usize) u16 {
+    if (end < 24 or end > stride or top >= raw.len / stride) return 0;
+    var histogram: [4097]u32 = @splat(0);
+    const height = raw.len / stride;
+    for (top..height) |y| {
+        for (raw[y * stride ..][end - 20 .. end]) |v| {
+            if (v < histogram.len) histogram[v] += 1;
+        }
+    }
+    var count: usize = 0;
+    for (histogram, 0..) |n, code| {
+        count += n;
+        if (count > (height - top) * 10) return @intCast(code);
+    }
+    return 0;
+}
+
 test "Canon masked columns reject a false pedestal despite a plausible span" {
     var raw: [64 * 16]u16 = @splat(2048);
     for (0..16) |y| {
@@ -303,6 +322,8 @@ test "Canon masked columns reject a false pedestal despite a plausible span" {
         for (12..20) |x| raw[y * 64 + x] += 300;
         raw[y * 64 + 20] = 16000;
     }
+    try std.testing.expectEqual(2048, estimateBlack(&raw, 64, 0, 24));
+    try std.testing.expectEqual(0, estimateBlack(&raw, 64, 0, 0));
     try checkBlack(&raw, 64, 0, 2048);
     try std.testing.expectError(error.InvalidBlack, checkBlack(&raw, 64, 0, 512));
 }

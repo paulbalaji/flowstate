@@ -12,7 +12,7 @@ For a camera previously using the file or the general pair, set `since` on its f
 
 ## Other Canon CR3 stills
 
-The reader selects the main sensor track and checks its 14-bit RGGB layout and inclusive crop against SensorInfo. It reads As Shot, black levels and both whites from the versioned ColorData record. Without a measured profile it uses the [all-sensors pair](../Zig/camera_profiles.zig) and zero exposure offset. This can shift red towards raspberry. The R6 Mark III full-size calibration stays separate.
+The main sensor track must have a bounded, decodable 14-bit RGGB layout. The crop comes from IAD1, then SensorInfo, then the whole sensor. Unknown extra boxes are skipped within their parent. As Shot and levels come from ColorData. Without them the reader uses equal gains, a masked black estimate where available and the full code range. Missing orientation leaves the image unrotated. Invalid optional lens corrections are omitted. Without a measured profile it uses the [all-sensors pair](../Zig/camera_profiles.zig) and zero exposure offset. This can shift red towards raspberry. The R6 Mark III full-size calibration stays separate.
 
 ## Where each camera's colour comes from
 
