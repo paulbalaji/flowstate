@@ -57,3 +57,44 @@ kernel void rangeWeights(device const uchar4 *guide [[buffer(0)]], device ushort
     float t = saturate(distance);
     dst[i] = ushort(round((1-t*t*(3-2*t))*65535));
 }
+
+// See fit and refine in mask_range.zig. Fit the relationship between
+// RGB and the match on overlapping squares before rewriting the plane.
+constant uint rangeStep = 16;
+kernel void rangeFit(device const uchar4 *guide [[buffer(0)]], device const ushort *weights [[buffer(1)]],
+                     device float4 *fits [[buffer(2)]], constant uint2 &size [[buffer(3)]],
+                     uint2 p [[thread_position_in_grid]], uint2 grid [[threads_per_grid]]) {
+    uint2 centre = p * rangeStep;
+    uint2 start = max(centre, uint2(rangeStep)) - rangeStep;
+    uint2 end = min(size, centre + rangeStep + 1);
+    float3 sum = 0, weighted = 0;
+    float square = 0, total = 0;
+    for (uint y = start.y; y < end.y; ++y) {
+        for (uint x = start.x; x < end.x; ++x) {
+            uint i = y * size.x + x;
+            float3 rgb = float3(guide[i].rgb);
+            float w = float(weights[i]) / 65535.f;
+            sum += rgb;
+            weighted += rgb * w;
+            total += w;
+            square += dot(rgb,rgb);
+        }
+    }
+    float n = float((end.x-start.x)*(end.y-start.y));
+    float3 mean = sum / n;
+    float variance = max(0.f, square - dot(mean,sum));
+    float3 slope = (weighted - mean*total) / (variance + 3600.f*n);
+    fits[p.y*grid.x+p.x] = float4(slope,total/n - dot(slope,mean));
+}
+
+kernel void rangeRefine(device const uchar4 *guide [[buffer(0)]], device ushort *weights [[buffer(1)]],
+                        device const float4 *fits [[buffer(2)]], constant uint2 &grid [[buffer(3)]],
+                        uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    uint2 lo = p / rangeStep, hi = min(lo + 1, grid - 1);
+    float2 t = float2(p % rangeStep) / float(rangeStep);
+    uint a = lo.y*grid.x, b = hi.y*grid.x;
+    float4 model = mix(mix(fits[a+lo.x],fits[a+hi.x],t.x),mix(fits[b+lo.x],fits[b+hi.x],t.x),t.y);
+    uint i = p.y*size.x+p.x;
+    float w = dot(float4(float3(guide[i].rgb),1),model);
+    weights[i] = ushort(round(saturate(w)*65535.f));
+}

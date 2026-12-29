@@ -105,6 +105,73 @@ pub const Range = extern struct {
     }
 };
 
+// Regress the finished match on local RGB. One fit per overlapping
+// square, interpolated at the pixel, keeps thin lines from cutting holes
+// in the selection without blurring across a large colour change.
+pub const Fit = @Vector(4, f32);
+const step = 16;
+
+pub fn columns(n: u32) u32 {
+    return (n - 1 + step - 1) / step + 1;
+}
+
+fn rangeRGB(px: Pixel) RGB {
+    return @floatFromInt(@as(@Vector(3, u8), px[0..3].*));
+}
+
+fn fit(guide: Guide, weights: []const u16, x: u32, y: u32) Fit {
+    var sum: RGB = @splat(0);
+    var weighted: RGB = @splat(0);
+    var square: f32 = 0;
+    var total: f32 = 0;
+    var n: f32 = 0;
+    for (y -| step..@min(guide.height, y + step + 1)) |row| {
+        for (x -| step..@min(guide.width, x + step + 1)) |col| {
+            const i = row * guide.width + col;
+            const rgb = rangeRGB(guide.rgba[i]);
+            const w = @as(f32, @floatFromInt(weights[i])) / 65535;
+            sum += rgb;
+            weighted += rgb * @as(RGB, @splat(w));
+            total += w;
+            square += @reduce(.Add, rgb * rgb);
+            n += 1;
+        }
+    }
+    const mean = sum / @as(RGB, @splat(n));
+    // A common denominator damps the fit on near-uniform patches.
+    const variance = @max(0, square - @reduce(.Add, mean * sum));
+    const slope = (weighted - mean * @as(RGB, @splat(total))) / @as(RGB, @splat(variance + 3600 * n));
+    return .{ slope[0], slope[1], slope[2], total / n - @reduce(.Add, slope * mean) };
+}
+
+fn mix(a: Fit, b: Fit, pos: u32) Fit {
+    const t = @as(f32, @floatFromInt(pos % step)) / step;
+    return a + (b - a) * @as(Fit, @splat(t));
+}
+
+// Pass the filtered guide. Finish before intersecting with the shape.
+// The same plane can then serve every exposure change.
+pub fn refine(guide: Guide, weights: []u16, scratch: []Fit) !void {
+    const stride = columns(guide.width);
+    const rows = columns(guide.height);
+    if (weights.len != guide.rgba.len or scratch.len < @as(usize, stride) * rows) return error.InvalidMask;
+    for (0..rows) |y| for (0..stride) |x| {
+        scratch[y * stride + x] = fit(guide, weights, @intCast(x * step), @intCast(y * step));
+    };
+    for (guide.rgba, weights, 0..) |pixel, *w, i| {
+        const x: u32 = @intCast(i % guide.width);
+        const y: u32 = @intCast(i / guide.width);
+        const a = (y / step) * stride;
+        const b = @min(y / step + 1, rows - 1) * stride;
+        const left = x / step;
+        const right = @min(left + 1, stride - 1);
+        const line = mix(mix(scratch[a + left], scratch[a + right], x), mix(scratch[b + left], scratch[b + right], x), y);
+        const rgb = rangeRGB(pixel);
+        const value = @reduce(.Add, line * Fit{ rgb[0], rgb[1], rgb[2], 1 });
+        w.* = @intFromFloat(@round(65535 * std.math.clamp(value, 0, 1)));
+    }
+}
+
 test "a bright noise spike does not punch a hole in a shadow selection" {
     var pixels: [25]Pixel = @splat(.{ 50, 50, 50, 255 });
     pixels[12] = .{ 245, 245, 245, 255 };
@@ -131,4 +198,22 @@ test "a bright noise spike does not break a colour match or spill across an edge
         try std.testing.expectEqual(@as(f32, 1), range.weight(guide.filtered(4, 2, 54)));
         try std.testing.expectEqual(@as(f32, 0), range.weight(guide.filtered(5, 2, 54)));
     }
+}
+
+test "a thin grey pole stays darker than the sky after darkening bright areas" {
+    const sky: Pixel = .{ 195, 195, 195, 255 };
+    const pole: Pixel = .{ 135, 135, 135, 255 };
+    var pixels: [65 * 33]Pixel = @splat(sky);
+    for (0..33) |y| pixels[y * 65 + 32] = pole;
+    const limit = Range{ .low = 70 };
+    var weights: [pixels.len]u16 = undefined;
+    for (&weights, pixels) |*w, pixel| w.* = @intFromFloat(@round(65535 * limit.weight(pixel)));
+    var scratch: [columns(65) * columns(33)]Fit = undefined;
+    try refine(try Guide.init(&pixels, 65, 33), &weights, &scratch);
+    const i = 16 * 65 + 32;
+    const pole_gain = @exp2(-1.5 * @as(f32, @floatFromInt(weights[i])) / 65535);
+    const sky_gain = @exp2(-1.5 * @as(f32, @floatFromInt(weights[i + 2])) / 65535);
+    // Linearise the two grey values before applying local Exposure.
+    try std.testing.expect(std.math.pow(f32, (135.0 + 14.025) / (195.0 + 14.025), 2.4) * pole_gain < sky_gain);
+    try std.testing.expect(weights[i + 2] > 60000);
 }
