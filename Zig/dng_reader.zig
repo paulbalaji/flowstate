@@ -12,6 +12,12 @@ const Map = @import("dng_gain_map.zig").Map;
 const Camera = [3]u16;
 const allocator = std.heap.page_allocator;
 
+// Only the file-driven DNG frame keeps the original rotation here.
+// Some checked readers turn the sensor samples during preparation.
+pub export fn sg_dng_orientation(frame: *const develop.Prepared) u16 {
+    return if (frame.model == .dng) frame.rotation.tag() else 0;
+}
+
 fn integers(ifd: Ifd, tag: u16, comptime n: usize) ![n]usize {
     const row = ifd.find(tag) orelse return error.MissingTag;
     const kind = dng.short(row[2..], ifd.order);

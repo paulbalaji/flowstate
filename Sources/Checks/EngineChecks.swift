@@ -17,7 +17,7 @@ extension Checks {
 
         let input = folder.appending(path: "ricoh.dng")
         let calibrated = folder.appending(path: "calibrated.dng")
-        try syntheticDNG(model: "Synthetic", at: calibrated)
+        try syntheticDNG(model: "Synthetic", at: calibrated, orientation: 6)
         let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
         guard let listed = try await add.list([calibrated]).first else { throw Failure("Missing DNG") }
         var added = try await engine.reference(listed)
@@ -25,6 +25,9 @@ extension Checks {
         let copies = folder.appending(path: "copies")
         try files.createDirectory(at: copies, withIntermediateDirectories: false)
         var opened = try await engine.ingest(calibrated, copyTo: copies)
+        let upright = CGSize(width: 512, height: 768)
+        try expect(added.uprightSize == upright && opened.uprightSize == upright,
+                   "Add and Copy apply DNG orientation once for a portrait crop")
         let settings = Data("s = { ProcessVersion = \"15.4\", Exposure2012 = 0.5 }".utf8)
         try Preset(url: folder.appending(path: "light.lrtemplate"), data: settings, source: SG_CATALOGUE).apply(to: &added)
         opened.edits = try added.edits.applying(to: [opened], fromRaw: true, groups: [.exposure], previous: nil).edits[0]

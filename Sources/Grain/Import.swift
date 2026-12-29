@@ -321,8 +321,12 @@ extension Imaging {
                 cameraFile = data
                 let frame = try EngineFrame(data)
                 if readDNG {
-                    properties[kCGImagePropertyPixelWidth] = frame.width
-                    properties[kCGImagePropertyPixelHeight] = frame.height
+                    // The frame is upright. The catalogue stores sensor dimensions and a separate turn.
+                    let turn = Int(sg_dng_orientation(frame.handle))
+                    if turn != 0 { properties[kCGImagePropertyOrientation] = turn }
+                    let sideways = (5...8).contains(properties[kCGImagePropertyOrientation] as? Int ?? 1)
+                    properties[kCGImagePropertyPixelWidth] = sideways ? frame.height : frame.width
+                    properties[kCGImagePropertyPixelHeight] = sideways ? frame.width : frame.height
                 }
                 image = try develop(frame.forLoupe(.rawDefaults), edits: .rawDefaults, edge: 2048)
             } else {

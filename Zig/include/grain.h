@@ -71,6 +71,8 @@ typedef struct {
 #define SG_RAW_GRAPHICS_FAILURE 14
 int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *options, sg_raw_frame **out,
                        size_t *width, size_t *height);
+// EXIF orientation of a file-calibrated DNG, or zero for another reader.
+uint16_t sg_dng_orientation(const sg_raw_frame *frame);
 // Static explanation for a DNG refusal, or NULL for another status.
 const char *sg_raw_problem(int32_t status);
 // Filter native colour before reducing or rendering. Keep source alive until
