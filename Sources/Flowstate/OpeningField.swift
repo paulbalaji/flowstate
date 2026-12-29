@@ -33,7 +33,7 @@ struct OpeningField: NSViewRepresentable {
         field.isEnabled = context.environment.isEnabled
         field.placeholderString = placeholder
         field.textColor = NSColor(path && !editing ? Color.clear : Color.ink)
-        if field.stringValue != text { field.stringValue = text }
+        if (field.currentEditor() as? NSTextView)?.hasMarkedText() != true, field.stringValue != text { field.stringValue = text }
         if ask { field.takeKeys() }
     }
 

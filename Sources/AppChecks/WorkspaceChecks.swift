@@ -355,6 +355,8 @@ extension Catalogue {
             try checkFirstMeeting(root)
             return true
         }
+        check("Changing photos or leaving Develop saves the mask name") { try checkLeavingName(root) }
+        check("An error preserves an unfinished letter in a mask name") { try checkMarkedName(root) }
         check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
@@ -2457,6 +2459,48 @@ func menuStep(_ name: String) {
     }
     guard lib.error == nil else { throw Failure("Escape left the error open.\(trace)") }
     return trace
+}
+
+@MainActor private func checkLeavingName(_ root: URL) throws -> Bool {
+    for destination in ["Next photo", "Library"] {
+        let lib = try localLibrary(root.appending(path: destination))
+        let stage = try Stage(lib, whole: true)
+        defer { stage.close() }
+        try paint(lib)
+        try stage.key(36, "\r")
+        try waitFor("No mask editor") { stage.typed != nil }
+        try stage.write("ab")
+        try typeAfterError(lib, in: stage.window, keys: [(8, "c")])
+        guard stage.typed == "abc" else { throw Failure("Lost text before clicking \(destination)") }
+        try stage.click(destination)
+        try waitFor("Did not reach \(destination)") { destination == "Library" ? !lib.develop : lib.current == lib.photos[1].id }
+        let saved = try lib.catalogue.load()
+        guard let record = saved[0].edits.masks, try MaskSet(record).items(width: saved[0].width, height: saved[0].height).first?.name == "abc",
+              saved[1].edits.masks == nil else { throw Failure("\(destination) lost the name on the original photo") }
+    }
+    return true
+}
+
+@MainActor private func checkMarkedName(_ root: URL) throws -> Bool {
+    for mark in ["に", "´"] {
+        let stage = try Stage(localLibrary(root.appending(path: "Mark-" + mark), count: 1))
+        defer { stage.close() }
+        try paint(stage.lib)
+        try stage.key(36, "\r")
+        try waitFor("No mask editor") { stage.typed != nil }
+        try stage.write("ab")
+        guard let editor = stage.window.firstResponder as? NSTextView else { throw Failure("No field editor") }
+        editor.setMarkedText(mark, selectedRange: NSRange(location: 1, length: 0), replacementRange: editor.selectedRange())
+        let range = editor.markedRange()
+        guard editor.hasMarkedText() else { throw Failure("Could not mark \(mark)") }
+        stage.lib.error = "Could not read the photo"
+        try waitFor("No error over the name") { stage.spoken.contains("OK") }
+        guard stage.typed == "ab" + mark, editor.markedRange() == range else { throw Failure("Opening the error lost \(mark)") }
+        NSApp.sendEvent(try stage.keyEvent(53, "\u{1b}"))
+        try waitFor("The error stayed open") { !stage.spoken.contains("OK") }
+        guard stage.typed == "ab" + mark, editor.markedRange() == range else { throw Failure("Dismissing the error lost \(mark)") }
+    }
+    return true
 }
 
 /// Each one opens twice, always with the photo holding the keyboard before.

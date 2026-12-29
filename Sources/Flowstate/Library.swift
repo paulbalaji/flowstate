@@ -292,7 +292,7 @@ final class Library {
     @discardableResult
     func keepTool() -> Bool {
         let slider = keyboard.drag != nil && !presenting
-        guard slider || toolOpen || masking && (masks.dragging || masks.sliding) else { return true }
+        guard slider || toolOpen || masking && (masks.dragging || masks.sliding || masks.renaming != nil) else { return true }
         // A command such as Paste can finish a gesture in the same event.
         // Register its edit separately before the command gets its turn.
         let previous = ownUndoStep

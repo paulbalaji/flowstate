@@ -12,7 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Pressing Backspace after dismissing an error edits the text you were typing, even if you clicked the message. It could delete a mask while you were naming it. Opening Save Preset or selecting another mask also keeps the name you typed.
+- Pressing Backspace after dismissing an error edits the text you were typing, even if you clicked the message. It could delete a mask while you were naming it. An error also keeps the letter you’re composing.
+- Switching photos or masks, returning to Library and opening Save Preset keep the mask name you typed on the original photo.
 - When a change can’t be saved, Tab and Shift-Tab move between **Discard Change** and **Try Again**. Space presses the highlighted button. ⌘C copies the whole error message.
 
 ## [0.10.0] - 2026-12-29
