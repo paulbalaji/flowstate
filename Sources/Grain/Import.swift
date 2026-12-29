@@ -344,13 +344,15 @@ extension Imaging {
             throw Failure("Invalid or unsupported image.")
         }
         var properties = metadata ?? [:]
-        // ImageIO may see only a thumbnail. Verify the original before counting it under Add.
+        // ImageIO may see only a thumbnail. Use the developed size for unfamiliar DNGs.
         let model = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
-        let readOriginal = ext == "arw" || (ext == "dng" && (metadata == nil || !sg_camera_tuned(model, "DNG")))
-        let useEmbedded = embedded && !readOriginal
+        let readDNG = ext == "dng" && (metadata == nil || !sg_camera_tuned(model, "DNG"))
+        let useEmbedded = embedded && metadata != nil && !readDNG
         var corrections: sg_lens_corrections?
         let image: CGImage
         if useEmbedded, let source {
+            // Keep the camera thumbnail, but verify the ARW behind it before Add succeeds.
+            if ext == "arw" { _ = try EngineFrame(bytes) }
             let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
             let damaged = Failure("The JPEG is damaged or incomplete.")
             if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }
@@ -374,7 +376,7 @@ extension Imaging {
             try Task.checkCancellation()
         } else if Self.raw.contains(ext) {
             let frame = try EngineFrame(bytes)
-            if readOriginal {
+            if readDNG || metadata == nil {
                 // Store the sensor dimensions and the turn separately.
                 let turn = Int(sg_dng_orientation(frame.handle))
                 if turn != 0 { properties[kCGImagePropertyOrientation] = turn }
