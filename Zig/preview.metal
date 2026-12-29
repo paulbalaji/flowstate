@@ -1970,6 +1970,7 @@ struct Sensor {
     int width, height, black, white;
     float neutral[3];
     uchar cfa[36];
+    float transmission[9];
 };
 
 inline int channel(int2 p, constant Sensor &s) {
@@ -2058,6 +2059,46 @@ inline Axes candidates(device const ushort *raw, int2 p, float sample, constant 
 }
 }
 
+// Weighted local plane on the same filter sites as xtrans.zig.
+kernel void xtransAlign(device const ushort *raw [[buffer(0)]], device ushort *aligned [[buffer(1)]],
+                        constant float *lens [[buffer(2)]], constant xtrans::Sensor &s [[buffer(4)]],
+                        uint2 pos [[thread_position_in_grid]]) {
+    int2 p = int2(pos), size = int2(s.width, s.height);
+    int c = xtrans::channel(p, s), index = p.y * s.width + p.x;
+    ushort original = raw[index];
+    aligned[index] = original;
+    if (c == 1) return;
+    float2 d = float2(p) - 0.5f * float2(size - 1);
+    float t = max(1.0f, 32 * dot(d, d) / dot(float2(size), float2(size))) - 1;
+    int i = int(t) + (c / 2) * 9;
+    float delta = mix(lens[i], lens[i + 1], fract(t));
+    if (delta == 0) return;
+    float2 shift = d * delta;
+    int2 start = p + int2(floor(shift)) - 2;
+    float4 sum = 0;
+    float3 moment = 0;
+    float2 slope = 0;
+    for (int y = 0; y < 6; ++y) {
+        for (int x = 0; x < 6; ++x) {
+            int2 q = start + int2(x, y);
+            if (any(q < 0) || any(q >= size) || xtrans::channel(q, s) != c) continue;
+            float2 r = float2(q - p) - shift;
+            float rr = dot(r, r);
+            float w = exp(-0.45f * rr) / (rr + 0.0001f);
+            float z = raw[q.y * s.width + q.x];
+            sum += w * float4(1, r, z);
+            moment += w * r.xxy * r.xyy;
+            slope += w * r * z;
+        }
+    }
+    float det = moment.x * moment.z - moment.y * moment.y;
+    if (det <= 0) return;
+    float2 fit = (sum.yz * moment.zx - sum.zy * moment.y) / det;
+    float den = sum.x - dot(fit, sum.yz);
+    if (den > 0.01f * sum.x)
+        aligned[index] = ushort(round(clamp((sum.w - dot(fit, slope)) / den, 0.0f, float(s.white))));
+}
+
 kernel void xtransAxes(device const ushort *raw [[buffer(0)]], device float *seed [[buffer(2)]],
                        device xtrans::Axes *axes [[buffer(6)]], constant xtrans::Sensor &s [[buffer(4)]],
                        constant int2 &origin [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
@@ -2113,6 +2154,13 @@ kernel void xtransColour(device const ushort *raw [[buffer(0)]], device ushort *
     int measured = xtrans::channel(p, s), i = p.y * s.width + p.x;
     float g = green[(p.y - origin.y) * s.width + p.x];
     float scale = 65535.0f / float(s.white - s.black);
+    if (s.transmission[0] != 0) {
+        float2 size = float2(s.width, s.height);
+        float2 d = 2 * float2(p) + 1 - size;
+        float t = 8 * dot(d, d) / dot(size, size);
+        int j = int(t);
+        scale /= mix(s.transmission[j], s.transmission[j + 1], fract(t));
+    }
     for (int c = 0; c < 3; ++c) {
         float v = c == measured ? float(max(int(raw[i]) - s.black, 0)) :
             (c == 1 ? g : xtrans::interpolate(raw, green, p, origin.y, c, g, s)) * s.neutral[c];

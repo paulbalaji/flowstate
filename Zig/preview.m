@@ -224,9 +224,10 @@ typedef struct {
     uint32_t width, height, black, white;
     float neutral[3];
     uint8_t cfa[36];
+    float transmission[9];
 } XTrans;
 
-bool sg_metal_xtrans(const uint16_t *raw, uint16_t *rgb, const XTrans *sensor) {
+bool sg_metal_xtrans(uint16_t *raw, uint16_t *rgb, const XTrans *sensor, const float *lateral) {
     @autoreleasepool {
         if (!sg_metal_library()) return false;
         const NSUInteger w = sensor->width, h = sensor->height, band = 256;
@@ -248,6 +249,24 @@ bool sg_metal_xtrans(const uint16_t *raw, uint16_t *rgb, const XTrans *sensor) {
             if (!states[i]) return false;
         }
         id<MTLCommandBuffer> command = [nativeQueue commandBuffer];
+        if (lateral) {
+            // Reuse the still empty RGB allocation. Each site needs the
+            // original neighbours until the entire mosaic is aligned.
+            id<MTLComputePipelineState> state = pipeline(&(Pass){"xtransAlign"});
+            id<MTLComputeCommandEncoder> align = [command computeCommandEncoder];
+            if (!state || !align) return false;
+            [align setBuffer:input offset:0 atIndex:0];
+            [align setBuffer:output offset:0 atIndex:1];
+            [align setBytes:lateral length:18 * sizeof(float) atIndex:2];
+            [align setBytes:sensor length:sizeof(*sensor) atIndex:4];
+            [align setComputePipelineState:state];
+            [align dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:groupSize(state, h)];
+            [align endEncoding];
+            id<MTLBlitCommandEncoder> copy = [command blitCommandEncoder];
+            if (!copy) return false;
+            [copy copyFromBuffer:output sourceOffset:0 toBuffer:input destinationOffset:0 size:bytes];
+            [copy endEncoding];
+        }
         id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
         if (!encoder) return false;
         [encoder setBuffer:input offset:0 atIndex:0];

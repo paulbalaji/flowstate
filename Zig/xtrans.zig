@@ -11,16 +11,21 @@ const Sensor = extern struct {
     white: u32,
     neutral: [3]f32,
     cfa: [36]u8,
+    transmission: [9]f32 = @splat(0),
 };
 
-extern fn sg_metal_xtrans(raw: [*]const u16, rgb: [*]Pixel, sensor: *const Sensor) bool;
+pub const Lateral = [2][9]f32;
+
+extern fn sg_metal_xtrans(raw: [*]u16, rgb: [*]Pixel, sensor: *const Sensor, lateral: ?*const Lateral) bool;
 
 pub const Frame = struct {
-    raw: []const u16,
+    raw: []u16,
+    lateral: ?Lateral = null,
     width: usize,
     height: usize,
     // Filter at (0,0) already accounts for the crop.
     cfa: [36]u8,
+    transmission: [9]f32 = @splat(0),
     black: u16,
     white: u16,
     neutral: [3]f32,
@@ -29,6 +34,13 @@ pub const Frame = struct {
     pub fn reconstruct(f: Frame, alloc: std.mem.Allocator, out: []Pixel) !void {
         if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
             return f.metal(out);
+        if (f.lateral) |*lens| {
+            const scratch = std.mem.bytesAsSlice(u16, std.mem.sliceAsBytes(out))[0..f.raw.len];
+            for (0..f.height) |y| for (0..f.width) |x| {
+                scratch[y * f.width + x] = f.aligned(x, y, lens);
+            };
+            @memcpy(f.raw, scratch);
+        }
         return f.render(alloc, .relative, 1, out);
     }
 
@@ -40,12 +52,74 @@ pub const Frame = struct {
             .white = f.white,
             .neutral = f.neutral,
             .cfa = f.cfa,
+            .transmission = f.transmission,
         };
-        if (!sg_metal_xtrans(f.raw.ptr, out.ptr, &sensor)) return error.Metal;
+        if (!sg_metal_xtrans(f.raw.ptr, out.ptr, &sensor, if (f.lateral) |*lens| lens else null)) return error.Metal;
     }
 
     fn colour(f: Frame, x: usize, y: usize) u8 {
         return f.cfa[6 * (y % 6) + x % 6];
+    }
+
+    fn radiusIndex(f: Frame, x: usize, y: usize) f32 {
+        const dx = @as(f32, @floatFromInt(2 * x + 1)) - @as(f32, @floatFromInt(f.width));
+        const dy = @as(f32, @floatFromInt(2 * y + 1)) - @as(f32, @floatFromInt(f.height));
+        return 8 * (dx * dx + dy * dy) / @as(f32, @floatFromInt(f.width * f.width + f.height * f.height));
+    }
+
+    // Compare like-coloured measurements before interpolating colour
+    // differences. A weighted local plane reproduces a ramp, even on
+    // the unevenly spaced red and blue sites. Close to a measured site
+    // its own code dominates.
+    fn aligned(f: Frame, x: usize, y: usize, lens: *const Lateral) u16 {
+        const c = f.colour(x, y);
+        const original = f.raw[y * f.width + x];
+        if (c == 1) return original;
+        const w: f32 = @floatFromInt(f.width);
+        const h: f32 = @floatFromInt(f.height);
+        const dx = @as(f32, @floatFromInt(x)) - (w - 1) * 0.5;
+        const dy = @as(f32, @floatFromInt(y)) - (h - 1) * 0.5;
+        const t = @max(1, f.radiusIndex(x, y)) - 1;
+        const i: usize = @intFromFloat(t);
+        const row = &lens[c / 2];
+        const delta = row[i] + (t - @as(f32, @floatFromInt(i))) * (row[i + 1] - row[i]);
+        if (delta == 0) return original;
+        const sx = dx * delta;
+        const sy = dy * delta;
+        const left = @as(isize, @intCast(x)) + @as(isize, @intFromFloat(@floor(sx))) - 2;
+        const top = @as(isize, @intCast(y)) + @as(isize, @intFromFloat(@floor(sy))) - 2;
+        var sum: Four = @splat(0);
+        var xx: f32 = 0;
+        var xy: f32 = 0;
+        var yy: f32 = 0;
+        var zx: f32 = 0;
+        var zy: f32 = 0;
+        for (0..6) |b| {
+            const v = @as(usize, @bitCast(top)) +% b;
+            if (v >= f.height) continue;
+            for (0..6) |a| {
+                const u = @as(usize, @bitCast(left)) +% a;
+                if (u >= f.width or f.colour(u, v) != c) continue;
+                const rx = @as(f32, @floatFromInt(u)) - @as(f32, @floatFromInt(x)) - sx;
+                const ry = @as(f32, @floatFromInt(v)) - @as(f32, @floatFromInt(y)) - sy;
+                const d = rx * rx + ry * ry;
+                const weight = @exp(-0.45 * d) / (d + 0.0001);
+                const z: f32 = @floatFromInt(f.raw[v * f.width + u]);
+                sum += Four{ 1, rx, ry, z } * @as(Four, @splat(weight));
+                xx += weight * rx * rx;
+                xy += weight * rx * ry;
+                yy += weight * ry * ry;
+                zx += weight * rx * z;
+                zy += weight * ry * z;
+            }
+        }
+        const det = xx * yy - xy * xy;
+        if (det <= 0) return original;
+        const a = (sum[1] * yy - sum[2] * xy) / det;
+        const b = (sum[2] * xx - sum[1] * xy) / det;
+        const den = sum[0] - a * sum[1] - b * sum[2];
+        if (!(den > 0.01 * sum[0])) return original;
+        return @intFromFloat(@round(std.math.clamp((sum[3] - a * zx - b * zy) / den, 0, @as(f32, @floatFromInt(f.white)))));
     }
 
     fn sample(f: Frame, i: usize, c: usize) f32 {
@@ -178,7 +252,12 @@ pub const Frame = struct {
         const i = y * f.width + x;
         const measured = f.colour(x, y);
         const g = plane.at(f.width, x, y).*;
-        const scale = 65535 / @as(f32, @floatFromInt(f.white - f.black));
+        var scale = 65535 / @as(f32, @floatFromInt(f.white - f.black));
+        if (f.transmission[0] != 0) {
+            const t = f.radiusIndex(x, y);
+            const j: usize = @intFromFloat(t);
+            scale /= f.transmission[j] + (t - @as(f32, @floatFromInt(j))) * (f.transmission[j + 1] - f.transmission[j]);
+        }
         var rgb: Pixel = undefined;
         for (&rgb, 0..) |*v, c| {
             const val = if (c == measured) @as(f32, @floatFromInt(f.raw[i] -| f.black)) else if (c == 1) g * f.neutral[1] else f.interpolate(x, y, c, plane, method, g, false) * f.neutral[c];

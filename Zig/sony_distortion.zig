@@ -13,7 +13,7 @@ fn value(p: Polynomial, t: f64) f64 {
 // The maximum scale across the frame boundary can lie between a side
 // and a corner. Of the two roots of P'(t), only the one with negative
 // curvature can limit the fit. The 50 mm prime has this interior peak.
-fn maximum(p: Polynomial, lo: f64, hi: f64) f64 {
+pub fn maximum(p: Polynomial, lo: f64, hi: f64) f64 {
     const end = @max(value(p, lo), value(p, hi));
     if (lo == hi) return end;
     const b, const c, const d = p[1..4].*;

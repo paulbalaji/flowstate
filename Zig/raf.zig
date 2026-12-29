@@ -6,6 +6,7 @@ const Rotation = @import("raw_rotation.zig").Rotation;
 const xtrans = @import("xtrans.zig");
 const pages = @import("pages.zig");
 const stripes = @import("raf_stripes.zig");
+const lens = @import("raf_lens.zig");
 const invalid = error.InvalidRaf;
 
 fn block(data: []const u8, at: usize) ![]const u8 {
@@ -86,6 +87,36 @@ pub const Sensor = struct {
     baseline: f64,
 
     pub fn cameraFrame(sensor: Sensor, alloc: std.mem.Allocator, file: Container) ![]xtrans.Pixel {
+        const w = sensor.width;
+        const h = sensor.height;
+        const p = lens.distortion(file.raw, w, h) orelse return sensor.reconstruct(alloc, file);
+        // Keep actual sensor neighbours for the shared four-tap filter.
+        const border = 3;
+        if (sensor.left < border or sensor.top < border or sensor.left + w + border > file.width or sensor.top + h + border > file.height) return sensor.reconstruct(alloc, file);
+        var outer = sensor;
+        outer.left -= border;
+        outer.top -= border;
+        outer.width += 2 * border;
+        outer.height += 2 * border;
+        const source = try outer.reconstruct(alloc, file);
+        defer pages.discard(alloc, source);
+        const out = try pages.buffer(alloc, xtrans.Pixel, w * h);
+        errdefer pages.discard(alloc, out);
+        try @import("warp_probe.zig").cameraCrop(alloc, source, out, w, .{
+            .width = outer.width,
+            .height = outer.height,
+            .stride = outer.width,
+            .left = border,
+            .top = border,
+            .cx = @as(f64, @floatFromInt(outer.width - 1)) / 2,
+            .cy = @as(f64, @floatFromInt(outer.height - 1)) / 2,
+            .radius = @sqrt(@as(f64, @floatFromInt(w * w + h * h))) / 2,
+            .planes = @splat(p),
+        });
+        return out;
+    }
+
+    fn reconstruct(sensor: Sensor, alloc: std.mem.Allocator, file: Container) ![]xtrans.Pixel {
         const raw = try pages.buffer(alloc, u16, file.width * file.height);
         defer pages.discard(alloc, raw);
         try file.unpack(sensor.cfa, raw);
@@ -98,6 +129,8 @@ pub const Sensor = struct {
         const n = w * sensor.height;
         var frame = xtrans.Frame{
             .raw = raw[0..n],
+            .lateral = lens.lateral(file.raw),
+            .transmission = lens.transmission(file.raw),
             .width = w,
             .height = sensor.height,
             .black = sensor.black,
@@ -108,6 +141,7 @@ pub const Sensor = struct {
         for (&frame.cfa, 0..) |*v, i| {
             v.* = sensor.cfa[(sensor.top + i / 6) % 6 * 6 + (sensor.left + i % 6) % 6];
         }
+        if (frame.lateral) |*correction| lens.refine(frame, correction);
         const pixels = try pages.buffer(alloc, xtrans.Pixel, n);
         errdefer pages.discard(alloc, pixels);
         try frame.reconstruct(alloc, pixels);
@@ -294,4 +328,44 @@ test "RAF keeps readable pixels without a usable crop, preview or colour setting
     try std.testing.expectEqual([3]f64{ 1, 1, 1 }, sensor.neutral);
     meta[24] = 3;
     try std.testing.expectError(invalid, Sensor.read(file));
+}
+
+test "RAF lateral correction moves red and blue in opposite directions on a ramp" {
+    const w = 192;
+    const h = 96;
+    var strip: [2 * w * h]u8 = undefined;
+    for (0..w * h) |i| std.mem.writeInt(u16, strip[2 * i ..][0..2], @intCast(80 * (i % w)), .little);
+    var data: [32 + 29 * 8]u8 = @splat(0);
+    data[8..22].* = .{ 1, 0, 15, 240, 10, 0, 29, 0, 0, 0, 32, 0, 0, 0 };
+    const entries = data[32..];
+    for (0..29) |i| {
+        const n: i32 = switch (i) {
+            0, 28 => 108,
+            1...9 => @intFromFloat(@round(1000 * @sqrt(@as(f64, @floatFromInt(i)) / 8))),
+            10...18 => -3,
+            else => 3,
+        };
+        std.mem.writeInt(i32, entries[8 * i ..][0..4], n, .little);
+        std.mem.writeInt(i32, entries[8 * i + 4 ..][0..4], if (i == 0 or i == 28) 9 else 1000, .little);
+    }
+    const file = Container{ .metadata = &.{}, .jpeg = &.{}, .raw = try tiff.Ifd.init(&data, .little, 8), .bytes = &strip, .width = w, .height = h, .mode = .words };
+    const sensor = Sensor{ .left = 8, .top = 8, .width = w - 16, .height = h - 16, .cfa = .{
+        1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1,
+        1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1,
+    }, .black = 0, .white = 16383, .neutral = @splat(1), .iso = 100, .rotation = .none, .baseline = 0 };
+    const a = std.testing.allocator;
+    const pixels = try sensor.cameraFrame(a, file);
+    defer pages.discard(a, pixels);
+    const p = pixels[40 * sensor.width + 150];
+    try std.testing.expect(p[0] + 32 < p[1] and p[1] + 32 < p[2]);
+    // A bad offset, denominator, radius or repeated header invalidates
+    // the whole optional record, never just one colour.
+    for ([_]usize{ 18, 32 + 8 + 4, 32 + 8 * 7, 32 + 8 * 28, 32 + 8 * 19 + 4 }) |at| {
+        const saved = data[at..][0..4].*;
+        @memset(data[at..][0..4], 0);
+        try std.testing.expect(lens.lateral(file.raw) == null);
+        data[at..][0..4].* = saved;
+    }
+    std.mem.writeInt(i32, entries[80..84], std.math.maxInt(i32), .little);
+    try std.testing.expect(lens.lateral(file.raw) == null);
 }
