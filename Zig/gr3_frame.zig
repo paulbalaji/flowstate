@@ -36,7 +36,7 @@ fn checkBlack(raw: []const u16, stride: usize, black: u16) !void {
     if (near < rows * 15 or below > rows) return error.InvalidBlack;
 }
 
-fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: Interpolation, noise: ?*?@import("raw_noise.zig").Model) ![]Camera {
+fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: Interpolation, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
     const raw = try allocator.alloc(u16, dng.sensor_width * dng.sensor_height);
     defer allocator.free(raw);
     try jpeg.decode(input.payload, raw);
@@ -51,6 +51,7 @@ fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: In
     const n = dng.active_width * dng.active_height;
     const camera = try allocator.alloc(Camera, n);
     errdefer allocator.free(camera);
+    if (shadows) |grid| try grid.capture(allocator, raw[input.crop.y * dng.active_width + input.crop.x ..], dng.active_width, input.crop.w, input.crop.h, input.black, input.white, input.portrait());
     try reconstruct(raw[0..n], dng.active_width, dng.active_height, camera, input.neutral, input.black, input.white, interpolation);
     if (noise) |m| m.* = @import("raw_noise.zig").measure(raw[0..n], camera, dng.active_width, input.black, input.white);
     return camera;
@@ -66,8 +67,8 @@ fn crop(active: []const Camera, stride: usize, out: []Camera, area: dng.Crop, po
     }
 }
 
-pub fn cameraFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: Interpolation, noise: ?*?@import("raw_noise.zig").Model) ![]Camera {
-    const camera = try activeFrame(allocator, input, interpolation, noise);
+pub fn cameraFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: Interpolation, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
+    const camera = try activeFrame(allocator, input, interpolation, noise, shadows);
     // Both portrait tags share the orientation 8 sampling grid and Bayer
     // phase. The caller reverses orientation 6 after all strip filters.
     if (input.portrait()) {

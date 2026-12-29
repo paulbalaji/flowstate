@@ -1,7 +1,7 @@
 import AppKit
 @testable import Flowstate
 import Foundation
-import Grain
+@testable import Grain
 import GrainZig
 
 /// Try shows a preset on the selection. Only Apply may save, once, and only what the grid showed.
@@ -12,6 +12,7 @@ import GrainZig
     try checkTrialSave(folder.appending(path: "Save"), preset: preset, saved: saved)
     try checkTrialConflicts(folder.appending(path: "Conflicts"), preset: preset, other: saved)
     try checkTrialMasks(folder.appending(path: "Masks"))
+    try checkTrialTransform(folder.appending(path: "Transform"))
     try checkTrialCrop(folder.appending(path: "Crop"))
     try checkTrialMatches(folder.appending(path: "Same"))
     try checkTrialWork(folder.appending(path: "Work"), preset: preset)
@@ -49,7 +50,7 @@ import GrainZig
 }
 
 /// Apply asks the drives first, apart from the window.
-@MainActor private func apply(_ lib: Library) throws {
+@MainActor func applyTrialAndWait(_ lib: Library) throws {
     let session = lib.presetTrial
     lib.applyTrial()
     try waitFor("Apply never answers") { session?.checking != true }
@@ -154,7 +155,7 @@ import GrainZig
         let shown = Dictionary(uniqueKeysWithValues: session.positions.map { (session.items[$0].id, session.plan[$0].edits) })
         guard session.count(.offline) == 39, session.count(.unchanged) == 39, session.summary.excluded == 3,
               shown.count == session.summary.included, shown.count + 39 + 39 + 3 == 400 else { throw Failure("Wrong counts in Try") }
-        try grouped(undo) { try apply(lib) }
+        try grouped(undo) { try applyTrialAndWait(lib) }
         guard lib.presetTrial == nil, lib.status.contains("Skipped 39 photos because the originals are offline") else {
             throw Failure("Apply did not finish or explain what it skipped: \(lib.status)")
         }
@@ -200,12 +201,12 @@ import GrainZig
         let before = try edits(lib)
         undo.removeAllActions()
         undo.disableUndoRegistration()
-        try apply(lib)
+        try applyTrialAndWait(lib)
         undo.enableUndoRegistration()
         guard lib.presetTrial === session, session.message != nil, session.summary.included == count - 1, !undo.canUndo, try edits(lib) == before else {
             throw Failure("Apply went ahead although a photo was \(name)")
         }
-        try grouped(undo) { try apply(lib) }
+        try grouped(undo) { try applyTrialAndWait(lib) }
         let after = try edits(lib)
         guard lib.presetTrial == nil, after.count == before.count, after.filter({ $1 != before[$0] }).count == count - 1,
               after[target.id] == before[target.id] else {
@@ -232,11 +233,91 @@ import GrainZig
     let own = try personal.store.save(name: "Ground", folder: "Studio", edits: source.edits, raw: false, groups: [.masks, .contrast])
     for preset in [ground, own] {
         _ = try begin(lib, preset)
-        try grouped(undo) { try apply(lib) }
+        try grouped(undo) { try applyTrialAndWait(lib) }
         let counts = try lib.visible.map { try $0.edits.masks.map { try MaskSet($0).items(width: 300, height: 200).count } ?? 0 }
         guard counts == [1, 2] else { throw Failure("A preset replaced the masks on the photo: \(counts)") }
         undo.undo()
         undo.removeAllActions()
+    }
+}
+
+private func transformPreset(_ root: URL, _ name: String, _ attributes: String) throws -> Preset {
+    let xml = """
+    <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+      <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Exposure2012="1" \(attributes)/>
+    </r:RDF>
+    """
+    return try Preset(url: root.appending(path: name + ".xmp"), data: Data(xml.utf8), source: SG_XMP)
+}
+
+@MainActor private func checkTrialTransform(_ root: URL) throws {
+    let tilt = try transformPreset(root, "Tilt", #"c:PerspectiveRotate="4" c:PerspectiveScale="115" c:PerspectiveX="5""#)
+    let (lib, undo) = try trialLibrary(root, count: 4) { photos in
+        let jpeg = try workspaceJPEG()
+        for i in photos.indices {
+            let url = photos[i].url, data = jpeg + Data([UInt8(i)])
+            try data.write(to: url)
+            photos[i] = try workspacePhoto(url, bytes: data, width: 24, height: 16)
+            photos[i].edits.turns = i
+        }
+    }
+    let wider = try transformPreset(root, "Wider", #"c:PerspectiveScale="90""#)
+    var sample = Edits()
+    sample.finishing = FinishingEdits()
+    sample.finishing?.scale = 90
+    sample.exposure = 1
+    let own = try PresetStore(root: root.appending(path: "Saved")).save(
+        name: "Wider", folder: "Test", edits: sample, groups: [.transform, .exposure])
+    for preset in [wider, own] {
+        for var photo in lib.visible {
+            photo.edits.framing = CropFraming(rect: [0.25, 0.25, 0.75, 0.75], angle: 0)
+            let result = preset.applying(to: photo)
+            guard result.omitted.isEmpty, result.edits.finishing?.scale == 90, result.edits.exposure == 1,
+                  result.edits.framing == photo.edits.framing else { throw Failure("Scale 90 lost on turn \(photo.edits.turns)") }
+            photo.edits = result.edits
+            var whole = result.edits
+            whole.framing = nil
+            let reset = photo.receiving(whole)
+            guard reset.omitted == ["Crop"], reset.edits == photo.edits else { throw Failure("Crop reset hid Scale 90") }
+        }
+    }
+    let session = try begin(lib, tilt)
+    guard let notice = session.partial, ["Rotate", "Scale", "X", "2 of 4 photos · 001.jpg, 003.jpg"].allSatisfy(notice.contains) else {
+        throw Failure("Try hid a Transform omission: \(session.partial ?? "none")")
+    }
+    try grouped(undo) { try applyTrialAndWait(lib) }
+    let saved = try lib.catalogue.load()
+    let scales = saved.map { $0.edits.finishing?.scale ?? 100 }, exposures = saved.map(\.edits.exposure)
+    let result = "scales \(scales), exposures \(exposures), status “\(lib.status)”, checking \(session.checking)"
+    guard lib.presetTrial == nil else { throw Failure("Transform Apply left Try open: \(result)") }
+    guard scales == [115, 100, 115, 100] else { throw Failure("Wrong Transform scales: \(result)") }
+    guard exposures.allSatisfy({ $0 == 1 }) else { throw Failure("Try missed Exposure +1: \(result)") }
+    guard lib.status.contains(notice) else { throw Failure("Try lost “\(notice)”: \(result)") }
+
+    guard hasSession else { return }
+    // The same settings copied locally are already on display axes.
+    // A quarter turn on the recipient must not silently increase Scale.
+    undo.groupsByEvent = true
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    if !lib.develop { try stage.click("Develop") }
+    for action in ["Sync…", "Copy…"] {
+        lib.select(saved[0])
+        lib.selectAll()
+        try nextTurn("Source for \(action)")
+        try stage.click(action)
+        try stage.click("Modified")
+        try stage.click(action == "Sync…" ? "Sync" : "Copy")
+        if action == "Copy…" {
+            lib.select(saved[1])
+            try nextTurn("Paste recipient")
+            try stage.click("Paste")
+        }
+        try nextTurn("Saved \(action)")
+        guard try lib.catalogue.load().map(\.edits) == saved.map(\.edits), lib.status.contains("left out"),
+              lib.status.contains("001.jpg"), lib.status.contains("003.jpg") == (action == "Sync…") else {
+            throw Failure("\(action) on a turned photo: \(lib.status)")
+        }
     }
 }
 
@@ -252,7 +333,7 @@ import GrainZig
     let own = try personal.store.save(name: "Square", folder: "Studio", edits: source.edits, raw: false, groups: [.crop, .contrast], cropSize: source.cropSize)
     let before = try edits(lib), session = try begin(lib, own), unread = lib.visible[2].id
     guard session.count(.unread) == 1, session.summary.included == 2 else { throw Failure("Try fits a crop to a photo that may be on its side") }
-    try grouped(undo) { try apply(lib) }
+    try grouped(undo) { try applyTrialAndWait(lib) }
     guard lib.status.contains("Its original hasn’t been read yet") else { throw Failure("No reason for the skipped crop: \(lib.status)") }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
     guard try edits(lib)[unread] == before[unread], lib.visible[2].edits == before[unread] else { throw Failure("Part of a preset reached a photo that was skipped") }
@@ -327,7 +408,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
             guard round == 1 || !session.summary.can_apply && session.count(.unchanged) == items.count else {
                 throw Failure("\(preset.name) changes a photo that has it already")
             }
-            try grouped(undo) { try apply(lib) }
+            try grouped(undo) { try applyTrialAndWait(lib) }
             let tried = try edits(lib)
             guard tried.allSatisfy({ $1.repairs == before[$0]?.repairs }) else { throw Failure("\(preset.name) changed a repair") }
             if round == 2 { lib.cancelPresentation(); break }
@@ -762,4 +843,291 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     lib.status = "Last check · 1 unavailable"
     try await take(back: "Redo after the check of originals", [.command, .shift], leaves: "Last check · 1 unavailable")
     guard stale.isEmpty else { throw Failure("The status line is wrong after Undo: " + stale.joined(separator: ", ")) }
+}
+
+/// The same recipients through every command. Check the saved edits,
+/// the crop in photo pixels and whether Transform needs any extra zoom.
+enum TransformCase: Int, CaseIterable {
+    case turned, tilted, level, mirrored, cropped, tiltedCrop
+    var tilted: Bool { self == .tilted || self == .tiltedCrop }
+    var cropped: Bool { self == .cropped || self == .tiltedCrop }
+}
+
+func mirroredJPEG(_ jpeg: Data) throws -> Data {
+    let data = NSMutableData()
+    guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+          let out = CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil) else { throw Failure("No mirror") }
+    CGImageDestinationAddImageFromSource(out, source, 0, [kCGImagePropertyOrientation: 2] as CFDictionary)
+    guard CGImageDestinationFinalize(out) else { throw Failure("Could not save mirror") }
+    return data as Data
+}
+
+@MainActor func checkTransformTransfers(_ projects: Projects) throws {
+    try waitFor("No workspace") { !projects.busy && projects.library?.keyboard.view?.window != nil }
+    let window = projects.library?.keyboard.view?.window
+    window?.close()
+    window?.contentView = nil
+    let stage = try Stage(projects: projects)
+    defer { stage.close() }
+    let lib = stage.lib, photos = lib.visible
+    guard photos.count == TransformCase.allCases.count + 1 else { throw Failure("Missing Transform recipients") }
+    let source = photos[0], targets = Array(photos.dropFirst())
+    let root = Projects.home
+    let full = try transformPreset(root, "Tilt", #"c:PerspectiveRotate="-4.2" c:PerspectiveScale="116" c:PerspectiveX="-5.4""#)
+    let partial = try transformPreset(root, "Scale only", #"c:PerspectiveScale="100""#)
+    var tilt = Edits(), finish = FinishingEdits()
+    finish.rotation = -4.2
+    finish.scale = 116
+    finish.offsetX = -5.4 * 0.45 * hypot(3, 2) / 2
+    tilt.finishing = finish
+    tilt.exposure = 1
+    var portrait = Edits()
+    portrait.turns = 1
+    portrait.framing = CropFraming(rect: [0.125, 0.25, 0.875, 0.75], angle: 0)
+    let store = PresetStore(root: root.appending(path: "Saved"))
+    let crop = try store.save(name: "Portrait crop", folder: full.group, edits: portrait, groups: [.crop],
+                              cropSize: CGSize(width: 1200, height: 1800))
+    let own = try store.save(name: "Saved tilt", folder: full.group, edits: tilt, groups: [.rotation, .transform, .exposure])
+    func menu(_ name: String) throws {
+        let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
+        for menu in menus { menu.delegate?.menuNeedsUpdate?(menu) }
+        guard let item = menus.flatMap(\.items).first(where: { $0.title == name }), let owner = item.menu, item.isEnabled else {
+            throw Failure("No \(name) command")
+        }
+        owner.performActionForItem(at: owner.index(of: item))
+        try nextTurn(name)
+    }
+    var problems = [String]()
+    func rectangle(_ edits: Edits) throws -> CropFrame {
+        let size = edits.turns % 2 == 0 ? CGSize(width: 1800, height: 1200) : CGSize(width: 1200, height: 1800)
+        let fits = try edits.withEngineSettings(edge: 0, geometryOnly: true) { sg_manual_fits(size.width, size.height, $0) }
+        if !fits { problems.append("Would zoom in at turn \(edits.turns) with Scale \(edits.finishing?.scale ?? 100)") }
+        return edits.cropFrame(photo: size)
+    }
+    lib.select(source)
+    if !lib.develop { try stage.click("Develop") }
+    menuStep("Open Presets")
+    lib.presets = [full, partial, own, crop]
+    try nextTurn("Presets")
+    if !stage.spoken.contains(full.name) { try stage.click("Presets") }
+    try waitFor("No tilt preset") { stage.spoken.contains(full.name) }
+    enum Route: CaseIterable {
+        case saved, savedTrial, scale, xmp, trial, paste, sync, menu, previous, crop, cropTrial, turn, turnInCrop
+        case snapshot, copy, autoSync, catalogue
+    }
+    let states = TransformCase.allCases
+    var compared = [Route: [Edits]]()
+    func initial(_ state: TransformCase) -> Edits {
+        var value = Edits()
+        if state == .turned { value.turns = 1 }
+        if state.tilted { value.finishing = finish }
+        if state.cropped { value.framing = CropFraming(rect: [0.2, 0.25, 0.8, 0.75], angle: 0) }
+        return value
+    }
+    for route in Route.allCases {
+        menuStep("Transform · \(route)")
+        lib.autoSync = false
+        lib.status = "Ready"
+        lib.select(source)
+        lib.selectAll()
+        let turning = route == .turn || route == .turnInCrop
+        lib.change { photo in
+            let state = targets.firstIndex(where: { $0.id == photo.id }).map { states[$0] }
+            photo.edits = state.map(initial) ?? (turning ? Edits() : tilt)
+            if route == .autoSync && state?.tilted != true {
+                var zoom = FinishingEdits()
+                zoom.scale = 116
+                photo.edits.finishing = zoom
+            }
+            if route == .snapshot, let state {
+                photo.snapshots = [.init(name: "Restore \(state)", edits: photo.edits)]
+                photo.edits = Edits()
+                photo.edits.exposure = -1
+            }
+        }
+        try nextTurn("Set up \(route)")
+        // This loop runs inside one app event. Undo must not include fixture setup.
+        lib.undo?.removeAllActions()
+        let before = try edits(lib)
+        let ids = Set(targets.map(\.id))
+        switch route {
+        case .paste, .sync, .menu:
+            if route == .menu { try menu("Copy Settings…") }
+            else { try stage.click(route == .sync ? "Sync…" : "Copy…") }
+            try stage.click("Modified")
+            try stage.click(route == .sync ? "Sync" : "Copy")
+            if route != .sync {
+                _ = lib.select(ids)
+                try nextTurn("Paste recipients")
+                try stage.click("Auto Sync")
+                if route == .menu { try menu("Paste Settings") } else { try stage.click("Paste") }
+            }
+        case .previous:
+            for target in targets {
+                lib.select(source)
+                lib.select(target)
+                try nextTurn("Previous recipient")
+                try stage.key(9, "v", [.command, .option])
+            }
+        case .snapshot, .copy:
+            for (state, target) in zip(states, targets) {
+                lib.select(target)
+                try nextTurn("Version \(state)")
+                if route == .copy {
+                    guard let original = lib.active, original.id == target.id, original.edits == initial(state) else {
+                        throw Failure("Wrong source for \(state): \(stage.state), \(lib.active?.edits.turns ?? -1)")
+                    }
+                    try menu("Create Virtual Copy")
+                    guard let copy = lib.active, copy.virtualCopy != nil, copy.url == target.url,
+                          let actual = try edits(lib)[copy.id], actual == original.edits,
+                          try rectangle(actual) == rectangle(original.edits) else {
+                        throw Failure("Wrong virtual copy of \(state): \(stage.state), \(lib.active?.edits.turns ?? -1), \(lib.error ?? "")")
+                    }
+                    try stage.key(6, "z", .command)
+                    try nextTurn("Undo virtual copy")
+                    guard try edits(lib) == before else { throw Failure("Undo changed the originals or kept a copy of \(state)") }
+                } else {
+                    let name = "Restore \(state)"
+                    if !stage.spoken.contains(name) { try stage.click("Snapshots") }
+                    try waitFor("No \(name)") { stage.spoken.contains(name) }
+                    try stage.click(name)
+                }
+            }
+        case .turn, .turnInCrop:
+            try stage.click("Auto Sync")
+            if route == .turnInCrop { try stage.key(15, "r") }
+            try stage.key(30, "]", .command)
+            if route == .turnInCrop { try stage.key(36, "\r") }
+            guard lib.active?.edits.turns == 1 else { throw Failure("Turn missed the active photo") }
+        case .catalogue:
+            let folder = root.appending(path: "Import")
+            var sql = ""
+            for state in states {
+                let id = state.rawValue + 1
+                let orientation = state == .turned ? "BC" : state == .mirrored ? "BA" : "AB"
+                let axis = state == .turned ? "Y" : "X"
+                let transform = state.tilted || state == .turned ? ", PerspectiveRotate=-4.2, PerspectiveScale=116, Perspective\(axis)=-5.4" : ""
+                // Binary fractions keep the comparison exact through the catalogue's sensor conversion.
+                let frame = switch state {
+                case .cropped: ", HasCrop=true, CropLeft=0.1875, CropRight=0.8125, CropBottom=0.75"
+                case .tiltedCrop: ", HasCrop=true, CropLeft=0.1875, CropTop=0.25, CropRight=0.8125"
+                default: ""
+                }
+                sql += """
+                  UPDATE Adobe_images SET orientation='\(orientation)' WHERE id_local=\(id);
+                  INSERT INTO Adobe_imageDevelopSettings VALUES
+                    (1,NULL,0,0,NULL,\(id),'s={ProcessVersion="15.4", Exposure2012=1\(transform)\(frame)}');
+                  """
+            }
+            let classic = try classicFixture(folder, count: states.count, edits: sql)
+            let mirror = folder.appending(path: "DCIM/10-0\(TransformCase.mirrored.rawValue + 1).jpg")
+            try mirroredJPEG(Data(contentsOf: mirror)).write(to: mirror)
+            try stage.importClassic(classic, "Import \(states.count) photos")
+        case .trial, .savedTrial, .cropTrial:
+            _ = lib.select(ids)
+            try nextTurn("Try recipients")
+            try stage.click("Try")
+            try waitFor("No Try") { stage.spoken.contains("Current") && lib.presetTrial != nil }
+            try stage.click(route == .trial ? full.name : route == .cropTrial ? crop.name : own.name)
+            try waitFor("No Apply") { lib.presetTrial?.summary.can_apply == true }
+            guard let notice = lib.presetTrial?.partial else { throw Failure("No warning before Apply") }
+            try stage.key(36, "\r", .command)
+            try waitFor("Try stayed open") { lib.presetTrial == nil }
+            menuStep("After Apply · \(lib.status)")
+            try waitFor("Apply hid “\(notice)” behind “\(lib.status)”") { stage.spoken.texts.contains(notice) }
+        case .autoSync:
+            // Reset just Scale on the active photo. Only one recipient
+            // needs its existing Scale to keep its rotation and offset.
+            try stage.click("Auto Sync")
+            for name in ["Basic", "Grain"] { lib.panels.open[name] = false }
+            lib.panels.open["Transform"] = true
+            try waitFor("Transform did not open") { stage.spoken.contains("Guides…") }
+            // Reset in the footer would reset every edit. Click the
+            // button in the same row as Guides.
+            let guides = stage.spoken.frame("Guides…")
+            let frames = stage.spoken.all().filter { stage.spoken.label($0) == "Reset" }.compactMap {
+                (stage.spoken.read($0, "accessibilityFrame") as? NSValue)?.rectValue
+            }
+            guard let reset = frames.first(where: { abs($0.midY - guides.midY) < 2 }) else {
+                throw Failure("No Transform reset beside \(guides): \(frames)")
+            }
+            let frame = stage.window.convertFromScreen(reset)
+            try stage.window.click(CGPoint(x: frame.midX, y: frame.midY))
+            guard lib.autoSync, lib.active?.id == source.id, (lib.active?.edits.finishing?.scale ?? 100) == 100 else {
+                throw Failure("Transform reset at \(frame) missed: \(stage.state)")
+            }
+        case .xmp, .saved, .scale, .crop:
+            _ = lib.select(ids)
+            try nextTurn("Preset recipients")
+            try stage.click("Auto Sync")
+            try stage.click(route == .saved ? own.name : route == .scale ? partial.name : route == .crop ? crop.name : full.name)
+        }
+        try nextTurn("Save \(route)")
+        let saved = try edits(lib)
+        menuStep("\(route) · \(lib.status)")
+        let recipients = route == .catalogue ? lib.photos.filter { $0.classicNote != nil }.sorted { $0.name < $1.name } : targets
+        guard recipients.count == states.count else { throw Failure("Missing \(route) recipients") }
+        var results = [Edits]()
+        for (state, target) in zip(states, recipients) {
+            var expected = initial(state)
+            switch route {
+            case .previous: expected = tilt
+            case .snapshot, .copy, .autoSync: break
+            case .turn, .turnInCrop:
+                if !state.tilted { expected.turns += 1 }
+            case .crop, .cropTrial:
+                if !state.tilted {
+                    expected.turns = 1
+                    expected.framing = CropFraming(rect: [0.25, 0.125, 0.75, 0.875], angle: 0, sensorOrientation: 1)
+                }
+            case .scale, .catalogue:
+                expected.exposure = 1
+                if route == .catalogue && state.cropped {
+                    let box = state == .cropped ? [0.1875, 0, 0.8125, 0.75] : [0.1875, 0.25, 0.8125, 1]
+                    expected.framing = CropFraming(rect: box, angle: 0, sensorOrientation: 1)
+                }
+            default:
+                expected.exposure = 1
+                if state != .turned {
+                    expected.finishing = finish
+                    if state == .mirrored && [.xmp, .trial].contains(route) {
+                        expected.finishing?.rotation = 4.2
+                        expected.finishing?.offsetX = -finish.offsetX
+                    }
+                }
+            }
+            guard let actual = saved[target.id] else { throw Failure("Missing \(route) \(state)") }
+            results.append(actual)
+            let actualBox = try rectangle(actual), expectedBox = try rectangle(expected)
+            if actual != expected || actualBox != expectedBox {
+                let difference = "\(route) \(state): \(actual.turns), \(actual.framing?.rect ?? []), \(actualBox), \(lib.status)"
+                menuStep(difference)
+                problems.append(difference)
+            }
+        }
+        compared[route] = results
+        let names = route == .scale || route == .autoSync ? ["Scale"] :
+            turning || route == .crop || route == .cropTrial ? ["Crop"] : ["Rotate", "Scale", "X"]
+        if route == .catalogue {
+            let skipped = recipients[0].classicNote?.skipped ?? []
+            if !["Rotate", "Scale", "Y"].allSatisfy(skipped.contains) { problems.append("Classic omission: \(skipped)") }
+        } else if ![.previous, .snapshot, .copy].contains(route) && !names.allSatisfy(lib.status.contains) {
+            problems.append("\(route) omission: \(lib.status)")
+        }
+        if turning {
+            let missed = zip(states, targets).filter { $0.0.tilted }.map { $0.1.name }
+            if !lib.status.contains("2 of 6 photos") || !missed.allSatisfy(lib.status.contains) {
+                problems.append("\(route) recipients: \(lib.status)")
+            }
+        }
+        if turning || [.crop, .cropTrial, .trial, .savedTrial].contains(route) {
+            try stage.key(6, "z", .command)
+            try nextTurn("Undo \(route)")
+            if try edits(lib) != before { problems.append("One Undo did not restore \(route)") }
+        }
+    }
+    for (direct, other) in [(Route.saved, Route.savedTrial), (.xmp, .trial), (.crop, .cropTrial), (.turn, .turnInCrop)] {
+        if compared[direct] != compared[other] { problems.append("\(direct) and \(other) disagree") }
+    }
+    if !problems.isEmpty { throw Failure(problems.joined(separator: "\n")) }
 }

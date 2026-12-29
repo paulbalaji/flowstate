@@ -1,6 +1,6 @@
 import CoreImage
 import Foundation
-import Grain
+@testable import Grain
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -141,7 +141,7 @@ enum CropChecks {
         var target = try await engine.ingest(tall)
         wide.edits.turns = 0
         wide.edits.setCrop(CropFrame(photo: photo).shaped(1).turned(to: 9))
-        target.take([.crop], from: wide)
+        target.edits = try wide.edits.applying(to: [target], fromRaw: wide.isRaw, groups: [.crop], previous: nil, cropOf: wide.cropSize).changes[0].edits
         let pasted = target.edits.cropFrame(photo: target.uprightSize)
         try Checks.expect(target.uprightSize == CGSize(width: 600, height: 900) && abs(pasted.ratio - 1) < 1e-6 && pasted.degrees == 9 &&
                           abs(pasted.panned(by: .zero).centre.x - pasted.centre.x) < 1e-6, "a crop pasted between level and upright photos keeps its shape")

@@ -154,7 +154,7 @@ struct TransformPanel: View {
                 if withoutPanel("Transform", photo.edits) != photo.edits {
                     Button("Reset") {
                         var updated = photo.edits
-                        updated.apply(Edits(), groups: [.transform, .rotation])
+                        updated.reset([.transform, .rotation])
                         lib.commit(photo, updated)
                     }.buttonStyle(StudioButtonStyle())
                 }

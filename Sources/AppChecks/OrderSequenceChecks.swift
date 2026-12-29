@@ -188,7 +188,7 @@ enum OrderStep: CaseIterable {
             guard let session = lib.presetTrial else { break }
             let limit = Date(timeIntervalSinceNow: 0.05)
             while !session.summary.can_apply, Date() < limit { turn() }
-            lib.applyTrial()
+            try applyTrialAndWait(lib)
             if lib.presetTrial != nil { lib.cancelPresentation() }
         case .thumbnails:
             let viewer = lib.viewer

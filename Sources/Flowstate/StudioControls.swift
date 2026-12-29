@@ -198,7 +198,6 @@ struct StudioPicker<T: Hashable>: View {
     let inline: Alignment?
     /// Whether the choice differs from the default, where that matters.
     let edited: Bool?
-    let suffix: String
     let hover: ((T, Bool) -> Void)?
     let title: (T) -> String
     @Environment(\.isEnabled) private var enabled
@@ -209,14 +208,13 @@ struct StudioPicker<T: Hashable>: View {
     @FocusState private var navigating: Bool
 
     init(_ label: String, selection: Binding<T>, options: [T], photo: Photo.ID? = nil, inline: Alignment? = nil, edited: Bool? = nil,
-         suffix: String = "", hover: ((T, Bool) -> Void)? = nil, title: @escaping (T) -> String) {
+         hover: ((T, Bool) -> Void)? = nil, title: @escaping (T) -> String) {
         self.label = label
         _selection = selection
         self.options = options
         self.photo = photo
         self.inline = inline
         self.edited = edited
-        self.suffix = suffix
         self.hover = hover
         self.title = title
     }
@@ -225,7 +223,7 @@ struct StudioPicker<T: Hashable>: View {
         let available = enabled && !options.isEmpty
         Button { open() } label: {
             HStack(spacing: 5) {
-                Text(title(selection) + suffix).lineLimit(1).truncationMode(.middle)
+                Text(title(selection)).lineLimit(1).truncationMode(.middle)
                 if inline == nil { Spacer(minLength: 0) }
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.quietInk)
@@ -241,14 +239,14 @@ struct StudioPicker<T: Hashable>: View {
         .onHover { hovering = $0 }
         // An inline value lines up with its neighbours. Its highlight and hit area reach past it.
         .padding(.horizontal, inline == nil ? 0 : -6)
-        .accessibilityLabel(label).accessibilityValue(title(selection) + suffix)
+        .accessibilityLabel(label).accessibilityValue(title(selection))
         .accessibilityAdjustableAction { direction in
             guard !options.isEmpty else { return }
             let current = options.firstIndex(of: selection) ?? -1
             let next = direction == .increment ? current + 1 : current - 1
             choose(min(options.count - 1, max(0, next)))
         }
-        .help(label + " · " + title(selection) + suffix)
+        .help(label + " · " + title(selection))
         .onKeyPress(keys: [.upArrow, .downArrow]) { _ in open(); return .handled }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { controlWidth = $0 }
         .onChange(of: photo) { if showing { showing = false } }

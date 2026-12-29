@@ -19,13 +19,13 @@ fn lateral(table: [16]i16) radial.Polynomial {
 /// Sample the visible camera margins before cropping. The optical centre
 /// uses the full converted sensor, including the columns outside the
 /// decoder's visible area. Never sample padding or invent missing columns.
-pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, shading: ?*const [4]f64, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model) ![][3]u16 {
+pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, shading: ?*const [4]f64, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![][3]u16 {
     if (input.aps) return error.UnsupportedArw;
     const p = if (shading != null) try distortion.polynomial(input) else null;
     // The second, common-plane pass reads a two-pixel halo. Project the
     // extra rows and columns from real sensor samples in the first pass.
     const border: usize = if (p != null) 2 else 0;
-    const intermediate = try lateralCrop(allocator, input, mode, border, retained, noise);
+    const intermediate = try lateralCrop(allocator, input, mode, border, retained, noise, shadows);
     if (p) |coeffs| {
         const geometry = input.optics();
         defer allocator.free(intermediate);
@@ -38,18 +38,18 @@ pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: re
     return intermediate;
 }
 
-fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, border: usize, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model) ![][3]u16 {
+fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, border: usize, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![][3]u16 {
     const w = width + 2 * border;
     const h = height + 2 * border;
     // A disabled or unknown correction leaves the sensor crop intact.
     const tables = input.lateralCA() catch @as([2][16]i16, @splat(@splat(0)));
     const planes = [3]radial.Polynomial{ lateral(tables[0]), .{ 1, 0, 0, 0 }, lateral(tables[1]) };
-    const frame = try render.cameraFrame(allocator, input, mode, retained, noise);
+    const frame = try render.cameraFrame(allocator, input, mode, retained, noise, shadows);
     defer allocator.free(frame);
     const camera = try allocator.alloc([3]u16, w * h);
     errdefer allocator.free(camera);
     const g = input.optics();
-    try warp.cameraCrop(allocator, frame, camera, w, .{
+    const projection = warp.Projection{
         .width = arw.active_width,
         .height = @intFromFloat(2 * g.cy),
         .stride = arw.active_width,
@@ -59,7 +59,9 @@ fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: rend
         .cy = g.cy,
         .radius = g.radius,
         .planes = planes,
-    });
+    };
+    try warp.cameraCrop(allocator, frame, camera, w, projection);
+    if (shadows) |grid| grid.map = projection;
     return camera;
 }
 

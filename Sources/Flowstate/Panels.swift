@@ -267,10 +267,8 @@ struct Inspector: View {
         let rainbow = Color.railRainbow
         return VStack(alignment: .leading, spacing: 0) {
             let mono = values.wrappedValue.profile.isMonochrome
-            let earlier = photo.proRAWColour == true && edits.earlierProRAW == true
-            named("Profile", edited: mono || earlier) {
-                StudioPicker("Profile", selection: setting(\.chosenProfile), options: Profile.allCases, photo: photo.id, inline: .leading,
-                             edited: mono || earlier, suffix: earlier ? " (earlier)" : "",
+            named("Profile", edited: mono) {
+                StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, photo: photo.id, inline: .leading, edited: mono,
                              hover: { lib.hover(.profile($0), inside: $1) }) { $0.title }
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
                     .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)").accessibilityLabel("Black and white")
@@ -449,18 +447,6 @@ struct Inspector: View {
             updated[keyPath: key] = value
             lib.commit(current, updated)
         })
-    }
-}
-
-extension Edits {
-    // Only a direct choice of Colour changes the starting point. Hover
-    // previews that same choice, while presets change treatment alone.
-    var chosenProfile: Profile {
-        get { profile }
-        set {
-            profile = newValue
-            if newValue == .colour { earlierProRAW = nil }
-        }
     }
 }
 
@@ -652,8 +638,8 @@ func withoutPanel(_ title: String, _ current: Edits) -> Edits {
         edits.vibrance = nil
         edits.saturation = 1
     case "Tone Curve": edits.curves = nil
-    case EditGroup.mixer.title: edits.apply(Edits(), groups: [.mixer])
-    case EditGroup.grayMixer.title: edits.apply(Edits(), groups: [.grayMixer])
+    case EditGroup.mixer.title: edits.reset([.mixer])
+    case EditGroup.grayMixer.title: edits.reset([.grayMixer])
     case "Colour Grading": edits.colour?.grading = [:]
     case "Calibration":
         edits.colour?.primaries = [:]

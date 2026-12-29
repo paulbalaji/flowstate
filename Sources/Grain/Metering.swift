@@ -55,7 +55,7 @@ extension Imaging {
             throw Failure(engine.failure(photo.digest) ?? "Wait until \(photo.edits.profile.title) has loaded, then try again.")
         }
         var plain = photo
-        plain.edits = photo.edits.withoutAdjustments
+        plain.edits = Edits()
         plain.edits.apply(photo.edits, groups: [.distortion, .transform, .rotation, .crop])
         // Monochrome has no colour to measure, and the same lightness.
         plain.edits.profile = .colour
@@ -69,7 +69,7 @@ extension Imaging {
             guard raw, let frame else { return try Drawn(await preview(next, edge: 480), wide: false) }
             var drawn = next.edits
             if point != nil {
-                drawn = next.edits.withoutAdjustments
+                drawn = Edits()
                 drawn.apply(next.edits, groups: [.profile, .exposure, .whiteBalance])
             }
             return try Drawn(frame.image(drawn, edge: 0, geometryOnly: false), wide: true)

@@ -640,13 +640,13 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize
 const chroma = @import("raw_chroma.zig");
 pub fn colourCamera(camera: *?*CameraBuffer, source: []const [3]u16, destination: [][3]u16, settings: chroma.Filter, cal: *const chroma.Calibration) !void {
     var plan = Plan{};
-    colourCells(&plan, camera.*, settings, cal.high);
-    plan.add("cameraRestore", @intFromBool(cal.high), settings.width, settings.height, .{ 0, 3, 1, 0 }, settings);
+    const cells = colourCells(&plan, camera.*, settings, cal.high);
+    plan.add("cameraRestore", @intFromBool(cal.high), settings.width, settings.height, .{ 0, cells, 1, 0 }, settings);
     var table: chroma.Calibration.Table = undefined;
     _ = try bufferPasses(camera, &plan, std.mem.sliceAsBytes(source), std.mem.sliceAsBytes(destination), cal.table(&table));
 }
 
-fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, high: bool) void {
+fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, high: bool) u32 {
     const w = settings.width;
     const h = settings.height;
     const cols = (w + 7) / 8;
@@ -663,12 +663,18 @@ fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, hig
     plan.add("cameraRatios", @intFromBool(high), cols, rows, .{ means, 4, 0, 0 }, settings);
     if (high) {
         plan.sizes[5] = count * 16;
-        plan.sizes[6] = count * 4;
+        plan.sizes[6] = count * 16;
         plan.add("cameraResidual", 0, cols, rows, .{ means, 4, 5, 6 }, settings);
         plan.add("cameraDetail", 0, cols, rows, .{ 4, 5, 6, 3 }, settings);
+        if (settings.joint > 0) {
+            // The residuals in slot 5 are no longer needed.
+            plan.add("cameraJoint", 0, cols, rows, .{ 4, 3, 6, 5 }, settings);
+            return 5;
+        }
     } else {
         plan.add("cameraCoarse", 0, cols, rows, .{ means, 4, 3, 0 }, settings);
     }
+    return 3;
 }
 
 const Curve = @import("raw_preview.zig").Curve;
@@ -691,9 +697,10 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
     var table: chroma.Calibration.Table = undefined;
     var clips: []const u8 = &.{};
     var flags: u32 = @intFromBool(model != null);
+    var cells: u32 = 0;
     if (filter) |settings| {
         const cal = &src.chroma_calibration.?;
-        colourCells(&plan, src.colour.buffer, settings, cal.high);
+        cells = colourCells(&plan, src.colour.buffer, settings, cal.high);
         flags |= if (cal.high) @as(u32, 6) else 2;
         clips = cal.table(&table);
     }
@@ -703,13 +710,13 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
         plan.sizes[8] = words * @sizeOf(u32);
         plan.add("clearMeter", 0, words, 1, .{ 8, 0, 0, 0 }, @as(u32, 0));
     }
-    plan.add("cameraReduce", flags, cols, rows, .{ 0, 1, if (model != null) 8 else 0, if (filter != null) 3 else 0 }, area);
+    plan.add("cameraReduce", flags, cols, rows, .{ 0, 1, if (model != null) 8 else 0, cells }, area);
     if (model != null) plan.add("cameraCurve", 0, 256, 1, .{ 8, 0, 0, 0 }, @as(u32, 0));
     const samples = std.mem.sliceAsBytes(pixels);
     var input: [*]f32 = undefined;
     var output: [*]Pixel = undefined;
     var data: *Tables = undefined;
-    const metal = sg_metal_prepare(count * @sizeOf(sdr.Linear), 256 * @sizeOf(CameraSpread), @constCast(samples.ptr), samples.len, dst.colour.averages.ptr, &input, &output, &data, src.colour.buffer) orelse return error.Metal;
+    const metal = sg_metal_prepare(count * @sizeOf(sdr.Linear), @max(clips.len, 256 * @sizeOf(CameraSpread)), @constCast(samples.ptr), samples.len, dst.colour.averages.ptr, &input, &output, &data, src.colour.buffer) orelse return error.Metal;
     defer sg_metal_release(metal);
     var seconds: f64 = 0;
     for (0..2) |_| {
@@ -904,7 +911,7 @@ pub const Preview = struct {
                 if (t.map.rows != 0) t.map.first = @intCast(frame.sensorIndex(self.source.x, self.source.y));
             }
         } else if (options.custom_white) {
-            const light = try rgb_source.lighting(.{ .exposure_ev = options.exposure_ev, .temperature = options.temperature, .tint = options.tint });
+            const light = try rgb_source.lighting(.{ .temperature = options.temperature, .tint = options.tint });
             if (light) |columns| {
                 for (columns, 0..) |column, c| {
                     inline for (0..3) |r| t.camera_matrix[r][c] = column[r];
@@ -1360,7 +1367,7 @@ pub const Preview = struct {
     }
 
     // Preserve the sensor's 8 x 8 grid even for rotated photos. Ratios
-    // read up to five cells, coarse filtering six, interpolation one.
+    // read up to five cells, detail one, wider filtering six, interpolation one.
     fn loadColour(self: *Preview, source: region.Rect, noise: [3]f32) !void {
         const frame = self.frame.?.source orelse self.frame.?;
         const size = frame.rotation.size(frame.width, frame.height);
@@ -1369,7 +1376,7 @@ pub const Preview = struct {
         const x = @min(a % size[0], b % size[0]);
         const y = @min(a / size[0], b / size[0]);
         const w, const h = frame.rotation.size(source.width, source.height);
-        const margin = (5 + 6 + 1) * 8;
+        const margin = (5 + 1 + 6 + 1) * 8;
         const left = (x -| margin) / 8 * 8;
         const top = (y -| margin) / 8 * 8;
         const cols = @min(size[0], x + w + margin) - left;
@@ -1384,7 +1391,12 @@ pub const Preview = struct {
         var pixels = input;
         if (frame.chroma_calibration) |*cal| {
             const s = d.Settings{ .chroma = noise[0], .chroma_detail = noise[1], .smoothness = noise[2] };
-            if (cal.parameters(cols, rows, &s)) |filter| {
+            if (cal.parameters(size[0], size[1], &s)) |whole| {
+                var filter = whole;
+                filter.width = @intCast(cols);
+                filter.height = @intCast(rows);
+                filter.left = @intCast(left);
+                filter.top = @intCast(top);
                 pixels = try pages.buffer(allocator, [3]u16, input.len);
                 errdefer pages.discard(allocator, pixels);
                 var buffer: ?*CameraBuffer = null;
@@ -2610,7 +2622,7 @@ test "ProRAW gain follows sensor coordinates through Metal, masks and saved rota
         var input: [*]f32 = undefined;
         const canvas = sg_preview_prepare(w / 2, h / 2, w, &.{ .frame = small }, &input) orelse return error.Metal;
         defer sg_preview_release(canvas);
-        for ([_]raw.Settings{ .{}, .{ .earlier_colour = true }, .{ .exposure_ev = 1.5, .develop = &.{ .masks = &mask } } }) |options| {
+        for ([_]raw.Settings{ .{}, .{ .exposure_ev = 1.5, .develop = &.{ .masks = &mask } } }) |options| {
             var expected: [w * h]sdr.Linear = undefined;
             try t.expectEqual(0, raw.sg_raw_profile_linear(&frame, 1, &expected, expected.len * 3, &options));
             try profileNative(&frame, options, output);
@@ -2620,6 +2632,63 @@ test "ProRAW gain follows sensor coordinates through Metal, masks and saved rota
             var seconds: f64 = 0;
             const drawn = sg_preview_render(canvas, &options, &seconds) orelse return error.Metal;
             for (pixels, drawn[0..pixels.len]) |a, b| for (a, b) |x, y| try t.expect(@max(x, y) - @min(x, y) <= 2);
+        }
+    }
+}
+
+test "live colour noise uses the same sensor neighbourhood and guide as the whole photo" {
+    const w = 387;
+    const h = 309;
+    const samples = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(samples);
+    for (samples, 0..) |*pixel, i| {
+        const green: u16 = @intCast(500 + i * 37 % 2800);
+        pixel.* = .{ green, green, green / 2 };
+    }
+    const white = [3]f64{ 0.5, 1, 0.625 };
+    const model = @import("raw_noise.zig").Model{ .a = @splat(0.01), .b = @splat(0.0004) };
+    const shadow = @import("raw_shadows.zig");
+    const cols = comptime shadow.extent(w);
+    var cells: [cols * shadow.extent(h)]shadow.Cell = undefined;
+    for (&cells, 0..) |*cell, i| {
+        cell.* = if (i % cols < 11 or i / cols < 8) .{ 300, 600, 375, 0.4 } else .{ 900, 400, 100, 0.4 };
+    }
+    for ([_]u32{ 800, 51200 }) |iso| {
+        var cal = chroma.Calibration.init(model, .{ 0.42, 0.84, -0.08 }, white, iso).?;
+        if (iso == 51200) try shadow.finish(allocator, .{ .cells = &cells, .cols = cols }, &cal, w, h);
+        defer allocator.free(cal.shadows);
+        const frame = raw.Prepared{
+            .model = .{ .a7iv = .compressed },
+            .camera_profile = @import("camera_profiles.zig").a7iv,
+            .colour = .{ .storage = samples },
+            .chroma_calibration = cal,
+            .width = h,
+            .height = w,
+            .rotation = .right,
+            .neutral = white,
+            .iso = iso,
+            .baseline = 0,
+        };
+        const full = sg_preview_region(&frame, .{ .width = h, .height = w }) orelse return unavailable();
+        defer sg_preview_release(full);
+        full.noise = .{ 100, 50, 100 };
+        var seconds: f64 = undefined;
+        const expected = sg_preview_render(full, &.{}, &seconds) orelse return error.Metal;
+        // The halo starts halfway through a signed cell. Include the
+        // partial cells at the sensor edge in the corner views.
+        for ([_]region.Rect{
+            .{ .x = 82, .y = 211, .width = 54, .height = 41 },
+            .{ .x = 0, .y = w - 53, .width = 47, .height = 53 },
+            .{ .x = h - 47, .y = 0, .width = 47, .height = 53 },
+        }) |rect| {
+            const tile = sg_preview_region(&frame, rect) orelse return error.Metal;
+            defer sg_preview_release(tile);
+            tile.noise = full.noise;
+            const actual = sg_preview_render(tile, &.{}, &seconds) orelse return error.Metal;
+            for (actual[0 .. rect.width * rect.height], 0..) |pixel, i| {
+                const ref = expected[(rect.y + i / rect.width) * h + rect.x + i % rect.width];
+                for (pixel, ref) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+            }
         }
     }
 }
