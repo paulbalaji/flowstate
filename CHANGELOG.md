@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Try** keeps the existing crop when it skips a turn. With **Auto Sync**, turning a selection inside or outside Crop turns each photo by the same amount or tells you which settings were left out. A missing original no longer hides that notice.
 - Add checks the Sony RAW itself before counting a photo with a readable preview.
 - Files with interleaved DNG columns or an ambiguous Sony row width are refused before they can show a scrambled picture.
+- Keep black corners out of Sony photos with shorter lens correction tables and retain DNG lens corrections that need a little more room at the edges.
 - A damaged or incomplete RAW no longer makes a supported camera appear unsupported.
 - RAW thumbnails stay the same when you reopen a project after changing Colour Noise.
 - At Fit, a cropped photo sharpens again when you let go of a slider or gradient with **Limit to** on.

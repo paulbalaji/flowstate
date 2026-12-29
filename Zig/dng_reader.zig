@@ -7,6 +7,7 @@ const Ifd = dng.Ifd;
 const develop = @import("raw_develop.zig");
 const noise = @import("raw_noise.zig");
 const optics = @import("iphone_mosaic.zig");
+const radial = @import("radial.zig");
 const warp = @import("warp_probe.zig");
 const Map = @import("dng_gain_map.zig").Map;
 const Camera = [3]u16;
@@ -752,7 +753,45 @@ const Rectilinear = struct {
         const cx = w * try real(data[data.len - 16 ..]);
         const cy = h * try real(data[data.len - 8 ..]);
         if (!(cx >= 0 and cx <= w and cy >= 0 and cy <= h)) return error.InvalidOpcode;
-        return .{ .src = src, .g = g, .cx = cx, .cy = cy, .radius = std.math.hypot(@max(cx, w - cx), @max(cy, h - cy)), .k = k };
+        var result = Rectilinear{ .src = src, .g = g, .cx = cx, .cy = cy, .radius = std.math.hypot(@max(cx, w - cx), @max(cy, h - cy)), .k = k };
+        try result.fit();
+        return result;
+    }
+
+    // Each side can reach its largest displacement between the middle
+    // and a corner. Leave room for the four-tap sampling footprint.
+    fn fits(self: *const Rectilinear, scale: f64) bool {
+        const g = self.g;
+        const left = self.cx - @as(f64, @floatFromInt(g.x));
+        const top = self.cy - @as(f64, @floatFromInt(g.y));
+        const right = @as(f64, @floatFromInt(g.cols - 1)) - left;
+        const bottom = @as(f64, @floatFromInt(g.rows - 1)) - top;
+        const dx = @max(left, right);
+        const dy = @max(top, bottom);
+        const unit = scale * scale / (self.radius * self.radius);
+        const limits = [_]f64{ self.cx - 1, self.cy - 1, @as(f64, @floatFromInt(g.w)) - self.cx - 2, @as(f64, @floatFromInt(g.h)) - self.cy - 2 };
+        for (self.k) |p| {
+            if (scale == 1 and std.mem.eql(f64, &p, &.{ 1, 0, 0, 0 })) continue;
+            for ([_]f64{ left, top, right, bottom }, [_]f64{ dy, dx, dy, dx }, limits) |d, span, limit| {
+                if (d <= 0) continue;
+                if (scale * d * radial.maximum(p, unit * d * d, unit * (d * d + span * span)) >= limit) return false;
+            }
+        }
+        return true;
+    }
+
+    fn fit(self: *Rectilinear) !void {
+        if (self.fits(1)) return;
+        for (self.k) |p| if (!radial.increasing(p)) return error.InvalidWarp;
+        // Shrink the field of view by the same amount for all planes.
+        var lo: f64 = 0;
+        var hi: f64 = 1;
+        for (0..18) |_| {
+            const mid = (lo + hi) / 2;
+            if (self.fits(mid)) lo = mid else hi = mid;
+        }
+        if (lo == 0) return error.InvalidWarp;
+        for (&self.k) |*p| p.* = radial.scaled(p.*, lo);
     }
 
     fn project(self: *const Rectilinear, out: [*][3]f32, y: usize, rows: usize) !void {
@@ -1928,4 +1967,35 @@ test "an implausible read-noise floor must not turn a clean orange patch green" 
     try std.testing.expect(frame.estimated_start);
     const measured = noise.estimateCamera(frame.colour.storage, 64).?;
     try std.testing.expectEqual(measured, frame.noise.?);
+}
+
+test "rectilinear DNG keeps both signs of radial correction without sampling outside the frame" {
+    var estimated = false;
+    const g = Geometry{
+        .width = 96,
+        .height = 80,
+        .left = 0,
+        .top = 0,
+        .w = 96,
+        .h = 80,
+        .x = 0,
+        .y = 0,
+        .cols = 96,
+        .rows = 80,
+        .estimated = &estimated,
+    };
+    var src: [96 * 80]Camera = undefined;
+    for (&src, 0..) |*v, i| v.* = @splat(@intCast(500 * (i % 96)));
+    var out: [src.len]Camera = undefined;
+    for ([_]f64{ -0.15, 0.15 }) |sign| {
+        var bytes: [68]u8 = @splat(0);
+        bytes[3] = 1;
+        for ([_]f64{ 1, sign, 0, 0, 0, 0, 0.5, 0.5 }, 0..) |v, i|
+            std.mem.writeInt(u64, bytes[4 + 8 * i ..][0..8], @bitCast(v), .big);
+        const p = try Rectilinear.init(&src, g, &bytes);
+        try warp.correct(std.testing.allocator, &out, g.cols, &p, Rectilinear.project, warp.clipped);
+        try std.testing.expectEqual(src[40 * 96 + 48], out[40 * 96 + 48]);
+        try std.testing.expect(out[0][0] > 0 and out[95][0] < src[95][0]);
+        try std.testing.expect((out[0][0] > out[40 * 96][0]) == (sign < 0));
+    }
 }
