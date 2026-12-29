@@ -33,7 +33,9 @@ package final class SavedPreviews: Sendable {
             try data.write(to: url, options: .atomic)
         }
         let exact = name.replacingOccurrences(of: ".quick_", with: ".")
-        var replaced = [exact.replacingOccurrences(of: ".raw2.", with: ".raw.")]
+        let prior = exact.replacingOccurrences(of: ".raw3.", with: ".raw2.")
+        var replaced = [prior.replacingOccurrences(of: ".raw2.", with: ".raw.")]
+        if prior != exact { replaced.append(prior) }
         if name == exact { replaced.append(name.replacingOccurrences(of: ".none.raw_", with: ".none.quick_raw_")) }
         remove(replaced.filter { $0 != name })
     }
@@ -79,7 +81,7 @@ package final class SavedPreviews: Sendable {
 
     // Only names this app gives, only plain files, and never through a link.
     private func remove(_ names: [String]) {
-        let pattern = #"^[0-9a-f]{64}-v[0-9]+\.(raw2?\.none\.((quick_)?raw_[0-9a-f]{64}|(grid_)?edits_[0-9a-f]{32}|grid)|linear\.none\.grid_edits_[0-9a-f]{32})\.jpg$"#
+        let pattern = #"^[0-9a-f]{64}-v[0-9]+\.(raw[23]?\.none\.((quick_)?raw_[0-9a-f]{64}|(grid_)?edits_[0-9a-f]{32}|grid)|linear\.none\.grid_edits_[0-9a-f]{32})\.jpg$"#
         let names = names.filter { $0.range(of: pattern, options: .regularExpression) != nil }
         guard !names.isEmpty, isAlone() else { return }
         let directory = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -142,7 +144,7 @@ extension SavedPreviews {
                 files.append((directory, name, info.st_mtimespec, Int(info.st_size)))
             }
         }
-        try count(folder, root, #"^[0-9a-f]{64}-v[0-9]+\.(raw2?|linear)\.none\.grid_edits_[0-9a-f]{32}\.jpg\z"#)
+        try count(folder, root, #"^[0-9a-f]{64}-v[0-9]+\.(raw[23]?|linear)\.none\.grid_edits_[0-9a-f]{32}\.jpg\z"#)
         if frames >= 0 {
             try count(folder.appending(path: "Reductions"), frames, #"^[0-9a-fA-F]{64}\.frame\z"#)
         }
