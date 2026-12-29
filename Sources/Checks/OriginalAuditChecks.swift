@@ -186,6 +186,13 @@ extension Checks {
         try bytes.write(to: file, options: .atomic)
         let interrupted = try await audit.review(saved, verifyAll: true)
         try expect(interrupted.issues[file] == .changed && interrupted.updates.isEmpty, "Check Originals flags a garbled date")
+        let broken = folder.appending(path: "Already broken.dng")
+        try bytes.write(to: broken)
+        let baseline = try await engine.ingest(broken)
+        try (bytes + [0, 0]).write(to: broken)
+        let rewritten = try await audit.review([baseline], verifyAll: true)
+        try expect(baseline.dngDigest != nil && rewritten.issues.isEmpty && rewritten.updates[broken] != nil,
+                   "a malformed clock at import still lets Check Originals recognise a rewritten DNG")
         // A malformed primary date cannot be rewritten, even with a valid
         // project time. Export the unmodified bytes and name the file.
         guard var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] else {

@@ -378,6 +378,16 @@ extension Imaging {
         return photo
     }
 
+    // Read the same fields as Add from the bytes being verified, never
+    // from a path that may have changed since the read.
+    static func details(_ input: URL, bytes: Data) -> Photo? {
+        autoreleasepool {
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, referenceOptions(input)),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+            return details(input, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
+        }
+    }
+
     static func details(_ input: URL, properties: [CFString: Any], digest: String,
                         photographer: String, correctable: Bool, width: Int, height: Int) -> Photo {
         let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] ?? [:]

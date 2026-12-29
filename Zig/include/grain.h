@@ -316,7 +316,7 @@ int32_t sg_rgb_reduce(const void *context,
 
 // A file from a supported camera whose picture is cut short.
 bool sg_raw_damaged(const uint8_t *bytes, size_t len);
-bool sg_dng_digest(const uint8_t *bytes, size_t len, uint8_t out[32]);
+bool sg_dng_digest(const uint8_t *bytes, size_t len, bool check_clock, uint8_t out[32]);
 
 bool sg_r6_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
 const char *sg_iphone_profile_model(const uint8_t *bytes, size_t len);

@@ -144,7 +144,7 @@ package actor OriginalAudit {
                         }
                         continue
                     }
-                    if let picture = photo.dngDigest, Imaging.dngDigest(url, data) == picture {
+                    if let picture = photo.dngDigest, Imaging.dngDigest(url, data, checking: photo) == picture {
                         updates[url] = Update(photo, actual, picture, current)
                         continue
                     }
