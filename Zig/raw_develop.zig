@@ -370,7 +370,7 @@ fn decode(data: []const u8, frame: *Prepared, options: Input) c_int {
         if (options.detail) return 8;
         const w, const h = input.rotation.size(input.size[0], input.size[1]);
         const iso = dng.sensitivity(input.root) catch 0;
-        const calibrated = input.codec == .info and input.black == 1008 and dng.isZr(input.root);
+        const calibrated = input.codec == .info and !input.estimated and input.black == 1008 and dng.isZr(input.root);
         if (!calibrated and options.imported) return 8;
         frame.* = .{
             .model = if (calibrated) .zr else .nef,

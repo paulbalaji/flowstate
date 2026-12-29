@@ -200,9 +200,9 @@ test "NEF 12-bit F0 takes its prediction from each site in the record" {
     var raw: [8]u16 = undefined;
     // Eight zero differences (11110) in two phases.
     const flat = "\xf7\xbd\xef\x7b\xde";
-    try predict(flat, &record, 4, &raw, 4095, 0);
+    try predict(flat, &record, 4, &raw, 4095);
     try std.testing.expectEqual([8]u16{ 512, 513, 512, 513, 514, 515, 514, 515 }, raw);
-    for (0..flat.len) |n| try std.testing.expectError(error.Truncated, predict(flat[0..n], &record, 4, &raw, 4095, 0));
+    for (0..flat.len) |n| try std.testing.expectError(error.Truncated, predict(flat[0..n], &record, 4, &raw, 4095));
 }
 
 // Nikon predictive streams carry four starting samples in row-phase order.
@@ -229,17 +229,17 @@ fn prefixes(comptime groups: []const []const u4) [1024]jpeg.Code {
     return result;
 }
 
-fn linearise(record: []const u8, curve: *[4096]u16, rows: usize, white: u16) !usize {
+fn linearise(record: []const u8, curve: *[4096]u16, rows: usize, white: u16, order: std.lang.Endian) !usize {
     if (record.len != 624 or record[0] != 'D' or (record[1] != 32 and record[1] != 64) or
-        std.mem.readInt(u16, record[10..12], .little) != 257) return error.UnsupportedNef;
-    const split = std.mem.readInt(u16, record[562..564], .little);
+        std.mem.readInt(u16, record[10..12], order) != 257) return error.UnsupportedNef;
+    const split = std.mem.readInt(u16, record[562..564], order);
     if (split > rows or (white == 16383 and record[1] != 64)) return error.UnsupportedNef;
     // D@ has one quarter as many possible indices as sensor codes.
     const stride: usize = if (record[1] == 64 and white == 4095) 4 else 16;
-    var last = std.mem.readInt(u16, record[12..14], .little);
+    var last = std.mem.readInt(u16, record[12..14], order);
     if (last != 0) return error.InvalidCurve;
     for (0..256) |i| {
-        const next = std.mem.readInt(u16, record[14 + i * 2 ..][0..2], .little);
+        const next = std.mem.readInt(u16, record[14 + i * 2 ..][0..2], order);
         if (next < last or next > white) return error.InvalidCurve;
         for (0..stride) |j| curve[i * stride + j] = @intCast(last + (next - last) * j / stride);
         last = next;
@@ -249,16 +249,20 @@ fn linearise(record: []const u8, curve: *[4096]u16, rows: usize, white: u16) !us
     return if (split == 0) rows else split;
 }
 
-pub fn predict(bytes: []const u8, record: []const u8, w: usize, raw: []u16, white: u16, padding: usize) !void {
+fn predict(bytes: []const u8, record: []const u8, w: usize, raw: []u16, white: u16) !void {
+    return predictOrdered(bytes, record, w, raw, white, .little);
+}
+
+pub fn predictOrdered(bytes: []const u8, record: []const u8, w: usize, raw: []u16, white: u16, order: std.lang.Endian) !void {
     if (w == 0 or w % 2 != 0 or raw.len % w != 0) return error.InvalidDimensions;
-    const lossless = record.len == 46 and std.mem.startsWith(u8, record, "F0") and std.mem.readInt(u16, record[10..12], .little) == 32;
+    const lossless = record.len == 46 and std.mem.startsWith(u8, record, "F0") and std.mem.readInt(u16, record[10..12], order) == @as(u16, if (white == 16383) 34 else 32);
     var curve: [4096]u16 = undefined;
     const rows = raw.len / w;
-    const split = if (lossless) rows else try linearise(record, &curve, rows, white);
+    const split = if (lossless) rows else try linearise(record, &curve, rows, white, order);
     var seed: [2][2]i32 = undefined;
     for (0..4) |i| {
-        const sample = std.mem.readInt(u16, record[2 + 2 * i ..][0..2], .little);
-        if (sample > 4095) return error.InvalidSample;
+        const sample = std.mem.readInt(u16, record[2 + 2 * i ..][0..2], order);
+        if (sample > (if (lossless) white else @as(u16, 4095))) return error.InvalidSample;
         seed[i / 2][i % 2] = sample;
     }
     var scan = jpeg.Scan{ .rest = bytes };
@@ -272,12 +276,12 @@ pub fn predict(bytes: []const u8, record: []const u8, w: usize, raw: []u16, whit
         var prior = seed[y % 2];
         for (raw[y * w ..][0..w], 0..) |*sample, x| {
             const shift = if (y < split) 0 else shifts[try scan.prefix(3)];
-            const value = try scan.difference(false, 10, 12, table);
+            const value = if (lossless and white == 16383) try scan.difference(false, 8, 14, &codes) else try scan.difference(false, 10, 12, table);
             const step = @as(i32, 1) << shift;
             const half = @divTrunc(step, 2);
             const delta = value * step + (if (value < 0) -half else half);
             const prediction = prior[x % 2] + delta;
-            const last: i32 = if (!lossless and white == 4095 and record[1] == 64) 1024 else 4096;
+            const last: i32 = if (lossless) @as(i32, white) + 1 else if (white == 4095 and record[1] == 64) 1024 else 4096;
             const margin: i32 = if (y < split) 0 else 16;
             if (prediction < -margin or prediction >= last + margin) return error.InvalidSample;
             prior[x % 2] = prediction;
@@ -285,16 +289,8 @@ pub fn predict(bytes: []const u8, record: []const u8, w: usize, raw: []u16, whit
             sample.* = if (lossless) @intCast(prediction) else if (prediction >= last) white else curve[@intCast(@max(0, prediction))];
         }
     }
-    // Two extra scan rows can reset each predictor before a run of
-    // zero differences. Check their codes without writing past the sensor.
-    if (padding != 0) {
-        if (padding != 2 or lossless or split != rows or white != 4095) return error.InvalidPadding;
-        for (0..padding * w) |i| {
-            const delta = try scan.difference(false, 10, 12, &curved);
-            if (i % w >= 2 and delta != 0) return error.InvalidPadding;
-        }
-    }
-    try scan.finish();
+    // The TIFF strip can include extra encoded rows or alignment bytes.
+    // Only the declared sensor rows contribute pixels.
 }
 
 // Nikon stores the low-order bits first, including the high bits of
@@ -305,7 +301,7 @@ pub fn packedRows(comptime bits: u5, aligned: bool, bytes: []const u8, w: usize,
     if (w == 0 or w % group != 0 or pixels.len % w != 0) return error.InvalidDimensions;
     const size = w / group * unit;
     const pitch = if (aligned) std.mem.alignForward(usize, size, 16) else size;
-    if (bytes.len != pitch * (pixels.len / w)) return error.InvalidStrip;
+    if (bytes.len < pitch * (pixels.len / w)) return error.InvalidStrip;
     const Block = if (bits == 14) u56 else u24;
     for (0..pixels.len / w) |y| {
         for (0..w / group) |i| {
@@ -339,27 +335,26 @@ test "NEF compressed samples use the file curve and change precision at the spli
     var raw: [4]u16 = undefined;
     // Two unchanged sites, then +33 and -33. Both omit one bit.
     const split = "\xf7\xac\x2b\xff";
-    try predict(split, &record, 2, &raw, 4095, 0);
+    try predict(split, &record, 2, &raw, 4095);
     try std.testing.expectEqual([4]u16{ 64, 64, 97, 31 }, raw);
-    for (0..split.len) |n| try std.testing.expectError(error.Truncated, predict(split[0..n], &record, 2, &raw, 4095, 0));
-    try std.testing.expectError(error.UnsupportedNef, predict(split, record[0..562], 2, &raw, 4095, 0));
+    for (0..split.len) |n| try std.testing.expectError(error.Truncated, predict(split[0..n], &record, 2, &raw, 4095));
+    try std.testing.expectError(error.UnsupportedNef, predict(split, record[0..562], 2, &raw, 4095));
     record[562] = 0;
     record[1] = '@';
-    try predict("\xf7\xbd\xef", &record, 2, &raw, 4095, 0);
+    try predict("\xf7\xbd\xef", &record, 2, &raw, 4095);
     try std.testing.expectEqual([4]u16{ 256, 256, 256, 256 }, raw);
-    // Extra scan rows start with their own predictors and do not
-    // contribute any samples to the output.
-    try predict("\xf7\xbd\xee\xf3\xde", &record, 2, &raw, 4095, 2);
+    // Extra scan rows are outside the image.
+    try predict("\xf7\xbd\xee\xf3\xde", &record, 2, &raw, 4095);
     try std.testing.expectEqual([4]u16{ 256, 256, 256, 256 }, raw);
-    try std.testing.expectError(error.Truncated, predict("\xf7\xbd\xee\xf3", &record, 2, &raw, 4095, 2));
+    try predict("\xf7\xbd\xee\xf3", &record, 2, &raw, 4095);
     // A coarse difference can overshoot the last D@ knot. Saturate,
     // never return a non-linear index as the sensor code.
     record[562] = 1;
     std.mem.writeInt(u16, record[6..8], 992, .little);
-    try predict(split, &record, 2, &raw, 4095, 0);
+    try predict(split, &record, 2, &raw, 4095);
     try std.testing.expectEqual(@as(u16, 4095), raw[2]);
     record[16] = 1;
-    try std.testing.expectError(error.InvalidCurve, predict(split, &record, 2, &raw, 4095, 0));
+    try std.testing.expectError(error.InvalidCurve, predict(split, &record, 2, &raw, 4095));
 }
 
 test "NEF 14-bit compressed strip switches precision at the recorded row" {
@@ -371,6 +366,16 @@ test "NEF 14-bit compressed strip switches precision at the recorded row" {
     record[562] = 1;
     var raw: [4]u16 = undefined;
     // Two unchanged samples, then +258 and -258 with two bits omitted.
-    try predict("\xfb\xeb\x02\xbf", &record, 2, &raw, 16383, 0);
+    try predict("\xfb\xeb\x02\xbf", &record, 2, &raw, 16383);
     try std.testing.expectEqual([4]u16{ 4096, 4096, 5128, 3064 }, raw);
+}
+
+test "NEF ignores storage bytes after the final complete sample" {
+    var raw: [4]u16 = undefined;
+    var bytes: [506]u8 = @splat(0x55);
+    @memcpy(bytes[0..6], "\xff\x1f\x00\x02\xf0\xff");
+    for (1..501) |n| {
+        try packedRows(12, false, bytes[0 .. 6 + n], 2, &raw);
+        try std.testing.expectEqual([4]u16{ 4095, 1, 2, 4095 }, raw);
+    }
 }

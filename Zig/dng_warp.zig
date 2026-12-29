@@ -593,7 +593,7 @@ pub fn zrRatio(bytes: []const u8, offset: usize) !f64 {
 }
 
 const ZrArea = @import("zr_frame.zig").Area;
-pub const ZrLayout = struct { area: ZrArea = ZrArea.fx, rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens, skipped_lens: bool = false };
+pub const ZrLayout = struct { estimated: bool = false, area: ZrArea = ZrArea.fx, rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens, skipped_lens: bool = false };
 
 // Ignore reduced JPEGs and masks. Never infer the sensor from the
 // position of the SubIFD, the model string or the preview dimensions.
@@ -612,7 +612,7 @@ pub fn nefRaw(main: Ifd) !Ifd {
     }
     const raw = sensor orelse return error.UnsupportedNef;
     if (!try raw.matches(259, &.{34713}) or !try raw.matches(262, &.{32803}) or
-        !try raw.matches(277, &.{1}) or raw.find(274) != null or
+        !try raw.matches(277, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02"))
         return error.UnsupportedNef;
     return raw;
@@ -631,7 +631,12 @@ pub fn nefInfo(raw: Ifd) !Ifd {
 pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayout {
     const main = try Ifd.root(data);
     const raw = try nefRaw(main);
-    const rotation = Rotation.fromRoot(main) catch return error.UnsupportedNef;
+    var estimated = false;
+    const rotation = Rotation.fromRoot(main) catch fallback: {
+        if (purpose == .mandatory) return error.UnsupportedNef;
+        estimated = true;
+        break :fallback Rotation.fromRoot(raw) catch .none;
+    };
     const w = word(try raw.read(256, 4, 1), main.order);
     const h = word(try raw.read(257, 4, 1), main.order);
     const records = try nefInfo(raw);
@@ -643,17 +648,25 @@ pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayou
         3 => if (!try raw.matches(258, &.{14})) return error.UnsupportedNef,
         else => return error.UnsupportedNef,
     }
+    const area = activeArea(records, w, h) catch |err| fallback: {
+        if (purpose == .mandatory) return err;
+        estimated = true;
+        break :fallback try ZrArea.checked(w, h, .{ 0, 0, w, h });
+    };
+    const policy: LensPolicy = if (purpose == .mandatory) .mandatory else if (isZr(main)) .zr_profile else .capture;
+    const lens = zrOptics(records, policy) catch |err| {
+        if (policy == .mandatory) return err;
+        return .{ .estimated = estimated, .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .skipped_lens = true, .lens = .{ .shift = @splat(0), .radial = .{ 1, 0, 0, 0 }, .red = @splat(0), .blue = @splat(0) } };
+    };
+    return .{ .estimated = estimated, .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = lens };
+}
+
+fn activeArea(records: Ifd, w: usize, h: usize) !ZrArea {
     const crop = try records.read(11, 7, 14);
     if (!std.mem.startsWith(u8, crop, "0100")) return error.UnsupportedNef;
     var bounds: [4]usize = undefined;
     for (&bounds, 0..) |*value, i| value.* = short(crop[4 + 2 * i ..], .little);
-    const area = try ZrArea.checked(w, h, bounds);
-    const policy: LensPolicy = if (purpose == .mandatory) .mandatory else if (isZr(main)) .zr_profile else .capture;
-    const lens = zrOptics(records, policy) catch |err| {
-        if (policy == .mandatory or (policy == .capture and nefRequiresWarp(data))) return err;
-        return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .skipped_lens = true, .lens = .{ .shift = @splat(0), .radial = .{ 1, 0, 0, 0 }, .red = @splat(0), .blue = @splat(0) } };
-    };
-    return .{ .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = lens };
+    return ZrArea.checked(w, h, bounds);
 }
 
 const LensPolicy = enum { mandatory, zr_profile, capture };
@@ -809,7 +822,8 @@ test "NEF selects the mosaic by tags and validates its own active area" {
     try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .profile));
     put(&data, 80, 100, .little);
     put(info, 300, 5504 * 65536 + 8258, .little);
-    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .profile));
+    try std.testing.expect((try zrLayout(&data, .profile)).estimated);
+    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .mandatory));
     for ([_]u8{ 13, 14 }) |mode| {
         info[310] = mode;
         try std.testing.expectError(error.HighEfficiency, zrLayout(&data, .profile));
@@ -830,7 +844,8 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
     // A full-size active crop on a DX strip would overrun its last row.
     put(&data, 142, 4000, .little);
     put(&data, 154, 2672, .little);
-    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .profile));
+    try std.testing.expectEqual([4]usize{ 0, 0, 4000, 2672 }, (try zrLayout(&data, .profile)).area.active());
+    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .mandatory));
     put(info, 296, 0x00080008, .little);
     put(info, 300, 2656 * 65536 + 3984, .little);
     info[84] = 1;
@@ -1412,4 +1427,17 @@ test "TIFF roots reject truncated and self-referencing camera directories" {
     try std.testing.expectError(error.InvalidOffset, q3Geometry(q3[0..85]));
     put(&q3, 298, 8, .little);
     try std.testing.expectError(error.InvalidOffset, q3Geometry(&q3));
+}
+
+test "NEF a bad crop or orientation leaves a bounded full sensor available" {
+    var data = zrFixture();
+    data[71] = '8';
+    data[42] = 0;
+    for (0..500) |n| {
+        put(data[258..], 300, @intCast(0xffffffff - n), .little);
+        const layout = try zrLayout(&data, .profile);
+        try std.testing.expectEqual(Rotation.none, layout.rotation);
+        try std.testing.expect(layout.estimated);
+        try std.testing.expectEqual([4]usize{ 0, 0, 6064, 4040 }, layout.area.active());
+    }
 }

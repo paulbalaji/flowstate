@@ -9,10 +9,11 @@ const warp = @import("nikon_warp.zig");
 const quantize = @import("warp_probe.zig").quantize;
 const Camera = [3]u16;
 
-const Codec = union(enum) { info, packed14, packed12, predictive: []const u8, predict14: []const u8 };
+const Codec = union(enum) { info, packed14, packed12, predictive: []const u8 };
 
 pub const Metadata = struct {
     codec: Codec = .info,
+    estimated: bool = false,
     size: [2]usize,
     white: u16 = 16383,
     area: frame.Area,
@@ -43,7 +44,7 @@ pub export fn sg_zr_profile_supported(bytes: [*]const u8, len: usize, imported: 
         if ((layout.records.read(5, 7, 84) catch return false)[4] != 2) return false;
     }
     const input = metadata(layout) catch return false;
-    if (input.black != 1008) return false;
+    if (input.estimated or input.black != 1008) return false;
     _ = losslessRecord(input) catch return false;
     return supportsProfile(dng.sensitivity(input.root) catch return false, imported, input.vignette != null);
 }
@@ -67,44 +68,83 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
     // by this decoder must follow its directory and next-IFD pointer.
     const first = 14 + 12 * records.rows.len;
     for (records.rows) |*row| switch (dng.short(row, .little)) {
-        9...11, 13, 14 => if (dng.word(row[8..], .little) < first) return error.InvalidOffset,
+        13, 14 => if (dng.word(row[8..], .little) < first) return error.InvalidOffset,
         else => {},
     };
 
-    const black = try records.read(10, 7, 14);
-    if (!std.mem.startsWith(u8, black, "0100")) return error.UnsupportedNef;
-    const level = dng.short(black[4..], .little);
-    if (level >= 16383) return error.UnsupportedNef;
-    for (1..4) |i| if (dng.short(black[4 + 2 * i ..], .little) != level) return error.UnsupportedNef;
-
-    // R, B, G, G gains. Both green sites have unit gain on this layout.
-    const gains = try records.read(9, 7, 36);
+    var estimated = layout.estimated;
+    const level = blackLevel(records, true, 14) catch fallback: {
+        estimated = true;
+        break :fallback 0;
+    };
+    const neutral = asShot(records, true) catch fallback: {
+        estimated = true;
+        break :fallback [3]f64{ 1, 1, 1 };
+    };
     const bounds = layout.area.active();
     return .{
         .size = .{ bounds[2], bounds[3] },
         .black = level,
+        .estimated = estimated,
         .area = layout.area,
         .rotation = layout.rotation,
         .root = layout.root,
         .raw = layout.raw,
         .records = records,
         .lens = layout.lens,
-        .neutral = try asShot(gains),
+        .neutral = neutral,
         .skipped_lens = layout.skipped_lens,
         .vignette = vignetteInfo(records) catch null,
     };
 }
 
-// Cameras before NEFInfo 1.3 put sensor levels, crop and compression
+// Cameras before NEFInfo 1.2 put sensor levels, crop and compression
 // in the EXIF MakerNote. Its TIFF offsets are relative to its own header.
 fn makerRecords(root: dng.Ifd) !dng.Ifd {
     const exif = try dng.Ifd.init(root.data, root.order, dng.word(try root.read(34665, 4, 1), root.order));
     const note = exif.find(37500) orelse return error.UnsupportedNef;
     const payload = try exif.read(37500, 7, dng.word(note[4..], exif.order));
-    if (!std.mem.startsWith(u8, payload, "Nikon\x00\x02\x11\x00\x00")) return error.UnsupportedNef;
-    const maker = try dng.Ifd.root(payload[10..]);
-    if (maker.order != .little) return error.UnsupportedNef;
-    return maker;
+    if (!std.mem.startsWith(u8, payload, "Nikon\x00\x02") or payload.len < 10) return error.UnsupportedNef;
+    return dng.Ifd.root(payload[10..]);
+}
+
+fn blackLevel(records: dng.Ifd, info: bool, precision: u16) !u16 {
+    const levels = if (info) blk: {
+        const record = try records.read(10, 7, 14);
+        if (!std.mem.startsWith(u8, record, "0100")) return error.UnsupportedNef;
+        break :blk record[4..];
+    } else try records.read(0x3d, 3, 4);
+    const level = dng.short(levels, records.order);
+    for (1..4) |i| if (dng.short(levels[2 * i ..], records.order) != level) return error.UnsupportedNef;
+    // The older black record uses 14-bit units even for 12-bit samples.
+    if (level >= (if (precision == 12) @as(u16, 16380) else 16383)) return error.UnsupportedNef;
+    return if (precision == 12) level / 4 else level;
+}
+
+fn olderArea(maker: dng.Ifd, root: dng.Ifd, w: usize, h: usize) !frame.Area {
+    if (maker.read(0x45, 3, 4)) |crop| {
+        var active: [4]usize = undefined;
+        for (&active, 0..) |*v, i| v.* = dng.short(crop[i * 2 ..], maker.order);
+        if (frame.Area.checked(w, h, active)) |area| return area else |_| {}
+    } else |_| {}
+    if (root.find(272)) |entry| {
+        const name = root.read(272, 2, dng.word(entry[4..], root.order)) catch "";
+        if (@import("camera_profiles.zig").nefCrop(name, w, h)) |crop| return frame.Area.checked(w, h, crop) else |_| {}
+    }
+    return frame.Area.checked(w, h, .{ 0, 0, w, h });
+}
+
+fn outputSize(maker: dng.Ifd, area: frame.Area) [2]usize {
+    const bounds = area.active();
+    const size = [2]usize{ bounds[2], bounds[3] };
+    const smaller = maker.read(0x46, 3, 2) catch return size;
+    const sw = dng.short(smaller, maker.order);
+    const sh = dng.short(smaller[2..], maker.order);
+    // Rounding both active edges to Bayer cells can change the aspect by a pixel.
+    const x = sw * size[1];
+    const y = sh * size[0];
+    if (sw < 64 or sh < 64 or sw > size[0] or sh > size[1] or @max(x, y) - @min(x, y) > @max(size[0], size[1])) return size;
+    return .{ sw, sh };
 }
 
 fn older(data: []const u8) !Metadata {
@@ -117,7 +157,7 @@ fn older(data: []const u8) !Metadata {
     // The compression label is optional on early NEFs. The predictor
     // record is authoritative. Without one require an exact packed strip.
     const mode: u16 = if (maker.find(0x93) != null)
-        dng.short(try maker.read(0x93, 3, 1), .little)
+        dng.short(try maker.read(0x93, 3, 1), maker.order)
     else if (maker.find(0x96)) |entry|
         switch (dng.word(entry[4..], maker.order)) {
             46 => 3,
@@ -125,16 +165,18 @@ fn older(data: []const u8) !Metadata {
             else => return error.UnsupportedNef,
         }
     else if (precision == 14) 10 else 6;
+    if (maker.find(0x93) == null and maker.find(0x96) == null) {
+        // Without a label, never mistake a damaged predictive stream for packed samples.
+        const bytes = dng.word(try raw.read(279, 4, 1), raw.order);
+        const row = @as(usize, w) * precision / 8;
+        const pitch = if (precision == 14 or raw.find(0xc7d5) != null) std.mem.alignForward(usize, row, 16) else row;
+        if ((precision != 14 and precision != 12) or w > 12000 or h > 12000 or bytes != pitch * h) return error.UnsupportedNef;
+    }
     const codec: Codec = switch (mode) {
         13, 14 => return error.HighEfficiency,
         10 => if (precision == 14 and maker.find(0x96) == null) .packed14 else return error.UnsupportedNef,
         6 => if (precision == 12 and maker.find(0x96) == null) .packed12 else return error.UnsupportedNef,
         3, 4 => blk: {
-            if (precision == 14 and mode == 3) {
-                const record = try maker.read(0x96, 7, 46);
-                if (!frame.supported(record)) return error.UnsupportedNef;
-                break :blk .{ .predict14 = record };
-            }
             if (precision != 12 and precision != 14) return error.UnsupportedNef;
             const record = try maker.read(0x96, 7, if (mode == 3) 46 else 624);
             if (!std.mem.startsWith(u8, record, if (mode == 3) "F0" else "D")) return error.UnsupportedNef;
@@ -142,66 +184,38 @@ fn older(data: []const u8) !Metadata {
         },
         else => return error.UnsupportedNef,
     };
-    const rows = dng.word(try raw.read(278, 4, 1), raw.order);
-    if (rows < h or (rows != h and (mode != 4 or rows - h != 2)) or !try raw.matches(284, &.{1})) return error.UnsupportedNef;
-
-    // The older black record always uses 14-bit units, even for 12-bit samples.
-    const levels = try maker.read(0x3d, 3, 4);
-    const level = dng.short(levels, .little);
-    if (level >= 16380) return error.UnsupportedNef;
-    for (1..4) |i| if (dng.short(levels[2 * i ..], .little) != level) return error.UnsupportedNef;
-    const gains = try maker.read(12, 5, 4);
-    const bounds = if (maker.find(0x45) != null) blk: {
-        const crop = try maker.read(0x45, 3, 4);
-        var active: [4]usize = undefined;
-        for (&active, 0..) |*v, i| v.* = dng.short(crop[i * 2 ..], .little);
-        break :blk active;
-    } else blk: {
-        const entry = root.find(272) orelse return error.UnsupportedNef;
-        const name = try root.read(272, 2, dng.word(entry[4..], root.order));
-        break :blk try @import("camera_profiles.zig").nefCrop(name, w, h);
-    };
-    const area = try frame.Area.checked(w, h, bounds);
-    var size = [2]usize{ bounds[2], bounds[3] };
-    if (maker.find(0x46) != null) {
-        const smaller = try maker.read(0x46, 3, 2);
-        const sw = dng.short(smaller, .little);
-        const sh = dng.short(smaller[2..], .little);
-        if (sw != 0 or sh != 0) {
-            // Rounding the active edges to whole Bayer cells can change
-            // the aspect by a pixel. Map each output axis independently.
-            const x = sw * size[1];
-            const y = sh * size[0];
-            if (sw < 64 or sh < 64 or sw > size[0] or sh > size[1] or @max(x, y) - @min(x, y) > @max(size[0], size[1])) return error.UnsupportedNef;
-            size = .{ sw, sh };
-        }
-    }
-
-    const optics = if (raw.find(0xc7d5) != null) try dng.nefInfo(raw) else null;
+    const area = try olderArea(maker, root, w, h);
+    const optics = dng.nefInfo(raw) catch null;
     const lens = if (optics) |info| dng.zrOptics(info, .capture) catch null else null;
-    if (lens == null and dng.nefRequiresWarp(data)) return error.UnsupportedNef;
     return .{
         .area = area,
-        .size = size,
-        .rotation = try Rotation.fromRoot(root),
+        .size = outputSize(maker, area),
+        .rotation = Rotation.fromRoot(root) catch Rotation.fromRoot(raw) catch .none,
         .root = root,
         .raw = raw,
         .records = maker,
         .codec = codec,
         .lens = lens orelse .{ .shift = @splat(0), .radial = .{ 1, 0, 0, 0 }, .red = @splat(0), .blue = @splat(0) },
         .skipped_lens = lens == null,
-        .neutral = try asShot(gains),
-        .black = if (precision == 12) level / 4 else level,
+        .neutral = asShot(maker, false) catch .{ 1, 1, 1 },
+        .black = blackLevel(maker, false, precision) catch 0,
         .white = if (precision == 12) 4095 else 16383,
         .vignette = if (optics) |info| vignetteInfo(info) catch null else null,
     };
 }
 
-fn asShot(gains: []const u8) ![3]f64 {
-    const red = try ratio(gains, 0);
-    const blue = try ratio(gains, 8);
-    if (red < 1 or red > 16 or blue < 1 or blue > 16 or try ratio(gains, 16) != 1 or try ratio(gains, 24) != 1)
-        return error.UnsupportedNef;
+fn asShot(records: dng.Ifd, info: bool) ![3]f64 {
+    // R, B, G, G gains. The MakerNote uses its own TIFF byte order.
+    const gains = if (info) try records.read(9, 7, 36) else try records.read(12, 5, 4);
+    var values: [4]f64 = undefined;
+    for (&values, 0..) |*value, i| {
+        const n = dng.word(gains[8 * i ..], records.order);
+        const d = dng.word(gains[8 * i + 4 ..], records.order);
+        if (d == 0) return error.UnsupportedNef;
+        value.* = @as(f64, @floatFromInt(n)) / @as(f64, @floatFromInt(d));
+    }
+    const red, const blue, const green, const second_green = values;
+    if (red < 1 or red > 16 or blue < 1 or blue > 16 or green != 1 or second_green != 1) return error.UnsupportedNef;
     return .{ 1 / red, 1, 1 / blue };
 }
 
@@ -274,14 +288,14 @@ pub fn decodeStrip(input: Metadata, payload: []const u8, raw: []u16) !void {
     const area = input.area;
     if (raw.len != area.w * area.h) return error.InvalidDimensions;
     switch (input.codec) {
-        .info => try frame.decode(area, payload, try losslessRecord(input), raw),
-        .predict14 => |record| try frame.decode(area, payload, record, raw),
+        .info => {
+            const record = try input.records.read(14, 7, 52);
+            if (!std.mem.startsWith(u8, record, "0100F0")) return error.UnsupportedNef;
+            try frame.predictOrdered(payload, record[4..50], area.w, raw, input.white, .little);
+        },
         .packed14 => try frame.packedRows(14, true, payload, area.w, raw),
         .packed12 => try frame.packedRows(12, input.raw.find(0xc7d5) != null, payload, area.w, raw),
-        .predictive => |record| {
-            const rows = dng.word(try input.raw.read(278, 4, 1), input.raw.order);
-            try frame.predict(payload, record, area.w, raw, input.white, rows - area.h);
-        },
+        .predictive => |record| try frame.predictOrdered(payload, record, area.w, raw, input.white, input.records.order),
     }
 }
 
@@ -365,10 +379,16 @@ fn corrected(allocator: std.mem.Allocator, area: frame.Area, camera: []const Cam
     const shading = if (vignette) |*v| v else null;
     const projection = Projection{ .source = camera.ptr, .sensor = area, .optics = lens, .shading = shading, .mode = compression };
     const project = @import("warp_probe.zig").correct;
-    if (compression == .general)
-        try project(allocator, crop, width, &projection, Projection.rows, quantize)
-    else
-        try project(allocator, crop, width, &projection, Projection.rows, scaleWhite);
+    if (compression == .general) {
+        project(allocator, crop, width, &projection, Projection.rows, quantize) catch |err| {
+            if (err != error.InvalidLensCorrection) return err;
+            // A bad projection must not leave a partially warped image.
+            for (0..height) |y| {
+                const start = (area.top + y) * area.w + area.left;
+                @memcpy(crop[y * width ..][0..width], camera[start..][0..width]);
+            }
+        };
+    } else try project(allocator, crop, width, &projection, Projection.rows, scaleWhite);
     return crop;
 }
 
@@ -414,10 +434,10 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     try std.testing.expectError(error.UnsupportedNef, vignetteInfo(records));
     dng.zrPair(v, 96, 3, 8);
 
-    // Unsupported shading is optional. Green and black levels are not.
+    // Unknown gains and black levels cannot use the calibrated path.
     for ([_]usize{ 190, 212 }) |offset| {
         info[offset] ^= 1;
-        try std.testing.expectError(error.UnsupportedNef, metadata(layout));
+        try std.testing.expect((try metadata(layout)).estimated);
         info[offset] ^= 1;
     }
     for ([_]usize{ 54, 66, 78, 94, 110, 126, 134 }) |offset| {
@@ -433,5 +453,5 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     info[18] = 49;
     try std.testing.expect((try metadata(layout)).vignette == null);
     info[30] = 49;
-    try std.testing.expectError(error.InvalidOffset, metadata(layout));
+    try std.testing.expect((try metadata(layout)).estimated);
 }

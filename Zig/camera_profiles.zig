@@ -169,8 +169,11 @@ pub fn find(camera: []const u8, format: []const u8) ?*const Calibration {
 // These MakerNotes predate the active-area record. Centred margins
 // inferred from the sensor raster and the full-size camera JPEG.
 pub fn nefCrop(name: []const u8, w: usize, h: usize) ![4]usize {
-    const Entry = struct { name: []const u8, width: usize, height: usize, left: usize };
+    const Entry = struct { name: []const u8, width: usize, height: usize, left: usize, top: usize = 8 };
     const entries = [_]Entry{
+        .{ .name = "NIKON D600", .width = 6080, .height = 4028, .left = 32, .top = 6 },
+        .{ .name = "NIKON D700", .width = 4288, .height = 2844, .left = 16, .top = 6 },
+        .{ .name = "NIKON D3", .width = 4288, .height = 2844, .left = 16, .top = 6 },
         .{ .name = "NIKON D810", .width = 7380, .height = 4928, .left = 10 },
         .{ .name = "NIKON D5600", .width = 6016, .height = 4016, .left = 8 },
         .{ .name = "NIKON D3300", .width = 6016, .height = 4016, .left = 8 },
@@ -178,7 +181,7 @@ pub fn nefCrop(name: []const u8, w: usize, h: usize) ![4]usize {
     for (entries) |entry| {
         if (w != entry.width or h != entry.height) continue;
         if (name.len == entry.name.len + 1 and name[entry.name.len] == 0 and @import("std").mem.eql(u8, name[0..entry.name.len], entry.name))
-            return .{ entry.left, 8, w - 2 * entry.left, h - 16 };
+            return .{ entry.left, entry.top, w - 2 * entry.left, h - 2 * entry.top };
     }
     return error.UnsupportedNef;
 }
