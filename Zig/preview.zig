@@ -923,6 +923,7 @@ pub const Preview = struct {
         if (plan.native) {
             if (self.frame) |frame| {
                 data.sensor = sensorSteps(frame);
+                data.sensor[0] = @intCast(frame.sensorIndex(self.source.x, self.source.y));
                 flags |= packed_sensor;
             } else {
                 src = 1;
@@ -1290,14 +1291,14 @@ pub export fn sg_preview_local(s: *const d.Settings) bool {
     return s.masks == null and s.highlights == 0 and s.shadows == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0 and s.grain == 0;
 }
 
-// The caller owns a full, upright page allocation. RAW starts from
-// packed camera samples and RGB from already decoded working light.
+// The caller owns the upright output pages. A RAW section still reads
+// the original sensor plane. RGB starts in decoded working light.
 // Keep the original intact for a second submission if the first fails.
 pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
     const w = pic.width;
     const h = pic.height;
     const frame = if (source) |src| src.frame else null;
-    const samples = if (frame) |f| std.mem.sliceAsBytes(f.colour.storage[0 .. w * h]) else null;
+    const samples = if (frame) |f| std.mem.sliceAsBytes(f.colour.storage[0 .. f.width * f.height]) else null;
     var input: [*]f32 = undefined;
     var pixels: [*]Pixel = undefined;
     var tables: *Tables = undefined;
@@ -1308,10 +1309,25 @@ pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
     defer plan.masks.deinit();
     try plan.masks.encode(s, w, h, if (frame) |f| f.meter else .{});
     var picture = Preview{ .metal = metal, .tables = tables, .output = pixels, .width = w, .height = h, .edge = pic.full_long_edge, .frame = frame, .linear = false };
+    picture.source = .{ .x = pic.origin[0], .y = pic.origin[1], .width = w, .height = h };
     try picture.colour(&plan, if (source) |src| src.settings else .{}, s, 1, false);
-    _ = try plan.spatial(w, h, pic.full_long_edge, s);
-    if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
     var seconds: f64 = 0;
+    // A single RAW colour pass reads independent samples. Submit it in
+    // bands so a screen draw can run before the full plane is ready.
+    if (frame != null and plan.count == 1) {
+        const pass = &plan.passes[0];
+        var y: usize = 0;
+        while (y < h) : (y += 256) {
+            if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
+            pass.origin[1] = @intCast(y);
+            pass.extent[1] = @intCast(@min(h - y, 256));
+            try picture.submit(&plan, &seconds, null);
+        }
+        plan.count = 0;
+    }
+    _ = try plan.spatial(w, h, @max(w, h), s);
+    if (plan.count == 0) return;
+    if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
     try picture.submit(&plan, &seconds, null);
 }
 

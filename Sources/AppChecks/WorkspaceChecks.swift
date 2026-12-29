@@ -1482,7 +1482,7 @@ let menuCheck = "--check-menu"
         // The list and backup have been written. A changed sidecar stops the old file being retired.
         let side = URL(fileURLWithPath: source.path + "-shm")
         try Data([0]).write(to: side)
-        let projects = EarlierProject.$reached.withValue({ if $0 == .backedUp { try? Data([0, 0]).write(to: side) } }) { Projects() }
+        let projects = EarlierProject.$reached.withValue({ if $0 == .listed { try? Data([0, 0]).write(to: side) } }) { Projects() }
         try waitFor("The move never stopped") { !projects.opening }
         guard projects.message?.contains("file changed") == true else { throw Failure("The move ignored the changed file") }
         projects.open(other)
@@ -3844,7 +3844,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard let context = CGContext(data: nil, width: 768, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
           let image = context.makeImage() else { throw Failure("Heal fixture") }
-    let guide = try HealGuide(image, width: 768, height: 512)
+    let guide = try HealGuide.Source(image, width: 768, height: 512)
     let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
     let view = HealInput.SpotView(frame: rect)
     window.contentView = view

@@ -160,9 +160,10 @@ void sg_spots_release(struct sg_spots *);
 // before releasing. No concurrent readers during choose.
 int32_t sg_spots_choose(struct sg_spots *, size_t index, const float *guide,
                         size_t count, size_t w, size_t h, size_t full_edge, size_t *failed);
-// Detect once per picture, then map one float per pixel to grey at each threshold.
-int32_t sg_spot_contrast(const float *rgb, size_t count, size_t w, size_t h, float *plane);
-int32_t sg_visualise_spots(const float *plane, size_t count, float threshold, uint8_t *grey);
+// One contrast value per pixel, measured once from the edited RGB guide.
+int32_t sg_spot_contrast(const float *rgb, size_t count, size_t w, size_t h, float *contrast);
+// Threshold 0..1. One output byte per contrast value.
+int32_t sg_visualise_spots(const float *contrast, size_t count, float threshold, uint8_t *plane);
 
 typedef struct { double x, y; } sg_spot_point;
 typedef struct { size_t width, height; const sg_develop_settings *settings; uint32_t orientation; } sg_spot_view;

@@ -289,8 +289,9 @@ typedef struct { uint32_t x, y, right, bottom; } sg_brush_region;
 bool sg_rgb_texture(sg_preview *preview, const sg_rgb_settings *settings, void *target, sg_brush_region *reuse);
 
 // Same Develop stages for a finished RGB picture. Source and output are
-// tightly packed ProPhoto RGBA16 with premultiplied alpha and must not
-// overlap. Geometry moves the alpha too, no other edit changes it. Query
+// tightly packed ProPhoto RGBA16 with premultiplied alpha. They may
+// start at the same address, but must otherwise be disjoint. All reads
+// finish before encoding. Geometry alone moves the alpha. Query
 // sg_develop_size for the output dimensions.
 // 0 = success, 1 = null, 2 = invalid layout, 5 = memory, 7 = processing,
 // 8 = invalid settings, 9 = cancelled. Discard output on failure.

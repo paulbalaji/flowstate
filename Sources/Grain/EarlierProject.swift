@@ -10,7 +10,7 @@ package enum EarlierProject {
     private static let suffixes = ["-journal", "-wal", "-shm"]
 
     /// Checks stop or hold the move here, on the worker.
-    package enum Step { case copied, published, listed, backedUp, unlocked }
+    package enum Step { case copied, published, backedUp, listed, unlocked }
     @TaskLocal package static var reached: @Sendable (Step) -> Void = { _ in }
 
     package static func exists(in home: URL) -> Bool {
@@ -18,13 +18,14 @@ package enum EarlierProject {
         return lstat(home.appending(path: name).path, &info) == 0 || errno != ENOENT
     }
 
-    @concurrent package static func move(_ list: ProjectList, to folder: URL) async throws -> ProjectList {
+    @concurrent package static func move(_ list: ProjectList, to folder: URL,
+                                         flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> ProjectList {
         let source = list.folder.deletingLastPathComponent().appending(path: name)
-        do { return try convert(source, list, folder) }
+        do { return try convert(source, list, folder, flush) }
         catch { throw Failure("Couldn’t move \(name) to \(folder.lastPathComponent). \(error.localizedDescription)") }
     }
 
-    private static func convert(_ source: URL, _ list: ProjectList, _ folder: URL) throws -> ProjectList {
+    private static func convert(_ source: URL, _ list: ProjectList, _ folder: URL, _ flush: (Int32) throws -> Void) throws -> ProjectList {
         let manager = FileManager.default
         let changed = Failure("The file changed during the copy. Try again.")
         let busy = Failure("Quit the other copy of flowstate and try again.")
@@ -88,23 +89,49 @@ package enum EarlierProject {
                     return lstat(file.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG && !FileStamp(info).placeholder
                         && !Catalogue.needsRecovery(file) && manager.contentsEqual(atPath: copy.path, andPath: file.path)
                 }
-                // The backup comes last. It still matches after the project is edited or renamed.
+                // The backup still matches after the project is edited or renamed.
                 let backup = files.first { $0.wholeMatch(of: /Photos( [0-9]+)? Backup( [0-9]+)?\.flowstate/) != nil && identical($0) }
                 // A restored catalogue can have its backup but no project. Follow
                 // the bookmark first so a rename never creates a second copy.
-                let missing = list.records.first {
-                    $0.file.deletingLastPathComponent().path == folder.path &&
-                        backup?.hasPrefix($0.name + " Backup") == true && ProjectList.look(for: $0) == .missing
+                let prior = list.records.first {
+                    $0.file.deletingLastPathComponent().path == folder.path && backup?.hasPrefix($0.name + " Backup") == true
                 }
-                if list.hasEarlier || backup == nil || missing != nil {
-                    let found = files.first { $0.wholeMatch(of: /Photos( [0-9]+)?\.flowstate/) != nil && identical($0) }
+                let place = prior.map { ProjectList.look(for: $0) }
+                var saved = [list.file]
+                if let backup { saved.append(folder.appending(component: backup)) }
+                // A stop between backup and listing leaves an identical, unlisted project.
+                // A renamed, edited project can also have a backup but no matching name.
+                let needsProject = list.hasEarlier || backup == nil || place == .missing
+                let found = needsProject || prior == nil ? files.first {
+                    $0.wholeMatch(of: /Photos( [0-9]+)?\.flowstate/) != nil && identical($0)
+                } : nil
+                if needsProject || found != nil {
                     let project = try found.map { folder.appending(component: $0) } ?? publish(copy, as: "Photos", in: folder)
                     reached(.published)
-                    try list.replaceEarlier(with: project, replacing: missing?.id)
-                    reached(.listed)
-                    if backup == nil { _ = try publish(copy, as: project.deletingPathExtension().lastPathComponent + " Backup", in: folder) }
+                    saved.append(project)
+                    if backup == nil { saved.append(try publish(copy, as: project.deletingPathExtension().lastPathComponent + " Backup", in: folder)) }
                     reached(.backedUp)
-                }
+                    try list.replaceEarlier(with: project, replacing: place == .missing ? prior?.id : nil)
+                    reached(.listed)
+                } else if case .ready(let project, _) = place { saved.append(project) }
+                // Rename makes the names visible. Flush their contents and directory
+                // entries before retirement, including on a retry after a failed flush.
+                do {
+                    // Pictures or the home folder can be a link. Resolve the
+                    // folder, but never follow a replacement link at the file.
+                    for url in saved {
+                        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath()
+                        let file = try FolderDiscovery.openLocal(parent.appending(component: url.lastPathComponent))
+                        defer { try? file.close() }
+                        try flush(file.fileDescriptor)
+                    }
+                    for url in Set(saved.map { $0.deletingLastPathComponent() }) {
+                        let directory = try FolderDiscovery.openLocal(url.resolvingSymlinksInPath(), directory: true)
+                        defer { try? directory.close() }
+                        do { try flush(directory.fileDescriptor) }
+                        catch POSIXError.EINVAL, POSIXError.ENOTSUP {} // Some drives can only flush files.
+                    }
+                } catch { return list }
             } else { try list.replaceEarlier(with: nil) }
         } else { try list.replaceEarlier(with: nil) }
         // A read-only source may stay. The checked project and backup already count.

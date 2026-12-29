@@ -16,6 +16,7 @@
 - `FLOWSTATE_HOME` isolates the project list, previews, settings and suggested project folder for checks.
 - Before 1.0, `EarlierProject` gives SQLite a private copy of the earlier database and its journal. SQLite copies every page and checks integrity. Missing paint stays a warning on the affected photo.
 - The wall hides the earlier entry but saves it until a checked project takes its place. Only then, with a separate backup, can the old file go. A link leaves its target intact. Read-only originals stay in place.
+- Publishing a name does not put it on disk. Flush the project, backup and list before removing the earlier file, and their folders where supported. On a write error, keep the earlier file and retry on the next start.
 - On restart, reuse byte-identical copies without recovery files. To check, interrupt the move after publication and reopen. There should be one project, one backup and no unfinished copy.
 - Consolidating a journal releases the file lock. If the earlier file changed in place, leave it for the next start to check again. A restore can arrive in that gap.
 - Export checks the hash of the original before it renders. A photo whose drive is gone can still show its saved preview.
@@ -25,7 +26,7 @@
 
 Export starts from the original. [EngineFrame](../Sources/Grain/Engine.swift) hands the RAW bytes to `sg_raw_prepare` in [raw_develop.zig](../Zig/raw_develop.zig). JPEG, HEIC, PNG and TIFF go through [rgb_develop.zig](../Zig/rgb_develop.zig) after Core Image has converted their colour. An unsupported or damaged file gives an error. There is no second decoder.
 
-[Heal](../Zig/spots.zig) repairs the photo before anything else reads it, after colour noise reduction and before the tone guides are measured. Fit, 100%, thumbnails and export therefore need no repair step of their own. [Glow](../Zig/glow.zig) comes after Highlights and Shadows and before colour, curves, detail and crop.
+[Heal](../Zig/spots.zig) repairs the photo after colour noise reduction and before the tone guides are measured. Follow edges reads the untouched original first. Fit, 100%, thumbnails and export therefore need no repair step of their own. [Glow](../Zig/glow.zig) comes after Highlights and Shadows and before colour, curves, detail and crop.
 
 Moving one RAW repair starts from a copy of the unmodified plane. Keep the previous codes for independent targets. Replay overlapping targets and later repairs that read them in order, starting from both the old and new positions. Show Spots measures contrast once per edited preview. Threshold only changes how that contrast maps to grey.
 

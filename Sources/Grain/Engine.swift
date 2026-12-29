@@ -48,7 +48,7 @@ package final class EngineFrame: @unchecked Sendable {
     package let originalSize: CGSize
     var nativeEdge: Int { Int(max(originalSize.width, originalSize.height)) }
     private let asShot: sg_raw_settings
-    let colour: RawColour
+    private(set) var colour: RawColour
     let repairs: RepairRecord?
     // A filtered or repaired plane borrows its source's calibration.
     private let source: EngineFrame?
@@ -75,7 +75,7 @@ package final class EngineFrame: @unchecked Sendable {
         return Failure("Couldn’t finish this photo. Try again.")
     }
 
-    init(_ raw: Data, exporting colour: RawColour = RawColour()) throws {
+    init(_ raw: Data) throws {
         try Task.checkCancellation()
         var frame: OpaquePointer?, w = 0, h = 0
         var input = sg_raw_input()
@@ -101,19 +101,28 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_release(frame)
             throw Failure("Could not read this photo’s white balance.")
         }
-        if colour.amount > 0 {
-            let result = sg_raw_export_colour(frame, colour.amount, colour.detail, colour.smoothness)
-            guard result == 0 else {
-                sg_raw_release(frame)
-                if result == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
-                throw Failure("Could not reduce colour noise in this RAW photo.")
-            }
-        }
         source = nil
-        self.colour = colour
+        colour = RawColour()
         repairs = nil
         originalSize = CGSize(width: w, height: h)
         (handle, width, height, asShot) = (frame, w, h, settings)
+    }
+
+    // Bind the strokes while this private decode still has its original samples.
+    // Export can then replace those samples in place without keeping a second RAW.
+    static func forExport(_ raw: Data, edits: Edits, imaging: Imaging) throws -> (EngineFrame, MaskSet?) {
+        let frame = try EngineFrame(raw)
+        try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
+        let masks = try imaging.brushMasks(edits, on: frame)
+        let colour = edits.rawColour
+        if colour.amount > 0 {
+            try Task.checkCancellation()
+            let result = sg_raw_export_colour(frame.handle, colour.amount, colour.detail, colour.smoothness)
+            if result == SG_RAW_GRAPHICS_FAILURE { throw graphicsFailure() }
+            guard result == 0 else { throw Failure("Could not reduce colour noise in this RAW photo.") }
+            frame.colour = colour
+        }
+        return (frame, masks)
     }
 
     private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int, filtered: RawColour? = nil,
@@ -321,26 +330,33 @@ package actor EngineQueue {
     private struct Cache {
         // The reduced frame as decoded, and its latest repairs.
         var frames = [(digest: String, frame: EngineFrame, repaired: EngineFrame?)]()
-        var drag: (digest: String, source: EngineFrame?)?
         var failures = [String: String]()
         var unsupported = Set<String>()
     }
     private nonisolated let cache = OSAllocatedUnfairLock(initialState: Cache())
     // Keep only the current decoded original alongside the reduced neighbours.
-    private var original: (digest: String, frame: EngineFrame)?
-    // The original digest is checked by retainOnly. Virtual copies of the
-    // same file and edits made while offline still need their own checks.
-    private final class Pan {
-        var id: Photo.ID?
-        let edits: Edits
+    // A section and its guides borrow this exact frame, including noise
+    // reduction and repairs. Replacing the frame drops both in one step.
+    private struct Original {
         let digest: String
+        let frame: EngineFrame
+        var fitOnly = false
+        var section: (rect: CGRect, preview: PicturePreview)?
+        var guides: NativeGuides?
+        var light: PicturePreview?
+    }
+    private var original: Original?
+
+    // A developed pan also belongs to one virtual copy and set of edits.
+    private final class Pan {
+        var source: Photo.RenderID?
+        let edits: Edits
         let painted: CGImage?
         var scene = sg_scene()
 
         init(_ photo: Photo, painted: CGImage? = nil) {
-            id = photo.id
+            source = photo.renderID
             edits = photo.edits
-            digest = photo.digest
             self.painted = painted
             if painted != nil { PhotoBudget.detail(from: 0, to: bytes) }
         }
@@ -359,14 +375,14 @@ package actor EngineQueue {
     private var pan: Pan?
     private var underPressure = false
 
-    package var hasPanDetail: Bool { pan?.id != nil && (pan?.scene.pixels != nil || pan?.painted != nil) }
-    package nonisolated var hasDragSource: Bool { cache.withLock { $0.drag?.source != nil } }
+    package var hasPanDetail: Bool { pan?.source != nil && (pan?.scene.pixels != nil || pan?.painted != nil) }
+    package var hasOriginal: Bool { original != nil }
 
     // Unmapping a large section on the detail queue delays live edits.
     // Drop its key now and free the pixels at the next settled request.
     package func invalidatePan() {
         if pan?.painted != nil { endPan() }
-        else { pan?.id = nil }
+        else { pan?.source = nil }
     }
 
     package func endPan() { pan = nil }
@@ -374,76 +390,69 @@ package actor EngineQueue {
     package func memoryPressure(_ active: Bool) {
         underPressure = active
         reductions.memoryPressure(active)
-        if active { endPan(); trackDrag(nil) }
-    }
-
-    // Smaller Macs normally discard the decode after Fit. The draft owns
-    // at most one unfiltered plane. Ending it also disarms an unfinished read.
-    package nonisolated func trackDrag(_ digest: String?, keeping current: String? = nil) {
-        let previous = cache.withLock { cache -> EngineFrame? in
-            if let current, cache.drag?.digest == current { return nil }
-            defer { cache.drag = digest.map { ($0, nil) } }
-            return cache.drag?.source
+        if active {
+            endPan()
+            // Native detail must still work if the drive has gone away.
+            if original?.fitOnly == true { retainOnly(nil) }
         }
-        // Unmapping the original must not hold up readers of the cache.
-        withExtendedLifetime(previous) {}
     }
 
-    private var finished: (digest: String, size: CGSize, samples: PictureSamples)?
-    private var repaired: (record: RepairRecord, samples: PictureSamples)?
+    private struct Finished {
+        let digest: String
+        let size: CGSize
+        let samples: PictureSamples
+        var repaired: (record: RepairRecord, samples: PictureSamples)?
+    }
+    private var finished: Finished?
 
     // Compare, Navigator and thumbnails can share the last two Fit results.
-    private var fits = [(digest: String, edits: Edits, image: CGImage)]()
-    private var guides: NativeGuides?
+    private var fits = [(source: Photo.RenderID, edits: Edits, image: CGImage)]()
     private var preparingGuides = false
 
     package func prepareGuides(_ photo: Photo, rect: CGRect) async {
-        guard let original, original.digest == photo.digest, original.frame.suits(photo.edits), !Task.isCancelled, !preparingGuides else { return }
+        guard let frame = decoded(photo.digest), frame.suits(photo.edits), !Task.isCancelled, !preparingGuides else { return }
         preparingGuides = true
         defer { preparingGuides = false }
-        if guides?.rect != rect || guides?.edits != photo.edits {
-            guides = nil
-            let result = await NativeGuides.prepare(original.frame, edits: photo.edits, rect: rect)
-            guard !Task.isCancelled, self.original?.frame === original.frame else { return }
-            guides = result
+        if original?.guides?.rect != rect || original?.guides?.edits != photo.edits {
+            original?.guides = nil
+            let result = await NativeGuides.prepare(frame, edits: photo.edits, rect: rect)
+            guard !Task.isCancelled, original?.frame === frame else { return }
+            original?.guides = result
         }
         // Finite windows can answer a drag before the scene maps arrive.
         // A cancelled preparation resumes here on the next idle request.
-        await guides?.complete()
+        await original?.guides?.complete()
     }
 
     package func guidedImage(_ photo: Photo, rect: CGRect) throws -> CGImage? {
-        guard original?.digest == photo.digest, original?.frame.suits(photo.edits) == true, let guides, guides.rect == rect else { return nil }
+        guard decoded(photo.digest)?.suits(photo.edits) == true, let guides = original?.guides, guides.rect == rect else { return nil }
         return try guides.image(photo.edits)
     }
 
-    private var section: (rect: CGRect, preview: PicturePreview)?
     // The whole photo at Fit, whose light every glowing section shares.
-    private var light: PicturePreview?
-
     private func light(for photo: Photo) throws -> PicturePreview? {
         guard photo.edits.glow?.active == true, let whole = frame(photo) else { return nil }
-        if light?.camera !== whole {
-            light = nil
-            light = try PicturePreview(whole)
+        if original?.light?.camera !== whole {
+            original?.light = nil
+            original?.light = try PicturePreview(whole)
         }
-        return light
+        return original?.light
     }
 
     // Navigator and histogram may still be rendering Fit on Imaging.
     // Draw the section on the original's serial queue, sharing the
     // thread-safe context and immutable pipelines of the visible frame.
     package func dragDetail(_ photo: Photo, rect: CGRect, over base: CanvasFrame) throws -> CanvasFrame? {
-        guard original?.digest == photo.digest, original?.frame.colour == photo.edits.rawColour, max(rect.width, rect.height) <= 4096 else { return nil }
+        guard let source = decoded(photo.digest), source.colour == photo.edits.rawColour,
+              max(rect.width, rect.height) <= 4096 else { return nil }
         // Moving a repair changes only the pixels under it.
-        if original?.frame.suits(photo.edits) == false { _ = try native(photo) }
-        guard let original else { return nil }
-        if section?.rect != rect { section = (rect, try PicturePreview(original.frame, region: rect)) }
+        let frame = try source.suits(photo.edits) ? source : native(photo)
+        if original?.section?.rect != rect { original?.section = (rect, try PicturePreview(frame, region: rect)) }
         let glow = try light(for: photo)
         let image: CIImage
-        if let live = try section?.preview.section(photo.edits, light: glow, device: base.texture.device) {
+        if let live = try original?.section?.preview.section(photo.edits, light: glow, device: base.texture.device) {
             image = live
-        } else if let guides, guides.rect == rect,
+        } else if let guides = original?.guides, guides.rect == rect,
                   let live = try guides.texture(photo.edits, light: glow, device: base.texture.device) {
             image = live
         } else if let tile = try guidedImage(photo, rect: rect) {
@@ -453,19 +462,18 @@ package actor EngineQueue {
         return try CanvasFrame(renderer: base.renderer, context: base.context, image: image)
     }
 
-    // The native photo and its live drag stay available, even offline.
+    // The native photo stays available, even offline.
     func trimCaches(keeping photo: Photo?) {
-        fits.removeAll { $0.digest != photo?.digest || $0.edits != photo?.edits }
+        fits.removeAll { $0.source != photo?.renderID || $0.edits != photo?.edits }
         cache.withLock { cache in
             cache.frames.removeAll { $0.digest != photo?.digest || $0.frame.colour != photo?.edits.rawColour }
         }
     }
 
     package func retainOnly(_ digest: String?) {
-        trackDrag(nil, keeping: digest)
-        if original?.digest != digest { guides = nil; section = nil; light = nil; original = nil }
-        if finished?.digest != digest { finished = nil; repaired = nil }
-        if pan?.digest != digest { endPan() }
+        if original?.digest != digest { original = nil }
+        if finished?.digest != digest { finished = nil }
+        if digest == nil || pan?.source?.digest != digest { endPan() }
     }
 
     // A slider change cancels the old tile, but still needs the same
@@ -473,6 +481,13 @@ package actor EngineQueue {
     func prepareOriginal(_ photo: Photo) throws {
         try Task.checkCancellation()
         _ = try native(photo)
+    }
+
+    // Lend a matching native frame to one Fit draw. Never replace the
+    // current photo or retain a second original for the brush.
+    func paintedSource(_ photo: Photo) -> EngineFrame? {
+        guard let frame = decoded(photo.digest), frame.suits(photo.edits) else { return nil }
+        return frame
     }
 
     // A brush may outlive the view. Check the file even on a hit, and let
@@ -490,7 +505,7 @@ package actor EngineQueue {
               let size = frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000,
               let frame = try? await Self.openForZoom(photo),
               !Task.isCancelled, !underPressure, original == nil else { return }
-        original = (photo.digest, frame)
+        original = Original(digest: photo.digest, frame: frame)
     }
 
     @concurrent private static func openForZoom(_ photo: Photo) async throws -> EngineFrame {
@@ -502,21 +517,24 @@ package actor EngineQueue {
 
     private func decoded(_ digest: String) -> EngineFrame? {
         if let original, original.digest == digest { return original.frame }
-        return cache.withLock { $0.drag?.digest == digest ? $0.drag?.source : nil }
+        return nil
     }
 
     private func native(_ photo: Photo, keep: Bool = true) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
         let frame: EngineFrame
         if let source = decoded(photo.digest) {
-            if source.suits(photo.edits) { return source }
-            if keep { endPan(); guides = nil; section = nil }
+            if source.suits(photo.edits) {
+                if keep { original?.fitOnly = false }
+                return source
+            }
+            if keep { endPan() }
             frame = try source.applying(photo.edits)
         } else {
             frame = try EngineFrame(Imaging.verifiedOriginal(photo)).applying(photo.edits)
         }
         try Task.checkCancellation()
-        if keep, frame.width * frame.height <= 65_000_000 { original = (photo.digest, frame) }
+        if keep, frame.width * frame.height <= 65_000_000 { original = Original(digest: photo.digest, frame: frame) }
         return frame
     }
 
@@ -524,7 +542,7 @@ package actor EngineQueue {
     // can still answer a new drag from its reduced frame.
     func fit(_ photo: Photo, keep: Bool, imaging: Imaging, picture: CIImage?) throws -> CGImage? {
         try Task.checkCancellation()
-        if let match = fits.last(where: { $0.digest == photo.digest && $0.edits == photo.edits }) {
+        if let match = fits.last(where: { $0.source == photo.renderID && $0.edits == photo.edits }) {
             return match.image
         }
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
@@ -549,16 +567,14 @@ package actor EngineQueue {
         }
         try Task.checkCancellation()
         if fits.count == 2 { fits.removeFirst() }
-        fits.append((photo.digest, photo.edits, image))
+        fits.append((photo.renderID, photo.edits, image))
         return image
     }
 
     private func rawFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) throws -> CGImage? {
         guard frame.needsFit || photo.needsCropFit else { return nil }
         try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
-        let masks = try imaging.brushMasks(photo.edits, frame.width, frame.height) {
-            CIImage(cgImage: try frame.image(Edits(), edge: 0, geometryOnly: false))
-        }
+        let masks = try imaging.brushMasks(photo.edits, on: frame)
         return try frame.image(photo.edits, edge: 2048, geometryOnly: false, prepared: masks)
     }
 
@@ -594,18 +610,21 @@ package actor EngineQueue {
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
     func prepare(_ photo: Photo, memory: UInt64) async throws -> EngineState {
-        // Fit only needs the reduced frame. On smaller Macs leave room for
-        // the export instead of holding a second full original for a zoom.
+        // The original audit needs only the as-shot balance. It must not
+        // replace another photo's open detail when a drive reconnects.
+        if photo.pendingBalance { return try await reduce(photo, retain: .none).state }
+        // On smaller Macs keep the unfiltered source and reduce directly
+        // into Fit. Only native detail needs a second full-size plane.
         let keep = memory >= 16 << 30
         if !keep { retainOnly(photo.digest) }
-        return try await reduce(photo, keep: keep).state
+        return try await reduce(photo, retain: keep ? .native : .fit).state
     }
 
     // Finish a tile that has already waited for stillness while we have
     // the original. Never hold it across the delay or evict Develop's.
     func prepareThumbnail(_ photo: Photo, refiningWith imaging: Imaging?) async throws -> CGImage? {
         try await yieldToScreen()
-        guard let original = try await reduce(photo, keep: false, refiningWith: imaging).original, let imaging,
+        guard let original = try await reduce(photo, retain: .none, refiningWith: imaging).original, let imaging,
               photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.book == nil,
               let fit = try rawFit(photo, original, imaging) else { return nil }
         return try imaging.gridImage(fit)
@@ -620,7 +639,11 @@ package actor EngineQueue {
         try Task.checkCancellation()
     }
 
-    private func reduce(_ photo: Photo, keep: Bool, refiningWith imaging: Imaging? = nil) async throws -> (state: EngineState, original: EngineFrame?) {
+    // An immediate thumbnail and Fit both skip refinement. Only Fit may
+    // keep the unfiltered frame for the first slider adjustment.
+    private enum Retention { case none, fit, native }
+
+    private func reduce(_ photo: Photo, retain: Retention, refiningWith imaging: Imaging? = nil) async throws -> (state: EngineState, original: EngineFrame?) {
         try Task.checkCancellation()
         if frame(photo) != nil { return (.ready, nil) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
@@ -634,7 +657,7 @@ package actor EngineQueue {
             if held == nil, let stored = reductions.read(photo, stamp: stamp) {
                 full = nil
                 frame = stored
-                if keep { retainOnly(photo.digest) }
+                if retain == .native { retainOnly(photo.digest) }
             } else {
                 var plain = photo.edits
                 plain.repairs = nil
@@ -651,14 +674,14 @@ package actor EngineQueue {
                 } else if imaging == nil, let held {
                     // Only a settled or zoomed request needs a new native plane.
                     source = held
-                } else if imaging == nil, !keep {
-                    // Without a native cache, filter straight into Fit.
+                } else if imaging == nil, retain != .native {
                     source = try EngineFrame(Imaging.verifiedOriginal(photo))
-                    if !underPressure, source.width * source.height <= 65_000_000 {
-                        cache.withLock { if $0.drag?.digest == photo.digest { $0.drag?.source = source } }
+                    if retain == .fit, !underPressure, source.width * source.height <= 65_000_000 {
+                        try Task.checkCancellation()
+                        original = Original(digest: photo.digest, frame: source, fitOnly: true)
                     }
                 } else {
-                    source = try native(photo, keep: keep)
+                    source = try native(photo, keep: retain == .native)
                 }
                 full = imaging == nil ? nil : source
                 frame = try source.preview(plain)
@@ -838,15 +861,13 @@ extension Imaging {
     }
 
     nonisolated func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
-                 format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb, prepared: MaskSet? = nil) throws -> CGImage {
+                             prepared: MaskSet? = nil) throws -> CGImage {
         try Task.checkCancellation()
         try Self.checkMemory(frame.width, frame.height, memory: memory)
-        let prepared = try geometryOnly ? nil : prepared ?? brushMasks(edits, frame.width, frame.height) {
-            CIImage(cgImage: try frame.image(Edits(), edge: 0, geometryOnly: false))
-        }
+        let prepared = try geometryOnly ? nil : prepared ?? brushMasks(edits, on: frame)
         let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly, prepared: prepared)
         try Task.checkCancellation()
-        return try context.convert(image, format: format, space: outputSpace)
+        return try context.convert(image, format: .RGBA8, space: Self.rgb)
     }
 
     // The same edits on a finished RGB picture. Its native edge tells the engine
@@ -857,18 +878,20 @@ extension Imaging {
         let width = Int(picture.extent.width), height = Int(picture.extent.height)
         try Self.checkMemory(width, height, memory: memory)
         let image = try autoreleasepool {
-            let bytes = width * height * 8
-            let pages = try Self.allocatePages(bytes)
-            defer { munmap(pages, bytes) }
-            let source = pages.bindMemory(to: UInt16.self, capacity: bytes / 2)
-            try renderProPhoto(picture, width, source)
-            try edits.repairs?.apply(to: source, width: width, height: height, nativeEdge: nativeEdge)
             let prepared = try geometryOnly ? nil : brushMasks(edits, width, height) { picture }
             return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, prepared: prepared) { develop in
                 try (geometryOnly ? Edits() : edits).withPictureSettings(develop) { settings in
                     settings.cancelled = Self.cancelled(width, height)
                     return try Self.engineImage(width, height, develop, alpha: true) { output, w, h in
-                        sg_rgb_look(source, width, height, max(nativeEdge, width, height), &settings, output.baseAddress, w, h)
+                        // The last stage writes only after all input reads, including
+                        // alpha and a possible Metal retry. Reuse the full-size pages.
+                        guard let target = output.baseAddress else { return 2 }
+                        let temporary = width * height > w * h ? try PictureSamples(width: width, height: height) : nil
+                        defer { withExtendedLifetime(temporary) {} }
+                        let source = temporary?.pixels ?? target
+                        try renderProPhoto(picture, width, source)
+                        try edits.repairs?.apply(to: source, width: width, height: height, nativeEdge: nativeEdge)
+                        return sg_rgb_look(source, width, height, max(nativeEdge, width, height), &settings, target, w, h)
                     }
                 }
             }
@@ -977,7 +1000,7 @@ extension EngineQueue {
     func region(_ photo: Photo, rect: CGRect, imaging: Imaging, picture: CIImage?, panning: Bool) throws -> CGImage? {
         try Task.checkCancellation()
         retainOnly(photo.digest)
-        if let pan, pan.id != photo.id || pan.edits != photo.edits || pan.edits.masks?.book !== photo.edits.masks?.book {
+        if let pan, pan.source != photo.renderID || pan.edits != photo.edits || pan.edits.masks?.book !== photo.edits.masks?.book {
             endPan()
         }
         // Brush and Subject already need the full finished picture. Keep
@@ -1017,14 +1040,14 @@ extension EngineQueue {
                 try imaging.renderProPhoto(decoded, Int(dimensions.width), samples.pixels)
                 try Task.checkCancellation()
                 guard try stamp.refreshed(photo.url, digest: photo.digest) != nil else { throw Failure("Original changed since import.") }
-                finished = (photo.digest, dimensions, samples)
+                finished = Finished(digest: photo.digest, size: dimensions, samples: samples)
             }
-            guard let finished else { return nil }
-            size = finished.size
-            if photo.edits.repairs != repaired?.record {
-                repaired = nil
+            guard let samples = finished?.samples, let dimensions = finished?.size else { return nil }
+            size = dimensions
+            if photo.edits.repairs != finished?.repaired?.record {
+                finished?.repaired = nil
                 if let record = photo.edits.repairs {
-                    repaired = (record, try finished.samples.repairing(record, width: Int(size.width), height: Int(size.height)))
+                    finished?.repaired = (record, try samples.repairing(record, width: Int(size.width), height: Int(size.height)))
                 }
             }
         }
@@ -1041,12 +1064,12 @@ extension EngineQueue {
         let result = try photo.edits.withEngineSettings(edge: 0, raw: camera != nil) { develop in
             pixels.withUnsafeMutableBytes { buffer in
                 let target = buffer.bindMemory(to: UInt16.self).baseAddress
-                let samples = repaired?.samples ?? finished?.samples
+                let samples = finished?.repaired?.samples ?? finished?.samples
                 func draw(_ scene: UnsafeMutablePointer<sg_scene>?) -> Int32 {
                     if let camera {
                         var raw = camera.settings(photo.edits)
                         raw.develop = develop
-                        let maps = guides.flatMap { $0.camera === camera && $0.edits == photo.edits ? $0 : nil }
+                        let maps = original?.guides.flatMap { $0.camera === camera && $0.edits == photo.edits ? $0 : nil }
                         return withExtendedLifetime(maps) {
                             sg_native_region(camera.handle, &raw, nil, nil, w, h, box, target, scene, maps?.handle)
                         }

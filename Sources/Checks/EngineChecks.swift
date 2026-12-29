@@ -212,12 +212,13 @@ extension Checks {
         let small = Imaging(previews: previews, memory: 8 << 30)
         var drag = photo
         drag.edits.finishing?.chroma = 37
-        small.engine.trackDrag(photo.digest)
-        try expect(try await small.prepareEngine(drag) == .ready && small.engine.hasDragSource, "Colour Noise holds the unfiltered RAW during a drag")
-        small.engine.trackDrag(nil)
-        try expect(!small.engine.hasDragSource, "release drops the unfiltered RAW")
+        try expect(try await small.prepareEngine(drag) == .ready, "Colour Noise prepares on a small Mac")
+        try expect(await small.engine.hasOriginal, "Fit keeps its decode for the first adjustment")
         drag.edits.finishing?.chroma = 62
-        try expect(try await small.prepareEngine(drag) == .ready && !small.engine.hasDragSource, "a late preview cannot keep the RAW again")
+        try expect(try await small.prepareEngine(drag) == .ready, "the next reduction uses the open RAW")
+        await small.engine.memoryPressure(true)
+        try expect(await !small.engine.hasOriginal, "memory pressure releases the open RAW")
+        await small.engine.memoryPressure(false)
 
         _ = try await small.nativeImage(photo, rect: first, pan: true)
         try expect(await !small.engine.hasPanDetail, "an 8 GB Mac keeps no extra section")
@@ -262,6 +263,60 @@ extension Checks {
         try expect(await !viewer.engine.hasPanDetail, "leaving the photo drops the section")
     }
 
+    // Drawing a filmstrip tile uses the canvas queue. It must never adopt
+    // the current photo's prepared section, even at the same coordinates.
+    private static func thumbnailDetail(_ original: Photo, neighbour: Photo, previews: URL) async throws {
+        let viewer = Imaging(previews: previews, memory: 8 << 30)
+        var a = original, b = neighbour
+        a.edits.finishing = FinishingEdits()
+        a.edits.finishing?.chroma = 0
+        a.edits.exposure = 0.6
+        b.edits = a.edits
+        let rect = CGRect(x: 400, y: 400, width: 640, height: 480)
+        let fit = try await viewer.canvas(a, revision: 0)
+        try await viewer.prepareOriginal(a, rect: rect)
+        guard try await viewer.engine.dragDetail(a, rect: rect, over: fit) != nil else { throw Failure("Missing first section") }
+        _ = try await viewer.thumbnail(b)
+        try expect(viewer.hasEngineFrame(b), "the neighbouring tile prepared its RAW")
+        try expect(try await viewer.engine.dragDetail(b, rect: rect, over: fit) == nil,
+                   "a thumbnail cannot borrow the open photo's 100% section")
+        try expect(try await viewer.engine.dragDetail(a, rect: rect, over: fit) != nil,
+                   "the open photo keeps its 100% section after a neighbouring tile")
+        b.edits.white = nil
+        b.edits.warmth = 10
+        try expect(b.pendingBalance, "neighbour needs its as-shot balance")
+        try expect(try await viewer.prepareEngine(b) == .ready, "the original audit resolved the neighbour")
+        try expect(try await viewer.engine.dragDetail(a, rect: rect, over: fit) != nil,
+                   "a background white balance check leaves the open original in place")
+    }
+
+    static func paintedMask(_ photo: Photo, follow: Bool) throws -> MaskRecord? {
+        guard let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" }) else { throw Failure("No Exposure") }
+        let brush = try BrushSession(recording: photo, width: 900, height: 600, target: .new)
+        try brush.down(BrushTip(radius: 0.08, feather: 0.3, flow: 1, followEdges: follow))
+        try brush.input(CGPoint(x: 300, y: 230), in: CGSize(width: 900, height: 600))
+        return try MaskSet.apply(.slide(mask: 0, slider: exposure.id, -3), to: brush.lift().edits.masks).record
+    }
+
+    private static func followEdges(_ original: Photo, previews: URL) async throws {
+        let viewer = Imaging(previews: previews, memory: 24 << 30)
+        var photo = original
+        photo.edits.finishing = FinishingEdits()
+        photo.edits.finishing?.chroma = 70
+        photo.edits.masks = try paintedMask(photo, follow: true)
+        let tip = BrushTip(radius: 0.08, feather: 0.3, flow: 1, followEdges: true)
+        let size = CGSize(width: 900, height: 600)
+        let more = try await viewer.brush(photo, target: .paint(0, 0))
+        try more.down(tip)
+        try more.input(CGPoint(x: 450, y: 300), in: size)
+        let held = try more.preview(edge: 2048)
+        let small = try more.preview(edge: 315)
+        photo = try more.lift()
+        let lifted = try await viewer.canvas(photo, revision: 0)
+        try expect(try await pixels(held) == pixels(lifted), "Follow Edges stays put on a RAW after lifting")
+        try await compareCanvas([(small, try await viewer.preview(photo, edge: 315))], clipping: false)
+    }
+
     // At high ISO the grid draws a quicker, slightly noisier picture. Loupe once
     // kept it if the grid came first.
     private static func noisyPreviewChecks(_ record: [String: Any], folder: URL) async throws {
@@ -272,6 +327,15 @@ extension Checks {
         record["digest"] = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         var photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
         photo.edits = photo.initialEdits
+        let other = folder.appending(path: "neighbour.dng"), copy = data + [0]
+        try copy.write(to: other)
+        record["url"] = other.absoluteString
+        record["digest"] = SHA256.hash(data: copy).map { String(format: "%02x", $0) }.joined()
+        let neighbour = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+        let detail = folder.appending(path: "detail")
+        try FileManager.default.createDirectory(at: detail, withIntermediateDirectories: false)
+        try await followEdges(photo, previews: detail)
+        try await thumbnailDetail(photo, neighbour: neighbour, previews: detail)
         var files = [Data]()
         for add in [true, false] {
             let previews = folder.appending(path: UUID().uuidString)
@@ -562,6 +626,33 @@ extension Checks {
 
     }
 
+    static func checkRAWWhites(_ photo: Photo, engine: Imaging, folder root: URL) async throws {
+        let folder = root.appending(path: "Whites")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let reference = Imaging(previews: folder)
+        func reduced(_ picture: Photo, _ file: String) async throws -> CGImage {
+            let developed = try await engine.preview(picture, edge: 2048)
+            let saved = folder.appending(path: file)
+            try await reference.savePreview(developed, for: picture, to: saved)
+            // Read the large JPEG directly. A preview request prefers the separate
+            // thumbnail, which was reduced before JPEG encoding.
+            guard let image = Imaging.read(saved, edge: 640) else { throw Failure("Missing Whites reference") }
+            return image
+        }
+        var brighter = photo
+        brighter.edits.basic = BasicEdits()
+        brighter.edits.basic?.whites = 30
+        let name = photo.camera.trimmingCharacters(in: .whitespaces)
+        let plain = try await reduced(photo, "plain.jpg")
+        let expected = try await reduced(brighter, "whites.jpg")
+        try expect(try difference(plain, expected).size > 0.01, "\(name) Whites change the reduced RAW")
+        let grid = try await engine.thumbnail(brighter)
+        await engine.tilesSaved()
+        let off = try difference(grid.image, expected).size
+        try expect(grid.source == .rendered && off < 0.01, "\(name) thumbnails use RAW Whites, \(off) of 255 off")
+    }
+
     /// Scripts/real_files.py compares the numbers of one photo with the last release instead of a limit.
     static let realFile = CommandLine.arguments.dropFirst().first == "--real-file"
 
@@ -643,21 +734,7 @@ extension Checks {
         let opened = started.duration(to: clock.now)
         // A noisy photo's file is reduced after developing, so this comparison doesn't fit it.
         if !engine.needsFit(photo) {
-            // Shrink the RAW render through the same JPEG encoding as a saved preview.
-            // Applying finished-picture Whites to the neutral thumbnail gives different pixels.
-            var brighter = photo
-            brighter.edits.basic = BasicEdits()
-            brighter.edits.basic?.whites = 30
-            let developed = try await engine.preview(brighter, edge: 2048)
-            let reference = Imaging(previews: folder)
-            guard let saved = reference.engineProxy(photo) else { throw Failure("Missing preview name") }
-            var options = ExportOptions()
-            options.quality = 0.94
-            try await reference.writeRenderedJPEG(developed, to: saved, options: options)
-            let grid = try await engine.preview(brighter, edge: 640)
-            let expected = try await reference.preview(photo, edge: 640)
-            // The two images can hold the same pixels in a different channel order.
-            try expect(try difference(grid, expected).size < 0.01, "\(name) thumbnails use RAW Whites")
+            try await checkRAWWhites(photo, engine: engine, folder: folder)
         }
         func time(_ change: (inout Edits) -> Void) async throws -> String {
             var times = [Duration]()
