@@ -105,8 +105,19 @@ extension Edits {
     // RAW temperature and tint are absolute. A finished picture has only
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
-                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false) throws -> (edits: [Edits], skipped: Int) {
-        var values = try applying(to: photos.map(\.edits), groups: groups, previous: previous)
+                          preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false,
+                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (edits: [Edits], skipped: Int) {
+        var targets = photos.map(\.edits), protected = preservingBalance
+        // As Shot has no stored axes. A single slider needs the recipient's
+        // other value. Never open a RAW on the main thread to find it.
+        if fromRaw, let old = previous?.white, let white,
+           (old.temperature == white.temperature) != (old.tint == white.tint) {
+            for i in photos.indices where photos[i].isRaw && targets[i].white == nil {
+                if !photos[i].pendingBalance, let own = asShot(photos[i]) { targets[i].white = own }
+                else { protected.insert(photos[i].id) }
+            }
+        }
+        var values = try applying(to: targets, groups: groups, previous: previous)
         // Only transfers between photos combine local work. Internal group
         // restoration (including Undo and panel comparisons) still replaces it.
         if previous == nil {
@@ -126,16 +137,27 @@ extension Edits {
             // A relative RAW adjustment belongs to the offline original.
             // Copy it only once its own As Shot value has been resolved.
             let pending = fromRaw && relativeBalance
-            for i in photos.indices where pending || photos[i].isRaw != fromRaw || preservingBalance.contains(photos[i].id) {
+            for i in photos.indices where pending || photos[i].isRaw != fromRaw || protected.contains(photos[i].id) {
                 let target = photos[i].edits
-                values[i].white = photos[i].isRaw ? target.white : nil
-                values[i].warmth = photos[i].isRaw ? 0 : target.warmth
-                values[i].tint = photos[i].isRaw ? nil : target.tint
+                values[i].white = target.white
+                values[i].warmth = target.warmth
+                values[i].tint = target.tint
                 skipped += 1
             }
         }
-        // A turn alone leaves each photo its own crop.
-        if let origin, previous.map({ $0.framing != framing }) ?? groups.contains(.crop) {
+        // Straightening an existing frame alone uses each recipient's own
+        // crop, even when that photo still shows the whole original.
+        if let old = previous?.framing, let framing, old.rect == framing.rect, old.angle != framing.angle {
+            for i in photos.indices {
+                guard let size = photos[i].cropSize else { continue }
+                let shown = values[i].turns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)
+                let own = photos[i].edits.cropFrame(photo: shown)
+                let turned = own.turned(to: framing.angle)
+                if photos[i].edits.framing == nil || turned.centre != own.centre || turned.size != own.size {
+                    values[i].setCrop(turned)
+                }
+            }
+        } else if let origin, previous.map({ $0.framing != framing }) ?? groups.contains(.crop) {
             for i in photos.indices {
                 var item = photos[i]
                 item.edits = values[i]

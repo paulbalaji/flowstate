@@ -59,6 +59,13 @@ extension Checks {
             try expect(reverse.skipped == 1 && reverse.edits[0].white == negative.edits.white,
                        "mixed sync leaves the RAW balance alone")
         }
+        var cooler = negative.edits
+        cooler.white?.temperature = 3900
+        let loaded = try negative.edits.applying(to: [raw], fromRaw: true, groups: [], previous: cooler,
+                                                 asShot: { _ in WhiteBalance(4700, -20) })
+        try expect(loaded.edits[0].white == WhiteBalance(4100, -20), "Temp keeps another RAW’s As Shot tint")
+        let unknown = try negative.edits.applying(to: [raw], fromRaw: true, groups: [], previous: cooler)
+        try expect(unknown.skipped == 1 && unknown.edits[0] == raw.edits, "skip Temp if the other tint is unknown")
         try expect(try await engine.prepareEngine(raw) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
         try await checkRefused(raw, reason: unsupported, engine: engine, folder: folder)
 

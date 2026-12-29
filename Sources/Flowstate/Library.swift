@@ -347,7 +347,7 @@ final class Library {
     func saveGesture(_ photo: Photo, _ edits: Edits) {
         guard edits != photo.edits else { return }
         if isGone(photo) { change([photo.id]) { $0.edits = edits } }
-        else { commit(photo, edits) }
+        else { commit(photo, edits, gesture: true) }
     }
 
     func cropPreview(_ photo: Photo, showFullFrame: Bool = false) -> Photo {
@@ -1413,7 +1413,7 @@ final class Library {
         commit(photo, snapshot.edits)
     }
 
-    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false) {
+    func commit(_ photo: Photo, _ edits: Edits, reset: Bool = false, gesture: Bool = false) {
         guard !reset || keepTool() else { return }
         endPreview()
         // A held pin still owns its staged position while an unrelated
@@ -1422,7 +1422,10 @@ final class Library {
         before = false
         let sync = sg_sync_selection(workspace, selected.contains(photo.id))
         if sync && !reset {
-            apply(edits, raw: photo.isRaw, to: selected, from: photo)
+            // A slider can start or finish exactly at As Shot. Compare
+            // the values it displayed, but keep As Shot on the active photo.
+            let resolve = gesture && photo.edits.white != edits.white && (photo.edits.white == nil || edits.white == nil)
+            apply(edits, raw: photo.isRaw, to: selected, from: photo, asShot: resolve ? engineFrame(photo)?.asShotWhite : nil)
         } else {
             guard !sync || canEdit(photo) else { reportSkipped(1); return }
             updateEdits(sync ? selected : [photo.id]) { item in
@@ -1434,7 +1437,7 @@ final class Library {
     }
 
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
-               from source: Photo? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "") {
+               from source: Photo? = nil, asShot: WhiteBalance? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "") {
         if let source, !canEdit(source) { reportSkipped(1); return }
         guard canChangeSelection else { return }
         let all = model.positions(targets), online = all.filter { canEdit(photos[$0]) }
@@ -1452,9 +1455,14 @@ final class Library {
             // A drive may have reconnected while Sync was open. Keep the
             // white balances the dialogue promised to leave alone.
             let pending = sheet == .syncSettings ? sheetPendingBalance : []
-            let (values, skipped) = try edits.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
-                                                       groups: groups, previous: source?.edits, preservingBalance: pending,
-                                                       cropOf: made, preset: preset)
+            var previous = source?.edits, change = edits
+            if let asShot {
+                if previous?.white == nil { previous?.white = asShot }
+                if change.white == nil { change.white = asShot }
+            }
+            let (values, skipped) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
+                                                        groups: groups, previous: previous, preservingBalance: pending,
+                                                        cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite })
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
             if let source { replacements[source.id] = edits }
             updateEdits(Set(replacements.keys)) { photo in
