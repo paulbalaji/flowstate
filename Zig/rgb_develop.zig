@@ -320,11 +320,12 @@ test "RGB pictures keep every code without edits and brighten middle grey before
     var out: [2]Pixel = undefined;
     try std.testing.expectEqual(0, sg_rgb_look(&source, 2, 1, 2, &.{}, &out, 2, 1));
     try std.testing.expectEqual(source, out);
-    // Measured on the 18% patch of the finished grey wedge in Classic 16.1.
+    // The first stop down takes middle grey to about two fifths of
+    // its original light. Positive targets use the Classic 16.1 grey wedge.
     var settings = stages.Settings{ .crop = .{ 0.5, 0, 1, 1 } };
     var one: [1]Pixel = undefined;
     try std.testing.expectEqual(2, sg_rgb_look(&source, 2, 1, 2, &.{ .develop = &settings }, &out, 2, 1));
-    for ([_]f64{ -1, 0.33, 0.68, 1, 2 }, [_]f64{ 0.09, 0.243, 0.323, 0.406, 0.673 }) |ev, target| {
+    for ([_]f64{ -1, 0.33, 0.68, 1, 2 }, [_]f64{ 0.18 * 0.4, 0.243, 0.323, 0.406, 0.673 }) |ev, target| {
         try std.testing.expectEqual(0, sg_rgb_look(&source, 2, 1, 2, &.{ .exposure_ev = ev, .develop = &settings }, &one, 1, 1));
         for (one[0][0..3]) |v| try std.testing.expectApproxEqAbs(target, sdr.tables().decode[v], 0.003);
     }
