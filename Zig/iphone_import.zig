@@ -444,8 +444,11 @@ pub const Start = struct {
             .right => .{ row, w - 1 - col },
             else => .{ col, row },
         };
-        const sw, const sh = p.turn.size(w, h);
-        return colourStart(self.field, capture, (2 * x + 1) * self.field.width / (2 * sw), (2 * y + 1) * self.field.height / (2 * sh), gain, self.iso, self.field.tuning);
+        // The map uses fractions of the image. Evaluate the centre of
+        // this sample, without snapping to a native pixel on reductions.
+        var field = self.field;
+        field.width, field.height = p.turn.size(w, h);
+        return colourStart(field, capture, x, y, gain, self.iso, field.tuning);
     }
 };
 
