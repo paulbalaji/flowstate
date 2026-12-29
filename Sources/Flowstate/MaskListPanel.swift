@@ -332,6 +332,7 @@ private extension MaskItem {
 
 private struct MaskNameField: View {
     let done: (String?) -> Void
+    @Environment(\.isEnabled) private var enabled
     @ViewState private var text: String
     @ViewState private var finished = false
     @ViewState private var editing = false
@@ -351,7 +352,7 @@ private struct MaskNameField: View {
         OpeningField(text: $text, editing: $editing, placeholder: "Mask name",
                      submit: { finish(text) }, cancel: { finish(nil) })
             .accessibilityLabel("Mask name")
-            .onChange(of: editing) { _, now in if !now { finish(text) } }
+            .onChange(of: editing) { _, now in if !now, enabled { finish(text) } }
     }
 }
 

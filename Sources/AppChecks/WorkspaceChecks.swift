@@ -2429,12 +2429,12 @@ func menuStep(_ name: String) {
     }
 }
 
-@MainActor private func typeAfterError(_ lib: Library, in window: NSWindow) throws {
+@MainActor private func typeAfterError(_ lib: Library, in window: NSWindow, keys: [(UInt16, String)] = [(35, "p"), (23, "5")]) throws {
     lib.error = "Could not read the photo"
     let view = SpokenView(reading: window)
     try waitFor("The error did not open") { view.contains("OK") }
     // A busy main thread can deliver all three keys before the next view update.
-    for (code, text) in [(UInt16(53), "\u{1b}"), (35, "p"), (23, "5")] {
+    for (code, text) in [(UInt16(53), "\u{1b}")] + keys {
         guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code) else { throw Failure("No key event") }
@@ -2537,9 +2537,44 @@ func menuStep(_ name: String) {
         try empty.write("x")
         try typeAfterError(empty.lib, in: empty.window)
         try waitFor("Typing after Escape missed \(field)") { empty.typed == "xp5" }
+        if sheet == .album {
+            let name = (empty.window.firstResponder as? NSTextView)?.delegate as? NSTextField
+            try typeAfterError(empty.lib, in: empty.window, keys: [(0, "a"), (36, "\r")])
+            try waitFor("Return overtook the last letter in the collection name") {
+                empty.lib.sheet == nil ? empty.lib.albums.contains("xp5a") : name?.stringValue == "xp5a"
+            }
+            if empty.lib.sheet == nil { continue }
+        }
+        if sheet == .credit {
+            // The dialogue closes before its editor can take the queued p and 5.
+            let photo = empty.lib.active
+            try typeAfterError(empty.lib, in: empty.window)
+            empty.lib.sheet = nil
+            try waitFor("The closed field kept the keyboard") {
+                empty.window.firstResponder is NSView && empty.typed == nil && empty.lib.keyboard.view?.presenting == false
+            }
+            NSApp.sendEvent(try empty.keyEvent(49, " "))
+            guard empty.lib.loupe, empty.lib.active?.rating == photo?.rating, empty.lib.active?.flag == photo?.flag else {
+                throw Failure("The photo should receive only Space after the field closes: \(empty.state)")
+            }
+            continue
+        }
         NSApp.sendEvent(try empty.keyEvent(53, "\u{1b}"))
         try waitFor("Escape left \(field) open") { empty.lib.sheet == nil && !empty.lib.presenting }
         try empty.photoHasKeys(after: field)
+    }
+
+    let masks = try Stage(localLibrary(base.appending(path: "Mask"), count: 1))
+    defer { masks.close() }
+    try paint(masks.lib)
+    let photo = masks.lib.current
+    try masks.key(36, "\r")
+    try waitFor("Return did not start a mask name") { masks.typed != nil }
+    try masks.write("ab")
+    try typeAfterError(masks.lib, in: masks.window, keys: [(51, "\u{7f}"), (35, "p")])
+    try waitFor("The mask name did not resume") { masks.typed == "ap" || masks.lib.masks.items.isEmpty }
+    guard photo != nil, masks.lib.active?.id == photo, masks.lib.masks.items.count == 1, masks.typed == "ap" else {
+        throw Failure("Backspace and p left \(masks.lib.masks.items.count) masks, name \(masks.typed ?? "-"), \(masks.state)")
     }
     // Someone who clicks into a field in the turn between keeps the keyboard.
     for clicks in [false, true] {
