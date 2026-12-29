@@ -12,7 +12,6 @@ struct Span {
 struct GainMap {
     uint rows, columns, width, height, left, top, stride, turn;
     int first, dx, dy;
-    uint tuning, iso;
     float exposure, position[4], weights[5];
 };
 struct Tables {
@@ -382,28 +381,8 @@ float3 mappedColour(float3 rgb, device const Tables &t, float gain, uint index) 
     v = select(saturate(straight-.002f*saturate((straight-.96f)/.04f)), v*v/.0199f, v<.01f);
     float a = low(v), b = high(v);
     float dark = phoneTone(t,a), bright = phoneTone(t,b);
-    float3 base = a == b ? float3(dark) : select(dark + (bright-dark)*((v-a)/(b-a)),float3(bright),v==b);
-    if (!m.tuning || m.iso>=800) return base;
-    float3 lab = labPoint(base);
-    float y = 116*lab.y-16;
-    float weight = (1-smoothstep(400.f,800.f,float(m.iso))) * smoothstep(15.f,40.f,y);
-    if (!weight) return base;
-    float c = length(float2(500*(lab.x-lab.y),200*(lab.y-lab.z)));
-    float colour = weight*smoothstep(12.f,42.f,c);
-    float extra = m.tuning == 2 ? weight*smoothstep(8.f,24.f,c)*(.065f+.7f*smoothstep(35.f,68.f,c)) : 0;
-    float3 direct = float3(phoneTone(t,v.r),phoneTone(t,v.g),phoneTone(t,v.b));
-    float3 curved = mix(base,direct,.375f*colour);
-    float3 gap = 1-curved/high(base);
-    float3 result = curved/(1+.125f*colour*gap);
-    if (y<=35 && !extra) return result;
-    float3 deeper = labPoint(result);
-    if (extra>0) {
-        float3 rich = labPoint(curved/(1+(.125f*colour+extra)*gap));
-        deeper = rich + (deeper.y-rich.y);
-    }
-    deeper -= (1.5f/116)*weight*smoothstep(35.f,60.f,y)*(1-smoothstep(85.f,100.f,y));
-    float3 out = fromLab(deeper);
-    return low(result)==high(result) ? float3(out.b) : saturate(out);
+    return a == b ? float3(dark) : select(dark + (bright-dark)*((v-a)/(b-a)),float3(bright),v==b);
+
 }
 
 float3 camera(float3 codes, device const Tables &t, float gain, uint index) {

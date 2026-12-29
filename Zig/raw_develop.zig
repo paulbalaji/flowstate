@@ -999,7 +999,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     if (frame.linearPhone() and !edits.earlier_colour) {
         const phone = frame.model.iphone;
         if (phone.embedded) |field| {
-            job.start = .{ .field = field, .iso = frame.iso, .baseline = @exp2(baseline), .width = job.width, .height = frame.width * frame.height / job.width, .placement = phone.placement };
+            job.start = .{ .field = field, .baseline = @exp2(baseline), .width = job.width, .height = frame.width * frame.height / job.width, .placement = phone.placement };
             job.start.?.field.grid = field.colour_grid;
         }
     }
