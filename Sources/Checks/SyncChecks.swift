@@ -271,7 +271,10 @@ extension Checks {
                 if recipient == changed { throw Failure("Did not vary \(key)") }
                 var target = fixture
                 target.sync(from: recipient, to: changed)
-                if try encoder.encode(target) != encoder.encode(fixture) { failures.append(key + " overwrote siblings") }
+                var expected = fixture
+                // The source turns left from 1 to 0. A level recipient turns to 3.
+                if key == ".turns" { expected.turns = 3 }
+                if try encoder.encode(target) != encoder.encode(expected) { failures.append(key + " overwrote siblings") }
                 target = recipient
                 target.sync(from: recipient, to: changed)
                 if try encoder.encode(target) != encoder.encode(changed) { failures.append(key + " missed") }
