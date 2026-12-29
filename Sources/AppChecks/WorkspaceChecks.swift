@@ -2357,7 +2357,7 @@ func menuStep(_ name: String) {
             window.mouse = CGPoint(x: frame.midX, y: frame.midY)
             let hit = window.contentView?.hitTest(window.mouse)
             let field = hit as? NSTextField ?? (hit as? NSTextView)?.delegate as? NSTextField
-            return field?.isEnabled == true && field?.isEditable == true
+            return field?.accessibilityLabel() == name && field?.isEnabled == true && field?.isEditable == true
         }
         let events = [NSEvent.EventType.leftMouseDown, .leftMouseUp].compactMap {
             NSEvent.mouseEvent(with: $0, location: window.mouse, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
