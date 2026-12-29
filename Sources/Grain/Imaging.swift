@@ -1056,6 +1056,14 @@ package actor Imaging {
                 return self.engineProxy(prior).flatMap { Self.read($0, edge: proxyEdge) }
             }.first
         }
+        // A version 6 file was keyed before the saved edit acquired its
+        // ProRAW response. Try that exact picture before the unedited one.
+        if photo.edits.earlierProRAW == true, latest.version < 7 {
+            prior.rendering?.version = latest.version
+            prior.edits.earlierProRAW = nil
+            if !geometryOnly, let saved = try finishedPreview(prior, edge: edge) { return saved.image }
+            if let image = proxy(prior.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
+        }
         if let image = proxy(photo.edits) { return try developProxy(image, photo: photo, edge: edge, geometryOnly: geometryOnly) }
         // Import saved the As Shot picture even if this copy was edited later.
         if let image = proxy(photo.initialEdits) ?? proxy(Edits()) {

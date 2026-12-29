@@ -112,6 +112,7 @@ typedef struct {
     double tint;
     bool monochrome;
     bool custom_white;
+    bool earlier_colour; // Keep the starting point of existing ProRAW edits.
     const sg_develop_settings *develop; // NULL for no further edits
     // Asked between Develop stages on the calling thread. NULL never cancels.
     // True makes the render return 9. Discard its output.

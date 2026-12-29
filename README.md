@@ -65,7 +65,7 @@ In our [0.3.0 comparisons](https://github.com/paulbalaji/flowstate/blob/v0.3.0/R
 
 </details>
 
-iPhone 18 Pro RAWs saved with JPEG XL no longer turn nearly black as they did in 0.8.1. flowstate redraws previews for all RAWs from this phone once.
+From 0.10.0, unedited iPhone 18 Pro ProRAW photos use the phone’s tone curve and half its local brightness adjustment. **Before** and **Reset** show this new starting point. Existing edits and snapshots keep their colours. Copy, Paste and presets leave each photo’s starting point alone.
 
 On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. For Bayer DNGs, flowstate skips optional lens corrections it cannot apply and keeps the others. If a required correction is unavailable, flowstate explains why the photo cannot open. Front camera files and colour accuracy on the newer file types remain unverified.
 
@@ -259,9 +259,11 @@ If the move takes a moment, flowstate shows a message while it makes the backup.
 
 If the earlier file is read-only, flowstate leaves it in place. Work in **Photos.flowstate** from then on. If the move stops partway through, open flowstate again to finish it.
 
-Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v6 …**. To go back, open the backup in your previous version of flowstate. If a project needs a newer version, update flowstate to open it.
+Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v7 …**. To go back, open the backup in your previous version of flowstate. If a project needs a newer version, update flowstate to open it.
 
-**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists the photos that look different after the update, such as RAW photos where a mask raises or lowers Exposure. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
+**Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos where a mask raises or lowers Exposure. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
+
+When you open a project from 0.9.0, **After update** includes unedited iPhone 18 Pro RAWs. Older projects don’t distinguish ProRAW from Bayer DNG, so you may see unchanged Bayer photos here too.
 
 **Check RAW support** lists RAW photos that may no longer open, based on their camera and file type. These lists last until you close the project or quit flowstate. Offline and unsupported RAW photos keep any saved previews with a warning. Reconnect the originals to finish updating Temp and Tint. You can still rate, flag and tag a photo that can’t be displayed.
 

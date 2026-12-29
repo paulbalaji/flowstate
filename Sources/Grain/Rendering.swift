@@ -32,7 +32,9 @@ package struct Rendering: Codable, Hashable, Sendable {
         // 5, in 0.5.0. Transform and Distortion left empty edges before.
         { photo, _ in photo.showsAnotherPart },
         // 6, in 0.7.0. Mask Exposure comes before highlight recovery, in both directions.
-        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true }
+        { photo, _ in photo.isRaw && photo.edits.masks?.changesExposure == true },
+        // 7, in 0.10.0. The old record doesn't distinguish Bayer from linear DNG.
+        { photo, _ in photo.phoneRAW && photo.modifiedGroups.isEmpty }
     ]
 
     /// Whether a photo looks different after its update to a version.
@@ -96,6 +98,8 @@ extension Photo {
     // the camera but not the compression, so refresh this phone's RAWs once.
     package var rawDecoder: String { camera == "iPhone 18 Pro" ? "raw3" : "raw2" }
 
+    fileprivate var phoneRAW: Bool { isRaw && camera == "iPhone 18 Pro" }
+
     package var renderingVersion: Int { max(1, rendering?.version ?? 1) }
 
     package mutating func updateRendering(to version: Int, previousProfile: String? = nil) {
@@ -103,6 +107,14 @@ extension Photo {
         let earlier = Rendering.Earlier(version: renderingVersion, edits: edits, profile: previousProfile)
         var history = rendering?.history
         if let last = rendering?.earlier { history = (history ?? []) + [last] }
+        if renderingVersion < 7, version >= 7, phoneRAW {
+            if !modifiedGroups.isEmpty { edits.earlierProRAW = true }
+            // A snapshot stores a particular picture, even one taken before editing.
+            if var saved = snapshots {
+                for i in saved.indices { saved[i].edits.earlierProRAW = true }
+                snapshots = saved
+            }
+        }
         rendering = Rendering(version: version, earlier: earlier, history: history)
         guard previousProfile != nil else { return }
         if isRaw {

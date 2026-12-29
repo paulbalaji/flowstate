@@ -53,6 +53,8 @@ A covered window can finish a frame before Metal can show it. Fit and Navigator 
 
 Two differences aren't listed: JPEGs decode up to 2 levels differently since 0.4.0, and the project doesn't record transparency.
 
+Version 7 keeps the earlier Colour response on edited iPhone RAWs and their saved snapshots. The choice follows the edits through Undo and virtual copies. It isn’t a setting that Paste or Sync can send. Before and Reset start fresh. The version alone invalidates saved pictures and reductions. Linear ProRAW reductions now carry the curve, map and any quarter turn already applied to the pixels.
+
 ### Saved previews
 
 `PreviewKey` names a preview by the hash of the original, the rendering version, the kind of source and the edits. Edits at their defaults don't count, so **add a new group of settings to `PreviewKey.defaults`**. The grid saves a quicker picture of a noisy RAW as `quick_`, because the exact one takes up to ten times as long.

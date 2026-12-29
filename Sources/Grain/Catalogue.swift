@@ -94,6 +94,8 @@ package struct WhiteBalance: Codable, Hashable, Sendable {
 }
 
 package struct Edits: Codable, Hashable, Sendable {
+    // Belongs to this edit or snapshot, never to a group copied between photos.
+    package var earlierProRAW: Bool?
     package var basic: BasicEdits?
     package var curves: CurveEdits?
     package var colour: ColourEdits?

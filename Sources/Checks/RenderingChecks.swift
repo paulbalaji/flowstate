@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Grain
+import GrainZig
 import ImageIO
 import SQLite3
 
@@ -128,6 +129,11 @@ extension Checks {
             add(5, jpeg, "mask Exposure \(exposure)", false, mask(#""exposure":\#(exposure)"#))
         }
         add(5, both, "mask Contrast", false, mask(#""contrast":60"#))
+        // 0.7.0 to 0.9.0
+        add(6, both, "other camera", false)
+        add(6, raw, "phone", true)
+        add(6, raw, "phone with edits", false) { $0.exposure = 1 }
+        add(6, jpeg, "phone", false)
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
@@ -141,10 +147,16 @@ extension Checks {
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(finished)) as? [String: Any] ?? [:]
         fields["url"] = folder.appending(path: "listed.dng").absoluteString
         let camera = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        fields["camera"] = "iPhone 18 Pro"
+        let phone = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        fields["url"] = source.absoluteString
+        let phoneJPEG = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         let photos = examples.enumerated().map { index, example in
-            var photo = example.raw ? camera : finished
+            let apple = example.name.hasPrefix("phone")
+            var photo = example.raw ? (apple ? phone : camera) : (apple ? phoneJPEG : finished)
             photo.virtualCopy = "\(index)"
-            photo.edits = Edits()
+            photo.edits = apple ? photo.initialEdits : Edits()
+            if apple { photo.snapshots = [.init(name: "As shot", edits: photo.edits)] }
             example.change(&photo.edits)
             return photo
         }
@@ -160,6 +172,39 @@ extension Checks {
             "\n  \($1.raw ? "RAW" : "JPEG") from version \($1.version) with \($1.name) is \($1.listed ? "missing" : "listed")"
         }
         try expect(wrong.isEmpty, "After update lists the photos whose picture changes, from every version\(wrong.joined())")
+        let phones = updated.filter { $0.isRaw && $0.camera == "iPhone 18 Pro" }
+        guard phones.count == 2 else { throw Failure("Missing phone records") }
+        let plain = phones[0], edited = phones[1]
+        try expect(plain.edits == plain.initialEdits && edited.edits.earlierProRAW == true &&
+                   edited.copyVersion().edits == edited.edits && edited.initialEdits == plain.edits &&
+                   plain.snapshots?.first?.edits.earlierProRAW == true,
+                   "Before and Reset use the new start, edited copies and existing snapshots keep the old one")
+        let pasted = try edited.edits.applying(to: [plain], fromRaw: true, groups: [.profile, .exposure], previous: nil)
+        let synced = try plain.edits.applying(to: [edited], fromRaw: true, groups: [.profile], previous: nil)
+        try expect(pasted.edits.first?.exposure == 1 && pasted.edits.first?.earlierProRAW == nil &&
+                   synced.edits.first?.earlierProRAW == true, "Paste keeps each phone’s starting point")
+        let xml = """
+        <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Highlights2012="-25" c:Shadows2012="15"/>
+        </r:RDF>
+        """
+        let preset = try Preset(url: folder.appending(path: "Light.xmp"), data: Data(xml.utf8), source: SG_XMP)
+        for original in phones {
+            var after = original
+            preset.apply(to: &after)
+            try expect(after.edits.earlierProRAW == original.edits.earlierProRAW &&
+                       after.edits.basic?.highlights == -25 && after.edits.basic?.shadows == 15,
+                       "Lightroom presets adjust Highlights and Shadows on the phone’s saved starting point")
+        }
+        let reopened = try db.loadUpdated()
+        try expect(db.upgrade == nil && reopened.map(\.edits) == updated.map(\.edits), "ProRAW upgrades once")
+        do {
+            _ = try Catalogue.project(file, cache: folder, rendering: 6)
+            throw Failure("Version 6 opened an upgraded project")
+        } catch {
+            try expect(error.localizedDescription == "Made with a newer version of flowstate. Update to open it.",
+                       "0.9.0 refuses the upgraded project")
+        }
     }
 
     // Stands in for the next two updates. Every picture is saved by the app itself, and then the drive is lost.

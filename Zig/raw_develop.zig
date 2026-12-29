@@ -798,6 +798,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
         allocator.destroy(dst);
         return 5;
     };
+    if (src.linearPhone() and (src.rotation == .right or src.rotation == .left)) dst.model.iphone.placement.turn = src.rotation;
     dst.cache = null;
     dst.cube = if (reference) preview.Cube.create() catch {
         dst.cube = null;
@@ -948,6 +949,13 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .treatment = .prophoto,
         .response = response,
     };
+    if (frame.linearPhone() and !edits.earlier_colour) {
+        const phone = frame.model.iphone;
+        if (phone.embedded) |field| {
+            job.start = .{ .field = field, .iso = frame.iso, .baseline = @exp2(baseline), .width = job.width, .height = frame.width * frame.height / job.width, .placement = phone.placement };
+            job.start.?.field.grid = field.colour_grid;
+        }
+    }
     const settings = edits.develop orelse &stages.Settings{};
     if (matrix == null) {
         if (settings.masks) |set| {
@@ -960,15 +968,16 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     }
     // Metal also needs the matrix for each pixel. Develop needs it here
     // only to project the reduced frame's noise through the same response.
-    if (matrix != null or frame.noise_curve != null) {
+    if (matrix != null or (job.start == null and frame.noise_curve != null)) {
         var columns: [3]Linear = undefined;
         for (0..3) |c| {
             var unit = [3]f64{ 0, 0, 0 };
-            unit[c] = job.ramp / 65535;
+            unit[c] = (if (job.start) |start| start.baseline else job.ramp) / 65535;
             const column = try @import("dcp_matrix.zig").applyForward(job.transform.forward, job.transform.neutral, unit);
             for (0..3) |r| columns[r][c] = @floatCast(column[r]);
         }
         if (matrix) |out| out.* = columns;
+        if (job.start != null) return job;
         if (frame.noise_curve) |curve| {
             if (!(settings.luminance >= 0 and settings.luminance <= 100 and settings.chroma >= 0 and settings.chroma <= 100))
                 return error.InvalidAmount;
@@ -985,6 +994,7 @@ pub const Settings = extern struct {
     tint: f64 = 0,
     monochrome: bool = false,
     custom_white: bool = false,
+    earlier_colour: bool = false,
     develop: ?*const stages.Settings = null,
     cancelled: ?*const fn () callconv(.c) bool = null,
 
@@ -2873,4 +2883,37 @@ test "a repair fixes the same upright spot on every camera rotation, in the orig
         defer sg_raw_release(after);
         for (small.?.colour.averages, after.?.colour.averages) |a, b| for (a, b) |u, v| try std.testing.expectApproxEqAbs(v, u, 90);
     }
+}
+
+test "Colour uses the embedded ProRAW curve on the sensor and on a rotated reduction" {
+    const t = std.testing;
+    const field = try @import("iphone_profile.zig").testProfile(true);
+    defer field.deinit(t.allocator);
+    var camera: [64]Camera = @splat(@splat(16384));
+    const identity = [9]f64{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+    var full = Prepared{
+        .model = .{ .iphone = .{
+            .model = wb.iphone_models[0],
+            .analog = @splat(1),
+            .first = identity,
+            .second = identity,
+            .sites = &.{},
+            .embedded = field,
+        } },
+        .width = 8,
+        .height = 8,
+        .rotation = .right,
+        .neutral = @splat(1),
+        .baseline = 0,
+        .colour = .{ .storage = &camera },
+    };
+    var pixels: [64]Linear = undefined;
+    try t.expectEqual(0, sg_raw_profile_linear(&full, 1, &pixels, pixels.len * 3, &.{}));
+    try t.expect(pixels[0][1] > 0.04 and pixels[0][1] < 0.08);
+    var reduced: ?*Prepared = null;
+    try t.expectEqual(0, sg_raw_reduce(&full, 4, 4, &reduced));
+    defer sg_raw_release(reduced);
+    var small: [16]Linear = undefined;
+    try t.expectEqual(0, sg_raw_profile_linear(reduced.?, 1, &small, small.len * 3, &.{}));
+    try t.expectEqual(pixels[0], small[0]);
 }

@@ -14,7 +14,7 @@ Check samples first. A profile can hide a decoder fault.
 - **Canon EOS 5D Mark IV.** On full-size mosaics black is measured per colour plane in the masked columns, then all planes move to the lowest. Dual Pixel files use the main image. Only the offline comparison tries a second interpolation for resolved dark green pairs at upright ISO 100.
 - **Nikon ZR.** Missing colours average a directional and a relative estimate. [zr_lens.zig](../Zig/zr_lens.zig) turns Nikon's own polynomials into a map per colour, on the grid sizes that Lightroom's DNG converter uses. An unknown lens record is skipped.
 - **Sony α7 IV.** Directional interpolation, because the relative one lost badly at ISO 12800. The app corrects lateral colour, but neither distortion nor shading. The optical centre is half the size of the converted DNG, not of the visible area. The knots follow [RawTherapee's convention](https://github.com/RawTherapee/RawTherapee/blob/19241791/rtengine/lensmetadata.cc#L235-L264).
-- **iPhone 18 Pro.** ProRAW is already balanced, so its neutral is (1, 1, 1) and the light has to come from `AnalogBalance`. Colour skips the ProRAW profile gain map and curve. A Bayer DNG's `OpcodeList3` gain map is separate and runs after demosaicing, before rotation.
+- **iPhone 18 Pro.** ProRAW is already balanced, so its neutral is (1, 1, 1) and the light has to come from `AnalogBalance`. Colour uses the embedded ProRAW map and curve together when present. It keeps the mean gain at each brightness and halves the differences between areas. A Bayer DNG's `OpcodeList3` gain map is separate and runs after demosaicing, before rotation.
 
 ## Render the offline comparison
 
