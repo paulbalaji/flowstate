@@ -808,3 +808,171 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try await take(back: "Redo after the check of originals", [.command, .shift], leaves: "Last check · 1 unavailable")
     guard stale.isEmpty else { throw Failure("The status line is wrong after Undo: " + stale.joined(separator: ", ")) }
 }
+
+/// The same three recipients through every command. Compare the sensor
+/// rectangle Lightroom will read, including the angle, after saving.
+@MainActor func checkTransformTransfers(_ projects: Projects) throws {
+    try waitFor("No workspace") { !projects.busy && projects.library?.keyboard.view?.window != nil }
+    let window = projects.library?.keyboard.view?.window
+    window?.close()
+    window?.contentView = nil
+    let stage = try Stage(projects: projects)
+    defer { stage.close() }
+    let lib = stage.lib, photos = lib.visible
+    guard photos.count == 4 else { throw Failure("Expected four photos") }
+    let source = photos[0], targets = Array(photos.dropFirst())
+    let root = Projects.home
+    func preset(_ name: String, _ attributes: String) throws -> Preset {
+        let xml = """
+        <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Exposure2012="1" \(attributes)/>
+        </r:RDF>
+        """
+        return try Preset(url: root.appending(path: name + ".xmp"), data: Data(xml.utf8), source: SG_XMP)
+    }
+    let full = try preset("Tilt", #"c:PerspectiveRotate="-4.2" c:PerspectiveScale="116" c:PerspectiveX="-5.4""#)
+    let partial = try preset("Scale only", #"c:PerspectiveScale="100""#)
+    var tilt = Edits(), finish = FinishingEdits()
+    finish.rotation = -4.2
+    finish.scale = 116
+    finish.offsetX = -5.4 * 0.45 * hypot(3, 2) / 2
+    tilt.finishing = finish
+    tilt.exposure = 1
+    let own = try PresetStore(root: root.appending(path: "Saved")).save(name: "Saved tilt", folder: full.group, edits: tilt, groups: [.rotation, .transform, .exposure])
+    func menu(_ name: String) throws {
+        let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
+        for menu in menus { menu.delegate?.menuNeedsUpdate?(menu) }
+        guard let item = menus.flatMap(\.items).first(where: { $0.title == name }), let owner = item.menu, item.isEnabled else {
+            throw Failure("No \(name) command")
+        }
+        owner.performActionForItem(at: owner.index(of: item))
+        try nextTurn(name)
+    }
+    func rectangle(_ edits: Edits) throws -> [String] {
+        let packet = try edits.lightroomSettings(width: 1800, height: 1200, orientation: 1)
+        let xml = try XMLDocument(data: packet.xmp)
+        return try xml.nodes(forXPath: "//@*[starts-with(local-name(), 'Crop')]").compactMap(\.description).sorted()
+    }
+    lib.select(source)
+    if !lib.develop { try stage.click("Develop") }
+    menuStep("Open Presets")
+    lib.presets = [full, partial, own]
+    try nextTurn("Presets")
+    if !stage.spoken.contains(full.name) { try stage.click("Presets") }
+    try waitFor("No tilt preset") { stage.spoken.contains(full.name) }
+    enum Route: CaseIterable { case saved, scale, xmp, trial, savedTrial, paste, sync, menu, previous, autoSync, catalogue }
+    var problems = [String]()
+    for route in Route.allCases {
+        menuStep("Transform · \(route)")
+        lib.autoSync = false
+        lib.status = "Ready"
+        lib.select(source)
+        lib.selectAll()
+        lib.change(editsOnly: true) { photo in
+            photo.edits = Edits()
+            if photo.id == source.id { photo.edits = tilt }
+            if route == .autoSync {
+                var zoom = FinishingEdits()
+                zoom.scale = 116
+                photo.edits.finishing = zoom
+            }
+            if photo.id == targets[0].id { photo.edits.turns = 1 }
+            if photo.id == targets[1].id { photo.edits.finishing = finish }
+        }
+        try nextTurn("Set up \(route)")
+        let ids = Set(targets.map(\.id))
+        switch route {
+        case .paste, .sync, .menu:
+            if route == .menu { try menu("Copy Settings…") }
+            else { try stage.click(route == .sync ? "Sync…" : "Copy…") }
+            try stage.click("Modified")
+            try stage.click(route == .sync ? "Sync" : "Copy")
+            if route != .sync {
+                _ = lib.select(ids)
+                try nextTurn("Paste recipients")
+                try stage.click("Auto Sync")
+                if route == .menu { try menu("Paste Settings") } else { try stage.click("Paste") }
+            }
+        case .previous:
+            for target in targets {
+                lib.select(source)
+                lib.select(target)
+                try nextTurn("Previous recipient")
+                try stage.key(9, "v", [.command, .option])
+            }
+        case .catalogue:
+            // A catalogue row is complete. The first photo was turned in
+            // Classic, so its sensor Y is the displayed X. The second has
+            // the same tilt on a landscape. The last has no Transform.
+            let classic = try classicFixture(root.appending(path: "Import"), edits: """
+              UPDATE Adobe_images SET orientation='BC' WHERE id_local=1;
+              INSERT INTO Adobe_imageDevelopSettings VALUES
+                (1,NULL,0,0,NULL,1,'s={ProcessVersion="15.4", Exposure2012=1, PerspectiveRotate=-4.2, PerspectiveScale=116, PerspectiveY=-5.4}'),
+                (1,NULL,0,0,NULL,2,'s={ProcessVersion="15.4", Exposure2012=1, PerspectiveRotate=-4.2, PerspectiveScale=116, PerspectiveX=-5.4}'),
+                (1,NULL,0,0,NULL,3,'s={ProcessVersion="15.4", Exposure2012=1}');
+              """)
+            try stage.importClassic(classic, "Import 3 photos")
+        case .trial, .savedTrial:
+            _ = lib.select(ids)
+            try nextTurn("Try recipients")
+            try stage.click("Try")
+            try waitFor("No Try") { stage.spoken.contains("Current") && lib.presetTrial != nil }
+            try stage.click(route == .trial ? full.name : own.name)
+            try waitFor("No Apply") { lib.presetTrial?.summary.can_apply == true }
+            try stage.key(36, "\r", .command)
+            try waitFor("Try stayed open") { lib.presetTrial == nil }
+        case .autoSync:
+            // Reset just Scale on the active photo. Only one recipient
+            // needs its existing Scale to keep its rotation and offset.
+            try stage.click("Auto Sync")
+            for name in ["Basic", "Grain"] { lib.panels.open[name] = false }
+            lib.panels.open["Transform"] = true
+            try waitFor("Transform did not open") { stage.spoken.contains("Guides…") }
+            // Reset in the footer would reset every edit. Click the
+            // button in the same row as Guides.
+            let guides = stage.spoken.frame("Guides…")
+            let frames = stage.spoken.all().filter { stage.spoken.label($0) == "Reset" }.compactMap {
+                (stage.spoken.read($0, "accessibilityFrame") as? NSValue)?.rectValue
+            }
+            guard let reset = frames.first(where: { abs($0.midY - guides.midY) < 2 }) else {
+                throw Failure("No Transform reset beside \(guides): \(frames)")
+            }
+            let frame = stage.window.convertFromScreen(reset)
+            try stage.window.click(CGPoint(x: frame.midX, y: frame.midY))
+            guard lib.autoSync, lib.active?.id == source.id, (lib.active?.edits.finishing?.scale ?? 100) == 100 else {
+                throw Failure("Transform reset at \(frame) missed: \(stage.state)")
+            }
+        case .xmp, .saved, .scale:
+            _ = lib.select(ids)
+            try nextTurn("Preset recipients")
+            try stage.click("Auto Sync")
+            try stage.click(route == .saved ? own.name : route == .scale ? partial.name : full.name)
+        }
+        try nextTurn("Save \(route)")
+        let saved = try edits(lib)
+        menuStep("\(route) · \(lib.status)")
+        let recipients = route == .catalogue ? lib.photos.filter { $0.classicNote != nil }.sorted { $0.name < $1.name } : targets
+        guard recipients.count == 3 else { throw Failure("Missing \(route) recipients") }
+        for (i, target) in recipients.enumerated() {
+            var expected = tilt
+            if route == .autoSync { expected.exposure = 0 }
+            if i == 0 && route != .previous || i == 2 && [.scale, .autoSync, .catalogue].contains(route) {
+                expected.finishing = nil
+            }
+            if i == 0 && route != .previous { expected.turns = 1 }
+            guard let actual = saved[target.id], actual.exposure == expected.exposure, actual.turns == expected.turns,
+                  try rectangle(actual) == rectangle(expected) else {
+                problems.append("\(route) recipient \(i): \(try rectangle(saved[target.id] ?? Edits())), \(lib.status)")
+                continue
+            }
+        }
+        let names = route == .scale || route == .autoSync ? ["Scale"] : ["Rotate", "Scale", "X"]
+        if route == .catalogue {
+            let skipped = recipients[0].classicNote?.skipped ?? []
+            if !["Rotate", "Scale", "Y"].allSatisfy(skipped.contains) { problems.append("Classic omission: \(skipped)") }
+        } else if route != .previous && !names.allSatisfy(lib.status.contains) {
+            problems.append("\(route) omission: \(lib.status)")
+        }
+    }
+    if !problems.isEmpty { throw Failure(problems.joined(separator: "\n")) }
+}

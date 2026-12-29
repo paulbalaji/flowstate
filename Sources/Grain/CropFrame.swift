@@ -175,11 +175,6 @@ extension Photo {
     }
     package mutating func forgetOrientation() { orientationRead = nil }
 
-    package mutating func take(_ groups: Set<EditGroup>, from source: Photo) {
-        edits.apply(source.edits, groups: groups)
-        if groups.contains(.crop), let size = source.cropSize { adoptCrop(from: size) }
-    }
-
     /// A crop from another photo or a preset is saved relative to the sides of the photo it was made for.
     /// Keep its shape here instead of stretching it to this one's.
     package mutating func adoptCrop(from source: CGSize) {

@@ -591,12 +591,12 @@ const Preset = struct {
 
 // Classic measures offsets against 45% of the diagonal on the short
 // side. Positive Y moves up. The offset follows rotation and scaling.
-// An uncovered corner would cause Develop to zoom in and change the
-// framing, so leave that combination out instead.
-pub export fn sg_preset_transform(width: f64, height: f64, orientation: i64, degrees: *f64, scale: *f64, x: *f64, y: *f64) bool {
+// Only translate axes here. A partial preset may rely on Scale already
+// present on the recipient, or fail with an offset that is already there.
+pub export fn sg_preset_axes(width: f64, height: f64, orientation: i64, degrees: *f64, scale: *f64, x: *f64, y: *f64) bool {
     degrees.* = @round(degrees.* * 10) / 10;
     scale.* = @round(scale.*);
-    if (degrees.* == 0 and x.* == 0 and y.* == 0) return scale.* >= 100;
+    if (degrees.* == 0 and x.* == 0 and y.* == 0) return true;
     if (!(width > 0 and height > 0)) return false;
     const factor = 0.45 * @sqrt(width * width + height * height) / @min(width, height);
     x.* *= factor;
@@ -606,13 +606,7 @@ pub export fn sg_preset_transform(width: f64, height: f64, orientation: i64, deg
     if (axes.reverse_x) x.* = -x.*;
     if (axes.reverse_y) y.* = -y.*;
     if (axes.mirrored()) degrees.* = -degrees.*;
-    if (scale.* < 100 or @abs(x.*) > 100 or @abs(y.*) > 100) return false;
-    return @import("geometry.zig").manualFits(.{ width, height }, .{
-        .rotation = @floatCast(degrees.*),
-        .scale = @floatCast(scale.*),
-        .offset_x = @floatCast(x.*),
-        .offset_y = @floatCast(y.*),
-    });
+    return @abs(x.*) <= 100 and @abs(y.*) <= 100;
 }
 
 pub export fn sg_preset_inset(preset: *const Preset, width: f64, height: f64, orientation: i64, frame: *@import("crop_frame.zig").Frame) bool {
@@ -623,7 +617,13 @@ pub export fn sg_preset_inset(preset: *const Preset, width: f64, height: f64, or
     var x: f64 = s.offset_x;
     var y: f64 = s.offset_y;
     // Keep the sliders editable whenever the whole frame fits.
-    if (sg_preset_transform(width, height, orientation, &angle, &scale, &x, &y)) return false;
+    if (sg_preset_axes(width, height, orientation, &angle, &scale, &x, &y) and
+        @import("geometry.zig").sg_manual_fits(width, height, &.{
+            .rotation = @floatCast(angle),
+            .scale = @floatCast(scale),
+            .offset_x = @floatCast(x),
+            .offset_y = @floatCast(y),
+        })) return false;
     frame.* = @import("crop_frame.zig").transformed(frame.*, width, height, angle, scale, x, y) orelse return false;
     return true;
 }

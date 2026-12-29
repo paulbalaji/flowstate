@@ -270,7 +270,11 @@ extension Library {
             apply(saved.edits, raw: saved.raw, to: ids, groups: saved.groups, cropSize: saved.cropSize, preset: true,
                   confirmation: saved.edits.masks?.maskWarning ?? "")
         } else {
-            change(ids, editsOnly: true, report: { preset.transformNotice(on: $0) }) { preset.apply(to: &$0) }
+            var omitted = [[String]]()
+            let always = preset.unsupported.filter { $0.hasPrefix("Perspective") }
+            change(ids, editsOnly: true, report: { Preset.transformNotice(omitted) }) {
+                omitted.append(always + preset.apply(to: &$0))
+            }
         }
     }
 

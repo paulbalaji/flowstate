@@ -339,6 +339,7 @@ import os
         check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
+        check("Transform checks the exported crop for each recipient and command") { try checkAppMenu(root, transform: true) }
         check("Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows") {
             try checkAppMenu(root, export: true)
         }
@@ -1441,15 +1442,15 @@ private enum Interruption { case cancel, abandon, move }
 /// Starts the app in a process of its own to check its menu bar, which does not exist outside the running app.
 let menuCheck = "--check-menu"
 
-@MainActor private func checkAppMenu(_ root: URL, export: Bool = false) throws -> Bool {
+@MainActor private func checkAppMenu(_ root: URL, export: Bool = false, transform: Bool = false) throws -> Bool {
     guard hasSession else { return false }
-    let root = root.appending(path: export ? "Export visits" : "Menus")
+    let root = root.appending(path: transform ? "Transform" : export ? "Export visits" : "Menus")
     let app = Process(), output = root.appending(path: "Menu.txt"), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     // Keep colour for the before/after Monochrome check, at a fraction of the export work.
     let jpeg: Data, width: Int, height: Int
-    if export {
+    if export || transform {
         guard let source = CGImageSourceCreateWithURL(sample as CFURL, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 96
@@ -1457,7 +1458,7 @@ let menuCheck = "--check-menu"
               let small = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:]) else { throw Failure("No menu photo") }
         (jpeg, width, height) = (small, image.width, image.height)
     } else { (jpeg, width, height) = (try Data(contentsOf: sample), 1600, 1067) }
-    let photos = try (0..<3).map { i in
+    let photos = try (0..<(transform ? 4 : 3)).map { i in
         let url = shoot.appending(path: "\(i).jpg"), data = jpeg + Data([UInt8(i)])
         try data.write(to: url)
         var photo = try workspacePhoto(url, bytes: data, width: width, height: height)
@@ -1473,7 +1474,7 @@ let menuCheck = "--check-menu"
     _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
     _ = listed.opened(shootProject.file, identity: ProjectIdentity(at: shootProject.file), bookmark: nil)
     app.executableURL = Bundle.main.executableURL
-    app.arguments = export ? [menuCheck, "Export"] : [menuCheck]
+    app.arguments = transform ? [menuCheck, "Transform"] : export ? [menuCheck, "Export"] : [menuCheck]
     app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
     try Data().write(to: output)
     let log = try FileHandle(forWritingTo: output)
@@ -1489,7 +1490,7 @@ let menuCheck = "--check-menu"
     guard app.terminationStatus == 0 else {
         throw Failure(trace())
     }
-    if export { return true }
+    if export || transform { return true }
     // It ended like a force quit, long after the project had opened.
     var list = ProjectList(home: home)
     guard list.records.map(\.name) == ["Shoot", "Menu Other"], list.takeUnfinished() == nil else {
@@ -1979,7 +1980,8 @@ func menuStep(_ name: String) {
         }
         throw Failure("Timed out after 10 s: \(failure())")
     }
-    if CommandLine.arguments.last == "Export" {
+    let transform = CommandLine.arguments.last == "Transform"
+    if transform || CommandLine.arguments.last == "Export" {
         // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
         let order = Flowstate.goBehind
         Flowstate.goBehind = {
@@ -1987,7 +1989,10 @@ func menuStep(_ name: String) {
             order()
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
-                    do { try checkExportVisits(projects); exit(0) }
+                    do {
+                        if transform { try checkTransformTransfers(projects) } else { try checkExportVisits(projects) }
+                        exit(0)
+                    }
                     catch { print(error.localizedDescription); exit(1) }
                 }
             }

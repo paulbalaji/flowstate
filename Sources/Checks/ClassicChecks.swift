@@ -149,6 +149,22 @@ extension Checks {
                    aliases.photos.last?.edits.exposure == 2 && aliases.left == 0,
                    "Classic counts one file once and keeps the later entry’s edits and rating")
 
+        try sql("""
+          UPDATE Adobe_images SET orientation='BC' WHERE id_local=1;
+          UPDATE Adobe_imageDevelopSettings SET text='s={ProcessVersion="15.4",
+            CropLeft=0.2, CropTop=0.15, CropRight=0.7, CropBottom=0.85}' WHERE image=1;
+          """)
+        let catalogueTurn = try await destination.reviewClassic(source, existing: []).photos[0]
+        let sent = try catalogueTurn.edits.lightroomSettings(width: 900, height: 600, orientation: 1)
+        let packet = try XMLDocument(data: sent.xmp)
+        func field(_ name: String) throws -> Double? {
+            try packet.nodes(forXPath: "//@*[local-name()='\(name)']").first?.stringValue.flatMap(Double.init)
+        }
+        try expect(try catalogueTurn.edits.turns == 1 && field("Orientation") == 6 &&
+                   field("CropLeft") == 0.2 && field("CropTop") == 0.15 && field("CropRight") == 0.7 && field("CropBottom") == 0.85,
+                   "Classic keeps the sensor crop and catalogue turn relative to an upright original")
+        try sql("UPDATE Adobe_images SET orientation='AB' WHERE id_local=1")
+
         // The straight segment between these two knots crosses (70, 65).
         // Adding flat ends changes its tangents and darkens the shadows.
         try sql("""

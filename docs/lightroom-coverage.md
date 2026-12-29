@@ -114,6 +114,8 @@ A RAW copy keeps all its metadata, including the location. Not planned: publishi
 Classic 16.1 opened copies from all seven cameras. Crops landed within 0.3 px at 3000 px. What we learnt:
 
 - `ConvertToGrayscale` has to be inside the look as well as outside it. Otherwise Monochrome opens in colour.
+- A Classic catalogue records the final orientation. For available originals, flowstate subtracts the file’s EXIF turn so the decoder and Develop apply it only once. A change of handedness is reported.
+- A partial preset can rely on an existing Scale or reset it under an existing Rotate. Presets and copied settings check the combined sliders on each turned photo before saving. If the corners would be empty, the photo keeps its manual settings and flowstate names the omissions.
 - Classic drops the matrix of Guided Upright, and its Vertical and Horizontal moved corners up to 300 px from ours ([#148](https://github.com/paulbalaji/flowstate/issues/148)). These corrections stay behind. Classic measures offsets on the sensor axes. A reflection reverses the angles of both Rotate and Crop.
 - A look named Adobe Color without its table changes no pixel, so we write none.
 - Classic read `xmpDM:pick` as no flag, so we write none.

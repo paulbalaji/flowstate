@@ -1,3 +1,4 @@
+import Foundation
 import GrainZig
 
 // The one place that turns saved Develop settings into the engine's. Exposure,
@@ -53,8 +54,32 @@ extension Edits {
         }
     }
 
-    package func manualFits(_ photo: Photo) -> Bool {
-        let size = TurnedSize(upright: photo.uprightSize, turns: turns).size
+    /// All settings transfers end here, after merging and fitting the crop.
+    /// Only the final combination on this photo can tell us whether Develop
+    /// would zoom in. An explicit reset to 100 is a change too.
+    func receiving(_ proposed: Edits, upright: CGSize) -> (edits: Edits, omitted: [String]) {
+        let old = finishing ?? FinishingEdits()
+        var next = proposed.finishing ?? FinishingEdits()
+        var keys = [String]()
+        if old.rotation != next.rotation { keys.append("PerspectiveRotate") }
+        if old.scale != next.scale { keys.append("PerspectiveScale") }
+        if old.offsetX != next.offsetX { keys.append("PerspectiveX") }
+        if old.offsetY != next.offsetY { keys.append("PerspectiveY") }
+        let turned = turns % 2 != proposed.turns % 2
+        guard !keys.isEmpty || turned && (next.rotation != 0 || next.offsetX != 0 || next.offsetY != 0),
+              !proposed.manualFits(upright) else { return (proposed, []) }
+        var result = proposed
+        (next.rotation, next.scale, next.offsetX, next.offsetY) = (old.rotation, old.scale, old.offsetX, old.offsetY)
+        result.finishing = next == FinishingEdits() ? nil : next
+        if turned, !result.manualFits(upright) {
+            result.restoreCrop(self)
+            keys.append("Crop")
+        }
+        return (result, keys)
+    }
+
+    private func manualFits(_ upright: CGSize) -> Bool {
+        let size = TurnedSize(upright: upright, turns: turns).size
         var settings = sg_develop_settings()
         sg_develop_defaults(&settings)
         frame(&settings)

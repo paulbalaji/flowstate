@@ -381,7 +381,7 @@ struct Broken: Error { let rule, detail: String }
         if let pending, keepsCrop, !refused, let photo = lib.photos.first(where: { $0.id == current }) {
             let open = lib.cropTool && lib.current == current
             var kept = photo.edits
-            kept.apply(pending, groups: [.crop])
+            kept.restoreCrop(pending)
             guard kept == photo.edits || open && lib.cropEdits.framing == pending.framing && lib.cropEdits.turns == pending.turns else {
                 throw Broken(rule: "an open crop was lost", detail: "\(kind)")
             }
@@ -410,7 +410,7 @@ struct Broken: Error { let rule, detail: String }
                     turn()
                     var kept = lib.photos.first { $0.id == owed.photo }?.edits ?? owed.crop
                     let was = kept
-                    kept.apply(owed.crop, groups: [.crop])
+                    kept.restoreCrop(owed.crop)
                     guard kept == was else { throw Broken(rule: "a refused crop cannot be saved again", detail: "\(kind)") }
                 }
                 if !refusalShown, try state() == before, ![.escape, .grid, .develop, .one, .several, .next, .scope].contains(kind) {

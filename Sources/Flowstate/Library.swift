@@ -331,7 +331,7 @@ final class Library {
 
     private func cropped(_ photo: Photo, with pending: Edits) -> Edits? {
         var updated = photo.edits
-        updated.apply(pending, groups: [.crop])
+        updated.restoreCrop(pending)
         return updated == photo.edits ? nil : updated
     }
 
@@ -398,7 +398,7 @@ final class Library {
             item.edits = withoutPanel(heldPanel, item.edits)
         }
         guard cropTool, photo.id == current else { return item }
-        if let pendingCrop { item.edits.apply(pendingCrop.edits, groups: [.crop]) }
+        if let pendingCrop { item.edits.restoreCrop(pendingCrop.edits) }
         if showFullFrame { item.edits.showWholePhoto() }
         return item
     }
@@ -561,7 +561,7 @@ final class Library {
             let own = photo.edits
             preset.apply(to: &photo)
             // A crop fits only a photo that is known the right way up.
-            if photo.needsOrientation, preset.saved?.cropSize != nil { photo.edits.apply(own, groups: [.crop]) }
+            if photo.needsOrientation, preset.saved?.cropSize != nil { photo.edits.restoreCrop(own) }
         }
         trial = photo
     }
@@ -1525,20 +1525,10 @@ final class Library {
                 if previous?.white == nil { previous?.white = asShot }
                 if change.white == nil { change.white = asShot }
             }
-            let (values, skipped) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
+            let (values, skipped, omitted) = try change.applying(to: recipients.map { photos[$0] }, fromRaw: raw,
                                                         groups: groups, previous: previous, preservingBalance: pending,
                                                         cropOf: made, preset: preset, asShot: { engineFrame($0)?.asShotWhite })
             var replacements = Dictionary(uniqueKeysWithValues: zip(recipients, values).map { (photos[$0].id, $1) })
-            let manual = groups.intersection([.transform, .rotation])
-            var missed = 0
-            if copying != nil, !manual.isEmpty {
-                for (slot, value) in zip(recipients, values) {
-                    let target = photos[slot]
-                    guard !value.manualFits(target) else { continue }
-                    replacements[target.id]?.apply(target.edits, groups: manual)
-                    missed += 1
-                }
-            }
             if let source { replacements[source.id] = edits }
             if queue {
                 for slot in slots {
@@ -1550,28 +1540,14 @@ final class Library {
                     if let value = replacements[photo.id] { photo.edits = value }
                 }
             }
-            var message = missed == 0 && job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
+            let notice = Preset.transformNotice(omitted)
+            var message = notice == nil && job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
             if skipped > 0 {
                 message = raw && edits.relativeBalance
                     ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
                     : "White Balance skipped for \(photoCountLabel(skipped))."
             }
-            if missed > 0 {
-                let finish = edits.finishing ?? FinishingEdits()
-                var names = [String]()
-                if manual.contains(.rotation) { names.append("Rotate") }
-                if manual.contains(.transform) {
-                    if finish.scale != 100 { names.append("Scale") }
-                    if finish.offsetX != 0 { names.append("X") }
-                    if finish.offsetY != 0 { names.append("Y") }
-                    if finish.vertical != 0 || finish.horizontal != 0 || finish.aspect != 0 || finish.perspective != nil || names.isEmpty {
-                        names.append("Transform")
-                    }
-                }
-                let part = names.formatted(.list(type: .and))
-                let count = recipients.count == 1 ? "this photo" : "\(missed) of \(recipients.count) photos"
-                message += (message.isEmpty ? "" : " ") + "\(part) left out on \(count) to avoid zooming in."
-            }
+            if let notice { message += (message.isEmpty ? "" : " ") + notice }
             let skipMasks = if let source {
                 source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)
             } else { !preset && groups.contains(.masks) && edits.masks?.hasSubject == true }
@@ -1968,7 +1944,7 @@ final class Library {
         select(next, extending: extend || keepsSelection(next.id))
     }
 
-    func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, report: (([Photo]) -> String?)? = nil,
+    func change(_ targets: Set<Photo.ID>? = nil, editsOnly: Bool = false, report: (() -> String?)? = nil,
                 _ update: @escaping (inout Photo) -> Void) {
         guard canChangeSelection else { return }
         let ids = targets ?? selected
@@ -1976,7 +1952,7 @@ final class Library {
         let indices = editsOnly ? all.filter { canEdit(photos[$0]) } : all
         let changed = updated(indices, update)
         saveChanges(at: indices, changed, editsOnly: editsOnly)
-        if editsOnly { reportSkipped(all.count - indices.count, after: report?(changed) ?? "") }
+        if editsOnly { reportSkipped(all.count - indices.count, after: report?() ?? "") }
     }
 
     // Keep unchanged rows out of both the write and its Undo, including mixed selections.
@@ -2012,9 +1988,7 @@ final class Library {
                 if p.needsDetails, p.pendingCapture == nil, incoming?.copied == false { capturePriority.insert(p.id) }
                 if p.id == current, heal.drag != nil || heal.staged != nil {
                     // The pin under the mouse belongs to the framing and the repairs it was picked up in.
-                    var geometry = p.edits
-                    geometry.apply(photos[i].edits, groups: [.crop, .transform, .rotation, .distortion, .profile, .heal])
-                    if geometry != p.edits { heal.cancelDrag() }
+                    if !p.edits.sameRepairGeometry(as: photos[i].edits) { heal.cancelDrag() }
                 }
                 // The new save wins, including Undo, even on a photo that is no longer visible.
                 if photos[i].edits != p.edits { supersedeWaitingEdit(on: p.id) }
@@ -2024,7 +1998,7 @@ final class Library {
                     // Never reapply a stale guide over that change.
                     if pendingCrop != nil {
                         var priorCrop = p.edits
-                        priorCrop.apply(photos[i].edits, groups: [.crop])
+                        priorCrop.restoreCrop(photos[i].edits)
                         if priorCrop != p.edits { pendingCrop = nil }
                     }
                     model.remember(photos[i].edits, at: i)

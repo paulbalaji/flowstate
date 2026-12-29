@@ -106,7 +106,7 @@ extension Edits {
     // shifts from its own white balance. Neither pair transfers to the other.
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
                           preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false,
-                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (edits: [Edits], skipped: Int) {
+                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (edits: [Edits], skipped: Int, omitted: [[String]]) {
         var targets = photos.map(\.edits), protected = preservingBalance
         // As Shot has no stored axes. A single slider needs the recipient's
         // other value. Never open a RAW on the main thread to find it.
@@ -171,7 +171,13 @@ extension Edits {
                 values[i] = item.edits
             }
         }
-        return (values, skipped)
+        var omitted = [[String]]()
+        for i in photos.indices {
+            let result = photos[i].edits.receiving(values[i], upright: photos[i].uprightSize)
+            values[i] = result.edits
+            omitted.append(result.omitted)
+        }
+        return (values, skipped, omitted)
     }
 
     private func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil) throws -> [Edits] {
@@ -203,11 +209,29 @@ extension Edits {
         return results
     }
 
-    package mutating func apply(_ source: Edits, groups: Set<EditGroup>) {
+    package mutating func reset(_ groups: Set<EditGroup>) {
+        apply(Edits(), groups: groups)
+    }
+
+    package mutating func restoreCrop(_ source: Edits) {
+        apply(source, groups: [.crop])
+    }
+
+    package mutating func restoreColourNoise(_ source: Edits) {
+        apply(source, groups: [.colorNoise])
+    }
+
+    package func sameRepairGeometry(as other: Edits) -> Bool {
+        var geometry = self
+        geometry.apply(other, groups: [.crop, .transform, .rotation, .distortion, .profile, .heal])
+        return geometry == self
+    }
+
+    mutating func apply(_ source: Edits, groups: Set<EditGroup>) {
         if let updated = try? source.applying(to: [self], groups: groups).first { self = updated }
     }
 
-    package mutating func sync(from previous: Edits, to current: Edits) {
+    mutating func sync(from previous: Edits, to current: Edits) {
         if let updated = try? current.applying(to: [self], previous: previous).first { self = updated }
     }
 }

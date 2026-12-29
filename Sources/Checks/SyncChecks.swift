@@ -1,5 +1,5 @@
 import Foundation
-import Grain
+@testable import Grain
 import GrainZig
 
 extension Checks {
@@ -135,6 +135,9 @@ extension Checks {
         defer { try? files.removeItem(at: root) }
         let first = PresetStore(root: root), second = PresetStore(root: root)
         let all = Set(EditGroup.allCases)
+        var source = source
+        // A saved Transform needs enough Scale for both offsets.
+        source.finishing?.scale = 160
         let full = try first.save(name: "Evening", folder: "Light", edits: source, raw: false, groups: all)
         let future = root.appending(path: "Future.fspreset")
         let saved = try String(contentsOf: full.id, encoding: .utf8)
@@ -145,7 +148,7 @@ extension Checks {
         try files.removeItem(at: future)
         guard let reopened = initial.presets.first else { throw Failure("Saved preset missing in second catalogue") }
         var target = Edits()
-        reopened.apply(to: &target)
+        reopened.apply(to: &target, size: CGSize(width: 900, height: 600))
         var shared = source
         shared.repairs = nil
         try expect(target == shared && reopened.effect(on: nil).adapted.isEmpty, "all saved settings except repairs reopen exactly across catalogues")

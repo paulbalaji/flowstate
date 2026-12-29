@@ -58,6 +58,7 @@ import SwiftUI
         var stamp: FileStamp?
         var skip: Skip?
         var missing = [String]()
+        var omitted = [String]()
     }
 
     init(_ items: [Photo], hidden: Int, viewer: Imaging, issues: [URL: OriginalIssue], preset: Preset?) {
@@ -120,9 +121,9 @@ import SwiftUI
             // A crop fits only a photo that is known the right way up.
             guard !preset.needsOrientation(of: original) else { return Change(edits: original.edits, skip: .unread) }
             var photo = original
-            preset.apply(to: &photo)
+            let omitted = preset.apply(to: &photo)
             return Change(edits: photo.edits, stamp: stamp, skip: photo.edits == original.edits ? .unchanged : nil,
-                          missing: preset.missing(on: original))
+                          missing: preset.missing(on: original, omitted: omitted), omitted: omitted)
         }
     }
 
@@ -271,10 +272,11 @@ import SwiftUI
         // An omitted setting can be the only change. Count those photos
         // even though Apply has nothing to write for them.
         if let showing, planned == showing.reading {
-            transformNotice = showing.transformNotice(on: plan.indices.compactMap { i in
+            let always = showing.unsupported.filter { $0.hasPrefix("Perspective") }
+            transformNotice = Preset.transformNotice(plan.indices.compactMap { i in
                 guard !candidates[i].excluded, !candidates[i].unavailable,
                       plan[i].skip == nil || plan[i].skip == .unchanged else { return nil }
-                return items[i]
+                return always + plan[i].omitted
             })
         }
         let first = positions.first.map { plan[$0].missing } ?? []

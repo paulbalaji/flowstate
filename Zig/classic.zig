@@ -181,6 +181,27 @@ fn seconds(raw: [*:0]const u8, format: [*:0]const u8) ?i64 {
     return c.timegm(&date);
 }
 
+// Classic stores the final orientation. The decoder already applies EXIF.
+// A change of handedness cannot be expressed by a quarter turn.
+pub export fn sg_classic_turns(original: i32, shown: i32) i32 {
+    var tag = original;
+    for (0..4) |turns| {
+        if (tag == shown) return @intCast(turns);
+        tag = switch (tag) {
+            1 => 6,
+            6 => 3,
+            3 => 8,
+            8 => 1,
+            2 => 7,
+            7 => 4,
+            4 => 5,
+            5 => 2,
+            else => return -1,
+        };
+    }
+    return -1;
+}
+
 // Classic records wall time with fractions of a second. EXIF may round
 // to seconds or use a different time zone. Neither identifies a new file.
 pub export fn sg_classic_match(width: i64, height: i64, capture: [*:0]const u8, w: i64, h: i64, exif: [*:0]const u8, same_path: bool) bool {

@@ -413,7 +413,7 @@ struct ExportWorkspace: View {
                 }
                 row(options.format == .raw ? "" : "Original RAW") {
                     Text(options.writesLightroomEdits
-                         ? "Choose a separate folder. Copies keep location data and include stars, credit and keywords. Edits go inside DNG copies or beside other RAWs. Colours look close, not identical. Transform, picks and rejects aren’t included."
+                         ? "Choose a separate folder. Copies keep location data and include stars, credit and keywords. Edits go inside DNG copies or beside other RAWs. Colours look close, not identical. Rotate, Scale and offsets travel as a crop. Picks and rejects stay behind."
                          : "Exact copies retain location data and embedded edits.")
                         .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
                         .fixedSize(horizontal: false, vertical: true)

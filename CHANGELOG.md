@@ -30,8 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Lightroom catalogue imports now follow the orientation of turned and mirrored photos, including their crops and offsets. Export names mirrored originals before writing any copies with Lightroom edits.
-- Paste and Sync tell you when a copied Transform would zoom in to fill the corners and leave the recipient’s framing alone.
+- Lightroom catalogue imports now follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available. Export names mirrored originals before writing any copies with Lightroom edits.
+- Saved presets, Lightroom presets and copied settings now keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Even a preset that resets only Scale tells you what was left out.
 - Updating a project keeps the selected photo and target collection. If interrupted, flowstate reuses a matching backup and shows the update notice again until you dismiss it.
 - With the original offline, Loupe can show a brushed JPEG saved only in Grid. If there’s no saved picture with the strokes, Loupe explains how to see them.
 - At Fit, Develop now shows the same sharpening as the export once you stop adjusting a RAW photo.
