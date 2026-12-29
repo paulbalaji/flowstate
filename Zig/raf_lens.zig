@@ -107,7 +107,9 @@ fn centred(cfa: [36]u8) ?[2]usize {
     return null;
 }
 
-fn vote(a: *const Cells, comptime c: usize, dx: f32, dy: f32) ?f32 {
+const Direction = struct { agree: usize = 0, oppose: usize = 0 };
+
+fn vote(a: *const Cells, comptime c: usize, dx: f32, dy: f32, distance: f32, direction: *Direction) ?f32 {
     var sum: RGB = @splat(0);
     var sq: RGB = @splat(0);
     var cross: RGB = @splat(0);
@@ -128,7 +130,14 @@ fn vote(a: *const Cells, comptime c: usize, dx: f32, dy: f32) ?f32 {
     const d = sq[1] - cross[0] * cross[0] / sq[0];
     const q = sq[2] - cross[2] * cross[2] / sq[0];
     const shared = cross[1] - cross[0] * cross[2] / sq[0];
-    if (d <= n * 0.005 * 0.005 or q <= 0 or shared <= 0 or shared * shared < 0.64 * d * q) return null;
+    if (d <= 0 or q <= 0) return null;
+    // A consistent displacement of at least half a pixel can reveal a
+    // reversed correction even where the lens predicts a small shift.
+    const slope = distance * 0.0025;
+    if (d > n * slope * slope and shared * shared > 0.25 * d * q and @abs(shared) * distance > 0.5 * d) {
+        if (shared > 0) direction.agree += 1 else direction.oppose += 1;
+    }
+    if (distance < 1.5 or d <= n * 0.005 * 0.005 or shared <= 0 or shared * shared < 0.64 * d * q) return null;
     return shared / d;
 }
 
@@ -140,6 +149,7 @@ pub fn refine(frame: xtrans.Frame, lens: *xtrans.Lateral) void {
     const gains = RGB{ 8 * frame.neutral[0] * span, 20 * span, 8 * frame.neutral[2] * span };
     // At most 100 million pixels, one independent vote per 144px square.
     var votes: [2][100_000_000 / (144 * 144)]f32 = undefined;
+    var directions: [2][9]Direction = @splat(@splat(.{}));
     var count = [2]usize{ 0, 0 };
     var y = offset[1];
     while (y + 144 <= h) : (y += 144) {
@@ -152,7 +162,7 @@ pub fn refine(frame: xtrans.Frame, lens: *xtrans.Lateral) void {
             const i: usize = @intFromFloat(t);
             var shift: [2]f32 = undefined;
             for (lens, &shift) |row, *d| d.* = row[i] + (t - @as(f32, @floatFromInt(i))) * (row[i + 1] - row[i]);
-            if (@max(@abs(shift[0]), @abs(shift[1])) * @sqrt(rr) < 1.5) continue;
+            if (@max(@abs(shift[0]), @abs(shift[1])) * @sqrt(rr) < 0.125) continue;
             var cells: Cells = undefined;
             for (&cells, 0..) |*row, j| for (row, 0..) |*value, k| {
                 var sum: [3]i32 = @splat(0);
@@ -182,13 +192,22 @@ pub fn refine(frame: xtrans.Frame, lens: *xtrans.Lateral) void {
                 }
             }
             for (shift, 0..) |delta, c| {
-                if (@abs(delta) * @sqrt(rr) < 1.5) continue;
-                votes[c][count[c]] = (if (c == 0) vote(&cells, 0, dx * delta, dy * delta) else vote(&cells, 2, dx * delta, dy * delta)) orelse continue;
+                const distance = @abs(delta) * @sqrt(rr);
+                if (distance < 0.125) continue;
+                const direction = &directions[c][@intFromFloat(@round(t))];
+                votes[c][count[c]] = (if (c == 0)
+                    vote(&cells, 0, dx * delta, dy * delta, distance, direction)
+                else
+                    vote(&cells, 2, dx * delta, dy * delta, distance, direction)) orelse continue;
                 count[c] += 1;
             }
         }
     }
-    for (lens, count, &votes) |*row, n, *estimates| {
+    for (lens, count, &votes, directions) |*row, n, *estimates, signs| {
+        // Only change direction at a radius with unanimous evidence.
+        for (row, signs) |*v, sign| {
+            if (sign.oppose >= 8 and sign.agree == 0) v.* = -v.*;
+        }
         if (n < 32) continue;
         std.mem.sort(f32, estimates[0..n], {}, std.sort.asc(f32));
         const median = estimates[n / 2];
@@ -197,4 +216,38 @@ pub fn refine(frame: xtrans.Frame, lens: *xtrans.Lateral) void {
         if (lower < 0.7 or upper > 1.3 or upper - lower > 0.15 or (lower <= 1 and upper >= 1)) continue;
         for (row) |*v| v.* *= median;
     }
+}
+
+test "RAF radial displacement follows the observed blue edges even with a reversed lens record" {
+    const width = 1440;
+    const raw = try std.testing.allocator.alloc(u16, width * width);
+    defer std.testing.allocator.free(raw);
+    const frame = xtrans.Frame{
+        .width = width,
+        .height = width,
+        .raw = raw,
+        .black = 0,
+        .white = 16383,
+        .neutral = @splat(1),
+        .cfa = .{
+            1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1,
+            1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1,
+        },
+    };
+    var lens: xtrans.Lateral = @splat(@splat(0.001));
+    @memset(raw, 8192);
+    refine(frame, &lens);
+    try std.testing.expectEqual(0.001, lens[1][0]);
+    for (raw, 0..) |*value, i| {
+        const x: f32 = @as(f32, @floatFromInt(i % width)) - width / 2;
+        const y: f32 = @as(f32, @floatFromInt(i / width)) - width / 2;
+        const scale: f32 = switch (frame.cfa[i / width % 6 * 6 + i % 6]) {
+            0 => 0.996,
+            1 => 1,
+            else => 1.004,
+        };
+        value.* = @intFromFloat(8192 + 3000 * (@sin(0.09 * x * scale) + @cos(0.1 * y * scale)));
+    }
+    refine(frame, &lens);
+    try std.testing.expect(lens[0][0] > 0 and lens[1][0] < 0);
 }
