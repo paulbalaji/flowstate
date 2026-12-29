@@ -41,7 +41,7 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 |---|---|---|---|
 | Leica Q3 | 100 to 100000 | 60 MP DNG, including centred digital zoom crops. Excludes the Q3 43 | Landscape or portrait |
 | Canon EOS R6 Mark III | 100 to 12800 in RAW, 100 in C-RAW and converted DNG | Full-size RAW or C-RAW CR3, or a supported lossless DNG conversion | Landscape or portrait |
-| Canon EOS 5D Mark IV | 100 and 6400 in standard RAW, 100 to 8000 in Dual Pixel RAW, 100 in mRAW and sRAW, 1600 to 102400 in converted DNG | Full-size CR2 or a supported lossless DNG conversion. One mRAW and one sRAW opened. No multiple exposures | Landscape or portrait |
+| Canon EOS 5D Mark IV | 100 and 6400 in standard RAW, 100 to 8000, 25600, 51200 and 102400 in Dual Pixel RAW, 100 in mRAW and sRAW, 1600 to 102400 in converted DNG | Full-size CR2 or a supported lossless DNG conversion. One mRAW and one sRAW opened. No multiple exposures | Landscape or portrait |
 | Nikon ZR | 100 to 4000 | Lossless 14-bit NEF. Unknown lens corrections are skipped. No High Efficiency | Landscape. Portrait checked only on rotated copies |
 | Sony α7 IV | 100 to 12800 lossless, 100 to 25600 uncompressed | Full-size lossless or uncompressed ARW | Landscape or portrait |
 | Sony α7 IV | 100 to 2500 in 14-bit, 100 to 6400 in 12-bit | Full-size compressed ARW | Landscape or portrait |
