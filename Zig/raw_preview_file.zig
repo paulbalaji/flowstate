@@ -131,7 +131,7 @@ const Codec = struct {
 
 pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_height: usize, buffer: ?[*]u8, size: usize) usize {
     // The header stores only one pair of matrices.
-    if (f.tuning != null) return 0;
+    if (f.tuning != null or f.estimated_start) return 0;
     if (!f.reduced or !f.input.built_in or f.source != null or native_width > 65535 or native_height > 65535) return 0;
     const map = if (f.model == .iphone) f.model.iphone.embedded else null;
     const end = @sizeOf(Header) + 6 * f.colour.averages.len;

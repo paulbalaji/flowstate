@@ -191,6 +191,10 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     // What As Shot means for this photo.
+    package func estimatedColour(_ edits: Edits) -> Bool {
+        sg_raw_estimated(handle, edits.earlierCamera == true)
+    }
+
     private func capture(_ edits: Edits) -> sg_raw_settings {
         var earlier = sg_raw_settings()
         if edits.earlierCamera == true, sg_raw_earlier_white(handle, &earlier) { return earlier }

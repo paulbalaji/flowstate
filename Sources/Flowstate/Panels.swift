@@ -276,6 +276,12 @@ struct Inspector: View {
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
                     .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)").accessibilityLabel("Black and white")
             }
+            if rawPhoto && loaded?.estimatedColour(edits) == true {
+                Text("Colour and exposure are estimated.")
+                    .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, Style.axis).padding(.bottom, 4)
+            }
             named("WB", edited: whiteBalance.wrappedValue != "As Shot") {
                 StudioPicker("White balance", selection: whiteBalance,
                              options: ["As Shot", "Auto"] + (rawPhoto ? WhiteBalance.presets.map(\.0) : ["Daylight", "Cloudy", "Tungsten"]),

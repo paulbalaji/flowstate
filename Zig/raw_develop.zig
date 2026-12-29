@@ -65,6 +65,8 @@ pub const Prepared = struct {
     // A first tuning for a previously general camera is a colour-only
     // override. Keep the original profile on the shared sensor frame.
     tuning: ?*const measured.Calibration = null,
+    // File exposure may be explicitly zero. Only the reader knows.
+    estimated_start: bool = false,
     input: Input = .{},
     colour: Plane = .{},
     raw: []const u8 = &.{},
@@ -527,6 +529,10 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize) c_int {
     h.* = frame.height;
     out.* = frame;
     return 0;
+}
+
+pub export fn sg_raw_estimated(frame: *const Prepared, earlier: bool) bool {
+    return frame.estimated_start and (frame.tuning == null or earlier);
 }
 
 pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {
@@ -2514,6 +2520,10 @@ test "adding a camera tuning leaves earlier Colour and Monochrome pixels intact"
     const tuning = measured.Calibration{ .since = 8, .matrices = measured.a7iv, .exposure_ev = 1.0 / 3.0 };
     for ([_]Profile{ measured.all_sensors, measured.eos5d4 }) |start| {
         frame.camera_profile = start;
+        frame.estimated_start = false;
+        try t.expect(!sg_raw_estimated(&frame, true));
+        frame.estimated_start = std.mem.eql(u8, start.model, measured.all_sensors.model);
+        try t.expectEqual(frame.estimated_start, sg_raw_estimated(&frame, true));
         for ([_]c_int{ 1, 2 }) |selection| {
             frame.tuning = null;
             var before: [2]Pixel = undefined;
@@ -2521,6 +2531,7 @@ test "adding a camera tuning leaves earlier Colour and Monochrome pixels intact"
             var settings = Settings{ .exposure_ev = 0.5, .custom_white = true, .temperature = 5000 };
             try t.expectEqual(0, sg_raw_profile(&frame, selection, &before, 2, 1, &settings));
             frame.tuning = &tuning;
+            try t.expect(!sg_raw_estimated(&frame, false));
             try t.expectEqual(0, sg_raw_profile(&frame, selection, &after, 2, 1, &settings));
             try t.expect(!std.meta.eql(before, after));
             settings.earlier_camera = true;
