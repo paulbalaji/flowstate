@@ -593,6 +593,9 @@ package actor EngineQueue {
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
     func prepare(_ photo: Photo, memory: UInt64) async throws -> EngineState {
+        // The original audit needs only the as-shot balance. It must not
+        // replace another photo's open detail when a drive reconnects.
+        if photo.pendingBalance { return try await reduce(photo, retain: .none).state }
         // On smaller Macs keep the unfiltered source and reduce directly
         // into Fit. Only native detail needs a second full-size plane.
         let keep = memory >= 16 << 30

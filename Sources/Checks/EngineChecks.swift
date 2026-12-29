@@ -275,6 +275,12 @@ extension Checks {
                    "a thumbnail cannot borrow the open photo's 100% section")
         try expect(try await viewer.engine.dragDetail(a, rect: rect, over: fit) != nil,
                    "the open photo keeps its 100% section after a neighbouring tile")
+        b.edits.white = nil
+        b.edits.warmth = 10
+        try expect(b.pendingBalance, "neighbour needs its as-shot balance")
+        try expect(try await viewer.prepareEngine(b) == .ready, "the original audit resolved the neighbour")
+        try expect(try await viewer.engine.dragDetail(a, rect: rect, over: fit) != nil,
+                   "a background white balance check leaves the open original in place")
     }
 
     // At high ISO the grid draws a quicker, slightly noisier picture. Loupe once
