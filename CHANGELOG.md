@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Switch between Import, Library, Develop and Export in one bar. Import and Export keep unfinished choices. Drag the space between the buttons to move the window. F5 no longer hides the bar.
 - Import loads visible photos first. Tab to a photographer and press Space to choose them. Select none clears the ticks without leaving Import.
 - In Develop and Loupe, use ← and → to move through selected photos without losing the selection. B adds just the current photo to the target collection. Back in Grid, marks apply to the whole selection.
-- Grid uses less processor time to show RAW photos after a batch edit. On Macs with at least 24 GB of memory, it finishes more high ISO photos together.
+- Grid uses less processor time after a batch edit and finishes high ISO photos sooner. On Macs with at least 24 GB of memory, it can work on more of them together.
 - In Loupe at 100%, you can check focus sooner as you step through photos, even when a RAW photo has no saved preview.
 - In Develop, dragging the Colour slider under Noise Reduction updates the RAW preview faster at Fit.
 - Export follows your Library selection. Use ← and → to check the photos, Tab to reach the settings and Return to export. File naming shows an example and the bottom line counts the files. Removing a photo in Export deselects it in Library too. Press ⌘Z before leaving Export to bring it back.

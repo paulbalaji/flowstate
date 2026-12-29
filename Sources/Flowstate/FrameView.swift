@@ -497,10 +497,11 @@ private struct Thumbnail: View {
             #endif
             do {
                 let result: Imaging.Preview
+                let settle = ContinuousClock.now + Self.settleDelay
                 // A copy that finds its picture in memory needs the saved file too. The grid notes that.
                 if let ready { result = trial == nil && (photo.isRaw || photo.edits != photo.initialEdits) ? (try? await engine.thumbnail(photo)) ?? ready : ready }
                 else if let trial { result = try await draw(trial, request: request) }
-                else { result = try await engine.thumbnail(photo, settle: .now + Self.settleDelay) }
+                else { result = try await engine.thumbnail(photo, settle: settle) }
                 try Task.checkCancellation()
                 #if TIMING
                 if ready == nil { WindowTiming.rendered(result.image, input: input, requested: requested) }
@@ -511,7 +512,7 @@ private struct Thumbnail: View {
                 // Leave embedded thumbnails alone while browsing. Once edited
                 // or opened in Develop, share the settled picture when idle.
                 if trial == nil, !result.settled, result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
-                    try await Task.sleep(for: Self.settleDelay)
+                    try await Task.sleep(until: settle)
                     if let settled = try await engine.settledThumbnail(photo, after: result) {
                         try Task.checkCancellation()
                         rendered = (request, settled, originalRevision)
