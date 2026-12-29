@@ -230,13 +230,7 @@ private struct DevelopPhoto: View {
                             }
                         }
                         .overlay(alignment: .topLeading) {
-                            if let region = navigator?.wrappedValue, !region.isEmpty {
-                                let box = region.applying(CGAffineTransform(scaleX: visible.width, y: visible.height))
-                                Rectangle().strokeBorder(.black.opacity(0.7), lineWidth: 2)
-                                    .overlay { Rectangle().strokeBorder(.white, lineWidth: 1) }
-                                    .frame(width: box.width, height: box.height)
-                                    .offset(x: box.minX, y: box.minY).allowsHitTesting(false)
-                            }
+                            if let navigator { NavigatorOutline(region: navigator, size: visible) }
                         }
                         .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }
                         .frame(width: area.size.width, height: area.size.height)
@@ -633,6 +627,20 @@ private struct FirstOpening: ViewModifier {
     }
 }
 
+/// A pan moves only the outline, not the Navigator's photo.
+private struct NavigatorOutline: View {
+    @Binding var region: CGRect
+    let size: CGSize
+
+    var body: some View {
+        let box = region.applying(CGAffineTransform(scaleX: size.width, y: size.height))
+        Rectangle().strokeBorder(.black.opacity(0.7), lineWidth: 2)
+            .overlay { Rectangle().strokeBorder(.white, lineWidth: 1) }
+            .frame(width: box.width, height: box.height)
+            .offset(x: box.minX, y: box.minY).allowsHitTesting(false)
+    }
+}
+
 /// Continue the image behind the controls without developing a larger native
 /// tile on each move. The backing follows the snapped viewport, never a tool.
 private struct PanelPhoto: View {
@@ -652,7 +660,8 @@ private struct PanelPhoto: View {
                         .offset(x: -pixels.minX * factor, y: -pixels.minY * factor)
                 }
             }
-            .task(id: photo.edits) {
+            // A slider release must not request another render just for the panel background.
+            .task(id: photo.id) {
                 if let tile = engine.cachedThumbnail(photo) { picture = tile.image }
                 else {
                     let tile = try? await engine.thumbnail(photo)

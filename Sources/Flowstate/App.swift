@@ -605,7 +605,7 @@ struct Workspace: View {
                             .padding(.horizontal, max(0, frame.gap - layout.gap)).focusSection()
                     }
                 }.frame(width: layout.canvas).background(appearance == .dark ? backdrop : .clear)
-                    .clipShape(Rectangle().inset(by: overPhoto ? -max(size.width, size.height) : 0))
+                    .clipShape(Rectangle().inset(by: overPhoto && appearance == .islands ? -max(size.width, size.height) : 0))
                 if state.inspector, !state.full, let photo = lib.active {
                     DraftContent {
                         Inspector(lib: lib, photo: photo)
