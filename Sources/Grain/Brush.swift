@@ -222,6 +222,9 @@ extension Imaging {
     nonisolated func brushMasks(_ edits: Edits, _ width: Int, _ height: Int, source: () throws -> CIImage) throws -> MaskSet? {
         guard let record = edits.masks, let book = record.book else { return nil }
         let set = try MaskSet(record)
+        // Develop omits inactive masks. Still bind incomplete books so
+        // missing layers are identified before inversion or subtraction.
+        if !record.incomplete, !sg_masks_active(set.handle) { return set }
         try brushGuide(width, height, guided: book.guided, source: source).bind(set.handle, book: book)
         return set
     }

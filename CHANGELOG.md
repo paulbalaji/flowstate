@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Adjustments respond faster at Fit on an open RAW with a saved brush stroke.
+- Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.
 - Exporting a full-size JPEG from an edited JPEG uses less memory.
 - On Macs with less than 16 GB of memory, the Colour slider in Noise Reduction responds faster after opening a RAW.
 - In Heal, dragging Threshold with Show Spots on updates the overlay faster.
