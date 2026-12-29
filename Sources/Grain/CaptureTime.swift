@@ -99,6 +99,41 @@ extension Photo {
         }
     }
 
+    // Only called on the exclusive temporary file, never on a source URL.
+    // Keep the verified original in memory until the copy passes readback.
+    func writeCorrectedRAW(in file: FileHandle, original: Data) throws -> Data? {
+        guard var target = correctedCapture, target != capture,
+              target.withUTF8({ sg_capture_valid($0.baseAddress, $0.count) }) else { return nil }
+        var camera = capture
+        var fields = [sg_capture_field](repeating: .init(), count: Int(SG_CAPTURE_MAX_FIELDS))
+        let count = original.withUnsafeBytes { source in
+            camera.withUTF8 { date in
+                sg_capture_ranges(source.bindMemory(to: UInt8.self).baseAddress, source.count, date.baseAddress, date.count, &fields)
+            }
+        }
+        guard count > 0 else { return nil }
+        try file.write(contentsOf: original)
+        let correction = Data(target.utf8)
+        for field in fields.prefix(count) {
+            try file.seek(toOffset: UInt64(field.offset))
+            try file.write(contentsOf: correction)
+        }
+        try Imaging.flush(file.fileDescriptor)
+        try file.seek(toOffset: 0)
+        let copy = try Imaging.readFile(file, limit: original.count)
+        guard copy.count == original.count else { return nil }
+        let verified = original.withUnsafeBytes { source in
+            copy.withUnsafeBytes { result in
+                target.withUTF8 { time in
+                    sg_capture_verified(source.bindMemory(to: UInt8.self).baseAddress,
+                                        result.bindMemory(to: UInt8.self).baseAddress, result.count,
+                                        fields, count, time.baseAddress, time.count)
+                }
+            }
+        }
+        return verified ? copy : nil
+    }
+
     func deliveryTime(raw: Data?) -> [CFString: String]? {
         var time = displayCapture
         guard time.withUTF8({ sg_capture_valid($0.baseAddress, $0.count) }) else { return nil }
