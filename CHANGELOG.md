@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - At 100% and 200%, you can see the full detail of a RAW while dragging Grain or Colour Noise. Noise Reduction also keeps its detail at 200% once the area is ready.
+- Dragging sliders at 100% or 200% uses less memory when you move quickly between RAW photos.
 - Adjustments respond faster at Fit on an open RAW with a saved brush stroke. With all masks off, full-size renders can also skip replaying the strokes.
 - Exporting a full-size JPEG from an edited JPEG uses less memory.
 - On Macs with less than 16 GB of memory, the Colour slider in Noise Reduction responds faster after opening a RAW.

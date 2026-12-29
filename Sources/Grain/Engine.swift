@@ -432,20 +432,24 @@ package actor EngineQueue {
         // Moving a repair changes only the pixels under it.
         let frame = changingColour || source.suits(photo.edits) ? source : try native(photo)
         if original?.section?.rect != rect { original?.section = (rect, try PicturePreview(frame, region: rect)) }
-        let glow = try light(for: photo)
-        let image: CIImage
-        if let live = try original?.section?.preview.section(photo.edits, light: glow, device: base.texture.device) {
-            image = live
-        } else if changingColour {
-            return nil
-        } else if let guides = original?.guides, guides.rect == rect,
-                  let live = try guides.texture(photo.edits, light: glow, device: base.texture.device) {
-            image = live
-        } else if let tile = try guidedImage(photo, rect: rect) {
-            image = CIImage(cgImage: tile)
-        } else { return nil }
-        try Task.checkCancellation()
-        return try CanvasFrame(renderer: base.renderer, context: base.context, image: image)
+        // A single task can draw many frames before it yields. Release
+        // temporary images and textures after each one, as at Fit.
+        return try autoreleasepool {
+            let glow = try light(for: photo)
+            let image: CIImage
+            if let live = try original?.section?.preview.section(photo.edits, light: glow, device: base.texture.device) {
+                image = live
+            } else if changingColour {
+                return nil
+            } else if let guides = original?.guides, guides.rect == rect,
+                      let live = try guides.texture(photo.edits, light: glow, device: base.texture.device) {
+                image = live
+            } else if let tile = try guidedImage(photo, rect: rect) {
+                image = CIImage(cgImage: tile)
+            } else { return nil }
+            try Task.checkCancellation()
+            return try CanvasFrame(renderer: base.renderer, context: base.context, image: image)
+        }
     }
 
     // The native photo stays available, even offline.
