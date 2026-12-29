@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Loading a nearby thumbnail or checking another photo’s white balance keeps the open RAW available at 100%, even offline. Dragging a slider on another photo no longer shows the previous photo’s detail.
 - Stopping **Add** immediately after rating a photo keeps its capture date so you can locate the original if you move it.
 - When you quit during **Copy**, the warning counts only photos still to import.
+- Once **Copy** has checked the files, Grid keeps opening them when you eject a card mounted inside another drive.
 - **Copy** reports an XMP file that changed on the card after flowstate found a matching copy elsewhere.
 - Develop stays responsive while Grid opens RAWs on a slow drive. The edited photo appears sooner when you return to Grid.
 - Grid, import and export keep making progress while you drag a slider or paint a mask.

@@ -101,6 +101,30 @@ extension Checks {
         }
         guard hits.withLock({ $0 }) == 1 else { throw Failure("Opened one sleeping file twice") }
 
+        // A nested card and its destination can share a queue. Taking the
+        // card out must leave a verified copy free to finish opening.
+        let card = drive.appending(path: "Card"), original = card.appending(path: "1.jpg")
+        let copy = drive.appending(path: "Card copies/1.jpg")
+        let unplug = DispatchSemaphore(value: 0)
+        defer { unplug.signal(); unplug.signal() }
+        let reads = [original, copy].map { url in Task {
+            try await PhotoBudget.reading(url) { unplug.wait() }
+        } }
+        try await finishes("starting both reads") {
+            for url in [original, copy] {
+                while await PhotoBudget.subscribers(url) == 0 { try await Task.sleep(for: .milliseconds(1)) }
+            }
+        }
+        await PhotoBudget.unmounted(card)
+        guard await PhotoBudget.subscribers(original) == 0, await PhotoBudget.subscribers(copy) == 1 else {
+            throw Failure("Removing the card must cancel only its own reads")
+        }
+        unplug.signal()
+        unplug.signal()
+        do { try await reads[0].value; throw Failure("A disconnected card answered") }
+        catch let error as POSIXError where error.code == .ENODEV {}
+        try await reads[1].value
+
         // A waiting batch cannot barge past work that started while the drive was asleep.
         let held = DispatchSemaphore(value: 0)
         defer { held.signal() }

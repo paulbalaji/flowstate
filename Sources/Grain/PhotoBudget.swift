@@ -410,11 +410,17 @@ private actor OriginalReads {
     }
 
     func unmounted(_ volume: URL) {
-        let drive = Photo.drive(volume)
+        // A nested mount can share its queue with the destination of a copy.
+        let drive = Photo.drive(volume), root = volume.pathComponents
         for request in drives.removeValue(forKey: drive) ?? [] {
+            guard request.url.pathComponents.starts(with: root) else {
+                drives[drive, default: []].append(request)
+                continue
+            }
             request.activity.withLock { $0 = nil }
             for id in request.listeners.keys { request.finish(id, .failure(POSIXError(.ENODEV))) }
         }
+        admit(drive)
     }
 
     private func admit(_ drive: String) {
