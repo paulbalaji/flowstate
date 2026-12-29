@@ -8,11 +8,10 @@ import ImageIO
 extension Imaging {
     static let originalLimit = 256 << 20
 
-    /// With an `orientation`, the digest of a copy that has only that changed.
-    package static func dngDigest(_ url: URL, _ data: Data, orientation: UInt16 = 0) -> String? {
+    package static func dngDigest(_ url: URL, _ data: Data) -> String? {
         guard url.pathExtension.lowercased() == "dng", data.count <= originalLimit else { return nil }
         var result = [UInt8](repeating: 0, count: 32)
-        guard data.withUnsafeBytes({ sg_dng_digest($0.baseAddress?.assumingMemoryBound(to: UInt8.self), data.count, orientation, &result) })
+        guard data.withUnsafeBytes({ sg_dng_digest($0.baseAddress?.assumingMemoryBound(to: UInt8.self), data.count, &result) })
         else { return nil }
         return result.map { String(format: "%02x", $0) }.joined()
     }

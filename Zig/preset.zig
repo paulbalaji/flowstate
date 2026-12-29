@@ -11,7 +11,7 @@ const Node = file.Node;
 const Str = []const u8;
 const Allocator = std.mem.Allocator;
 const invalid = error.InvalidPreset;
-pub const process = "15.4";
+const process = "15.4";
 
 fn is(x: Str, y: Str) bool {
     return std.mem.eql(u8, x, y);
@@ -88,12 +88,6 @@ fn curve(a: Allocator, node: *const Node) !d.Curve {
     return .{ .points = (try a.dupe(Point, points[0..count])).ptr, .count = count };
 }
 
-fn slider(s: *d.Settings, node: *const Node) !bool {
-    const found = try visitSliders(s, Read{ .key = canonical(node.key), .node = node });
-    if (found and std.mem.startsWith(u8, node.key, "Glow")) s.glow.count = 1;
-    return found;
-}
-
 const Read = struct {
     key: Str,
     node: *const Node,
@@ -113,8 +107,8 @@ const Read = struct {
     }
 };
 
-// A reader stops at its key. The writer visits the same controls in order.
-pub fn visitSliders(s: *d.Settings, visitor: anytype) !bool {
+fn slider(s: *d.Settings, node: *const Node) !bool {
+    const input = Read{ .key = canonical(node.key), .node = node };
     const Field = struct { Str, *f32, f64, f64 };
     const cal = &s.calibration;
     const g = &s.glow.entries[0];
@@ -140,34 +134,34 @@ pub fn visitSliders(s: *d.Settings, visitor: anytype) !bool {
         .{ "Glow", &g.amount, 0, 100 },                                   .{ "GlowRange", &g.range, 0, 100 },                                       .{ "GlowSpread", &g.spread, 0, 100 },
         .{ "GlowWarmth", &g.warmth, -100, 100 },                          .{ "GlowDirection", &g.direction, -180, 180 },                            .{ "GlowDirectionalSoftness", &g.softness, 0, 100 },
     };
-    for (fields) |f| if (try visitor.field(f[0], f[1], f[2], f[3])) return true;
+    for (fields) |f| if (try input.field(f[0], f[1], f[2], f[3])) return true;
     inline for (.{ "Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta" }, 0..) |band, i| {
-        if (try visitor.field("HueAdjustment" ++ band, &s.mixer[i].hue, -100, 100) or
-            try visitor.field("SaturationAdjustment" ++ band, &s.mixer[i].saturation, -100, 100) or
-            try visitor.field("LuminanceAdjustment" ++ band, &s.mixer[i].luminance, -100, 100) or
-            try visitor.field("GrayMixer" ++ band, &s.grey_mix[i], -100, 100)) return true;
+        if (try input.field("HueAdjustment" ++ band, &s.mixer[i].hue, -100, 100) or
+            try input.field("SaturationAdjustment" ++ band, &s.mixer[i].saturation, -100, 100) or
+            try input.field("LuminanceAdjustment" ++ band, &s.mixer[i].luminance, -100, 100) or
+            try input.field("GrayMixer" ++ band, &s.grey_mix[i], -100, 100)) return true;
     }
     inline for (.{ "Shadow", "Midtone", "Highlight", "Global" }, 0..) |zone, i| {
-        if (try visitor.field("ColorGrade" ++ zone ++ "Hue", &s.grading[i].hue, 0, 360) or
-            try visitor.field("ColorGrade" ++ zone ++ "Sat", &s.grading[i].saturation, 0, 100) or
-            try visitor.field("ColorGrade" ++ zone ++ "Lum", &s.grading[i].luminance, -100, 100)) return true;
+        if (try input.field("ColorGrade" ++ zone ++ "Hue", &s.grading[i].hue, 0, 360) or
+            try input.field("ColorGrade" ++ zone ++ "Sat", &s.grading[i].saturation, 0, 100) or
+            try input.field("ColorGrade" ++ zone ++ "Lum", &s.grading[i].luminance, -100, 100)) return true;
     }
     inline for (.{ "Left", "Top", "Right", "Bottom" }, 0..) |edge, i| {
-        if (try visitor.field("Crop" ++ edge, &s.crop[i], 0, 1)) return true;
+        if (try input.field("Crop" ++ edge, &s.crop[i], 0, 1)) return true;
     }
-    return try visitor.field("GlowStyle", &g.style, 0, 4) or
-        try visitor.field("PostCropVignetteStyle", &s.vignette_style, 1, 3) or
-        try visitor.field("CropAngle", &s.straighten, -45, 45);
+    return try input.field("GlowStyle", &g.style, 0, 4) or
+        try input.field("PostCropVignetteStyle", &s.vignette_style, 1, 3) or
+        try input.field("CropAngle", &s.straighten, -45, 45);
 }
 
-pub const channels = [_]Str{ "ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue" };
+const channels = [_]Str{ "ToneCurvePV2012", "ToneCurvePV2012Red", "ToneCurvePV2012Green", "ToneCurvePV2012Blue" };
 fn channel(key: Str) ?usize {
     for (channels, 0..) |name, i| if (is(key, name)) return i;
     return null;
 }
 
 const Alias = struct { old: Str, current: Str };
-pub const aliases = [_]Alias{
+const aliases = [_]Alias{
     .{ .old = "SplitToningShadowHue", .current = "ColorGradeShadowHue" },
     .{ .old = "SplitToningShadowSaturation", .current = "ColorGradeShadowSat" },
     .{ .old = "SplitToningHighlightHue", .current = "ColorGradeHighlightHue" },
@@ -497,6 +491,7 @@ const Preset = struct {
             return self.raw.exposure_ev;
         }
         if (!try slider(&self.edits, node)) return null;
+        if (std.mem.startsWith(u8, node.key, "Glow")) self.edits.glow.count = 1;
         return try file.number(node.text);
     }
 
