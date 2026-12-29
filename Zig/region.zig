@@ -96,6 +96,10 @@ pub const Rect = extern struct {
                 high = @max(high, pt);
             }
         }
+        return bounds(low, high, canvas);
+    }
+
+    fn bounds(low: geometry.Point, high: geometry.Point, canvas: Size) Rect {
         const bounded = @as(geometry.Point, .{ @floatFromInt(canvas[0] - 1), @floatFromInt(canvas[1] - 1) });
         const a = @max(@as(geometry.Point, @splat(0)), @min(bounded, low - @as(geometry.Point, @splat(0.5))));
         const b = @max(a, @min(bounded, high + @as(geometry.Point, @splat(0.5))));
@@ -387,6 +391,43 @@ pub const Original = union(enum) {
             }
         };
         d.strips(Rows{ .rect = r, .out = output, .camera = self == .camera, .pic = dst }, r.height, @min(32, r.height), Rows.run);
+    }
+
+    // Native profile already applies masked Exposure. If no later stage
+    // needs the mask or the surrounding scene, develop just the samples
+    // feeding the crop, in the same coordinates as a native detail tile.
+    pub fn exposureCrop(self: Original, s: d.Settings, output: [*]Pixel) !bool {
+        const masks = s.masks orelse return false;
+        if (s.edge == 0 or !preview.sg_preview_local(&s) or support(s) != 0 or s.lens_amount != 0) return false;
+        for (masks.masks) |mask| {
+            var later = mask.edits;
+            later.exposure = 0;
+            if (mask.active() and !std.meta.eql(later, @TypeOf(later){})) return false;
+        }
+        const frame = self.camera.frame;
+        const size = Size{ frame.width, frame.height };
+        const plan = try geometry.Plan.init(size[0], size[1], s);
+        // An affine crop reaches both extrema at its corners. Include
+        // both bilinear taps even when the output is reduced.
+        if (plan.distortion != 0 or plan.inverse[6] != 0 or plan.inverse[7] != 0) return false;
+        var low: geometry.Point = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) };
+        var high: geometry.Point = @splat(0);
+        for ([_]f64{ 0, plan.size[1] }) |y| for ([_]f64{ 0, plan.size[0] }) |x| {
+            const point = plan.place(x, y) orelse return false;
+            low = @min(low, point);
+            high = @max(high, point);
+        };
+        const source = Rect.bounds(low, high, size);
+        const rect = Rect{ .width = plan.width, .height = plan.height };
+        const view = Section{ .size = size, .plan = plan, .canvas = .{ plan.width, plan.height }, .rect = rect, .target = rect, .source = source, .moved = true };
+        var src = try source.picture(size);
+        defer allocator.free(src.pixels);
+        try self.read(&src, false);
+        var remaining = s;
+        remaining.masks = null;
+        try d.applyRange(&src, remaining, allocator, null, .calibration, .calibration, .distortion);
+        try view.finish(self, &src, remaining, output);
+        return true;
     }
 
     fn draw(self: Original, size: Size, s: d.Settings, r: Rect, output: [*]Pixel, scene: ?*Scene, maps: ?*const Native) !void {

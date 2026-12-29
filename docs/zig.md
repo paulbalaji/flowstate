@@ -102,6 +102,8 @@ Positions are fractions of the original's unrotated axes, and the record carries
 
 [Limit to](../Zig/mask_range.zig) reads upright sRGB before Heal and adjustments. A click or drag saves one RGB sample. Copying a mask matches those colours against the new original. The overlay, preview and export multiply the finished selection, including inversion, by the same coverage. Metal keeps 16-bit weights through the fit and stores one byte per pixel for the result. Metal reads the original guide directly from its pages. While dragging, the guide keeps the filtered RGB and reuses the private weight and fit buffers. Releasing the slider frees all three. Published coverage stays immutable. Develop and export share matches for the current masks on the same original and count them against the photo budget. Older frames retain their own coverage until they finish.
 
+Fit, Navigator and the histogram share a canvas keyed by drag state. Releasing the pointer requests a fresh frame even when the last edit is unchanged. For a resized RAW with only Exposure masked and no surrounding detail needed, the native profile reads the crop in original coordinates. Later stages need no second copy of the mask.
+
 Only mask records with a limit use version 2. The project schema and rendering version stay the same. In 0.10.0 those records are preserved as newer masks. The photo cannot be rendered with those edits and Reset can remove them. Choose Off on every limited mask in 0.11.0 to save version 1 again.
 
 ### Brush

@@ -915,10 +915,8 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
     // Straight Colour can deliver each strip immediately. Monochrome
     // and Develop adjustments still need a linear working picture.
     const direct = selection == @backingInt(Selection.colour) and edits.develop == null;
-    const output: []Linear = if (direct) &.{} else allocator.alloc(Linear, frame.width * frame.height) catch return 5;
-    defer allocator.free(output);
     const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .native = !direct and @import("preview.zig").nativeAvailable(frame), .cancelled = edits.cancelled };
-    return renderProfile(frame, selection, output, target, edits.*);
+    return renderProfile(frame, selection, if (direct) &.{} else null, target, edits.*);
 }
 
 pub export fn sg_raw_profile_linear(frame: *const Prepared, selection: c_int, pixels: ?[*]Linear, count: usize, settings: ?*const Settings) c_int {
@@ -930,9 +928,18 @@ pub export fn sg_raw_profile_linear(frame: *const Prepared, selection: c_int, pi
     return renderProfile(frame, selection, data[0..n], target, edits.*);
 }
 
-fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, target: Destination, edits: Settings) c_int {
+fn renderProfile(frame: *const Prepared, selection: c_int, supplied: ?[]Linear, target: Destination, edits: Settings) c_int {
     if (!edits.valid()) return 8;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
+    var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
+    develop_settings.black_and_white = choice == .monochrome;
+    const source = Source{ .frame = frame, .settings = edits };
+    if (target.native) {
+        const original = @import("region.zig").Original{ .camera = source };
+        if (original.exposureCrop(develop_settings, @ptrCast(target.data.?)) catch |err| return Destination.failure(err)) return 0;
+    }
+    const output = supplied orelse allocator.alloc(Linear, frame.width * frame.height) catch return 5;
+    defer if (supplied == null) allocator.free(output);
     if (!target.native) {
         var response: ProfileTables = undefined;
         var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
@@ -943,9 +950,7 @@ fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, tar
         if (status != 0) return status;
         if (output.len == 0) return frame.rotation.finish(job.rgba, frame.sensorWidth());
     }
-    var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
-    develop_settings.black_and_white = choice == .monochrome;
-    return target.finish(frame, output, null, .{ .meter = frame.meter, .source = .{ .frame = frame, .settings = edits } }, develop_settings, null, .texture);
+    return target.finish(frame, output, null, .{ .meter = frame.meter, .source = source }, develop_settings, null, .texture);
 }
 
 pub const Source = struct {

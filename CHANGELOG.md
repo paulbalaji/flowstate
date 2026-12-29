@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- At Fit, a cropped photo sharpens again when you let go of a slider or gradient with **Limit to** on.
 - Auto Sync keeps each photo’s other colour samples, even after you remove the last one and pick again. It names photos that skipped a mask limit.
 
 ## [0.10.0] - 2026-12-29

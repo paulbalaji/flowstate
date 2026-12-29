@@ -96,7 +96,7 @@ package actor Imaging {
     }
 
     private var canvasRenderer: CanvasFrame.Renderer?
-    private var lastCanvas: (source: Photo.RenderID, revision: Int, edits: Edits, frame: CanvasFrame)?
+    private var lastCanvas: (source: Photo.RenderID, revision: Int, edits: Edits, scrubbing: Bool, frame: CanvasFrame)?
 
     // Grid can reuse the finished Fit texture without keeping the buffers
     // used to recompute it on every slider change.
@@ -137,20 +137,21 @@ package actor Imaging {
         await engine.trimCaches(keeping: photo)
     }
 
-    package func canvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
+    package func canvas(_ photo: Photo, revision: Int, scrubbing: Bool = false) async throws -> CanvasFrame {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try await admitReference(photo, priority: .screen).restoringChanges(from: photo) : photo
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
-        return try await withCanvas(photo) { try await drawCanvas(photo, revision: revision) }
+        return try await withCanvas(photo) { try await drawCanvas(photo, revision: revision, scrubbing: scrubbing) }
     }
 
-    private func drawCanvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {
+    private func drawCanvas(_ photo: Photo, revision: Int, scrubbing: Bool) async throws -> CanvasFrame {
         let masks = photo.edits.masks
         // While dragging, read native coverage over the Fit picture.
         // The settled photo and export apply the limit before reduction.
-        let quickLimit = masks?.limited == true && masks?.book == nil && brushDrag == photo.digest
-        if quickLimit { dragGuide = try await savedGuide(photo) }
-        let native = masks?.needsOriginal == true && !quickLimit
+        let quickLimit = scrubbing && masks?.limited == true && masks?.book == nil && brushDrag == photo.digest
+        let guide = quickLimit ? try await savedGuide(photo) : nil
+        if let guide, brushDrag == photo.digest { dragGuide = guide }
+        let native = masks?.needsOriginal == true && guide == nil
         // Coalesce cold requests with preparation for the inspector. The
         // actor stays available for thumbnails while the original loads.
         if photo.isRaw, !hasEngineFrame(photo) {
@@ -161,7 +162,7 @@ package actor Imaging {
         try Task.checkCancellation()
         func current() -> CanvasFrame? {
             guard let lastCanvas, lastCanvas.source == photo.renderID,
-                  lastCanvas.revision == revision, lastCanvas.edits == photo.edits else { return nil }
+                  lastCanvas.revision == revision, lastCanvas.scrubbing == scrubbing, lastCanvas.edits == photo.edits else { return nil }
             return lastCanvas.frame
         }
         if let frame = current() { return frame }
@@ -199,7 +200,7 @@ package actor Imaging {
             }
             if let livePicture, livePicture.opaque {
                 let prepared = try masks.flatMap { record -> MaskSet? in
-                    if quickLimit, let dragGuide { return try dragGuide.prepared(record) }
+                    if let guide { return try guide.prepared(record) }
                     guard let book = record.book else { return nil }
                     let set = try MaskSet(record)
                     try BrushGuide(width: livePicture.width, height: livePicture.height, rgba: nil).bind(set.handle, book: book)
@@ -223,7 +224,7 @@ package actor Imaging {
             }
         }
         try Task.checkCancellation()
-        lastCanvas = (photo.renderID, revision, photo.edits, frame)
+        lastCanvas = (photo.renderID, revision, photo.edits, scrubbing, frame)
         return frame
     }
 
@@ -1328,6 +1329,9 @@ package actor Imaging {
                 if let painted {
                     // As for export, verify the bytes even on a native hit.
                     _ = try await Self.verifiedOriginal(photo)
+                    // Fit and Navigator can finish the same read together.
+                    // Only the first one needs to develop the original.
+                    if let image = cachedPreview(photo, edge: edge) { return image }
                     let guide = record.limited && activeGuide?.matches(photo) == true ? activeGuide : nil
                     return try develop(painted, edits: edits, edge: edge, prepared: guide?.prepared(record))
                 }

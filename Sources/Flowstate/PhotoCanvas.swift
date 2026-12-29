@@ -80,7 +80,7 @@ package final class PhotoSurface: NSView {
     private var clipping = false
     private var live: CanvasFrame?
     private var edits: Edits?
-    private var pending: (request: PhotoCanvas, fade: Bool)?
+    private var pending: (request: PhotoCanvas, settling: Bool)?
     private var fadingFit: CanvasFrame?
     private var detailOpacity: Float = 1
     private var rendering: Task<Void, Never>?
@@ -108,6 +108,7 @@ package final class PhotoSurface: NSView {
         opening?.cancel()
         warming?.cancel()
         rendering?.cancel()
+        rendering = nil
         cancelRefinement()
         if let view, view.canPan { Task { await view.engine.engine.endPan() } }
         view = nil
@@ -120,7 +121,10 @@ package final class PhotoSurface: NSView {
     func request(_ request: PhotoCanvas) {
         let refresh = view?.revision != request.revision
         let leaving = view?.previewing == true && !request.previewing
-        let settle = leaving || view?.scrubbing == true && !request.scrubbing && view?.zoom != 0
+        // Releasing the pointer changes the requested quality even when
+        // the last drag already drew these exact edits.
+        let released = view?.scrubbing == true && !request.scrubbing
+        let starting = view?.scrubbing == false && request.scrubbing
         if request.previewing, view?.previewing != true, let ready { saved = (ready, detail) }
         if refresh { detail = nil }
         let changed = refresh || clipping != request.clipping || view?.live !== request.live || view?.viewport != request.viewport ||
@@ -158,7 +162,7 @@ package final class PhotoSurface: NSView {
         }
         view = request
         clipping = request.clipping
-        guard refresh || settle || edits != request.picture.edits else {
+        guard refresh || leaving || released || starting || edits != request.picture.edits else {
             if changed { refine(); redraw() }
             return
         }
@@ -170,7 +174,8 @@ package final class PhotoSurface: NSView {
         if leaving {
             // Moving away must not wait behind a slow preset, even at 100%.
             defer { saved = nil }
-            if let saved, saved.picture.request.revision == request.revision, saved.picture.request.picture.edits == edits {
+            if let saved, !saved.picture.request.scrubbing, saved.picture.request.revision == request.revision,
+               saved.picture.request.picture.edits == edits {
                 pending = nil
                 ready = saved.picture
                 detail = saved.tile
@@ -189,13 +194,19 @@ package final class PhotoSurface: NSView {
         if !request.scrubbing && !request.previewing {
             // Keep the last matching tile until the padded section arrives.
             if detail?.edits != request.picture.edits { detail = nil }
-            if !refresh { ready = nil }
+            if !refresh && !released { ready = nil }
         }
-        pending = (request, settle && detail == nil)
+        if starting {
+            // A native draw checks cancellation between stages. Never
+            // queue a fresh drag behind the previous release.
+            rendering?.cancel()
+            rendering = nil
+        }
+        pending = (request, (leaving || released) && detail == nil)
         guard rendering == nil else { return }
         rendering = Task(priority: .userInitiated) {
-            defer { rendering = nil }
-            while let (next, fade) = pending, !Task.isCancelled {
+            defer { if !Task.isCancelled { rendering = nil } }
+            while let (next, settling) = pending, !Task.isCancelled {
                 pending = nil
                 let batch = generation.withLock { $0 }
                 #if TIMING
@@ -220,7 +231,7 @@ package final class PhotoSurface: NSView {
                         redraw()
                         continue
                     }
-                    let frame = try await next.engine.canvas(next.picture, revision: next.revision)
+                    let frame = try await next.engine.canvas(next.picture, revision: next.revision, scrubbing: next.scrubbing)
                     try Task.checkCancellation()
                     guard generation.withLock({ $0 == batch }) else { continue }
                     // A first drag may have changed the thumbnail during
@@ -234,7 +245,7 @@ package final class PhotoSurface: NSView {
                     #endif
                     ready = (frame, next, false)
                     next.prepared(frame, next.picture.needsDetails ? nil : frame.nativeSize)
-                    refine(fade: fade)
+                    refine(settling: settling)
                     if surface.device == nil { surface.device = frame.texture.device }
                     redraw()
                 } catch {
@@ -273,8 +284,9 @@ package final class PhotoSurface: NSView {
         }
     }
 
-    private func refine(fade: Bool = false) {
-        guard let view, !view.scrubbing, view.canvas.width > 1, let ready, ready.request.revision == view.revision,
+    private func refine(settling: Bool = false) {
+        guard let view, !view.scrubbing, view.canvas.width > 1, let ready, !ready.request.scrubbing,
+              ready.request.revision == view.revision,
               ready.request.picture.edits == view.picture.edits else {
             cancelRefinement()
             detail = nil
@@ -292,12 +304,12 @@ package final class PhotoSurface: NSView {
             refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
                 do {
                     // Let navigation pass and give the main picture priority.
-                    try await Task.sleep(for: .milliseconds(view.main ? (ready.request.scrubbing ? 40 : 120) : 600))
+                    if !settling || !view.main { try await Task.sleep(for: .milliseconds(view.main ? 120 : 600)) }
                     let frame = try await view.engine.settledCanvas(view.picture, over: ready.frame, main: view.main)
                     guard let self, !Task.isCancelled else { return }
                     // The opening image fades out on presentation. Only blend
                     // here when the reduced frame was itself on screen.
-                    if let frame, self.view?.holdForRefinement != true {
+                    if let frame, !settling, self.view?.holdForRefinement != true {
                         fadingFit = frame
                         try await blend()
                         fadingFit = nil
@@ -352,7 +364,7 @@ package final class PhotoSurface: NSView {
                 detail = (frame, rect, photo.edits, true)
                 // Only blend a Fit drag into native detail. Pans and
                 // replacement of a live native frame stay immediate.
-                if fade { try await blend() }
+                if settling { try await blend() }
                 redraw()
             } catch {
                 guard let self, !Task.isCancelled else { return }

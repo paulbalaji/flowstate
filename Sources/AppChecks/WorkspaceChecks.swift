@@ -265,6 +265,7 @@ extension Catalogue {
         }
         check("Fit and Navigator keep the photo during a mask drag and show the last edit") {
             try checkCanvasDuringDrag(root)
+            try checkReleasedFit(root)
             return true
         }
         check("Holding a brush stroke still never starts the settled picture") {
