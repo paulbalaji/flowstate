@@ -411,7 +411,9 @@ After a second of silence a read with no file buffer lends its place to another 
 Stop detaches the caller. Waiting alone never fails a read. The slow drive checks hold the system calls while another drive finishes Grid, Develop and Export.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
 
-Only Develop needs the unfiltered camera pixels to change colour noise reduction again. Export releases them and the file bytes before rendering.
+Only Develop needs the unfiltered camera pixels to change colour noise reduction again. A single rendered export releases them and the file bytes before rendering.
+Consecutive JPEG or TIFF exports of the same RAW with matching Colour Noise and no brush strokes can share the filtered frame.
+Copies that verify the same digest can render together as soon as the first decode finishes. Reusing the file bytes also requires an unchanged, precise file stamp.
 Releasing the RAW only at sRGB conversion still peaked at 2,662 MB with the 8 GB budget. Lowering Core Image’s memory target reached 2,518 MB. Converting in strips changed 14 of 20 JPEGs.
 
 ### Opening RAWs

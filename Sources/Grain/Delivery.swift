@@ -912,18 +912,22 @@ extension Imaging {
 // One decode for a run of copies. Colour noise is already applied to this
 // frame. Each copy still applies its own repairs, other edits and credit.
 private actor ExportOriginal {
-    private var saved: (stamp: FileStamp, data: Data, frame: EngineFrame)?
+    private var frame: EngineFrame?
+    private var saved: (stamp: FileStamp, data: Data)?
 
     func open(_ photo: Photo, imaging: Imaging) async throws -> (Data, EngineFrame) {
         try Task.checkCancellation()
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
         let stamp = try await FileStamp.read(photo.url)
-        if let saved, saved.stamp == stamp, !saved.stamp.coarseTimes {
-            return (saved.data, saved.frame)
+        if let saved, let frame, saved.stamp == stamp, !saved.stamp.coarseTimes {
+            return (saved.data, frame)
         }
         let data = try await Imaging.verifiedOriginal(photo)
-        let frame = try saved?.frame ?? EngineFrame.forExport(data, edits: photo.edits, imaging: imaging).0
-        if let stamp, try await FileStamp.read(photo.url) == stamp { saved = (stamp, data, frame) }
+        // Other copies can enter while we recheck the stamp. Those that
+        // verified the same digest can already use the decoded frame.
+        let frame = try self.frame ?? EngineFrame.forExport(data, edits: photo.edits, imaging: imaging).0
+        self.frame = frame
+        if let stamp, try await FileStamp.read(photo.url) == stamp { saved = (stamp, data) }
         return (data, frame)
     }
 }
