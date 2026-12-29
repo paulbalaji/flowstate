@@ -2384,7 +2384,7 @@ final class Library {
         // A photographer can keep culling while the card copies or Add lists files.
         let anchor = current, selection = selected, place = scope, filters = filter
         let canFollow = comparison == nil && !keepingCandidate && filters.search.isEmpty
-        func follow() -> Bool {
+        @MainActor func follow() -> Bool {
             canFollow && current == anchor && selected == selection && scope == place && filter == filters
         }
         final class Folders { var made = [URL]() }
@@ -2443,7 +2443,7 @@ final class Library {
             var added = Set<URL>()
             var failures = plan.failures
             var first: Photo?
-            func showFirst(_ photo: Photo) {
+            @MainActor func showFirst(_ photo: Photo) {
                 guard follow(), comparison == nil, !keepingCandidate, draft == nil, !toolOpen else { return }
                 clearFilters()
                 scope = .all
