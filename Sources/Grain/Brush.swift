@@ -62,7 +62,7 @@ extension MaskSet {
 // Top-left, upright sRGB from the unedited original. Use the same guide
 // to paint and to replay, independently of the crop or display scale.
 package final class BrushGuide: @unchecked Sendable {
-    let width, height: Int
+    package let width, height: Int
     package let rgba: [UInt8]?
     let digest: String?
     let earlierProRAW: Bool

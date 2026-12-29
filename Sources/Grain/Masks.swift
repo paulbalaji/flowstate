@@ -328,7 +328,7 @@ package struct MaskFrame: Equatable, Sendable {
         self.init(photo, width: sideways ? photo.height : photo.width, height: sideways ? photo.width : photo.height)
     }
 
-    init(_ photo: Photo, width: Int, height: Int) {
+    package init(_ photo: Photo, width: Int, height: Int) {
         (self.width, self.height) = (width, height)
         var edits = Edits()
         (edits.crop, edits.framing, edits.turns) = (photo.edits.crop, photo.edits.framing, photo.edits.turns)

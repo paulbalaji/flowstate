@@ -108,9 +108,11 @@ struct MaskPanel: View {
     }
 
     @ViewBuilder private func limit(_ item: MaskItem) -> some View {
-        Picker("Limit to", selection: Binding(get: { session.mode }, set: { session.chooseLimit($0) })) {
-            ForEach(MaskSession.Mode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
-        }.pickerStyle(.menu).frame(height: Style.row)
+        HStack {
+            Text("Limit to").accessibilityHidden(true)
+            Spacer()
+            LimitMenu(session: session, mode: session.mode).frame(width: 130)
+        }.frame(height: Style.row)
         if session.mode == .brightness {
             end("From", \.low, 0)
             end("To", \.high, 100)
@@ -149,6 +151,37 @@ struct MaskPanel: View {
     private static let groups: [(name: String, sliders: [MaskSlider])] = MaskSlider.all.reduce(into: []) { groups, slider in
         if groups.last?.name == slider.group { groups[groups.count - 1].sliders.append(slider) }
         else { groups.append((slider.group, [slider])) }
+    }
+}
+
+private struct LimitMenu: NSViewRepresentable {
+    let session: MaskSession
+    let mode: MaskSession.Mode
+
+    final class Button: NSPopUpButton {
+        weak var session: MaskSession?
+        @objc func choose(_ item: NSMenuItem) {
+            guard let mode = MaskSession.Mode(rawValue: item.title) else { return }
+            session?.chooseLimit(mode)
+        }
+    }
+
+    func makeNSView(context: Context) -> Button {
+        let button = Button(frame: .zero, pullsDown: false)
+        button.setAccessibilityLabel("Limit to")
+        button.controlSize = .small
+        for mode in MaskSession.Mode.allCases {
+            button.addItem(withTitle: mode.rawValue)
+            button.lastItem?.target = button
+            button.lastItem?.action = #selector(Button.choose(_:))
+        }
+        return button
+    }
+
+    func updateNSView(_ button: Button, context: Context) {
+        button.session = session
+        button.isEnabled = context.environment.isEnabled
+        button.selectItem(withTitle: mode.rawValue)
     }
 }
 

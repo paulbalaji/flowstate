@@ -480,7 +480,11 @@ final class MaskSession {
 
     // MARK: On the photo
 
-    var frame: MaskFrame? { photo.flatMap { photo in sideways[photo.digest].map { MaskFrame(photo, sideways: $0) } } }
+    var frame: MaskFrame? {
+        guard let photo else { return nil }
+        if let guide, guide.matches(photo) { return MaskFrame(photo, width: guide.width, height: guide.height) }
+        return sideways[photo.digest].map { MaskFrame(photo, sideways: $0) }
+    }
 
     /// The selected gradient first, then its mask, then the pins of other masks.
     func target(at point: CGPoint, in size: CGSize) -> Target? {
