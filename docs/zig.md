@@ -89,7 +89,9 @@ Positions are fractions of the original's unrotated axes, and the record carries
 
 [BrushTool](../Sources/Flowstate/BrushTool.swift) collects points while its actor draws. Lifting the brush saves the strokes and the photo in one transaction and one Undo step. The mask JSON holds only a hash. The strokes are nodes in `brush_nodes`, each named by the SHA-256 of its parent and its bytes, and nodes without a photo stay for Undo. A stroke can hold 1 MiB, a photo 64 MiB.
 
-Points use the upright original and a radius relative to the long edge. Follow edges reads the same unedited guide while you paint and later, so a stroke always comes back the same. A guide from the edited picture would move the edge with every slider.
+Points use the upright original and a radius relative to the long edge. Plain strokes need no guide unless a saved stroke used Follow edges. Follow edges reads the same unedited guide while you paint and later, so a stroke always comes back the same. A guide from the edited picture would move the edge with every slider.
+
+While dragging a slider at Fit, keep one verified RAW and its brush coverage until the drag ends. Check the file on each new render. A change to Colour Noise, repairs or saved masks invalidates the input. A neutral mask still appears in overlays but needs no coverage to render the photo.
 
 A warm preview of an opaque finished picture without repairs redraws only the painted area. Global noise, tone pyramids, Glow and grain need a full redraw, as do RAW, transparency and repairs. `Scripts/brush-timing.sh` measures input to finished frame on a generated 60 MP JPEG, after `Scripts/zig.sh test` has built the checks.
 

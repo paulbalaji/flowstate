@@ -828,10 +828,10 @@ extension Imaging {
     }
 
     nonisolated func develop(_ frame: EngineFrame, edits: Edits, edge: Int, geometryOnly: Bool = false,
-                 format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb) throws -> CGImage {
+                 format: CIFormat = .RGBA8, outputSpace: CGColorSpace = Imaging.rgb, prepared: MaskSet? = nil) throws -> CGImage {
         try Task.checkCancellation()
         try Self.checkMemory(frame.width, frame.height, memory: memory)
-        let prepared = try geometryOnly ? nil : brushMasks(edits, frame.width, frame.height) {
+        let prepared = try geometryOnly ? nil : prepared ?? brushMasks(edits, frame.width, frame.height) {
             CIImage(cgImage: try frame.image(Edits(), edge: 0, geometryOnly: false))
         }
         let image = try frame.image(edits, edge: edge, geometryOnly: geometryOnly, prepared: prepared)

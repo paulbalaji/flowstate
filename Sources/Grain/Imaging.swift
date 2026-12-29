@@ -78,6 +78,14 @@ extension MaskRecord {
 
 package actor Imaging {
     private var livePicture: PicturePreview?
+    private var brushDrag: String?
+    private var brushInput: (frame: EngineFrame, record: MaskRecord, masks: MaskSet)?
+
+    package func trackBrushDrag(_ digest: String?) {
+        brushDrag = digest
+        brushInput = nil
+    }
+
     private var canvasRenderer: CanvasFrame.Renderer?
     private var canvasDrawn: ContinuousClock.Instant?
     private var lastCanvas: (id: Photo.ID, digest: String, revision: Int, edits: Edits, frame: CanvasFrame)?
@@ -85,6 +93,7 @@ package actor Imaging {
     // Grid can reuse the finished Fit texture without keeping the buffers
     // used to recompute it on every slider change.
     package func returnToGrid() async {
+        trackBrushDrag(nil)
         await engine.retainOnly(nil)
         guard !Task.isCancelled else { return }
         discardFocus()
@@ -98,12 +107,14 @@ package actor Imaging {
     // The visible canvas and detail tile own their pixels. A later pan
     // can read the native samples again after a large export.
     func releaseNativeSamples() async {
+        trackBrushDrag(nil)
         activePicture?.original = nil
         await engine.retainOnly(nil)
         context.clearCaches()
     }
 
     package func trimCaches(keeping photo: Photo?) async {
+        trackBrushDrag(nil)
         frames.withLock { cache in
             cache = cache.mapValues { frames in
                 frames.filter { $0.source.digest == photo?.digest && $0.edits == photo?.edits }
@@ -167,6 +178,7 @@ package actor Imaging {
                 let prepared = try masks.flatMap { record -> MaskSet? in
                     guard let book = record.book else { return nil }
                     let set = try MaskSet(record)
+                    guard sg_masks_active(set.handle) else { return set }
                     try BrushGuide(width: livePicture.width, height: livePicture.height, rgba: nil).bind(set.handle, book: book)
                     return set
                 }
@@ -1136,6 +1148,28 @@ package actor Imaging {
         }
     }
 
+    // A saved brush needs the same native samples and coverage for every
+    // Exposure step. Verify the original even on a hit, just like an export.
+    private func brushPreview(_ photo: Photo, record: MaskRecord) throws -> CGImage {
+        let edits = photo.edits
+        if let input = brushInput, input.frame.suits(edits),
+           input.record.book === record.book, input.record == record {
+            _ = try Self.verifiedOriginal(photo)
+            return try develop(input.frame, edits: edits, edge: 2048, prepared: input.masks)
+        }
+        brushInput = nil
+        let frame = try EngineFrame(Self.verifiedOriginal(photo), exporting: edits.rawColour).repaired(edits.repairs)
+        try checkMemory(frame.width, frame.height)
+        let masks = try brushMasks(edits, frame.width, frame.height) {
+            CIImage(cgImage: try frame.image(Edits(), edge: 0, geometryOnly: false))
+        }
+        let image = try develop(frame, edits: edits, edge: 2048, prepared: masks)
+        if let masks, frame.width * frame.height <= 65_000_000 {
+            brushInput = (frame, record, masks)
+        }
+        return image
+    }
+
     private func renderPreview(_ photo: Photo, edge: Int, original: Bool, geometryOnly: Bool) throws -> Preview {
         try Task.checkCancellation()
         var photo = photo
@@ -1177,7 +1211,11 @@ package actor Imaging {
             let edits = photo.edits
             // A brush is rasterised on the original, including its guide.
             // Reduce after applying edits, never paint on a JPEG proxy.
-            if edits.masks?.book != nil, !geometryOnly {
+            if let record = edits.masks, record.book != nil, !geometryOnly {
+                if photo.isRaw, edge == 2048, brushDrag == photo.digest, record.needsOriginal {
+                    if let reason = record.brushFailure { throw Failure(reason) }
+                    return try brushPreview(photo, record: record)
+                }
                 return try exportFrame(photo, edge: edge, format: .RGBA8).image
             }
             if photo.isRaw {
