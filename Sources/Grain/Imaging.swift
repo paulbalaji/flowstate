@@ -523,7 +523,7 @@ package actor Imaging {
         photo.edits == photo.initialEdits ? Self.key(photo, "grid") : try finishedKey(photo, grid: true)
     }
 
-    func savePreview(_ image: CGImage, for photo: Photo, to url: URL) throws {
+    package func savePreview(_ image: CGImage, for photo: Photo, to url: URL) throws {
         try saved.write(jpeg(image, quality: 0.94), to: url)
         // Losing a thumbnail must never fail an import or lose a usable preview.
         _ = try? saveThumbnail(image, for: photo)
@@ -688,7 +688,7 @@ package actor Imaging {
         return CGImageSourceCreateWithData(data as CFData, nil)
     }
 
-    static func read(_ url: URL, edge: Int) -> CGImage? {
+    package static func read(_ url: URL, edge: Int) -> CGImage? {
         guard let data = try? Data(contentsOf: url), let source = previewSource(data) else { return nil }
         return thumbnail(source, edge: edge)
     }
