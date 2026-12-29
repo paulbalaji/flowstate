@@ -2055,7 +2055,7 @@ inline float stroke(device const ushort *raw, device const float *plane,
     int across = down == s.width ? 1 : down == -s.width ? -1 : down == 1 ? -s.width : s.width;
     int centre = p.y * s.width + p.x;
     float range = float(s.white - s.black);
-    float patch[49], low = estimate;
+    float low = estimate;
     float3 diff = 0, peak = 0;
     constexpr int tile[] = {0,1,1,2,1,1, 2,1,1,0,1,1, 1,0,2,1,2,0,
                             2,1,1,0,1,1, 0,1,1,2,1,1, 1,2,0,1,0,2};
@@ -2067,7 +2067,6 @@ inline float stroke(device const ushort *raw, device const float *plane,
             int site = tile[j % 6 * 6 + i % 6];
             int c = site == 1 ? 1 : site == 0 ? channelAtCentre : 2 - channelAtCentre;
             float v = value(raw, index, c, s);
-            patch[7 * j + i] = v;
             if (c != 1) diff[site] += plane[index - top * s.width] - v;
             low = min(low, v);
             peak[site] = max(peak[site], v);
@@ -2083,8 +2082,9 @@ inline float stroke(device const ushort *raw, device const float *plane,
     #pragma unroll
     for (int j = 0; j < 6; ++j) {
         int k = blocks[j], d = j < 4 ? 1 : 2;
-        float u = (patch[k + 8 * d] - patch[k]) / d;
-        float v = (patch[k + d] - patch[k + 7 * d]) / d;
+        int corner = centre + (k / 7 - 3) * down + (k % 7 - 3) * across;
+        float u = (value(raw, corner + d * (down + across), 1, s) - value(raw, corner, 1, s)) / d;
+        float v = (value(raw, corner + d * across, 1, s) - value(raw, corner + d * down, 1, s)) / d;
         float dx = u + v, dy = u - v;
         xx += dx * dx;
         xy += dx * dy;
@@ -2101,7 +2101,9 @@ inline float stroke(device const ushort *raw, device const float *plane,
     for (int j = 0; j < 5; ++j) {
         #pragma unroll
         for (int i = 0; i < 5; ++i) {
-            float sample = patch[7 * (j + 1) + (b < 0 ? 5 - i : 1 + i)];
+            int site = tile[(j + 1) * 6 + (i + 1)];
+            int c = site == 1 ? 1 : site == 0 ? channelAtCentre : 2 - channelAtCentre;
+            float sample = value(raw, centre + (j - 2) * down + (i - 2) * (b < 0 ? -across : across), c, s);
             u += sample * s.stroke_filters[bin][j * 5 + i];
             v += sample * s.stroke_filters[bin + 1][j * 5 + i];
         }
