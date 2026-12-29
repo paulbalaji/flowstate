@@ -134,7 +134,7 @@
     <section class="prose" id="opening" aria-labelledby="opening-title">
       <h2 id="opening-title">Opening JPEGs and HEICs</h2>
       <div>
-        <p>Grid fills sooner with JPEGs and HEICs, but peak memory rises. Large JPEGs open faster at Fit too.</p>
+        <p>Grid fills sooner with JPEGs and HEICs. It limits how many originals it reads ahead. Large JPEGs open faster at Fit too.</p>
       </div>
     </section>
 
@@ -171,7 +171,7 @@
     <section class="prose" id="edit" aria-labelledby="edit-title">
       <h2 id="edit-title">Grid after a batch edit</h2>
       <div>
-        <p>We changed Exposure on six high ISO RAWs at once. Grid finished sooner and used less processor time, but peak memory rose.</p>
+        <p>We changed Exposure on six high ISO RAWs at once. Grid finished sooner and used less processor time. Peak memory rose because Grid held several full-size RAWs at once as it made the thumbnails.</p>
       </div>
     </section>
 
@@ -179,13 +179,17 @@
       <h2 id="export-title">Exporting virtual copies</h2>
       <div>
         <p>Made a black and white copy and a tighter crop? Select them with the original and <a href="/features/export/#formats">export them together</a> as JPEGs or TIFFs.</p>
-        <p>flowstate can open the RAW once for consecutive copies if they have the same Colour setting under Noise Reduction and no brush strokes. Each gets its own edits.</p>
+        <p>In our test, exporting the RAWs with their virtual copies to JPEG was faster than in 0.9.0. When you save new files, flowstate can open the RAW once for consecutive copies if they have the same Colour setting under Noise Reduction and no brush strokes. Each gets its own edits.</p>
       </div>
     </section>
 
     <section class="prose" id="fixed" aria-labelledby="fixed-title">
       <h2 id="fixed-title">Fixed</h2>
       <div>
+        <p>Press Esc after an error to keep typing in Search, names, credits or keywords. The keys no longer rate or flag the photo.</p>
+        <p>Updating a project keeps your selected photo and target collection. The notice returns after a restart until you dismiss it.</p>
+        <p><strong>After update</strong> follows moved originals and includes ProRAW photos identified later. Removing a photo no longer stops the project reopening.</p>
+        <p>When a JPEG is offline, Loupe can show the Grid preview with your brush strokes or explain how to see them.</p>
         <p>At Fit, let go of Sharpening on a RAW to see the detail you’ll get in the export.</p>
         <p>During Add, a photo you open at Fit no longer waits behind a busy export.</p>
         <p>If a drive disconnects during Add, flowstate retries failed reads when the drive returns.</p>

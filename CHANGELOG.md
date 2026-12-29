@@ -19,9 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - With **Second copy**, flowstate can write to the second drive while checking the first. It still reads back every file on both drives.
 - **Add** shows and checks the first photo while reading the dates of the rest. Earlier shots join the end of Grid until you sort by **Capture time** again or switch collections. On Macs with at least 16 GB of memory, Add can read several photos at once from the internal drive even when some are already in the project.
 - On Macs with at least 24 GB of memory, **Copy** can open two checked RAWs at once from the internal drive. While you drag a slider, it waits for both to finish before opening another.
-- Grid fills sooner with JPEGs and HEICs, but peak memory rises. Other photos can appear while one loads slowly. Switching between JPEG and JPEG + RAW keeps the preview on screen when both show the same photo.
+- Grid fills sooner with JPEGs and HEICs. It limits how many originals it reads ahead. Other photos can appear while one loads slowly. Switching between JPEG and JPEG + RAW keeps the preview on screen when both show the same photo.
 - Large JPEGs open faster at Fit. Macs with Metal can also use the graphics chip for HEICs, PNGs and TIFFs, except for 16-bit files without an alpha channel.
-- After a batch exposure change, Grid finishes high ISO RAWs sooner and uses less processor time, but peak memory rises. Macs with at least 24 GB of memory can work on several at once. When the preview folder fills up, Grid makes room for several small previews together.
+- After a batch exposure change, Grid finishes high ISO RAWs sooner and uses less processor time, but peak memory rises because Macs with at least 24 GB of memory can work on several full-size photos at once. When the preview folder fills up, Grid makes room for several small previews together.
 - In Loupe at 100%, flowstate checks the original while it opens the camera’s preview.
 - At 100% or 200% on a lightly edited RAW, you can judge Grain and Colour Noise as you drag. Noise Reduction also keeps fine detail at 200% once the area is ready.
 - At both zoom levels, linear and radial gradients keep fine detail as you adjust Exposure, colour, Texture or Sharpness, unless another edit needs the whole photo. With Brush or Subject, you see an enlarged preview until you release the slider.
@@ -30,11 +30,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - With Follow edges off, the first Brush stroke appears sooner. Painting over a gradient keeps the parts of the mask that haven’t changed. When you move a Heal pin on a RAW, flowstate can reuse repairs clear of that pin and its source. Show Spots reuses the same preview as you drag Threshold.
 - At Fit, an open RAW can reuse a saved brush stroke as you adjust the photo. With masks off, flowstate can skip the strokes when it draws the full photo.
 - Large RAWs with light edits and no masks can use the graphics chip during export. Develop can update the picture while an export is running.
-- When you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
+- Exporting RAWs with their virtual copies was faster in our JPEG test. When you save new JPEGs or TIFFs, consecutive copies can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
 - When you export an edited JPEG at full size, flowstate can reuse the memory that holds the original picture.
 
 ### Fixed
 
+- Press Esc after an error to keep typing in Search, names, credits or keywords. The keys no longer rate or flag the photo.
+- Updating a project keeps your selected photo and target collection. The notice returns after a restart until you dismiss it.
+- **After update** follows moved originals and includes ProRAW photos identified later. Removing a photo no longer stops the project reopening.
+- When a JPEG is offline, Loupe can show the Grid preview with your brush strokes or explain how to see them.
 - At Fit, let go of Sharpening on a RAW to see the detail you’ll get in the export.
 - During Add, a photo you open at Fit no longer waits behind a busy export.
 - If a drive disconnects during Add, flowstate retries failed reads when the drive returns.
