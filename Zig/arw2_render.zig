@@ -40,7 +40,7 @@ pub fn decode(input: *const arw.Input, raw: []u16) !void {
     }
 }
 
-pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: Mode, retained: ?[]u16, measured: ?*?@import("raw_noise.zig").Model) ![]Camera {
+pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: Mode, retained: ?[]u16, measured: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
     const tiled = input.layout == .lossless;
     if ((mode == .signed or mode == .colour) and (!tiled or input.iso != 12800)) return error.ExpectedLosslessIso12800;
     const stride, const rows = input.rawSize();
@@ -59,6 +59,7 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: 
     } else {
         const relative = mode == .relative;
         try reconstruct(visible, stride, width, pixels, input.neutral, input.white_level, input.layout != .compressed, relative);
+        if (shadows) |grid| try grid.capture(allocator, visible, width, width, height, arw.black[0], input.white_level, false);
         // The rows are compact and capped at white now.
         if (measured) |m| m.* = @import("raw_noise.zig").measure(visible[0..pixels.len], pixels, width, arw.black[0], input.white_level);
         if (mode == .colour) {
@@ -85,7 +86,7 @@ pub fn main(init: std.process.Init) !void {
     const tiled = input.layout == .lossless;
     const stride, const rows = input.rawSize();
     const width, const height = input.visibleSize();
-    const pixels = try cameraFrame(allocator, &input, if (mono) .signed else if (relative) .relative else .directional, null, null);
+    const pixels = try cameraFrame(allocator, &input, if (mono) .signed else if (relative) .relative else .directional, null, null, null);
     defer allocator.free(pixels);
     const meta = try std.json.Stringify.valueAlloc(arena, .{
         .model = "Sony ILCE-7M4",
@@ -192,9 +193,9 @@ test "Sony signed reconstruction requires lossless ISO 12800 before allocation" 
         .iso = 12800,
     };
     for ([_]Mode{ .signed, .colour }) |mode|
-        try std.testing.expectError(error.ExpectedLosslessIso12800, cameraFrame(std.testing.allocator, &input, mode, null, null));
+        try std.testing.expectError(error.ExpectedLosslessIso12800, cameraFrame(std.testing.allocator, &input, mode, null, null, null));
     input.layout = .{ .lossless = @splat(0) };
     input.iso = 100;
     for ([_]Mode{ .signed, .colour }) |mode|
-        try std.testing.expectError(error.ExpectedLosslessIso12800, cameraFrame(std.testing.allocator, &input, mode, null, null));
+        try std.testing.expectError(error.ExpectedLosslessIso12800, cameraFrame(std.testing.allocator, &input, mode, null, null, null));
 }
