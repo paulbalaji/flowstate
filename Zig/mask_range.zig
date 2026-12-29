@@ -138,10 +138,23 @@ fn fit(guide: Guide, weights: []const u16, x: u32, y: u32) Fit {
         }
     }
     const mean = sum / @as(RGB, @splat(n));
-    // A common denominator damps the fit on near-uniform patches.
     const variance = @max(0, square - @reduce(.Add, mean * sum));
-    const slope = (weighted - mean * @as(RGB, @splat(total))) / @as(RGB, @splat(variance + 3600 * n));
-    return .{ slope[0], slope[1], slope[2], total / n - @reduce(.Add, slope * mean) };
+    const covariance = weighted - mean * @as(RGB, @splat(total));
+    var slope = covariance / @as(RGB, @splat(variance + 3600 * n));
+    // At a strong colour edge, project onto the line between the selected
+    // and unselected means. Taper off when either side covers less than
+    // about a tenth of the patch. Weight by separation to the fourth power
+    // so noise in a weak channel has little say in the mixture.
+    const fraction = total / n;
+    const delta = covariance / @as(RGB, @splat(n * @max(0.1, fraction * (1 - fraction))));
+    const spread = @reduce(.Max, delta) - @reduce(.Min, delta);
+    if (spread > 100) {
+        const axis = delta * delta * delta * delta * delta;
+        const projection = axis / @as(RGB, @splat(@reduce(.Add, axis * delta)));
+        const t = @min(1, (spread - 100) / 80);
+        slope += (projection - slope) * @as(RGB, @splat(t * t * (3 - 2 * t)));
+    }
+    return .{ slope[0], slope[1], slope[2], fraction - @reduce(.Add, slope * mean) };
 }
 
 fn mix(a: Fit, b: Fit, pos: u32) Fit {
@@ -216,4 +229,23 @@ test "a thin grey pole stays darker than the sky after darkening bright areas" {
     // Linearise the two grey values before applying local Exposure.
     try std.testing.expect(std.math.pow(f32, (135.0 + 14.025) / (195.0 + 14.025), 2.4) * pole_gain < sky_gain);
     try std.testing.expect(weights[i + 2] > 60000);
+}
+
+test "darkening blue leaves no bright rim or dark spill across a two-colour edge" {
+    const sky: Pixel = .{ 35, 160, 250, 255 };
+    const wall: Pixel = .{ 135, 90, 115, 255 };
+    var pixels: [65 * 33]Pixel = @splat(wall);
+    for (0..33) |y| {
+        @memset(pixels[y * 65 ..][0..32], sky);
+        pixels[y * 65 + 31] = .{ 58, 145, 245, 255 };
+    }
+    var limit = Range{};
+    try limit.add(rangeRGB(sky));
+    var weights: [pixels.len]u16 = undefined;
+    for (&weights, pixels) |*w, pixel| w.* = @intFromFloat(@round(65535 * limit.weight(pixel)));
+    var scratch: [columns(65) * columns(33)]Fit = undefined;
+    try refine(try Guide.init(&pixels, 65, 33), &weights, &scratch);
+    const edge = 16 * 65 + 32;
+    try std.testing.expect(weights[edge - 1] > 61000);
+    try std.testing.expect(weights[edge] < 4500);
 }

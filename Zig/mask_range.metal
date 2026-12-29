@@ -83,8 +83,17 @@ kernel void rangeFit(device const uchar4 *guide [[buffer(0)]], device const usho
     float n = float((end.x-start.x)*(end.y-start.y));
     float3 mean = sum / n;
     float variance = max(0.f, square - dot(mean,sum));
-    float3 slope = (weighted - mean*total) / (variance + 3600.f*n);
-    fits[p.y*grid.x+p.x] = float4(slope,total/n - dot(slope,mean));
+    float3 covariance = weighted - mean*total;
+    float3 slope = covariance / (variance + 3600.f*n);
+    float fraction = total/n;
+    float3 delta = covariance / (n*max(.1f, fraction*(1.f-fraction)));
+    float spread = max(delta.x,max(delta.y,delta.z)) - min(delta.x,min(delta.y,delta.z));
+    if (spread > 100.f) {
+        float3 axis = delta*delta*delta*delta*delta;
+        float3 projection = axis / dot(axis,delta);
+        slope = mix(slope,projection,smoothstep(100.f,180.f,spread));
+    }
+    fits[p.y*grid.x+p.x] = float4(slope,fraction - dot(slope,mean));
 }
 
 kernel void rangeRefine(device const uchar4 *guide [[buffer(0)]], device ushort *weights [[buffer(1)]],
