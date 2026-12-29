@@ -12,7 +12,7 @@
 | CR2, 5D Mark IV | Measured masked pixels, table white 16383 | File ColorData v13 gains, measured spectral table | Table RGGB, reduced images already combined | File SensorInfo and AspectInfo checked against table, TIFF rotation | Measured ISO curve | File lens identity alone gives no calibrated correction |
 | NEF, ZR | File black checked at 1008, table white scaling | File balance, measured Z f donor table | File RGGB | Nikon crop record checked against four grids, TIFF rotation | Measured patches | Nikon lens and vignette records plus fitted mapping |
 | ARW, original α7 | SR2 levels | File gains, measured α7 III donor with red correction | File Bayer | EXIF dimensions, TIFF rotation | Estimated from the image | File correction packets where present |
-| ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against full and APS-C table, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
+| ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against sensor bounds, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
 
 Read Zig/raw_develop.zig alongside camera_profiles.zig and raw_noise.zig for precedence. The readers are dng_warp, gr3_dng, iphone_dng, iphone_mosaic, r6_mosaic, r6_identity, r6_container, cr2_ifd, zr_correct and arw2_input. Exposure offsets and lens fits are separate from sensor colour. ISO alone supplies neither.
 
@@ -30,20 +30,21 @@ Proposed label for a file outside the checked cameras: “This camera hasn't bee
 
 ## When to open a RAW
 
-Import offers DNGs and Sony ARWs beyond the eight checked cameras. Other Sony bodies use the [measured Sony estimate](camera-profiles.md) and show the estimate notice under Profile. The format switches in `sg_raw_import` apply only to new photos. Relinking and opening existing photos still use all readers. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
+Import offers DNGs by format and ARWs from the original α7 and α7 IV. Add verifies the ARW itself, since an embedded preview can survive damage to the original. A fixed-width strip may have padding smaller than one sample, pair or packet. Any more leaves the row width ambiguous. The format switches in `sg_raw_import` apply only to new photos. Relinking and opening existing photos still use all readers. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
 
 | Group | What the reader finds | What happens |
 |---|---|---|
 | A | Missing or conflicting image directories, dimensions, offsets or counts. Unsupported storage, compression or sensor pattern. Truncated pixels, unsafe arithmetic or ambiguous packing. | Refuse and say why. Never retry a checked camera through another reader. |
-| B | Bad framing, orientation, levels, calibration, white balance, exposure, noise data or correction. Unexpected storage after the last row. | Keep each usable value. Replace only the damaged part with a neutral value, or skip that correction. Mark the decoded frame as estimated. Show one line under Profile. |
+| B | Bad framing, orientation, levels, calibration, white balance, exposure, noise data or correction. Unambiguous padding after the last row. | Keep each usable value. Replace only the damaged part with a neutral value, or skip that correction. Mark the decoded frame as estimated. Show one line under Profile. |
 | C | Unknown private tags, absent optional metadata with a defined default, optional instructions we can skip, storage beyond a complete JPEG. | Leave the picture alone. No notice. |
 
 Check bounds, types and counts before every read in all three groups. A bad pixel offset stops the decode. A bad offset to a crop leaves the full active image. A damaged instruction length ends that list because the next instruction cannot be located safely.
 
 ## DNG admission and evidence
 
-The existing checked readers take precedence. If none recognises a layout, `sg_raw_prepare` can use `Zig/dng_reader.zig` for a DNG with one full-size image. A file naming a checked camera cannot retry through this reader. The saved preview header lacks the full calibration, so generic DNGs bypass that cache. The returned handle owns its samples and calibration. Develop and export share the built-in profile stages. No external camera profile, sensitivity-based exposure correction or substitute preview is used.
+The existing checked readers take precedence. If none recognises a layout, `sg_raw_prepare` can use `Zig/dng_reader.zig` for a DNG with one full-size image. The seven earlier camera models cannot retry through this reader. The original α7 calibration applies only to ARW, so a DNG naming the ILCE-7 uses the general reader. The saved preview header lacks the full calibration, so generic DNGs bypass that cache. The returned handle owns its samples and calibration. Develop and export share the built-in profile stages. No external camera profile, sensitivity-based exposure correction or substitute preview is used.
 
+- Read unsigned, scene-referred samples in row order. Refuse extra channels, non-unit row or column interleaving, sub-tile blocks and output-referred colour. See [DNG 1.7.1](https://helpx.adobe.com/content/dam/help/en/photoshop/pdf/DNG_Spec_1_7_1_0.pdf), pp. 20–23, 47, 56 and 97. Check new pixel layout tags together before decoding.
 - Try the full calibration, then a single valid matrix. Keep the recorded white where possible. Otherwise use daylight. With no usable matrix, use the measured sensor mean for Bayer or linear sRGB primaries for RGB. An estimated start never changes the file or the Exposure slider.
 - Apply the default crop within the active area. Apply the fractional user crop within that result, before rotation. For a missing white level use the code range. Zero black and zero file exposure are the defaults.
 - Subtract the site or RGB triplet and its row and column deltas at the active origin. Divide by white minus the highest combined black on each sample plane (DNG 1.7.1 p. 99). Bayer has one plane.

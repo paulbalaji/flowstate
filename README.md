@@ -31,7 +31,7 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Project…** for your edits and collections.
 - **Export any versions you want to keep before updating.** A backup preserves your edits, but an update can change how they look. If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
-- **Check your camera and file type below.** Other Bayer and linear DNGs can also open.
+- **Check your camera and file type below.** Other Bayer and linear DNGs can also open. For Sony ARW, choose the original α7 or α7 IV.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
 - **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
 
@@ -76,9 +76,9 @@ On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW.
 
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 
-**Other DNGs (experimental, unreleased).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The cameras above keep their checked layouts.
+**Other DNGs (experimental, unreleased).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The original α7 calibration applies to ARW only. A DNG made from that camera uses the calibration in the file.
 
-**Other Sony ARWs (experimental, unreleased).** Add and Copy can open compressed, lossless and uncompressed ARWs from more cameras. For cameras outside the table, flowstate uses the photo’s white balance and estimates colour from measured Sony sensors. Develop says “Colour and exposure are estimated.” under Profile. Check bright greens against the camera preview. Some layouts still won’t open.
+**Other Sony ARWs (planned).** Import currently offers ARWs from the original α7 and α7 IV only. We’re checking colour on other models.
 
 ## Choose a profile in Develop
 
@@ -392,7 +392,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142), **Limit to** for masks and [opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127), starting with DNG and Sony ARW. Dark stays the default.
+- **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142), **Limit to** for masks and [opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127), starting with DNG. Dark stays the default.
 - **0.12.0, planned** · More Canon, Nikon and Fujifilm RAWs and a Sky mask. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. A small neural network for noise reduction needs real photos to train on. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 

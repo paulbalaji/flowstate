@@ -9,7 +9,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Open compressed RAW photos from the original Sony α7, including APS-C crops. Colour is provisional.
-- Open compressed, lossless and uncompressed ARWs from more Sony cameras with estimated colour.
 - Open more Bayer and linear DNGs. Metadata shows which cameras we haven’t checked.
 - Develop tells you when it estimated colour or exposure, including when a DNG correction was unreadable.
 
@@ -19,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Add checks the Sony RAW itself before counting a photo with a readable preview.
+- Files with interleaved DNG columns or an ambiguous Sony row width are refused before they can show a scrambled picture.
 - A damaged or incomplete RAW no longer makes a supported camera appear unsupported.
 - RAW thumbnails stay the same when you reopen a project after changing Colour Noise.
 
