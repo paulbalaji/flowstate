@@ -25,11 +25,11 @@ comptime {
     _ = @import("preset.zig");
     _ = @import("mask_edit.zig");
     _ = @import("dng_xmp.zig");
-    _ = @import("lightroom_xmp.zig");
     _ = @import("r6_render.zig");
 }
 
 test {
+    _ = @import("dng_reader.zig");
     _ = @import("iphone_contrast_probe.zig");
     _ = @import("raf_stripes.zig");
     _ = @import("xtrans.zig");

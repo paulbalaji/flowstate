@@ -14,6 +14,17 @@ extension Checks {
             }
         }
         print("PASS Add identifies all \(Imaging.raw.count) RAW file types from the camera extension")
+        // The model gate applies only to new imports.
+        let originals = ["ILCE-7.ARW", "ILCE-7M4.ARW", "ILCE-7R.ARW", "Other.DNG"].map { root.resolvingSymlinksInPath().appending(path: $0) }
+        for file in originals {
+            try syntheticDNG(model: file.deletingPathExtension().lastPathComponent, at: file)
+        }
+        let offered = try await engine.contents(of: originals)
+        let recovery = try await engine.files(in: originals)
+        try expect(Set(offered.photos) == Set(originals).subtracting([originals[2]]) &&
+                   offered.others == [originals[2]] && Set(recovery) == Set(originals),
+                   "Import offers DNG, α7 and α7 IV, while relinking also finds other ARWs")
+        for file in originals { try FileManager.default.removeItem(at: file) }
         let manager = FileManager.default
         let shoot = root.appending(path: ".shoot")
         let cardA = shoot.appending(path: "Card A")
@@ -45,6 +56,29 @@ extension Checks {
         let b = try frame(cardB, stripes: false)
         // Compare the entire verified record, including the artist discovered during Add.
         let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        let previewOnly = root.appending(path: "preview.ARW")
+        try fixture(at: previewOnly, stripes: true)
+        let previewRow = try await add.list([previewOnly])[0]
+        do {
+            _ = try await engine.reference(previewRow)
+            throw Failure("Add counted a JPEG preview as an ARW")
+        } catch is UnsupportedByEngine {
+            print("PASS Add refuses an ARW with only a readable preview")
+        }
+        try manager.removeItem(at: previewOnly)
+        // Use a checked model so Add takes the embedded preview path.
+        let damaged = root.appending(path: "preview.dng")
+        for cut in [true, false] {
+            try syntheticDNG(model: "Leica Q3", at: damaged, pattern: cut ? [0, 1, 1, 2] : [2, 2, 2, 2])
+            if cut { try Data(contentsOf: damaged).dropLast().write(to: damaged) }
+            guard let row = try await add.list([damaged]).first else { throw Failure("Missing DNG") }
+            do {
+                _ = try await engine.admitReference(row)
+                throw Failure("Add counted an unreadable DNG")
+            } catch is UnsupportedByEngine where !cut {
+            } catch let error as Failure where cut && error.localizedDescription == "This RAW file is damaged or incomplete." {}
+        }
+        try manager.removeItem(at: damaged)
         let pending = try await add.list([a])[0]
         let verified = try await engine.reference(pending)
         var edited = pending

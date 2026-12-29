@@ -141,6 +141,11 @@ These come from full window captures of 0.9.0 with the window’s own buttons, a
 
 The files ending in `-sketch.svg` are drawings. Say so under any picture of something that isn’t in the app yet.
 
+### The two comparisons in 0.10.0
+
+Both use Golden Valley, National Park Service. The iPhone example illustrates the change with a test DNG made from the public JPEG, a sample tone curve and a brightness map. It is not a camera test.
+Capture Colour at Fit without edits for `start-090` and `start-0100`. For `drag-090`, add a linear gradient in 0.9.0 at −1 EV from 20% to 60% down the picture. For `drag-0100`, open a copy of that edited project in 0.10.0. Zoom to 100% for both. Capture the canvas while dragging Exposure at +0.65 EV. Enlarge 480 × 320 at (170, 240) from the 1524 × 1240 view to 1500 × 1000.
+
 ### Pictures on the roadmap and releases pages
 
 Show one change per version at 12∶5, from a working build, at 1320 × 550. Leave the picture out while there is nothing real to show. Save the crop as a PNG outside the site and use `sips` as above. Keep both files below 120 KB and put their size in pixels on the image.

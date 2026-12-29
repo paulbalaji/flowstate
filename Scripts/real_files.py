@@ -5,7 +5,7 @@
   Scripts/real_files.py --save 0.7.0  keep today's numbers as that release
 
 The photos stay out of git. .build/real-files.tsv in the main checkout lists them, one per line: a label with
-camera and ISO, a tab and the path. REAL_FILES names another list. Labels are printed, paths are not."""
+camera and ISO, a tab and the path. Include both the original Sony α7 and the α7 IV. REAL_FILES names another list. Labels are printed, paths are not."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -35,17 +35,26 @@ def numbers(log):
     return found
 
 
+def matches(reading, measured):
+    return len(reading) == len(measured) and all(
+        abs(a - b) <= max(NOISE, abs(a) / 100) for a, b in zip(reading, measured))
+
+
 def compare(before, now):
     """What got worse, and what is merely different."""
     worse, other = [], []
     for name in before.keys() | now.keys():
         old, new = before.get(name), now.get(name)
-        if old is None or new is None or len(old) != len(new):
+        # The eyedropper can read a fresh frame or a saved 13-bit one. Match a complete reading.
+        if isinstance(old, dict):
+            if new is None or not any(matches(row, new) for row in old.values()):
+                other.append(f"{name}: {old} before, {new} now")
+        elif old is None or new is None or len(old) != len(new):
             other.append(f"{name}: {old} before, {new} now")
         elif " against preview " in name:  # The mean difference and the shift, both best at 0.
             if any(abs(b) > abs(a) + NOISE for a, b in zip(old, new)):
                 worse.append(f"{name}: {old} before, {new} now")
-        elif any(abs(a - b) > max(NOISE, abs(a) / 100) for a, b in zip(old, new)):
+        elif not matches(old, new):
             other.append(f"{name}: {old} before, {new} now")
     return sorted(worse), sorted(other)
 
@@ -78,10 +87,12 @@ def main():
     folder = subprocess.check_output(["swift", "build", "-c", "release", "--show-bin-path"], cwd=ROOT, text=True).strip()
     LOGS.mkdir(parents=True, exist_ok=True)
     saved = json.loads(SAVED.read_text()) if SAVED.exists() else {"release": None, "photos": {}}
-    release, before, now, failed = saved["release"], saved["photos"], {}, False
+    expected = saved.get("expected", {"photos": {}})
+    before, now, failed = saved["photos"] | expected["photos"], {}, False
     with ThreadPoolExecutor(3) as pool:
         jobs = [(label, pool.submit(measure, f"{folder}/Checks", i, path)) for i, (label, path) in enumerate(photos, 1)]
         for i, (label, job) in enumerate(jobs, 1):
+            release = expected["release"] if label in expected["photos"] else saved["release"]
             now[label], error = job.result()
             worse, other = compare(before.get(label, {}), now[label] or {})
             found = worse + other
@@ -95,6 +106,10 @@ def main():
     for label in before.keys() - now.keys():
         failed = True
         print(f"{label}: FAILED, not in the list")
+    # Both cameras use ARW. A second copy of either cannot cover the other.
+    for model in ("ILCE-7", "ILCE-7M4"):
+        if not any(photo and f"As Shot {model}" in photo for photo in now.values()):
+            sys.exit(f"No completed check for {model}")
     if "--save" in sys.argv:
         if None in now.values() or before.keys() - now.keys():
             sys.exit("Nothing saved. Every camera has to run first.")

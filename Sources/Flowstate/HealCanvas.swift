@@ -95,6 +95,12 @@ struct HealCanvas: View {
         let threshold: Double
     }
 
+    private var guideStart: Edits {
+        var start = Edits()
+        start.profile = photo.edits.profile
+        return start
+    }
+
     var body: some View {
         let tool = lib.heal
         let picture = tool.showSpots ? Picture(source: photo.renderID, edits: photo.edits, revision: lib.revision(for: photo)) : nil
@@ -115,13 +121,12 @@ struct HealCanvas: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: photo.edits.profile) {
+        .task(id: guideStart) {
             guide = nil
             var plain = photo
-            plain.edits = Edits()
+            plain.edits = guideStart
             // With the same noise reduction Heal can use the original that Develop has open.
-            plain.edits.apply(photo.edits, groups: [.colorNoise])
-            plain.edits.profile = photo.edits.profile
+            plain.edits.restoreColourNoise(photo.edits)
             do {
                 let image = try await lib.viewer.preview(plain, edge: 2048)
                 let size = lib.repairSize(plain)
@@ -138,24 +143,24 @@ struct HealCanvas: View {
             guard !Task.isCancelled else { return }
             guard let display else { detection = nil; overlay = nil; return }
             do {
-                let release = await lib.viewer.startCanvas(photo)
-                defer { release() }
-                try Task.checkCancellation()
-                if detection?.picture != display.picture {
-                    detection = nil
-                    overlay = nil
-                    let image = try await lib.viewer.preview(photo, edge: 2048)
+                try await lib.viewer.withCanvas(photo) {
                     try Task.checkCancellation()
-                    let guide = try await Task.detached {
-                        try HealGuide(image, width: image.width, height: image.height)
-                    }.value
+                    if detection?.picture != display.picture {
+                        detection = nil
+                        overlay = nil
+                        let image = try await lib.viewer.preview(photo, edge: 2048)
+                        try Task.checkCancellation()
+                        let guide = try await Task.detached {
+                            try HealGuide(image, width: image.width, height: image.height)
+                        }.value
+                        try Task.checkCancellation()
+                        detection = (display.picture, guide)
+                    }
+                    guard let detection else { return }
+                    let next = try await Task.detached { try detection.guide.spots(threshold: display.threshold) }.value
                     try Task.checkCancellation()
-                    detection = (display.picture, guide)
+                    overlay = (display.picture, next)
                 }
-                guard let detection else { return }
-                let next = try await Task.detached { try detection.guide.spots(threshold: display.threshold) }.value
-                try Task.checkCancellation()
-                overlay = (display.picture, next)
             } catch {
                 if !Task.isCancelled { overlay = nil; lib.status = error.localizedDescription }
             }

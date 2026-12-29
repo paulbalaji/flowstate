@@ -62,7 +62,9 @@ fn canonIfd(data: []const u8, comptime five: bool) !Ifd {
         else => |tag| if (!dng.descriptive(tag)) return error.UnsupportedDng,
     };
 
-    if (try long(raw, 254) != 0 or try long(raw, 256) != (if (five) cr2.sensor_width else sensor_width) or try long(raw, 257) != (if (five) cr2.sensor_height else sensor_height) or
+    const width = if (five) cr2.sensor_width else sensor_width;
+    const height = if (five) cr2.sensor_height else sensor_height;
+    if (try long(raw, 254) != 0 or try long(raw, 256) != width or try long(raw, 257) != height or
         !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or !try raw.matches(262, &.{32803}) or
         !try raw.matches(277, &.{1}) or !try raw.matches(284, &.{1}) or
         try long(raw, 322) != side or try long(raw, 323) != side or
@@ -76,6 +78,7 @@ fn canonIfd(data: []const u8, comptime five: bool) !Ifd {
     for (bounds, 0..) |v, i| {
         if (dng.word(active[i * 4 ..], raw.order) != v) return error.UnsupportedDng;
     }
+    try readTiles(raw, ((width + side - 1) / side) * ((height + side - 1) / side), null);
     return raw;
 }
 
@@ -184,12 +187,25 @@ pub fn decode(allocator: std.mem.Allocator, data: []const u8) ![]u16 {
     return decodeTiles(allocator, try rawIfd(data), sensor_width, sensor_height);
 }
 
+fn readTiles(raw: Ifd, comptime n: usize, payloads: ?*[n][]const u8) !void {
+    const offsets = try raw.read(324, 4, n);
+    const counts = try raw.read(325, 4, n);
+    var end: usize = 0;
+    for (0..n) |i| {
+        const start: usize = dng.word(offsets[i * 4 ..], raw.order);
+        const count: usize = dng.word(counts[i * 4 ..], raw.order);
+        // Offsets increase in raster order. TIFF alignment bytes after
+        // the JPEG end marker are outside the recorded tile byte count.
+        if (start < end or count == 0) return error.InvalidTiles;
+        const jpeg = dng.region(raw.data, start, count) catch return error.DamagedFile;
+        end = start + count;
+        if (payloads) |out| out[i] = jpeg;
+    }
+}
+
 fn decodeTiles(allocator: std.mem.Allocator, raw: Ifd, comptime width: usize, comptime height: usize) ![]u16 {
-    const data = raw.data;
     const columns = (width + side - 1) / side;
     const rows = (height + side - 1) / side;
-    const offsets = try raw.read(324, 4, columns * rows);
-    const counts = try raw.read(325, 4, columns * rows);
     const pixels = try allocator.alloc(u16, width * height);
     errdefer allocator.free(pixels);
     const Jobs = struct {
@@ -204,17 +220,7 @@ fn decodeTiles(allocator: std.mem.Allocator, raw: Ifd, comptime width: usize, co
         }
     };
     var jobs = Jobs{ .out = pixels };
-    var end: usize = 0;
-    for (0..columns * rows) |i| {
-        const start: usize = dng.word(offsets[i * 4 ..], raw.order);
-        const count: usize = dng.word(counts[i * 4 ..], raw.order);
-        // Offsets increase in raster order. TIFF alignment bytes after
-        // the JPEG end marker are outside the recorded tile byte count.
-        if (start < end or count == 0) return error.InvalidTiles;
-        const jpeg = try dng.region(data, start, count);
-        end = start + count;
-        jobs.payloads[i] = jpeg;
-    }
+    try readTiles(raw, jobs.payloads.len, &jobs.payloads);
     try @import("raw_blocks.zig").run(u16, allocator, side * side, jobs.payloads.len, &jobs, Jobs.group);
     return pixels;
 }
@@ -243,7 +249,7 @@ pub const Five = struct {
     }
 
     /// Fill in the noise model of a file that has none.
-    pub fn cameraFrame(self: *Five, allocator: std.mem.Allocator) ![][3]u16 {
+    pub fn cameraFrame(self: *Five, allocator: std.mem.Allocator, shadows: ?*@import("raw_shadows.zig").Grid) ![][3]u16 {
         const raw = try decodeTiles(allocator, self.raw, cr2.sensor_width, cr2.sensor_height);
         defer allocator.free(raw);
         try checkBlack(raw, cr2.sensor_width, cr2.top, self.black);
@@ -257,11 +263,12 @@ pub const Five = struct {
         const rgb = try allocator.alloc([3]u16, cr2.active_width * cr2.active_height);
         defer allocator.free(rgb);
         const bayer = @import("bayer.zig");
+        if (shadows) |grid| try grid.capture(allocator, raw[cr2.crop_y * cr2.active_width + cr2.crop_x ..], cr2.active_width, cr2.width, cr2.height, self.black, self.white, self.rotation.sideways());
         try bayer.rggb(raw[0..rgb.len], cr2.active_width, cr2.active_height, rgb, self.neutral, self.black, self.white);
         bayer.restore(raw[0..rgb.len], rgb, cr2.active_width, @splat(self.black), self.white, null);
         if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) self.noise = raw_noise.measure(raw[0..rgb.len], rgb, cr2.active_width, self.black, self.white);
         const out = try allocator.alloc([3]u16, cr2.width * cr2.height);
-        @import("canon_frame.zig").crop(rgb, cr2.active_width, out, cr2.width, cr2.height, if (self.rotation == .right) 8 else self.rotation.tag());
+        @import("canon_frame.zig").crop(rgb, cr2.active_width, out, cr2.width, cr2.height, if (self.rotation.sideways()) 8 else 1);
         return out;
     }
 };

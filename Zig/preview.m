@@ -110,7 +110,7 @@ bool sg_metal_warm(void) {
             {"cameraReduce"}, {"cameraReduce", 1}, {"cameraReduce", 2}, {"cameraReduce", 3},
             {"cameraReduce", 6}, {"cameraReduce", 7}, {"cameraCurve"},
             {"cameraMeans"}, {"cameraRatios"}, {"cameraCoarse"}, {"cameraRestore"},
-            {"cameraRatios", 1}, {"cameraResidual"}, {"cameraDetail"}, {"cameraRestore", 1},
+            {"cameraRatios", 1}, {"cameraResidual"}, {"cameraDetail"}, {"cameraJoint"}, {"cameraRestore", 1},
             {"exportRGB"}, {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
             {"sceneRows"}, {"sceneKey"}, {"sceneKey", 1}, {"reduceGuide"}, {"reduceGuide", 1},
             {"expandGuide"}, {"expandGuide", 1}, {"expandGuide", 2}, {"deliver", canvas},

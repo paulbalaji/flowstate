@@ -78,7 +78,7 @@ pub fn distortion(raw: tiff.Ifd, w: usize, h: usize) ?radial.Polynomial {
         }
         // Bound the derivative of the source radius, including between knots.
         if (next[0] + 3 * @min(next[1], 0) + 5 * @min(next[2], 0) + 7 * @min(next[3], 0) <= 0) return null;
-        const limit = @import("sony_distortion.zig").maximum(next, near, 1);
+        const limit = radial.maximum(next, near, 1);
         if (!(limit >= 0.8 and limit <= 1.2)) return null;
         for (&next) |*v| v.* /= limit;
         p = next;

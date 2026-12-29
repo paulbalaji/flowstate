@@ -200,7 +200,7 @@ extension Checks {
                 case 0: missing += 1
                 case 1:
                     guard try Data(contentsOf: matches[0]) == bytes[photo.digest] else { throw Failure("Wrong content match.") }
-                    if photo.url.path != matches[0].path { _ = try db.relink(photo, to: matches[0]) }
+                    if photo.url.path != matches[0].path { _ = try await db.relink(photo, to: matches[0]) }
                 default:
                     guard try matches.count == 2 && matches.allSatisfy({ try Data(contentsOf: $0) == bytes[photo.digest] })
                     else { throw Failure("Wrong duplicate candidates.") }
@@ -236,7 +236,7 @@ extension Checks {
         try expect(stale.failed.count == 1 && stale.written.isEmpty, "reused card path refuses delivery before rescan")
         let swapped = try await reopen(studio, mounted: mounted, offline: 6)
         try await expectError("same name, body and time cannot relink changed bytes") {
-            _ = try Catalogue.project(studio, cache: cache).relink(swapped[6], to: swapped[6].url)
+            _ = try await Catalogue.project(studio, cache: cache).relink(swapped[6], to: swapped[6].url)
         }
         let unplugged = folder.appending(path: "Unplugged")
         try files.moveItem(at: disk, to: unplugged)
@@ -256,7 +256,7 @@ extension Checks {
         let unresolved = try await engine.deliver(raw.plan([waiting[0]])[0], folder: folder, options: raw)
         try expect(waiting[0].id == moved[0].id && unresolved.written.isEmpty && unresolved.failed.count == 1,
                    "ambiguous originals wait for explicit choice without exporting either")
-        let accepted = try Catalogue.project(studio, cache: cache).relink(waiting[0], to: chosen)
+        let accepted = try await Catalogue.project(studio, cache: cache).relink(waiting[0], to: chosen)
         try expect(accepted.count == 1 && accepted[0].url.path == chosen.path, "explicit duplicate choice accepted")
         try files.moveItem(at: chosen, to: moved[0].url)
         try files.removeItem(at: duplicate)
@@ -311,23 +311,23 @@ extension Checks {
         try db.save([master, version, occupied])
         try FileManager.default.copyItem(at: master.url, to: moved)
         try await expectError("a duplicate cannot replace an online original") {
-            _ = try db.relink(master, to: moved)
+            _ = try await db.relink(master, to: moved)
         }
         try fixture(at: master.url, stripes: true)
         try await expectError("relink cannot overwrite another catalogue record") {
-            _ = try db.relink(master, to: duplicate)
+            _ = try await db.relink(master, to: duplicate)
         }
         let candidates = try RelinkIndex(files: [moved]).matches(for: master)
         guard let candidate = candidates.first else { throw Failure("Missing proposal.") }
         try fixture(at: candidate, stripes: true)
         try await expectError("a candidate changed after the scan is rejected at confirmation") {
-            _ = try db.relink(master, to: candidate)
+            _ = try await db.relink(master, to: candidate)
         }
         try Data(contentsOf: duplicate).write(to: moved, options: .atomic)
         var edited = version
         edited.edits.exposure = 2
         try db.save([edited])
-        let updated = try db.relink(version, to: moved)
+        let updated = try await db.relink(version, to: moved)
         let stored = try db.load()
         try expect(updated.count == 2 && stored.map(\.url) == [moved, moved, duplicate] &&
                    stored[0].edits == master.edits && stored[1].edits == edited.edits &&

@@ -609,7 +609,8 @@ test "camera lens profiles preserve every float through odd crops, strips and ro
                 @import("develop.zig").strips(&job, h, workers, Job.rows);
                 try testing.expect(!job.failed.load(.monotonic));
                 // The app turns the corrected sensor plane after filtering.
-                for (std.enums.values(@import("raw_rotation.zig").Rotation)) |rotation| {
+                // The stored digest covers the four unmirrored turns, in this order.
+                for ([_]@import("raw_rotation.zig").Rotation{ .none, .right, .half, .left }) |rotation| {
                     rotation.turn(RGB, &pixels, &upright, w);
                     hash.update(std.mem.sliceAsBytes(&upright));
                 }

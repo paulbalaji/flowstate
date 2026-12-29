@@ -36,7 +36,7 @@ const Map = extern struct {
         const data = bytes[@sizeOf(Map)..];
         if (m.width == 0 or m.height == 0 or m.rows < 2 or m.columns < 2 or
             @as(usize, m.rows) * m.columns != data.len / (4 * phone_profile.points) or data.len % (4 * phone_profile.points) != 0 or
-            (m.turn != 0 and m.turn != 1 and m.turn != 3)) return error.InvalidMap;
+            (m.turn == 2 or m.turn > 7)) return error.InvalidMap;
         for (m.position, 0..) |v, i| if (!std.math.isFinite(v) or @abs(v) > 1 or (i < 2 and v <= 0)) return error.InvalidMap;
         for (m.weights) |v| if (!std.math.isFinite(v)) return error.InvalidMap;
         const grid = try allocator.alloc(f32, data.len / 4);
@@ -69,8 +69,8 @@ const Header = extern struct {
     dark: f64,
     first: [9]f64,
     second: [9]f64,
-    analog: [3]f64,
-    headroom: f64,
+    analog: [3]f64, // iPhone AnalogBalance or the two ARW red coefficients.
+    headroom: f64, // R6 headroom or the ARW profile’s exposure offset.
     // Projection into the profile response, including after a further reduction.
     counts: [256]f64,
     spread: [256][6]f64,
@@ -130,8 +130,9 @@ const Codec = struct {
 };
 
 pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_height: usize, buffer: ?[*]u8, size: usize) usize {
-    // The header stores only one pair of matrices.
-    if (f.tuning != null or f.estimated_start) return 0;
+    if (raw.sg_raw_estimated(f)) return 0;
+    // This header cannot represent arbitrary illuminants or camera calibration.
+    if (f.model == .dng) return 0;
     if (!f.reduced or !f.input.built_in or f.source != null or native_width > 65535 or native_height > 65535) return 0;
     const map = if (f.model == .iphone) f.model.iphone.embedded else null;
     const end = @sizeOf(Header) + 6 * f.colour.averages.len;
@@ -168,6 +169,10 @@ pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_h
         h.headroom = f.model.r6.cal.levels.headroom_ev;
     } else if (measured.cameras.get(f.model).matrices == null) {
         const p = f.camera_profile orelse return 0;
+        if (f.model == .arw) {
+            h.headroom = p.exposure_offset;
+            h.analog[0..2].* = f.model.arw.red;
+        }
         h.first = p.matrix1 orelse return 0;
         h.second = p.matrix2 orelse return 0;
     }
@@ -192,14 +197,15 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
     const end = @sizeOf(Header) + 6 * h.width * h.height;
     if (len < end) return null;
     const body = std.enums.fromInt(measured.Body, h.body) orelse return null;
-    if (body == .raf or measured.cameras.get(body).since > 1) return null;
+    if (body == .dng or body == .raf) return null;
     const f = allocator.create(raw.Prepared) catch return null;
     f.* = .{
         .model = switch (body) {
-            .raf => unreachable,
+            .dng, .raf => unreachable,
             .q3 => .q3,
             .gr3 => .gr3,
             .zr => .zr,
+            .arw => .{ .arw = .{ .red = h.analog[0..2].* } },
             .a7iv => .{ .a7iv = .compressed },
             .canon5d4 => .{ .canon5d4 = .{ .high_pedestal = false, .orientation = 1, .shadows = .{} } },
             .r6 => .{ .r6 = .{ .geometry = @import("r6_geometry.zig").uncorrected, .cal = .{
@@ -211,7 +217,13 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
             } } },
             .iphone => .{ .iphone = .{ .model = phones[h.phone], .bayer = h.mosaic != 0, .first = h.first, .second = h.second, .analog = h.analog, .sites = &.{}, .embedded = null } },
         },
-        .camera_profile = measured.cameras.get(body).matrices orelse .{ .matrix1 = h.first, .matrix2 = h.second, .illuminant1 = 17, .illuminant2 = 21 },
+        .camera_profile = measured.cameras.get(body).matrices orelse .{
+            .matrix1 = h.first,
+            .matrix2 = h.second,
+            .illuminant1 = 17,
+            .illuminant2 = 21,
+            .exposure_offset = if (body == .arw) h.headroom else 0,
+        },
         .input = .{ .built_in = true },
         .width = h.width,
         .height = h.height,

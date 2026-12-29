@@ -406,9 +406,14 @@ Memory pressure, serious heat or Low Power Mode restrict queued work to one phot
 Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial. The worker gives back its memory allowance once it has flushed and verified the temporary file, before moving the previous file to the Trash.
 When the destination can hold the original RGB picture, use the same ProPhoto16 pages for both. The last stage writes only after all source reads, including alpha and any Metal retry. Check full size, rotation and transparency against separate buffers.
 Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
+One system call at a time per original. Requests for the same stamp or bytes share the reply. Each drive can have ten reads in flight. Further requests wait without a thread and keep their photo reservation while the drive makes progress.
+After a second of silence a read with no file buffer lends its place to another photo. If the drive wakes, the photo regains its place before reading the original. A partial file keeps its memory reserved.
+Stop detaches the caller. Waiting alone never fails a read. The slow drive checks hold the system calls while another drive finishes Grid, Develop and Export.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
 
-Only Develop needs the unfiltered camera pixels to change colour noise reduction again. Export releases them and the file bytes before rendering.
+Only Develop needs the unfiltered camera pixels to change colour noise reduction again. A single rendered export releases them and the file bytes before rendering.
+Consecutive JPEG or TIFF exports of the same RAW with matching Colour Noise and no brush strokes can share the filtered frame.
+Copies that verify the same digest can render together as soon as the first decode finishes. Reusing the file bytes also requires an unchanged, precise file stamp.
 Releasing the RAW only at sRGB conversion still peaked at 2,662 MB with the 8 GB budget. Lowering Core Image’s memory target reached 2,518 MB. Converting in strips changed 14 of 20 JPEGs.
 
 ### Opening RAWs
@@ -419,8 +424,12 @@ The R6 Mark III reads independent full-size C-RAW bands in parallel. The 5D Mark
 
 ### Adding photos and drawing Grid
 
+Copy starts a single read after the first admission so a pair cannot race the first edit. Keep at most two photos in flight and start the next read once the leading photo is published. Readers wait for the same screen reservation as Grid, held for 200 ms after a canvas frame. Reads in flight can finish.
 From 16 GiB, Add prepares up to four new photos on one internal volume. It rechecks stamps and saves each family in order with its latest edits.
-External, mixed or removable drives, batches with known files and originals over 128 MiB keep one reader.
+External and removable drives keep one reader. A change of device or an original over 128 MiB ends read-ahead. Known paths do not use a reader slot.
+Read the original capture time with the file stamp before making a row editable. The first saved rating then has the evidence Locate needs even if Add stops before verification. A changed stamp or unreadable header supplies no evidence.
+Check the first original while reading the next three dates. Once the four readers have work, publish dates in groups of 32 to limit Grid updates. Request the first camera thumbnail alongside its date. Grid can reuse the picture already shown in Import if the path and stamp match. A pending edit still needs the verified original.
+In capture order, keep new identities at the end until another sort or a change of scope. Check with earlier captures arriving later and rate the next photo with the keyboard.
 Keep ImageIO's thumbnail choice because a smaller embedded JPEG can be a mask.
 
 Loupe and the editable RAW preview share one decode after Add. The preview stores the reduced camera frame before repairs, checked against the original and its timestamps.
@@ -440,7 +449,7 @@ A saved reduction may still need the original for noise reduction. These later r
 Once the camera frame is ready, Grid finishes the full-size rendering outside the queue that prepares the next photo. Each tile keeps its photo reservation until resizing finishes.
 From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. The first tiles avoid competing for the CPU during shader compilation. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
 On smaller Macs and under memory pressure, Grid prepares one original at a time. No Grid decode on this queue runs on the canvas actor.
-Develop holds new background starts until 200 ms after the last slider or brush draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job gets a turn once a second between draws, subject to memory and worker limits. Grid, import, export and previews each qualify only while idle. A second worker on the same batch can delay the next draw.
+Develop holds new background starts until 200 ms after the last slider or brush draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job gets a turn once a second between draws, subject to memory and worker limits. Grid, import, export and previews each qualify only while idle. A second worker on the same batch can delay the next draw. Grid and Add share one check per pending original.
 When a RAW is open and there is no memory pressure, one cold thumbnail can decode and reduce away from the queue serving zoomed drags.
 
 ### Editing and moving at 100%
@@ -483,6 +492,9 @@ Measure Clarity after Texture to preserve strong edits at 100%. The tone pyramid
 Glow keeps its CPU stages. Retry a failed command once from the original input and report a second failure.
 
 ### Export memory
+
+Metal writes ProPhoto16 directly into page-aligned output. Keep bands to 512 rows to limit uninterrupted work between cancellation checks.
+Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.
 
 Metal reads Develop’s ProPhoto16 pages directly. JPEG uses sRGB on white at every quality. TIFF keeps transparency and 16 bits in sRGB and Display P3. ProPhoto RGB goes straight to the writer. Find Original reads the same pixels as the encoder. ImageIO writes TIFF directly into the buffer used to save the file. A data consumer made it hold another whole TIFF.
 Check both conversions against the D50 profile matrices and transfer curves in double precision before encoding. Include translucent pixels and colours outside the destination gamut.

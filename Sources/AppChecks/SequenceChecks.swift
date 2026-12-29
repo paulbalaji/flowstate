@@ -1,7 +1,7 @@
 import AppKit
 import CryptoKit
 @testable import Flowstate
-import Grain
+@testable import Grain
 import SQLite3
 
 // Imports and Finder moves survive Undo. Compare the editable state by original
@@ -306,7 +306,7 @@ private enum Action: CaseIterable {
                 let next = photo.url.deletingLastPathComponent().appending(path: "Moved-\(step).\(photo.url.pathExtension)")
                 try fm.moveItem(at: photo.url, to: next)
                 files[next] = files.removeValue(forKey: photo.url)
-                lib.applyRelinks([photo.url: try lib.catalogue.relink(photo, to: next)])
+                lib.applyRelinks([photo.url: try lib.catalogue.relinkForCheck(photo, to: next)])
             case .offline:
                 let offline = root.appending(path: "Offline")
                 try fm.moveItem(at: drive, to: offline)

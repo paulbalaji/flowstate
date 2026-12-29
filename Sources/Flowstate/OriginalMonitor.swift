@@ -41,7 +41,6 @@ extension Library {
     private var watch: Task<Void, Never>?
     private var baseline: NSObjectProtocol?
     private var orientation: NSObjectProtocol?
-    private var colour: NSObjectProtocol?
     private var task: Task<Void, Never>?
     private var pending = false
     private var force = false
@@ -51,14 +50,6 @@ extension Library {
         self.receipts = receipts
         discovery = FolderDiscovery(excluding: library.catalogue.previews)
         audit = OriginalAudit(cache: library.catalogue.previews, project: library.catalogue.file, receipts: receipts)
-        colour = NotificationCenter.default.addObserver(forName: OriginalAudit.PhoneColour.verified, object: nil, queue: nil) { [weak self] note in
-            guard let update = note.object as? OriginalAudit.PhoneColour else { return }
-            Task { @MainActor in
-                guard let library = self?.library, library.monitor === self else { return }
-                do { try library.applyPhoneColour(update) }
-                catch { library.error = error.localizedDescription }
-            }
-        }
         orientation = NotificationCenter.default.addObserver(forName: OriginalAudit.Orientation.verified, object: nil, queue: nil) { [weak self] note in
             guard let update = note.object as? OriginalAudit.Orientation else { return }
             Task { @MainActor in
@@ -91,7 +82,6 @@ extension Library {
 
     func stop() {
         if let baseline { NotificationCenter.default.removeObserver(baseline) }
-        if let colour { NotificationCenter.default.removeObserver(colour) }
         if let orientation { NotificationCenter.default.removeObserver(orientation) }
         watch?.cancel()
         Task { [events] in await events.stop() }
@@ -173,7 +163,7 @@ extension Library {
             do {
                 let (issues, updates) = try await audit.review(photos, verifyAll: verifyAll) { [weak self] early in
                     guard !Task.isCancelled, let library = self?.library, library.canUpdateOriginals else { return }
-                    library.showOriginalIssues(library.originalIssues.merging(early) { _, new in new })
+                    library.showOriginalIssues(library.originalIssues.merging(early) { _, new in new }, complete: false)
                 }
                 guard !Task.isCancelled, let self, let library = self.library else { return }
                 receipts.removeAll()

@@ -225,8 +225,15 @@ pub const Ifd = struct {
         return .{ .data = data, .order = order, .rows = rows, .offset = offset };
     }
 
-    fn overlaps(self: Ifd, start: usize, length: usize) bool {
+    pub fn overlaps(self: Ifd, start: usize, length: usize) bool {
         return start < self.offset + 6 + 12 * self.rows.len and start + length > self.offset;
+    }
+
+    pub fn cameraName(self: Ifd) ![]const u8 {
+        const name = self.find(272) orelse return error.MissingTag;
+        const model = try self.read(272, 2, word(name[4..], self.order));
+        if (model.len < 2 or model[model.len - 1] != 0) return error.InvalidDirectory;
+        return model[0 .. model.len - 1];
     }
 
     pub fn find(self: Ifd, tag: u16) ?*const [12]u8 {
@@ -243,7 +250,7 @@ pub const Ifd = struct {
         const size = count * @as(usize, switch (kind) {
             1, 2, 7 => 1,
             3, 8 => 2,
-            4, 11 => 4,
+            4, 11, 13 => 4,
             5, 10, 12 => 8,
             else => unreachable,
         });
@@ -254,12 +261,17 @@ pub const Ifd = struct {
     }
 
     // Preview and mask counts can vary independently of the sensor layout.
-    pub fn subIfds(self: Ifd) ![]const u8 {
+    pub fn subIfdOffsets(self: Ifd) ![]const u8 {
         const entry = self.find(330) orelse return error.MissingTag;
         const count = word(entry[4..], self.order);
         if (count == 0) return error.InvalidDirectory;
-        const offsets = try self.read(330, 4, count);
-        for (0..count) |i| {
+        // TIFF Technical Notes (1995), SubIFDs: IFD and LONG are both 32-bit offsets.
+        return if (short(entry[2..], self.order) == 13) self.read(330, 13, count) else self.read(330, 4, count);
+    }
+
+    pub fn subIfds(self: Ifd) ![]const u8 {
+        const offsets = try self.subIfdOffsets();
+        for (0..offsets.len / 4) |i| {
             if (self.overlaps(word(offsets[4 * i ..], self.order), 6)) return error.InvalidOffset;
         }
         return offsets;
@@ -327,7 +339,7 @@ fn q3Layout(data: []const u8) !Q3 {
     const order = main.order;
     const version = try main.read(50706, 1, 4);
     const orientation = short(try main.read(274, 3, 1), order);
-    if (version[0] != 1 or version[1] < 3 or (orientation != 1 and orientation != 3 and orientation != 6 and orientation != 8) or
+    if (version[0] != 1 or version[1] < 3 or (orientation < 1 or orientation > 8) or
         !std.mem.eql(u8, try main.read(272, 2, 9), "LEICA Q3\x00") or
         !std.mem.eql(u8, try main.read(50708, 2, 9), "LEICA Q3\x00") or
         word(try main.read(254, 4, 1), order) != 1) return error.UnsupportedDng;
@@ -506,15 +518,15 @@ pub const Q3Geometry = struct {
     orientation: u16,
     crop: [4]usize,
 
-    pub fn reversed(self: *const Q3Geometry) bool {
-        return self.orientation == 3 or self.orientation == 6;
+    pub fn remaining(self: *const Q3Geometry) Rotation {
+        return (Rotation.fromTag(self.orientation) catch unreachable).afterPortrait();
     }
 };
 
 // External geometry and the standalone Q3 probe use the upright grid.
 pub fn q3Geometry(data: []const u8) !Q3Geometry {
     var result = try q3SensorGeometry(data);
-    if (result.orientation == 6 or result.orientation == 8) {
+    if (result.orientation >= 5) {
         const w, const h, const cx, const cy = result.grid[0..4].*;
         result.grid[0..4].* = .{ h, w, cy, w - 1 - cx };
     }
@@ -545,8 +557,9 @@ pub fn q3SensorGeometry(data: []const u8) !Q3Geometry {
 
 fn q3Optics(raw: Ifd, result: *[17]f64) !void {
     const list = try raw.read(51022, 7, 184);
-    if (!try required(list, 3) or word(list, .big) != 1 or
-        word(list[12..], .big) != 0) return error.InvalidWarp;
+    if (word(list, .big) != 1 or word(list[4..], .big) != 1 or
+        word(list[8..], .big) != 0x01030000 or word(list[12..], .big) > 1 or
+        word(list[16..], .big) != 164 or !try warp(list[20..], 3)) return error.InvalidWarp;
 
     const params = list[24..];
     for (0..3) |i| {
@@ -574,10 +587,9 @@ pub export fn sg_q3_geometry(bytes: [*]const u8, len: usize, values: *[17]f64) b
     // Core Image supplies a full-frame warp, with no user-crop origin.
     if (!geometry.corrected or geometry.crop[2] != 9520 or geometry.crop[3] != 6336) return false;
     values.* = geometry.grid;
-    if (geometry.reversed()) {
-        values[2] = values[0] - 1 - values[2];
-        values[3] = values[1] - 1 - values[3];
-    }
+    const axes = @import("render.zig").Axes.fromTag(geometry.remaining().tag()).?;
+    if (axes.reverse_x) values[2] = values[0] - 1 - values[2];
+    if (axes.reverse_y) values[3] = values[1] - 1 - values[3];
     return true;
 }
 
@@ -759,7 +771,7 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
     const info = data[258..];
     var result: [17]f64 = undefined;
     try std.testing.expect(sg_zr_rectilinear(&data, data.len, &result));
-    for ([_]u8{ 3, 6, 8 }) |tag| {
+    for ([_]u8{ 2, 3, 4, 5, 6, 7, 8 }) |tag| {
         data[42] = tag;
         try std.testing.expectEqual(tag, (try zrLayout(&data, .profile)).rotation.tag());
         try std.testing.expect(!sg_zr_rectilinear(&data, data.len, &result));
@@ -1052,6 +1064,8 @@ test "Q3 upright optical centre and per-channel radial mapping" {
     try std.testing.expectEqualSlices(f64, &.{ 9520, 6336, 4764, 3168 }, geometry[0..4]);
     try std.testing.expectApproxEqAbs(5726.72751229, geometry[4], 1e-7);
     const landscape = try q3Geometry(&b);
+    b[351] = 1; // The same warp marked optional.
+    try std.testing.expectEqual(landscape, try q3Geometry(&b));
     b[42] = 3;
     try std.testing.expectEqual(landscape.grid, (try q3Geometry(&b)).grid);
     try std.testing.expect(sg_q3_geometry(&b, b.len, &geometry));
@@ -1105,7 +1119,7 @@ test "Q3 declines unsupported crops, orientations, opcodes and unbounded maps wi
     var out: [17]f64 = @splat(42);
     const before = out;
     for (0..original.len) |n| try std.testing.expect(!sg_q3_geometry(&original, n, &out));
-    for ([_]u8{ 0, 2, 4, 5, 7, 9 }) |tag| {
+    for ([_]u8{ 0, 9 }) |tag| {
         var b = original;
         b[42] = tag;
         try std.testing.expect(!sg_q3_geometry(&b, b.len, &out));

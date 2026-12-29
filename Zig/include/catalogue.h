@@ -31,6 +31,7 @@ typedef struct {
     size_t length;
     const char *master, *name;
 } sg_classic_item;
+int32_t sg_classic_turns(int32_t original, int32_t shown);
 bool sg_classic_match(int64_t width, int64_t height, const char *capture,
                       int64_t w, int64_t h, const char *exif, bool same_path);
 const char *sg_classic_plan(const char *path, const char *temporary, void *context,
@@ -92,7 +93,7 @@ int32_t sg_catalogue_next(sg_catalogue *catalogue, sg_catalogue_rows *rows,
 // Validate records and settings before committing pending schema work.
 int32_t sg_catalogue_resume_schema(sg_catalogue *catalogue);
 bool sg_catalogue_pending(const sg_catalogue *catalogue);
-// Alternating NUL-terminated keys and JSON records. Free every returned page.
+// Each entry is an int64_t rowid followed by a NUL-terminated key and NUL-terminated JSON. Free every returned page.
 uint8_t *sg_catalogue_page(sg_catalogue *catalogue, sg_catalogue_rows *rows, size_t *length, bool *done);
 void sg_bytes_free(uint8_t *bytes, size_t length);
 // Begin once before removing or restoring batches, commit once after the last.
@@ -108,7 +109,9 @@ int64_t sg_brush_version(void);
 int32_t sg_catalogue_brushes(sg_catalogue *, const struct sg_masks *, struct sg_brush_book **out);
 int32_t sg_catalogue_save(sg_catalogue *catalogue, const uint8_t *data, size_t length,
                           const uint8_t *defaults, size_t size, const char *pending, const int64_t *reserved,
-                          const struct sg_brush_book *const *books, size_t count, const char *edited);
+                          const struct sg_brush_book *const *books, size_t count, const char *edited, const char *notice);
+sg_catalogue_rows *sg_catalogue_update_notice(sg_catalogue *catalogue);
+int32_t sg_catalogue_dismiss_update(sg_catalogue *catalogue);
 void sg_catalogue_rows_close(sg_catalogue_rows *rows);
 
 sg_catalogue_rows *sg_catalogue_import_destinations(sg_catalogue *catalogue);

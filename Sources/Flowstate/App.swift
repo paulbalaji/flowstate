@@ -398,18 +398,24 @@ struct Workspace: View {
                     StudioForm {
                         VStack(alignment: .leading, spacing: 10) {
                             if !change.changedRAW.isEmpty || !change.uncertainRAW.isEmpty {
-                                Text("Estimates based on camera and file type").foregroundStyle(Color.quietInk)
+                                if change.previous < 3 {
+                                    Text("Estimates based on camera and file type").foregroundStyle(Color.quietInk)
+                                }
                                 let changed = change.changedRAW.values.reduce(0, +)
-                                Text("\(changed) RAW photo\(changed == 1 ? "" : "s") may look different.")
+                                Text("\(changed) RAW photo\(changed == 1 ? "" : "s")")
                                 cameraCounts(change.changedRAW)
-                                let uncertain = change.rawReview.count
-                                Text("\(uncertain) RAW photo\(uncertain == 1 ? "" : "s") may no longer open.")
-                                cameraCounts(change.uncertainRAW)
+                                if !change.rawReview.isEmpty {
+                                    let uncertain = change.rawReview.count
+                                    Text("\(uncertain) RAW photo\(uncertain == 1 ? "" : "s") may no longer open.")
+                                    cameraCounts(change.uncertainRAW)
+                                }
                             }
                             if change.count > 0 {
-                                Text("Review affected photos in **After update** until you close this project or quit flowstate.")
+                                Text("Until you close this project, **After update** lists photos that may look slightly different.")
                             }
-                            Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
+                            if change.previous < 5 {
+                                Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
+                            }
                             Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
                             Text("Older versions can’t open this project now. To go back, open a copy of the backup with your previous version of flowstate.")
                         }
@@ -496,6 +502,7 @@ struct Workspace: View {
         .onChange(of: lib.presenting) {
             lib.cancelSlider()
             if lib.presenting { browsing = false; return }
+            if lib.keyboard.interruptedField != nil { return }
             photoTakesKeys()
             // The dialogue still disables the photo here. macOS 15 then ignores it and gives Search the keyboard for good.
             DispatchQueue.main.async {
@@ -717,7 +724,7 @@ struct Workspace: View {
             }
             if lib.job != nil {
                 if lib.exportProgress != nil {
-                    Button(lib.status) { lib.show(.export) }.fixedSize()
+                    Button(lib.progressMessage) { lib.show(.export) }.fixedSize()
                 }
                 ProgressView().controlSize(.small)
                 Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
@@ -729,8 +736,8 @@ struct Workspace: View {
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
-            if lib.exportProgress == nil, lib.status != "Ready" {
-                Text(lib.status).lineLimit(1).help(lib.status).layoutPriority(1)
+            if lib.exportProgress == nil, lib.progressMessage != "Ready" {
+                Text(lib.progressMessage).lineLimit(1).help(lib.progressMessage).layoutPriority(1)
             }
             if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
                 Text(warning).help(warning)
@@ -1030,7 +1037,9 @@ struct Workspace: View {
         let marks = gridMarks(item, grid: grid, surface: surface)
         let details = item.frameDescription(issue: lib.issue(for: item), export: lib.exporting[item.id], trying: trial != nil)
         return VStack(spacing: 0) {
-            FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item), trial: trial, tried: lib.appliedTrial,
+            FrameView(engine: lib.viewer, photo: item, edge: 640, originalRevision: lib.revision(for: item),
+                      camera: trial == nil && item.needsDetails && item.isRaw ? lib.importDraft?.selection.camera(for: item) : nil,
+                      trial: trial, tried: lib.appliedTrial,
                       photoOpacity: trial == nil && item.flag == .reject && !current ? PhotoMarks.rejected : 1, marks: marks, issue: lib.issue(for: item))
                 .labelStyle(.iconOnly)
                 .frame(width: marks.frame.width, height: marks.frame.height)
@@ -1265,7 +1274,7 @@ struct Workspace: View {
         case .auto(let balance): if lib.job == nil { lib.autoAdjust(photo, whiteBalance: balance) }
         case .reveal: Finder.reveal(photo.url)
         case .selectAll: lib.selectAll()
-        case .rotate(let turn): lib.change(lib.editTargets, editsOnly: true) { $0.edits.turns = Int(sg_rotate(Int32(truncatingIfNeeded: $0.edits.turns), Int32(turn))) }
+        case .rotate(let turn): lib.rotateCrop(turn)
         case .navigate(let delta, let extend): lib.step(delta, extend: extend)
         case .rate, .flag, .star, .addTarget, .comparePhotos, .stack, .unstack, .toggleStack, .promote: return false
         // Consumed above by Zig or the import handler. Enumerate them so

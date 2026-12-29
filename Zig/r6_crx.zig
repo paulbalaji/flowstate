@@ -84,7 +84,7 @@ pub const Stream = struct {
         return std.mem.readInt(u64, &end, .big) << n;
     }
 
-    fn take(s: *Stream, count: u5) !u32 {
+    pub fn take(s: *Stream, count: u5) !u32 {
         if (count == 0) return 0;
         if (s.bit + count > s.bytes.len * 8) return error.Truncated;
         const window = s.peek();

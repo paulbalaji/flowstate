@@ -1,4 +1,4 @@
-//! Optional common-plane distortion for upright ILCE-7M4 imports.
+//! Sony common-plane distortion for the sensor crop and offline imports.
 const std = @import("std");
 const arw = @import("arw2_input.zig");
 const radial = @import("radial.zig");
@@ -6,34 +6,17 @@ const Polynomial = radial.Polynomial;
 const q15: f64 = 32768;
 const q30 = q15 * q15;
 
-fn value(p: Polynomial, t: f64) f64 {
-    return p[0] + t * (p[1] + t * (p[2] + t * p[3]));
-}
-
-// The maximum scale across the frame boundary can lie between a side
-// and a corner. Of the two roots of P'(t), only the one with negative
-// curvature can limit the fit. The 50 mm prime has this interior peak.
-pub fn maximum(p: Polynomial, lo: f64, hi: f64) f64 {
-    const end = @max(value(p, lo), value(p, hi));
-    if (lo == hi) return end;
-    const b, const c, const d = p[1..4].*;
-    const disc = c * c - 3 * d * b;
-    if (disc <= 0 or (d == 0 and c >= 0)) return end;
-    const peak = if (d == 0) -b / (2 * c) else (-c - @sqrt(disc)) / (3 * d);
-    return if (peak > lo and peak < hi) @max(end, value(p, peak)) else end;
-}
-
 fn fits(p: Polynomial, near: f64, far: f64, s: f64) bool {
     const a = s * near;
     const b = s * far;
-    return s * maximum(p, a * a, b * b) <= 1;
+    return s * radial.maximum(p, a * a, b * b) <= 1;
 }
 
 // Largest Q15 s such that s P((s r)^2) <= 1 at all limiting radii.
 // Bound the derivative of the source radius from below before searching.
 fn fit(p: Polynomial, near: f64, far: f64) !Polynomial {
     if (!(near > 0 and near <= far and far <= 1) or
-        p[0] + 3 * @min(p[1], 0) + 5 * @min(p[2], 0) + 7 * @min(p[3], 0) <= 0 or
+        !radial.increasing(p) or
         fits(p, near, far, 1 / near)) return error.InvalidLensCorrection;
     var low: u32 = 0;
     var high: u32 = @intFromFloat(@ceil(q15 / near));
@@ -42,13 +25,32 @@ fn fit(p: Polynomial, near: f64, far: f64) !Polynomial {
         if (fits(p, near, far, @as(f64, @floatFromInt(mid)) / q15)) low = mid else high = mid;
     }
     const s = @as(f64, @floatFromInt(low)) / q15;
-    var result = p;
-    var power = s;
-    for (&result) |*term| {
-        term.* *= power;
-        power *= s * s;
+    return radial.scaled(p, s);
+}
+
+// The measured α7 IV treatment keeps its existing geometry. File-based
+// profiles can use either Auto or the lens's compulsory correction.
+pub fn embedded(input: *const arw.Input) ?Polynomial {
+    if (input.profile == null) return null;
+    const table = input.distortionTable() catch return null;
+    if (std.mem.allEqual(i16, &table.knots, 0)) return null;
+    const p = if (table.count == 11) radial.fromKnots(table.knots[0..11].*, 16384) else radial.fromKnots(table.knots, 16384);
+    const optics = input.optics();
+    return fit(p, (optics.cy - 1) / optics.radius, 1) catch null;
+}
+
+// Evaluate lateral CA at the distorted radius. Project the combined shift
+// onto the same grid, so the GPU still resamples each colour just once.
+pub fn compose(common: Polynomial, lateral: Polynomial) Polynomial {
+    const projection = comptime radial.weights(15);
+    var scale: Polynomial = .{ 1, 0, 0, 0 };
+    for (projection, 1..) |row, i| {
+        const r = @as(f64, @floatFromInt(i)) / 15;
+        const d = radial.value(common, r * r);
+        const shift = d * radial.value(lateral, r * r * d * d) - 1;
+        for (&scale, row) |*v, weight| v.* += shift * weight;
     }
-    return result;
+    return scale;
 }
 
 fn project(knots: [16]i16, optics: arw.Optics, zoom: bool) !Polynomial {

@@ -68,10 +68,10 @@ pub fn q3Relative(raw: []const u16, width: usize, height: usize, output: [][3]u1
     });
 }
 
-/// Lossless and uncompressed Sony originals may include zero codes below the pedestal.
-pub fn sony(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, white: u16, allow_zero: bool, relative: bool) !void {
-    if (relative) return interpolate(.{ .black = 512, .white = white, .relative = true, .allow_zero = allow_zero }, raw, width, height, output, neutral, .{});
-    return interpolate(.{ .black = 512, .white = white, .allow_zero = allow_zero }, raw, width, height, output, neutral, .{});
+/// Even a valid compressed packet can contain zero below the pedestal.
+pub fn sony(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, black: u16, white: u16, relative: bool) !void {
+    if (relative) return interpolate(.{ .black = black, .white = white, .relative = true, .allow_zero = true }, raw, width, height, output, neutral, .{});
+    return rggb(raw, width, height, output, neutral, black, white);
 }
 
 pub fn zr(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
@@ -99,7 +99,8 @@ pub fn gr3EdgeGreen(raw: []const u16, width: usize, height: usize, output: [][3]
 
 /// The 5D IV probe subtracts plane differences before interpolation.
 pub fn canon5d4(black: u16, relative: bool, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
-    return interpolate(.{ .black = black, .relative = relative }, raw, width, height, output, neutral, .{});
+    // A shadow can reach zero at high gain or during phase alignment.
+    return interpolate(.{ .black = black, .relative = relative, .allow_zero = true }, raw, width, height, output, neutral, .{});
 }
 
 /// Controlled EOS R6 Mark III. The caller clips the mosaic at
