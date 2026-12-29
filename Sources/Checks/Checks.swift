@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import Grain
+@testable import Grain
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -224,9 +224,8 @@ import UniformTypeIdentifiers
 
         let dng = try standIn(jpeg, at: jpeg.url.deletingPathExtension().appendingPathExtension("DNG"))
         let cr3 = try standIn(plain, at: other.appending(path: "sample.CR3"))
-        try await lightroomDelivery(cr3, engine: engine, folder: folder)
+        try await dngReplacement(dng, engine: engine, folder: folder)
         try await lightroomThroughAdd(cr3, engine: engine, folder: folder)
-        try await lightroomOriginals(engine, folder: folder)
         var large = try standIn(plain, at: plain.url.deletingPathExtension().appendingPathExtension("DNG"), size: (9520, 6336))
         var small = plain
         small.edits = Edits()

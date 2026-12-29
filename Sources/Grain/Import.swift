@@ -392,7 +392,6 @@ extension Imaging {
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
         photo.dngDigest = Self.dngDigest(input, bytes)
-        photo.proRAWColour = photo.phoneColour(bytes)
         if photo.isRaw, let corrected = LightroomCopy.correctedTime(photo, bytes) {
             photo.takeCorrection(corrected, from: bytes)
         }

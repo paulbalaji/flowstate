@@ -31,6 +31,7 @@ typedef struct {
     size_t length;
     const char *master, *name;
 } sg_classic_item;
+int32_t sg_classic_turns(int32_t original, int32_t shown);
 bool sg_classic_match(int64_t width, int64_t height, const char *capture,
                       int64_t w, int64_t h, const char *exif, bool same_path);
 const char *sg_classic_plan(const char *path, const char *temporary, void *context,

@@ -9,9 +9,7 @@ extension Edits {
 }
 
 extension Photo {
-    package var initialEdits: Edits {
-        isRaw ? .rawDefaults : Edits()
-    }
+    package var initialEdits: Edits { isRaw ? .rawDefaults : Edits() }
 }
 
 package enum GrainType: String, Codable, CaseIterable, Sendable {

@@ -1173,7 +1173,7 @@ test "Undo pairs each saved photo with its new path without scanning all targets
     , "512"));
 }
 
-test "choosing Colour clears the saved camera start without removing future edits" {
+test "a project update drops the retired ProRAW marker without removing future edits" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
     const saved =

@@ -1,6 +1,11 @@
 import GrainZig
 import Foundation
 
+package func skippedPhotoNames(_ photos: [String]) -> String {
+    let names = photos.prefix(3).joined(separator: ", ")
+    return photos.count > 3 ? names + " and \((photos.count - 3).formatted()) more" : names
+}
+
 package struct PresetScan: Sendable {
     package internal(set) var presets = [Preset]()
     package internal(set) var failures = [String]()
@@ -32,7 +37,10 @@ package struct Preset: Identifiable, Sendable {
     package var automaticWhiteBalance: Bool { whiteMode == SG_WB_AUTO }
     private let controls: [String: Double]
     private var perspective: Perspective?
+    private var sourceSize: CGSize?
+    private var sourceOrientation: Int?
     private var framing: CropFraming?
+    private(set) var transformInCrop = false
     private let glow: GlowList?
     private let pointCurves: [Channel: PointCurve]
 
@@ -104,14 +112,27 @@ package struct Preset: Identifiable, Sendable {
     }
 
     package func effect(on photo: Photo?) -> Effect {
+        effect(on: photo, omitted: photo.map(omissions) ?? [])
+    }
+
+    private func effect(on photo: Photo?, omitted: [String]) -> Effect {
         if let saved {
             let applied = photo.map { saved.applicable(raw: $0.isRaw) } ?? saved.groups
             var skipped = saved.groups.subtracting(applied).map(\.title)
             if let photo, !canAddMasks(to: photo) { skipped.append(EditGroup.masks.title) }
-            return Effect(changes: supported.filter { !skipped.contains($0) }, adapted: [], skipped: skipped + unsupported)
+            let groups = Set(omitted.map { key in
+                switch key {
+                case "Crop": EditGroup.crop.title
+                case "PerspectiveRotate": EditGroup.rotation.title
+                default: EditGroup.transform.title
+                }
+            })
+            let changes = supported.filter { !skipped.contains($0) && !groups.contains($0) }
+            return Effect(changes: changes, adapted: [], skipped: skipped + Self.labels(omitted) + unsupported)
         }
-        let used = Self.labels(supported)
-        var unused = Self.labels(unsupported.filter { $0 != Self.maskField || lockedMasks.isEmpty })
+        let (included, omitted) = support(omitting: omitted)
+        let used = Self.labels(included)
+        var unused = Self.labels(omitted.filter { $0 != Self.maskField || lockedMasks.isEmpty })
         unused += lockedMasks.map { "\($0.name) (\($0.lockedTitle) mask)" }
         if let photo, !canAddMasks(to: photo) { unused.append("Masks") }
         let treatment = adaptedProfile != nil ? Self.labels([Self.grayscale] + Array(adaptedControls.keys)) : []
@@ -137,7 +158,15 @@ package struct Preset: Identifiable, Sendable {
             ("Sharpening", ["Sharp"]),
             ("Noise reduction", ["LuminanceSmoothing", "LuminanceNoise", "ColorNoise"]),
             ("Lens corrections", ["LensProfile", "EmbeddedLens", "LensManual", "Vignette", "AutoLateralCA", "Defringe", "ChromaticAberration"]),
-            ("Transform", ["Perspective", "Upright"]),
+            ("Upright", ["PerspectiveUpright", "Upright"]),
+            ("Vertical", ["PerspectiveVertical"]),
+            ("Horizontal", ["PerspectiveHorizontal"]),
+            ("Aspect", ["PerspectiveAspect"]),
+            ("Rotate", ["PerspectiveRotate"]),
+            ("Scale", ["PerspectiveScale"]),
+            ("X", ["PerspectiveX"]),
+            ("Y", ["PerspectiveY"]),
+            ("Transform", ["Perspective"]),
             ("Vignette", ["PostCropVignette"]),
             ("Glow", ["Glow"]),
             ("Grain", ["Grain"]),
@@ -171,8 +200,58 @@ package struct Preset: Identifiable, Sendable {
     package static let maskTitles = [maskField: "Masks", "LocalCorrections": "Masks", "PaintBasedCorrections": "Brush masks",
                                      "GradientBasedCorrections": "Linear gradient masks", "CircularGradientBasedCorrections": "Radial gradient masks"]
 
+    // A preset has no aspect ratio until it is applied to a photo.
+    private static let manual: Set<String> = ["PerspectiveRotate", "PerspectiveScale", "PerspectiveX", "PerspectiveY"]
+
+    private func translated(_ turned: TurnedSize) -> [String: Double]? {
+        guard !Self.manual.isDisjoint(with: controls.keys) else { return [:] }
+        let size = turned.size
+        var angle = controls["PerspectiveRotate"] ?? 0, scale = controls["PerspectiveScale"] ?? 100
+        var x = controls["PerspectiveX"] ?? 0, y = controls["PerspectiveY"] ?? 0
+        guard sg_preset_axes(size.width, size.height, Int64(turned.orientation), &angle, &scale, &x, &y) else { return nil }
+        var result = ["PerspectiveRotate": angle, "PerspectiveScale": scale, "PerspectiveX": x, "PerspectiveY": y]
+        // A preset can specify just one axis. Leave the other slider untouched.
+        let swapped = (5...8).contains(turned.orientation)
+        if controls["PerspectiveX"] == nil { result[swapped ? "PerspectiveY" : "PerspectiveX"] = nil }
+        if controls["PerspectiveY"] == nil { result[swapped ? "PerspectiveX" : "PerspectiveY"] = nil }
+        if controls["PerspectiveRotate"] == nil { result["PerspectiveRotate"] = nil }
+        if controls["PerspectiveScale"] == nil { result["PerspectiveScale"] = nil }
+        return result
+    }
+
+    private func omissions(on photo: Photo) -> [String] {
+        guard !Self.manual.isDisjoint(with: controls.keys) ||
+                saved?.groups.isDisjoint(with: [.rotation, .transform, .crop]) == false else { return [] }
+        return applying(to: photo).omitted
+    }
+
     package func support(on photo: Photo) -> (supported: [String], unsupported: [String]) {
-        (supported, unsupported)
+        support(omitting: omissions(on: photo))
+    }
+
+    func support(omitting keys: [String]) -> (supported: [String], unsupported: [String]) {
+        (supported.filter { !keys.contains($0) }, unsupported + keys)
+    }
+
+    /// Two settings can miss the same number of photos but different recipients.
+    package static func transformNotice(_ omissions: [(photo: String, keys: [String])]) -> String? {
+        var recipients = [String: [Int]](), order = [String]()
+        for (index, item) in omissions.enumerated() where !item.keys.isEmpty {
+            for name in labels(item.keys) {
+                if recipients[name] == nil { order.append(name) }
+                recipients[name, default: []].append(index)
+            }
+        }
+        guard !order.isEmpty else { return nil }
+        var messages = [String](), seen = Set<[Int]>()
+        for name in order {
+            guard let indices = recipients[name], seen.insert(indices).inserted else { continue }
+            let settings = order.filter { recipients[$0] == indices }.formatted(.list(type: .and))
+            let count = omissions.count == 1 ? "this photo" : "\(indices.count) of \(omissions.count) photos"
+            let photos = skippedPhotoNames(indices.map { omissions[$0].photo })
+            messages.append("\(settings) left out on \(count) · \(photos).")
+        }
+        return messages.joined(separator: " ")
     }
 
     package struct LensReport: Encodable, Sendable {
@@ -249,7 +328,10 @@ package struct Preset: Identifiable, Sendable {
             if entry.adapted { adapted[key] = entry.value }
             index += 1
         }
-        controls = settings
+        if width > 0, height > 0 {
+            sourceOrientation = orientation
+            sourceSize = Photo.uprightSize(width: width, height: height, orientation: orientation)
+        }
         adaptedControls = adapted
         if info.treatment {
             let mono = sg_preset_profile(handle) == SG_MONOCHROME
@@ -275,6 +357,19 @@ package struct Preset: Identifiable, Sendable {
                                              angle: edits.straighten, width: width, height: height, orientation: orientation)
             if framing != nil { used.append("Crop") } else { ignored.append("Crop") }
         }
+        if let crop = framing, let size = sourceSize, !Self.manual.isDisjoint(with: settings.keys),
+           !ignored.contains(where: { $0.hasPrefix("Perspective") }) {
+            let rect = crop.rect
+            var frame = sg_crop_open(.init(left: rect[0], top: rect[1], right: rect[2], bottom: rect[3]),
+                                     crop.angle, size.width, size.height, 0)
+            if sg_preset_inset(handle, size.width, size.height, Int64(orientation), &frame) {
+                let box = sg_crop_store(frame, size.width, size.height, 0)
+                framing = CropFraming(rect: [box.left, box.top, box.right, box.bottom], angle: frame.degrees)
+                transformInCrop = true
+                for key in Self.manual { settings[key] = nil }
+            }
+        }
+        controls = settings
         let record = MaskSet.preset(handle)
         let items = try record.map { try MaskSet($0).items(width: 3, height: 2) } ?? []
         masks = items.filter { !$0.locked }
@@ -314,20 +409,68 @@ package struct Preset: Identifiable, Sendable {
     }
 
     /// The parts that only some photos go without, such as White Balance from a RAW on a JPEG.
-    package func missing(on photo: Photo) -> [String] {
+    package func missing(on photo: Photo, omitted: [String]) -> [String] {
         let everywhere = effect(on: nil).skipped
-        return effect(on: photo).skipped.filter { !everywhere.contains($0) }
+        return effect(on: photo, omitted: omitted).skipped.filter { !everywhere.contains($0) }
     }
 
-    package func apply(to photo: inout Photo) {
-        apply(to: &photo.edits, raw: photo.isRaw)
-        if let size = saved?.cropSize { photo.adoptCrop(from: size) }
-        if saved == nil, photo.edits.finishing == FinishingEdits() { photo.edits.finishing = nil }
+    @discardableResult package func apply(to photo: inout Photo) -> [String] {
+        let result = applying(to: photo)
+        photo.edits = result.edits
+        return result.omitted
     }
 
-    package func apply(to edits: inout Edits, raw: Bool = false) {
+    package func applying(to photo: Photo) -> Edits.Transfer {
+        applying(to: photo, catalogueTurns: 0)
+    }
+
+    func applying(to photo: Photo, catalogueTurns: Int) -> Edits.Transfer {
+        applying(to: photo.edits, raw: photo.isRaw, upright: sourceSize ?? photo.uprightSize,
+                 orientation: sourceOrientation ?? photo.exifOrientation ?? photo.orientationRead ?? 1,
+                 catalogueTurns: catalogueTurns, omitCrop: needsOrientation(of: photo))
+    }
+
+    func apply(to edits: inout Edits, raw: Bool = false, size: CGSize? = nil) {
+        edits = applying(to: edits, raw: raw, upright: sourceSize ?? size ?? .zero, orientation: sourceOrientation ?? 1).edits
+    }
+
+    private func applying(to original: Edits, raw: Bool, upright: CGSize, orientation: Int,
+                          catalogueTurns: Int = 0, omitCrop: Bool = false) -> Edits.Transfer {
+        var edits = original
+        let size = TurnedSize(upright: upright, turns: original.turns, orientation: orientation)
+        let manual = translated(size)
+        merge(into: &edits, raw: raw, manual: manual ?? [:], omitCrop: omitCrop)
+        // The catalogue describes the picture after its turn. Store the
+        // frame relative to the file before checking the finished edits.
+        if catalogueTurns != 0 {
+            let frame = edits.cropFrame(photo: upright)
+            edits.turns = catalogueTurns
+            edits.setCrop(frame)
+        }
+        let file = TurnedSize(upright: upright, turns: catalogueTurns).size
+        if saved == nil, edits.finishing == FinishingEdits() { edits.finishing = nil }
+        var result = original.receiving(edits, upright: file, cropFrom: omitCrop ? nil : saved?.cropSize)
+        if omitCrop { result.omitted.append("Crop") }
+        if saved != nil { return result }
+        if manual == nil { result.omitted = supported.filter(Self.manual.contains); return result }
+        guard !result.omitted.isEmpty, (5...8).contains(orientation) else { return result }
+        // Report the slider in the incoming file even when EXIF swapped the axes.
+        result.omitted = result.omitted.map { key in
+            switch key {
+            case "PerspectiveX": "PerspectiveY"
+            case "PerspectiveY": "PerspectiveX"
+            default: key
+            }
+        }
+        return result
+    }
+
+    private func merge(into edits: inout Edits, raw: Bool, manual: [String: Double], omitCrop: Bool) {
         if let saved {
-            let groups = saved.applicable(raw: raw)
+            // Hover can show the other settings while the drive is silent.
+            // Don't fit either the incoming crop or the one already there.
+            var groups = saved.applicable(raw: raw)
+            if omitCrop { groups.remove(.crop) }
             edits.apply(saved.edits, groups: groups.subtracting([.masks]))
             if groups.contains(.masks), let masks = saved.edits.masks {
                 edits.masks = MaskSet.add(masks, to: edits.masks) ?? edits.masks
@@ -345,7 +488,10 @@ package struct Preset: Identifiable, Sendable {
         // Treatment may clear a neutral Basic record. Apply it first so
         // explicitly supplied zero sliders survive in either field order.
         if let mono = controls[Self.grayscale] { Self.assign(Self.grayscale, mono, to: &edits) }
-        for (key, value) in controls where key != Self.grayscale { Self.assign(key, value, to: &edits) }
+        for (key, value) in manual { Self.assign(key, value, to: &edits) }
+        for (key, value) in controls where key != Self.grayscale && !Self.manual.contains(key) {
+            Self.assign(key, value, to: &edits)
+        }
         // Drawn masks are work, so the preset's join them.
         if let maskRecord, let masked = MaskSet.add(maskRecord, to: edits.masks) {
             edits.masks = masked

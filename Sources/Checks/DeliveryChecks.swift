@@ -3,6 +3,36 @@ import Grain
 import ImageIO
 
 extension Checks {
+    static func dngReplacement(_ photo: Photo, engine: Imaging, folder: URL) async throws {
+        let out = folder.appending(path: "Replace DNG")
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let copy = out.appending(path: photo.url.lastPathComponent)
+        var options = ExportOptions()
+        (options.format, options.conflict) = (.raw, .replace)
+        for edited in [false, true] {
+            let xml = """
+            <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:HasCrop="False" \(edited ? #"c:Exposure2012="+1.50""# : "")/>
+            </r:RDF>
+            """
+            // Little-endian IFD with XMP at byte 38 and DNGVersion 1.4.
+            guard let size = UInt8(exactly: xml.utf8.count) else { throw Failure("DNG fixture is too large") }
+            let previous = Data([73, 73, 42, 0, 8, 0, 0, 0, 2, 0,
+                                 188, 2, 1, 0, size, 0, 0, 0, 38, 0, 0, 0,
+                                 18, 198, 1, 0, 4, 0, 0, 0, 1, 4, 0, 0, 0, 0, 0, 0]) + Data(xml.utf8)
+            try previous.write(to: copy)
+            let batch = try await engine.prepareExport([photo], catalogue: [photo], folder: out, options: options) { _ in throw POSIXError(.ENOTSUP) }
+            try expect(batch.replacements == [copy.lastPathComponent] && batch.replacedEdits == (edited ? 1 : 0),
+                       "Replace warns only for a DNG with edits")
+            if edited {
+                let result = try await engine.export(batch)
+                let backup = out.appending(path: copy.deletingPathExtension().lastPathComponent + "-2.DNG")
+                try expect(try result.first?.retainedPrevious == true && Data(contentsOf: backup) == previous &&
+                           Data(contentsOf: copy) == Data(contentsOf: photo.url), "Replace keeps the edited DNG intact without a Trash")
+            }
+        }
+    }
+
     @MainActor static func deliveryCredit(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let tagged = folder.appending(path: "location.jpg")
         guard let input = CGImageSourceCreateWithURL(source.url as CFURL, nil),

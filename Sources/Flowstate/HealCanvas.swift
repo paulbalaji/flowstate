@@ -96,7 +96,7 @@ struct HealCanvas: View {
     }
 
     private var guideStart: Edits {
-        var start = photo.edits.withoutAdjustments
+        var start = Edits()
         start.profile = photo.edits.profile
         return start
     }
@@ -126,7 +126,7 @@ struct HealCanvas: View {
             var plain = photo
             plain.edits = guideStart
             // With the same noise reduction Heal can use the original that Develop has open.
-            plain.edits.apply(photo.edits, groups: [.colorNoise])
+            plain.edits.restoreColourNoise(photo.edits)
             do {
                 let image = try await lib.viewer.preview(plain, edge: 2048)
                 let size = lib.repairSize(plain)

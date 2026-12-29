@@ -98,6 +98,10 @@ Edits run on linear ProPhoto. Delivery happens once, after the last edit, and on
 
 From ISO 1600 it uses per-channel noise to correct the bias from clipping at black. It restores colour above a threshold set by Smoothness and Amount, two standard errors at their defaults. With one standard error, single noisy cells stayed behind as coloured spots in dark skin. With two there can still be faint olive or purple patches in the darkest skin.
 
+Where read noise is high, patches of similar colour can span several cells. The filter compares brightness and colour up to 48 sensor pixels away, allowing less difference on the dark side of a bright stroke so that fine lettering keeps its colour. It uses the same fade as the black correction below. Check even skin, fine coloured thread and lettering together at 100%.
+
+When read noise lifts black, [raw_shadows.zig](../Zig/raw_shadows.zig) also averages the signed values in 16 × 16 blocks on the 5D Mark IV, R6 Mark III, α7 IV, GR III and Q3. Cutting off negative readings before averaging raises the floor. White balance can then turn black purple. The filter uses the signed colour where enough sites fell below black and even the strongest channel is close to the noise floor. The correction fades in between half and one 8-bit linear code of read noise. Each pixel keeps its brightness. Check black hair alongside dark coloured fabric at 100%.
+
 A dead pixel below black must not switch off the black correction, and a channel without measurable shot noise must not pull the others along under violet light.
 
 Compare a filtered photo with the raw samples, not with the unfiltered picture. The cut at black and the tone curve shift the average colour of a noisy dark area by about 2 units of a\*b\* on their own, so even a perfect filter could fail that test.

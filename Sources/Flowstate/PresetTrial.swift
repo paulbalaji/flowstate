@@ -59,6 +59,7 @@ import SwiftUI
         var stamp: FileStamp?
         var skip: Skip?
         var missing = [String]()
+        var omitted = [String]()
     }
 
     init(_ items: [Photo], hidden: Int, viewer: Imaging, issues: [URL: OriginalIssue], preset: Preset?) {
@@ -156,10 +157,9 @@ import SwiftUI
             }
             // A crop fits only a photo that is known the right way up.
             guard !preset.needsOrientation(of: original) else { return Change(edits: original.edits, skip: .unread) }
-            var photo = original
-            preset.apply(to: &photo)
-            return Change(edits: photo.edits, stamp: stamp, skip: photo.edits == original.edits ? .unchanged : nil,
-                          missing: preset.missing(on: original))
+            let result = preset.applying(to: original)
+            return Change(edits: result.edits, stamp: stamp, skip: result.edits == original.edits ? .unchanged : nil,
+                          missing: preset.missing(on: original, omitted: result.omitted), omitted: result.omitted)
         }
     }
 
@@ -205,8 +205,11 @@ import SwiftUI
     /// What every included photo misses. The bar says it once, so the tiles don’t.
     private(set) var missingEverywhere = [String]()
 
+    private(set) var transformNotice: String?
+
     /// “3 without White Balance”, or how many miss something when that differs.
     var partial: String? {
+        if let transformNotice { return transformNotice }
         guard summary.partial > 0 else { return nil }
         let missing = Set(positions.map { plan[$0].missing }.filter { !$0.isEmpty })
         if !missingEverywhere.isEmpty { return "Without \(missingEverywhere.joined(separator: ", "))" }
@@ -287,6 +290,7 @@ import SwiftUI
     }
 
     private func review() {
+        transformNotice = nil
         guard !plan.isEmpty else {
             positions = []
             missingEverywhere = []
@@ -301,6 +305,16 @@ import SwiftUI
         var indices = [Int](repeating: 0, count: candidates.count)
         summary = sg_preset_review(candidates, candidates.count, temporary == nil && pinned != nil && planned == pinned?.reading, &indices)
         positions = Array(indices.prefix(summary.included))
+        // An omitted setting can be the only change. Count those photos
+        // even though Apply has nothing to write for them.
+        if let showing, planned == showing.reading {
+            let always = showing.unsupported.filter { $0.hasPrefix("Perspective") }
+            transformNotice = Preset.transformNotice(plan.indices.compactMap { i in
+                guard !candidates[i].excluded, !candidates[i].unavailable,
+                      plan[i].skip == nil || plan[i].skip == .unchanged else { return nil }
+                return (items[i].name, always + plan[i].omitted)
+            })
+        }
         let first = positions.first.map { plan[$0].missing } ?? []
         missingEverywhere = positions.allSatisfy { plan[$0].missing == first } ? first : []
     }
@@ -324,7 +338,10 @@ struct PresetTrialBar: View {
                 if counts.skipped > 0 {
                     Text("\(counts.skipped) skipped").foregroundStyle(Color.warning).help("These photos stay as they are. Each one says why.")
                 }
-                if let partial = session.partial { Text(partial).foregroundStyle(Color.warning).help(session.missingEverywhere.isEmpty ? "Each photo says what it leaves out." : "These photos cannot take this part of the preset.") }
+                if let partial = session.partial {
+                    let hint = session.missingEverywhere.isEmpty ? "Each photo says what it leaves out." : "These photos cannot take this part of the preset."
+                    Text(partial).foregroundStyle(Color.warning).help(session.transformNotice ?? hint)
+                }
                 Spacer(minLength: 0)
                 Button("Cancel", action: lib.cancelPresentation).help("Cancel (Esc)")
                 Button(counts.included == 0 ? "Apply" : "Apply to \(counts.included)", action: lib.applyTrial)

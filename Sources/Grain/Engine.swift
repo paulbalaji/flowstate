@@ -243,9 +243,8 @@ package final class EngineFrame: @unchecked Sendable {
     func settings(_ edits: Edits) -> sg_raw_settings {
         var settings = asShot
         settings.exposure_ev = edits.exposure
-        settings.earlier_colour = edits.earlierProRAW == true
         settings.cancelled = Imaging.cancelled(width, height)
-        if let white = edits.rawWhite(WhiteBalance(settings.temperature, settings.tint)) {
+        if let white = edits.rawWhite(asShotWhite) {
             settings.custom_white = true
             settings.temperature = min(max(white.temperature, 2000), 50_000)
             settings.tint = min(max(white.tint, -150), 150)
@@ -786,7 +785,7 @@ extension Imaging {
     // Apply exposure before the camera curve, and white balance and B&W Mix
     // while the RAW colours are still available.
     static func baked(_ edits: Edits) -> Edits {
-        var saved = edits.withoutAdjustments
+        var saved = Edits()
         saved.profile = edits.profile
         saved.white = edits.white
         saved.exposure = edits.exposure

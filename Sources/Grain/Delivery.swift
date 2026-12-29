@@ -306,7 +306,6 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var retainedPrevious = false
     package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var recordFailures = [String]()
-    package fileprivate(set) var lightroom = [(name: String, notes: LightroomNotes)]()
     package struct Missing: Sendable {
         fileprivate let output: Delivery.Output
         package let reason: String? // nil when the batch stopped before publication
@@ -329,7 +328,7 @@ package struct DeliveryReport: Sendable {
         if output.kind == .original {
             guard expected == output.source.digest else { throw Failure.changedOriginal }
             Imaging.recordBaseline(output.source, data)
-            if options.writesLightroomEdits {
+            if options.writesLightroomEdits, output.source.correctedCapture != nil {
                 let copy = try LightroomCopy(output.source, data: data)
                 lightroom = copy
                 data = copy.raw
@@ -408,7 +407,6 @@ package struct DeliveryReport: Sendable {
         if case .kept = previous { retainedPrevious = true }
         replaced[url] = previous?.note
         if output.kind != .original { renderedFile = RenderedFile(url, stamp: published, digest: expected) }
-        if let lightroom { self.lightroom.append((output.name, lightroom.notes)) }
         written.append(url)
     }
 }
