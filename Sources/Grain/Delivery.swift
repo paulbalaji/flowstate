@@ -825,9 +825,14 @@ private struct ProjectOriginals {
     var exact = [String: [Photo]]()
     var pictures = [String: [Photo]]()
     var rewrites = [String: [Photo]]()
+    var unfinished = [String: [Photo]]()
 
     init(_ photos: [Photo]) {
         for photo in photos {
+            if photo.needsDetails {
+                unfinished[photo.name, default: []].append(photo)
+                continue
+            }
             if exact[photo.digest] == nil, photo.canRecogniseRewrite {
                 rewrites[photo.format, default: []].append(photo)
             }
@@ -920,11 +925,18 @@ extension Imaging {
             let url = folder.appending(path: output.name, directoryHint: .notDirectory)
             // Capture the baseline before confirmation. A moved original may
             // have a corrected clock or new DNG metadata.
-            guard let (digest, owners) = try? await stamp.replacement(url, source: output.source, project: project,
+            guard let (digest, matches) = try? await stamp.replacement(url, source: output.source, project: project,
                                                                       journal: journal, memory: memory) else {
                 try Task.checkCancellation()
                 batch.plans[i].outputs[j].problem = "Cannot verify the previous file."
                 continue
+            }
+            // A rating can be saved before Add has a checksum. Use Locate's evidence.
+            var owners = matches
+            if let pending = project.unfinished[url.lastPathComponent] {
+                owners?.append(contentsOf: try await PhotoBudget.reading(url) {
+                    pending.filter { $0.pendingMatch(url, stamp) }
+                })
             }
             // Only a copy if every matching original still exists on its own drive.
             var copy = owners != nil

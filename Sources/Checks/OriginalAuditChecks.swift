@@ -190,6 +190,17 @@ extension Checks {
         let foreign = try await clockBytes(302)
         try expect(foreign == unrelated.count * 2,
                    "Replace keeps missing settings, skips different ISO values and hashes each date once (\(foreign) bytes)")
+        let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: linked)
+        try files.moveItem(at: target, to: file)
+        guard var rated = try await add.list([file]).first else { throw Failure("Missing unfinished Add") }
+        rated.rating = 5
+        try files.moveItem(at: file, to: target)
+        let located = try await VerifiedMove.verify([(rated, target)])
+        var replace = ExportOptions()
+        replace.format = .raw
+        replace.conflict = .replace
+        let stopped = try await engine.prepareExport([version], catalogue: linked + [rated], folder: output, options: replace)
+        try expect(located.count == 1 && stopped.replacements.isEmpty, "Replace protects an original Locate recognises after Add stopped")
         try prior.write(to: target, options: .atomic)
         let imported = try await engine.ingest(moved)
         try files.moveItem(at: moved, to: file)
