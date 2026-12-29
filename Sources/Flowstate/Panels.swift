@@ -135,6 +135,7 @@ struct Inspector: View {
             if open.wrappedValue {
                 VStack(alignment: .leading, spacing: 6) {
                     detail("Camera", photo.displayCamera)
+                    if photo.uncheckedDNG { detail("DNG", "Camera not yet checked") }
                     detail("Serial", photo.exif?.serial ?? "")
                     detail("Lens", photo.lens)
                     HStack(spacing: 7) {

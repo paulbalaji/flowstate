@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Open more DNG photos using the colour and white balance recorded in the file, including linear DNGs that store lossless JPEG in groups of rows. If essential information is missing, flowstate explains why.
+- Open more DNG photos using the colour and white balance recorded in the file. Metadata shows which cameras we haven’t checked. If a DNG can’t open, flowstate explains why.
 
 ### Changed
 
@@ -34,7 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Keep midtone colours from fading in Bayer DNGs with weak colour separation.
-- Keep more sky detail and reduce coloured specks in bright areas when a DNG asks for extra exposure.
+- Keep more sky detail and reduce coloured specks in DNG highlights. Small exposure adjustments recorded in the file no longer cause sudden changes in sky colour.
 - Apertures in photo information, filters and statistics now read ƒ/1.8 instead of ƒ/1.79986. Apertures below ƒ/1 keep up to two decimal places.
 - Reopening Import straight after Add leaves the photos you just added unticked.
 - With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.

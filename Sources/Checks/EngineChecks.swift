@@ -2,6 +2,7 @@ import CoreGraphics
 import CryptoKit
 import Foundation
 import Grain
+import GrainZig
 import ImageIO
 
 extension Checks {
@@ -17,10 +18,20 @@ extension Checks {
         let input = folder.appending(path: "ricoh.dng")
         let calibrated = folder.appending(path: "calibrated.dng")
         try syntheticDNG(model: "Synthetic", at: calibrated)
-        let opened = try await engine.ingest(calibrated)
+        let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
+        guard let listed = try await add.list([calibrated]).first else { throw Failure("Missing DNG") }
+        var added = try await engine.reference(listed)
+        await engine.finishAdding()
+        let copies = folder.appending(path: "copies")
+        try files.createDirectory(at: copies, withIntermediateDirectories: false)
+        var opened = try await engine.ingest(calibrated, copyTo: copies)
+        let settings = Data("s = { ProcessVersion = \"15.4\", Exposure2012 = 0.5 }".utf8)
+        try Preset(url: folder.appending(path: "light.lrtemplate"), data: settings, source: SG_CATALOGUE).apply(to: &added)
+        opened.edits = try added.edits.applying(to: [opened], fromRaw: true, groups: [.exposure], previous: nil).edits[0]
         let output = try await deliver(opened, engine: engine, folder: folder, format: .tiff)
-        try expect(opened.width == 768 && opened.height == 512 && output.written.count == 1,
-                   "a DNG with its own matrix imports and exports without a camera table")
+        try expect(added.uncheckedDNG && opened.width == 768 && opened.height == 512 &&
+                   opened.edits.exposure == 0.5 && output.written.count == 1,
+                   "Add, Copy, preset, Sync and TIFF export use the DNG’s own calibration")
         try syntheticDNG(model: "Synthetic", at: input, calibrated: false)
         let unsupported = "This DNG is missing the camera’s colour information."
         do {

@@ -257,10 +257,6 @@ extension Imaging {
         return [kCGImageSourceTypeIdentifierHint: type.identifier] as CFDictionary
     }
 
-    func cameraPreview(_ data: Data, edits: Edits) throws -> CGImage {
-        try develop(EngineFrame(data).forLoupe(edits), edits: edits, edge: 2048)
-    }
-
     // A reduced decode can succeed after only the first progressive scans.
     // Require an end marker after the last scan, allowing appended metadata.
     static func hasJPEGEnd(_ data: Data) -> Bool {
@@ -272,15 +268,19 @@ extension Imaging {
         try Task.checkCancellation()
         let imageSource = if let bytes { CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input)) }
                           else { CGImageSourceCreateWithURL(input as CFURL, nil) }
-        guard let source = imageSource,
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else {
-            throw Failure("Invalid or unsupported image.")
-        }
+        let ext = input.pathExtension.lowercased()
+        let metadata = imageSource.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+        guard metadata != nil || ext == "dng" else { throw Failure("Invalid or unsupported image.") }
+        var properties = metadata ?? [:]
+        // ImageIO can see just a thumbnail, or nothing at all. Ask the
+        // reader that will develop an unfamiliar DNG for its actual size.
+        let model = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
+        let readDNG = ext == "dng" && (metadata == nil || !sg_known_raw(model.uppercased(), "DNG"))
         var dngDigest: String?
         var corrections: sg_lens_corrections?
         var cameraFile: Data?
         let image: CGImage
-        if let bytes {
+        if let bytes, let source = imageSource, !readDNG {
             let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
             let damaged = Failure("The JPEG is damaged or incomplete.")
             if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }
@@ -311,15 +311,20 @@ extension Imaging {
             dngDigest = Self.dngDigest(input, bytes)
             if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }
         } else {
-            if Self.raw.contains(input.pathExtension.lowercased()) {
-                let data = try Self.readCameraFile(input, limit: Self.originalLimit)
-                guard SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == digest else {
+            if Self.raw.contains(ext) {
+                let data = try bytes ?? Self.readCameraFile(input, limit: Self.originalLimit)
+                if bytes == nil, SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() != digest {
                     throw Failure("Original changed during import.")
                 }
                 dngDigest = Self.dngDigest(input, data)
                 corrections = LensCorrections.read(data)
                 cameraFile = data
-                image = try cameraPreview(data, edits: .rawDefaults)
+                let frame = try EngineFrame(data)
+                if readDNG {
+                    properties[kCGImagePropertyPixelWidth] = frame.width
+                    properties[kCGImagePropertyPixelHeight] = frame.height
+                }
+                image = try develop(frame.forLoupe(.rawDefaults), edits: .rawDefaults, edge: 2048)
             } else {
                 image = try savedPicture(input)
             }
@@ -332,9 +337,9 @@ extension Imaging {
             photo.takeCorrection(corrected, from: data)
         }
         photo.picture = Picture(image)?.signature
-        let preview = bytes == nil ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
+        let preview = bytes == nil || readDNG ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
-            if bytes == nil { try savePreview(image, for: photo, to: file) }
+            if bytes == nil || readDNG { try savePreview(image, for: photo, to: file) }
             else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
         }
         // Ingest has already verified the original and any destination copy.

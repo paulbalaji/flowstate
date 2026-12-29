@@ -403,8 +403,10 @@ struct Workspace: View {
                                 Text("\(changed) RAW photo\(changed == 1 ? "" : "s") may look different.")
                                 cameraCounts(change.changedRAW)
                                 let uncertain = change.rawReview.count
-                                Text("\(uncertain) RAW photo\(uncertain == 1 ? "" : "s") may no longer open.")
-                                cameraCounts(change.uncertainRAW)
+                                if uncertain > 0 {
+                                    Text("\(uncertain) RAW photo\(uncertain == 1 ? "" : "s") may no longer open.")
+                                    cameraCounts(change.uncertainRAW)
+                                }
                             }
                             if change.count > 0 {
                                 Text("Review affected photos in **After update** until you close this project or quit flowstate.")

@@ -73,7 +73,7 @@ On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW.
 
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 
-**Other DNGs (experimental, unreleased).** This branch can open some [Bayer and linear RGB files](docs/raw-formats.md#dng-admission-and-evidence) using the colour calibration and white balance in the photo. This includes linear DNGs that restart lossless JPEG decoding every few rows. Colour and brightness can differ from the camera preview. The seven cameras above still use their checked layouts.
+**Other DNGs (experimental, unreleased).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) using the colour and white balance in the photo. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Monochrome cameras and some compression types are still unsupported. The seven cameras above keep their checked layouts.
 
 ## Choose a profile in Develop
 

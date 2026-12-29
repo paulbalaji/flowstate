@@ -325,6 +325,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     var creditKeywords: Keywords? { get { record[0].creditKeywords } set { record[0].creditKeywords = newValue } }
     package var albums: Set<String> { get { record[0].albums } set { record[0].albums = newValue } }
     package var name: String { url.lastPathComponent }
+    package var uncheckedDNG: Bool { format == "DNG" && !sg_known_raw(camera.uppercased(), format) }
     package var displayCamera: String {
         let model = camera.trimmingCharacters(in: .whitespacesAndNewlines)
         switch model.uppercased() {
@@ -587,7 +588,7 @@ package final class Catalogue {
                 if photo.renderingVersion < 3 && rendering >= 3 {
                     if photo.isRaw {
                         let model = photo.camera.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !sg_known_raw(model.uppercased(), photo.format) {
+                        if photo.format != "DNG" && !sg_known_raw(model.uppercased(), photo.format) {
                             rawReview.insert(photos.count)
                             uncertainRAW[model.isEmpty ? "Unknown camera" : photo.displayCamera, default: 0] += 1
                         }
