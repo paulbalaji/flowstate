@@ -751,6 +751,13 @@ struct Workspace: View {
         return WorkspaceLayout.Comparison(size: stageSize, width: photo.width, height: photo.height, turns: photo.edits.turns).stacked
     }
 
+    @ViewBuilder private var reportButton: some View {
+        if let summary = lib.exportSummary {
+            Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil)
+                .buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
+        }
+    }
+
     var status: some View {
         HStack(spacing: 6) {
             HStack(spacing: 0) {
@@ -782,6 +789,7 @@ struct Workspace: View {
                 }
             }
             Spacer(minLength: 2)
+            if appearance == .dark { reportButton }
             if lib.job != nil {
                 if lib.exportProgress != nil {
                     Button(lib.progressMessage) { lib.show(.export) }.fixedSize()
@@ -821,10 +829,7 @@ struct Workspace: View {
                 Button("Auto Sync") { lib.autoSync = false }
                     .fixedSize().foregroundStyle(Color.ink).help("Turn off Auto Sync")
             }
-            // Keep the report beside the fixed controls. Progress and drive checks can end mid-click.
-            if let summary = lib.exportSummary {
-                Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil).buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
-            }
+            if appearance != .dark { reportButton }
             HStack(spacing: 2) {
                 Button { lib.send(.full) } label: { Glyph(.fullView, size: 14) }
                     .help("Photo only (F)").accessibilityLabel("Photo only").disabled(lib.current == nil)
@@ -1100,7 +1105,6 @@ struct Workspace: View {
         // In Try every photo counts the same, and the preset would mark nearly all of them as developed.
         let current = trial == nil && lib.current == item.id, selected = lib.selected.contains(item.id)
         let mounted = appearance != .dark && trial == nil
-        let range = trial == nil && selected && lib.selectedRange
         let text = current || selected ? Color.active : .restInk
         let surface: Color = mounted ? appearance.mount(selected: selected) : current ? .mount : selected ? .selected : backdrop
         let marks = gridMarks(item, grid: grid, surface: surface)
@@ -1146,8 +1150,8 @@ struct Workspace: View {
         }
         .padding(.horizontal, 6).padding(.top, 5)
         .background {
-            if mounted || range {
-                Color.clear.modifier(PhotoMount(current: current, selected: selected, range: range))
+            if mounted {
+                Color.clear.modifier(PhotoMount(current: current, selected: selected, range: selected && lib.selectedRange))
             } else if current || selected { surface }
         }
         .accessibilityElement(children: .ignore)

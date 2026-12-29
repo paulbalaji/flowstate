@@ -1,3 +1,4 @@
+import CoreImage
 import Grain
 import SwiftUI
 
@@ -13,14 +14,22 @@ enum WorkspaceAppearance: String, CaseIterable {
         let background: Color
     }
 
+    @MainActor private var backing: Color {
+        switch self {
+        case .dark: .well
+        case .islands: Color(white: 0.18)
+        case .shell: Color(white: 0.06)
+        case .glow: Color(red: 0.06, green: 0.065, blue: 0.083)
+        }
+    }
+
     @MainActor var frame: Frame {
         switch self {
         case .dark: Frame(edge: 0, gap: 0, radius: 0, photoInset: CGSize(width: 14, height: 14),
-                          surface: 1, outline: 0, divider: 1, background: .well)
+                          surface: 1, outline: 0, divider: 1, background: backing)
         case .islands, .shell, .glow:
             Frame(edge: 6, gap: 6, radius: self == .shell ? 18 : 13, photoInset: CGSize(width: 14, height: 8),
-                  surface: 0.94, outline: 0.16, divider: 6,
-                  background: self == .islands ? Color(white: 0.18) : Color(red: 0.06, green: 0.065, blue: 0.083))
+                  surface: 0.94, outline: 0.16, divider: 6, background: backing)
         }
     }
 }
@@ -74,7 +83,7 @@ struct WorkspaceLight: View {
                 let usePhoto = !shell || (lib?.develop == true && lib?.workspace.zoom != 0)
                 let id = usePhoto ? lib?.current : nil
                 Color.clear.overlay {
-                    if let image = id == nil ? Self.landscape : light {
+                    if let image = light {
                         Image(decorative: image, scale: 1).resizable().interpolation(.low)
                             .opacity(shell ? 0.09 : 0.68)
                     }
@@ -82,12 +91,16 @@ struct WorkspaceLight: View {
                 .padding(.horizontal, shell ? 0 : appearance.frame.edge)
                 .padding(.bottom, shell ? 0 : appearance.frame.edge)
                 .task(id: id) {
+                    guard let id else {
+                        light = Self.landscape.flatMap { Self.sample($0, neutral: shell) }
+                        return
+                    }
                     light = nil
-                    guard let id, let lib, let photo = lib.active, photo.id == id else { return }
+                    guard let lib, let photo = lib.active, photo.id == id else { return }
                     let thumbnail: Imaging.Preview?
                     if let cached = lib.viewer.cachedThumbnail(photo) { thumbnail = cached }
                     else { thumbnail = try? await lib.viewer.thumbnail(photo) }
-                    if !Task.isCancelled { light = thumbnail.flatMap { Self.sample($0.image) } }
+                    if !Task.isCancelled { light = thumbnail.flatMap { Self.sample($0.image, neutral: shell) } }
                 }
             }
         }
@@ -100,17 +113,24 @@ struct WorkspaceLight: View {
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 64
               ] as CFDictionary) else { return nil }
-        return sample(image)
+        return image
     }()
 
-    /// Interpolating a few colours keeps the frame soft without blurring a window-sized layer.
-    private static func sample(_ image: CGImage) -> CGImage? {
+    private static let renderer = CIContext(options: [.cacheIntermediates: false])
+
+    /// Soften the sample once, before SwiftUI stretches it across the window.
+    private static func sample(_ image: CGImage, neutral: Bool) -> CGImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: 12, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
-        return context.makeImage()
+        guard let small = context.makeImage() else { return nil }
+        let light = CIImage(cgImage: small).transformed(by: CGAffineTransform(scaleX: 32, y: 32))
+        let soft = light.clampedToExtent().applyingGaussianBlur(sigma: 24)
+        // Shell sits directly behind Temp and Tint. Keep the change in brightness only.
+        let result = neutral ? soft.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0]) : soft
+        return renderer.createCGImage(result, from: light.extent)
     }
 }
 
@@ -183,6 +203,7 @@ struct FloatingSurface: ViewModifier {
 }
 
 extension WorkspaceAppearance {
+    @MainActor var primaryFill: Color { self == .dark ? .activeFill : .white }
     var mountRadius: CGFloat { self == .dark ? 4 : 7 }
 
     func mount(selected: Bool) -> Color {

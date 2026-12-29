@@ -229,7 +229,7 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 **Export** (⇧⌘E) uses the current Library selection. In Develop and Loupe, moving between selected photos with ←, → or ⇧P keeps the selection. Marks in Develop and Loupe apply to the current photo. Back in Grid they apply to the whole selection. Click a photo in Library or Develop to select just that one.
 
-In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
+In Islands, Shell and Glow, an eye marks the current proof and each photo shows its export result. In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
 Export checks every folder in the project to protect your originals. It waits for a sleeping drive even if you haven’t selected any photos on it.
 

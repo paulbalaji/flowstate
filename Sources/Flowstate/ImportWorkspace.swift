@@ -363,7 +363,7 @@ struct ImportWorkspace: View {
             Button(action: submit) {
                 Text(photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)
             }
-            .buttonStyle(StudioButtonStyle(primary: true, primaryFill: .white))
+            .buttonStyle(StudioButtonStyle(primary: true, primaryFill: appearance.primaryFill))
             .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil)))
             .padding(Style.edge)
         }

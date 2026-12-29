@@ -311,7 +311,7 @@ struct ExportWorkspace: View {
                     .help("Discard these export settings and go back")
             }
             Button(checking == nil ? photoCountLabel(photos.count, verb: "Export") : "Checking…", action: submit)
-                .buttonStyle(StudioButtonStyle(primary: true, primaryFill: .white)).fixedSize()
+                .buttonStyle(StudioButtonStyle(primary: true, primaryFill: appearance.primaryFill)).fixedSize()
                 .disabled(checking != nil || photos.isEmpty || lib.job != nil || managingPresets
                           || (!restoring && sample != nil && reason != nil))
         }.padding(Style.edge)

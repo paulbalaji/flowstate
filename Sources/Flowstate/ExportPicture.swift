@@ -3,6 +3,7 @@ import SwiftUI
 
 /// The main photo uses the same crop, colour space and sizing as delivery. Offscreen tiles do no work.
 struct ExportPicture: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let lib: Library
     let photos: [Photo]
     @Binding var current: Photo.ID?
@@ -45,7 +46,7 @@ struct ExportPicture: View {
                     }
                     Text(photo.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.quietInk)
                     Spacer(minLength: 0)
-                    if photos.count == 1, let result = outcome(photo) { ExportStatus(result: result) }
+                    if appearance != .dark, photos.count == 1, let result = outcome(photo) { ExportStatus(result: result) }
                     if let undo { Button("Undo", action: undo) }
                     if let remove, photos.count > 1 { Button("Remove from export", action: remove) }
                 }.padding(.horizontal, Style.edge).frame(height: 36).background(Color.panel)
@@ -86,7 +87,7 @@ struct ExportPicture: View {
                             }
                         }
                         .onChange(of: photo.id, initial: true) { proxy.scrollTo(photo.id, anchor: .center) }
-                    }.frame(height: 110)
+                    }.frame(height: appearance == .dark ? 86 : 110)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else { Text("Select photos in Library").frame(maxWidth: .infinity, maxHeight: .infinity) }
@@ -147,6 +148,7 @@ private struct ExportStatus: View {
 
 private struct ExportTile: View {
     let photo: Photo
+    @Environment(\.workspaceAppearance) private var appearance
     let viewer: Imaging
     let selected: Bool
     let result: ExportOutcome
@@ -159,21 +161,29 @@ private struct ExportTile: View {
 
     @ViewState private var image: CGImage?
 
+    private var picture: some View {
+        Color.clear.frame(width: 114, height: 78).overlay {
+            if let image { Image(decorative: image, scale: 1).resizable().scaledToFit().padding(5) }
+            else if problem != nil { Image(systemName: "exclamationmark.triangle") }
+        }
+    }
+
     var body: some View {
         Button(action: choose) {
-            VStack(spacing: 0) {
-                Color.clear.frame(width: 114, height: 78).overlay {
-                    if let image { Image(decorative: image, scale: 1).resizable().scaledToFit().padding(5) }
-                    else if problem != nil { Image(systemName: "exclamationmark.triangle") }
+            if appearance == .dark {
+                picture.background(selected ? Color.mount : Color.selected)
+            } else {
+                VStack(spacing: 0) {
+                    picture
+                    HStack(spacing: 3) {
+                        ExportStatus(result: result)
+                        Spacer(minLength: 0)
+                        if selected { Image(systemName: "eye").frame(width: 20) }
+                    }
+                    .padding(.horizontal, 7).padding(.bottom, 4).frame(width: 114, height: 24)
                 }
-                HStack(spacing: 3) {
-                    ExportStatus(result: result)
-                    Spacer(minLength: 0)
-                    if selected { Image(systemName: "eye").frame(width: 20) }
-                }
-                .padding(.horizontal, 7).padding(.bottom, 4).frame(width: 114, height: 24)
+                .modifier(PhotoMount(current: selected))
             }
-            .modifier(PhotoMount(current: selected))
         }
         .buttonStyle(BareButtonStyle()).accessibilityLabel(photo.name)
         .accessibilityValue(description)

@@ -44,6 +44,7 @@ struct ExportProgress: View {
 }
 
 struct ExportResults: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let lib: Library
     let summary: Library.ExportSummary
 
@@ -100,7 +101,7 @@ struct ExportResults: View {
                     Button("Try Again", action: lib.retryExport).disabled(lib.job != nil)
                 }
                 Button("Done") { lib.sheet = nil }.keyboardShortcut(.defaultAction)
-                    .buttonStyle(StudioButtonStyle(primary: true, primaryFill: .white))
+                    .buttonStyle(StudioButtonStyle(primary: true, primaryFill: appearance.primaryFill))
             }
         }
         .font(.system(size: Style.body)).foregroundStyle(Color.ink)

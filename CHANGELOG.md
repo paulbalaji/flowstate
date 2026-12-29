@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Import shows larger ticks below the photos and marks photos already in the project. In Export, an eye marks the photo on screen. The line under each photo shows whether its files were written, skipped or failed.
+- Import shows larger ticks below the photos and marks photos already in the project. In Islands, Shell and Glow, an eye in Export marks the photo on screen. The line under each photo shows whether its files were written, skipped or failed.
 
 ## [0.10.0] - 2026-12-29
 
