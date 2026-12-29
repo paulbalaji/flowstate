@@ -145,7 +145,7 @@ struct Flowstate: App {
                         .keyboardShortcut("z").disabled(!workspace.canUndoRemoval)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
                 }
-            } else if library?.sheet == .classicImport || library?.presetTrial != nil
+            } else if workspace?.error != nil || library?.sheet == .classicImport || library?.presetTrial != nil
                         || (library?.catalogue.saves.paused == true && library?.editingText == false) {
                 CommandGroup(replacing: .undoRedo) {
                     Button("Undo") {}.keyboardShortcut("z").disabled(true)
@@ -163,6 +163,11 @@ struct Flowstate: App {
                         .keyboardShortcut("z", modifiers: redo ? [.command, .shift] : .command)
                         .disabled(blocked || available != true)
                     }
+                }
+            }
+            if let workspace, workspace.error != nil {
+                CommandGroup(replacing: .pasteboard) {
+                    Button("Copy Message", action: workspace.copyError).keyboardShortcut("c")
                 }
             }
             CommandGroup(replacing: .newItem) {
@@ -293,6 +298,7 @@ struct Workspace: View {
     @Binding var canvasShade: Int
     @Environment(\.undoManager) private var undo
     @FocusState private var browsing: Bool
+    @AccessibilityFocusState private var readingError: Bool
     @FocusedValue(\.slider) private var sliderFocused
     @FocusedValue(\.presetRow) private var presetFocused
     @ViewState private var tabbing = false
@@ -363,7 +369,7 @@ struct Workspace: View {
             }
         }
         .environment(\.focusPhoto, focusPhoto)
-        .background(WorkspaceKeys(focus: lib.keyboard, presenting: lib.presenting, suspendHover: lib.suspendHover, handle: handle))
+        .background(WorkspaceKeys(focus: lib.keyboard, library: lib, suspendHover: lib.suspendHover, handle: handle))
         .dropDestination(for: URL.self) { urls, _ in
             guard !projects.busy, let url = urls.first, urls.allSatisfy(\.isFileURL) else { return false }
             // A single exported photo still finds the edit it came from.
@@ -378,7 +384,10 @@ struct Workspace: View {
         .onAppear { lib.undo = undo }
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidBeginEditingNotification)) { _ in lib.editingText = true }
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { _ in lib.editingText = false }
-        .onChange(of: lib.presenting) { if lib.presenting { lib.endPreview() } }
+        .onChange(of: lib.presenting) {
+            lib.cancelSlider()
+            if lib.presenting { lib.endPreview() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in lib.endPreview() }
         .task(id: nativeView) {
             switch nativeView {
@@ -485,19 +494,22 @@ struct Workspace: View {
                 }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
             }
         }
-        .studioOverlay(presented: lib.error != nil, cancel: lib.cancelPresentation) {
+        .studioOverlay(presented: lib.error != nil, keepsEditor: true, cancel: lib.cancelPresentation) {
             if let error = lib.error {
                 VStack(alignment: .leading, spacing: 14) {
-                    StudioForm { Text(error).textSelection(.enabled) }
+                    StudioForm {
+                        // Selecting text here would end the edit underneath. Copy takes the whole message.
+                        Text(error).accessibilityFocused($readingError).onAppear { readingError = true }
+                    }
                     HStack {
                         Spacer()
                         if lib.saveFailure == nil, lib.canRetryGesture {
                             Button("Discard Change", action: lib.discardGesture).buttonStyle(StudioButtonStyle())
+                                .focusRing(lib.errorButton == .discard)
                         }
-                        Button(lib.saveFailure != nil || lib.canRetryGesture ? "Try Again" : "OK") {
-                            if lib.saveFailure != nil { lib.retrySave() }
-                            else if lib.canRetryGesture { lib.retryGesture() } else { lib.cancelPresentation() }
-                        }.keyboardShortcut(.defaultAction).buttonStyle(StudioButtonStyle(primary: true))
+                        Button(lib.saveFailure != nil || lib.canRetryGesture ? "Try Again" : "OK", action: lib.confirmError)
+                            .keyboardShortcut(.defaultAction).buttonStyle(StudioButtonStyle(primary: true))
+                            .focusRing(lib.errorButton == .confirm)
                     }
                 }
                 .padding(Style.margin).frame(width: 420).dialogueSurface()
@@ -510,10 +522,10 @@ struct Workspace: View {
             if sliderFocused == true, !lib.presenting { photoTakesKeys() }
         }
         .onChange(of: lib.keyboard.photoAsked) { photoTakesKeys() }
-        .onChange(of: lib.presenting) {
-            lib.cancelSlider()
-            if lib.presenting { browsing = false; return }
-            if lib.keyboard.interruptedField != nil { return }
+        // An error leaves the keyboard where it was. Only closing a panel
+        // returns it to the photo, even when the error closes at the same time.
+        .onChange(of: lib.question || lib.sheet != nil) { _, presented in
+            if presented { browsing = false; return }
             photoTakesKeys()
             // The dialogue still disables the photo here. macOS 15 then ignores it and gives Search the keyboard for good.
             DispatchQueue.main.async {
@@ -1159,11 +1171,6 @@ struct Workspace: View {
         if lib.page == .export, lib.job == nil, lib.exportSummary == nil, !lib.asking, [36, 76].contains(event.keyCode),
            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) {
             if !event.isARepeat { lib.exportAsked = true }
-            return true
-        }
-        // A number opens a moment before it has the keyboard. Digits typed meanwhile must not rate the photo.
-        if let entry = lib.keyboard.entry {
-            if entry.takeKeyboard() { entry.window?.sendEvent(event) }
             return true
         }
         // During a drag Undo and Redo cancel that drag alone. The keys come here before the menu.

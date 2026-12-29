@@ -25,6 +25,7 @@ import SQLite3
     try stalledRatings(root.appending(path: "Slow drive"))
     try retryNumber(root.appending(path: "Typing"), crop: false)
     try retryNumber(root.appending(path: "Typing Angle"), crop: true)
+    try retryNumber(root.appending(path: "Retry by keyboard"), crop: false, keyboard: true)
     var failures = [String]()
     for fault in ["read-only", "moved", "locked", "normal"] {
         for tool in ["crop", "slider", "mask", "number"] {
@@ -128,7 +129,7 @@ import SQLite3
     guard tool == "mask" ? saved.masks != nil : saved == expected else { throw Failure("Quit lost the edit") }
 }
 
-@MainActor private func retryNumber(_ root: URL, crop: Bool) throws {
+@MainActor private func retryNumber(_ root: URL, crop: Bool, keyboard: Bool = false) throws {
     let lib = try localLibrary(root, count: 3)
     lib.change([lib.photos[1].id]) { $0.albums.insert("Other") }
     lib.selected = [lib.photos[0].id, lib.photos[2].id]
@@ -153,7 +154,17 @@ import SQLite3
         lib.current == lib.photos[1].id && stage.spoken.frame("Try Again").width > 0
     }
     guard chmod(folder.path, 0o755) == 0 else { throw Failure("Cannot restore permissions") }
-    try stage.click("Try Again")
+    if keyboard {
+        NSApp.sendEvent(try stage.keyEvent(53, "\u{1b}"))
+        guard lib.saveFailure != nil, lib.error != nil else { throw Failure("Escape lost the unsaved change") }
+        for shift in [false, true, false] {
+            NSApp.sendEvent(try stage.keyEvent(48, shift ? "\u{19}" : "\t", shift ? .shift : []))
+        }
+        guard lib.errorButton == .confirm else { throw Failure("Tab offered to discard a queued save") }
+        NSApp.sendEvent(try stage.keyEvent(49, " "))
+    } else {
+        try stage.click("Try Again")
+    }
     let saved = try lib.catalogue.savedPhotos()
     let values = saved.map { crop ? -($0.edits.framing?.angle ?? 0) : $0.edits.exposure }
     guard lib.error == nil, values == [2, 0, 2], saved.map(\.edits) == lib.photos.map(\.edits) else {

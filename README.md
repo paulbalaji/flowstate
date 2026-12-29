@@ -171,7 +171,11 @@ If two cameras disagree on the time, right-click selected photos and choose **Ad
 
 ### Use the keyboard
 
-If an error interrupts your typing, press Esc to return to the same field and selection. You can keep typing straight away.
+Press Return to rename the selected mask and start typing straight away. Press Return again to save or Esc to cancel. Switching masks, changing photos and returning to Library also save the name.
+
+If an error interrupts your typing, press ⌘C to copy the message or Esc to close it. The field keeps your selection and any letter you’re composing. You can keep typing or use Backspace straight away.
+
+If a change couldn’t be saved, Return tries again. Esc leaves the message open to protect your edit. Use Tab or Shift-Tab to move between **Discard Change** and **Try Again**, then Space to press the highlighted button.
 
 On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. Press again to bring them back. Click a slider’s name, then use Tab and Shift-Tab to move between sliders. Tab after the last slider returns to the photo. To reach every control without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. Tab then always moves between controls.
 

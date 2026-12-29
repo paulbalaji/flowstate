@@ -44,24 +44,19 @@ struct ImportMode: Equatable {
     var roots = [URL]()
     var mounts = 0
 
-    enum Area { case photos, names, newName, field }
-    var area = Area.photos {
-        didSet { if area != .field { waiting.removeAll() } }
-    }
-    @ObservationIgnored private var waiting = [NSEvent]()
+    private let keyboard: WorkspaceKeys.Focus
+    init(keyboard: WorkspaceKeys.Focus) { self.keyboard = keyboard }
 
-    func startTyping(_ editor: NSTextView) {
-        guard area == .field else { return }
-        let keys = waiting
-        area = .photos
-        for event in keys { editor.keyDown(with: event) }
-    }
+    enum Area { case photos, names, newName }
+    var area = Area.photos
+    private(set) var field: WorkspaceKeys.Typing?
 
     var people = [String]()
     var destinations = [String: CardImport.Destination]()
 
     // The first key can arrive before SwiftUI has put the page on screen.
     func opened(in lib: Library) {
+        field = nil
         area = .photos
         if lib.catalogue.saves.running {
             Task {
@@ -77,15 +72,12 @@ struct ImportMode: Equatable {
     }
 
     func add() {
-        (addingPerson, name, area) = (true, "", .field)
+        (addingPerson, name, area) = (true, "", .photos)
+        field = WorkspaceKeys.Typing(keyboard)
     }
 
     func handle(_ event: NSEvent, in lib: Library) -> Bool {
         let flags = event.modifierFlags
-        if area == .field, flags.isDisjoint(with: [.command, .control]), event.keyCode != 48 {
-            waiting.append(event)
-            return true
-        }
         guard !roots.isEmpty || message != nil || lib.offeredCard != nil || !lib.reviewAdditions.isEmpty || !lib.droppedFiles.isEmpty,
               flags.isDisjoint(with: [.command, .control, .option]) else { return false }
         switch event.keyCode {
@@ -96,7 +88,8 @@ struct ImportMode: Equatable {
                 area = .photos
             } else {
                 guard area == .photos else { area = .photos; return false }
-                area = people.isEmpty ? .field : .names
+                if people.isEmpty { field = WorkspaceKeys.Typing(keyboard) }
+                else { area = .names }
             }
         case 125, 126:
             guard area == .names || area == .newName else { return false }
@@ -161,7 +154,7 @@ struct ImportWorkspace: View {
         HStack(spacing: 4) {
             SectionTitle("Photographer")
             OpeningField(text: $draft.name, editing: $enteringCredit,
-                         placeholder: "From the photo", requested: draft.area == .field, ready: draft.startTyping)
+                         placeholder: "From the photo", request: draft.field)
                 .accessibilityLabel("Photographer")
         }
         .padding(.horizontal, 7).frame(height: 24).chip(.well)
@@ -257,7 +250,7 @@ struct ImportWorkspace: View {
             }.padding(.horizontal, Style.edge)
             if draft.changing {
                 ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { draft.picked = $0 }),
-                              title: "Folders", importing: true, selected: destination != nil)
+                              title: "Folders", importKeyboard: lib.keyboard, selected: destination != nil)
                     .frame(height: 212)
             }
             Toggle("Create photographer subfolder", isOn: Binding(
@@ -378,7 +371,7 @@ struct ImportWorkspace: View {
             HStack(spacing: 1) {
                 VStack(spacing: 0) {
                     ImportBrowser(folder: Binding(get: { draft.source }, set: { select([$0]) }), title: "Source",
-                                  importing: true, selected: !draft.reviewing && !draft.roots.isEmpty, other: chooseFiles, foundCard: useCard,
+                                  importKeyboard: lib.keyboard, selected: !draft.reviewing && !draft.roots.isEmpty, other: chooseFiles, foundCard: useCard,
                                   recent: lib.recentSources, sources: lib.importCards)
                     Button("Lightroom catalogue…") { projects.chooseClassic() }
                         .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).padding(.bottom, Style.edge)

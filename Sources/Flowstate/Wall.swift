@@ -32,7 +32,7 @@ struct Wall: View {
                 tools.focused($onButton).padding(.horizontal, 2 * Self.edge).frame(height: Self.footer - 2)
             }
             .background(Color.panel)
-            .background(WorkspaceKeys(focus: keyboard, presenting: false, suspendHover: {}) { press($0, layout) })
+            .background(WorkspaceKeys(focus: keyboard, suspendHover: {}) { press($0, layout) })
         }
         .font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
         .disabled(projects.opening)

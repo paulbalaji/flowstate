@@ -39,7 +39,7 @@ struct PhotographerList: View {
                 Hairline()
                 if draft.addingPerson {
                     OpeningField(text: $draft.name, editing: $typing,
-                                 placeholder: "Name", requested: draft.area == .field, ready: draft.startTyping)
+                                 placeholder: "Name", request: draft.field)
                         .accessibilityLabel("Photographer")
                         .padding(.horizontal, 10).padding(.leading, 17).frame(height: Self.row)
                 } else {

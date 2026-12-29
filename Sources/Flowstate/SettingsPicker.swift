@@ -100,7 +100,7 @@ struct SettingsPicker: View {
         let folders = Set(lib.personal.presets.map(\.group)).union(["My Presets"]).sorted()
         return HStack(spacing: 8) {
             Text("Name")
-            StudioField("Preset name", text: $presetName, startsTyping: true)
+            StudioField("Preset name", text: $presetName, request: lib.sheetField)
             Text("Folder").padding(.leading, 8)
             StudioField("New folder", text: $folder).accessibilityLabel("Preset folder")
             Menu {
@@ -236,7 +236,7 @@ struct SettingsPicker: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let duplicate = subsets.duplicate(trimmed, excluding: original)
         Text("Subset name")
-        StudioField("Subset name", text: $name, startsTyping: true)
+        StudioField("Subset name", text: $name, request: lib.sheetField)
         if duplicate { Text("Name already in use").foregroundStyle(Color.warning) }
         Button("Cancel") { lib.cancelPresentation() }.keyboardShortcut(.cancelAction)
         Button(original == nil ? "Save" : "Rename") {

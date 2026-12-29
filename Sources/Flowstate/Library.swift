@@ -178,7 +178,13 @@ final class Library {
             default: break
             }
         }
-        if masking, masks.handle(action) { return true }
+        if masking, masks.handle(action) {
+            if action == .renameMask, masks.renaming != nil {
+                if workspace.full { send(.full) }
+                if !workspace.inspector { send(.inspector) }
+            }
+            return true
+        }
         var next = workspace
         guard sg_workspace_send(&next, action.command) else { return false }
         if cropTool && !next.crop || healing && !next.healing || masking && !next.masking {
@@ -300,7 +306,7 @@ final class Library {
     @discardableResult
     func keepTool() -> Bool {
         let slider = keyboard.drag != nil && !presenting
-        guard slider || toolOpen || masking && (masks.dragging || masks.sliding) else { return true }
+        guard slider || toolOpen || masking && (masks.dragging || masks.sliding || masks.renaming != nil) else { return true }
         // A command such as Paste can finish a gesture in the same event.
         // Register its edit separately before the command gets its turn.
         let previous = ownUndoStep
@@ -418,7 +424,12 @@ final class Library {
         return item
     }
 
-    var subsetAction: SettingsSubsets.Action?
+    var subsetAction: SettingsSubsets.Action? {
+        didSet {
+            if case .name = subsetAction { sheetField = WorkspaceKeys.Typing(keyboard) }
+            else if case .name = oldValue { sheetField?.cancel(); sheetField = nil }
+        }
+    }
     private(set) var copied: (source: Photo, groups: Set<EditGroup>)?
     func history(_ key: Photo.ID) -> [Edits]? {
         _ = photos
@@ -717,7 +728,8 @@ final class Library {
         search.current(in: photos, model: model)
     }
     /// A question or message, also in front of Import and Export.
-    var asking: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || error != nil || replacement != nil }
+    var question: Bool { presetTrial != nil || upgrade != nil || originalSearch != nil || replacement != nil }
+    var asking: Bool { question || error != nil }
     var presenting: Bool { asking || sheet != nil }
 
     // Only a dialogue covers the workspace and captures the selection.
@@ -739,6 +751,18 @@ final class Library {
     func discardGesture() {
         waitingEdits.removeAll()
         cancelPresentation()
+    }
+
+    func copyError() {
+        guard let error else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(error, forType: .string)
+    }
+
+    func confirmError() {
+        if saveFailure != nil { retrySave() }
+        else if canRetryGesture { retryGesture() }
+        else { cancelPresentation() }
     }
 
     func cancelPresentation() {
@@ -788,6 +812,7 @@ final class Library {
     var sheetTargets: Set<Photo.ID> { Set(whenOpened.photos.map(\.id)) }
 
     private(set) var editingSnapshot: Photo.Snapshot?
+    private(set) var sheetField: WorkspaceKeys.Typing?
     var sheet: Sheet? {
         didSet {
             // A result belongs to one visit, including when the shortcut starts a new visit here.
@@ -801,6 +826,11 @@ final class Library {
             if sheet != nil, !keepTool() {
                 sheet = nil
                 return
+            }
+            keyboard.opening?.cancel()
+            switch sheet {
+            case .album, .smart, .rename, .savePreset, .renamePreset, .snapshot: sheetField = WorkspaceKeys.Typing(keyboard)
+            default: sheetField = nil
             }
             sheetRevision = sheet == .removePhoto || sheet == .findOriginals ? catalogue.saves.revision : nil
             // An import or a menu command can change the selection behind a dialogue.
@@ -818,7 +848,7 @@ final class Library {
             if sheet != .export { exportNotice = nil; exportAsked = false }
             if sheet == .ingest, importDraft == nil || offeredCard != nil || !reviewAdditions.isEmpty || !droppedFiles.isEmpty {
                 importDraft?.probing?.cancel()
-                importDraft = ImportDraft()
+                importDraft = ImportDraft(keyboard: keyboard)
             }
             if sheet == .ingest { importDraft?.opened(in: self) }
             else { reviewAdditions = [] }
@@ -927,22 +957,18 @@ final class Library {
             }
         }
     }
+    enum ErrorButton { case discard, confirm }
+    var errorButton: ErrorButton?
     private var message: String?
-    private(set) var saveFailure: String?
+    private(set) var saveFailure: String? { didSet { errorButton = nil } }
     var error: String? {
         get { saveFailure ?? message }
-        set {
-            if newValue != nil, error == nil { keyboard.interruptTyping() }
-            let resume = newValue == nil && message != nil && saveFailure == nil
-            message = newValue
-            if resume { keyboard.resumeTyping() }
-        }
+        set { message = newValue; errorButton = nil }
     }
 
     func retrySave() {
         saveFailure = nil
         message = nil
-        keyboard.resumeTyping()
         catalogue.saves.retry()
     }
 
@@ -1228,7 +1254,6 @@ final class Library {
         photos = loaded
         catalogue.saves.refused = { [weak self] failure in
             guard let self else { return }
-            if error == nil { keyboard.interruptTyping() }
             saveFailure = failure
         }
         pressure.setEventHandler { [weak self] in

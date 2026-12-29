@@ -76,7 +76,7 @@ struct DevelopSlider: View {
     @Environment(\.activeAdjustment) private var activeAdjustment
     @Environment(Library.self) private var lib
     @ViewState private var drag = SliderScale.Drag()
-    @ViewState private var editing = false
+    @ViewState private var editing: WorkspaceKeys.Typing?
     @ViewState private var hovering = false
     @ViewState private var hoveringValue = false
     @FocusState private var focused: Bool
@@ -187,9 +187,9 @@ struct DevelopSlider: View {
             }
             if !compact {
                 Group {
-                    if editing {
-                        SliderEntry(label: label, scale: scale, keyboard: lib.keyboard) { amount, tabbed in
-                            editing = false
+                    if let request = editing {
+                        SliderEntry(label: label, scale: scale, keyboard: lib.keyboard, request: request) { amount, tabbed in
+                            editing = nil
                             if let amount { commit(amount) }
                             // Tab goes on to another control. Otherwise the next key is for the photo already.
                             if !tabbed { lib.keyboard.ask(nil) }
@@ -221,7 +221,7 @@ struct DevelopSlider: View {
         .focusEffectDisabled().focused($focused).focusedValue(\.slider, true)
         .background(SliderRow(keyboard: lib.keyboard, enabled: enabled && placeholder == nil, focused: focused, focus: { focused = true }, step: { step($0, coarse: $1, fine: $2) }))
         .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow], phases: [.down, .repeat]) { key in
-            guard !editing, available, key.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+            guard editing == nil, available, key.modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
             step(key.key == .upArrow || key.key == .rightArrow ? 1 : -1, coarse: key.modifiers.contains(.shift),
                  fine: key.modifiers.contains(.option))
             return .handled
@@ -251,7 +251,7 @@ struct DevelopSlider: View {
                 focusPhoto()
             case .edit:
                 focused = true
-                editing = true
+                editing = WorkspaceKeys.Typing(lib.keyboard)
             case .idle: break
             }
             if width != nil, press.double { reset() }
@@ -262,6 +262,7 @@ struct DevelopSlider: View {
 /// Takes the keyboard once it is in the window. SwiftUI may put it there later than the next update on macOS 15.
 final class EntryField: NSTextField {
     weak var keyboard: WorkspaceKeys.Focus?
+    var request: WorkspaceKeys.Typing?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -270,13 +271,16 @@ final class EntryField: NSTextField {
     }
 
     /// Only while the number is still open, so a late call never opens it again.
-    @discardableResult func takeKeyboard() -> Bool {
-        guard window != nil, keyboard?.entry === self else { return false }
+    private func takeKeyboard() {
+        guard window != nil, keyboard?.entry === self else { return }
         if currentEditor() == nil { selectText(nil) }
-        return currentEditor() != nil
+        request?.deliver(to: self)
     }
 
-    func release() { if keyboard?.entry === self { keyboard?.entry = nil } }
+    func release() {
+        request?.cancel()
+        if keyboard?.entry === self { keyboard?.entry = nil }
+    }
 }
 
 /// AppKit provides explicit select-all on first activation on macOS 14.
@@ -284,6 +288,7 @@ private struct SliderEntry: NSViewRepresentable {
     let label: String
     let scale: SliderScale
     let keyboard: WorkspaceKeys.Focus
+    let request: WorkspaceKeys.Typing
     let end: (_ amount: Double?, _ tabbed: Bool) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
@@ -295,6 +300,7 @@ private struct SliderEntry: NSViewRepresentable {
         field.backgroundColor = NSColor(Color.well)
         field.textColor = NSColor(Color.ink)
         field.focusRingType = .none
+        field.request = request
         field.keyboard = keyboard
         keyboard.entry = field
         return field
