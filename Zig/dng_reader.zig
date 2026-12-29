@@ -126,8 +126,7 @@ const Geometry = struct {
 };
 
 fn profile(root: Ifd) !@import("dcp.zig").Profile {
-    if (root.find(52531) != null) return error.UnsupportedThirdIlluminant;
-    if (root.find(50729) != null) return error.UnsupportedWhiteXY;
+    if (root.find(52529) != null or root.find(52531) != null) return error.UnsupportedThirdIlluminant;
     const dual = root.find(50722) != null;
     if (!dual and (root.find(50779) != null or root.find(50724) != null)) return error.MissingSecondColourMatrix;
     const light1 = if (dual) dng.short(try root.read(50778, 3, 1), root.order) else null;
@@ -145,24 +144,17 @@ fn profile(root: Ifd) !@import("dcp.zig").Profile {
         if (dual) result.forward2 = try dng.colourMatrix(root, 50965);
     }
     const analog: [3]f64 = if (root.find(50727) != null) try ratios(root, 50727, 3) else @splat(1);
-    var gains = [2][3]f64{ analog, analog };
-    if (std.mem.eql(u8, try text(root, 50931), try text(root, 50932))) {
-        for (&gains, [_]u16{ 50723, 50724 }) |*scale, tag| {
-            if (root.find(tag) == null) continue;
-            const matrix = try dng.colourMatrix(root, tag);
-            for (matrix, 0..) |v, i| {
-                if (i % 4 == 0) scale[i / 4] *= v else if (v != 0) return error.UnsupportedCalibration;
-            }
-        }
+    for (analog) |v| if (!(v > 0)) return error.UnsupportedCalibration;
+    const matching = std.mem.eql(u8, try text(root, 50931), try text(root, 50932));
+    const wb = @import("dcp_neutral.zig");
+    var pair: [2][9]f64 = @splat(@import("perspective.zig").identity);
+    for (&pair, [_]u16{ 50723, 50724 }) |*m, tag| {
+        if (matching and root.find(tag) != null) m.* = try dng.colourMatrix(root, tag);
+        for (m, 0..) |*v, i| v.* *= analog[i / 3];
+        _ = try wb.solveLinear(m.*, @splat(1));
     }
-    for (gains) |scale| for (scale) |v| {
-        if (!(v > 0)) return error.UnsupportedCalibration;
-    };
-    if (dual) {
-        result.camera_gains = gains;
-    } else {
-        for (&result.matrix1.?, 0..) |*v, i| v.* *= gains[0][i / 3];
-    }
+    if (!dual) pair[1] = pair[0];
+    result.camera_calibration = pair;
     _ = try @import("dcp_neutral.zig").weight(result, 5000);
     return result;
 }
@@ -735,7 +727,10 @@ pub fn prepare(root: Ifd) !develop.Prepared {
     if (root.find(50722) != null and root.find(50779) == null) return error.MissingSecondIlluminant;
     if (root.find(50728) == null and root.find(50729) == null) return error.MissingAsShotNeutral;
     const p = try profile(root);
-    var neutral = try ratios(root, 50728, 3);
+    var neutral = if (root.find(50729) != null) blk: {
+        if (root.find(50728) != null) return error.InvalidNeutral;
+        break :blk try @import("dcp_neutral.zig").neutralFromXY(p, try ratios(root, 50729, 2));
+    } else try ratios(root, 50728, 3);
     const peak = @max(neutral[0], neutral[1], neutral[2]);
     if (peak <= 0) return error.InvalidNeutral;
     for (&neutral) |*v| {
@@ -981,4 +976,68 @@ test "a short linearisation table saturates before subtraction and an empty tabl
     }, pixel);
     bytes[10 + 14 * 12 + 4] = 0;
     try std.testing.expectError(error.InvalidLinearisationTable, prepare(try Ifd.root(&bytes)));
+}
+
+test "xy, analogue balance and non-diagonal calibration agree on D50 and a green patch" {
+    const wb = @import("dcp_neutral.zig");
+    const pcs = [3]f64{ 0.3457 / 0.3585, 1, 0.2958 / 0.3585 };
+    var bytes = linearFixture();
+    dng.field(&bytes, 10 + 12 * 12, .little, 50729, 5, 2, 400);
+    bytes[404] = 3;
+    bytes[412] = 3;
+    appendField(&bytes, 50723, 10, 9, 512);
+    @memcpy(bytes[512..584], bytes[320..392]);
+    bytes[520] = 1;
+    bytes[524] = 2;
+    appendField(&bytes, 50727, 5, 3, 584);
+    @memcpy(bytes[584..608], "\x02\x00\x00\x00\x01\x00\x00\x00" ++ "\x01\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00\x01\x00\x00\x00");
+    for ([_]bool{ false, true }) |forward| {
+        if (forward) appendField(&bytes, 50964, 10, 9, 320);
+        const frame = try prepare(try Ifd.root(&bytes));
+        defer allocator.free(frame.colour.storage);
+        for ([_]f64{ 1, 1.0 / 3.0, 1.0 / 3.0 }, frame.neutral) |reference, v| try std.testing.expectApproxEqAbs(reference, v, 1e-12);
+        const t = try develop.profileTransform(frame.camera_profile.?, frame.neutral, .{});
+        const grey = wb.multiply(t.forward, @splat(1));
+        for (grey, pcs) |v, w| try std.testing.expectApproxEqAbs(w, v, 1e-10);
+        if (forward) {
+            // Reference green produces (1,1,0) in the camera, white produces (3,1,1).
+            const green = wb.multiply(t.forward, .{ 1.0 / 3.0, 1, 0 });
+            for (green, [_]f64{ 0, 1, 0 }) |v, w| try std.testing.expectApproxEqAbs(w, v, 1e-10);
+        }
+    }
+    appendField(&bytes, 50931, 2, 2, 'a');
+    appendField(&bytes, 50932, 2, 2, 'b');
+    const frame = try prepare(try Ifd.root(&bytes));
+    defer allocator.free(frame.colour.storage);
+    for ([_]f64{ 1, 0.5, 0.5 }, frame.neutral) |reference, v| try std.testing.expectApproxEqAbs(reference, v, 1e-12);
+    appendField(&bytes, 50728, 5, 3, 584);
+    try std.testing.expectError(error.InvalidNeutral, prepare(try Ifd.root(&bytes)));
+}
+
+test "reversing the light and matrix pairs preserves both neutral routes" {
+    const wb = @import("dcp_neutral.zig");
+    var p = @import("dcp.zig").Profile{
+        .model = "DNG",
+        .illuminant1 = 17,
+        .illuminant2 = 21,
+        .matrix1 = .{ 1, 0, 0, 0, 1, 0, 0, 0, 0.6 },
+        .matrix2 = .{ 0.6, 0, 0, 0, 1, 0, 0, 0, 1 },
+    };
+    for ([_]bool{ false, true }) |forward| {
+        if (forward) {
+            p.forward1 = .{ 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+            p.forward2 = .{ 1, 0, 0, 0, 1, 0, 0.2, 0, 0.8 };
+        }
+        const neutral = [3]f64{ 0.78, 1, 0.66 };
+        const a = try develop.profileTransform(p, neutral, .{});
+        try std.testing.expect(a.share > 0 and a.share < 1);
+        std.mem.swap(?u16, &p.illuminant1, &p.illuminant2);
+        std.mem.swap(?[9]f64, &p.matrix1, &p.matrix2);
+        std.mem.swap(?[9]f64, &p.forward1, &p.forward2);
+        const b = try develop.profileTransform(p, neutral, .{});
+        try std.testing.expectApproxEqAbs(1.0, a.share + b.share, 1e-8);
+        for (a.forward, b.forward) |x, y| try std.testing.expectApproxEqAbs(x, y, 1e-8);
+        const grey = wb.multiply(b.forward, @splat(1));
+        for (grey, [_]f64{ 0.3457 / 0.3585, 1, 0.2958 / 0.3585 }) |x, y| try std.testing.expectApproxEqAbs(y, x, 1e-10);
+    }
 }

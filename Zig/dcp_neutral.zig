@@ -1,5 +1,4 @@
-// DNG 1.7.1 ch. 6, pp. 101–102. Three-channel cameras with diagonal
-// CameraCalibration. The iPhone linear DNG path accounts for AnalogBalance.
+// DNG 1.7.1 ch. 6, pp. 100–103. Colour transforms for three-channel cameras.
 const std = @import("std");
 const dcp = @import("dcp.zig");
 const matrix = @import("dcp_matrix.zig");
@@ -141,24 +140,48 @@ fn solve(m: Matrix, neutral: Vector) !XY {
     return .{ .x = xyz[0] / sum, .y = xyz[1] / sum };
 }
 
-fn interpolate(p: dcp.Profile, first: Matrix, second: Matrix, share: f64) Matrix {
+fn blend(first: Matrix, second: Matrix, share: f64) Matrix {
     var m: Matrix = undefined;
     for (&m, first, second) |*v, a, b| v.* = share * a + (1 - share) * b;
-    // Interpolate the two calibrations separately before multiplying.
-    // A diagonal gain cancels in the white-balanced forward transform.
-    if (p.camera_gains) |gains| {
-        for (gains[0], gains[1], 0..) |a, b, row| {
-            const gain = share * a + (1 - share) * b;
-            for (m[3 * row ..][0..3]) |*v| v.* *= gain;
-        }
-    }
     return m;
+}
+
+fn interpolate(p: dcp.Profile, first: Matrix, second: Matrix, share: f64) Matrix {
+    const m = blend(first, second, share);
+    const pair = p.camera_calibration orelse return m;
+    // Interpolate separately. The product of two blends isn't a blend of products.
+    return @import("perspective.zig").product(blend(pair[0], pair[1], share), m);
+}
+
+// The caller divides by camera white before applying the forward matrix.
+// Undo that division per column, then balance in the reference camera space.
+pub fn calibratedForward(p: dcp.Profile, share: f64, white: Vector, forward: Matrix) !Matrix {
+    const pair = p.camera_calibration orelse return forward;
+    const m = blend(pair[0], pair[1], share);
+    const ref = try solveLinear(m, white);
+    for (ref) |v| if (!(v > 0 and std.math.isFinite(v))) return error.InvalidNeutral;
+    var result: Matrix = undefined;
+    for (0..3) |c| {
+        var sample: Vector = @splat(0);
+        sample[c] = white[c];
+        var basis = try solveLinear(m, sample);
+        for (&basis, ref) |*v, n| v.* /= n;
+        for (multiply(forward, basis), 0..) |v, r| result[3 * r + c] = v;
+    }
+    return result;
+}
+
+pub fn neutralFromXY(p: dcp.Profile, xy: [2]f64) !Vector {
+    const x, const y = xy;
+    if (!(x > 0 and y > 0 and x + y < 1)) return error.InvalidNeutral;
+    const k = try correlated(.{ .x = x, .y = y });
+    return multiply(try calibrationAt(p, k), .{ x, y, 1 - x - y });
 }
 
 pub fn infer(p: dcp.Profile, neutral: Vector) !f64 {
     for (neutral) |v| if (!std.math.isFinite(v) or v <= 0) return error.InvalidNeutral;
     const first = try normalized(p.matrix1 orelse return error.InvalidMatrix);
-    const second = if (p.matrix2) |m| try normalized(m) else return correlated(try solve(first, neutral));
+    const second = if (p.matrix2) |m| try normalized(m) else return correlated(try solve(interpolate(p, first, first, 1), neutral));
     return dualTemperature(p, neutral, first, second);
 }
 
@@ -887,7 +910,7 @@ test "different diagonal calibrations preserve the inferred light and balanced c
     // Exercise both slopes, including near cancellation between colour
     // and calibration at the warm end of the range.
     for ([_]f64{ -0.125, 0.125 }) |offset| {
-        p.camera_gains = .{ .{ 1 + offset, 1, 1 - offset }, .{ 1 - offset, 1, 1 + offset } };
+        p.camera_calibration = .{ .{ 1 + offset, 0, 0, 0, 1, 0, 0, 0, 1 - offset }, .{ 1 - offset, 0, 0, 0, 1, 0, 0, 0, 1 + offset } };
         for ([_]f64{ 2856, 4200, 6504 }) |kelvin| {
             const white = try custom(dual_fixture, .{ kelvin, 0 }, @splat(1), @splat(1));
             const plain = try adaptedForward(dual_fixture, white);

@@ -47,11 +47,13 @@ pub const Transform = struct {
         const first = try normalized(a);
         const second = try normalized(p.forward2 orelse a);
         const share = try wb.weight(p, resolved);
+        const white = try matrix.cameraWhite(neutral);
+        const forward = try matrix.interpolateForward(first, second, share);
         return .{
             .kelvin = resolved,
-            .forward = try matrix.interpolateForward(first, second, share),
+            .forward = try wb.calibratedForward(p, share, white, forward),
             .share = share,
-            .neutral = try matrix.cameraWhite(neutral),
+            .neutral = white,
             .map1 = p.map1,
             .map2 = p.map2,
             .look = p.look,
