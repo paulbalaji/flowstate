@@ -127,6 +127,13 @@ package struct PhotoBudget {
 }
 
 extension Imaging {
+    // Keep the screen's place between slider frames, including Show Spots.
+    // All background work must pass admit, even a late Grid refinement.
+    @concurrent package nonisolated func startCanvas(_ photo: Photo) async -> @Sendable () -> Void {
+        let release = await startPhoto(photo, .screen)
+        return { DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(200), execute: release) }
+    }
+
     @concurrent package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,
                                         bytesPerPixel: Int = 32) async -> @Sendable () -> Void {
         // Pending photos have no dimensions. RAW Add reads the embedded

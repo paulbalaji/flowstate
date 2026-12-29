@@ -110,6 +110,8 @@ struct HealCanvas: View {
             guard tool.showSpots else { overlay = nil; return }
             let threshold = tool.threshold
             do {
+                let release = await lib.viewer.startCanvas(photo)
+                defer { release() }
                 let image = try await lib.viewer.preview(photo, edge: 2048)
                 let next = try await Task.detached {
                     try HealGuide(image, width: image.width, height: image.height).spots(threshold: threshold)
