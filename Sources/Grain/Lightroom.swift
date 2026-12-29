@@ -216,12 +216,17 @@ package struct LightroomCopy {
         }
     }
 
+    // Lightroom writes these flags even on untouched DNGs. Other settings can be edits even when false.
+    private static func isEdit(_ field: XMLNode) -> Bool {
+        field.uri == settingsSpace && !(field.stringValue == "False" && (field.localName == "HasCrop" || field.localName == "HasSettings"))
+    }
+
     /// Whether replacing this file would take edits with it. Every other RAW keeps them in an XMP file, which stays.
     static func holdsEdits(_ url: URL) -> Bool {
         guard url.pathExtension.lowercased() == "dng", let dng = try? Data(contentsOf: url),
               let xmp = packet(inside: dng), let (ours, nodes) = try? descriptions(in: xmp) else { return false }
         return ours || nodes.contains { node in
-            ((node.attributes ?? []) + (node.children ?? [])).contains { $0.uri == settingsSpace }
+            ((node.attributes ?? []) + (node.children ?? [])).contains(where: isEdit)
         }
     }
 
@@ -294,7 +299,7 @@ package struct LightroomCopy {
         for node in descriptions.dropFirst(ours ? 2 : 0) {
             for field in (node.attributes ?? []) + (node.children ?? []) {
                 let settings = field.uri == settingsSpace
-                if settings { replaced = true }
+                if isEdit(field) { replaced = true }
                 if settings || written.contains((field.uri ?? "") + (field.localName ?? "")) { field.detach() }
             }
             guard node.childCount > 0 || node.attributes?.contains(where: { $0.localName != "about" }) == true else { continue }

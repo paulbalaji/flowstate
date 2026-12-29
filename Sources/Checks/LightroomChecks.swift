@@ -626,6 +626,10 @@ extension Checks {
                 let plain = try await ask()
                 guard edited.replacements == [copy.lastPathComponent], edited.replacedEdits == 1, plain.replacements == edited.replacements, plain.replacedEdits == 0
                 else { throw Failure("Replace doesn't say that a DNG holds edits") }
+                try embed("""
+                    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:HasCrop="False">
+                    """, in: first).write(to: copy)
+                try expect(try await ask().replacedEdits == 0, "Replace doesn't warn about a DNG that Lightroom left without edits")
                 let external = try embed("""
                     xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:HasSettings="True" crs:Exposure2012="+1.50">
                     """, in: first)

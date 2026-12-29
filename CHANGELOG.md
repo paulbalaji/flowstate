@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Offline iPhone 18 Pro RAWs keep their saved edits on screen, including on Projects. For unedited photos, the camera thumbnail replaces a black preview from 0.8.1.
 - Auto Sync keeps turns and straightening on the photos you selected, even if you switch collections or need to click **Try Again**.
 - After rating or unflagging a photo with Crop open, Undo stops at your first change.
-- Before replacing a DNG, flowstate warns you about Lightroom edits saved inside it by another app.
+- Before replacing a DNG, flowstate warns you about Lightroom edits saved inside it. A note saying there was no crop no longer triggers the warning.
 
 ## [0.9.0] - 2026-12-29
 
