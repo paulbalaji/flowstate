@@ -1076,8 +1076,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .response = response,
     };
     if (frame.model == .arw) {
-        // The warm-light correction is too strong in daylight.
-        const strength = 0.5 + 0.5 * job.transform.share;
+        // Only the original α7 needs a weaker correction in daylight.
+        const strength = if (frame.estimated_profile) 1 else 0.5 + 0.5 * job.transform.share;
         for (&job.red, frame.model.arw.red) |*v, c| v.* = strength * c;
     }
     if (frame.model == .dng and frame.model.dng == .bayer) bayerColour(&job.transform.forward);
@@ -2610,6 +2610,20 @@ test "R6 specular headroom lifts grey and keeps bright steps distinct" {
     try std.testing.expect(image[0][1] > original[0][1]);
     try std.testing.expect(image[1][1] < image[2][1]);
     try std.testing.expectEqual(original[2], image[2]);
+}
+
+test "estimated ARW orange keeps green above blue and grey stays neutral" {
+    var samples = [_]Camera{ .{ 5000, 2000, 1000 }, .{ 3000, 6000, 3750 } };
+    var frame = testFrame(.{ .arw = .{ .red = measured.arw_red } }, &samples, samples.len);
+    frame.camera_profile = measured.arw;
+    frame.estimated_profile = true;
+    frame.neutral = .{ 0.5, 1, 0.625 };
+    var tables: ProfileTables = undefined;
+    const job = try profileJob(&frame, .{}, &tables, &.{}, null);
+    const orange = wb.multiply(@bitCast(@import("gamut.zig").srgb), try job.linearPixel(0));
+    try std.testing.expect(orange[0] > orange[1] and orange[1] > orange[2]);
+    const grey = try job.linearPixel(1);
+    for (grey[1..]) |channel| try std.testing.expectApproxEqAbs(grey[0], channel, 1e-8);
 }
 
 test "measured profiles preserve As Shot grey without a file or an external profile" {

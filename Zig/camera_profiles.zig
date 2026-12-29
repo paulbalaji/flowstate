@@ -15,6 +15,7 @@ pub const all_sensors = Profile{
 };
 
 // Average the four measured Sony sensors after balancing each to white.
+pub const arw_red = [2]f64{ 0.05, -0.15 };
 pub const arw = Profile{
     .matrix1 = .{ 0.72479474, -0.17678943, -0.01308644, -0.57601514, 1.48367510, 0.41894708, -0.10683831, 0.20360858, 0.86820573 },
     .matrix2 = .{ 0.49078246, -0.07634627, -0.03385411, -0.51224060, 1.19654246, 0.26662937, -0.15112854, 0.23264892, 0.60430940 },

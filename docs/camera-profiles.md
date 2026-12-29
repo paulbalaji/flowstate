@@ -32,7 +32,7 @@ On the original α7 the base matrices turn warm reds pink. Replacing the whole m
 
 The [original α7 below ISO 100](https://helpguide.sony.net/gbmig/44840601/v1/eng/contents/TP0000226587.html) exposes longer without lowering sensor gain. Scale the light by ISO divided by 100 before applying the curve. Check the same scene at ISO 50 and 200. Files with no ISO keep their original level.
 
-Other ARWs keep the recorded white balance. Interpreting the file matrix as sRGB left strong colours too pale. Use the average of the four measured Sony sensors at A and D65. Average XYZ-to-camera matrices to estimate the light and white-balanced forward matrices to convert colour to D50. No extra exposure offset.
+Other ARWs keep the recorded white balance. Interpreting the file matrix as sRGB left strong colours too pale. Use the average of the four measured Sony sensors at A and D65. Average XYZ-to-camera matrices to estimate the light and white-balanced forward matrices to convert colour to D50. Keep the full red correction under both lights to keep bright oranges from turning pink. No extra exposure offset.
 
 The exposure offset is `g·x / (1 + (g − 1)·x)`, with `g` as 2 to the power of the offset. It lifts by `g` near black and keeps white at white. A plain multiplier clipped more sky on the α7 IV.
 

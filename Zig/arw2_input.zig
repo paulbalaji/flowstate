@@ -392,7 +392,7 @@ pub fn parse(bytes: []const u8) !Input {
         break :blk .{ .matrices = measured.all_sensors };
     } else blk: {
         estimated_profile = true;
-        break :blk .{ .matrices = measured.arw };
+        break :blk .{ .matrices = measured.arw, .red = measured.arw_red };
     };
     const neutral = asShot(metadata) catch blk: {
         estimated = true;
