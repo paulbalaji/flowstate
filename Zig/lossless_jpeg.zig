@@ -124,19 +124,22 @@ pub fn decodeScan14(
     height: usize,
     pixels: []u16,
 ) !void {
-    return decodeScan(max_bits, 14, components, 1, .{dc}, entropy, width, height, pixels);
+    return decodeScan(max_bits, 14, components, 1, .ones, .{dc}, entropy, width, height, pixels);
 }
+
+pub const Padding = enum { ones, uniform };
 
 // Two independent, sparse DC tables in component order. The largest
 // observed code has 15 bits, and the first prediction is 32768.
 pub fn decodeScan16(
+    padding: Padding,
     dc: [2][]const u8,
     entropy: []const u8,
     width: usize,
     height: usize,
     pixels: []u16,
 ) !void {
-    return decodeScan(15, 16, 2, 2, dc, entropy, width, height, pixels);
+    return decodeScan(15, 16, 2, 2, padding, dc, entropy, width, height, pixels);
 }
 
 pub fn decodeScan(
@@ -144,6 +147,7 @@ pub fn decodeScan(
     comptime precision: u5,
     comptime components: usize,
     comptime tables: usize,
+    padding: Padding,
     dc: [tables][]const u8,
     entropy: []const u8,
     width: usize,
@@ -154,7 +158,7 @@ pub fn decodeScan(
         pixels.len % width != 0 or pixels.len / width != height) return error.InvalidDimensions;
     var lut: [tables][1 << max_bits]Code = undefined;
     for (dc, &lut) |data, *codes| try table(max_bits, precision, data, codes);
-    return horizontal(.jpeg, max_bits, precision, components, tables, &lut, entropy, width, pixels);
+    return horizontal(.jpeg, max_bits, precision, components, tables, &lut, entropy, width, pixels, padding);
 }
 
 const Layout = enum {
@@ -174,10 +178,10 @@ const Layout = enum {
 // of the same phase. F0 stores literal 0xff bytes and rejects zero.
 pub fn decodeF0(lut: *const [256]Code, bytes: []const u8, width: usize, pixels: []u16) !void {
     if (width == 0 or width % 2 != 0 or pixels.len % width != 0) return error.InvalidDimensions;
-    return horizontal(.nef, 8, 14, 2, 1, &.{lut.*}, bytes, width, pixels);
+    return horizontal(.nef, 8, 14, 2, 1, &.{lut.*}, bytes, width, pixels, .ones);
 }
 
-fn horizontal(comptime layout: Layout, comptime max_bits: u4, comptime precision: u5, comptime components: usize, comptime tables: usize, lut: *const [tables][1 << max_bits]Code, entropy: []const u8, width: usize, pixels: []u16) !void {
+fn horizontal(comptime layout: Layout, comptime max_bits: u4, comptime precision: u5, comptime components: usize, comptime tables: usize, lut: *const [tables][1 << max_bits]Code, entropy: []const u8, width: usize, pixels: []u16, padding: Padding) !void {
     if (precision == 14 and scanDeltas(layout == .jpeg, max_bits, 0, lut, entropy, @ptrCast(pixels), null)) {
         return predictRows(layout, components, width, pixels);
     }
@@ -201,6 +205,9 @@ fn horizontal(comptime layout: Layout, comptime max_bits: u4, comptime precision
             pixels[base + x ..][0..components].* = prior;
         }
     }
+    // Some DNG writers zero-fill the last byte. Only after every
+    // difference has decoded, accept fewer than eight uniform fill bits.
+    if (padding == .uniform and reader.rest.len == 0 and reader.available <= 7 and reader.buffer == 0) return;
     try reader.finish();
 }
 

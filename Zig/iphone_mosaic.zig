@@ -68,7 +68,7 @@ pub fn unpack(t: phone.Tiles, allocator: Allocator, raw: []u16) !void {
             !std.mem.eql(u8, data[52..57], "\xff\xc4\x00\x20\x01") or
             !std.mem.eql(u8, data[86..98], "\xff\xda\x00\x0a\x02\x00\x00\x01\x10\x01\x00\x00") or
             !std.mem.endsWith(u8, data, "\xff\xd9")) return error.UnsupportedJpeg;
-        try jpeg.decodeScan(13, 12, 2, 2, .{ data[23..52], data[57..86] }, data[98 .. data.len - 2], t.tw, t.th, tile);
+        try jpeg.decodeScan(13, 12, 2, 2, .ones, .{ data[23..52], data[57..86] }, data[98 .. data.len - 2], t.tw, t.th, tile);
         const start = i / (t.width / t.tw) * t.th * t.width + i % (t.width / t.tw) * t.tw;
         for (0..t.th) |y| @memcpy(raw[start + y * t.width ..][0..t.tw], tile[y * t.tw ..][0..t.tw]);
     }

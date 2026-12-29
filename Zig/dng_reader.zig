@@ -226,7 +226,7 @@ fn strip(bytes: []const u8, pitch: usize, bits: usize, compression: usize, order
             !std.mem.eql(u8, bytes[11..23], "\x02\x00\x11\x00\x01\x11\x00\xff\xc4\x00\x20\x00") or
             !std.mem.eql(u8, bytes[52..64], "\xff\xda\x00\x0a\x02\x00\x00\x01\x00\x01\x00\x00") or
             !std.mem.endsWith(u8, bytes, "\xff\xd9")) return error.UnsupportedJpeg;
-        return @import("lossless_jpeg.zig").decodeScan(13, 12, 2, 1, .{bytes[23..52]}, bytes[64 .. bytes.len - 2], pitch, h, out);
+        return @import("lossless_jpeg.zig").decodeScan(13, 12, 2, 1, .ones, .{bytes[23..52]}, bytes[64 .. bytes.len - 2], pitch, h, out);
     }
     if (compression != 1) return error.UnsupportedCompression;
     // A final uncompressed strip may include sector padding.
@@ -1340,4 +1340,15 @@ test "16-bit DNG mosaic reads sparse tables and the lossless JPEG category 16 es
     try block(bytes, 4, 1, 1, 16, 7, .little, true, &pixels);
     try std.testing.expectEqualSlices(u16, &.{ 0, 32768, 32768, 32768 }, &pixels);
     try std.testing.expectError(error.InvalidDimensions, block(bytes, 2, 2, 1, 16, 7, .little, true, &pixels));
+
+    // All samples are present. Some writers pad the last byte with
+    // zeroes. Mixed bits or even one extra byte are still invalid.
+    var padded = bytes.*;
+    padded[bytes.len - 3] = 0;
+    try block(&padded, 4, 1, 1, 16, 7, .little, true, &pixels);
+    try std.testing.expectEqualSlices(u16, &.{ 0, 32768, 32768, 32768 }, &pixels);
+    padded[bytes.len - 3] = 1;
+    try std.testing.expectError(error.InvalidPadding, block(&padded, 4, 1, 1, 16, 7, .little, true, &pixels));
+    const extra = bytes[0 .. bytes.len - 3] ++ "\x00\x00\xff\xd9";
+    try std.testing.expectError(error.InvalidPadding, block(extra, 4, 1, 1, 16, 7, .little, true, &pixels));
 }

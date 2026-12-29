@@ -33,7 +33,7 @@ pub fn decodeMosaic(jpeg: []const u8, width: usize, height: usize, allow_escape:
     }
     if (rest.len <= scan.len + 2 or !std.mem.startsWith(u8, rest, scan) or
         !std.mem.endsWith(u8, rest, "\xff\xd9")) return error.UnsupportedJpeg;
-    try lossless.decodeScan16(dc, rest[scan.len .. rest.len - 2], width, height, pixels);
+    try lossless.decodeScan16(if (allow_escape) .uniform else .ones, dc, rest[scan.len .. rest.len - 2], width, height, pixels);
 }
 
 // Synthetic sparse tables. Both use 0 for zero. The first uses 10 for
@@ -95,8 +95,8 @@ test "R6 camera scan accepts a 15-bit code and a single final pad bit" {
         "\x00\x01\x02\x03\x04\x05\x0f";
     const dc = [2][]const u8{ long, second[5..] };
     var pair: [2]u16 = undefined;
-    try lossless.decodeScan16(dc, "\xd0\x00\x00\x01", 2, 1, &pair);
+    try lossless.decodeScan16(.ones, dc, "\xd0\x00\x00\x01", 2, 1, &pair);
     try std.testing.expectEqual([2]u16{ 1, 32768 }, pair);
-    try std.testing.expectError(error.InvalidPadding, lossless.decodeScan16(dc, "\xd0\x00\x00\x00", 2, 1, &pair));
-    try std.testing.expectError(error.Truncated, lossless.decodeScan16(dc, "\xd0\x00\x00", 2, 1, &pair));
+    try std.testing.expectError(error.InvalidPadding, lossless.decodeScan16(.ones, dc, "\xd0\x00\x00\x00", 2, 1, &pair));
+    try std.testing.expectError(error.Truncated, lossless.decodeScan16(.ones, dc, "\xd0\x00\x00", 2, 1, &pair));
 }
