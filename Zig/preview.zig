@@ -709,7 +709,7 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
     var input: [*]f32 = undefined;
     var output: [*]Pixel = undefined;
     var data: *Tables = undefined;
-    const metal = sg_metal_prepare(count * @sizeOf(sdr.Linear), 256 * @sizeOf(CameraSpread), @constCast(samples.ptr), samples.len, dst.colour.averages.ptr, &input, &output, &data, src.colour.buffer) orelse return error.Metal;
+    const metal = sg_metal_prepare(count * @sizeOf(sdr.Linear), @max(clips.len, 256 * @sizeOf(CameraSpread)), @constCast(samples.ptr), samples.len, dst.colour.averages.ptr, &input, &output, &data, src.colour.buffer) orelse return error.Metal;
     defer sg_metal_release(metal);
     var seconds: f64 = 0;
     for (0..2) |_| {

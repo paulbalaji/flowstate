@@ -29,7 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Canon EOS 5D Mark IV Dual Pixel RAW photos taken at ISO 102400 can open without a false warning that the file is damaged. Dark areas can still look purple.
+- Canon EOS 5D Mark IV Dual Pixel RAW photos taken at ISO 102400 can open without a false warning that the file is damaged.
+- With Colour Noise on, black hair and clothing look less purple in RAW photos taken at very high ISO.
 - Apertures in photo information, filters and statistics now read ƒ/1.8 instead of ƒ/1.79986. Apertures below ƒ/1 keep up to two decimal places.
 - Reopening Import straight after Add leaves the photos you just added unticked.
 - With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.

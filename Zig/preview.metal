@@ -2314,6 +2314,7 @@ struct Filter {
     uint width, height;
     float strength, tolerance, radius, margin;
     packed_float3 weights, neutral, gain, shot, read, rate;
+    uint hasSigned;
 };
 
 inline float total(float3 v) { return (v.x + v.y) + v.z; }
@@ -2467,7 +2468,7 @@ kernel void cameraDetail(device const RGB *ratios [[buffer(0)]], device const fl
     cells[i] = max(0.f, float3(ratios[i]) + back * gains[i]);
 }
 
-inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cells, constant cameraNoise::Filter &f, uint2 p, bool highISO) {
+inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cells, constant cameraNoise::Filter &f, uint2 p, bool highISO, device const float4 *table) {
     using namespace cameraNoise;
     uint2 grid = (uint2(f.width, f.height) + 7) / 8;
     uint2 q = (p + 4) / 8;
@@ -2491,13 +2492,34 @@ inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cell
     }
     float3 delta = ratio * y - value;
     float amount = min(1.f, (1 + f.tolerance * sum) / max(1.f, total(delta * delta)));
-    return ushort3(clamp(value + delta * (f.strength * amount * amount) + .5f, 0.f, 65535.f));
+    float strength = f.strength * amount * amount;
+    float3 colour = value + delta * strength;
+    if (f.hasSigned) {
+        uint2 shape = (grid + 1) / 2;
+        float2 xy = max(0.f, (float2(p) + .5f) / 16 - .5f);
+        uint2 a = uint2(xy), b = min(a + 1, shape - 1);
+        float2 offset = fract(xy);
+        // Three 64-entry float2 clipping curves precede the float4 cells.
+        device const float4 *cellsStart = table + 3 * 64 / 2;
+        device const float4 *upper = cellsStart + a.y * shape.x;
+        device const float4 *lower = cellsStart + b.y * shape.x;
+        float4 shadow = mix(mix(upper[a.x], upper[b.x], offset.x), mix(lower[a.x], lower[b.x], offset.x), offset.y);
+        // Preserve the light of the same bounded pixel as the ordinary filter.
+        // Keep bright points and lamps that fall inside a dark cell.
+        colour = clamp(colour, 0.f, 65535.f);
+        float light = total(colour * f.weights);
+        float3 power = value * value / (noise + 1.f);
+        float fade = 1 - smoothstep(9.f, 25.f, max(max(power.x, power.y), power.z));
+        float3 corrected = colour + strength * fade * (light * shadow.xyz - shadow.w * colour);
+        if (light > 0 && all(corrected <= 65535.f)) colour = corrected;
+    }
+    return ushort3(clamp(colour + .5f, 0.f, 65535.f));
 }
 
 kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device const RGB *cells [[buffer(1)]],
-                          device packed_ushort3 *dst [[buffer(2)]], constant cameraNoise::Filter &f [[buffer(5)]],
+                          device packed_ushort3 *dst [[buffer(2)]], device const float4 *table [[buffer(4)]], constant cameraNoise::Filter &f [[buffer(5)]],
                           uint2 p [[thread_position_in_grid]]) {
-    dst[p.y*f.width + p.x] = restored(src, cells, f, p, features);
+    dst[p.y*f.width + p.x] = restored(src, cells, f, p, features, table);
 }
 
 // Integer overlap on the native grid. Both moments use the rounded codes
@@ -2525,7 +2547,7 @@ inline void addSpread(device atomic_uint *words, float v) {
 
 kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
                          device RGB *out [[buffer(1)]], device atomic_uint *spread [[buffer(2)]],
-                         device const RGB *cells [[buffer(3)]], constant CameraArea &a [[buffer(5)]], uint2 p [[thread_position_in_grid]],
+                         device const RGB *cells [[buffer(3)]], device const float4 *table [[buffer(4)]], constant CameraArea &a [[buffer(5)]], uint2 p [[thread_position_in_grid]],
                          uint2 size [[threads_per_grid]]) {
     uint2 sensor(a.width, a.height);
     uint2 lo = p * sensor, hi = lo + sensor;
@@ -2536,7 +2558,7 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
         uint dy = min(hi.y, (y+1)*size.y) - max(lo.y, y*size.y);
         for (uint x = first.x; x <= last.x; ++x) {
             uint dx = min(hi.x, (x+1)*size.x) - max(lo.x, x*size.x);
-            ushort3 code = features & 2 ? restored(src, cells, a.filter, uint2(x,y), features & 4)
+            ushort3 code = features & 2 ? restored(src, cells, a.filter, uint2(x,y), features & 4, table)
                                         : ushort3(src[y*sensor.x+x]);
             long3 delta = long3(int3(code) - base);
             long3 weighted = delta * long(dx * dy);
