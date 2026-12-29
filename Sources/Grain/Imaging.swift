@@ -111,7 +111,7 @@ package actor Imaging {
     func releaseNativeSamples() async {
         trackBrushDrag(nil)
         activePicture?.original = nil
-        await engine.retainOnly(nil)
+        await engine.releaseNativeSamples()
         context.clearCaches()
     }
 

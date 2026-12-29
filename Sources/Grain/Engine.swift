@@ -377,6 +377,7 @@ package actor EngineQueue {
         }
     }
     private var pan: Pan?
+    private var detailExpiry: Task<Void, Never>?
     private var underPressure = false
 
     package var hasPanDetail: Bool { pan?.source != nil && (pan?.scene.pixels != nil || pan?.painted != nil) }
@@ -389,7 +390,27 @@ package actor EngineQueue {
         else { pan?.source = nil }
     }
 
-    package func endPan() { pan = nil }
+    package func endPan() {
+        detailExpiry?.cancel()
+        detailExpiry = nil
+        pan = nil
+    }
+
+    // A burst of detail requests can straddle the start of an export.
+    // Drop native samples but let the short-lived result serve those crops.
+    func releaseNativeSamples() {
+        original = nil
+        finished = nil
+        if detailExpiry == nil { endPan() }
+    }
+
+    private func expireDetail() {
+        detailExpiry?.cancel()
+        detailExpiry = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { endPan() }
+        }
+    }
 
     package func memoryPressure(_ active: Bool) {
         underPressure = active
@@ -1068,23 +1089,26 @@ extension EngineQueue {
         if let pan, pan.source != photo.renderID || pan.edits != photo.edits || pan.edits.masks?.book !== photo.edits.masks?.book {
             endPan()
         }
-        // Brush and Subject already need the full finished picture. Keep
-        // that instead of a second scene, and still check the original.
-        if photo.edits.masks?.needsPlane == true {
-            if panning, let image = pan?.painted {
+        // A limited mask needs the finished picture even for a single tile.
+        // Share it across neighbouring requests, still verifying each read.
+        if let masks = photo.edits.masks, masks.needsPlane {
+            if panning || masks.limited, let image = pan?.painted {
                 do {
                     guard try Imaging.digest(photo.url) == photo.digest else { throw Failure.changedOriginal }
                 } catch {
                     endPan()
                     throw error
                 }
+                if detailExpiry != nil { expireDetail() }
                 return image.cropping(to: rect)
             }
             endPan()
             let image = try imaging.exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: Imaging.proPhotoSpace() ?? Imaging.rgb).image
             try Task.checkCancellation()
-            if panning, !underPressure, imaging.memory >= 24 << 30, image.width * image.height <= 65_000_000 {
+            let keep = panning && imaging.memory >= 24 << 30
+            if keep || masks.limited, !underPressure, image.width * image.height <= 65_000_000 {
                 pan = Pan(photo, painted: image)
+                if !keep { expireDetail() }
             }
             return image.cropping(to: rect)
         }
