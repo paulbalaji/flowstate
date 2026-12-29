@@ -5666,7 +5666,14 @@ func checkMixedDeliveries(_ root: URL) throws {
         lib.filter.search == "x" && lib.current == photos[1].id && lib.visible.count == 1
     }
     let match = lib.active
+    let composing = try editor("Search lost the editor")
+    composing.setSelectedRange(NSRange(location: composing.string.utf16.count, length: 0))
+    composing.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: composing.selectedRange())
+    guard composing.hasMarkedText() else { throw Failure("Expected marked text in Search") }
     try typeAfterError(lib, in: window)
+    guard lib.filter.search.hasPrefix("x") else {
+        throw Failure("Typing after an interrupted composition replaced the committed search")
+    }
     try waitFor("Escape did not dismiss the error") { lib.keyboard.view?.presenting == false }
     try update()
     guard let saved = try catalogue.load().first(where: { $0.id == match?.id }),

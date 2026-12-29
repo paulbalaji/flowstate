@@ -32,7 +32,11 @@ struct WorkspaceKeys: NSViewRepresentable {
         func interruptTyping() {
             guard let editor = view?.window?.firstResponder as? NSTextView else { return }
             interruptedField = editor.delegate as? NSTextField
-            selection = editor.selectedRange()
+            // Disabling the field discards marked text. Its selection can
+            // extend beyond the committed text that AppKit will restore.
+            selection = editor.hasMarkedText()
+                ? NSRange(location: editor.markedRange().location, length: 0)
+                : editor.selectedRange()
         }
 
         func resumeTyping() {
