@@ -87,7 +87,10 @@ pub const Scan = struct {
         self.available -= code.total;
         // T.81 H.1.2.2 gives -32768 a prefix but no amplitude bits.
         if (amplitude == 15 and code.category == 16) return -32768;
-        const mask = (@as(u32, 1) << code.category) - 1;
+        // The 14-bit tables exclude category 16. Preserve the four-bit
+        // shift bound so a decoded difference always fits in i16.
+        const category = if (amplitude == 14) @as(u4, @truncate(code.category)) else code.category;
+        const mask = (@as(u32, 1) << category) - 1;
         const bits: i32 = @intCast(tail & mask);
         return if (bits <= mask / 2) bits - @as(i32, @intCast(mask)) else bits;
     }
