@@ -27,10 +27,6 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     package func hash(into hasher: inout Hasher) { hasher.combine(json) }
 
     let limited: Bool
-    package var hasLimitedMasks: Bool {
-        guard limited, let set = try? MaskSet(self) else { return false }
-        return withExtendedLifetime(set) { sg_masks_limited(set.handle) }
-    }
     var needsPlane: Bool { limited || book != nil }
 
     package init(json: String) {

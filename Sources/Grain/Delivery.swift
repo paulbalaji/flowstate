@@ -647,13 +647,6 @@ package struct DeliveryBatch: Sendable {
         return pairs
     }
 
-    package var limitedCopies: Int {
-        guard options.writesLightroomEdits else { return 0 }
-        return plans.count { plan in
-            plan.outputs.contains { $0.kind == .original && $0.skip == nil && $0.problem == nil && $0.source.edits.masks?.hasLimitedMasks == true }
-        }
-    }
-
     package var pictures: [Photo] { plans.compactMap { $0.outputs.first?.source } }
 
     package var warning: String? {

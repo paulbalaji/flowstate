@@ -10,10 +10,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Limit to** narrows a Brush, linear gradient, radial gradient or Subject mask by brightness or colour. Set two brightness limits or sample up to five colours on the photo. Choose **Off** to keep the mask without the limit.
 
-### Changed
-
-- When you include edits for Lightroom, Export tells you how many photos will lose limited masks in the copies. The report names those files.
-
 ### Fixed
 
 - Auto Sync keeps each photo’s other colour samples, even after you remove the last one and pick again. It names photos that skipped a mask limit.

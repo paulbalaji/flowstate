@@ -1576,7 +1576,9 @@ final class Library {
                     : "White Balance skipped for \(photoCountLabel(skipped))."
             }
             if !skippedLimits.isEmpty {
-                message += (message.isEmpty ? "" : " ") + "Mask limit skipped for \(photoCountLabel(skippedLimits.count)) · \(fileList(skippedLimits))"
+                let names = skippedLimits.prefix(3).joined(separator: ", ")
+                let more = skippedLimits.count > 3 ? " and \((skippedLimits.count - 3).formatted()) more" : ""
+                message += (message.isEmpty ? "" : " ") + "Mask limit skipped for \(photoCountLabel(skippedLimits.count)) · \(names)\(more)"
             }
             let skipMasks = if let source {
                 source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)

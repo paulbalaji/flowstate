@@ -102,7 +102,7 @@ A photo that can’t be exported is listed with the reason, and the rest of the 
 
 Each RAW copy gets an XMP file with the same name. Keep the two together. A DNG copy carries its edits inside. The copies keep any location data and take stars, credit, copyright, keywords, crop, rotation, linear and radial gradients, and the Develop settings both apps have. Your originals aren’t touched. If a photo or XMP file already has the name, flowstate skips yours or adds a number. XMP files are never replaced, with or without the tick, because one can hold the only copy of its edits.
 
-Colours look close, not identical, because the profiles differ. Before you export, flowstate counts the photos whose limited masks Lightroom won’t receive. Afterwards, a list names the files and shows what was left out or changed, such as Heal, masks with Brush, Subject or a limit, everything in **Transform**, a second glow or the type of grain. If you cropped a photo with Transform on, check the crop in Lightroom. Picks, rejects, collections, snapshots and history stay in your project.
+Colours look close, not identical, because the profiles differ. After the export, a list shows what was left out or changed, such as Heal, masks with Brush, Subject or a limit, everything in **Transform**, a second glow or the type of grain. If you cropped a photo with Transform on, check the crop in Lightroom. Picks, rejects, collections, snapshots and history stay in your project.
 
 ## Install
 
