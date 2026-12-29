@@ -70,7 +70,7 @@ const Sliders = struct {
     crop: bool,
 
     fn unused(self: Sliders, key: Str) bool {
-        // The crop already includes the manual adjustments we can represent.
+        // Classic 16.1 moves the corners up to 300 px from where these put them at 3000 px.
         if (std.mem.startsWith(u8, key, "Perspective")) return true;
         if (std.mem.startsWith(u8, key, "Crop")) return !self.crop;
         if (std.mem.startsWith(u8, key, "Glow") and key.len > 4) return self.settings.glow.entries[0].amount == 0;
@@ -126,59 +126,16 @@ fn curve(out: *Writer, key: Str, line: @import("develop.zig").Curve) !void {
     try out.print("</rdf:Seq></crs:{s}>", .{key});
 }
 
-// Rotate, Scale and offsets take a rectangle to another rectangle. Ask
-// Develop for that rectangle after it has filled the empty corners. Lens
-// correction goes across separately and must not be applied to the crop.
-fn transformCrop(s: *Settings, width: usize, height: usize, file: Rotation) !void {
-    const w, const h = file.size(width, height);
-    var frame = s.*;
-    frame.distortion = 0;
-    frame.upright = @import("perspective.zig").identity;
-    frame.vertical = 0;
-    frame.horizontal = 0;
-    frame.aspect = 0;
-    const plan = try @import("geometry.zig").Plan.init(w, h, frame);
-    const centre = @import("perspective.zig").map(&plan.inverse, plan.size / @as(@Vector(2, f64), @splat(2)));
-    const m = plan.inverse;
-    const half = plan.size * @Vector(2, f64){ @sqrt(m[0] * m[0] + m[3] * m[3]) / 2, @sqrt(m[1] * m[1] + m[4] * m[4]) / 2 };
-    const upright = if (s.turns % 2 == 0) half else @Vector(2, f64){ half[1], half[0] };
-    const size = @Vector(2, f64){ @floatFromInt(w), @floatFromInt(h) };
-    const lo = (centre - upright) / size;
-    const hi = (centre + upright) / size;
-    frame.crop = .{ lo[0], lo[1], hi[0], hi[1] };
-    frame.straighten -= s.rotation;
-    frame.crop_ratio = 0;
-    frame.sensor_orientation = 0;
-    try @import("crop_frame.zig").toSensor(&frame, width, height, file);
-    s.crop = frame.crop;
-    s.straighten = frame.straighten;
-}
-
 fn write(out: *Writer, raw: *const Raw, camera: Str, width: usize, height: usize, orientation: u16) !void {
     if (!raw.valid()) return invalid;
     var s = (raw.develop orelse return invalid).*;
     const file = try Rotation.fromTag(orientation);
-    const upright = !std.mem.eql(f64, &s.upright, &@import("perspective.zig").identity);
-    const manual = s.rotation != 0 or s.scale != 100 or s.offset_x != 0 or s.offset_y != 0;
-    var omitted = upright or s.vertical != 0 or s.horizontal != 0 or s.aspect != 0;
-    const transformed = if (manual) blk: {
-        transformCrop(&s, width, height, file) catch {
-            omitted = true;
-            if (s.rotation != 0) try out.left("Rotate", .{});
-            if (s.scale != 100) try out.left("Scale", .{});
-            if (s.offset_x != 0) try out.left("X", .{});
-            if (s.offset_y != 0) try out.left("Y", .{});
-            break :blk false;
-        };
-        break :blk true;
-    } else false;
-    if (!transformed) {
-        @import("crop_frame.zig").toSensor(&s, width, height, file) catch {
-            s.crop = .{ 0, 0, 1, 1 };
-            s.straighten = 0;
-            try out.left("Crop", .{});
-        };
-    }
+    @import("crop_frame.zig").toSensor(&s, width, height, file) catch {
+        // Lightroom's two corners cannot describe a tall frame at a steep angle.
+        s.crop = .{ 0, 0, 1, 1 };
+        s.straighten = 0;
+        try out.left("Crop", .{});
+    };
     const shown: Rotation = @fromBackingInt(@intCast((@backingInt(file) + s.turns) % 4));
     const crop = s.straighten != 0 or !std.mem.eql(f64, &s.crop, &.{ 0, 0, 1, 1 });
     try oneGlow(out, &s);
@@ -198,10 +155,13 @@ fn write(out: *Writer, raw: *const Raw, camera: Str, width: usize, height: usize
     }
     try out.number("Exposure2012", raw.exposure_ev, digits("Exposure2012"));
     _ = try preset.visitSliders(&s, Sliders{ .out = out, .settings = &s, .crop = crop });
-    if (s.vertical != 0) try out.left("Vertical", .{});
-    if (s.horizontal != 0) try out.left("Horizontal", .{});
-    if (s.aspect != 0) try out.left("Aspect", .{});
-    if (crop and omitted) try out.changed("Check the crop, which was made with Transform on", .{});
+    // Classic 16.1 also drops the matrix of Auto and Guides, so none of Transform goes across.
+    if (s.vertical != 0 or s.horizontal != 0 or s.rotation != 0 or s.aspect != 0 or s.scale != 100 or s.offset_x != 0 or s.offset_y != 0 or
+        !std.mem.eql(f64, &s.upright, &@import("perspective.zig").identity))
+    {
+        try out.left("Transform", .{});
+        if (crop) try out.changed("Check the crop, which was made with Transform on", .{});
+    }
     try out.switched("ConvertToGrayscale", s.black_and_white);
     try out.text("ToneCurveName2012", if (s.curves[0].points == null) "Linear" else "Custom");
     // The base that Lightroom Classic 16.1 lists for each required camera.

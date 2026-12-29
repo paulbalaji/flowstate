@@ -946,51 +946,6 @@ test "a Glow preset projects a warm motion trail upwards" {
     try std.testing.expectEqual(@as(f32, 0), picture[78 * w + 64][0]);
 }
 
-test "Lightroom keeps the four corners after Rotate, Scale, offsets and a tilted crop" {
-    const Plan = @import("geometry.zig").Plan;
-    const render = @import("render.zig");
-    const Report = struct {
-        fn note(_: ?*anyopaque, _: bool, _: [*:0]const u8) callconv(.c) void {}
-    };
-    for ([_]u16{ 1, 3, 6, 8 }) |orientation| {
-        const oriented = try @import("raw_rotation.zig").Rotation.fromTag(orientation);
-        const w, const h = oriented.size(6000, 4000);
-        for (0..4) |turns| {
-            const original = d.Settings{
-                .rotation = 4.7,
-                .scale = 113,
-                .offset_x = -12,
-                .offset_y = 6,
-                .crop = .{ 0.12, 0.26, 0.73, 0.85 },
-                .straighten = -2,
-                .turns = @intCast(turns),
-                .distortion = 15,
-            };
-            var len: usize = 0;
-            const bytes = @import("lightroom_xmp.zig").sg_lightroom_xmp(&.{ .develop = &original }, "", 6000, 4000, orientation, null, Report.note, &len) orelse return error.NoExport;
-            defer std.heap.c_allocator.free(bytes[0..len]);
-            var handle: ?*Preset = null;
-            try std.testing.expectEqual(0, sg_preset_translate(.catalogue, bytes, len, &handle));
-            defer sg_preset_release(handle);
-            var back = handle.?.edits;
-            back.turns = original.turns;
-            const l, const t, const r, const b = back.crop;
-            var box: render.Bounds = undefined;
-            try std.testing.expectEqual(0, render.sg_render_framing(&.{ .left = l, .top = t, .right = r, .bottom = b }, back.straighten, 6000, 4000, orientation, &box));
-            back.crop = .{ box.left, box.top, box.right, box.bottom };
-            const before = try Plan.init(w, h, original);
-            const after = try Plan.init(w, h, back);
-            for ([_]f64{ 0, 1 }) |x| {
-                for ([_]f64{ 0, 1 }) |y| {
-                    const a = before.place(x * before.size[0], y * before.size[1]).?;
-                    const z = after.place(x * after.size[0], y * after.size[1]).?;
-                    try std.testing.expect(@reduce(.Add, (z - a) * (z - a)) <= 4);
-                }
-            }
-        }
-    }
-}
-
 test "Classic default edges require HasCrop and a valid edge" {
     const start_crop = "s={{ProcessVersion=\"15.4\", Exposure2012=1, ";
     const Case = struct { fields: Str, crop: ?[4]f64 };

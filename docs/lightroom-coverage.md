@@ -70,6 +70,8 @@ flowstate's own presets are files in `~/Library/Application Support/flowstate/Pr
 **File → Import Lightroom Catalogue…** reads a private copy of the catalogue with its write-ahead log. Only the layout of Classic 16.1 has been checked. An unknown layout, a catalogue that changes meanwhile or a damaged log frame that hides a commit stops the import.
 
 - If Classic marks a crop with `HasCrop` and records at least one edge, the other edges default to the outside of the photo. Invalid crops are listed as skipped.
+- Classic records the final orientation. For available originals, flowstate subtracts the file’s EXIF turn so it applies only once. A reflection reverses both Rotate and the crop angle. Classic measures offsets on the sensor axes.
+- A partial preset can rely on the photo’s Scale or reset it under an existing Rotate. Presets and copied settings check the combined sliders on each turned photo before saving. If the corners would be empty, the photo keeps its manual settings and flowstate names the omissions.
 - Only settings of process version 15.4 are read. Photos with another version keep their edits in Lightroom.
 - Online originals match by file identity. The last entry in the catalogue wins. A file whose size or capture time contradicts the catalogue stays out. One second and whole time zones are allowed.
 - A virtual copy needs a direct link to its original.
@@ -110,15 +112,13 @@ A RAW copy keeps all its metadata, including the location. Not planned: publishi
 | Masks with Brush, Subject, Hue or a group | Left out whole |
 | Several glows | The first in the menu's order |
 | Grain type | Standard |
-| Transform | Rotate, Scale, X and Y travel as a crop. Vertical, Horizontal, Aspect, Auto and Guides stay behind. Mirrored originals stop the export before it writes any files |
+| Transform | Left out. A crop made with it stays, and the summary says to check it |
 | Heal, flags, collections, snapshots, history | Left out |
 
 Classic 16.1 opened copies from all seven cameras. Crops landed within 0.3 px at 3000 px. What we learnt:
 
 - `ConvertToGrayscale` has to be inside the look as well as outside it. Otherwise Monochrome opens in colour.
-- A Classic catalogue records the final orientation. For available originals, flowstate subtracts the file’s EXIF turn so the decoder and Develop apply it only once. A change of handedness is reported.
-- A partial preset can rely on an existing Scale or reset it under an existing Rotate. Presets and copied settings check the combined sliders on each turned photo before saving. If the corners would be empty, the photo keeps its manual settings and flowstate names the omissions.
-- Classic drops the matrix of Guided Upright, and its Vertical and Horizontal moved corners up to 300 px from ours ([#148](https://github.com/paulbalaji/flowstate/issues/148)). These corrections stay behind. Classic measures offsets on the sensor axes. A reflection reverses the angles of both Rotate and Crop.
+- Classic drops the matrix of Guided Upright, and its Vertical and Horizontal moved corners up to 300 px from ours ([#148](https://github.com/paulbalaji/flowstate/issues/148)). That is why Transform is left out.
 - A look named Adobe Color without its table changes no pixel, so we write none.
 - Classic read `xmpDM:pick` as no flag, so we write none.
 
