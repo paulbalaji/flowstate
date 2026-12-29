@@ -336,6 +336,21 @@ test "CR2 crop keeps red on the correct row in both Bayer patterns" {
     try std.testing.expectError(error.UnsupportedCr2, rowMargin(3, 0, 3515, 3516));
 }
 
+fn checkMosaic(scan: Mosaic, stride: usize, rows: usize, regular: usize) !void {
+    // A slice must start on the same Bayer phase. Four-component scans
+    // can pack two sensor rows in each JPEG row (including Dual Pixel).
+    if (regular % 2 != 0) return error.DamagedFile;
+    if (scan.stride == stride and scan.rows == rows) return;
+    if (scan.components != 4 or scan.stride != 2 * stride or 2 * scan.rows != rows) return error.DamagedFile;
+}
+
+test "CR2 slice boundaries and JPEG rows must preserve Bayer pairs" {
+    const scan = Mosaic{ .stride = 3516, .rows = 2328, .bits = 12, .components = 2, .dc = "", .entropy = "" };
+    try checkMosaic(scan, 3516, 2328, 1758);
+    try std.testing.expectError(error.DamagedFile, checkMosaic(scan, 3516, 2328, 1759));
+    try std.testing.expectError(error.DamagedFile, checkMosaic(scan, 2328, 3516, 0));
+}
+
 fn readGeneral(data: []const u8, dirs: Directories) !General {
     const root = dirs.root;
     var raw = try Ifd.init(data, .little, dirs.offset);
@@ -382,7 +397,6 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
     switch (mode) {
         1 => {
             const m = try Mosaic.read(payload);
-            if (m.stride * m.rows != stride * rows) return error.DamagedFile;
             if ((stride | rows | (right - x + 1) | (bottom - y + 1)) & 1 != 0) return error.UnsupportedCr2;
             row_margin = try rowMargin(try long(raw, 0xc5e0), y, bottom, rows);
             mosaic = m;
@@ -421,6 +435,7 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
         regular = span / unit;
         if (mode == 4 and regular % 2 != 0) return error.ReducedColour;
     }
+    if (mosaic) |m| try checkMosaic(m, stride, rows, regular);
     return .{
         .payload = payload,
         .mosaic = mosaic,

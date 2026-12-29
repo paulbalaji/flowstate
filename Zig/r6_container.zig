@@ -280,10 +280,15 @@ fn imageCrop(full: Layout, cdi: Bytes) !Layout {
     return result;
 }
 
-fn area(cdi: Bytes, maker: Bytes, w: u32, h: u32) !Layout {
+fn area(cdi: Bytes, maker: Bytes, w: u32, h: u32, dimensions: u32) !Layout {
     if (w < 64 or h < 64 or w > 12288 or h > 12288 or w * h > 64_000_000 or (w | h) & 1 != 0) return invalid;
     const full = Layout{ .masked = 0, .sensor_width = @intCast(w), .sensor_height = @intCast(h), .left = 0, .top = 0, .width = @intCast(w), .height = @intCast(h) };
-    return imageCrop(full, cdi) catch sensorCrop(full, maker) catch full;
+    const layout = imageCrop(full, cdi) catch sensorCrop(full, maker) catch full;
+    // The track can describe the coded sensor or the visible rectangle.
+    const width = dimensions >> 16;
+    const height = dimensions & 0xffff;
+    if ((width != w or height != h) and (width != layout.width or height != layout.height)) return error.DamagedFile;
+    return layout;
 }
 
 fn sensorTrack(p: Bytes) !u32 {
@@ -353,14 +358,13 @@ pub fn parse(file: Bytes) !Container {
     const raw = picture orelse return invalid;
     if (raw.entry.len < 82 or be32(raw.entry[78..]) != 0x10001) return invalid;
     const dimensions = be32(raw.entry[24..]);
-    if (dimensions >> 16 == 0 or dimensions & 0xffff == 0) return error.DamagedFile;
     const details = raw.entry[82..];
     const cmp1 = try child(details, "CMP1");
     if (cmp1.len != 52) return invalid;
     const w = be32(cmp1[8..]);
     const h = be32(cmp1[12..]);
     if (w == 0 or h == 0 or be32(cmp1[16..]) == 0 or be32(cmp1[20..]) == 0) return error.DamagedFile;
-    const layout = try area(child(details, "CDI1") catch &.{}, cmt3, w, h);
+    const layout = try area(child(details, "CDI1") catch &.{}, cmt3, w, h, dimensions);
     const tiles: u32 = if (be32(cmp1[16..]) == w) 1 else 2;
     if (w % (tiles * 2) != 0) return invalid;
     // Four unbalanced RGGB planes. Other precisions need a different Rice seed and validated level records.
@@ -479,15 +483,17 @@ test "CR3 damaged optional rectangles never extend the decoded sensor" {
     std.mem.writeInt(u32, cdi[16..20], 256 << 16 | 128, .big);
     std.mem.writeInt(u32, cdi[28..32], 32 << 16 | 8, .big);
     std.mem.writeInt(u32, cdi[32..36], 223 << 16 | 119, .big);
-    try std.testing.expectEqual(192, (try area(&cdi, "", 256, 128)).width);
+    try std.testing.expectEqual(192, (try area(&cdi, "", 256, 128, 256 << 16 | 128)).width);
+    try std.testing.expectEqual(192, (try area(&cdi, "", 256, 128, 192 << 16 | 112)).width);
+    try std.testing.expectError(error.DamagedFile, area(&cdi, "", 256, 128, 254 << 16 | 128));
     for (0..512) |i| {
         std.mem.writeInt(u16, cdi[32..34], @intCast(256 + i), .big);
-        const full = try area(&cdi, "", 256, 128);
+        const full = try area(&cdi, "", 256, 128, 256 << 16 | 128);
         try std.testing.expectEqual(0, full.left);
         try std.testing.expectEqual(256, full.width);
     }
-    try std.testing.expectError(invalid, area(&cdi, "", 12288, 12288));
-    try std.testing.expectError(invalid, area(&cdi, "", 255, 128));
+    try std.testing.expectError(invalid, area(&cdi, "", 12288, 12288, 0));
+    try std.testing.expectError(invalid, area(&cdi, "", 255, 128, 0));
 }
 
 test "CR3 unknown sibling boxes preserve payload boundaries and duplicate detection" {
