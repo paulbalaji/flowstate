@@ -74,47 +74,69 @@ const Plane = struct {
     }
 };
 
-// A half starts six rows before the first full-frame line. Count low
-// samples before a boundary in each successive decimation phase.
+// Eight rows per half, except at the sensor boundaries. Count whole
+// residual rows in the first half. The three low-pass grids are anchored
+// to that boundary, including on a crop that starts on an odd line.
+const Grid = struct {
+    first: usize,
+    phases: [3]usize,
+
+    fn readFirst(a: Allocator, bytes: []const u8, width: usize) !Grid {
+        if (bytes.len < 32 or bytes[6] != 0x40) return error.InvalidPacket;
+        const start = 16 + @as(usize, read(u16, bytes[0..2], .big)) * 16;
+        const len = read(u16, bytes[16..18], .big);
+        if (start < 32 or start + len > bytes.len) return error.InvalidPacket;
+        const row = try a.alloc(i32, width);
+        defer a.free(row);
+        var bits = Bits{ .bytes = bytes[start..][0..len] };
+        var first: usize = 0;
+        while (len * @as(usize, 8) - bits.bit >= 8) {
+            if (first == 8) return error.InvalidPacket;
+            try coefficients(&bits, row, @intCast(bytes[18] >> 4));
+            first += 1;
+        }
+        if (first == 0) return error.InvalidPacket;
+        const origin = (first + 4) % 8;
+        return .{ .first = first, .phases = .{ origin & 1, (origin >> 1) & 1, origin >> 2 } };
+    }
+
+    fn rows(self: Grid, end: usize, level: usize) [3]usize {
+        var low = end;
+        var high: usize = 0;
+        for (self.phases[0..level]) |phase| {
+            const next = lows(low, phase);
+            high = low - next;
+            low = next;
+        }
+        return .{ low, high, high };
+    }
+};
+
 fn lows(n: usize, phase: usize) usize {
     return (n + 1 - phase) / 2;
-}
-fn edge(n: usize, h: usize, shift: usize) usize {
-    return @min(h, (8 * n + shift) -| 6);
 }
 
 fn words(d: []const u8) usize {
     return @as(usize, read(u24, d[0..3], .big)) * 16;
 }
 
-fn packet(a: Allocator, bytes: []const u8, group: usize, w: usize, h: usize, shift: usize) ![3]Plane {
+fn packet(a: Allocator, bytes: []const u8, group: usize, w: usize, h: usize, grid: Grid) ![3]Plane {
     const count: usize = if (group == 0 or group == 4) 1 else 3;
     const levels = [5]usize{ 3, 3, 2, 1, 0 };
     const level = levels[group];
     if (bytes.len < 16 or bytes[5] != 0x40 or bytes[6] != count * 64) return error.InvalidPacket;
     const start = 16 + @as(usize, read(u16, bytes[0..2], .big)) * 16;
     const halves: usize = read(u16, bytes[7..9], .big);
-    if (start + words(bytes[2..]) != bytes.len or halves != (h + 13 - shift) / 8 or
+    if (start + words(bytes[2..]) != bytes.len or halves != 1 + (h - grid.first + 7) / 8 or
         halves * (16 + 4 * count) > 8 * (start - 16)) return error.InvalidPacket;
     var index = Bits{ .bytes = bytes[16..start] };
     var rest = bytes[start..];
     var result: [3]Plane = undefined;
     var previous: [3]usize = @splat(0);
-    var heights: [3]usize = undefined;
-    const phases: [3]usize = if (shift == 0) .{ 0, 1, 1 } else .{ 1, 0, 0 };
-    for (0..halves + 1) |i| {
-        var low = edge(if (i == 0) halves else i, h, shift);
-        var high: usize = 0;
-        for (phases[0..level]) |phase| {
-            const next = lows(low, phase);
-            high = low - next;
-            low = next;
-        }
-        heights = .{ low, high, high };
-        if (i == 0) {
-            for (0..count) |c| result[c] = try Plane.init(a, w >> @intCast(level), heights[c]);
-            continue;
-        }
+    const sizes = grid.rows(h, level);
+    for (0..count) |c| result[c] = try Plane.init(a, w >> @intCast(level), sizes[c]);
+    for (0..halves) |i| {
+        const heights = grid.rows(@min(h, grid.first + 8 * i), level);
         const len = try index.take(16);
         if (len > rest.len) return error.Truncated;
         var bits = Bits{ .bytes = rest[0..len] };
@@ -150,8 +172,8 @@ fn vertical(a: Allocator, lo: Plane, hi: Plane, phase: usize) !Plane {
     return out;
 }
 
-fn component(a: Allocator, streams: *const [5][3][]const u8, c: usize, w: usize, h: usize, shift: usize) !Plane {
-    var base = (try packet(a, streams[0][c], 0, w, h, shift))[0];
+fn component(a: Allocator, dest: Allocator, streams: *const [5][3][]const u8, c: usize, w: usize, h: usize, grid: Grid) !Plane {
+    var base = (try packet(a, streams[0][c], 0, w, h, grid))[0];
     for (0..base.height()) |y| {
         var value: i32 = if (c == 0) 2048 else 0;
         for (base.row(y)) |*v| {
@@ -161,12 +183,12 @@ fn component(a: Allocator, streams: *const [5][3][]const u8, c: usize, w: usize,
         }
     }
     for (1..4) |g| {
-        const hl, const lh, const hh = try packet(a, streams[g][c], g, w, h, shift);
-        const phase: usize = @intFromBool((g == 3) == (shift != 0));
+        const hl, const lh, const hh = try packet(a, streams[g][c], g, w, h, grid);
+        const phase = grid.phases[3 - g];
         const low = try vertical(a, base, lh, phase);
         const high = try vertical(a, hl, hh, phase);
         if (low.height() != high.height() or low.width != high.width) return error.InvalidDimensions;
-        base = try Plane.init(a, 2 * low.width, low.height());
+        base = try Plane.init(if (g == 3) dest else a, 2 * low.width, low.height());
         for (0..low.height()) |y| @import("r6_craw.zig").lift(low.row(y), high.row(y), base.row(y), base.width, 1);
     }
     return base;
@@ -217,21 +239,19 @@ fn tile(data: []const u8, w: usize, h: usize, pitch: usize, out: []u16) !void {
         if (start - rest.len != words(data[16 + 3 * g ..])) return error.InvalidTile;
     }
     if (rest.len >= 512) return error.InvalidPadding;
-    const shift: usize = switch (h % 8) {
-        4 => 0,
-        2 => 3,
-        else => return error.UnsupportedArw,
-    };
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const a = arena.allocator();
+    const grid = try Grid.readFirst(a, streams[4][0], w);
     var planes: [3]Plane = undefined;
     for (&planes, 0..) |*p, c| {
-        p.* = try component(a, &streams, c, w, h, shift);
+        var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer scratch.deinit();
+        p.* = try component(scratch.allocator(), a, &streams, c, w, h, grid);
         if (p.width != w or p.height() != h) return error.InvalidDimensions;
     }
     const green, const red, const blue = planes;
-    const residual = (try packet(a, streams[4][0], 4, w, h, shift))[0];
+    const residual = (try packet(a, streams[4][0], 4, w, h, grid))[0];
     for (0..h) |y| {
         const prev = residual.row(y -| 1);
         const row = residual.row(y);
@@ -313,4 +333,19 @@ test "Sony wavelet tile offsets and packet lengths stay inside the strip" {
     data[560] = 3;
     data[563] = 1;
     try std.testing.expectError(error.Truncated, decode(&data, 16, &out));
+}
+
+test "Sony wavelet grids follow the first residual rows in full and cropped tiles" {
+    // A zero run over 512 coefficients takes one depth and seven run bits.
+    var bytes: [48]u8 = @splat(0);
+    bytes[1] = 1;
+    bytes[6] = 0x40;
+    for ([_]u8{ 2, 4, 5 }, [_][3]usize{ .{ 0, 1, 1 }, .{ 0, 0, 0 }, .{ 1, 0, 0 } }) |n, phases| {
+        bytes[17] = n;
+        const grid = try Grid.readFirst(std.testing.allocator, &bytes, 512);
+        try std.testing.expectEqual(n, grid.first);
+        try std.testing.expectEqual(phases, grid.phases);
+    }
+    bytes[17] = 9;
+    try std.testing.expectError(error.InvalidPacket, Grid.readFirst(std.testing.allocator, &bytes, 512));
 }
