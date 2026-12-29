@@ -233,59 +233,45 @@ typedef struct {
 bool sg_metal_xtrans(uint16_t *raw, uint16_t *rgb, const XTrans *sensor, const float *lateral) {
     @autoreleasepool {
         if (!sg_metal_library()) return false;
-        const NSUInteger w = sensor->width, h = sensor->height, band = 256;
+        const NSUInteger w = sensor->width, h = sensor->height, band = 250;
         const NSUInteger bytes = w * h * sizeof(uint16_t);
         id<MTLBuffer> input = borrowed((void *)raw, bytes);
         id<MTLBuffer> output = borrowed(rgb, 3 * bytes);
-        // The directional blend, three refinements and colour fill each
-        // consume a three-row halo. Keep the four differences and slopes
-        // only for this band.
-        const NSUInteger scratch = w * (band + 30) * sizeof(float);
+        // Every step consumes three rows of halo. Reuse the direction
+        // buffer for the aligned mosaic once green is complete.
+        const NSUInteger scratch = w * (band + 36) * sizeof(float);
         id<MTLBuffer> axes = [library.device newBufferWithLength:8 * scratch options:MTLResourceStorageModePrivate];
         id<MTLBuffer> seed = [library.device newBufferWithLength:scratch options:MTLResourceStorageModePrivate];
         id<MTLBuffer> green = [library.device newBufferWithLength:scratch options:MTLResourceStorageModePrivate];
         if (!input || !output || !axes || !seed || !green || !nativeQueue) return false;
-        const Pass passes[] = {{"xtransAxes"}, {"xtransSeed"}, {"xtransGreen"}, {"xtransColour"}};
-        id<MTLComputePipelineState> states[4];
-        for (unsigned i = 0; i < 4; ++i) {
+        const Pass passes[] = {{"xtransAxes"}, {"xtransSeed"}, {"xtransGreen"}, {"xtransAlign"}, {"xtransColour"}};
+        id<MTLComputePipelineState> states[5];
+        for (unsigned i = 0; i < 5; ++i) {
+            if (i == 3 && !lateral) continue;
             states[i] = pipeline(&passes[i]);
             if (!states[i]) return false;
         }
         id<MTLCommandBuffer> command = [nativeQueue commandBuffer];
-        if (lateral) {
-            // Reuse the still empty RGB allocation. Each site needs the
-            // original neighbours until the entire mosaic is aligned.
-            id<MTLComputePipelineState> state = pipeline(&(Pass){"xtransAlign"});
-            id<MTLComputeCommandEncoder> align = [command computeCommandEncoder];
-            if (!state || !align) return false;
-            [align setBuffer:input offset:0 atIndex:0];
-            [align setBuffer:output offset:0 atIndex:1];
-            [align setBytes:lateral length:18 * sizeof(float) atIndex:2];
-            [align setBytes:sensor length:sizeof(*sensor) atIndex:4];
-            [align setComputePipelineState:state];
-            [align dispatchThreads:MTLSizeMake(w, h, 1) threadsPerThreadgroup:groupSize(state, h)];
-            [align endEncoding];
-            id<MTLBlitCommandEncoder> copy = [command blitCommandEncoder];
-            if (!copy) return false;
-            [copy copyFromBuffer:output sourceOffset:0 toBuffer:input destinationOffset:0 size:bytes];
-            [copy endEncoding];
-        }
         id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
         if (!encoder) return false;
         [encoder setBuffer:input offset:0 atIndex:0];
         [encoder setBuffer:output offset:0 atIndex:1];
         [encoder setBytes:sensor length:sizeof(*sensor) atIndex:4];
         [encoder setBuffer:axes offset:0 atIndex:6];
+        if (lateral) [encoder setBytes:lateral length:18 * sizeof(float) atIndex:7];
         for (NSUInteger top = 0; top < h; top += band) {
-            for (unsigned pass = 0; pass < 6; ++pass) {
-                const unsigned i = pass < 2 ? pass : pass == 5 ? 3 : 2;
+            const NSUInteger margin = lateral ? 18 : 15;
+            const uint32_t first = top > margin ? top - margin : 0;
+            for (unsigned pass = 0; pass < 7; ++pass) {
+                if (pass == 5 && !lateral) continue;
+                const unsigned i = pass < 2 ? pass : pass <= 4 ? 2 : pass - 2;
                 // The middle refinement writes back into the seed plane.
                 [encoder setBuffer:pass == 3 ? green : seed offset:0 atIndex:2];
                 [encoder setBuffer:pass == 3 ? seed : green offset:0 atIndex:3];
-                const NSUInteger halo = 15 - 3 * pass;
+                const NSUInteger halo = pass == 6 ? 0 : margin - 3 * pass;
                 const uint32_t start = top > halo ? top - halo : 0;
                 const NSUInteger rows = MIN(h, top + band + halo) - start;
-                const uint32_t origin[] = {start, (uint32_t)(top > 15 ? top - 15 : 0), pass > 2, pass == 4};
+                const uint32_t origin[] = {start, first, pass == 6 ? lateral != NULL : pass > 2, pass == 4};
                 [encoder setBytes:origin length:sizeof(origin) atIndex:5];
                 [encoder setComputePipelineState:states[i]];
                 [encoder dispatchThreads:MTLSizeMake(w, rows, 1) threadsPerThreadgroup:groupSize(states[i], rows)];

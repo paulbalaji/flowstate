@@ -2000,7 +2000,7 @@ inline float value(device const ushort *raw, int i, int c, constant Sensor &s) {
 // Match xtrans.zig in neutral green units. At a measured red or blue
 // site invert the local ratio to update green. Elsewhere fill that colour.
 inline float interpolate(device const ushort *raw, device const float *plane,
-                         int2 p, int top, int c, float centre, constant Sensor &s, bool repeat = false) {
+                         int2 p, int top, int c, float centre, constant Sensor &s, bool repeat = false, device const float *aligned = nullptr) {
     float measured = 0, green = 0, weight = 0, energy = 0;
     bool inverse = channel(p, s) == c;
     if (c == 1) {
@@ -2022,7 +2022,7 @@ inline float interpolate(device const ushort *raw, device const float *plane,
         int d = offset.x * offset.x + offset.y * offset.y;
         if (d > 10 || any(q < 0) || q.x >= s.width || q.y >= s.height) continue;
         float w = 1.0f / float(d);
-        float v = value(raw, q.y * s.width + q.x, c, s);
+        float v = aligned ? aligned[(q.y - top) * s.width + q.x] : value(raw, q.y * s.width + q.x, c, s);
         float g = plane[(q.y - top) * s.width + q.x];
         measured += w * v;
         green += w * g;
@@ -2034,7 +2034,7 @@ inline float interpolate(device const ushort *raw, device const float *plane,
     float target = (inverse ? green : measured) / weight;
     float detail = centre - base;
     float lift = float(s.white - s.black) / 64;
-    float gain = 1 + (target - base) / (lift + abs(base) + 0.25f * abs(detail));
+    float gain = 1 + (target - base) / (lift + abs(base) + (inverse ? 0.25f * abs(detail) : 0.f));
     float estimate = target + detail * clamp(gain, 0.0f, 2.0f);
     if (!inverse) return estimate;
     float trust = min(1.0f, (abs(target - base) + lift) / (sqrt(energy / weight) + lift));
@@ -2155,14 +2155,16 @@ inline Axes candidates(device const ushort *raw, int2 p, float sample, constant 
 }
 }
 
-// Weighted local plane on the same filter sites as xtrans.zig.
-kernel void xtransAlign(device const ushort *raw [[buffer(0)]], device ushort *aligned [[buffer(1)]],
-                        constant float *lens [[buffer(2)]], constant xtrans::Sensor &s [[buffer(4)]],
+// Match Frame.aligned. Tap q is displaced from the green grid by shift,
+// so compare its colour with bilinear green at q - shift.
+kernel void xtransAlign(device const ushort *raw [[buffer(0)]], device const float *green [[buffer(3)]],
+                        constant xtrans::Sensor &s [[buffer(4)]], constant int2 &origin [[buffer(5)]],
+                        device float *aligned [[buffer(6)]], constant float *lens [[buffer(7)]],
                         uint2 pos [[thread_position_in_grid]]) {
-    int2 p = int2(pos), size = int2(s.width, s.height);
+    int2 p = int2(pos) + int2(0, origin.x), size = int2(s.width, s.height);
     int c = xtrans::channel(p, s), index = p.y * s.width + p.x;
-    ushort original = raw[index];
-    aligned[index] = original;
+    int dest = index - origin.y * s.width;
+    aligned[dest] = xtrans::value(raw, index, c, s);
     if (c == 1) return;
     float2 d = float2(p) - 0.5f * float2(size - 1);
     float t = max(1.0f, 32 * dot(d, d) / dot(float2(size), float2(size))) - 1;
@@ -2171,27 +2173,32 @@ kernel void xtransAlign(device const ushort *raw [[buffer(0)]], device ushort *a
     if (delta == 0) return;
     float2 shift = d * delta;
     int2 start = p + int2(floor(shift)) - 2;
-    float4 sum = 0;
-    float3 moment = 0;
-    float2 slope = 0;
     int2 phase = (start % 6 + 6) % 6;
+    float2 f = 1 - fract(shift);
+    float3 sum = 0, close = 0;
     for (int j = 0; j < 8; ++j) {
-        int2 q = start + int2(s.sites[c / 2][phase.y * 6 + phase.x][j]);
+        int2 tap = int2(s.sites[c / 2][phase.y * 6 + phase.x][j]);
+        int2 q = start + tap;
         if (any(q < 0) || any(q >= size)) continue;
-        float2 r = float2(q - p) - shift;
+        int2 base = p + tap - 3;
+        int2 a = clamp(base, 0, size - 1), b = clamp(base + 1, 0, size - 1);
+        int y0 = (a.y - origin.y) * s.width, y1 = (b.y - origin.y) * s.width;
+        float g0 = mix(green[y0 + a.x], green[y0 + b.x], f.x);
+        float g1 = mix(green[y1 + a.x], green[y1 + b.x], f.x);
+        float3 values = float3(xtrans::value(raw, q.y * s.width + q.x, c, s), max(0.f, mix(g0, g1, f.y)), 1);
+        float2 r = float2(tap) - 3 + f;
         float rr = dot(r, r);
-        float w = exp(-0.45f * rr) / (rr + 0.0001f);
-        float z = raw[q.y * s.width + q.x];
-        sum += w * float4(1, r, z);
-        moment += w * r.xxy * r.xyy;
-        slope += w * r * z;
+        sum += values * (1.f / (1.f + .4f * rr));
+        close += values * (exp(-.45f * rr) / (rr + .0001f));
     }
-    float det = moment.x * moment.z - moment.y * moment.y;
-    if (det <= 0) return;
-    float2 fit = (sum.yz * moment.zx - sum.zy * moment.y) / det;
-    float den = sum.x - dot(fit, sum.yz);
-    if (den > 0.01f * sum.x)
-        aligned[index] = ushort(round(clamp((sum.w - dot(fit, slope)) / den, 0.0f, float(s.white))));
+    if (sum.z == 0) return;
+    float range = float(s.white - s.black);
+    float2 mean = sum.xy / sum.z;
+    float keep = saturate((abs(mean.x - mean.y) - .08f * range) / (.1f * range));
+    mean = mix(mean, close.xy / close.z, keep);
+    float lift = .02f * range;
+    float corrected = (mean.x + lift) * (max(green[dest], 0.f) + lift) / (mean.y + lift) - lift;
+    aligned[dest] = clamp(corrected, 0.f, range / s.neutral[c]);
 }
 
 kernel void xtransAxes(device const ushort *raw [[buffer(0)]], device float *seed [[buffer(2)]],
@@ -2245,10 +2252,13 @@ kernel void xtransGreen(device const ushort *raw [[buffer(0)]], device const flo
 
 kernel void xtransColour(device const ushort *raw [[buffer(0)]], device ushort *rgb [[buffer(1)]],
                          device const float *green [[buffer(3)]], constant xtrans::Sensor &s [[buffer(4)]],
-                         constant int2 &origin [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+                         constant int4 &origin [[buffer(5)]], device const float *samples [[buffer(6)]],
+                         uint2 pos [[thread_position_in_grid]]) {
     int2 p = int2(pos) + int2(0, origin.x);
     int measured = xtrans::channel(p, s), i = p.y * s.width + p.x;
-    float g = green[(p.y - origin.y) * s.width + p.x];
+    int local = i - origin.y * s.width;
+    device const float *aligned = origin.z ? samples : nullptr;
+    float g = green[local];
     float scale = 65535.0f / float(s.white - s.black);
     if (s.transmission[0] != 0) {
         float2 size = float2(s.width, s.height);
@@ -2258,9 +2268,9 @@ kernel void xtransColour(device const ushort *raw [[buffer(0)]], device ushort *
         scale /= mix(s.transmission[j], s.transmission[j + 1], fract(t));
     }
     for (int c = 0; c < 3; ++c) {
-        float v = c == measured ? float(max(int(raw[i]) - s.black, 0)) :
-            (c == 1 ? g : xtrans::interpolate(raw, green, p, origin.y, c, g, s)) * s.neutral[c];
-        rgb[3 * i + c] = ushort(round(clamp(v * scale, 0.0f, 65535.0f)));
+        float v = c == 1 ? g : c == measured ? (aligned ? aligned[local] : xtrans::value(raw, i, c, s)) :
+            xtrans::interpolate(raw, green, p, origin.y, c, g, s, false, aligned);
+        rgb[3 * i + c] = ushort(round(clamp(v * s.neutral[c] * scale, 0.0f, 65535.0f)));
     }
 }
 

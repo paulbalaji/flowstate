@@ -120,13 +120,6 @@ pub const Frame = struct {
     pub fn reconstruct(f: Frame, alloc: std.mem.Allocator, out: []Pixel) !void {
         if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
             return f.metal(out);
-        if (f.lateral) |*lens| {
-            const scratch = std.mem.bytesAsSlice(u16, std.mem.sliceAsBytes(out))[0..f.raw.len];
-            for (0..f.height) |y| for (0..f.width) |x| {
-                scratch[y * f.width + x] = f.aligned(x, y, lens);
-            };
-            @memcpy(f.raw, scratch);
-        }
         return f.render(alloc, .relative, 1, out);
     }
 
@@ -155,13 +148,12 @@ pub const Frame = struct {
         return 8 * (dx * dx + dy * dy) / @as(f32, @floatFromInt(f.width * f.width + f.height * f.height));
     }
 
-    // Compare like-coloured measurements before interpolating colour
-    // differences. A weighted local plane reproduces a ramp, even on
-    // the unevenly spaced red and blue sites. Close to a measured site
-    // its own code dominates.
-    fn aligned(f: Frame, x: usize, y: usize, lens: *const Lateral) u16 {
+    // A colour sample at q lands at q - shift in the green plane.
+    // Transport its ratio to green, keeping the sharp line at the target
+    // site. Estimate that ratio over the eight sites of the same filter.
+    fn aligned(f: Frame, x: usize, y: usize, lens: *const Lateral, green: Rows) f32 {
         const c = f.colour(x, y);
-        const original = f.raw[y * f.width + x];
+        const original = f.sample(y * f.width + x, c);
         if (c == 1) return original;
         const w: f32 = @floatFromInt(f.width);
         const h: f32 = @floatFromInt(f.height);
@@ -176,38 +168,47 @@ pub const Frame = struct {
         const sy = dy * delta;
         const left = @as(isize, @intCast(x)) + @as(isize, @intFromFloat(@floor(sx))) - 2;
         const top = @as(isize, @intCast(y)) + @as(isize, @intFromFloat(@floor(sy))) - 2;
-        var sum: Four = @splat(0);
-        var xx: f32 = 0;
-        var xy: f32 = 0;
-        var yy: f32 = 0;
-        var zx: f32 = 0;
-        var zy: f32 = 0;
+        // The same subpixel offset applies to every tap. The 6x6 patch
+        // straddles the shifted centre, so green needs just three extra rows.
+        const fx = 1 - (sx - @floor(sx));
+        const fy = 1 - (sy - @floor(sy));
+        const Three = @Vector(3, f32);
+        var sum: Three = @splat(0);
+        var close: Three = @splat(0);
         for (0..6) |b| {
             const v = @as(usize, @bitCast(top)) +% b;
             if (v >= f.height) continue;
+            const y0 = @min(f.height - 1, (y + b) -| 3);
+            const y1 = @min(f.height - 1, (y + b) -| 2);
             for (0..6) |a| {
                 const u = @as(usize, @bitCast(left)) +% a;
                 if (u >= f.width or f.colour(u, v) != c) continue;
-                const rx = @as(f32, @floatFromInt(u)) - @as(f32, @floatFromInt(x)) - sx;
-                const ry = @as(f32, @floatFromInt(v)) - @as(f32, @floatFromInt(y)) - sy;
+                const x0 = @min(f.width - 1, (x + a) -| 3);
+                const x1 = @min(f.width - 1, (x + a) -| 2);
+                const g0 = std.math.lerp(green.at(f.width, x0, y0).*, green.at(f.width, x1, y0).*, fx);
+                const g1 = std.math.lerp(green.at(f.width, x0, y1).*, green.at(f.width, x1, y1).*, fx);
+                const sample_green = @max(0, std.math.lerp(g0, g1, fy));
+                const rx = @as(f32, @floatFromInt(a)) - 3 + fx;
+                const ry = @as(f32, @floatFromInt(b)) - 3 + fy;
                 const d = rx * rx + ry * ry;
-                const weight = @exp(-0.45 * d) / (d + 0.0001);
-                const z: f32 = @floatFromInt(f.raw[v * f.width + u]);
-                sum += Four{ 1, rx, ry, z } * @as(Four, @splat(weight));
-                xx += weight * rx * rx;
-                xy += weight * rx * ry;
-                yy += weight * ry * ry;
-                zx += weight * rx * z;
-                zy += weight * ry * z;
+                const values = Three{ f.sample(v * f.width + u, c), sample_green, 1 };
+                sum += values * @as(Three, @splat(1 / (1 + 0.4 * d)));
+                close += values * @as(Three, @splat(@exp(-0.45 * d) / (d + 0.0001)));
             }
         }
-        const det = xx * yy - xy * xy;
-        if (det <= 0) return original;
-        const a = (sum[1] * yy - sum[2] * xy) / det;
-        const b = (sum[2] * xx - sum[1] * xy) / det;
-        const den = sum[0] - a * sum[1] - b * sum[2];
-        if (!(den > 0.01 * sum[0])) return original;
-        return @intFromFloat(@round(std.math.clamp((sum[3] - a * zx - b * zy) / den, 0, @as(f32, @floatFromInt(f.white)))));
+        if (sum[2] == 0) return original;
+        sum /= @splat(sum[2]);
+        close /= @splat(close[2]);
+        // Saturated writing or thread can have structure in only one
+        // channel. Prefer nearby samples when its colour is well supported.
+        const range: f32 = @floatFromInt(f.white - f.black);
+        const keep = std.math.clamp((@abs(sum[0] - sum[1]) - 0.08 * range) / (0.1 * range), 0, 1);
+        const colour_mean = std.math.lerp(sum[0], close[0], keep);
+        const green_mean = std.math.lerp(sum[1], close[1], keep);
+        const lift = 0.02 * range;
+        const g = @max(0, green.at(f.width, x, y).*);
+        const corrected = (colour_mean + lift) * (g + lift) / (green_mean + lift) - lift;
+        return std.math.clamp(corrected, 0, range / f.neutral[c]);
     }
 
     fn sample(f: Frame, i: usize, c: usize) f32 {
@@ -302,7 +303,8 @@ pub const Frame = struct {
                 const d = dx * dx + dy * dy;
                 if (d == 0 or d > 10) continue;
                 const w = 1 / @as(f32, @floatFromInt(if (method == .relative) d else d * d));
-                const v = f.sample(b * f.width + a, channel);
+                const index = b * f.width + a;
+                const v = if (plane) |p| p.sample(f, index, channel) else f.sample(index, channel);
                 measured += w * v;
                 if (plane) |p| {
                     const g = p.at(f.width, a, b).*;
@@ -321,7 +323,7 @@ pub const Frame = struct {
         // As in bayer.relativePair, avoid division near black or crossing
         // an edge with an unsupported gain. The additive case has gain 1.
         const lift = @as(f32, @floatFromInt(f.white - f.black)) / 64;
-        const gain = 1 + (target - base) / (lift + @abs(base) + 0.25 * @abs(detail));
+        const gain = 1 + (target - base) / (lift + @abs(base) + (if (inverse) 0.25 * @abs(detail) else 0));
         const estimate = target + detail * std.math.clamp(gain, 0, 2);
         if (!inverse) return estimate;
         // Fine texture can alternate the sign of the colour difference.
@@ -431,8 +433,8 @@ pub const Frame = struct {
         }
         var rgb: Pixel = undefined;
         for (&rgb, 0..) |*v, c| {
-            const val = if (c == measured) @as(f32, @floatFromInt(f.raw[i] -| f.black)) else if (c == 1) g * f.neutral[1] else f.interpolate(x, y, c, plane, method, g, false) * f.neutral[c];
-            v.* = @intFromFloat(@round(std.math.clamp(val * scale, 0, 65535)));
+            const val = if (c == 1) g else if (c == measured) plane.sample(f, i, c) else f.interpolate(x, y, c, plane, method, g, false);
+            v.* = @intFromFloat(@round(std.math.clamp(val * f.neutral[c] * scale, 0, 65535)));
         }
         return rgb;
     }
@@ -446,16 +448,18 @@ pub const Frame = struct {
         const w = (f.width + step - 1) / step;
         if (out.len != w * ((f.height + step - 1) / step)) return error.InvalidFrame;
         const band = (128 / step) * step;
-        // Three refinements and the colour fill each read three rows
-        // either side. Reuse the older plane after every pass.
-        const capacity = (band + 24) * f.width;
+        // Three refinements, optional alignment and colour fill each
+        // need three rows either side. Reuse the older plane after each pass.
+        const extra: usize = if (method == .relative and f.lateral != null) 3 else 0;
+        const halo_rows = 12 + extra;
+        const capacity = (band + 2 * halo_rows) * f.width;
         const scratch = try alloc.alloc(f32, capacity * @as(usize, if (method == .relative) 2 else 1));
         defer alloc.free(scratch);
         var start: usize = 0;
         while (start < f.height) : (start += band) {
             const end = @min(start + band, f.height);
-            const seed = Rows{ .data = scratch[0..capacity], .top = start -| 12 };
-            for (seed.top..@min(f.height, end + 12)) |y| {
+            const seed = Rows{ .data = scratch[0..capacity], .top = start -| halo_rows };
+            for (seed.top..@min(f.height, end + halo_rows)) |y| {
                 for (0..f.width) |x| {
                     seed.at(f.width, x, y).* = if (f.colour(x, y) == 1) f.sample(y * f.width + x, 1) else if (method == .distance)
                         f.interpolate(x, y, 1, null, method, 0, false)
@@ -467,8 +471,8 @@ pub const Frame = struct {
             if (method == .relative) {
                 for ([_]usize{ 9, 6, 3 }, 0..) |halo, pass| {
                     const input = plane;
-                    plane = .{ .data = if (pass == 1) seed.data else scratch[capacity..], .top = start -| halo };
-                    for (plane.top..@min(f.height, end + halo)) |y| {
+                    plane = .{ .data = if (pass == 1) seed.data else scratch[capacity..], .top = start -| (halo + extra) };
+                    for (plane.top..@min(f.height, end + halo + extra)) |y| {
                         for (0..f.width) |x| {
                             const c = f.colour(x, y);
                             const estimate = if (c == 1)
@@ -479,6 +483,15 @@ pub const Frame = struct {
                         }
                     }
                 }
+            }
+            if (extra != 0) {
+                const aligned_samples = seed.data;
+                for (start -| 3..@min(f.height, end + 3)) |y| {
+                    for (0..f.width) |x| {
+                        aligned_samples[(y - plane.top) * f.width + x] = f.aligned(x, y, &f.lateral.?, plane);
+                    }
+                }
+                plane.aligned_samples = aligned_samples;
             }
             var y = start;
             while (y < end) : (y += step) {
@@ -504,6 +517,12 @@ pub const Frame = struct {
 const Rows = struct {
     data: []f32,
     top: usize,
+    aligned_samples: ?[]const f32 = null,
+
+    fn sample(rows: Rows, frame: Frame, i: usize, c: usize) f32 {
+        if (rows.aligned_samples) |values| return values[i - rows.top * frame.width];
+        return frame.sample(i, c);
+    }
 
     fn at(rows: Rows, stride: usize, x: usize, y: usize) *f32 {
         return &rows.data[(y - rows.top) * stride + x];
@@ -626,6 +645,49 @@ test "X-Trans keeps a thin red thread on blue cloth dark in green" {
     }
 }
 
+test "X-Trans aligns colour without speckles along a thin blue line" {
+    const w = 192;
+    const h = 180;
+    const cfa = pattern();
+    var raw: [w * h]u16 = undefined;
+    for (&raw, 0..) |*v, i| {
+        const x = i % w;
+        const y = i / w;
+        const c = cfa[y % 6 * 6 + x % 6];
+        const shift: f32 = switch (c) {
+            0 => 0.004,
+            1 => 0,
+            else => -0.004,
+        };
+        const u = @as(f32, @floatFromInt(x)) - (w - 1) * 0.5;
+        const t = @as(f32, @floatFromInt(y)) - (h - 1) * 0.5;
+        const d = (u - 0.25 * t) * (1 - shift) - 53;
+        const sky = [3]f32{ 0.29, 0.42, 0.57 };
+        v.* = @intFromFloat(@round(65535 * sky[c] * (1 - 0.85 * @exp(-d * d))));
+    }
+    const frame = Frame{
+        .width = w,
+        .height = h,
+        .raw = &raw,
+        .black = 0,
+        .white = 65535,
+        .neutral = .{ 1, 1, 1 },
+        .cfa = cfa,
+        .lateral = .{ @splat(0.004), @splat(-0.004) },
+    };
+    var pixels: [w * h]Pixel = undefined;
+    try frame.reconstruct(std.testing.allocator, &pixels);
+    var total: f32 = 0;
+    for (20..h - 20) |y| {
+        const x = 126 + (y + 2) / 4;
+        const p = pixels[y * w + x];
+        const r = @as(f32, @floatFromInt(p[0])) / 0.29;
+        const b = @as(f32, @floatFromInt(p[2])) / 0.57;
+        total += (r - b) * (r - b);
+    }
+    try std.testing.expect(@sqrt(total / (h - 40)) < 0.04 * 65535);
+}
+
 test "Metal X-Trans agrees with the scalar reference across bands and partial edges" {
     if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
     const alloc = std.heap.page_allocator;
@@ -647,6 +709,7 @@ test "Metal X-Trans agrees with the scalar reference across bands and partial ed
             .white = white,
             .neutral = .{ 0.56, 1, 0.73 },
             .cfa = pattern(),
+            .lateral = if (white == 4095) null else .{ @splat(0.004), @splat(-0.003) },
         };
         try frame.render(alloc, .relative, 1, expected);
         try frame.metal(out);
