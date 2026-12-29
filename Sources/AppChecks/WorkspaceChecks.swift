@@ -962,7 +962,9 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     return try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
 }
 
-@MainActor private func checkInterruptedUpdate(_ root: URL) throws {
+@MainActor private func checkInterruptedUpdate(_ parent: URL) throws {
+    let root = parent.appending(path: "Update checks")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
     let file = root.appending(path: "Interrupted.flowstate")
     let prior = try Catalogue.project(file, cache: root, create: true, rendering: 3)
     let first = try workspacePhoto(root.appending(path: "a.jpg"), bytes: Data([1]), version: 3)
