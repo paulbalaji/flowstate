@@ -177,6 +177,8 @@ pub const Sensor = struct {
         var cfa: [36]u8 = undefined;
         for (&cfa, 0..) |*v, i| v.* = sites[35 - i];
         if (!xtrans.validPattern(cfa)) return invalid;
+        if (file.mode == .lossless or file.mode == .lossy)
+            try stripes.decode(file.bytes, file.mode == .lossy, file.width, file.height, cfa, null);
         const white: u16 = if (file.mode == .packed12) 4095 else 16383;
         var sensor = Sensor{
             .width = file.width,
@@ -321,6 +323,18 @@ test "RAF keeps readable pixels without a usable crop, preview or colour setting
     try std.testing.expectEqual(6, sensor.width);
     try std.testing.expectEqual(0, sensor.baseline);
     try std.testing.expectEqual([3]f64{ 1, 1, 1 }, sensor.neutral);
+    // A complete TIFF strip can still declare a stripe beyond its end.
+    var compressed = file;
+    compressed.mode = .lossless;
+    var strip: [48]u8 = @splat(0);
+    strip[0..16].* = .{ 'I', 'S', 1, 16, 14, 0, 6, 3, 0, 0, 6, 3, 0, 1, 0, 1 };
+    strip[19] = 17;
+    compressed.bytes = &strip;
+    try std.testing.expectError(error.InvalidStripe, Sensor.read(compressed));
+    strip[19] = 16;
+    _ = try Sensor.read(compressed);
+    strip[19] = 0;
+    try std.testing.expectError(error.InvalidStripe, Sensor.read(compressed));
     // Swapping a green and a red leaves the totals unchanged.
     std.mem.swap(u8, &meta[24], &meta[25]);
     try std.testing.expectError(invalid, Sensor.read(file));

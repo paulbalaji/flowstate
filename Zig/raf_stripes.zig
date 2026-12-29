@@ -198,8 +198,10 @@ const Stripe = struct {
     }
 };
 
-pub fn decode(data: []const u8, lossy: bool, w: usize, h: usize, cfa: [36]u8, out: []u16) !void {
-    if (w < 6 or w > 65535 or h == 0 or h > 65535 or h % 6 != 0 or out.len != w * h or data.len < 16) return invalid;
+// Import needs the same stripe directory and filter placement as Develop,
+// but can stop before decompression when it has a camera thumbnail.
+pub fn decode(data: []const u8, lossy: bool, w: usize, h: usize, cfa: [36]u8, output: ?[]u16) !void {
+    if (w < 6 or w > 65535 or h == 0 or h > 65535 or h % 6 != 0 or data.len < 16) return invalid;
     const count = (w + width - 1) / width;
     if (!std.mem.eql(u8, data[0..2], "IS") or data[2] != @intFromBool(!lossy) or data[3] != 16 or data[4] != 14 or
         tiff.short(data[5..], .big) != h or tiff.short(data[7..], .big) != count * width or tiff.short(data[9..], .big) != w or
@@ -212,11 +214,13 @@ pub fn decode(data: []const u8, lossy: bool, w: usize, h: usize, cfa: [36]u8, ou
     var parts: [(65535 + width - 1) / width]Stripe = undefined;
     for (parts[0..count], 0..) |*part, i| {
         const n = tiff.word(data[16 + i * 4 ..], .big);
-        if (n > data.len - pos) return invalid;
+        if (n == 0 or n > data.len - pos) return invalid;
         part.* = .{ .bytes = data[pos..][0..n], .quant = data[table + i * size ..][0..size] };
         pos += n;
     }
     // A padded strip may have bytes after its final declared stripe.
+    const out = output orelse return;
+    if (out.len != w * h) return invalid;
     const batch = .{ .parts = parts[0..count], .map = &map, .stride = w, .out = out };
     try @import("raw_blocks.zig").run(void, std.heap.page_allocator, 0, count, batch, Stripe.run);
 }
