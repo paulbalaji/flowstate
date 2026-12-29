@@ -3,6 +3,19 @@ import AppKit
 import Grain
 import SwiftUI
 
+// Typing can hide the system pointer. SwiftUI then ignores moves sent to our window.
+// The Core Graphics query is unavailable as a direct Swift import.
+@MainActor func pointerVisibleForHover() throws -> Bool {
+    guard let graphics = CFBundleGetBundleWithIdentifier("com.apple.CoreGraphics" as CFString),
+          let query = CFBundleGetFunctionPointerForName(graphics, "CGCursorIsVisible" as CFString) else {
+        throw Failure("Cannot check pointer visibility")
+    }
+    let visible = unsafeBitCast(query, to: (@convention(c) () -> Int32).self)
+    let deadline = ContinuousClock.now + .seconds(20)
+    try waitFor("pointer visibility") { visible() != 0 || .now >= deadline }
+    return visible() != 0
+}
+
 @MainActor @Observable final class Front { var state = ControlActiveState.key }
 
 /// The wall as the app shows it, in a window that comes to the front and leaves it.

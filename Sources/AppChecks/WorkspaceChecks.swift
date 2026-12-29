@@ -314,7 +314,14 @@ import os
         check("Projects: open, go back, type a name and use the arrows with real clicks and keys, and nothing opens during an export") {
             try checkWall(root)
         }
-        check("more photos take turns under the pointer, never a rejected one, and nothing moves or goes on when it shouldn’t") { try checkOtherPhotos(root) }
+        if try pointerVisibleForHover() {
+            check("more photos take turns under the pointer, never a rejected one, and nothing moves or goes on when it shouldn’t") { try checkOtherPhotos(root) }
+        } else if ProcessInfo.processInfo.environment["CI"] != nil {
+            failures += 1
+            print("FAIL Projects hover · pointer hidden by typing")
+        } else {
+            print("NOT RUN: pointer hidden by typing")
+        }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)
