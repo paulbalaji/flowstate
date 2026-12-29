@@ -43,11 +43,35 @@ struct HealGuide: Sendable {
             }
         }
     }
+}
 
-    func spots(threshold: Double) throws -> CGImage {
-        var weights = [Float](repeating: 0, count: width * height)
-        try RepairRecord.check(sg_visualise_spots(rgb, rgb.count, width, height, Float(threshold / 100), &weights))
-        let data = Data(weights.map { UInt8(clamping: Int($0 * 255)) })
+// Only the gain changes during a Threshold drag. Keep the contrast of
+// the edited picture separate from the unedited guide used to find donors.
+final class SpotMap: Sendable {
+    let width, height: Int
+    let contrast: [Float]
+
+    init(_ image: CGImage) throws {
+        width = image.width
+        height = image.height
+        let guide = try HealGuide(image, width: width, height: height)
+        var plane = [Float](repeating: 0, count: width * height)
+        try RepairRecord.check(sg_spot_contrast(guide.rgb, guide.rgb.count, width, height, &plane))
+        contrast = plane
+    }
+
+    @concurrent static func detect(_ image: CGImage) async throws -> SpotMap {
+        try Task.checkCancellation()
+        return try autoreleasepool { try SpotMap(image) }
+    }
+
+    @concurrent func spots(threshold: Double) async throws -> CGImage {
+        try Task.checkCancellation()
+        var data = Data(count: contrast.count)
+        try data.withUnsafeMutableBytes { bytes in
+            try RepairRecord.check(sg_visualise_spots(contrast, contrast.count, Float(threshold / 100),
+                                                       bytes.bindMemory(to: UInt8.self).baseAddress))
+        }
         guard let provider = CGDataProvider(data: data as CFData),
               let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
                                   bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
@@ -64,23 +88,36 @@ struct HealCanvas: View {
     let region: CGRect
     let pan: (CGPoint) -> Void
     @ViewState private var guide: HealGuide?
+    @ViewState private var spots: SpotMap?
     @ViewState private var overlay: CGImage?
 
     private struct Display: Equatable {
         let edits: Edits
-        let threshold: Double
+        let digest: String
+        let url: URL
     }
 
     var body: some View {
         let tool = lib.heal
         ZStack {
-            if tool.showSpots, let overlay {
+            if tool.showSpots, let spots {
                 GeometryReader { area in
-                    let whole = CGSize(width: area.size.width / region.width, height: area.size.height / region.height)
-                    Image(decorative: overlay, scale: 1).resizable()
-                        .frame(width: whole.width, height: whole.height)
-                        .offset(x: -region.minX * whole.width, y: -region.minY * whole.height)
-                }.clipped()
+                    if let overlay {
+                        let whole = CGSize(width: area.size.width / region.width, height: area.size.height / region.height)
+                        Image(decorative: overlay, scale: 1).resizable()
+                            .frame(width: whole.width, height: whole.height)
+                            .offset(x: -region.minX * whole.width, y: -region.minY * whole.height)
+                    }
+                }
+                .clipped()
+                .id(ObjectIdentifier(spots))
+                .task(id: tool.threshold) {
+                    do {
+                        let next = try await spots.spots(threshold: tool.threshold)
+                        try Task.checkCancellation()
+                        overlay = next
+                    } catch { if !Task.isCancelled { lib.status = error.localizedDescription } }
+                }
             }
             if let guide {
                 HealInput(lib: lib, photo: photo, region: region, pan: pan, guide: guide, selected: tool.selected, hidden: tool.hidden,
@@ -106,16 +143,16 @@ struct HealCanvas: View {
                 guide = next
             } catch { if !Task.isCancelled { lib.status = error.localizedDescription } }
         }
-        .task(id: tool.showSpots ? Display(edits: photo.edits, threshold: tool.threshold) : nil) {
-            guard tool.showSpots else { overlay = nil; return }
-            let threshold = tool.threshold
+        .task(id: tool.showSpots ? Display(edits: photo.edits, digest: photo.digest, url: photo.url) : nil) {
+            spots = nil
+            overlay = nil
+            guard tool.showSpots else { return }
             do {
                 let image = try await lib.viewer.preview(photo, edge: 2048)
-                let next = try await Task.detached {
-                    try HealGuide(image, width: image.width, height: image.height).spots(threshold: threshold)
-                }.value
                 try Task.checkCancellation()
-                overlay = next
+                let next = try await SpotMap.detect(image)
+                try Task.checkCancellation()
+                spots = next
             } catch { if !Task.isCancelled { lib.status = error.localizedDescription } }
         }
     }

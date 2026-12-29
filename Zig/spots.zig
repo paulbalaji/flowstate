@@ -249,17 +249,24 @@ fn light(rgb: [3]f32) f32 {
     return @sqrt(@max(0, 0.288 * rgb[0] + 0.712 * rgb[1]));
 }
 
-pub export fn sg_visualise_spots(data: ?[*]const [3]f32, count: usize, w: usize, h: usize, threshold: f32, dest: ?[*]f32) c_int {
+pub export fn sg_spot_contrast(data: ?[*]const [3]f32, count: usize, w: usize, h: usize, dest: ?[*]f32) c_int {
     const image = imageFrom(data, count, w, h) catch return 2;
     const out = dest orelse return 1;
-    if (!(threshold >= 0 and threshold <= 1)) return 2;
     const step = @max(1, @max(w, h) / 450);
-    const gain = 8 * @exp2(6 * threshold);
     for (0..h) |y| for (0..w) |x| {
         const mean = (light(image.pixels[(y -| step) * w + x]) + light(image.pixels[@min(h - 1, y + step) * w + x]) +
             light(image.pixels[y * w + (x -| step)]) + light(image.pixels[y * w + @min(w - 1, x + step)])) * 0.25;
-        out[y * w + x] = std.math.clamp(@abs(light(image.pixels[y * w + x]) - mean) * gain - 0.03, 0, 1);
+        out[y * w + x] = @abs(light(image.pixels[y * w + x]) - mean);
     };
+    return 0;
+}
+
+pub export fn sg_visualise_spots(contrast: [*]const f32, count: usize, threshold: f32, dest: [*]u8) c_int {
+    if (!(threshold >= 0 and threshold <= 1)) return 2;
+    const gain = 8 * @exp2(6 * threshold);
+    for (contrast[0..count], dest[0..count]) |value, *pixel| {
+        pixel.* = @intFromFloat(std.math.clamp(value * gain - 0.03, 0, 1) * 255);
+    }
     return 0;
 }
 
