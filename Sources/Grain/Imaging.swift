@@ -132,9 +132,7 @@ package actor Imaging {
         // Add assigns a temporary identity until the original has been checked.
         let photo = photo.needsDetails ? try await admitReference(photo, priority: .screen).restoringChanges(from: photo) : photo
         if let reason = photo.edits.masks?.brushFailure { throw Failure(reason) }
-        let release = await startPhoto(photo, .screen)
-        defer { PhotoBudget.drew(ObjectIdentifier(self)); release() }
-        return try await release.hold { try await drawCanvas(photo, revision: revision) }
+        return try await withCanvas(photo) { try await drawCanvas(photo, revision: revision) }
     }
 
     private func drawCanvas(_ photo: Photo, revision: Int) async throws -> CanvasFrame {

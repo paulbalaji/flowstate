@@ -293,12 +293,11 @@ package struct PhotoBudget {
 extension Imaging {
     // Keep the screen's place between slider frames, including Show Spots.
     // All background work must pass admit, even a late Grid refinement.
-    @concurrent package nonisolated func startCanvas(_ photo: Photo) async -> @Sendable () -> Void {
+    package func withCanvas<T>(_ photo: Photo, isolation: isolated (any Actor)? = #isolation,
+                               _ draw: () async throws -> T) async rethrows -> T {
         let release = await startPhoto(photo, .screen)
-        return { [viewer = ObjectIdentifier(self)] in
-            PhotoBudget.drew(viewer)
-            release()
-        }
+        defer { PhotoBudget.drew(ObjectIdentifier(self)); release() }
+        return try await release.hold(isolation: isolation, draw)
     }
 
     @concurrent package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,
