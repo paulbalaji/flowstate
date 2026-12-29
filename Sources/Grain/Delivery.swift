@@ -805,7 +805,7 @@ extension Imaging {
                 report.skipped.append("\(output.name) · \(skip)")
                 continue
             }
-            var release: (@Sendable () -> Void)? = await startPhoto(output.source, .batch, bytesPerPixel: Int(Self.bytesPerPixel))
+            var release: (@Sendable () -> Void)? = await startPhoto(output.source, .export, bytesPerPixel: Int(Self.bytesPerPixel))
             defer { release?() }
             await journal?.started(output.name)
             do {

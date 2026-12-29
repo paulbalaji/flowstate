@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Macs with less than 16 GB of memory, the Colour slider in Noise Reduction responds faster after opening a RAW.
 - In Heal, dragging Threshold with Show Spots on updates the overlay faster.
 - Large RAW photos with light edits export faster. Develop stays more responsive while they export.
+- Grid uses less processor time after a batch edit and finishes high ISO photos sooner. On Macs with at least 24 GB of memory, it can work on more of them together.
+- In Loupe at 100%, you can check focus sooner as you step through photos, even when a RAW photo has no saved preview.
 
 ### Fixed
 
@@ -21,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - With Follow edges on, a RAW brush stroke stays where you painted it when you let go and export. Choose **After update** to review earlier strokes that can look different with colour noise reduction or Heal.
 - If Show Spots cannot load a preview, the old spots disappear. Moving Threshold tries again.
 - Loading a nearby thumbnail or checking another photo’s white balance keeps the open RAW available at 100%, even offline. Dragging a slider on another photo no longer shows the previous photo’s detail.
+- Develop stays responsive while Grid opens RAWs on a slow drive. The edited photo appears sooner when you return to Grid.
+- Grid, import and export keep making progress while you drag a slider or paint a mask.
 
 ## [0.9.0] - 2026-12-29
 

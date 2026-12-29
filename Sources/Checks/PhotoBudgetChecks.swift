@@ -8,7 +8,7 @@ extension Checks {
         // request has started, then hold the visible request alone.
         PhotoBudget.memoryPressure(true)
         defer { PhotoBudget.memoryPressure(false) }
-        let finish = await viewer.startPhoto(photo, .batch)
+        let finish = await viewer.startPhoto(photo, .export)
         var screen: (@Sendable () -> Void)?
         let visible = Task { screen = await viewer.startPhoto(photo, .screen) }
         let deadline = ContinuousClock.now + .seconds(2)
@@ -20,7 +20,7 @@ extension Checks {
         try expect(immediate, "the on-screen photo starts even when export owns the last slot")
         var started = false, returned = false
         let batch = Task {
-            let release = await viewer.startPhoto(photo, .batch)
+            let release = await viewer.startPhoto(photo, .export)
             defer { release() }
             started = !Task.isCancelled
             returned = true

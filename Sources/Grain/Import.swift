@@ -177,7 +177,7 @@ extension Imaging {
 
     // Grid can finish a visible reference first. A speculative result never
     // replaces it, and reference checks the stamp again at admission.
-    package func prepareReference(_ photo: Photo, using reader: Imaging, priority: PhotoBudget.Work = .batch) async {
+    package func prepareReference(_ photo: Photo, using reader: Imaging, priority: PhotoBudget.Work = .importing) async {
         guard additions[photo.digest] == nil, !Task.isCancelled, let pending = photo.pending, let stamp = pending.stamp else { return }
         let release = await startPhoto(photo, priority)
         defer { release() }
@@ -186,9 +186,9 @@ extension Imaging {
         if !Task.isCancelled, additions[photo.digest] == nil { additions[photo.digest] = result }
     }
 
-    package func admitReference(_ photo: Photo) async throws -> Photo {
+    package func admitReference(_ photo: Photo, priority: PhotoBudget.Work = .importing) async throws -> Photo {
         if additions[photo.digest] != nil { return try reference(photo) }
-        let release = await startPhoto(photo, .batch)
+        let release = await startPhoto(photo, priority)
         defer { release() }
         return try reference(photo)
     }

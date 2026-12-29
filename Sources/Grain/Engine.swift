@@ -494,16 +494,16 @@ package actor EngineQueue {
     package func prepareZoom(_ photo: Photo) async {
         guard !underPressure, original == nil, !Task.isCancelled,
               let size = frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000,
-              let frame = try? await Self.openForZoom(photo),
+              let frame = try? await Self.openOriginal(photo, applyingEdits: true),
               !Task.isCancelled, !underPressure, original == nil else { return }
         original = Original(digest: photo.digest, frame: frame)
     }
 
-    @concurrent private static func openForZoom(_ photo: Photo) async throws -> EngineFrame {
+    @concurrent private static func openOriginal(_ photo: Photo, applyingEdits: Bool) async throws -> EngineFrame {
         try Task.checkCancellation()
         let frame = try EngineFrame(Imaging.verifiedOriginal(photo))
         try Task.checkCancellation()
-        return try frame.applying(photo.edits)
+        return applyingEdits ? try frame.applying(photo.edits) : frame
     }
 
     private func decoded(_ digest: String) -> EngineFrame? {
@@ -531,7 +531,7 @@ package actor EngineQueue {
 
     // Keep full-size work on the original's queue. The visible canvas
     // can still answer a new drag from its reduced frame.
-    func fit(_ photo: Photo, keep: Bool, imaging: Imaging, picture: CIImage?) throws -> CGImage? {
+    func fit(_ photo: Photo, keep: Bool, imaging: Imaging, picture: CIImage?, grid: Bool = false) async throws -> CGImage? {
         try Task.checkCancellation()
         if let match = fits.last(where: { $0.source == photo.renderID && $0.edits == photo.edits }) {
             return match.image
@@ -539,8 +539,18 @@ package actor EngineQueue {
         guard let stamp = try? FileStamp(photo.url), !stamp.placeholder else { return nil }
         let image: CGImage
         if photo.isRaw {
-            let frame = try native(photo, keep: keep)
-            guard let refined = try rawFit(photo, frame, imaging) else { return nil }
+            let frame: EngineFrame
+            if grid {
+                if let held = decoded(photo.digest) {
+                    frame = try held.applying(photo.edits)
+                } else {
+                    frame = try await openForGrid(photo, imaging, refine: true)
+                }
+            } else {
+                frame = try native(photo, keep: keep)
+            }
+            let result = grid ? try await gridFit(photo, frame, imaging) : try rawFit(photo, frame, imaging)
+            guard let refined = result else { return nil }
             image = refined
         } else {
             guard photo.needsCropFit else { return nil }
@@ -562,7 +572,14 @@ package actor EngineQueue {
         return image
     }
 
-    private func rawFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) throws -> CGImage? {
+    // Grid already owns a photo reservation. Its immutable camera frame
+    // can finish while the queue prepares the next photo or answers a drag.
+    @concurrent private nonisolated func gridFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) async throws -> CGImage? {
+        try Task.checkCancellation()
+        return try rawFit(photo, frame, imaging)
+    }
+
+    private nonisolated func rawFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) throws -> CGImage? {
         guard frame.needsFit || photo.needsCropFit else { return nil }
         try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
         let masks = try imaging.brushMasks(photo.edits, on: frame)
@@ -612,28 +629,33 @@ package actor EngineQueue {
 
     // Finish a tile that has already waited for stillness while we have
     // the original. Never hold it across the delay or evict Develop's.
-    func prepareThumbnail(_ photo: Photo, refiningWith imaging: Imaging?) async throws -> CGImage? {
-        try await yieldToScreen()
-        guard let original = try await reduce(photo, retain: .none, refiningWith: imaging).original, let imaging,
+    func prepareThumbnail(_ photo: Photo, imaging: Imaging, refine: Bool) async throws -> (EngineFrame?, CGImage?) {
+        let result = try await reduce(photo, retain: .none, grid: imaging, refine: refine)
+        let prepared = frame(photo)
+        guard let original = result.original,
               photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.book == nil,
-              let fit = try rawFit(photo, original, imaging) else { return nil }
-        return try imaging.gridImage(fit)
+              let fit = try await gridFit(photo, original, imaging) else { return (prepared, nil) }
+        return (prepared, try imaging.gridImage(fit))
     }
 
+    // PhotoBudget bounds the whole Grid. Keep the first reads serial
+    // while the shader library starts and on smaller Macs.
     private var unpacking = 0
 
-    // A tile can already own a slot when the canvas asks for the engine.
-    // Yield the actor, including between an overlapping read and its reduction.
-    private func yieldToScreen() async throws {
-        while PhotoBudget.drawingScreen { try await Task.sleep(for: .milliseconds(16)) }
-        try Task.checkCancellation()
+    private func openForGrid(_ photo: Photo, _ imaging: Imaging, refine: Bool) async throws -> EngineFrame {
+        while unpacking > 0 && (!refine || imaging.memory < 24 << 30 || underPressure) {
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        unpacking += 1
+        defer { unpacking -= 1 }
+        return try await Self.openOriginal(photo, applyingEdits: refine)
     }
 
     // An immediate thumbnail and Fit both skip refinement. Only Fit may
     // keep the unfiltered frame for the first slider adjustment.
     private enum Retention { case none, fit, native }
 
-    private func reduce(_ photo: Photo, retain: Retention, refiningWith imaging: Imaging? = nil) async throws -> (state: EngineState, original: EngineFrame?) {
+    private func reduce(_ photo: Photo, retain: Retention, grid: Imaging? = nil, refine: Bool = false) async throws -> (state: EngineState, original: EngineFrame?) {
         try Task.checkCancellation()
         if frame(photo) != nil { return (.ready, nil) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
@@ -652,19 +674,13 @@ package actor EngineQueue {
                 var plain = photo.edits
                 plain.repairs = nil
                 let source: EngineFrame
-                // Once Grid has settled, let two admitted reads run alongside
-                // the current reduction. Keep the first tiles and Develop first.
-                if held == nil, (imaging?.memory ?? 0) >= 24 << 30, !underPressure, unpacking < 2 {
-                    unpacking += 1
-                    defer { unpacking -= 1 }
-                    source = try await Self.openForZoom(photo)
-                    try await yieldToScreen()
+                if let held {
+                    source = refine ? try held.applying(photo.edits) : held
+                } else if let grid {
+                    source = try await openForGrid(photo, grid, refine: refine)
                     // The canvas may have prepared the same RAW during the read.
-                    if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, source) }
-                } else if imaging == nil, let held {
-                    // Only a settled or zoomed request needs a new native plane.
-                    source = held
-                } else if imaging == nil, retain != .native {
+                    if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, refine ? source : nil) }
+                } else if retain != .native {
                     source = try EngineFrame(Imaging.verifiedOriginal(photo))
                     if retain == .fit, !underPressure, source.width * source.height <= 65_000_000 {
                         try Task.checkCancellation()
@@ -673,7 +689,7 @@ package actor EngineQueue {
                 } else {
                     source = try native(photo, keep: retain == .native)
                 }
-                full = imaging == nil ? nil : source
+                full = refine ? source : nil
                 frame = try source.preview(plain)
                 try Task.checkCancellation()
                 // Only a fresh decode verified the digest against this file.
@@ -815,11 +831,11 @@ extension Imaging {
         }
     }
 
-    package nonisolated func needsFit(_ photo: Photo) -> Bool {
+    package nonisolated func needsFit(_ photo: Photo, prepared: EngineFrame? = nil) -> Bool {
         guard photo.edits.masks?.needsOriginal != true, !photo.needsDetails, !photo.pendingBalance else { return false }
         if photo.needsCropFit { return true }
         guard photo.isRaw else { return false }
-        return engine.frame(photo)?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
+        return (prepared ?? engine.frame(photo))?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
     }
 
     package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
@@ -836,7 +852,7 @@ extension Imaging {
         let release = await startPhoto(photo, .grid, bytesPerPixel: 48)
         defer { release() }
         try Task.checkCancellation()
-        let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo))
+        let image = try await engine.fit(photo, keep: false, imaging: self, picture: activeOriginal(photo), grid: true)
         try Task.checkCancellation()
         // `needsFit` goes by the ISO alone until the original is open. Many cameras need nothing finer at that ISO.
         guard image != nil || !isAway(photo) else { return nil }
@@ -925,7 +941,7 @@ extension Imaging {
     }
 
     // A batch edit may reach the grid before a photo has opened in Develop.
-    func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool) throws -> CGImage? {
+    func engineProxyPreview(_ photo: Photo, edge: Int, geometryOnly: Bool, prepared reduction: EngineFrame?) throws -> CGImage? {
         guard let own = loupeProxy(photo), let ready = engineProxy(photo) else { return nil }
         let edits = photo.edits, loupe = edge == 2048
         let proxyEdge = edits.needsDetail ? 2048 : edge
@@ -935,7 +951,7 @@ extension Imaging {
         var proxy = Self.read(loupe ? own : ready, edge: proxyEdge)
         if proxy != nil { show(loupe ? own : ready, for: photo) }
         if proxy == nil {
-            let frame: EngineFrame, prepared = engine.frame(photo)
+            let frame: EngineFrame, prepared = reduction ?? engine.frame(photo)
             if let prepared {
                 frame = prepared
             } else {
@@ -948,7 +964,19 @@ extension Imaging {
                 frame = try loupe ? camera.forLoupe(edits) : camera.preview(edits)
             }
             let neutral = Self.baked(edits)
-            let rendered = try develop(frame, edits: neutral, edge: 2048)
+            let rendered: CGImage
+            // Use the same reduced RAW as Develop. Don't hold the first
+            // visible tile behind shader compilation at launch.
+            if edge == 640, edits != photo.initialEdits, frame.nativeEdge > 2048,
+               sg_metal_ready(), let device = MTLCreateSystemDefaultDevice() {
+                let picture = try PicturePreview(frame).render(neutral, edge: 0, device: device)
+                guard let image = context.createCGImage(picture, from: picture.extent, format: .RGBA8, colorSpace: Self.rgb) else {
+                    throw Failure("Could not draw the preview.")
+                }
+                rendered = image
+            } else {
+                rendered = try develop(frame, edits: neutral, edge: 2048)
+            }
             let data = try jpeg(rendered, quality: 0.94)
             // Reducing a noisy RAW first takes less than half the time and is good
             // enough for the grid. Loupe only borrows that picture while offline.

@@ -93,6 +93,10 @@ extension Checks {
                    engine.loupePreview(replacement, native: true) == nil &&
                    engine.cachedPreview(replacement, edge: 640) == nil,
                    "a reused card path cannot show the previous photograph")
+        let fresh = Imaging(previews: cache)
+        await fresh.prepareLoupe(photo, native: true)
+        try expect(fresh.loupePreview(photo, native: true) == nil,
+                   "a focus check rejects a replacement with matching dimensions and EXIF")
         photo.edits.lens = false
         try await expectError("preview cache miss rejects a replacement with matching EXIF") {
             _ = try await engine.preview(photo, edge: 300)

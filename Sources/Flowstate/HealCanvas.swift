@@ -138,6 +138,8 @@ struct HealCanvas: View {
             guard !Task.isCancelled else { return }
             guard let display else { detection = nil; overlay = nil; return }
             do {
+                let release = await lib.viewer.startCanvas(photo)
+                defer { release() }
                 try Task.checkCancellation()
                 if detection?.picture != display.picture {
                     detection = nil
