@@ -125,7 +125,7 @@ extension Imaging {
     nonisolated(nonsending) package static func copyVerified(_ source: URL, to destination: URL, expected: String, in handle: FileHandle? = nil,
                                      flush: (Int32) throws -> Void = Imaging.flush,
                                      copy: ((FileHandle) throws -> Void)? = nil,
-                                     beforePublish: () throws -> Void = {}) async throws -> FileStamp {
+                                     beforePublish: () async throws -> Void = {}) async throws -> FileStamp {
         try Task.checkCancellation()
         let folder = destination.deletingLastPathComponent()
         let parent = try handle ?? FolderDiscovery.openLocal(folder, directory: true)
@@ -161,10 +161,11 @@ extension Imaging {
         let verified = try FileStamp(descriptor: fd)
         try file.seek(toOffset: 0)
         guard try digest(file) == expected else { throw Failure("Source changed. Copy discarded.") }
+        // Finish any cancellable source checks before committing the copy.
+        try await beforePublish()
         let changed = Failure("The destination changed during import.")
         guard let ready = try verified.refreshed(temporary, digest: expected, file: file) else { throw changed }
         try Task.checkCancellation()
-        try beforePublish()
         try publishExclusive(temporary.lastPathComponent, to: destination.lastPathComponent, in: directory)
         published = true
         try flush(directory)
@@ -936,6 +937,7 @@ package actor ImportBatch {
         }
         if destination != nil, !recovered {
             let stamp = try await Imaging.copyVerified(url, to: target, expected: digest, in: directory?.handle, flush: flush, beforePublish: {
+                guard try await source.recheckOriginal(url, digest: digest) != nil else { throw Failure("The original changed during import.") }
                 // Each drive has its own receipts. A JPEG cannot vouch for a
                 // competing RAW with the same stem, even on a successful retry.
                 for ext in companions {
@@ -948,8 +950,9 @@ package actor ImportBatch {
             receipts[target] = (stamp, digest)
             if target.pathExtension.lowercased() != "xmp" { newPhotos.insert(url) }
             verified[digest, default: []].append((target, stamp))
+        } else if destination == nil {
+            guard try await source.recheckOriginal(url, digest: digest) != nil else { throw Failure("The original changed during import.") }
         }
-        guard try await source.recheckOriginal(url, digest: digest) != nil else { throw Failure("The original changed during import.") }
         guard let stamp = try (receipts[target]?.stamp ?? source).refreshed(target, digest: digest) else {
             throw Failure("The destination changed during import.")
         }

@@ -140,9 +140,17 @@ package actor Imaging {
             }
         }
         try Task.checkCancellation()
-        if let lastCanvas, lastCanvas.source == photo.renderID,
-           lastCanvas.revision == revision, lastCanvas.edits == photo.edits { return lastCanvas.frame }
+        func current() -> CanvasFrame? {
+            guard let lastCanvas, lastCanvas.source == photo.renderID,
+                  lastCanvas.revision == revision, lastCanvas.edits == photo.edits else { return nil }
+            return lastCanvas.frame
+        }
+        if let frame = current() { return frame }
         let painted = native && photo.isRaw ? await engine.paintedSource(photo) : nil
+        let source = native || photo.isRaw ? nil : try await picturePreview(photo)
+        // Fit and Navigator can both be waiting for the same original.
+        try Task.checkCancellation()
+        if let frame = current() { return frame }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
         func draw() async throws -> CanvasFrame {
@@ -157,7 +165,7 @@ package actor Imaging {
                 } else {
                     livePicture = nil
                 }
-            } else if let source = try await picturePreview(photo) {
+            } else if let source {
                 if livePicture?.source !== source || livePicture?.repairs != photo.edits.repairs {
                     livePicture = nil
                     let width = Int(source.extent.width), height = Int(source.extent.height), edge = max(photo.width, photo.height)
@@ -182,6 +190,7 @@ package actor Imaging {
             // Saved proxies and transparent pixels need their
             // export stages. Never retry a failed live edit with different pixels.
             let picture = try await load(photo, edge: 2048, original: false, geometryOnly: false, painted: painted)
+            if let frame = current() { return frame }
             return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: picture.image),
                                    source: picture.source, nativeSize: native || livePicture != nil ? nativeSize(photo) : nil)
         }
