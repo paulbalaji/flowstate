@@ -2065,6 +2065,302 @@ kernel void glowFinish(device RGB *pixels [[buffer(0)]], device const RGB *field
     pixels[j] = original+(sharp-c);
 }
 
+namespace xtrans {
+struct Sensor {
+    int width, height, black, white;
+    float neutral[3];
+    uchar cfa[36];
+    float transmission[9];
+    uchar2 neighbours[2][36][9];
+    uchar2 sites[2][36][8];
+    short stroke_filters[7][25];
+};
+
+inline int channel(int2 p, constant Sensor &s) {
+    return s.cfa[(p.y % 6) * 6 + p.x % 6];
+}
+
+inline float value(device const ushort *raw, int i, int c, constant Sensor &s) {
+    return float(int(raw[i]) - s.black) / s.neutral[c];
+}
+
+// Match xtrans.zig in neutral green units. At a measured red or blue
+// site invert the local ratio to update green. Elsewhere fill that colour.
+inline float interpolate(device const ushort *raw, device const float *plane,
+                         int2 p, int top, int c, float centre, constant Sensor &s, bool repeat = false, device const float *aligned = nullptr) {
+    float measured = 0, green = 0, weight = 0, energy = 0;
+    bool inverse = channel(p, s) == c;
+    if (c == 1) {
+        for (int y = max(0, p.y - 3); y <= min(s.height - 1, p.y + 3); ++y) {
+            for (int x = max(0, p.x - 3); x <= min(s.width - 1, p.x + 3); ++x) {
+                int dx = x - p.x, dy = y - p.y, d = dx * dx + dy * dy;
+                if (d == 0 || d > 10 || channel(int2(x, y), s) != c) continue;
+                float w = 1.0f / float(d * d);
+                measured += w * value(raw, y * s.width + x, c, s);
+                weight += w;
+            }
+        }
+        return weight == 0 ? centre : measured / weight;
+    }
+    int phase = (p.y % 6) * 6 + p.x % 6;
+    for (int i = 0; i < 9; ++i) {
+        int2 offset = int2(s.neighbours[c / 2][phase][i]) - 3;
+        int2 q = p + offset;
+        int d = offset.x * offset.x + offset.y * offset.y;
+        if (d > 10 || any(q < 0) || q.x >= s.width || q.y >= s.height) continue;
+        float w = 1.0f / float(d);
+        float v = aligned ? aligned[(q.y - top) * s.width + q.x] : value(raw, q.y * s.width + q.x, c, s);
+        float g = plane[(q.y - top) * s.width + q.x];
+        measured += w * v;
+        green += w * g;
+        if (inverse) energy += w * (v - g) * (v - g);
+        weight += w;
+    }
+    if (weight == 0) return centre;
+    float base = (inverse ? measured : green) / weight;
+    float target = (inverse ? green : measured) / weight;
+    float detail = centre - base;
+    float lift = float(s.white - s.black) / 64;
+    float gain = 1 + (target - base) / (lift + abs(base) + (inverse ? 0.25f * abs(detail) : 0.f));
+    float estimate = target + detail * clamp(gain, 0.0f, 2.0f);
+    if (!inverse) return estimate;
+    float trust = min(1.0f, (abs(target - base) + lift) / (sqrt(energy / weight) + lift));
+    float seed = plane[(p.y - top) * s.width + p.x];
+    float result = centre + trust * (0.75f * (estimate - centre) + 0.25f * (seed - centre));
+    if (!repeat) return result;
+    float amount = min(1.f, abs(detail) / (abs(target - base) + lift));
+    return seed + amount * (result - seed);
+}
+
+// Canonical patch and slope tensor as in xtrans.zig. Opposite phases
+// differ by a rotation or an exchange of red and blue.
+inline float stroke(device const ushort *raw, device const float *plane,
+                    int2 p, int top, int channelAtCentre, float estimate, constant Sensor &s) {
+    if (p.x < 3 || p.y < 3 || p.x + 3 >= s.width || p.y + 3 >= s.height) return estimate;
+    int down = channel(p + int2(0,1), s) != 1 ? s.width : channel(p - int2(0,1), s) != 1 ? -s.width :
+               channel(p + int2(1,0), s) != 1 ? 1 : -1;
+    int across = down == s.width ? 1 : down == -s.width ? -1 : down == 1 ? -s.width : s.width;
+    int centre = p.y * s.width + p.x;
+    float range = float(s.white - s.black);
+    float low = estimate, greenLow = range;
+    float3 diff = 0, peak = 0;
+    constexpr int tile[] = {0,1,1,2,1,1, 2,1,1,0,1,1, 1,0,2,1,2,0,
+                            2,1,1,0,1,1, 0,1,1,2,1,1, 1,2,0,1,0,2};
+    #pragma unroll
+    for (int j = 0; j < 7; ++j) {
+        #pragma unroll
+        for (int i = 0; i < 7; ++i) {
+            int index = centre + (j - 3) * down + (i - 3) * across;
+            int site = tile[j % 6 * 6 + i % 6];
+            int c = site == 1 ? 1 : site == 0 ? channelAtCentre : 2 - channelAtCentre;
+            float v = value(raw, index, c, s);
+            if (c == 1) greenLow = min(greenLow, v);
+            else diff[site] += plane[index - top * s.width] - v;
+            low = min(low, v);
+            peak[site] = max(peak[site], v);
+        }
+    }
+    float margin = .015f * range + .25f * (peak.y - greenLow);
+    estimate = clamp(estimate, greenLow - margin, peak.y + margin);
+    float high = max(peak.x, max(peak.y, peak.z));
+    float spread = high - min(peak.x, min(peak.y, peak.z));
+    float chroma = min(spread, max(abs(diff.x) / 12, abs(diff.z) / 11));
+    float colourWeight = saturate((chroma / (high - low + .02f * range) - .01f) * 20);
+    if (colourWeight == 0) return estimate;
+    float xx = 0, xy = 0, yy = 0;
+    constexpr int blocks[] = {1, 4, 22, 25, 9, 30};
+    #pragma unroll
+    for (int j = 0; j < 6; ++j) {
+        int k = blocks[j], d = j < 4 ? 1 : 2;
+        int corner = centre + (k / 7 - 3) * down + (k % 7 - 3) * across;
+        float u = (value(raw, corner + d * (down + across), 1, s) - value(raw, corner, 1, s)) / d;
+        float v = (value(raw, corner + d * across, 1, s) - value(raw, corner + d * down, 1, s)) / d;
+        float dx = u + v, dy = u - v;
+        xx += dx * dx;
+        xy += dx * dy;
+        yy += dy * dy;
+    }
+    float a = xx - yy, b = 2 * xy;
+    float coherence = sqrt(a * a + b * b) / (.001f * range * range + xx + yy);
+    float weight = colourWeight * saturate((coherence - .38f) * 2.25f);
+    if (weight == 0) return estimate;
+    float angle = min(6.f, atan2(abs(b), a) * (6.f / M_PI_F));
+    int bin = min(5, int(angle));
+    float u = 0, v = 0;
+    #pragma unroll
+    for (int j = 0; j < 5; ++j) {
+        #pragma unroll
+        for (int i = 0; i < 5; ++i) {
+            int site = tile[(j + 1) * 6 + (i + 1)];
+            int c = site == 1 ? 1 : site == 0 ? channelAtCentre : 2 - channelAtCentre;
+            float sample = value(raw, centre + (j - 2) * down + (i - 2) * (b < 0 ? -across : across), c, s);
+            u += sample * s.stroke_filters[bin][j * 5 + i];
+            v += sample * s.stroke_filters[bin + 1][j * 5 + i];
+        }
+    }
+    float prediction = (u + (v - u) * (angle - bin)) / 8192;
+    return clamp(estimate + weight * (prediction - estimate), greenLow - margin, peak.y + margin);
+}
+
+struct Axes {
+    float4 difference, change;
+};
+
+inline Axes candidates(device const ushort *raw, int2 p, float sample, constant Sensor &s, thread float &local) {
+    Axes result;
+    bool complete = true;
+    const int2 axes[] = {int2(1, 0), int2(0, 1), int2(1, 1), int2(1, -1)};
+    float sum = 0, weight = 0;
+    for (int axis = 0; axis < 4; ++axis) {
+        float2 g = 0, dist = 0;
+        for (int side = 0; side < 2; ++side) {
+            for (int r = 1; r <= 2; ++r) {
+                int2 q = p + axes[axis] * (side ? r : -r);
+                if (any(q < 0) || q.x >= s.width || q.y >= s.height) break;
+                if (channel(q, s) != 1) continue;
+                g[side] = value(raw, q.y * s.width + q.x, 1, s);
+                dist[side] = r;
+                break;
+            }
+        }
+        if (any(dist == 0)) {
+            complete = false;
+            continue;
+        }
+        float span = dist.x + dist.y;
+        float estimate = (g.x * dist.y + g.y * dist.x) / span;
+        result.difference[axis] = estimate - sample;
+        result.change[axis] = abs(g.x - g.y);
+        float cost = float(s.white - s.black) / 512 * span + result.change[axis];
+        float w = 1.0f / (cost * cost);
+        sum += w * estimate;
+        weight += w;
+    }
+    local = weight > 0 ? sum / weight : interpolate(raw, nullptr, p, 0, 1, 0, s);
+    if (!complete) return {float4(local - sample), float4(0)};
+    return result;
+}
+}
+
+// Match Frame.aligned. Tap q is displaced from the green grid by shift,
+// so compare its colour with bilinear green at q - shift.
+kernel void xtransAlign(device const ushort *raw [[buffer(0)]], device const float *green [[buffer(3)]],
+                        constant xtrans::Sensor &s [[buffer(4)]], constant int2 &origin [[buffer(5)]],
+                        device float *aligned [[buffer(6)]], constant float *lens [[buffer(7)]],
+                        uint2 pos [[thread_position_in_grid]]) {
+    int2 p = int2(pos) + int2(0, origin.x), size = int2(s.width, s.height);
+    int c = xtrans::channel(p, s), index = p.y * s.width + p.x;
+    int dest = index - origin.y * s.width;
+    aligned[dest] = xtrans::value(raw, index, c, s);
+    if (c == 1) return;
+    float2 d = float2(p) - 0.5f * float2(size - 1);
+    float t = max(1.0f, 32 * dot(d, d) / dot(float2(size), float2(size))) - 1;
+    int i = int(t) + (c / 2) * 9;
+    float delta = mix(lens[i], lens[i + 1], fract(t));
+    if (delta == 0) return;
+    float2 shift = d * delta;
+    int2 start = p + int2(floor(shift)) - 2;
+    int2 phase = (start % 6 + 6) % 6;
+    float2 f = 1 - fract(shift);
+    float3 sum = 0, close = 0;
+    for (int j = 0; j < 8; ++j) {
+        int2 tap = int2(s.sites[c / 2][phase.y * 6 + phase.x][j]);
+        int2 q = start + tap;
+        if (any(q < 0) || any(q >= size)) continue;
+        int2 base = p + tap - 3;
+        int2 a = clamp(base, 0, size - 1), b = clamp(base + 1, 0, size - 1);
+        int y0 = (a.y - origin.y) * s.width, y1 = (b.y - origin.y) * s.width;
+        float g0 = mix(green[y0 + a.x], green[y0 + b.x], f.x);
+        float g1 = mix(green[y1 + a.x], green[y1 + b.x], f.x);
+        float3 values = float3(xtrans::value(raw, q.y * s.width + q.x, c, s), max(0.f, mix(g0, g1, f.y)), 1);
+        float2 r = float2(tap) - 3 + f;
+        float rr = dot(r, r);
+        sum += values * (1.f / (1.f + .4f * rr));
+        close += values * (exp(-.45f * rr) / (rr + .0001f));
+    }
+    if (sum.z == 0) return;
+    float range = float(s.white - s.black);
+    float2 mean = sum.xy / sum.z;
+    float keep = saturate((abs(mean.x - mean.y) - .08f * range) / (.1f * range));
+    mean = mix(mean, close.xy / close.z, keep);
+    float lift = .02f * range;
+    float corrected = (mean.x + lift) * (max(green[dest], 0.f) + lift) / (mean.y + lift) - lift;
+    aligned[dest] = clamp(corrected, 0.f, range / s.neutral[c]);
+}
+
+kernel void xtransAxes(device const ushort *raw [[buffer(0)]], device float *seed [[buffer(2)]],
+                       device xtrans::Axes *axes [[buffer(6)]], constant xtrans::Sensor &s [[buffer(4)]],
+                       constant int2 &origin [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    int2 p = int2(pos) + int2(0, origin.x);
+    int c = xtrans::channel(p, s), i = pos.y * s.width + pos.x;
+    float v = xtrans::value(raw, p.y * s.width + p.x, c, s);
+    float local = v;
+    if (c != 1) axes[i] = xtrans::candidates(raw, p, v, s, local);
+    seed[i] = local;
+}
+
+// Combine the four directions before the usual green refinements.
+// Only compare red with red and blue with blue in the surrounding patch.
+kernel void xtransSeed(device const ushort *raw [[buffer(0)]], device float *seed [[buffer(2)]],
+                       device const xtrans::Axes *axes [[buffer(6)]], constant xtrans::Sensor &s [[buffer(4)]],
+                       constant int2 &origin [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    int2 p = int2(pos) + int2(0, origin.x);
+    int c = xtrans::channel(p, s);
+    if (c == 1 || any(p < 5) || p.x + 5 >= s.width || p.y + 5 >= s.height) return;
+    int i = (p.y - origin.y) * s.width + p.x;
+    xtrans::Axes centre = axes[i];
+    float4 loss = 0;
+    for (int y = -3; y <= 3; ++y) {
+        for (int x = -3; x <= 3; ++x) {
+            if (xtrans::channel(p + int2(x, y), s) != c) continue;
+            xtrans::Axes a = axes[i + y * s.width + x];
+            loss += abs(a.difference - centre.difference) + a.change;
+        }
+    }
+    float4 cost = loss + 2.0f * centre.change + float(s.white - s.black) / 64;
+    float4 weights = 1.0f / (cost * cost * cost * cost);
+    float v = xtrans::value(raw, p.y * s.width + p.x, c, s);
+    seed[i] = dot(weights, centre.difference + v) / dot(weights, float4(1));
+}
+
+kernel void xtransGreen(device const ushort *raw [[buffer(0)]], device const float *seed [[buffer(2)]],
+                        device float *green [[buffer(3)]], constant xtrans::Sensor &s [[buffer(4)]],
+                        constant int4 &origin [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    int2 p = int2(pos) + int2(0, origin.x);
+    int c = xtrans::channel(p, s), i = (p.y - origin.y) * s.width + p.x;
+    float g = seed[i];
+    if (c != 1) {
+        float sample = xtrans::value(raw, p.y * s.width + p.x, c, s);
+        g = xtrans::interpolate(raw, seed, p, origin.y, c, sample, s, origin.z != 0);
+        if (origin.w) g = xtrans::stroke(raw, seed, p, origin.y, c, g, s);
+    }
+    green[i] = g;
+}
+
+kernel void xtransColour(device const ushort *raw [[buffer(0)]], device ushort *rgb [[buffer(1)]],
+                         device const float *green [[buffer(3)]], constant xtrans::Sensor &s [[buffer(4)]],
+                         constant int4 &origin [[buffer(5)]], device const float *samples [[buffer(6)]],
+                         uint2 pos [[thread_position_in_grid]]) {
+    int2 p = int2(pos) + int2(0, origin.x);
+    int measured = xtrans::channel(p, s), i = p.y * s.width + p.x;
+    int local = i - origin.y * s.width;
+    device const float *aligned = origin.z ? samples : nullptr;
+    float g = green[local];
+    float scale = 65535.0f / float(s.white - s.black);
+    if (s.transmission[0] != 0) {
+        float2 size = float2(s.width, s.height);
+        float2 d = 2 * float2(p) + 1 - size;
+        float t = 8 * dot(d, d) / dot(size, size);
+        int j = int(t);
+        scale /= mix(s.transmission[j], s.transmission[j + 1], fract(t));
+    }
+    for (int c = 0; c < 3; ++c) {
+        float v = c == 1 ? g : c == measured ? (aligned ? aligned[local] : xtrans::value(raw, i, c, s)) :
+            xtrans::interpolate(raw, green, p, origin.y, c, g, s, false, aligned);
+        rgb[3 * i + c] = ushort(round(clamp(v * s.neutral[c] * scale, 0.0f, 65535.0f)));
+    }
+}
+
 // RGGB after each decoder has aligned the four phases. Keep the measured
 // channel at full precision. A separate green plane lets all colour sites
 // read only finished neighbours, including across threadgroup boundaries.

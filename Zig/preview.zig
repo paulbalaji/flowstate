@@ -1895,6 +1895,7 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
     try checkReducedColour(.{ .nef = .{ .ev = profiles.nef_exposure, .lift_shadows = true } }, profiles.cameras.get(.nef).matrices.?);
     try checkReducedColour(.zr, profiles.cameras.get(.zr).matrices.?);
     try checkReducedColour(.{ .arw = .{ .red = profiles.arw_red } }, profiles.arw);
+    try checkReducedColour(.raf, profiles.all_sensors);
     try checkReducedColour(.{ .a7iv = .compressed }, profiles.a7iv);
     try checkReducedColour(.{ .cr3 = .{ .headroom_ev = 0 } }, profiles.cr3);
     try checkReducedColour(.{ .arw = .{ .red = sony.red } }, sony.matrices);
@@ -1921,7 +1922,7 @@ fn checkReducedColour(model: @FieldType(raw.Prepared, "model"), profile: @import
     defer allocator.free(samples);
     const frame = raw.Prepared{
         .model = model,
-        .estimated_profile = (model == .arw or model == .cr3) and profile.forward1 != null,
+        .estimated_profile = model == .raf or ((model == .arw or model == .cr3) and profile.forward1 != null),
         .camera_profile = profile,
         .colour = .{ .averages = samples },
         .width = w,

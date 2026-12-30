@@ -27,6 +27,8 @@ pub const cr3 = Profile{
 
 // Average the four measured Sony sensors after balancing each to white.
 pub const arw_red = [2]f64{ 0.05, -0.15 };
+// With the general matrix, a quarter correction keeps reds from turning pink.
+pub const raf_red = [2]f64{ 0.0125, -0.0375 };
 pub const arw = Profile{
     .matrix1 = .{ 0.72479474, -0.17678943, -0.01308644, -0.57601514, 1.48367510, 0.41894708, -0.10683831, 0.20360858, 0.86820573 },
     .matrix2 = .{ 0.49078246, -0.07634627, -0.03385411, -0.51224060, 1.19654246, 0.26662937, -0.15112854, 0.23264892, 0.60430940 },
@@ -105,7 +107,7 @@ const zr_donor = Profile{
     .illuminant2 = 21,
 };
 
-pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, dng, arw, nef, cr2, cr3 };
+pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, dng, arw, nef, cr2, cr3, raf };
 
 pub const Calibration = struct {
     // Catalogue identity is a shortlist, never proof a file can be read.
@@ -143,6 +145,7 @@ pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
         .noise_curve = true,
         .sony = .{ .matrices = a7_donor, .base_iso = 100, .red = .{ 0.05, -0.15 } },
     },
+    .raf = .{ .noise_curve = true },
     .dng = .{ .noise_curve = true, .estimate_floor = false },
     .q3 = .{
         .model = "Leica Q3",

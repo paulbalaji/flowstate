@@ -7,6 +7,10 @@ const iphone = @import("iphone_dng.zig");
 /// camera calibration. Diagnose broken storage separately from support.
 pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
     const data = (bytes orelse return false)[0..len];
+    if (@import("std").mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
+        _ = @import("raf.zig").Container.read(data) catch |err| return data.len < 112 or err == error.InvalidOffset;
+        return false;
+    }
     if (@import("cr2_ifd.zig").parse(data)) |_| {} else |err| switch (err) {
         error.InvalidOffset, error.DamagedFile => return true,
         else => {},

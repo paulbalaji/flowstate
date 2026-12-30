@@ -6,7 +6,7 @@ The app and `RenderPairs` share the [decoders](../Zig/raw_develop.zig). The app 
 
 Check samples first. A profile can hide a decoder fault.
 
-**All mosaics** go through [bayer.zig](../Zig/bayer.zig), which starts from Malvar, He and Cutler's linear interpolation (ICASSP 2004). On the Q3, ZR and R6 Mark III, lens corrections run on the sensor grid with its full margins. Crop and rotation come after them.
+**Bayer mosaics** go through [bayer.zig](../Zig/bayer.zig), which starts from Malvar, He and Cutler's linear interpolation (ICASSP 2004). On the Q3, ZR and R6 Mark III, lens corrections run on the sensor grid with its full margins. Crop and rotation come after them.
 
 - **Leica Q3.** From ISO 100 to 500 neighbours share interpolation directions. An interpolation that knows about noise fades in from ISO 800 to 3200. A code of zero is a dead pixel only if the file lists the opcode for it. The repair looks further in the last eight columns, because some files have dense strips of zeros there.
 - **Ricoh GR III.** Green in smooth areas uses differences, green at edges uses ratios, because ratios amplify noise. The masked strip is read before the digital gain, so its black stops at 1024 even when the file says more.
@@ -16,6 +16,12 @@ Check samples first. A profile can hide a decoder fault.
 - **Sony α7.** Compressed ARW uses the same 32-pixel packets and curve as the α7 IV. Use the EXIF dimensions when there is no explicit crop. The vertical margin gives the left margin too, with any packet padding on the right. Apply lateral colour and enabled distortion tables in one pass. Shading is unverified.
 - **Sony α7 IV.** Directional interpolation, because the relative one lost badly at ISO 12800. The app corrects lateral colour, but neither distortion nor shading. The optical centre is half the size of the converted DNG, not of the visible area. The knots follow [RawTherapee's convention](https://github.com/RawTherapee/RawTherapee/blob/19241791/rtengine/lensmetadata.cc#L235-L264).
 - **iPhone 18 Pro.** ProRAW is already balanced, so its neutral is (1, 1, 1) and the light has to come from `AnalogBalance`. Colour uses the embedded ProRAW map and curve together when present. It keeps the mean gain at each brightness and halves the differences between areas. A Bayer DNG's `OpcodeList3` gain map is separate and runs after demosaicing, before rotation.
+
+## X-Trans RAF
+
+[The reader](../Zig/raf.zig) takes the crop, 6 × 6 filter pattern, uniform black level and white balance from the file.
+[Dynamic range and D Range Priority](https://app.fujifilm-dsc.com/en/manual/x-t5/menu_shooting/image_quality_setting/index.html) can reserve one or two stops for highlights. Restore those stops from the [recorded settings](https://exiftool.sourceforge.net/TagNames/FujiFilm.html), leaving exposure unchanged if absent.
+Metal estimates green, refines it at red and blue sites and fills the missing colours in bands. Alternating colour differences pull green towards the measured sample. Two further passes revisit fine texture to reduce coloured specks on leaves and wires. Both back off where the local colour difference outweighs the detail, to preserve coloured edges. Compare with [the Zig reference](../Zig/xtrans.zig) across band edges. The shared Colour and Monochrome profiles use the general estimate. Bayer RAFs need a separate reader.
 
 ## Other Sony ARWs
 

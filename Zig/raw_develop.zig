@@ -65,6 +65,7 @@ const Model = union(measured.Body) {
     nef: zr.Exposure,
     cr2,
     cr3: struct { headroom_ev: f64 },
+    raf,
 };
 
 pub const Prepared = struct {
@@ -224,6 +225,27 @@ test "Add rejects a CR2 whose primary strip has markers but no JPEG header" {
 }
 
 fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
+    if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
+        if (!options.built_in or options.imported or options.detail) return 8;
+        const raf = @import("raf.zig");
+        const file = raf.Container.read(data) catch return 1;
+        const camera = raf.Sensor.read(file) catch return 1;
+        const frame = destination orelse return 0;
+        const w, const h = camera.rotation.size(camera.width, camera.height);
+        frame.* = .{
+            .model = .raf,
+            .camera_profile = measured.all_sensors,
+            .estimated_profile = true,
+            .iso = camera.iso,
+            .rotation = camera.rotation,
+            .width = w,
+            .height = h,
+            .neutral = camera.neutral,
+            .baseline = camera.baseline,
+        };
+        frame.colour.storage = camera.cameraFrame(allocator, file) catch |err| return cameraFailure(err, 5);
+        return 0;
+    }
     if (cr2.parse(data)) |input| {
         if (input.multiple) return 11;
         const frame = destination orelse {
@@ -596,7 +618,11 @@ fn colourCalibration(frame: *const Prepared) !?chroma.Calibration {
     const t = try cameraTransform(frame, .{});
     var weights: [3]f32 = undefined;
     for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
-    return chroma.Calibration.init(model, weights, t.neutral, frame.iso);
+    var cal = chroma.Calibration.init(model, weights, t.neutral, frame.iso) orelse return null;
+    // Sparse red and blue sites leave colour speckles even when the
+    // interpolated frame measures below the Bayer shot-noise threshold.
+    if (frame.model == .raf) cal.visible = 1;
+    return cal;
 }
 
 fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signed.Grid) c_int {
@@ -1168,6 +1194,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
             .blue = 1 / white[2],
             .start = if (frame.model == .zr) 7.0 / 16.0 else 5.0 / 16.0,
         };
+    } else if (estimated and frame.model == .raf) {
+        job.red = measured.raf_red;
     }
     if (frame.model == .arw) {
         // Only the original α7 needs a weaker correction in daylight.
@@ -1257,7 +1285,7 @@ fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     const p = try @import("dcp.zig").parse(data);
     const model = measured.cameras.get(frame.model).model;
     const supported = switch (frame.model) {
-        .cr2, .cr3, .dng => false,
+        .cr2, .cr3, .dng, .raf => false,
         .r6 => |meta| std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name) and std.mem.eql(u8, p.calibration_signature, meta.cal.signature),
         .nef => false,
         .canon5d4, .zr => std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name),
@@ -1380,6 +1408,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         return sdr.finishHe(job.rgba, job.width, frame.he_iso, frame.input.imported);
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
+        .raf => {},
         .r6, .canon5d4, .cr2, .cr3, .dng, .arw => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
         .nef => unreachable,
@@ -1672,7 +1701,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
             } else if (ricoh_mono and !plus) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
             .nef => unreachable,
             .zr => .{ .zr = patch },
-            .arw => return 4,
+            .arw, .raf => return 4,
             .a7iv => .{ .a7iv = patch },
             .iphone => .{ .iphone = if (!phone or edits.monochrome) null else profile.Phone.init(capture, @exp2(base + std.math.clamp(edits.exposure_ev, 0, 1)), p.look, treatment, &storage) },
         },
@@ -2052,7 +2081,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
     const profiles = [_]Treatment{ .standard, .colour, .monochrome, .embedded };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const name: []const u8 = switch (model) {
-            .cr2, .cr3, .dng => unreachable,
+            .cr2, .cr3, .dng, .raf => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2137,7 +2166,7 @@ test "Monochrome gives an even patch the same grey in the preview and at full si
     defer allocator.free(out);
     for ([_]Model{ canon_5d, .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const p = testProfile(switch (model) {
-            .cr2, .cr3, .dng => unreachable,
+            .cr2, .cr3, .dng, .raf => unreachable,
             .r6 => unreachable, // The next test, because its full size is fixed.
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2549,7 +2578,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
     const size = @sizeOf(@TypeOf(out));
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, phone }, 0..) |model, i| {
         const name: []const u8 = switch (model) {
-            .cr2, .cr3, .dng => unreachable,
+            .cr2, .cr3, .dng, .raf => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2703,6 +2732,39 @@ test "R6 specular headroom lifts grey and keeps bright steps distinct" {
     frame.camera_profile = measured.cr3;
     _ = try profileJob(&frame, .{}, &general_tables, &.{}, null);
     try std.testing.expectEqualSlices(f64, &measured_tables.tone, &general_tables.tone);
+}
+
+test "estimated RAF keeps Colour Noise active on low ISO speckles" {
+    var samples: [64 * 64]Camera = @splat(@splat(12000));
+    const spot = 32 * 64 + 32;
+    samples[spot][2] += 200;
+    var frame = testFrame(.raf, &samples, 64);
+    frame.camera_profile = measured.all_sensors;
+    frame.estimated_profile = true;
+    frame.iso = 160;
+    frame.noise = .{ .a = @splat(1.4e-5), .b = @splat(1e-8) };
+    const cal = (try colourCalibration(&frame)).?;
+    const filtered = try chroma.apply(std.testing.allocator, &samples, 64, &cal, &.{ .chroma = 25 }, null);
+    try std.testing.expect(filtered != null);
+    defer std.testing.allocator.free(filtered.?);
+    const pixel = filtered.?[spot];
+    try std.testing.expect(pixel[2] < pixel[1] + 50);
+}
+
+test "estimated RAF red moves away from pink and grey stays neutral" {
+    var samples = [_]Camera{ .{ 9000, 4000, 1600 }, .{ 3000, 6000, 3750 } };
+    var frame = testFrame(.raf, &samples, samples.len);
+    frame.camera_profile = measured.all_sensors;
+    frame.neutral = .{ 0.5, 1, 0.625 };
+    var tables: ProfileTables = undefined;
+    const plain = try profileJob(&frame, .{}, &tables, &.{}, null);
+    const original = try plain.linearPixel(0);
+    const grey = try plain.linearPixel(1);
+    frame.estimated_profile = true;
+    const estimated = try profileJob(&frame, .{}, &tables, &.{}, null);
+    const red = try estimated.linearPixel(0);
+    try std.testing.expect(red[1] > original[1] and red[2] < original[2]);
+    try std.testing.expectEqual(grey, try estimated.linearPixel(1));
 }
 
 test "estimated colour softens bright green without changing warm highlights" {
@@ -2994,7 +3056,7 @@ test "only Q3 previews average noisy colours in linear light after the point cur
     const settings = Settings{ .exposure_ev = 1, .develop = &.{ .contrast = 20 } };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, five, six }) |model| {
         const p = testProfile(switch (model) {
-            .cr2, .cr3, .dng => unreachable,
+            .cr2, .cr3, .dng, .raf => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",

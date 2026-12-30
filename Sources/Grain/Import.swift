@@ -328,7 +328,7 @@ extension Imaging {
         let source = CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input))
         let metadata = source.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
         let ext = input.pathExtension.lowercased()
-        guard metadata != nil || ext == "dng" || ext == "arw" else {
+        guard metadata != nil || ext == "dng" || ext == "arw" || ext == "raf" else {
             if Self.raw.contains(ext) { try EngineFrame.checkDamage(bytes) }
             throw Failure("Invalid or unsupported image.")
         }
@@ -336,7 +336,10 @@ extension Imaging {
         // ImageIO may see only a thumbnail. Use the developed size for unfamiliar DNGs.
         let model = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
         let readDNG = ext == "dng" && (metadata == nil || !sg_camera_tuned(model, "DNG"))
-        let useEmbedded = embedded && metadata != nil && !readDNG
+        // A readable RAF need not have a usable camera JPEG.
+        let readRAF = ext == "raf" && ((properties[kCGImagePropertyPixelWidth] as? Int ?? 0) == 0 ||
+            (properties[kCGImagePropertyPixelHeight] as? Int ?? 0) == 0)
+        let useEmbedded = embedded && metadata != nil && !readDNG && !readRAF
         var corrections: sg_lens_corrections?
         let image: CGImage
         if useEmbedded, let source {
@@ -364,7 +367,7 @@ extension Imaging {
             try Task.checkCancellation()
         } else if Self.raw.contains(ext) {
             let frame = try EngineFrame(bytes)
-            if readDNG || metadata == nil {
+            if readDNG || ext == "raf" || metadata == nil {
                 // Store the sensor dimensions and the turn separately.
                 let turn = Int(sg_dng_orientation(frame.handle))
                 if turn != 0 { properties[kCGImagePropertyOrientation] = turn }

@@ -32,4 +32,6 @@ test {
     _ = @import("mask_range.zig");
     _ = @import("dng_reader.zig");
     _ = @import("iphone_contrast_probe.zig");
+    _ = @import("raf_stripes.zig");
+    _ = @import("xtrans.zig");
 }

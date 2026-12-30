@@ -218,6 +218,70 @@ bool sg_metal_bayer(const uint16_t *raw, uint16_t *rgb, const Sensor *sensor, ui
     }
 }
 
+// Each band reads the original mosaic and only stores the two green
+// estimates. The last pass needs three neighbours, each needing three more.
+typedef struct {
+    uint32_t width, height, black, white;
+    float neutral[3];
+    uint8_t cfa[36];
+    float transmission[9];
+    uint8_t neighbours[2][36][9][2];
+    uint8_t sites[2][36][8][2];
+    int16_t stroke_filters[7][25];
+} XTrans;
+
+bool sg_metal_xtrans(uint16_t *raw, uint16_t *rgb, const XTrans *sensor, const float *lateral) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return false;
+        const NSUInteger w = sensor->width, h = sensor->height, band = 250;
+        const NSUInteger bytes = w * h * sizeof(uint16_t);
+        id<MTLBuffer> input = borrowed((void *)raw, bytes);
+        id<MTLBuffer> output = borrowed(rgb, 3 * bytes);
+        // Every step consumes three rows of halo. Reuse the direction
+        // buffer for the aligned mosaic once green is complete.
+        const NSUInteger scratch = w * (band + 36) * sizeof(float);
+        id<MTLBuffer> axes = [library.device newBufferWithLength:8 * scratch options:MTLResourceStorageModePrivate];
+        id<MTLBuffer> seed = [library.device newBufferWithLength:scratch options:MTLResourceStorageModePrivate];
+        id<MTLBuffer> green = [library.device newBufferWithLength:scratch options:MTLResourceStorageModePrivate];
+        if (!input || !output || !axes || !seed || !green || !nativeQueue) return false;
+        const Pass passes[] = {{"xtransAxes"}, {"xtransSeed"}, {"xtransGreen"}, {"xtransAlign"}, {"xtransColour"}};
+        id<MTLComputePipelineState> states[5];
+        for (unsigned i = 0; i < 5; ++i) {
+            if (i == 3 && !lateral) continue;
+            states[i] = pipeline(&passes[i]);
+            if (!states[i]) return false;
+        }
+        id<MTLCommandBuffer> command = [nativeQueue commandBuffer];
+        id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+        if (!encoder) return false;
+        [encoder setBuffer:input offset:0 atIndex:0];
+        [encoder setBuffer:output offset:0 atIndex:1];
+        [encoder setBytes:sensor length:sizeof(*sensor) atIndex:4];
+        [encoder setBuffer:axes offset:0 atIndex:6];
+        if (lateral) [encoder setBytes:lateral length:18 * sizeof(float) atIndex:7];
+        for (NSUInteger top = 0; top < h; top += band) {
+            const NSUInteger margin = lateral ? 18 : 15;
+            const uint32_t first = top > margin ? top - margin : 0;
+            for (unsigned pass = 0; pass < 7; ++pass) {
+                if (pass == 5 && !lateral) continue;
+                const unsigned i = pass < 2 ? pass : pass <= 4 ? 2 : pass - 2;
+                // The middle refinement writes back into the seed plane.
+                [encoder setBuffer:pass == 3 ? green : seed offset:0 atIndex:2];
+                [encoder setBuffer:pass == 3 ? seed : green offset:0 atIndex:3];
+                const NSUInteger halo = pass == 6 ? 0 : margin - 3 * pass;
+                const uint32_t start = top > halo ? top - halo : 0;
+                const NSUInteger rows = MIN(h, top + band + halo) - start;
+                const uint32_t origin[] = {start, first, pass == 6 ? lateral != NULL : pass > 2, pass == 4};
+                [encoder setBytes:origin length:sizeof(origin) atIndex:5];
+                [encoder setComputePipelineState:states[i]];
+                [encoder dispatchThreads:MTLSizeMake(w, rows, 1) threadsPerThreadgroup:groupSize(states[i], rows)];
+            }
+        }
+        [encoder endEncoding];
+        return completed(command, "X-Trans");
+    }
+}
+
 bool sg_metal_lens(const uint16_t *source, size_t bytes, uint16_t *target, size_t columns, size_t rows,
                    const void *map, size_t mapBytes, bool *valid) {
     @autoreleasepool {
