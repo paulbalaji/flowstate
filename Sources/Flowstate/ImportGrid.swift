@@ -359,12 +359,11 @@ private struct ImportPhotos: NSViewRepresentable {
                 range = 0..<0
                 return
             }
-            let gap: CGFloat = 4, inset: CGFloat = 5
-            let span = max(1, rect.width - 2 * inset + gap)
-            let columns = max(1, Int(span / (120 + gap)))
-            let width = span / CGFloat(columns) - gap
-            let height = ceil(max(1, width - 12) / 1.5) + 41
-            let files = selection.tiles, rows = (files.count + columns - 1) / columns
+            let files = selection.tiles
+            let grid = WorkspaceLayout.Grid(width: rect.width, height: rect.height, style: 2, reviewing: files.count)
+            let gap = grid.gap, inset = grid.inset, columns = grid.columns
+            let width = grid.cell, height = grid.height + 41
+            let rows = (files.count + columns - 1) / columns
             let size = CGSize(width: rect.width, height: CGFloat(rows) * (height + gap) + 2 * inset - gap)
             if documentView.frame.size != size {
                 documentView.setFrameSize(size)
@@ -485,7 +484,7 @@ private struct ImportPhotos: NSViewRepresentable {
             return true
         }
 
-        private static let nameFont = NSFont.fileName(Style.body)
+        private static let nameFont = NSFont.fileName(Style.small)
 
         override func draw(_ dirtyRect: NSRect) {
             let radius = symbols.appearance.mountRadius

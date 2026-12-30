@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The first export suggests **Exports** beside the project. flowstate creates the folder only when you click **Export**.
+- Photos in **Import** and **Try** grow to fill the row, with more room for filenames.
 
 ### Fixed
 

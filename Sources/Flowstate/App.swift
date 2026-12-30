@@ -996,7 +996,7 @@ struct Workspace: View {
         where Items.Element == Photo, Items.Index == Int {
         GeometryReader { viewport in
             let grid = WorkspaceLayout.Grid(width: viewport.size.width, preferred: lib.thumbnail,
-                                            height: viewport.size.height, style: state.grid_style)
+                                            height: viewport.size.height, style: state.grid_style, reviewing: session?.items.count)
             let position = session == nil ? lib.gridPosition : session?.gridPosition, height = viewport.size.height
             let rows = (items.count + grid.columns - 1) / grid.columns
             ScrollViewReader { proxy in

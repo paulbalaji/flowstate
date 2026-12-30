@@ -74,6 +74,7 @@ sg_flag_look sg_flag_look_on(const uint8_t *rgba, size_t width, size_t height, s
 sg_extent sg_initial_size(double available_width, double available_height);
 sg_workspace_metrics sg_workspace_layout(double width, double height, uint32_t left, uint32_t right);
 sg_grid_metrics sg_grid_layout(double width, double preferred, double viewport_height, uint8_t style);
+sg_grid_metrics sg_review_layout(double width, double viewport_height, uint8_t style, size_t photos);
 double sg_resize_thumbnail(double preferred, int32_t direction);
 sg_comparison_metrics sg_comparison_layout(double width, double height,
                                            double image_width, double image_height,
