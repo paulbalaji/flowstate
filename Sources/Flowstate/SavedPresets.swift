@@ -1,7 +1,7 @@
 import Grain
 import SwiftUI
 
-// Every open catalogue sees saves immediately. A slow scan started before
+// Every open project sees saves immediately. A slow scan started before
 // a write must never put the old list back.
 @MainActor @Observable
 final class PersonalPresets {

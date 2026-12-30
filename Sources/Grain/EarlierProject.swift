@@ -83,15 +83,15 @@ package enum EarlierProject {
                 defer { close(journal) }
                 try stageFile(journal, at: stage.appending(path: name + suffixes[i]))
             }
-            try Catalogue.sqliteCopy(from: input, project: false, to: copy)
+            try Project.sqliteCopy(from: input, project: false, to: copy)
             reached(.copied)
             guard try FileStamp(source) == original, try sidecarStamps() == stamps else { throw changed }
-            if !sg_catalogue_untouched(copy.path) {
+            if !sg_project_untouched(copy.path) {
                 func identical(_ item: String) -> Bool {
                     let file = folder.appending(component: item)
                     var info = stat()
                     return lstat(file.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG && !FileStamp(info).placeholder
-                        && !Catalogue.needsRecovery(file) && manager.contentsEqual(atPath: copy.path, andPath: file.path)
+                        && !Project.needsRecovery(file) && manager.contentsEqual(atPath: copy.path, andPath: file.path)
                 }
                 // The backup still matches after the project is edited or renamed.
                 let backup = files.first { $0.wholeMatch(of: /Photos( [0-9]+)? Backup( [0-9]+)?\.flowstate/) != nil && identical($0) }
@@ -149,7 +149,7 @@ package enum EarlierProject {
         if !linked, stamps.contains(where: { $0 != nil }) {
             // Fold the WAL into the database before separating their names, even across a crash.
             guard lseek(fd, 0, SEEK_SET) == 0, lockf(fd, F_ULOCK, 0) == 0,
-                  sg_catalogue_consolidate(source.path) else { throw busy }
+                  sg_project_consolidate(source.path) else { throw busy }
             reached(.unlocked)
             guard lockf(fd, F_TLOCK, 0) == 0 else { throw busy }
             // SQLite released the lock. A restore could have changed the same file.
@@ -227,11 +227,11 @@ package enum EarlierProject {
             var info = stat()
             if lstat(file.path, &info) != 0 {
                 guard errno == ENOENT else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-                if !Catalogue.needsRecovery(file) {
+                if !Project.needsRecovery(file) {
                     let staged = copy.deletingLastPathComponent().appending(path: "Publish.flowstate")
                     try FileManager.default.copyItem(at: copy, to: staged)
                     try before(staged)
-                    try Catalogue.publishProject(staged, to: file)
+                    try Project.publishProject(staged, to: file)
                     return file
                 }
             }

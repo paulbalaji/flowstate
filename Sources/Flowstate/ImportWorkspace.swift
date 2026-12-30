@@ -58,12 +58,12 @@ struct ImportMode: Equatable {
     func opened(in lib: Library) {
         field = nil
         area = .photos
-        if lib.catalogue.saves.running {
+        if lib.project.saves.running {
             Task {
-                destinations = (try? await lib.catalogue.saves.perform { try $0.importDestinations() }) ?? [:]
+                destinations = (try? await lib.project.saves.perform { try $0.importDestinations() }) ?? [:]
                 people = PhotographerList.people(lib.photos, known: lib.credits + destinations.keys)
             }
-        } else { destinations = (try? lib.catalogue.importDestinations()) ?? [:] }
+        } else { destinations = (try? lib.project.importDestinations()) ?? [:] }
         people = PhotographerList.people(lib.photos, known: lib.credits + destinations.keys)
     }
 

@@ -9,7 +9,7 @@ package struct FolderRelocation: Sendable {
     package let folderCount: Int
     private let directory: FolderDiscovery.Directory
 
-    package static func scan(from root: URL, to folder: URL, catalogue: [Photo],
+    package static func scan(from root: URL, to folder: URL, project: [Photo],
                              viewer: Imaging) async throws -> FolderRelocation {
         try Task.checkCancellation()
         let target = folder.standardizedFileURL.resolvingSymlinksInPath()
@@ -21,7 +21,7 @@ package struct FolderRelocation: Sendable {
         }
         let directory = try FolderDiscovery.identity(target)
         let path = root.path
-        let originals = try catalogue.filter {
+        let originals = try project.filter {
             try Task.checkCancellation()
             return sg_folder_contains(path, $0.url.path)
         }
@@ -29,7 +29,7 @@ package struct FolderRelocation: Sendable {
             try Task.checkCancellation()
             return sg_folder_contains(target.path, $0.path) && !sg_folder_contains(cache.path, $0.path)
         }
-        let matches = try await FolderRecovery.scan(originals, candidates: candidates, catalogue: catalogue)
+        let matches = try await FolderRecovery.scan(originals, candidates: candidates, project: project)
         let review = FolderRelocation(source: root, destination: target, matches: matches,
                                       folderCount: Set(matches.map { $0.photo.url.deletingLastPathComponent() }).count,
                                       directory: directory)

@@ -40,7 +40,7 @@ enum ExportResultRun: String { case formats, conflicts }
     let solo = try photo("solo.dng", greyDNG(3000))
     var copy = solo.copyVersion()
     copy.edits.exposure = 1
-    let catalogue = try Catalogue.fixture(at: base.appending(path: "Project"))
+    let project = try Project.fixture(at: base.appending(path: "Project"))
     let jpg = base.appending(path: "stem.jpg"), dng = base.appending(path: "stem.dng")
     try manager.copyItem(at: jpeg.url, to: jpg)
     try manager.copyItem(at: raw.url, to: dng)
@@ -48,8 +48,8 @@ enum ExportResultRun: String { case formats, conflicts }
     let b = try workspacePhoto(dng, bytes: Data(contentsOf: dng), camera: "B", width: 768, height: 512)
     try manager.createDirectory(at: base.appending(path: "Other"), withIntermediateDirectories: true)
     let other = try photo("Other/stem.jpg", plainPicture(768, 512, white: 0.3))
-    try catalogue.save([only, jpeg, raw, solo, copy, a, b, other])
-    let stage = try Stage(Library(catalogue: catalogue)), lib = stage.lib
+    try project.save([only, jpeg, raw, solo, copy, a, b, other])
+    let stage = try Stage(Library(project: project)), lib = stage.lib
     defer { stage.close(); lib.previousExport = nil }
 
     typealias Item = (photos: [Photo], stem: String)
@@ -77,8 +77,8 @@ enum ExportResultRun: String { case formats, conflicts }
         (options.format, options.conflict) = (format, .replace)
         let before = try files(folder), photos = items.flatMap(\.photos)
         let batch = try finished("No export plan") {
-            try await lib.worker.prepareExport(photos, catalogue: lib.photos, folder: folder, options: options,
-                                               journal: Catalogue.Journal(lib.catalogue)) { try FileManager.default.removeItem(at: $0) }
+            try await lib.worker.prepareExport(photos, project: lib.photos, folder: folder, options: options,
+                                               journal: Project.Journal(lib.project)) { try FileManager.default.removeItem(at: $0) }
         }
         lib.export(batch)
         if lib.replacement != nil { lib.confirmReplacement() }
@@ -87,7 +87,7 @@ enum ExportResultRun: String { case formats, conflicts }
         let written = try files(folder).filter { before[$0.key] != $0.value }.map(\.key)
         for name in written {
             let digest = try SHA256.hash(data: Data(contentsOf: folder.appending(path: name))).map { String(format: "%02x", $0) }.joined()
-            guard try finished("No answer from the project", { await Catalogue.Journal(lib.catalogue).hasExported(digest) }) else {
+            guard try finished("No answer from the project", { await Project.Journal(lib.project).hasExported(digest) }) else {
                 throw Failure("Find Exported Edit has no record of \(name)")
             }
         }
@@ -209,14 +209,14 @@ enum ExportResultRun: String { case formats, conflicts }
         }
         return try workspacePhoto(url, bytes: bytes, width: 24, height: 16)
     }
-    let catalogue = try Catalogue.fixture(at: base.appending(path: "Project"))
-    try catalogue.save(photos)
-    let stage = try Stage(Library(catalogue: catalogue)), lib = stage.lib
+    let project = try Project.fixture(at: base.appending(path: "Project"))
+    try project.save(photos)
+    let stage = try Stage(Library(project: project)), lib = stage.lib
     defer { stage.close(); lib.previousExport = nil }
     stage.window.setContentSize(WorkspaceLayout.minimum)
     var planned: Result<DeliveryBatch, Error>?
     Task {
-        do { planned = .success(try await lib.worker.prepareExport(photos, catalogue: photos, folder: out, options: ExportOptions())) }
+        do { planned = .success(try await lib.worker.prepareExport(photos, project: photos, folder: out, options: ExportOptions())) }
         catch { planned = .failure(error) }
     }
     try waitFor("No collision plan") { planned != nil }

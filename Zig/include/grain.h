@@ -19,7 +19,7 @@
 #include "crop.h"
 #include "develop.h"
 #include "mask_edit.h"
-#include "catalogue.h"
+#include "project.h"
 #include "model.h"
 #include "projects.h"
 #include "jobs.h"

@@ -145,7 +145,7 @@ extension Photo {
         (5...8).contains(orientation) ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
     }
 
-    /// Width and height the right way up, before the edits. The catalogue only has them as the sensor lies.
+    /// Width and height the right way up, before the edits. The project only has them as the sensor lies.
     package var uprightSize: CGSize {
         Self.uprightSize(width: width, height: height, orientation: exifOrientation ?? orientationRead ?? 1)
     }
@@ -158,7 +158,7 @@ extension Photo {
     /// What a copied crop was made for. Sizes arrive only once Add has read the photo.
     package var cropSize: CGSize? { needsDetails ? nil : uprightSize }
 
-    /// Catalogues from before 0.4.0 leave the orientation to the original.
+    /// Projects from before 0.4.0 leave the orientation to the original.
     package var needsVerifiedOrientation: Bool { exifOrientation == nil && !needsDetails }
     package var needsOrientation: Bool { needsVerifiedOrientation && orientationRead == nil }
 

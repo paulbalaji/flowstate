@@ -6,8 +6,8 @@ import QuartzCore
 import Flowstate
 
 // Measure the real app window from input to the frame that shows the result.
-// The parent makes a disposable catalogue. A child process runs the app on it
-// with its own home folder, so preferences, presets and catalogues stay untouched.
+// The parent makes a disposable project. A child process runs the app on it
+// with its own home folder, so preferences, presets and projects stay untouched.
 private let deadline = 60.0
 private let stripPhotos = 260
 /// The window takes the front, so run only once nobody has touched the Mac for this long, and stop when somebody does.
@@ -41,8 +41,8 @@ private let quietTime = 300.0
         try manager.createDirectory(at: home, withIntermediateDirectories: true)
         try manager.createDirectory(at: originals, withIntermediateDirectories: false)
         defer { try? manager.removeItem(at: root) }
-        let catalogue = try Catalogue.fixture(at: root.appending(path: "catalogue"))
-        let engine = Imaging(previews: catalogue.previews)
+        let project = try Project.fixture(at: root.appending(path: "catalogue"))
+        let engine = Imaging(previews: project.previews)
         var photos = [Photo]()
         for file in files {
             if part == "browse" {
@@ -82,7 +82,7 @@ private let quietTime = 300.0
             copy.edits.exposure = Double(index + 1) / 500
             photos.append(copy)
         }
-        try catalogue.save(photos)
+        try project.save(photos)
 
         // Opening photos and scrolling each get a new process.
         for part in part == "browse" ? ["open", "scroll"] : [part] {
@@ -104,7 +104,7 @@ private let quietTime = 300.0
     }
 
     private static func measure(_ root: URL) throws {
-        // Without this isolation the app would open the user's own catalogue.
+        // Without this isolation the app would open the user's own project.
         guard root.lastPathComponent.hasPrefix("flowstate-timing-"),
               ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] == root.appending(path: "catalogue").path,
               URL.applicationSupportDirectory.path.hasPrefix(root.path) else { throw Failure("The timed app is not isolated.") }

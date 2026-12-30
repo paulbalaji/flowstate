@@ -3,7 +3,7 @@ import GrainZig
 import SwiftUI
 
 /// The selection as it was when Try opened, and what the preset in view would make of it.
-/// Nothing here is saved. Apply takes the edits and checks each photo in the catalogue again.
+/// Nothing here is saved. Apply takes the edits and checks each photo in the project again.
 @MainActor @Observable final class PresetTrial {
     let items: [Photo]
     /// Photos in closed stacks, which only their top photo stands for.
@@ -189,7 +189,7 @@ import SwiftUI
         review()
     }
 
-    /// These no longer match the catalogue. They stay out until Try is opened again.
+    /// These no longer match the project. They stay out until Try is opened again.
     func outdated(_ ids: Set<Photo.ID>) {
         changed.formUnion(ids)
         message = ids.count == 1

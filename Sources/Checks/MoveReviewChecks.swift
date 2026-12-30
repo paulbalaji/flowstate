@@ -11,7 +11,7 @@ extension Checks {
         let cameraB = folder.appending(path: "B")
         for dir in [nested, cameraB] { try files.createDirectory(at: dir, withIntermediateDirectories: true) }
         defer { try? files.removeItem(at: folder) }
-        let db = try Catalogue.fixture(at: folder)
+        let db = try Project.fixture(at: folder)
         let viewer = Imaging(previews: db.previews)
         let roots = [cameraA, nested, cameraB]
 
@@ -32,7 +32,7 @@ extension Checks {
         let outside = try record(folder.appending(path: "Old/other.dng"), byte: 6)
         try db.save(photos + [outside])
         @MainActor func refresh() async throws -> [FolderMatch] {
-            try await FolderRecovery.reviewMoves(photos, roots: roots, catalogue: db.load(), viewer: viewer)
+            try await FolderRecovery.reviewMoves(photos, roots: roots, project: db.load(), viewer: viewer)
         }
 
         var choices = MoveChoices()
@@ -83,7 +83,7 @@ extension Checks {
         // Keep both paths identical but change the requested content identity.
         let replacement = try record(photos[4].url, byte: 7)
         try Data([7]).write(to: targets[4])
-        let revised = try await FolderRecovery.reviewMoves([replacement], roots: roots, catalogue: [replacement], viewer: viewer)
+        let revised = try await FolderRecovery.reviewMoves([replacement], roots: roots, project: [replacement], viewer: viewer)
         var changedIdentity = choices
         try expect(revised.first?.canReconnect == true && changedIdentity.update(revised, checked: checked).isEmpty,
                    "changed digest invalidates a checked proposal even at the same two paths")

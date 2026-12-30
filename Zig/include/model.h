@@ -64,7 +64,7 @@ void sg_model_remove(sg_model *model, const size_t *slots, size_t count);
 void sg_model_begin_search(sg_model *model);
 size_t sg_model_slot(sg_model *model, uint64_t id);
 void sg_model_offline(sg_model *model, const size_t *slots, size_t count);
-// Output capacity is the catalogue size. A facet query also writes frequencies.
+// Output capacity is the project size. A facet query also writes frequencies.
 size_t sg_model_query(sg_model *model, sg_query query, const uint8_t *bytes,
                      const sg_constraint *ranges, size_t count, size_t *slots, int32_t facet, size_t *frequencies,
                      const uint8_t *search, const size_t *offsets, size_t indexed);
@@ -76,6 +76,6 @@ bool sg_model_duplicate(const sg_model *model, const char *digest);
 uint8_t *sg_edits(const uint8_t *data, size_t count, size_t *size);
 uint8_t *sg_edit_preset(const uint8_t *request, size_t len, const uint8_t *file, size_t count, size_t *size);
 uint64_t sg_model_identity(const sg_model *model, size_t slot);
-// Retire sorted catalogue slots. Returns true when the action is empty.
+// Retire sorted project slots. Returns true when the action is empty.
 bool sg_inverse_discard(const sg_model *model, uint64_t *ids, size_t length, const size_t *slots, size_t count);
 #endif

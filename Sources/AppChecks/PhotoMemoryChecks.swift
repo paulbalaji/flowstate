@@ -42,14 +42,14 @@ private func memoryUse() throws -> (peak: UInt64, compressed: UInt64, swapouts: 
     }
     let folder = root.appending(path: "Delivery")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let db = try Catalogue.fixture(at: root.appending(path: "Out"))
+    let db = try Project.fixture(at: root.appending(path: "Out"))
     try db.save(photos)
-    let delivery = try Library(catalogue: db)
-    let adding = try Library(catalogue: Catalogue.fixture(at: root.appending(path: "In")))
+    let delivery = try Library(project: db)
+    let adding = try Library(project: Project.fixture(at: root.appending(path: "In")))
     var result: Result<Void, Error>?
     Task {
         do {
-            let batch = try await delivery.worker.prepareExport(photos, catalogue: photos, folder: folder, options: ExportOptions())
+            let batch = try await delivery.worker.prepareExport(photos, project: photos, folder: folder, options: ExportOptions())
             delivery.export(batch)
             adding.ingest(photos.map(\.url), destination: nil, photographer: "")
             guard let add = adding.job, let export = delivery.job else { throw Failure("Missing simultaneous jobs") }

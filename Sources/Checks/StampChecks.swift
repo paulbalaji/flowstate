@@ -36,7 +36,7 @@ extension Checks {
             options.conflict = .replace
             let old = Data("old export".utf8)
             try old.write(to: target)
-            let batch = try await engine.prepareExport([photo], catalogue: [], folder: folder, options: options) { _ in
+            let batch = try await engine.prepareExport([photo], project: [], folder: folder, options: options) { _ in
                 throw POSIXError(.ENOTSUP)
             }
             let cancelled = try await Task {
@@ -51,7 +51,7 @@ extension Checks {
                        "replace after confirmation at \(step) ns \(replaced.failed)")
 
             try roundFile(target)
-            let stale = try await engine.prepareExport([photo], catalogue: [], folder: folder, options: options) { _ in
+            let stale = try await engine.prepareExport([photo], project: [], folder: folder, options: options) { _ in
                 throw POSIXError(.ENOTSUP)
             }
             let writer = try FileHandle(forWritingTo: target)
@@ -91,7 +91,7 @@ extension Checks {
                        files.contentsOfDirectory(atPath: folder.path).sorted() == contents,
                        "retry takes over the complete uncatalogued copy at \(step) ns")
 
-            let library = try Catalogue.fixture(at: folder.appending(path: "Library"))
+            let library = try Project.fixture(at: folder.appending(path: "Library"))
             try library.save([recovered])
             let moved = folder.appending(path: "Moved.JPG")
             try files.moveItem(at: copy, to: moved)

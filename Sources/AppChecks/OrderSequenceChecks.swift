@@ -41,9 +41,9 @@ enum OrderStep: CaseIterable {
             try bytes.write(to: url)
             if i < 3 { photos.append(try workspacePhoto(url, bytes: bytes, width: 480, height: 320)) } else { incoming.append(url) }
         }
-        do { try Catalogue.fixture(at: project).save(photos) }
-        do { try Catalogue.fixture(at: other).save([photos[2]]) }
-        lib = try Library(catalogue: Catalogue.fixture(at: project))
+        do { try Project.fixture(at: project).save(photos) }
+        do { try Project.fixture(at: other).save([photos[2]]) }
+        lib = try Library(project: Project.fixture(at: project))
         projects = Projects(library: lib)
         lib.previousExport = nil
         lib.undo = undo
@@ -132,7 +132,7 @@ enum OrderStep: CaseIterable {
     func prepare(_ photos: [Photo]) {
         let library = lib, output = output
         drawing.append(Task {
-            guard let batch = try? await library.worker.prepareExport(photos, catalogue: library.photos, folder: output, options: ExportOptions(), trash: { try FileManager.default.removeItem(at: $0) }) else { return }
+            guard let batch = try? await library.worker.prepareExport(photos, project: library.photos, folder: output, options: ExportOptions(), trash: { try FileManager.default.removeItem(at: $0) }) else { return }
             library.export(batch)
         })
     }
@@ -205,7 +205,7 @@ enum OrderStep: CaseIterable {
                 projects.open(place.appending(path: "Shoot.flowstate"))
                 try until("a change of project") { !projects.opening }
                 guard let next = projects.library, next !== lib else {
-                    if place == project, n[1] % 2 == 1, lib.catalogue.file.path.contains("Other") { throw Broken(rule: "the way back to a project is closed", detail: projects.message ?? lib.error ?? "") }
+                    if place == project, n[1] % 2 == 1, lib.project.file.path.contains("Other") { throw Broken(rule: "the way back to a project is closed", detail: projects.message ?? lib.error ?? "") }
                     break
                 }
                 lib = next
@@ -233,8 +233,8 @@ enum OrderStep: CaseIterable {
                 return ($0.id.value, try encoder.encode(plain) + Data($0.albums.sorted().joined().utf8))
             }) { first, _ in first }
         }
-        _ = try lib.catalogue.afterSaves()
-        let shown = try rows(lib.photos), saved = try rows(Catalogue.fixture(at: project).load())
+        _ = try lib.project.afterSaves()
+        let shown = try rows(lib.photos), saved = try rows(Project.fixture(at: project).load())
         guard shown == saved else {
             let odd = Set(shown.keys).union(saved.keys).filter { shown[$0] != saved[$0] }
             throw Broken(rule: "what is saved is not what is shown", detail: "\(step) \(odd.map { "\(name($0)) shown \(shown[$0] != nil) saved \(saved[$0] != nil)" }.sorted())")

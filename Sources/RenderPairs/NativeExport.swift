@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import Grain
 
-// Explicit as-shot diagnostic, independent of the catalogue and Apple RAW.
+// Explicit as-shot diagnostic, independent of the project and Apple RAW.
 enum NativeExport {
     enum Mode: String {
         case q3Profile = "--q3-profile"

@@ -7,7 +7,7 @@ import Grain
         throw Failure("Incorrect photo count label")
     }
     let home = root.appending(path: "Folder checks")
-    let catalogue = try Catalogue.fixture(at: home)
+    let project = try Project.fixture(at: home)
     let shoot = home.appending(path: "Shoot")
     let night = shoot.appending(path: "Night")
     let bytes = Data("night original".utf8)
@@ -19,7 +19,7 @@ import Grain
     proof.rating = 5
     var sibling = try workspacePhoto(home.appending(path: "Shootout/frame.dng"), bytes: Data("sibling".utf8), camera: "Nikon")
     sibling.rating = 5
-    // Catalogue-only paths. Neither synthetic volume needs to be mounted.
+    // Project-only paths. Neither synthetic volume needs to be mounted.
     let volumes = try ["Blue", "Green"].map { volume in
         try workspacePhoto(URL(filePath: "/Volumes/\(volume)/Shoot/frame.dng", directoryHint: .notDirectory),
                            bytes: Data(volume.utf8))
@@ -48,12 +48,12 @@ import Grain
     let prior = URL(string: home.absoluteString + "/%E2%84%AB")!
     let added = home.appending(path: "A\u{30A}", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: added, withIntermediateDirectories: false)
-    try catalogue.saveTrackedFolders([prior])
-    let watches = try Library(catalogue: catalogue)
+    try project.saveTrackedFolders([prior])
+    let watches = try Library(project: project)
     watches.trackFolder(added)
     try waitFor("Tracking did not finish") { watches.job == nil }
     watches.stopMonitoring()
-    let roots = try catalogue.afterSaves().trackedFolders()
+    let roots = try project.afterSaves().trackedFolders()
     guard roots.count == 2, roots[0].path.utf8.elementsEqual(prior.path.utf8),
           roots[1].path.utf8.elementsEqual(added.standardizedFileURL.resolvingSymlinksInPath().path.utf8) else {
         throw Failure("Tracking dropped a folder with an equivalent name")
@@ -62,15 +62,15 @@ import Grain
     guard let target = watches.trackedFolder(at: roots[1].path) else { throw Failure("Missing tracked twin") }
     watches.stopTracking(target)
     watches.stopMonitoring()
-    guard try catalogue.afterSaves().trackedFolders() == [prior] else { throw Failure("Stopped tracking the wrong folder") }
+    guard try project.afterSaves().trackedFolders() == [prior] else { throw Failure("Stopped tracking the wrong folder") }
 
-    try catalogue.save([direct, master, proof, sibling] + volumes)
-    try catalogue.saveTrackedFolders([shoot])
-    let tracked = try Library(catalogue: catalogue)
+    try project.save([direct, master, proof, sibling] + volumes)
+    try project.saveTrackedFolders([shoot])
+    let tracked = try Library(project: project)
     guard tracked.trackedFolders == [shoot] else { throw Failure("Missing tracked root") }
     // Reopen after clearing tracking without starting a live filesystem observer.
-    try catalogue.saveTrackedFolders([])
-    let lib = try Library(catalogue: Catalogue.fixture(at: home))
+    try project.saveTrackedFolders([])
+    let lib = try Library(project: Project.fixture(at: home))
     guard lib.trackedFolders.isEmpty, lib.includeSubfolders else { throw Failure("Folder browser defaults") }
     lib.showOriginalIssues([master.url: .offline])
 
@@ -142,7 +142,7 @@ import Grain
     try FileManager.default.createDirectory(at: archive, withIntermediateDirectories: false)
     let moved = archive.appending(path: "renamed.dng")
     try bytes.write(to: moved)
-    let family = try lib.catalogue.relinkForCheck(proof, to: moved)
+    let family = try lib.project.relinkForCheck(proof, to: moved)
     lib.applyRelinks([master.url: family])
     try expandAll()
     let destination = moved.standardizedFileURL.resolvingSymlinksInPath().deletingLastPathComponent().path

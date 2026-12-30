@@ -5,9 +5,9 @@ import UniformTypeIdentifiers
 
 extension Checks {
     @MainActor static func lookupChecks(_ root: URL) async throws {
-        let catalogue = try Catalogue.fixture(at: root.appending(path: "Lookup"))
-        let engine = Imaging(previews: catalogue.previews)
-        let journal = Catalogue.Journal(catalogue)
+        let project = try Project.fixture(at: root.appending(path: "Lookup"))
+        let engine = Imaging(previews: project.previews)
+        let journal = Project.Journal(project)
         func picture(_ name: String, variant: Int) throws -> URL {
             let url = root.appending(path: name)
             let ctx = CGContext(data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
@@ -31,7 +31,7 @@ extension Checks {
         var copy = a.copyVersion()
         copy.edits.crop = .square
         copy.edits.exposure = -0.5
-        try catalogue.save([a, b, other, copy])
+        try project.save([a, b, other, copy])
         var settings = ExportOptions()
         settings.longEdge = 150
         settings.quality = 0.6
@@ -43,7 +43,7 @@ extension Checks {
             return url
         }
         let small = try await export(a, name: "Website", record: false)
-        let content = try await journal.findOriginal(small, in: catalogue.load(), engine: engine)
+        let content = try await journal.findOriginal(small, in: project.load(), engine: engine)
         try expect(content.matches.map(\.photo.id) == [a.id, b.id] && content.matches.allSatisfy { !$0.exact && $0.record == nil },
                    "a small unrecorded export offers both burst frames without assigning an edit")
         let none = try await journal.findOriginal(other.url, in: [a, b], engine: engine)
@@ -54,11 +54,11 @@ extension Checks {
         let web = try await export(copy, name: "Message", record: false)
         let saved = copy.edits
         copy.edits = Edits()
-        try catalogue.save([copy])
-        let next = try Catalogue.fixture(at: root.appending(path: "Lookup"))
+        try project.save([copy])
+        let next = try Project.fixture(at: root.appending(path: "Lookup"))
         let photos = try next.load()
         for (url, exact) in [(full, true), (web, false)] {
-            let results = try await Catalogue.Journal(next).findOriginal(url, in: photos, engine: engine)
+            let results = try await Project.Journal(next).findOriginal(url, in: photos, engine: engine)
             guard results.matches.count == 1, let hit = results.matches.first, let receipt = hit.record else {
                 throw Failure("Expected one recorded version")
             }

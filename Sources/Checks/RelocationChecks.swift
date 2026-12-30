@@ -16,7 +16,7 @@ extension Checks {
         try files.createDirectory(at: nested, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
         let project = folder.appending(path: "Studio.flowstate")
-        let db = try Catalogue.project(project, cache: folder, create: true)
+        let db = try Project.open(project, cache: folder, create: true)
         let viewer = Imaging(previews: db.previews)
         let tracked = [other, source, child]
         try db.saveTrackedFolders(tracked)
@@ -55,7 +55,7 @@ extension Checks {
             target.appending(path: "day.dng"): 90, target.appending(path: "missing.dng"): 91
         ]
         for (url, byte) in originals { try Data([byte]).write(to: url) }
-        let review = try await FolderRelocation.scan(from: source, to: target, catalogue: rows, viewer: viewer)
+        let review = try await FolderRelocation.scan(from: source, to: target, project: rows, viewer: viewer)
         let eligible = review.matches.filter(\.canReconnect)
         let chosen = eligible.filter { $0.photo.url != unchecked.url }
         try expect(review.source.path == source.path && review.destination.path == target.path &&
@@ -117,12 +117,12 @@ extension Checks {
         try db.saveTrackedFolders(tracked)
 
         // Force a real failure writing the watch, even though all photo checks pass.
-        let refreshed = try await FolderRelocation.scan(from: source, to: target, catalogue: rows, viewer: viewer)
+        let refreshed = try await FolderRelocation.scan(from: source, to: target, project: rows, viewer: viewer)
         let confirmed = refreshed.matches.filter { $0.canReconnect && $0.photo.url != unchecked.url }
         let blocked = folder.appending(path: "Blocked.flowstate")
         try await db.backup(to: blocked)
         try blockWatchUpdate(blocked)
-        let rollback = try Catalogue.project(blocked, cache: folder)
+        let rollback = try Project.open(blocked, cache: folder)
         do {
             _ = try await rollback.relocateFolder(refreshed, selected: confirmed)
             throw Failure("Injected watch failure was ignored")
@@ -139,11 +139,11 @@ extension Checks {
         let snapshot = folder.appending(path: "Backup.flowstate")
         let restored = folder.appending(path: "Restored.flowstate")
         try await db.backup(to: snapshot)
-        try await Catalogue.restore(from: snapshot, to: restored)
+        try await Project.restore(from: snapshot, to: restored)
         let arrival = nested.appending(path: "later.dng")
         try Data([92]).write(to: arrival)
         for file in [project, restored] {
-            let reopened = try Catalogue.project(file, cache: folder)
+            let reopened = try Project.open(file, cache: folder)
             let saved = try reopened.load()
             let roots = try reopened.trackedFolders()
             let expected = [dayFile, dayFile, nightFile] + rows.dropFirst(3).map(\.url)
@@ -162,7 +162,7 @@ extension Checks {
 
         let empty = directory("Removed")
         try db.saveTrackedFolders([target, empty])
-        let blank = try await FolderRelocation.scan(from: empty, to: target, catalogue: db.load(), viewer: viewer)
+        let blank = try await FolderRelocation.scan(from: empty, to: target, project: db.load(), viewer: viewer)
         let late = try record(empty, "late.dng", 7)
         try db.save([late])
         try await expectError("new originals invalidate an empty folder review") {
@@ -170,7 +170,7 @@ extension Checks {
         }
         try db.saveTrackedFolders([target, directory("Vacant")])
         let vacant = try await FolderRelocation.scan(from: directory("Vacant"), to: target,
-                                                      catalogue: db.load(), viewer: viewer)
+                                                      project: db.load(), viewer: viewer)
         let merged = try await db.relocateFolder(vacant, selected: [])
         try expect(try db.trackedFolders().count == 1 && blank.matches.isEmpty && merged.families.isEmpty &&
                    merged.folders.map(\.path) == [target.path], "empty roots switch without duplicating an existing watch")

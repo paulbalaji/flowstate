@@ -6,7 +6,7 @@ extension Checks {
     @MainActor static func classicChecks(_ root: URL) async throws {
         let source = root.appending(path: "Test.lrcat")
         let project = root.appending(path: "Library.flowstate")
-        let destination = try Catalogue.project(project, cache: root, create: true)
+        let destination = try Project.open(project, cache: root, create: true)
         var db: OpaquePointer?
         guard sqlite3_open(source.path, &db) == SQLITE_OK else { throw Failure("Cannot create fixture.") }
         defer { sqlite3_close(db) }
@@ -190,7 +190,7 @@ extension Checks {
 
         // Another addition occupied the second path after review. The first
         // insert and its ledger entry must disappear when the second fails.
-        let occupied = try Catalogue.fixture(at: root.appending(path: "Occupied"))
+        let occupied = try Project.fixture(at: root.appending(path: "Occupied"))
         var collision = plan.photos[1]
         collision.rating = 4
         try occupied.save([collision])
@@ -233,7 +233,7 @@ extension Checks {
           INSERT INTO Adobe_images VALUES(4,'D',4,NULL,3,0,NULL,'',50,50,'AB',NULL);
           """)
         let output = root.appending(path: ".classic-export")
-        let fresh = try Catalogue.fixture(at: output)
+        let fresh = try Project.fixture(at: output)
         let complete = try await fresh.reviewClassic(source, existing: [])
         try await fresh.importClassic(complete) { _ in }
         let online = try fresh.load()[0]
@@ -251,7 +251,7 @@ extension Checks {
         let prior = try destination.load()
         let repeatPlan = try await destination.reviewClassic(source, existing: prior)
         try await destination.importClassic(repeatPlan) { _ in }
-        let final = try Catalogue.project(project, cache: root).loadUpdated()
+        let final = try Project.open(project, cache: root).loadUpdated()
         try expect(repeatPlan.report.skipped == 1 && repeatPlan.report.updated == 1 && final.count == 3 && final[0].rating == 2 &&
                    final[0].edits.exposure == 1 && final[2].name == "extra.jpg" && repeatPlan.partial == 1 &&
                    final[1].edits.exposure == -1 && final[1].edits.framing == CropFraming.fromSensor(

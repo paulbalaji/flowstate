@@ -17,7 +17,7 @@ extension Checks {
         let studio = folder.appending(path: "Studio.flowstate")
         let proof = folder.appending(path: "Proof.flowstate")
         let moved = folder.appending(path: "Moved.flowstate")
-        let first = try Catalogue.project(studio, cache: cache, create: true)
+        let first = try Project.open(studio, cache: cache, create: true)
         let engine = Imaging(previews: first.previews)
         var pick = try await engine.ingest(source)
         var reject = pick
@@ -29,11 +29,11 @@ extension Checks {
         reject.rating = 1
         reject.edits.exposure = -1
         try first.save([pick])
-        try Catalogue.project(proof, cache: cache, create: true).save([reject])
+        try Project.open(proof, cache: cache, create: true).save([reject])
         try manager.moveItem(at: proof, to: moved)
 
         func reload(_ project: URL, expected: Photo) throws -> Photo {
-            let photos = try Catalogue.project(project, cache: cache).load()
+            let photos = try Project.open(project, cache: cache).load()
             guard photos.count == 1, let photo = photos.first, photo.digest == expected.digest,
                   photo.url == source, photo.edits == expected.edits, photo.flag == expected.flag,
                   photo.rating == expected.rating, photo.albums == expected.albums else {

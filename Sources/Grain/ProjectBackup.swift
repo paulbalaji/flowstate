@@ -2,12 +2,12 @@ import Darwin
 import Foundation
 import GrainZig
 
-extension Catalogue {
+extension Project {
     private static let moved = Failure("The open project was moved or replaced. Check the file before backing up.")
 
     @MainActor package func backup(to destination: URL) async throws {
         guard let identity = openedIdentity else { throw Self.moved }
-        try await Self.copyCatalogue(from: file, to: destination, identity: identity)
+        try await Self.copyProject(from: file, to: destination, identity: identity)
     }
 
     /// A project from the list, found at `file`. Only reads it.
@@ -16,7 +16,7 @@ extension Catalogue {
         try snapshot(from: file, to: destination, identity: identity)
     }
 
-    @concurrent private static func copyCatalogue(from source: URL, to destination: URL, identity: FileStamp.Identity) async throws {
+    @concurrent private static func copyProject(from source: URL, to destination: URL, identity: FileStamp.Identity) async throws {
         guard try FileStamp(source)?.identity == identity else { throw moved }
         try snapshot(from: source, to: destination, identity: identity)
     }
@@ -36,7 +36,7 @@ extension Catalogue {
             var info = stat()
             guard lstat(prior.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
                   let stamp = try? FileStamp(prior), !stamp.placeholder, stamp.identity != identity,
-                  sg_catalogue_matches_backup(file.path, prior.path),
+                  sg_project_matches_backup(file.path, prior.path),
                   (try? FileStamp(prior)) == stamp else { continue }
             guard try FileStamp(file)?.identity == identity, atOriginalPath else { throw Self.moved }
             return prior
@@ -48,7 +48,7 @@ extension Catalogue {
         return destination
     }
 
-    // Use a separate SQLite reader. The open catalogue stays on its own actor.
+    // Use a separate SQLite reader. The open project stays on its own actor.
     static func snapshot(from source: URL, to destination: URL,
                          identity: FileStamp.Identity? = nil, verified: Bool = false) throws {
         try Task.checkCancellation()
@@ -64,7 +64,7 @@ extension Catalogue {
         try Task.checkCancellation()
         // SQLite integrity does not imply readable edits. Decode the staged
         // records without rewriting them, preserving unknown fields.
-        if !verified { try Catalogue.project(copy, cache: stage).verifyBackupRecords() }
+        if !verified { try Project.open(copy, cache: stage).verifyBackupRecords() }
         try Task.checkCancellation()
         try publishProject(copy, to: destination)
     }
@@ -77,7 +77,7 @@ extension Catalogue {
         guard let directory = realpath(copy.deletingLastPathComponent().path, nil) else { throw Failure("Cannot access the destination folder.") }
         defer { free(directory) }
         let path = String(cString: directory) + "/" + copy.lastPathComponent
-        let result = sg_catalogue_backup(source.path, project, path)
+        let result = sg_project_backup(source.path, project, path)
         if result == -2 { throw moved }
         if let identity, try FileStamp(source)?.identity != identity { throw moved }
         guard result == 0 else {

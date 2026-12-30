@@ -1,17 +1,17 @@
 import Foundation
 import Observation
 
-extension Catalogue {
+extension Project {
     /// Only a worker job touches the live connection between submission and acknowledgement.
     /// The workspace owns the order, the visible edits and the Undo stack.
     @MainActor @Observable package final class Saves {
-        private struct Connection: @unchecked Sendable { let catalogue: Catalogue }
-        private unowned let catalogue: Catalogue
+        private struct Connection: @unchecked Sendable { let project: Project }
+        private unowned let project: Project
         private let writer = DispatchQueue(label: "flowstate.project", qos: .userInitiated)
         struct Change: Sendable {
             let submitted = ContinuousClock.now
             let name: String
-            let write: @Sendable (Catalogue) throws -> Void
+            let write: @Sendable (Project) throws -> Void
         }
         private let limit = 8
         private var changes = [Change]()
@@ -55,9 +55,9 @@ extension Catalogue {
         package var refused: (() -> Void)?
         package var sealed = false
 
-        init(_ catalogue: Catalogue) { self.catalogue = catalogue }
+        init(_ project: Project) { self.project = project }
 
-        package func submit(_ name: String, finishingGesture: Bool = false, _ write: @escaping @Sendable (Catalogue) throws -> Void) throws {
+        package func submit(_ name: String, finishingGesture: Bool = false, _ write: @escaping @Sendable (Project) throws -> Void) throws {
             guard !sealed else { throw Failure("The project is closing.") }
             if let failure, !finishingGesture { throw Failure(failure) }
             if let first = changes.first, first.submitted.duration(to: .now) >= .seconds(3) { updateProgress() }
@@ -83,7 +83,7 @@ extension Catalogue {
         @ObservationIgnored private var releaseOrder = false
         package func finishAdding() {
             if running || !changes.isEmpty { releaseOrder = true }
-            else { catalogue.finishAdding() }
+            else { project.finishAdding() }
         }
 
         private func advance() {
@@ -93,7 +93,7 @@ extension Catalogue {
             updateProgress()
             if releaseOrder, changes.isEmpty {
                 releaseOrder = false
-                catalogue.finishAdding()
+                project.finishAdding()
             }
             guard !changes.isEmpty, failure == nil else {
                 for waiter in waiting { waiter.resume() }
@@ -103,9 +103,9 @@ extension Catalogue {
             running = true
             let batch = failedBatch ?? (count: changes.count, token: UUID().uuidString)
             let retry = failedBatch != nil
-            writer.async { [self, changes, connection = Connection(catalogue: catalogue)] in
+            writer.async { [self, changes, connection = Connection(project: project)] in
                 let result = Result {
-                    try connection.catalogue.saveBatch(changes.prefix(batch.count), token: batch.token, retry: retry)
+                    try connection.project.saveBatch(changes.prefix(batch.count), token: batch.token, retry: retry)
                 }
                 DispatchQueue.main.async { [self, connection] in
                     defer { withExtendedLifetime(connection) {} }
@@ -139,23 +139,23 @@ extension Catalogue {
 
         /// A read or an operation which publishes only on success. Edits accepted
         /// while it runs follow it on this connection.
-        package func perform<T: Sendable>(_ work: @escaping @Sendable (Catalogue) throws -> T) async throws -> T {
+        package func perform<T: Sendable>(_ work: @escaping @Sendable (Project) throws -> T) async throws -> T {
             try await beginExclusive()
             defer { endExclusive() }
             return try await withCheckedThrowingContinuation { answer in
-                writer.async { [connection = Connection(catalogue: catalogue)] in
-                    answer.resume(with: Result { try work(connection.catalogue) })
+                writer.async { [connection = Connection(project: project)] in
+                    answer.resume(with: Result { try work(connection.project) })
                 }
             }
         }
     }
 }
 
-extension Catalogue.Saves {
+extension Project.Saves {
     // Native Undo can be invoked before remove() even enters SQLite.
     // Only the serial writer reads or fills the returned pages.
     package final class Removed: @unchecked Sendable {
-        fileprivate var pages: Catalogue.Removal?
+        fileprivate var pages: Project.Removal?
     }
 
     package func remove(_ photos: [Photo], undoClassic: Bool = false, restoringEdits: [Photo] = [],

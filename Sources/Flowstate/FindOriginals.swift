@@ -219,15 +219,15 @@ struct FindOriginals: View {
                 let matches: [FolderMatch]
                 var review: FolderRelocation?
                 if let root {
-                    let found = try await FolderRelocation.scan(from: root, to: folder, catalogue: lib.photos,
+                    let found = try await FolderRelocation.scan(from: root, to: folder, project: lib.photos,
                                                                 viewer: lib.worker)
                     review = found
                     matches = found.matches
                 } else if moves {
                     matches = try await FolderRecovery.reviewMoves(lib.possibleMoves, roots: lib.trackedFolders,
-                                                                   catalogue: lib.photos, viewer: lib.worker)
+                                                                   project: lib.photos, viewer: lib.worker)
                 } else {
-                    matches = try await FolderRecovery.scan(lib.sheetSelection, in: folder, catalogue: lib.photos,
+                    matches = try await FolderRecovery.scan(lib.sheetSelection, in: folder, project: lib.photos,
                                                             viewer: lib.worker)
                 }
                 try Task.checkCancellation()
@@ -251,12 +251,12 @@ struct FindOriginals: View {
         let matches = results.filter { $0.canReconnect && checked.contains($0.photo.url) }
         if locating {
             guard let relocation, relocation.matches.isEmpty || !matches.isEmpty else { return }
-            guard lib.confirmCatalogueChange() else { return }
+            guard lib.confirmProjectChange() else { return }
             lib.relocateFolder(relocation, selected: matches)
             return
         }
         guard !matches.isEmpty else { return }
-        guard lib.confirmCatalogueChange() else { return }
+        guard lib.confirmProjectChange() else { return }
         lib.reconnect(matches)
     }
 }

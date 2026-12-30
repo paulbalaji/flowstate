@@ -42,7 +42,7 @@ extension Checks {
         } catch let failure as Failure {
             try expect(failure.errorDescription == "The JPEG is damaged or incomplete.", "refuse a truncated JPEG on import")
         }
-        // Earlier catalogues can already contain a matching digest for the partial file.
+        // Earlier projects can already contain a matching digest for the partial file.
         fields["url"] = truncated.absoluteString
         fields["digest"] = SHA256.hash(data: fragment).map { String(format: "%02x", $0) }.joined()
         let partial = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))

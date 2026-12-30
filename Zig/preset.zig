@@ -1,5 +1,5 @@
 //! Preset import. The short-lived syntax tree and input can be dropped
-//! before the caller renders or copies the recipe into the catalogue.
+//! before the caller renders or copies the recipe into the project.
 const std = @import("std");
 const d = @import("develop.zig");
 const Raw = @import("raw_develop.zig").Settings;

@@ -26,9 +26,9 @@ import GrainZig
         return try workspacePhoto(url, bytes: data, width: 300, height: 200)
     }
     try prepare(&items)
-    let catalogue = try Catalogue.fixture(at: root.appending(path: "Catalogue"))
-    try catalogue.save(items)
-    let lib = try Library(catalogue: catalogue), undo = UndoManager()
+    let project = try Project.fixture(at: root.appending(path: "Catalogue"))
+    try project.save(items)
+    let lib = try Library(project: project), undo = UndoManager()
     undo.groupsByEvent = false
     lib.undo = undo
     lib.select(lib.visible[0])
@@ -57,7 +57,7 @@ import GrainZig
 }
 
 @MainActor private func edits(_ lib: Library) throws -> [Photo.ID: Edits] {
-    try Dictionary(uniqueKeysWithValues: lib.catalogue.savedPhotos().map { ($0.id, $0.edits) })
+    try Dictionary(uniqueKeysWithValues: lib.project.savedPhotos().map { ($0.id, $0.edits) })
 }
 
 @MainActor private func checkTrialExits(_ root: URL, preset: Preset, saved: Preset) throws {
@@ -75,7 +75,7 @@ import GrainZig
             let session = try begin(lib, saved)
             if hovering { lib.preview(.preset(preset)) }
             leave()
-            // Work still running must not reach the catalogue or the grid.
+            // Work still running must not reach the project or the grid.
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
             guard !undo.canUndo, try edits(lib) == before, lib.photos.allSatisfy({ before[$0.id] == $0.edits }) else {
                 throw Failure("Leaving Try with \(name) saved an edit")
@@ -176,7 +176,7 @@ import GrainZig
         ("relinked", { lib, photo in
             let next = photo.url.deletingLastPathComponent().appending(path: "Moved.jpg")
             try FileManager.default.moveItem(at: photo.url, to: next)
-            lib.applyRelinks([photo.url: try lib.catalogue.relinkForCheck(photo, to: next)])
+            lib.applyRelinks([photo.url: try lib.project.relinkForCheck(photo, to: next)])
         }),
         ("disconnected", { _, photo in try FileManager.default.removeItem(at: photo.url) }),
         ("replaced", { _, photo in try Data("something else".utf8).write(to: photo.url) }),
@@ -286,7 +286,7 @@ private func transformPreset(_ root: URL, _ name: String, _ attributes: String) 
         throw Failure("Try hid a Transform omission: \(session.partial ?? "none")")
     }
     try grouped(undo) { try applyTrialAndWait(lib) }
-    let saved = try lib.catalogue.savedPhotos()
+    let saved = try lib.project.savedPhotos()
     let scales = saved.map { $0.edits.finishing?.scale ?? 100 }, exposures = saved.map(\.edits.exposure)
     let result = "scales \(scales), exposures \(exposures), status “\(lib.status)”, checking \(session.checking)"
     guard lib.presetTrial == nil else { throw Failure("Transform Apply left Try open: \(result)") }
@@ -314,7 +314,7 @@ private func transformPreset(_ root: URL, _ name: String, _ attributes: String) 
             try stage.click("Paste")
         }
         try nextTurn("Saved \(action)")
-        guard try lib.catalogue.savedPhotos().map(\.edits) == saved.map(\.edits), lib.status.contains("left out"),
+        guard try lib.project.savedPhotos().map(\.edits) == saved.map(\.edits), lib.status.contains("left out"),
               lib.status.contains("001.jpg"), lib.status.contains("003.jpg") == (action == "Sync…") else {
             throw Failure("\(action) on a turned photo: \(lib.status)")
         }
@@ -378,9 +378,9 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         if i % 4 == 3 { photo.edits.glow = model.edits.glow; photo.edits.framing = model.edits.framing }
         return photo
     }
-    let catalogue = try Catalogue.fixture(at: root.appending(path: "Catalogue"))
-    try catalogue.save(items)
-    let lib = try Library(catalogue: catalogue), undo = UndoManager(), personal = PersonalPresets(root: root.appending(path: "Presets"))
+    let project = try Project.fixture(at: root.appending(path: "Catalogue"))
+    try project.save(items)
+    let lib = try Library(project: project), undo = UndoManager(), personal = PersonalPresets(root: root.appending(path: "Presets"))
     undo.groupsByEvent = false
     lib.undo = undo
     lib.personal = personal
@@ -431,17 +431,17 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     let folder = root.appending(path: "Try screen"), data = try Data(contentsOf: sample)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let catalogue = try Catalogue.fixture(at: folder.appending(path: "Project"))
+    let project = try Project.fixture(at: folder.appending(path: "Project"))
     let photos = try (0..<4).map { i in
         let url = folder.appending(path: "photo-\(i).jpg")
         try (data + Data([UInt8(i)])).write(to: url)
         return try workspacePhoto(url, bytes: data + Data([UInt8(i)]), width: 1600, height: 1067)
     }
-    try catalogue.save(photos)
+    try project.save(photos)
     // An edited RAW whose drive is away. Only its unedited picture is saved.
     var away = try workspacePhoto(folder.appending(path: "away.dng"), bytes: Data([9]), width: 1600, height: 1067)
     away.edits = away.initialEdits
-    let lib = try Library(catalogue: catalogue)
+    let lib = try Library(project: project)
     guard let unedited = lib.viewer.engineProxy(away) else { throw Failure("Missing preview name") }
     try data.write(to: unedited)
     away.edits.exposure = 0.5
@@ -453,8 +453,8 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     broken.edits = broken.initialEdits
     guard let camera = lib.viewer.engineProxy(broken) else { throw Failure("Missing preview name") }
     try data.write(to: camera)
-    try catalogue.save([away, broken])
-    let library = try Library(catalogue: catalogue), undo = UndoManager()
+    try project.save([away, broken])
+    let library = try Library(project: project), undo = UndoManager()
     library.personal = PersonalPresets(root: folder.appending(path: "Presets"))
     var lighter = Edits(), darker = Edits()
     (lighter.exposure, darker.exposure) = (0.5, -0.5)
@@ -760,7 +760,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
                                          windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) else { throw Failure("No event") }
     NSApp.postEvent(event, atStart: false)
     try await wait("No Undo before Try") { undo.canUndo && undo.groupingLevel == 0 }
-    try await lib.catalogue.saves.drain()
+    try await lib.project.saves.drain()
     let before = try edits(lib)
 
     // In Try, Undo would take back what came before it.
@@ -769,7 +769,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try press(6, "z", .command)
     try press(53, "\u{1b}")
     try await wait("Escape does not leave Try") { lib.presetTrial == nil }
-    try await lib.catalogue.saves.drain()
+    try await lib.project.saves.drain()
     guard lib.visible[0].rating == 3, undo.canUndo, try edits(lib) == before else { throw Failure("⌘Z in Try took back an earlier change") }
 
     // ⌘Z right after Apply takes it back, whole and alone.
@@ -782,9 +782,9 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try press(6, "z", .command)
     if lib.status != "Ready" { stale.append(lib.status) }
     let after = lib.visible.map { "\($0.edits.exposure) \($0.rating)" }
-    try await lib.catalogue.saves.drain()
+    try await lib.project.saves.drain()
     guard after == ["0.0 3", "0.0 0", "0.0 0"], undo.canUndo, undo.canRedo, try edits(lib) == before else {
-        throw Failure("⌘Z after Apply does not take back Apply alone: \(after), Undo \(undo.canUndo), Redo \(undo.canRedo), \(lib.error ?? lib.catalogueWait ?? "")")
+        throw Failure("⌘Z after Apply does not take back Apply alone: \(after), Undo \(undo.canUndo), Redo \(undo.canRedo), \(lib.error ?? lib.projectWait ?? "")")
     }
     // The menu follows, for the mouse and for later.
     try await wait("The menu stays without its Undo after Try") {

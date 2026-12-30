@@ -91,8 +91,8 @@ import SQLite3
             expected = lib.draft?.edits ?? original
         }
     }
-    let file = lib.catalogue.file, folder = file.deletingLastPathComponent(), away = root.appending(path: "Away")
-    guard tool == "mask" || expected != original, try lib.catalogue.savedPhotos()[index].edits == original else { throw Failure("No pending edit") }
+    let file = lib.project.file, folder = file.deletingLastPathComponent(), away = root.appending(path: "Away")
+    guard tool == "mask" || expected != original, try lib.project.savedPhotos()[index].edits == original else { throw Failure("No pending edit") }
     var question: NSAlert?
     var draggingAtWarning = false
     quitting.ask = {
@@ -122,7 +122,7 @@ import SQLite3
         }
         if fault == "moved", tool == "mask" {
             // A write ahead of the stroke can fail before the button comes up.
-            try lib.catalogue.saves.submit("the project") { _ in }
+            try lib.project.saves.submit("the project") { _ in }
             try waitFor("No earlier save failure") { lib.saveFailure != nil }
         }
         let reply = try request()
@@ -157,7 +157,7 @@ import SQLite3
     }
     if lib.saveFailure != nil { lib.retrySave() }
     guard try request() == .terminateNow, question == nil else { throw Failure("Cannot quit after reconnecting") }
-    let saved = try lib.catalogue.savedPhotos()[index].edits
+    let saved = try lib.project.savedPhotos()[index].edits
     guard tool == "mask" ? saved.masks != nil : saved == expected else { throw Failure("Quit lost the edit") }
 }
 
@@ -178,7 +178,7 @@ import SQLite3
     try window.click(CGPoint(x: frame.maxX - 18, y: frame.midY))
     try waitFor("No number field") { window.firstResponder is NSTextView }
     try stage.key(19, "2")
-    let folder = lib.catalogue.file.deletingLastPathComponent()
+    let folder = lib.project.file.deletingLastPathComponent()
     guard chmod(folder.path, 0o555) == 0 else { throw Failure("Cannot change permissions") }
     defer { chmod(folder.path, 0o755) }
     try stage.click("Other")
@@ -197,7 +197,7 @@ import SQLite3
     } else {
         try stage.click("Try Again")
     }
-    let saved = try lib.catalogue.savedPhotos()
+    let saved = try lib.project.savedPhotos()
     let values = saved.map { crop ? -($0.edits.framing?.angle ?? 0) : $0.edits.exposure }
     guard lib.error == nil, values == [2, 0, 2], saved.map(\.edits) == lib.photos.map(\.edits) else {
         throw Failure(lib.error ?? "Try Again didn’t save " + control + " on the original selection: \(values)")
@@ -215,10 +215,10 @@ import SQLite3
     let undo = UndoManager()
     undo.groupsByEvent = false
     lib.undo = undo
-    _ = try lib.catalogue.afterSaves()
+    _ = try lib.project.afterSaves()
     var writer: OpaquePointer?
     defer { sqlite3_close(writer) }
-    guard sqlite3_open(lib.catalogue.file.path, &writer) == SQLITE_OK,
+    guard sqlite3_open(lib.project.file.path, &writer) == SQLITE_OK,
           sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot hold the writer") }
     for (stage, code, stars) in [(first, 18, 1), (second, 19, 2), (first, 20, 3)] {
         undo.beginUndoGrouping()
@@ -230,11 +230,11 @@ import SQLite3
     guard lib.active?.rating == 2 else { throw Failure("Undo waited for a save") }
     try waitFor("A refused rating went unnoticed") { second.spoken.frame("Try Again").width > 0 }
     try second.key(53, "\u{1b}")
-    guard lib.saveFailure != nil, lib.active?.rating == 2, try lib.catalogue.load().first?.rating == 0,
+    guard lib.saveFailure != nil, lib.active?.rating == 2, try lib.project.load().first?.rating == 0,
           sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Escape lost a rating") }
     try second.click("Try Again")
-    _ = try lib.catalogue.afterSaves()
-    guard try Catalogue.fixture(at: root.appending(path: "Project")).load()[0].rating == 2 else {
+    _ = try lib.project.afterSaves()
+    guard try Project.fixture(at: root.appending(path: "Project")).load()[0].rating == 2 else {
         throw Failure("Retry replayed an older rating over Undo")
     }
 }
@@ -244,7 +244,7 @@ import SQLite3
     let lib = try localLibrary(root)
     let stage = try Stage(lib)
     defer { stage.close() }
-    let saves = try lib.catalogue.afterSaves().saves
+    let saves = try lib.project.afterSaves().saves
     let gate = DispatchSemaphore(value: 0)
     defer { gate.signal() }
     try saves.submit("the project") { _ in
@@ -263,16 +263,16 @@ import SQLite3
     try stage.key(124, "\u{f703}")
     guard lib.current == lib.photos[1].id else { throw Failure("A slow save blocked the next photo") }
     gate.signal()
-    guard try lib.catalogue.savedPhotos()[0].rating == rating, saves.notice == nil else { throw Failure("Lost a queued rating") }
+    guard try lib.project.savedPhotos()[0].rating == rating, saves.notice == nil else { throw Failure("Lost a queued rating") }
 
-    let file = lib.catalogue.file
+    let file = lib.project.file
     let moved = root.appending(path: "Away.flowstate")
     try FileManager.default.moveItem(at: file, to: moved)
     try stage.key(20, "3")
     try waitFor("No refusal for the renamed project") { stage.spoken.frame("Try Again").width > 0 }
     try FileManager.default.moveItem(at: moved, to: file)
     try stage.click("Try Again")
-    guard try lib.catalogue.savedPhotos()[1].rating == 3 else { throw Failure("Retry lost the rating after a rename") }
+    guard try lib.project.savedPhotos()[1].rating == 3 else { throw Failure("Retry lost the rating after a rename") }
 }
 
 // While the drive is stalled Return must leave the name for the next Return.
@@ -285,7 +285,7 @@ import SQLite3
     try stage.write("abc")
     guard let name = stage.typed, name.hasSuffix("abc") else { throw Failure("Could not enter a name") }
 
-    let saves = try lib.catalogue.afterSaves().saves
+    let saves = try lib.project.afterSaves().saves
     let gate = DispatchSemaphore(value: 0)
     defer { gate.signal() }
     try saves.submit("the project") { _ in
@@ -304,10 +304,10 @@ import SQLite3
     try pressReturn()
     guard lib.sheet == sheet, stage.typed == name, lib.error == nil else { throw Failure("Return lost the \(sheet) name while editing was paused") }
     gate.signal()
-    _ = try lib.catalogue.afterSaves()
+    _ = try lib.project.afterSaves()
     try nextTurn("Editing resumed")
     try pressReturn()
-    let photo = try lib.catalogue.savedPhotos()[0]
+    let photo = try lib.project.savedPhotos()[0]
     guard lib.sheet == nil, sheet == .album ? photo.albums.contains(name) : photo.snapshots?.first?.name == name else {
         throw Failure("Return did not save the \(sheet) name after editing resumed")
     }
@@ -322,7 +322,7 @@ import SQLite3
     let stage = try Stage(lib), window = stage.window
     defer { stage.close() }
     try waitFor("No Exposure slider") { stage.spoken.frame("Exposure").width > 0 }
-    let db = try lib.catalogue.afterSaves()
+    let db = try lib.project.afterSaves()
     let gate = DispatchSemaphore(value: 0)
     defer { gate.signal() }
     _ = Task {

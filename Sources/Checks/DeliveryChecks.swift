@@ -15,8 +15,8 @@ extension Checks {
               <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:HasCrop="False" \(edited ? #"c:Exposure2012="+1.50""# : "")/>
             </r:RDF>
             """
-            let project = try Catalogue.fixture(at: folder.appending(path: "Receipt-\(edited)"))
-            let journal = Catalogue.Journal(project)
+            let project = try Project.fixture(at: folder.appending(path: "Receipt-\(edited)"))
+            let journal = Project.Journal(project)
             let file = project.previews.appending(path: photo.name)
             try syntheticDNG(model: "Synthetic", at: file, xmp: xml)
             let earlier = try await engine.ingest(file)
@@ -24,10 +24,10 @@ extension Checks {
             let previous = try Data(contentsOf: file)
             let sent = try await engine.deliver(options.plan([earlier])[0], folder: out, options: options, journal: journal)
             try expect(sent.written == [copy] && sent.warnings.isEmpty, "A DNG export has a receipt")
-            let unknown = try await engine.prepareExport([photo], catalogue: [photo], folder: out, options: options)
+            let unknown = try await engine.prepareExport([photo], project: [photo], folder: out, options: options)
             try expect(unknown.replacements.isEmpty && unknown.warning?.contains("Choose Number") == true,
                        "Without a match or receipt, Replace explains how to keep both RAW files")
-            let batch = try await engine.prepareExport([photo], catalogue: [photo], folder: out, options: options, journal: journal) {
+            let batch = try await engine.prepareExport([photo], project: [photo], folder: out, options: options, journal: journal) {
                 _ in throw POSIXError(.ENOTSUP)
             }
             try expect(batch.replacements == [copy.lastPathComponent] && batch.replacedEdits == (edited ? 1 : 0),
@@ -74,9 +74,9 @@ extension Checks {
         photo.copyright = "© North Press"
         photo.editKeywords("Coast, Water, coast, Cafe\u{301}, Café, Musée", replacing: [])
         photo.editKeywords("", replacing: ["Muse\u{301}e"])
-        let catalogue = try Catalogue.fixture(at: folder.appending(path: "Credits"))
-        try catalogue.save([photo])
-        guard let saved = try catalogue.load().first else { throw Failure("Lost credited photo.") }
+        let project = try Project.fixture(at: folder.appending(path: "Credits"))
+        try project.save([photo])
+        guard let saved = try project.load().first else { throw Failure("Lost credited photo.") }
         try expect(saved.matches("press François water Cafe\u{301}") && !saved.matches("Musée") &&
                    saved.keywords == ["Coast", "Water", "Café"] && saved.keywords.last?.utf8.elementsEqual("Café".utf8) == true,
                    "catalogue preserves searchable credit, copyright and keywords")
@@ -113,7 +113,7 @@ extension Checks {
             _ = try ExportPreset.load(JSONEncoder().encode(cafe + duplicate))
             throw Failure("Loaded ambiguous export privacy settings.")
         } catch let failure as Failure where failure.errorDescription == "An export preset already has that name." {}
-        let journal = Catalogue.Journal(catalogue)
+        let journal = Project.Journal(project)
         for format in [ExportFormat.jpeg, .tiff] {
             for include in [false, true] {
                 var options = include ? reloaded[0].settings : privateSet[0].settings
@@ -207,7 +207,7 @@ extension Checks {
         let changes: [Change] = sensitive ? [.distinctCase] : [.added, .hardLink, .symbolicFile, .symbolicFolder, .relinked, .moved]
         for change in changes {
             let root = folder.appending(path: "Retry-\(change)")
-            let db = try Catalogue.fixture(at: root)
+            let db = try Project.fixture(at: root)
             let input = root.appending(path: "Source.jpg")
             let bytes = try Data(contentsOf: source.url)
             try bytes.write(to: input)
@@ -222,10 +222,10 @@ extension Checks {
             var options = ExportOptions()
             options.prefix = "Café"
             options.conflict = .replace
-            let plan = try await engine.prepareExport([photo], catalogue: [photo], folder: root, options: options) { _ in
+            let plan = try await engine.prepareExport([photo], project: [photo], folder: root, options: options) { _ in
                 throw POSIXError(.ENOTSUP)
             }
-            let journal = Catalogue.Journal(db)
+            let journal = Project.Journal(db)
             let failed = try await engine.export(plan, journal: journal)
             guard plan.replacements == [target.lastPathComponent], let retry = plan.retry(failed) else {
                 throw Failure("Missing offline replacement")
@@ -272,7 +272,7 @@ extension Checks {
 
     @MainActor static func liveOriginalChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let root = folder.appending(path: "Live")
-        let db = try Catalogue.fixture(at: root)
+        let db = try Project.fixture(at: root)
         let photos = [source] + (1...3).map { _ in source.copyVersion() }
         try db.save(photos)
         var options = ExportOptions()
@@ -284,11 +284,11 @@ extension Checks {
         let original = try Data(contentsOf: targets[1])
         var camera = try await engine.ingest(targets[1])
         // Confirmed replacements run in order, one file per progress callback.
-        let batch = try await engine.prepareExport(photos, catalogue: photos, folder: root, options: options) { _ in
+        let batch = try await engine.prepareExport(photos, project: photos, folder: root, options: options) { _ in
             throw POSIXError(.ENOTSUP)
         }
         var errorDuringChange: Error?
-        let reports = try await engine.export(batch, journal: Catalogue.Journal(db)) { count, _, _ in
+        let reports = try await engine.export(batch, journal: Project.Journal(db)) { count, _, _ in
             do {
                 switch count {
                 case 1: try db.save([camera])
@@ -313,7 +313,7 @@ extension Checks {
     @MainActor static func linkedOriginalChecks(_ source: Photo, engine: Imaging, folder: URL) async throws {
         let files = FileManager.default
         let root = folder.appending(path: "Linked")
-        let db = try Catalogue.fixture(at: root)
+        let db = try Project.fixture(at: root)
         let originals = root.appending(path: "Originals")
         try files.createDirectory(at: originals, withIntermediateDirectories: false)
         let camera = originals.appending(path: "Camera.jpg")
@@ -328,16 +328,16 @@ extension Checks {
             var options = ExportOptions()
             options.prefix = "Print"
             options.conflict = conflict
-            return try await engine.prepareExport([source], catalogue: photos, folder: root, options: options) { _ in
+            return try await engine.prepareExport([source], project: photos, folder: root, options: options) { _ in
                 throw POSIXError(.ENOTSUP)
             }
         }
         let confirmed = try await prepare(.replace)
-        // The catalogue and confirmed file stay unchanged. Only the folder
+        // The project and confirmed file stay unchanged. Only the folder
         // holding the original now points at the confirmed file.
         try files.removeItem(at: camera)
         try files.createSymbolicLink(at: camera, withDestinationURL: target)
-        let report = try await engine.export(confirmed, journal: Catalogue.Journal(db))[0]
+        let report = try await engine.export(confirmed, journal: Project.Journal(db))[0]
         try expect(try confirmed.replacements == [target.lastPathComponent] && report.written.isEmpty &&
                    report.failed == ["Print-0001.jpg · Original photo protected."] && Data(contentsOf: camera) == bytes,
                    "Replace checks for new links in a previously inspected folder")
@@ -352,7 +352,7 @@ extension Checks {
             let redirected = try await prepare(.replace)
             try files.moveItem(at: bridge, to: root.appending(path: useJournal ? "HiddenJournal" : "HiddenNoJournal"))
             try files.createSymbolicLink(at: bridge, withDestinationURL: root)
-            let protected = try await engine.export(redirected, journal: useJournal ? Catalogue.Journal(db) : nil)[0]
+            let protected = try await engine.export(redirected, journal: useJournal ? Project.Journal(db) : nil)[0]
             try expect(try redirected.replacements == [target.lastPathComponent] && protected.written.isEmpty &&
                        protected.failed == ["Print-0001.jpg · Original photo protected."] && Data(contentsOf: camera) == bytes,
                        "Replace protects a linked original after its target directory moves")
@@ -369,8 +369,8 @@ extension Checks {
             try expect(failure.errorDescription == "Cannot replace files because the photos in “Originals” could not be checked.",
                        "Replace refuses when a folder can be searched but not listed")
         }
-        let skipped = try await engine.export(prepare(.skip), journal: Catalogue.Journal(db))[0]
-        let numbered = try await engine.export(prepare(.number), journal: Catalogue.Journal(db))[0]
+        let skipped = try await engine.export(prepare(.skip), journal: Project.Journal(db))[0]
+        let numbered = try await engine.export(prepare(.number), journal: Project.Journal(db))[0]
         try expect(try skipped.skipped == ["Print-0001.jpg · " + ExportConflict.skipped] &&
                    numbered.written == [root.appending(path: "Print-0001-2.jpg")] && Data(contentsOf: camera) == bytes,
                    "Skip and Add a number still deliver safely without listing the folder")
@@ -382,7 +382,7 @@ extension Checks {
         let files = FileManager.default
         for raw in [false, true] {
             let root = folder.appending(path: "Misplaced-\(raw)")
-            let db = try Catalogue.fixture(at: root)
+            let db = try Project.fixture(at: root)
             func make(_ name: String) throws -> URL {
                 let url = root.appending(path: name, directoryHint: .isDirectory)
                 try files.createDirectory(at: url, withIntermediateDirectories: false)
@@ -402,16 +402,16 @@ extension Checks {
             try bytes.write(to: twin)
             let first = try await engine.ingest(shoot), second = try await engine.ingest(later)
             let third = try await engine.ingest(twin), version = first.copyVersion()
-            let catalogue = [first, second, third, version]
-            try db.save(catalogue)
+            let project = [first, second, third, version]
+            try db.save(project)
             func export(_ photo: Photo) async throws -> (asked: [String], report: DeliveryReport) {
                 var options = ExportOptions()
                 options.format = raw ? .raw : .jpeg
                 options.conflict = .replace
-                let batch = try await engine.prepareExport([photo], catalogue: catalogue, folder: chosen, options: options) {
+                let batch = try await engine.prepareExport([photo], project: project, folder: chosen, options: options) {
                     try FileManager.default.removeItem(at: $0)
                 }
-                return (batch.replacements, try await engine.export(batch, journal: Catalogue.Journal(db))[0])
+                return (batch.replacements, try await engine.export(batch, journal: Project.Journal(db))[0])
             }
             let target = chosen.appending(path: name)
             // An earlier export makes way for the same photo and for another one.
@@ -435,14 +435,14 @@ extension Checks {
         let before = shoot.appending(path: "Print-0001.jpg"), after = chosen.appending(path: "Print-0001.jpg")
         var options = ExportOptions()
         options.prefix = "Print"
-        let firstExport = try await engine.prepareExport([source], catalogue: [source], folder: shoot, options: options)
+        let firstExport = try await engine.prepareExport([source], project: [source], folder: shoot, options: options)
         let firstReport = try await engine.export(firstExport)[0]
         try expect(firstReport.written == [before], "An earlier flowstate export is the original in the moved-photo check")
         let bytes = try Data(contentsOf: before)
         let photos = [source, try await engine.ingest(before)]
         try files.moveItem(at: before, to: after)
         options.conflict = .replace
-        let batch = try await engine.prepareExport([source], catalogue: photos, folder: chosen, options: options)
+        let batch = try await engine.prepareExport([source], project: photos, folder: chosen, options: options)
         let report = try await engine.export(batch)[0]
         try expect(try batch.replacements.isEmpty && report.written.isEmpty &&
                    report.skipped == ["Print-0001.jpg · Original photo protected."] && Data(contentsOf: after) == bytes,
@@ -464,7 +464,7 @@ extension Checks {
         options.prefix = "Job"
         options.conflict = .replace
         func prepare(_ others: [Photo] = [], _ directory: URL? = nil) async throws -> DeliveryBatch {
-            try await engine.prepareExport([source], catalogue: others, folder: directory ?? root, options: options)
+            try await engine.prepareExport([source], project: others, folder: directory ?? root, options: options)
         }
         let original = try Data(contentsOf: source.url)
         for hard in [false, true] {
@@ -513,7 +513,7 @@ extension Checks {
         try expect(try refused[0].failed == stale[0].failed && Data(contentsOf: existing) == Data([9]),
                    "retry cannot replace a file that appeared after confirmation")
         let saved = root.appending(path: "previous")
-        let clash = try await engine.prepareExport([source], catalogue: [], folder: root, options: options) { url in
+        let clash = try await engine.prepareExport([source], project: [], folder: root, options: options) { url in
             try FileManager.default.moveItem(at: url, to: saved)
             // The new file must already be present when the previous one goes to Trash.
             guard try Data(contentsOf: existing).count > 500 else { throw Failure("Empty destination") }
@@ -526,7 +526,7 @@ extension Checks {
         let second = root.appending(path: "next.jpg")
         try original.write(to: second)
         let next = try await engine.ingest(second)
-        let batch = try await engine.prepareExport([source, next], catalogue: [], folder: root, options: options) { _ in
+        let batch = try await engine.prepareExport([source, next], project: [], folder: root, options: options) { _ in
             throw POSIXError(.ENOTSUP)
         }
         let stopped = try await Task {
@@ -551,7 +551,7 @@ extension Checks {
         let last = Data("most recent".utf8)
         try last.write(to: existing)
         let numberedBytes = try Data(contentsOf: numbered[0].written[0])
-        let noTrash = try await engine.prepareExport([source], catalogue: [], folder: root, options: options) { _ in
+        let noTrash = try await engine.prepareExport([source], project: [], folder: root, options: options) { _ in
             throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: ".Trashes/501"])
         }
         let kept = try await engine.export(noTrash)[0]

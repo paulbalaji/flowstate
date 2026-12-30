@@ -48,8 +48,8 @@ extension Library {
     init(_ library: Library, receipts: OriginalAudit.Receipts) {
         self.library = library
         self.receipts = receipts
-        discovery = FolderDiscovery(excluding: library.catalogue.previews)
-        audit = OriginalAudit(cache: library.catalogue.previews, project: library.catalogue.file, receipts: receipts)
+        discovery = FolderDiscovery(excluding: library.project.previews)
+        audit = OriginalAudit(cache: library.project.previews, project: library.project.file, receipts: receipts)
         orientation = NotificationCenter.default.addObserver(forName: OriginalAudit.Orientation.verified, object: nil, queue: nil) { [weak self] note in
             guard let update = note.object as? OriginalAudit.Orientation else { return }
             Task { @MainActor in
@@ -136,7 +136,7 @@ extension Library {
                 // scan but before the watch starts would be missed by both.
                 await watch?.value
                 try Task.checkCancellation()
-                let removed = try await library.catalogue.saves.perform { try $0.removedOriginals() }
+                let removed = try await library.project.saves.perform { try $0.removedOriginals() }
                 while !Task.isCancelled {
                     let changes = try await discovery.scan(roots: roots, photos: photos, removed: removed)
                     guard !Task.isCancelled, let self, let library = self.library else { return }

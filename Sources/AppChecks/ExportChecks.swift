@@ -106,7 +106,7 @@ private enum ExportExit: String, CaseIterable {
         options.conflict = .number
         var plan: Result<DeliveryBatch.Previous, Error>?
         Task {
-            do { plan = .success(try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos, folder: folder, options: options).previous) }
+            do { plan = .success(try await lib.worker.prepareExport(lib.selection, project: lib.photos, folder: folder, options: options).previous) }
             catch { plan = .failure(error) }
         }
         try waitFor("No export destination") { plan != nil }

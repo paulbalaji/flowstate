@@ -24,7 +24,7 @@ struct CollectionPanel: View {
                         }
                 }
                 ForEach(lib.savedFilters, id: \.name) { saved in
-                    // No number. It would mean searching the whole catalogue after every change.
+                    // No number. It would mean searching the whole project after every change.
                     SidebarRow(title: saved.name, symbol: "magnifyingglass", selected: lib.smartCollection == saved) { lib.recall(saved) }
                         .help("Smart collection. Searches all photos for " + saved.name)
                         .contextMenu { Button("Delete Smart Collection") { lib.deleteFilter(saved) } }

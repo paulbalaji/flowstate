@@ -1,4 +1,4 @@
-//! Called inside the catalogue's existing transactions. Only a rendering
+//! Called inside the project's existing transactions. Only a rendering
 //! upgrade or a new-version save creates the table, never opening v4.
 const std = @import("std");
 const c = @import("sqlite");
@@ -124,7 +124,7 @@ pub const Reader = struct {
 };
 
 // Write back only the new suffix. Existing nodes are immutable and
-// verified on read. A racing writer is rejected by Catalogue.begin.
+// verified on read. A racing writer is rejected by Project.begin.
 pub fn save(db: ?*c.sqlite3, books: []const *const Book) !void {
     if (c.sqlite3_exec(db, schema, null, null, null) != c.SQLITE_OK) return error.BrushTable;
     if (books.len == 0) return;

@@ -4,7 +4,7 @@ import os
 // Writes preview files and removes the ones they replace. Projects share the
 // folder, and one can be on a drive that is offline now. Apart from the space limit, only two kinds go:
 // the same picture under an earlier name, and one that an edit since this
-// catalogue opened drew and replaced.
+// project opened drew and replaced.
 package final class SavedPreviews: Sendable {
     package let folder: URL
     private let isAlone: @Sendable () -> Bool

@@ -9,7 +9,7 @@ package struct ExportPreset: Codable, Sendable {
 
     private static func key(_ name: String) throws -> String {
         guard !name.isEmpty, !name.utf8.contains(0) else { throw invalid }
-        return name.folding(options: .caseInsensitive, locale: nil).catalogueText
+        return name.folding(options: .caseInsensitive, locale: nil).projectText
     }
 
     package static func load(_ data: Data) throws -> [ExportPreset] {

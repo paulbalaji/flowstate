@@ -44,7 +44,7 @@ extension Library {
 
     private func setTrackedFolders(_ roots: [URL]) {
         do {
-            try catalogue.saves.submit("the tracked folders") { try $0.saveTrackedFolders(roots) }
+            try project.saves.submit("the tracked folders") { try $0.saveTrackedFolders(roots) }
             trackedFolders = roots
             newPhotos = []
             possibleMoves = []
@@ -75,7 +75,7 @@ extension Library {
     func relocateFolder(_ review: FolderRelocation, selected: [FolderMatch]) {
         run { [self] in
             status = "Verifying folder…"
-            let result = try await catalogue.relocateFolder(review, selected: selected)
+            let result = try await project.relocateFolder(review, selected: selected)
             trackedFolders = result.folders
             applyRelinks(result.families)
             status = "Tracking \(review.destination.lastPathComponent) · Reconnected \(result.families.count)"

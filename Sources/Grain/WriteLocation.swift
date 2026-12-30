@@ -37,14 +37,14 @@ struct WriteLocation: Codable, Sendable {
     // Without an identifier, another drive could be using the same path.
     var reconnected: Bool { uuid != nil && !disconnected }
 
-    func catalogueFailure(_ db: OpaquePointer?) -> Failure {
-        let message = String(cString: sg_catalogue_error(db))
-        let code = sg_catalogue_errno(db)
-        return Failure(reason(code, underlying: message, catalogue: true) ?? message)
+    func projectFailure(_ db: OpaquePointer?) -> Failure {
+        let message = String(cString: sg_project_error(db))
+        let code = sg_project_errno(db)
+        return Failure(reason(code, underlying: message, project: true) ?? message)
     }
 
     func exportFailure(_ error: Error) -> String {
-        // A catalogue failure already refers to its own volume.
+        // A project failure already refers to its own volume.
         if error is Failure { return error.localizedDescription }
         let native = error as NSError
         let cause = native.userInfo[NSUnderlyingErrorKey] as? NSError ?? native
@@ -57,34 +57,34 @@ struct WriteLocation: Codable, Sendable {
             default: break
             }
         }
-        return reason(code, underlying: native.description, catalogue: false) ?? error.localizedDescription
+        return reason(code, underlying: native.description, project: false) ?? error.localizedDescription
     }
 
-    private func reason(_ code: Int32, underlying: String, catalogue: Bool) -> String? {
+    private func reason(_ code: Int32, underlying: String, project: Bool) -> String? {
         let problem: String
         // SQLite may omit errno for a failed journal open.
         var space = statfs()
-        // A catalogue write can fail on the workspace actor. Use its saved
+        // A project write can fail on the workspace actor. Use its saved
         // volume name and SQLite errno there, never probe the drive again.
         let probe = !Thread.isMainThread
         if code == ENODEV || code == ENXIO || (probe && disconnected) {
             // A remount can change a FAT32 identifier or leave a stale
             // folder handle even when the drive has the same identifier.
-            problem = !catalogue && probe && mounted != nil
+            problem = !project && probe && mounted != nil
                 ? "“\(name)” was disconnected. Start the export again."
                 : "“\(name)” is disconnected. Reconnect it and try again."
-        } else if code == ENOSPC || code == EDQUOT || (probe && catalogue && statfs(folder.path, &space) == 0 && space.f_bavail == 0) {
+        } else if code == ENOSPC || code == EDQUOT || (probe && project && statfs(folder.path, &space) == 0 && space.f_bavail == 0) {
             problem = "“\(name)” is full. Free up space and try again."
         } else if code == EACCES || code == EPERM || code == EROFS {
             problem = "Can’t write to “\(folder.lastPathComponent)” on “\(name)”. Check write permissions or choose another folder."
-        } else if code == ENAMETOOLONG, !catalogue {
+        } else if code == ENAMETOOLONG, !project {
             problem = "The file name is too long. Choose a short prefix for the exported files."
         } else {
             return nil
         }
         Logger(subsystem: "com.paulbalaji.flowstate", category: "Storage")
             .error("Write to \(folder.path) failed (errno \(code)): \(underlying)")
-        return problem + (catalogue ? " Your previous edits are safe. No partial changes were saved." :
+        return problem + (project ? " Your previous edits are safe. No partial changes were saved." :
                                       " Originals are safe. No partial file was exported.")
     }
 }

@@ -104,7 +104,7 @@ package actor FolderDiscovery {
         return offline
     }
 
-    /// `removed` holds the contents that were taken out of the catalogue. They are not new either.
+    /// `removed` holds the contents that were taken out of the project. They are not new either.
     package func scan(roots: [URL], photos: [Photo], removed: Set<String> = []) throws -> FolderChanges {
         try Task.checkCancellation()
         var known = Set<PathKey>(), formats = Set<String>()
@@ -137,7 +137,7 @@ package actor FolderDiscovery {
         }
 
         // Retain only hashes used in this pass. No hash is needed for an
-        // existing path, or for a format the catalogue never held.
+        // existing path, or for a format the project never held.
         var verified = [FileStamp: String]()
         func digest(_ url: URL, _ stamp: FileStamp) throws -> String {
             if let cached = verified[stamp] ?? hashes[stamp] {

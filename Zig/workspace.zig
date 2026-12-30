@@ -68,7 +68,7 @@ export fn sg_end_tools(s: *Workspace) void {
     s.masking = false;
 }
 
-// Buttons and keys feed the same reducer. No catalogue or platform callbacks
+// Buttons and keys feed the same reducer. No project or platform callbacks
 // occur while mutating the value, so the host observes one complete change.
 export fn sg_workspace_send(s: *Workspace, cmd: shortcut.Command) bool {
     return send(s, cmd);

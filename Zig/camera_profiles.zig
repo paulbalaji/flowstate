@@ -110,7 +110,7 @@ const zr_donor = Profile{
 pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, dng, arw, nef, cr2, cr3, raf };
 
 pub const Calibration = struct {
-    // Catalogue identity is a shortlist, never proof a file can be read.
+    // Project identity is a shortlist, never proof a file can be read.
     model: []const u8 = "",
     format: []const u8 = "",
     converted_dng: bool = false,

@@ -127,7 +127,7 @@ test "JPEG search ignores invalid ceilings and uninitialised calls" {
     try std.testing.expectEqual(0, sg_jpeg_next(&search, false));
 }
 
-// Catalogue keywords are flat. One field edits the shared set, leaving
+// Project keywords are flat. One field edits the shared set, leaving
 // individual photos' other keywords intact in a mixed selection.
 pub export fn sg_delivery_keywords(existing: [*:0]const u8, shared: [*:0]const u8, edited: [*:0]const u8, out: [*]u8) usize {
     var used: usize = 0;
@@ -163,7 +163,7 @@ test "editing shared keywords drops only the removed shared terms" {
 }
 
 // The host supplies filesystem facts. Only an ordinary, single-link file
-// outside the catalogue may be replaced, and only after confirmation.
+// outside the project may be replaced, and only after confirmation.
 pub export fn sg_delivery_conflict(number: bool, replace: bool, exists: bool, original: bool, single_file: bool) c_int {
     if (!exists and !original) return 0;
     if (number) return 1;

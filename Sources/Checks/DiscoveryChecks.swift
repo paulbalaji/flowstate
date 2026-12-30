@@ -43,7 +43,7 @@ extension Checks {
         try jpeg.prefix(200).write(to: incoming)
         let writing = try await discovery.scan(roots: roots, photos: rows)
         let matches = try await FolderRecovery.reviewMoves(writing.possibleMoves, roots: [watched, nested, watched],
-                                                          catalogue: rows, viewer: viewer)
+                                                          project: rows, viewer: viewer)
         try expect(writing.settling && writing.additions.isEmpty && writing.possibleMoves.map(\.id) == [master.id] &&
                    matches.count == 1 && matches[0].status == .ambiguous && Set(matches[0].candidates) == [moved, duplicate],
                    "a writing file waits while both possible moves route to one missing master")
@@ -53,7 +53,7 @@ extension Checks {
         try await expectError("a stalled partial JPEG cannot be imported") { try await discovery.validateAddition(incoming) }
         try await expectError("a move candidate cannot be approved as an addition") { try await discovery.validateAddition(moved) }
 
-        // Reusing the catalogue path does not create an import. The missing
+        // Reusing the project path does not create an import. The missing
         // content still belongs to recovery until the original returns.
         try jpeg.write(to: source)
         try jpeg.write(to: incoming)

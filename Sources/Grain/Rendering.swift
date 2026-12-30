@@ -3,10 +3,10 @@ import Foundation
 import GrainZig
 
 // Which renderer a photo's edits were made with. Version numbers are saved in
-// catalogues, so never reuse one.
+// projects, so never reuse one.
 package struct Rendering: Codable, Hashable, Sendable {
     // The only version this build draws. Raising it moves every photo when its
-    // catalogue opens. See Catalogue.loadUpdated. Older builds then refuse to open it.
+    // project opens. See Project.loadUpdated. Older builds then refuse to open it.
     package static let current = 1 + updates.count
 
     /// Which photos may look different since each version, from version 2 on.
@@ -44,7 +44,7 @@ package struct Rendering: Codable, Hashable, Sendable {
                 return (0..<repairs.count).contains { sg_spots_item(spots, $0, &item) && item.opacity > 0 }
             }) == true
         },
-        // 8, in 0.11.0. The catalogue knows the camera even offline, but cannot tell which photos have bright blues.
+        // 8, in 0.11.0. The project knows the camera even offline, but cannot tell which photos have bright blues.
         { photo, _ in
             if photo.isRaw {
                 if photo.camera.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "ILCE-7M4" { return true }
@@ -114,7 +114,7 @@ extension Photo {
     fileprivate var showsAnotherPart: Bool {
         guard edits.finishing != nil else { return false }
         let size = uprightSize, sideways = CGSize(width: size.height, height: size.width)
-        // The catalogue may not know yet which way up the photo is. Its original can be away.
+        // The project may not know yet which way up the photo is. Its original can be away.
         return (exifOrientation ?? orientationRead == nil ? [size, sideways] : [size]).contains { size in
             (try? edits.withEngineSettings(edge: 0, geometryOnly: true) {
                 sg_develop_moved(Int(size.width), Int(size.height), $0, UInt32(renderingVersion))

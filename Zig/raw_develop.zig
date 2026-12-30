@@ -1062,7 +1062,7 @@ fn profileTone(exposure_ev: f64, lift_shadows: bool, samples: *profile.Response)
 }
 
 // First measured high ISO where averaging before the profile shifts
-// either treatment by over one sRGB code on average. Use catalogue ISO only to shortlist
+// either treatment by over one sRGB code on average. Use project ISO only to shortlist
 // grid candidates. The decoders read the original sensitivity.
 pub export fn sg_raw_needs_fit(frame: ?*const Prepared, iso: f64) bool {
     const f = frame orelse return iso >= 800;

@@ -4,7 +4,7 @@ import GrainZig
 import UniformTypeIdentifiers
 
 // A URL alone would drop a virtual copy into a collection as its master.
-// Keep the catalogue identity local and retain file URL support for Finder.
+// Keep the project identity local and retain file URL support for Finder.
 struct CollectionItem: Codable, Transferable {
     let id: Photo.ID
     let url: URL
@@ -46,7 +46,7 @@ enum Sheet: String, CaseIterable, Identifiable {
 
 @MainActor @Observable
 final class Library {
-    let catalogue: Catalogue
+    let project: Project
     let viewer: Imaging
     private(set) var worker: Imaging
     private let model: PhotoModel
@@ -378,7 +378,7 @@ final class Library {
         saveGesture(active, draft.edits)
     }
 
-    // A gesture already in progress needs only the catalogue. A drive can
+    // A gesture already in progress needs only the project. A drive can
     // disappear before release, even while a draft pauses the monitor.
     func saveGesture(_ photo: Photo, _ edits: Edits, removingLastSample: Bool = false) {
         guard edits != photo.edits else { return }
@@ -815,11 +815,11 @@ final class Library {
     private func latest(_ photo: Photo) -> Photo { model.find(photo.id).map { photos[$0] } ?? photo }
     private var sheetRevision: Int?
 
-    func confirmCatalogueChange() -> Bool {
+    func confirmProjectChange() -> Bool {
         let revision = sheetRevision
         sheet = nil
         do {
-            guard catalogue.saves.revision == revision else {
+            guard project.saves.revision == revision else {
                 throw Failure("The project changed. Check the photos and try again.")
             }
             return true
@@ -854,7 +854,7 @@ final class Library {
             case .album, .smart, .rename, .savePreset, .renamePreset, .snapshot: sheetField = WorkspaceKeys.Typing(keyboard)
             default: sheetField = nil
             }
-            sheetRevision = sheet == .removePhoto || sheet == .findOriginals ? catalogue.saves.revision : nil
+            sheetRevision = sheet == .removePhoto || sheet == .findOriginals ? project.saves.revision : nil
             // An import or a menu command can change the selection behind a dialogue.
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
@@ -909,7 +909,7 @@ final class Library {
     var progressMessage: String {
         if job != nil, let message = driveWait.message { return message }
         guard !reportedMissing.isEmpty, saveFailure == nil, !canRetryGesture else { return status }
-        return status + (catalogue.saves.hasPendingChanges ? " Saving…" : " Your edits are saved.")
+        return status + (project.saves.hasPendingChanges ? " Saving…" : " Your edits are saved.")
     }
 
     @ObservationIgnored private var showingImportReceipt = false
@@ -950,7 +950,7 @@ final class Library {
     }
     /// Find Exported Edit says this about one photo only.
     @ObservationIgnored var matchStatus: String?
-    private(set) var upgrade: Catalogue.Upgrade?
+    private(set) var upgrade: Project.Upgrade?
     private var pendingBalances = [String: [Int]]()
     @ObservationIgnored private var unorientedCopies = [URL: [Int]]()
 
@@ -958,7 +958,7 @@ final class Library {
         do {
             // The previous version’s position is reachable only through this notice.
             savePosition()
-            try catalogue.saves.submit("the project update") { try $0.dismissUpgrade() }
+            try project.saves.submit("the project update") { try $0.dismissUpgrade() }
             upgrade = nil
         } catch { self.error = error.localizedDescription }
     }
@@ -995,7 +995,7 @@ final class Library {
     enum ErrorButton { case discard, confirm }
     var errorButton: ErrorButton?
     private var message: String?
-    var saveFailure: String? { catalogue.saves.failure }
+    var saveFailure: String? { project.saves.failure }
     private var finishingPress = false
     var error: String? {
         get { finishingPress ? message : saveFailure ?? message }
@@ -1007,7 +1007,7 @@ final class Library {
     func retrySave() {
         error = nil
         retryGesture()
-        catalogue.saves.retry()
+        project.saves.retry()
         if let createAfterRetry, error == nil {
             self.createAfterRetry = nil
             createAfterRetry()
@@ -1016,7 +1016,7 @@ final class Library {
 
     private func save(_ changes: [Photo]) throws {
         guard let first = changes.first else { return }
-        try catalogue.saves.submit(first.name, finishingGesture: savingGesture || finishingPress) { try $0.save(changes) }
+        try project.saves.submit(first.name, finishingGesture: savingGesture || finishingPress) { try $0.save(changes) }
     }
     @ObservationIgnored var monitor: OriginalMonitor?
     private(set) var originalIssues = [URL: OriginalIssue]()
@@ -1042,10 +1042,10 @@ final class Library {
 
     func applyDNGUpdates(_ updates: [URL: OriginalAudit.Update]) async throws -> Bool {
         guard !updates.isEmpty else { return false }
-        try await Catalogue.Saves.verifyDNG(updates)
+        try await Project.Saves.verifyDNG(updates)
         guard !closed, !Task.isCancelled else { return false }
         let slots = photos.indices.filter { updates[photos[$0].url] != nil }
-        let changes = try catalogue.saves.dng(updates, for: slots.map { photos[$0] })
+        let changes = try project.saves.dng(updates, for: slots.map { photos[$0] })
         guard !changes.isEmpty else { return false }
         let changed = zip(slots, changes).contains { photos[$0].digest != $1.digest }
         for (slot, photo) in zip(slots, changes) { photos[slot] = photo }
@@ -1247,21 +1247,21 @@ final class Library {
 
     private static let warmPreview = Task.detached(priority: .utility) { sg_metal_warm() }
 
-    convenience init(catalogue: Catalogue) throws {
-        guard !catalogue.saves.running else { throw Failure("Wait for the project to finish saving before reopening it.") }
-        try self.init(catalogue: catalogue, loaded: catalogue.loadUpdated(), folders: catalogue.trackedFolders(), filters: catalogue.savedFilters())
+    convenience init(project: Project) throws {
+        guard !project.saves.running else { throw Failure("Wait for the project to finish saving before reopening it.") }
+        try self.init(project: project, loaded: project.loadUpdated(), folders: project.trackedFolders(), filters: project.savedFilters())
     }
 
     // Prepare the parent folders and the rows that refer to them together,
-    // before Projects hands the catalogue to the main actor.
+    // before Projects hands the project to the main actor.
     struct InitialIndex {
         var folders = FolderIndex()
         let model = PhotoModel()
         let position: ProjectPosition?
 
-        init(_ catalogue: Catalogue, _ photos: [Photo]) {
-            position = ProjectPosition.read(catalogue)
-            if let change = catalogue.upgrade {
+        init(_ project: Project, _ photos: [Photo]) {
+            position = ProjectPosition.read(project)
+            if let change = project.upgrade {
                 model.updated = IndexSet(change.slots)
                 model.rawReview = IndexSet(change.rawReview)
             }
@@ -1272,16 +1272,16 @@ final class Library {
         }
     }
 
-    init(catalogue: Catalogue, loaded: [Photo], folders: [URL], filters: [SavedFilter], prepared: InitialIndex? = nil,
+    init(project: Project, loaded: [Photo], folders: [URL], filters: [SavedFilter], prepared: InitialIndex? = nil,
          memory: UInt64 = ProcessInfo.processInfo.physicalMemory) {
         _ = Self.warmPreview
-        let initial = prepared ?? InitialIndex(catalogue, loaded)
+        let initial = prepared ?? InitialIndex(project, loaded)
         self.folders = initial.folders
         model = initial.model
-        self.catalogue = catalogue
-        viewer = Imaging(previews: catalogue.previews, memory: memory)
-        upgrade = catalogue.upgrade
-        worker = Imaging(previews: catalogue.previews, memory: memory)
+        self.project = project
+        viewer = Imaging(previews: project.previews, memory: memory)
+        upgrade = project.upgrade
+        worker = Imaging(previews: project.previews, memory: memory)
         trackedFolders = folders
         savedFilters = filters
         let position = initial.position
@@ -1294,7 +1294,7 @@ final class Library {
             filter = position.filter
         }
         photos = loaded
-        catalogue.saves.refused = { [weak self] in
+        project.saves.refused = { [weak self] in
             guard let self else { return }
             errorButton = nil
             // A modal message between mouse down and mouse up steals a button
@@ -1367,7 +1367,7 @@ final class Library {
     }
 
     func index(initial: Bool = false, moved: Bool = false, changed: [Int] = [], restoring: [UInt64]? = nil) {
-        // Compare keeps catalogue positions. Undo can remove a copy or insert it again.
+        // Compare keeps project positions. Undo can remove a copy or insert it again.
         // Discarding unfinished additions only removes newly appended slots.
         if moved && incoming == nil { comparison = nil }
         let photos = self.photos
@@ -1441,7 +1441,7 @@ final class Library {
 
     private func persist(_ updated: [SavedFilter]) {
         do {
-            try catalogue.saves.submit("the collection") { try $0.saveFilters(updated) }
+            try project.saves.submit("the collection") { try $0.saveFilters(updated) }
             savedFilters = updated
         } catch { self.error = error.localizedDescription }
     }
@@ -1717,7 +1717,7 @@ final class Library {
             return photo.url == update.url && photo.digest == update.digest && photo.needsVerifiedOrientation
         }
         guard !slots.isEmpty else { return }
-        let changes = try catalogue.saves.orientation(update, for: slots.map { photos[$0] })
+        let changes = try project.saves.orientation(update, for: slots.map { photos[$0] })
         for (slot, photo) in zip(slots, changes) {
             photos[slot] = photo
             if let source = copied?.source, source.id == photo.id, source.digest == photo.digest {
@@ -1817,7 +1817,7 @@ final class Library {
     }
 
     func mark(_ update: (inout Photo.Mark) -> Void, on targets: Set<Photo.ID>? = nil) {
-        guard canChangeSelection, !catalogue.saves.paused else { return }
+        guard canChangeSelection, !project.saves.paused else { return }
         let slots = model.positions(targets ?? markTargets)
         guard !slots.isEmpty else { return }
         // Unfinished Add rows may need inserting or withdrawing. Keep mixed
@@ -1839,7 +1839,7 @@ final class Library {
         burstOffer = nil
         do {
             let records = slots.map { photos[$0] }
-            try catalogue.saves.submit(records[0].name) { try $0.saveMarks(marks, in: records) }
+            try project.saves.submit(records[0].name) { try $0.saveMarks(marks, in: records) }
         } catch {
             status = "Ready"
             self.error = "Changes weren’t saved. " + error.localizedDescription
@@ -2195,22 +2195,22 @@ final class Library {
         }
     }
 
-    private static let catalogueAction = "Project Change"
+    private static let projectAction = "Project Change"
     private(set) var historyRevision = 0
     @ObservationIgnored private var ownUndoStep = false
     var editingText = false
     private static let exportWait = "Finish exporting first"
-    var catalogueWait: String? {
+    var projectWait: String? {
         if sheet == .export || replacement != nil { return Self.exportWait }
         return job == nil ? nil : jobWait
     }
     private var jobWait: String?
 
-    // Keep the standard Edit menu and text responder except when a catalogue
+    // Keep the standard Edit menu and text responder except when a project
     // action is at the top of either stack. The action itself checks again.
-    func waitsForCatalogue(redo: Bool) -> Bool {
+    func waitsForProject(redo: Bool) -> Bool {
         _ = historyRevision
-        return (redo ? undo?.redoActionName : undo?.undoActionName) == Self.catalogueAction
+        return (redo ? undo?.redoActionName : undo?.undoActionName) == Self.projectAction
     }
 
     // Give provisional edits separate targets so UndoManager can drop
@@ -2237,7 +2237,7 @@ final class Library {
         undo?.groupsByEvent = true
     }
 
-    func registerUndo(catalogueChange: Bool = false, pending: PhotoModel.Inverse? = nil,
+    func registerUndo(projectChange: Bool = false, pending: PhotoModel.Inverse? = nil,
                       _ action: @escaping @MainActor (Library) throws -> Void) {
         edited()
         let target: AnyObject = pending ?? self
@@ -2252,7 +2252,7 @@ final class Library {
                 // Native Undo can also arrive through the responder chain.
                 if library.holdingDrag { library.cancelHeldDrag() }
                 do {
-                    if catalogueChange, let reason = library.catalogueWait { throw Failure(reason) }
+                    if projectChange, let reason = library.projectWait { throw Failure(reason) }
                     try action(library)
                     library.editCheck &+= 1
                 } catch { library.error = error.localizedDescription }
@@ -2264,18 +2264,18 @@ final class Library {
                 // Dismissing the error moves the failed group back without writing.
                 undo.registerUndo(withTarget: target) { [weak library] _ in
                     MainActor.assumeIsolated {
-                        library?.registerUndo(catalogueChange: catalogueChange, pending: pending, action)
+                        library?.registerUndo(projectChange: projectChange, pending: pending, action)
                     }
                 }
                 undo.setActionName(undo.isUndoing ? "Retry Undo" : "Retry Redo")
             }
         }
-        undo?.setActionName(catalogueChange ? Self.catalogueAction : "")
+        undo?.setActionName(projectChange ? Self.projectAction : "")
         historyRevision &+= 1
     }
 
     @ObservationIgnored private var jobGeneration = 0
-    @ObservationIgnored private var journal: Catalogue.Journal?
+    @ObservationIgnored private var journal: Project.Journal?
     @ObservationIgnored var workingFile: String?
     /// Photos an export or a copy has yet to finish, for the question before quitting.
     var unfinished: UnfinishedWork?
@@ -2285,11 +2285,11 @@ final class Library {
     @ObservationIgnored private var wasMonitoring = false
 
     /// The only way to another project. Once this is true, no job of this one runs or starts any more,
-    /// and the catalogue refuses whatever still comes in from elsewhere.
+    /// and the project refuses whatever still comes in from elsewhere.
     func close() -> Bool {
         guard job == nil, !presenting, !drafting, keepEverything() else { return false }
         masks.cancelSubject()
-        catalogue.saves.sealed = true
+        project.saves.sealed = true
         wasMonitoring = monitor != nil
         stopMonitoring()
         closed = true
@@ -2300,17 +2300,17 @@ final class Library {
     func reopen() {
         // From work that was refused in the meantime.
         error = nil
-        if !catalogue.saves.running {
-            do { try catalogue.hold(false) } catch { self.error = error.localizedDescription }
+        if !project.saves.running {
+            do { try project.hold(false) } catch { self.error = error.localizedDescription }
         }
         closed = false
-        catalogue.saves.sealed = false
+        project.saves.sealed = false
         if wasMonitoring { startMonitoring() }
     }
 
     /// `finally` runs however the operation ends, and still belongs to the job.
     func run(wait: String? = nil, work: UnfinishedWork? = nil, finally: @escaping @MainActor () async -> Void = {}, _ operation: @escaping @MainActor () async throws -> Void) {
-        guard job == nil, !closed, !catalogue.saves.sealed else { return }
+        guard job == nil, !closed, !project.saves.sealed else { return }
         burstOffer = nil
         jobWait = wait
         unfinished = work
@@ -2380,8 +2380,8 @@ final class Library {
         jobWait = nil
         unfinished = nil
         let adding = incoming?.copied == false
-        catalogue.saves.finishAdding()
-        worker = Imaging(previews: catalogue.previews, memory: viewer.memory)
+        project.saves.finishAdding()
+        worker = Imaging(previews: project.previews, memory: viewer.memory)
         exporting = [:]
         exportOutcomes = [:]
         if incoming != nil {
@@ -2419,7 +2419,7 @@ final class Library {
         run { [self] in
             workingFile = file.lastPathComponent
             status = "Verifying \(file.lastPathComponent)…"
-            let family = try await catalogue.relinkInWorkspace(photo, to: file)
+            let family = try await project.relinkInWorkspace(photo, to: file)
             applyRelinks([photo.url: family])
             status = "Reconnected \(file.lastPathComponent)"
         }
@@ -2430,7 +2430,7 @@ final class Library {
         run { [self] in
             workingFile = matches.count == 1 ? matches[0].photo.name : nil
             status = "Verifying originals…"
-            let families = try await catalogue.relinkInWorkspace(matches)
+            let families = try await project.relinkInWorkspace(matches)
             applyRelinks(families)
             status = families.count == 1 ? "Reconnected 1 original" : "Reconnected \(families.count.formatted()) originals"
         }
@@ -2483,7 +2483,7 @@ final class Library {
         var queue = JobQueue(count: files.count)
         let generation = jobGeneration
         var listed = [Photo]()
-        defer { if generation == jobGeneration { catalogue.saves.finishAdding() } }
+        defer { if generation == jobGeneration { project.saves.finishAdding() } }
         func finishListing() {
             let discard = listed.compactMap { model.find($0.id) }.filter { i in
                 photos[i].needsDetails && !photos[i].hasPendingEdits && draft?.id != photos[i].id
@@ -2505,9 +2505,9 @@ final class Library {
                 defer { arrivals.yield(remaining.startIndex) }
                 guard let first = rows.first else { continue }
                 guard rows.allSatisfy({ model.find($0.id) == nil }) else { throw Failure("A photo is already in the project.") }
-                try await catalogue.saves.drain()
+                try await project.saves.drain()
                 try Task.checkCancellation()
-                try catalogue.reserveOrder(rows)
+                try project.reserveOrder(rows)
                 let show = listed.isEmpty && follow()
                 if show {
                     clearFilters()
@@ -2578,7 +2578,7 @@ final class Library {
                     }
                     let details = try await viewer.admitReference(pending)
                     let currentStamp: FileStamp? = if pending.pendingStamp == nil { try await EngineQueue.stamp(pending) } else { stamp }
-                    try await catalogue.saves.drain()
+                    try await project.saves.drain()
                     try Task.checkCancellation()
                     guard let i = model.find(pending.id), photos[i].digest == pending.digest, photos[i].pendingStamp == pending.pendingStamp,
                           currentStamp == stamp else {
@@ -2592,7 +2592,7 @@ final class Library {
                         slots.append(slot)
                     }
                     let family = slots.map { details.restoringChanges(from: photos[$0]) }
-                    try catalogue.save(family, admission: pending.digest)
+                    try project.save(family, admission: pending.digest)
                     for (slot, photo) in zip(slots, family) {
                         if current == photo.id { endPreview() }
                         photos[slot] = photo
@@ -2792,7 +2792,7 @@ final class Library {
             @MainActor func opening(_ i: Int) {
                 guard i < ready.count, generation == jobGeneration else { return }
                 let file = ready[i].source
-                // A review only counts once the whole batch is in the catalogue.
+                // A review only counts once the whole batch is in the project.
                 if !reviewing { unfinished?.left = ready.count - i }
                 workingFile = file.lastPathComponent
                 status = "Opening \((i + 1).formatted()) of \(ready.count.formatted())  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left == 0 ? "" : ", \(photoCountLabel(left)) failed"))
@@ -2814,16 +2814,16 @@ final class Library {
                             return false
                         }
                         if !reviewing {
-                            try await catalogue.saves.drain()
+                            try await project.saves.drain()
                             try Task.checkCancellation()
-                            try catalogue.admit(photo)
+                            try project.admit(photo)
                             photos.append(photo)
                         }
                         return true
                     }
                     guard generation == jobGeneration else { return false }
                     // Two reviewed sources can recover the same checked copy
-                    // before the batch has reached the catalogue.
+                    // before the batch has reached the project.
                     guard let photo, added.insert(photo.url).inserted else { return true }
                     if reviewing { reviewed.append(photo); return true }
                     if first == nil {
@@ -2851,15 +2851,15 @@ final class Library {
                 guard generation == jobGeneration else { return }
                 if let initial = reviewed.first {
                     // Stop keeps copies already checked by this review.
-                    try await catalogue.saves.drain()
+                    try await project.saves.drain()
                     guard generation == jobGeneration else { return }
-                    try catalogue.save(reviewed, admission: "")
+                    try project.save(reviewed, admission: "")
                     accepted()
                     photos.append(contentsOf: reviewed)
                     first = initial
                     index()
                     let ids = try model.identities(reviewed.map(\.id))
-                    registerUndo(catalogueChange: true) { try $0.removeVersions(ids, review: true) }
+                    registerUndo(projectChange: true) { try $0.removeVersions(ids, review: true) }
                 }
                 unfinished = nil
                 if folder == nil {
@@ -2900,7 +2900,7 @@ final class Library {
                 status = (omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · ")
                     + (new.isEmpty ? "Checked again, nothing new to copy." : (omitted.isEmpty && new.count > 1 ? "All " : "") + photoCountLabel(new.count) + " copied and checked\(drives).")
                 if failures.isEmpty, let parent {
-                    try catalogue.saves.submit("the import destination") { try $0.remember(parent, for: photographer) }
+                    try project.saves.submit("the import destination") { try $0.remember(parent, for: photographer) }
                 }
             }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
@@ -2971,7 +2971,7 @@ final class Library {
         let targets = selection
         run(wait: Self.exportWait, work: UnfinishedWork(left: targets.count, total: targets.count)) { [self] in
             status = "Checking export folder…"
-            let prepared = try await worker.prepareExport(targets, catalogue: photos, repeating: previous, journal: Catalogue.Journal(catalogue))
+            let prepared = try await worker.prepareExport(targets, project: photos, repeating: previous, journal: Project.Journal(project))
             try Task.checkCancellation()
             status = "Ready"
             guard let batch = prepared else {
@@ -3030,7 +3030,7 @@ final class Library {
         if batch.options.format != .raw { batch.options.action.remember() }
         try Task.checkCancellation()
         let generation = jobGeneration
-        journal = Catalogue.Journal(catalogue)
+        journal = Project.Journal(project)
         exporting = Dictionary(batch.photoIDs.map { ($0, .waiting) }) { first, _ in first }
         defer {
             if generation == jobGeneration {
@@ -3240,7 +3240,7 @@ extension Library {
             if scope == .duplicates { scope = .all }
             if model.find(copy.id, visible: true) != nil { select(copy) }
             let ids = try model.identities([copy.id])
-            registerUndo(catalogueChange: true) { try $0.removeVersions(ids) }
+            registerUndo(projectChange: true) { try $0.removeVersions(ids) }
             if let change, let notice = Preset.transformNotice([(copy.name, change.omitted)]) { status = notice }
         } catch { self.error = error.localizedDescription }
     }
@@ -3254,7 +3254,7 @@ extension Library {
     func confirmRemoval() {
         guard sheet == .removePhoto else { return }
         let items = sheetSelection
-        guard confirmCatalogueChange() else { return }
+        guard confirmProjectChange() else { return }
         do { try removeVersions(model.identities(items.map(\.id))) }
         catch { self.error = error.localizedDescription }
     }
@@ -3268,7 +3268,7 @@ extension Library {
         let copyOnly = removed.count == 1 && first.virtualCopy != nil
         let parent = copyOnly && model.find(parentKey) != nil ? try model.identities([parentKey]).first : nil
         let histories = removed.map { model.history($0.id) ?? [] }
-        let saved = try catalogue.saves.remove(removed, forgetting: review)
+        let saved = try project.saves.remove(removed, forgetting: review)
         let survivors = photos.count - removed.count
         let updated = model.updated.intersection(IndexSet(slots))
         let rawReview = model.rawReview.intersection(IndexSet(slots))
@@ -3288,7 +3288,7 @@ extension Library {
         }
         index(moved: true)
         monitor?.request()
-        registerUndo(catalogueChange: true) { library in
+        registerUndo(projectChange: true) { library in
             var records = removed
             var existing = library.model.find(parentKey)
             if review {
@@ -3322,7 +3322,7 @@ extension Library {
             guard records.allSatisfy({ $0.virtualCopy == nil || library.model.find($0.id) == nil }) else {
                 throw Failure("This virtual copy is already in the project.")
             }
-            try library.catalogue.saves.restore(saved, as: records)
+            try library.project.saves.restore(saved, as: records)
             if !copyOnly, let existing {
                 library.model.remove([existing])
                 library.photos.remove(at: existing)
@@ -3340,7 +3340,7 @@ extension Library {
             }
             if library.model.find(records[0].id, visible: true) != nil { library.select(records[0]) }
             library.monitor?.request()
-            library.registerUndo(catalogueChange: true) { try $0.removeVersions(ids, review: review) }
+            library.registerUndo(projectChange: true) { try $0.removeVersions(ids, review: review) }
         }
     }
 
@@ -3583,7 +3583,7 @@ extension Library {
         sheet = .classicImport
         run(wait: "Finish reading the Lightroom catalogue first") { [self] in
             do {
-                let plan = try await catalogue.reviewClassic(url, existing: photos)
+                let plan = try await project.reviewClassic(url, existing: photos)
                 try Task.checkCancellation()
                 classicPlan = plan
             } catch {
@@ -3603,7 +3603,7 @@ extension Library {
                 updated = plan.updates.isEmpty ? [] : try model.identities(plan.updates.map(\.id))
                 changes = try classicChanges(updated, plan.updates)
                 prior = changes.map { photos[$0.0] }
-                try await catalogue.importClassic(plan) { classicProgress = $0 }
+                try await project.importClassic(plan) { classicProgress = $0 }
             } catch {
                 classicPlan = nil
                 sheet = nil
@@ -3614,7 +3614,7 @@ extension Library {
             photos.append(contentsOf: plan.photos)
             index(changed: changes.map(\.0))
             let ids = plan.photos.isEmpty ? [] : try model.identities(plan.photos.map(\.id))
-            registerUndo(catalogueChange: true) { try $0.undoClassic(ids, updated: updated, prior: prior, before: before) }
+            registerUndo(projectChange: true) { try $0.undoClassic(ids, updated: updated, prior: prior, before: before) }
             classicDone = true
             status = photoCountLabel(plan.count, verb: "Imported")
         }
@@ -3661,7 +3661,7 @@ extension Library {
         let records = slots.map { photos[$0] }
         let changes = try classicChanges(updated, prior)
         let transferred = changes.map { photos[$0.0] }
-        let saved = try catalogue.saves.remove(records, undoClassic: true, restoringEdits: changes.map(\.1))
+        let saved = try project.saves.remove(records, undoClassic: true, restoringEdits: changes.map(\.1))
         for (slot, photo) in changes { photos[slot] = photo }
         if !slots.isEmpty {
             model.remove(slots)
@@ -3673,19 +3673,19 @@ extension Library {
         select(before.selected, current: before.current)
         startMonitoring()
         status = "Import undone"
-        registerUndo(catalogueChange: true) { library in
+        registerUndo(projectChange: true) { library in
             guard slots.isEmpty || start <= library.photos.count && records.allSatisfy({ library.model.find($0.id) == nil }) else {
                 throw Failure("A photo is already in this project.")
             }
             let redo = try library.classicChanges(updated, transferred)
-            try library.catalogue.saves.restore(saved, as: records, reapplyingEdits: redo.map(\.1))
+            try library.project.saves.restore(saved, as: records, reapplyingEdits: redo.map(\.1))
             for (slot, photo) in redo { library.photos[slot] = photo }
             if !redo.isEmpty { library.index(changed: redo.map(\.0)) }
             if !slots.isEmpty {
                 library.photos.insert(contentsOf: records, at: start)
                 library.index(moved: true, changed: slots, restoring: ids)
             }
-            library.registerUndo(catalogueChange: true) { try $0.undoClassic(ids, updated: updated, prior: prior, before: before) }
+            library.registerUndo(projectChange: true) { try $0.undoClassic(ids, updated: updated, prior: prior, before: before) }
             library.startMonitoring()
             library.resumeAdding()
         }

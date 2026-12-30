@@ -58,7 +58,7 @@ struct FrontWall: View {
         guard CGImageDestinationFinalize(destination) else { throw Failure("No thumbnail") }
         return photo
     }
-    for (i, file) in files.enumerated() { try Catalogue.project(file, cache: home, create: true).save(i == 0 ? photos : [photos[i]]) }
+    for (i, file) in files.enumerated() { try Project.open(file, cache: home, create: true).save(i == 0 ? photos : [photos[i]]) }
 
     let projects = Projects(), front = Front()
     // Two pixels in the corner of the screen, because a window outside it doesn’t scroll.

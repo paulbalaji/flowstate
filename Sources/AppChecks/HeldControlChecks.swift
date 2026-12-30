@@ -265,11 +265,11 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             for direction in [1, 1, -1, -1, -1, 1] where !left.isEmpty {
                 for slider in try sliders() where slider.row?.enabled == true && (direction < 0 || left.contains(slider.name)) {
                     // Setup steps every slider in one turn, faster than the window can acknowledge saves.
-                    if lib.catalogue.saves.paused { _ = try lib.catalogue.afterSaves() }
+                    if lib.project.saves.paused { _ = try lib.project.afterSaves() }
                     slider.row?.step(direction, photo.id == second.id, false)
                     left.removeAll { $0 == slider.name }
                 }
-                _ = try lib.catalogue.afterSaves()
+                _ = try lib.project.afterSaves()
                 try update()
             }
             guard left.isEmpty else { throw Failure("Never enabled: \(left)") }
@@ -470,7 +470,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         try update()
         let after = lib.photos.map(\.edits)
         guard lib.draft == nil, lib.stagedMasks == nil, lib.heal.staged == nil, !lib.masks.sliding, !lib.holdingDrag else { throw Failure("something stays staged") }
-        guard try lib.catalogue.savedPhotos().map(\.edits) == after else { throw Failure("the catalogue differs from the screen") }
+        guard try lib.project.savedPhotos().map(\.edits) == after else { throw Failure("the catalogue differs from the screen") }
         // A brush or a new gradient only becomes an edit on release.
         guard kept && (canvas || lib.photos[0].id == first.id && control.name.hasPrefix("Crop")) ? after[0] != before[0] : after[0] == (kept ? held : before[0]) else {
             throw Failure(kept ? "the drag is lost: \(try changes(held, after[0])) from \(try changes(after[0], held))" : "the drag is saved: \(try changes(before[0], after[0]))")

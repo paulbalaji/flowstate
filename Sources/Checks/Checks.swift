@@ -46,7 +46,7 @@ import UniformTypeIdentifiers
         let out = root.appending(path: "Output")
         for dir in [card, out] { try manager.createDirectory(at: dir, withIntermediateDirectories: true) }
         defer { try? manager.removeItem(at: root) }
-        let library = try Catalogue.fixture(at: root.appending(path: ".library"))
+        let library = try Project.fixture(at: root.appending(path: ".library"))
         let engine = Imaging(previews: library.previews)
         let input = card.appending(path: "sample.JPG")
         let flat = card.appending(path: "plain.jpg")
@@ -149,7 +149,7 @@ import UniformTypeIdentifiers
         photo.flag = .pick
         photo.albums.insert("Trip")
         try library.save([photo])
-        let reopened = try Catalogue.fixture(at: root.appending(path: ".library")).load()
+        let reopened = try Project.fixture(at: root.appending(path: ".library")).load()
         try expect(reopened.count == 3 && reopened.first?.edits == photo.edits && reopened.first?.rating == 4
                    && reopened.first?.flag == .pick && reopened.first?.matches("trip") == true, "catalogue round trip and upsert")
         let preview = try await engine.preview(photo, edge: 500)
@@ -233,9 +233,9 @@ import UniformTypeIdentifiers
         large.edits.exposure = 1
         var proofs = ExportOptions()
         proofs.longEdge = 2048
-        let heavy = try await engine.prepareExport([small, large, jpeg], catalogue: [], folder: folder, options: proofs)
+        let heavy = try await engine.prepareExport([small, large, jpeg], project: [], folder: folder, options: proofs)
         small.edits.exposure = 1
-        let light = try await engine.prepareExport([large, small, jpeg], catalogue: [], folder: folder, options: proofs)
+        let light = try await engine.prepareExport([large, small, jpeg], project: [], folder: folder, options: proofs)
         try expect(heavy.count == 2 && heavy.workers(memory: 8 << 30) == 1 && light.workers(memory: 8 << 30) == 2,
                    "a 60 MP pair limits concurrency only when rendering its edited RAW")
         try await checkJPEGSize(engine: engine, jpeg: jpeg, dng: dng, folder: folder)
@@ -435,7 +435,7 @@ import UniformTypeIdentifiers
         let monoPair = try paired.plan([renderedSibling, negative])
         let mono = try await engine.deliver(monoPair[0], folder: folder, options: paired)
         try expect(mono.failed.count == 1 && mono.written.isEmpty, "dormant B&W Mix on JPEG keeps the Monochrome RAW")
-        let changed = try await engine.prepareExport([jpeg, dng], catalogue: [], folder: folder, options: options)
+        let changed = try await engine.prepareExport([jpeg, dng], project: [], folder: folder, options: options)
         let partial = try await engine.export(changed)[0]
         try expect(try partial.renderedFile?.verifiedURL() == partial.written.first && partial.written.count == 1 && partial.failed.count == 1 &&
                    !FileManager.default.fileExists(atPath: folder.appending(path: "changed-0001.DNG").path),
@@ -561,7 +561,7 @@ import UniformTypeIdentifiers
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        try await checks(root, Imaging(previews: try Catalogue.fixture(at: root.appending(path: ".library")).previews))
+        try await checks(root, Imaging(previews: try Project.fixture(at: root.appending(path: ".library")).previews))
     }
 
     static func pictureChecks() async throws {

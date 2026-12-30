@@ -592,7 +592,7 @@ package actor Imaging {
         _ = try saveThumbnail(image, for: photo)
     }
 
-    // Add can publish the catalogue and its thumbnails before making the
+    // Add can publish the project and its thumbnails before making the
     // same profile previews as Copy. Never write edits under a neutral key.
     package func saveLoupe(_ photo: Photo) async throws {
         try await withPhoto(photo, .preview) { try await saveAdmittedLoupe(photo) }
@@ -1204,7 +1204,7 @@ package actor Imaging {
     }
 
     package nonisolated func canEdit(_ photo: Photo, issue: OriginalIssue?) -> Bool {
-        // Until the audit reports a problem, an upgraded RAW can take catalogue
+        // Until the audit reports a problem, an upgraded RAW can take project
         // edits without waiting for its original or its first thumbnail.
         if photo.isRaw, photo.rendering?.earlier != nil, issue != nil { return false }
         return engineFailure(photo) == nil && !photo.pendingBalance &&

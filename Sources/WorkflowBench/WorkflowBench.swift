@@ -121,7 +121,7 @@ private func run(_ directory: URL, verify: Bool) async throws {
         try manager.createDirectory(at: directory, withIntermediateDirectories: false)
         try chart.write(to: source, options: .withoutOverwriting)
     }
-    let db = try Catalogue.project(verify ? copy : project, cache: scratch, create: !verify)
+    let db = try Project.open(verify ? copy : project, cache: scratch, create: !verify)
     let engine = Imaging(previews: db.previews)
     let input = digest(chart)
     var times = [String: Timing]()

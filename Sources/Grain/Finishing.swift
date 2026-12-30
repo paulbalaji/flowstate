@@ -16,7 +16,7 @@ package enum GrainType: String, Codable, CaseIterable, Sendable {
     case standard = "Standard", speckled = "Speckled", coarse = "Coarse", nightColour = "Night Colour"
 }
 
-// Catalogues saved before the grain picker have only the three sliders.
+// Projects saved before the grain picker have only the three sliders.
 private extension KeyedDecodingContainer {
     func decode(_ type: GrainType.Type, forKey key: Key) throws -> GrainType {
         try decodeIfPresent(type, forKey: key) ?? .standard

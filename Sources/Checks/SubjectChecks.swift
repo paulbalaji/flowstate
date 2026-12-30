@@ -10,7 +10,7 @@ extension Checks {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appending(path: "Subject.flowstate")
-        let library = try Catalogue.project(file, cache: folder, create: true)
+        let library = try Project.open(file, cache: folder, create: true)
         let engine = Imaging(previews: folder)
         let source = folder.appending(path: "flat.jpg")
         try fixture(at: source, stripes: false)
@@ -27,13 +27,13 @@ extension Checks {
         photo.edits.masks = try MaskSet.apply(.slide(mask: 0, slider: exposure, -2), to: subject(nil)).record
         let count = "SELECT count(*) FROM brush_nodes WHERE kind=1"
         try run(file, "CREATE TRIGGER stop AFTER UPDATE ON photos WHEN (SELECT count(*) FROM brush_nodes WHERE kind=1)=1 BEGIN SELECT RAISE(ABORT,'stop'); END")
-        let blocked = try Catalogue.project(file, cache: folder)
+        let blocked = try Project.open(file, cache: folder)
         do { try blocked.save([photo]); throw Failure("Expected the photo update to fail") }
         catch let error as Failure where error.localizedDescription == "stop" {
             print("PASS Subject save rolls back on photo failure")
         }
         try run(file, "DROP TRIGGER stop")
-        let writable = try Catalogue.project(file, cache: folder)
+        let writable = try Project.open(file, cache: folder)
         try expect(try text(file, count) == "0" && writable.load()[0].edits == neutral.edits, "no partial Subject save")
         try writable.save([photo])
         let originalFrame = try await engine.preview(photo, edge: 0)
@@ -54,7 +54,7 @@ extension Checks {
         try brush.input(CGPoint(x: 800, y: 300), in: CGSize(width: 900, height: 600))
         let gpu = try brush.preview(edge: 0), fit = try brush.preview(edge: 315)
         photo = try brush.lift(in: writable)
-        let reopened = try Catalogue.project(file, cache: folder)
+        let reopened = try Project.open(file, cache: folder)
         photo = try reopened.load()[0]
         let cpu = try await engine.preview(photo, edge: 0)
         try await compareCanvas([(gpu, cpu), (fit, try await engine.preview(photo, edge: 315))], clipping: false)
@@ -68,15 +68,15 @@ extension Checks {
         try reopened.save([copy])
         let backup = folder.appending(path: "Backup.flowstate"), restored = folder.appending(path: "Restore.flowstate")
         try await reopened.backup(to: backup)
-        try await Catalogue.restore(from: backup, to: restored)
-        let archive = try Catalogue.project(restored, cache: folder)
+        try await Project.restore(from: backup, to: restored)
+        let archive = try Project.open(restored, cache: folder)
         let restoredCopy = try archive.load()[1]
         let turned = try await engine.preview(restoredCopy, edge: 0)
         try await compareCanvas([(try await engine.canvas(restoredCopy, revision: 2), turned)], clipping: false)
         let pixels = try codes(turned)
         try expect(try text(restored, count) == "1" && restoredCopy.edits == copy.edits && turned.height == 720 && turned.width == 480 &&
                    pixels[4 * (30 * 480 + 60)] > pixels[4 * (680 * 480 + 60)], "one stored Subject follows crop, turn and inversion through backup")
-        let upgraded = try Catalogue.project(backup, cache: folder, rendering: Rendering.current + 1)
+        let upgraded = try Project.open(backup, cache: folder, rendering: Rendering.current + 1)
         _ = try upgraded.loadUpdated()
         var snapshot = try upgraded.load()[1]
         guard let edits = snapshot.rendering?.earlier?.edits else { throw Failure("Missing earlier edits") }
@@ -118,7 +118,7 @@ extension Checks {
             defer { try? FileManager.default.removeItem(at: folder) }
             let engine = Imaging(previews: folder)
             let project = folder.appending(path: "Photo.flowstate")
-            let library = try Catalogue.project(project, cache: folder, create: true)
+            let library = try Project.open(project, cache: folder, create: true)
             let url = URL(fileURLWithPath: file).standardizedFileURL
             var photo = try await engine.ingest(url)
             if index == 0 {
@@ -147,7 +147,7 @@ extension Checks {
             try library.save([photo, copy])
             let backup = folder.appending(path: "Backup.flowstate")
             try await library.backup(to: backup)
-            let reopened = try Catalogue.project(backup, cache: folder).load()[1]
+            let reopened = try Project.open(backup, cache: folder).load()[1]
             let actual = try codes(await engine.preview(reopened, edge: 384))
             let bytes = try text(backup, "SELECT length(stroke) FROM brush_nodes WHERE kind=1")
             try expect(actual == expected && actual != base, "\(photo.name) Subject survives save, backup and virtual copy (\(bytes) bytes)")

@@ -19,7 +19,7 @@ package enum FolderRecovery {
 
     // Keep the original review scope, but never let the background monitor's
     // earlier view of the disk decide which files are unique now.
-    package static func reviewMoves(_ selection: [Photo], roots: [URL], catalogue: [Photo],
+    package static func reviewMoves(_ selection: [Photo], roots: [URL], project: [Photo],
                                     viewer: Imaging) async throws -> [FolderMatch] {
         try Task.checkCancellation()
         guard !roots.isEmpty else { throw Failure("No folders are being tracked.") }
@@ -50,17 +50,17 @@ package enum FolderRecovery {
         let volumes = try directories()
         let files = try snapshot()
         // A registered path cannot be offered. Check it for matching content
-        // if the catalogue expects that digest or it could duplicate a free
+        // if the project expects that digest or it could duplicate a free
         // candidate. Avoid rereading an entire shoot of unrelated RAW files.
         let requested = Set(selection.map(\.digest))
         var registered = [PathKey: String]()
-        for photo in catalogue { registered[PathKey(photo.url.path)] = photo.digest }
+        for photo in project { registered[PathKey(photo.url.path)] = photo.digest }
         let sizes = Set(files.compactMap { registered[PathKey($0.key.path)] == nil ? $0.value.size : nil })
         let candidates = files.compactMap { url, stamp -> URL? in
             if let digest = registered[PathKey(url.path)], !requested.contains(digest), !sizes.contains(stamp.size) { return nil }
             return url
         }.sorted { $0.path < $1.path }
-        let matches = try await scan(selection, candidates: candidates, catalogue: catalogue)
+        let matches = try await scan(selection, candidates: candidates, project: project)
         // An added duplicate or a removed drive during hashing invalidates
         // the whole review. A retry will start with a fresh snapshot.
         guard try snapshot() == files, try directories() == volumes else {
@@ -72,20 +72,20 @@ package enum FolderRecovery {
 
     // Nonisolated async work stays off the workspace actor. Cache hashes only
     // within this scan, including originals found again in the search folder.
-    package static func scan(_ selection: [Photo], in folder: URL, catalogue: [Photo],
+    package static func scan(_ selection: [Photo], in folder: URL, project: [Photo],
                              viewer: Imaging) async throws -> [FolderMatch] {
-        try await scan(selection, catalogue: catalogue) {
+        try await scan(selection, project: project) {
             guard folder.isFileURL, try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
             else { throw Failure("Choose a folder to search.") }
             return try await viewer.files(in: [folder])
         }
     }
 
-    package static func scan(_ selection: [Photo], candidates: [URL], catalogue: [Photo]) async throws -> [FolderMatch] {
-        try await scan(selection, catalogue: catalogue) { candidates }
+    package static func scan(_ selection: [Photo], candidates: [URL], project: [Photo]) async throws -> [FolderMatch] {
+        try await scan(selection, project: project) { candidates }
     }
 
-    private static func scan(_ selection: [Photo], catalogue: [Photo],
+    private static func scan(_ selection: [Photo], project: [Photo],
                              files: @Sendable () async throws -> [URL]) async throws -> [FolderMatch] {
         try Task.checkCancellation()
         var hashes = [FileStamp: String]()
@@ -172,9 +172,9 @@ package enum FolderRecovery {
                 owners[stamp.identity] = index
             }
 
-            // Check every catalogue path without probing unrelated volumes.
+            // Check every project path without probing unrelated volumes.
             // On case-sensitive disks similar spellings can be distinct files.
-            for photo in catalogue {
+            for photo in project {
                 try Task.checkCancellation()
                 let path = photo.url.path
                 if let index = paths[PathKey(path)] {

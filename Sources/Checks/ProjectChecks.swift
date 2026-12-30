@@ -11,10 +11,10 @@ extension Checks {
         let bytes = try Data(contentsOf: sample.url)
         let bad = root.appending(path: "Other.flowstate")
         try bytes.write(to: bad)
-        try await expectError("reject unrelated file") { _ = try Catalogue.project(bad, cache: cache) }
-        try await expectError("new project cannot overwrite") { _ = try Catalogue.project(bad, cache: cache, create: true) }
+        try await expectError("reject unrelated file") { _ = try Project.open(bad, cache: cache) }
+        try await expectError("new project cannot overwrite") { _ = try Project.open(bad, cache: cache, create: true) }
         try expect(try Data(contentsOf: bad) == bytes, "failed project open and creation preserve unrelated file")
-        try await expectError("missing project fails") { _ = try Catalogue.project(a, cache: cache) }
+        try await expectError("missing project fails") { _ = try Project.open(a, cache: cache) }
         try expect(!manager.fileExists(atPath: a.path), "opening a missing project does not create one")
 
         for suffix in ["-journal", "-wal", "-shm"] {
@@ -22,7 +22,7 @@ extension Checks {
             let contents = Data("recovery".utf8)
             try contents.write(to: leftover)
             do {
-                _ = try Catalogue.project(a, cache: cache, create: true)
+                _ = try Project.open(a, cache: cache, create: true)
                 throw Failure("New Project reused a recovery file")
             } catch let error as Failure {
                 try expect(try error.errorDescription == "A project recovery file already exists here. Choose a new name."
@@ -45,12 +45,12 @@ extension Checks {
         one.photographer = "Test"
         two.rating = 2
         two.edits.exposure = -0.75
-        try Catalogue.project(a, cache: cache, create: true).save([one])
-        try Catalogue.project(b, cache: cache, create: true).save([two])
+        try Project.open(a, cache: cache, create: true).save([one])
+        try Project.open(b, cache: cache, create: true).save([two])
         try manager.moveItem(at: a, to: moved)
         try manager.removeItem(at: cache)
-        let reopened = try Catalogue.project(moved, cache: cache)
-        let other = try Catalogue.project(b, cache: cache)
+        let reopened = try Project.open(moved, cache: cache)
+        let other = try Project.open(b, cache: cache)
         guard let left = try reopened.load().first, let right = try other.load().first else {
             throw Failure("Missing project records")
         }
@@ -65,7 +65,7 @@ extension Checks {
         let preview = try await engine.preview(left, edge: 200)
         try expect(preview.width == 200, "rebuild disposable previews after moving project")
 
-        let stale = try Catalogue.project(moved, cache: cache)
+        let stale = try Project.open(moved, cache: cache)
         var stalePhoto = try stale.load()[0]
         stalePhoto.flag = .reject
         var newer = left
@@ -77,16 +77,16 @@ extension Checks {
         try expect(try reopened.load().first?.rating == 3, "preserve edits after stale writer rejected")
         let filters = [SavedFilter(name: "Picks", stars: 3)]
         try reopened.saveFilters(filters)
-        try expect(try Catalogue.project(moved, cache: cache).savedFilters().first?.stars == 3 &&
+        try expect(try Project.open(moved, cache: cache).savedFilters().first?.stars == 3 &&
                    other.savedFilters().isEmpty, "saved filters stay in their own project")
         try await expectError("reject stale saved filters") { try stale.saveFilters([]) }
         let file = root.appending(path: "Metadata.json")
-        try Catalogue.exportMetadata([left, right], filters: filters, to: file)
-        let snapshot = try JSONDecoder().decode(Catalogue.Snapshot.self, from: Data(contentsOf: file))
+        try Project.exportMetadata([left, right], filters: filters, to: file)
+        let snapshot = try JSONDecoder().decode(Project.Snapshot.self, from: Data(contentsOf: file))
         try expect(snapshot.version == 1 && snapshot.filters.first?.name == "Picks" && snapshot.photos.count == 2 && snapshot.photos[0].albums == one.albums
                    && snapshot.photos[0].photographer == one.photographer && snapshot.photos[0].edits == one.edits
                    && snapshot.photos[1].digest == sample.digest && snapshot.photos[1].edits == two.edits,
                    "portable JSON contains references, metadata and all edit groups")
-        try await expectError("metadata export cannot overwrite") { try Catalogue.exportMetadata([], filters: [], to: file) }
+        try await expectError("metadata export cannot overwrite") { try Project.exportMetadata([], filters: [], to: file) }
     }
 }

@@ -12,9 +12,9 @@ extension Checks {
         try files.createDirectory(at: cache, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
         try await clockRecognition(folder)
-        let project = folder.appending(path: "Studio.flowstate")
-        let catalogue = try Catalogue.project(project, cache: folder, create: true)
-        let viewer = Imaging(previews: catalogue.previews)
+        let projectFile = folder.appending(path: "Studio.flowstate")
+        let project = try Project.open(projectFile, cache: folder, create: true)
+        let viewer = Imaging(previews: project.previews)
         let source = folder.appending(path: "first-original.jpg")
         let twin = folder.appending(path: "second-original.jpg")
         try fixture(at: source, stripes: true)
@@ -29,7 +29,7 @@ extension Checks {
         proof.edits.exposure = -1
         let duplicate = try await viewer.ingest(twin)
         let rows = [master, proof, duplicate]
-        try catalogue.save(rows)
+        try project.save(rows)
 
         guard let stamp = try FileStamp(source) else { throw Failure("Missing original after Add") }
         let fresh = OriginalAudit(cache: cache, receipts: [source: (stamp, master.digest)])
@@ -81,9 +81,9 @@ extension Checks {
         try bytes.write(to: twin)
         try expect(try await audit.review(rows).issues == [source: .offline], "returning a file clears only its own issue")
 
-        try await catalogue.relink(proof, to: moved)
+        try await project.relink(proof, to: moved)
         try changed.write(to: source)
-        let reopened = try Catalogue.project(project, cache: folder).load()
+        let reopened = try Project.open(projectFile, cache: folder).load()
         let current = try await audit.review(reopened).issues
         try expect(reopened.map(\.url) == [moved, moved, twin] && current.isEmpty,
                    "a reused path cannot keep a stale warning after the family reconnects")
@@ -98,7 +98,7 @@ extension Checks {
     }
 
     @MainActor private static func clockRecognition(_ folder: URL) async throws {
-        let db = try Catalogue.fixture(at: folder.appending(path: "Clock"))
+        let db = try Project.fixture(at: folder.appending(path: "Clock"))
         let audit = OriginalAudit(cache: db.previews)
         let engine = Imaging(previews: db.previews)
         let file = folder.appending(path: "Clock.dng")
@@ -122,7 +122,7 @@ extension Checks {
         let known = try await ImportedPhotos.find([moved], in: saved, audit: audit, onCard: { _ in false }) { _, _ in }
         try expect(known[moved]?.url == file, "Already in recognises a corrected RAW by its original checksum")
         try FileManager.default.removeItem(at: file)
-        let matches = try await FolderRecovery.scan([photo], candidates: [moved], catalogue: saved)
+        let matches = try await FolderRecovery.scan([photo], candidates: [moved], project: saved)
         let moves = try await VerifiedMove.verify([(photo, moved)])
         try expect(matches.first?.candidates == [moved] && matches.first?.canReconnect == true && moves.count == 1, "Locate finds the photo after a clock change")
         let linked = try await db.relink(photo, to: moved)
@@ -134,10 +134,10 @@ extension Checks {
             options.format = format
             options.conflict = .replace
             options.longEdge = 1024
-            let batch = try await engine.prepareExport([source], catalogue: db.load(), folder: output, options: options) {
+            let batch = try await engine.prepareExport([source], project: db.load(), folder: output, options: options) {
                 try FileManager.default.removeItem(at: $0)
             }
-            return try await engine.export(batch, journal: Catalogue.Journal(db))[0]
+            return try await engine.export(batch, journal: Project.Journal(db))[0]
         }
         var version = linked[0]
         TimeCorrection.shift(seconds: 3600).apply(to: &version)
@@ -158,7 +158,7 @@ extension Checks {
         // One earlier pair, with and without picture checksums for the other photos.
         // Half share a second with no settings. The others differ in ISO.
         func clockBytes(_ count: Int, pictures: Bool = true, foreign: Bool = false) async throws -> Int {
-            var catalogue = [version]
+            var project = [version]
             var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(version)) as? [String: Any] ?? [:]
             for i in 1..<count {
                 record["url"] = elsewhere.appending(path: "Other-\(i).dng").absoluteString
@@ -167,7 +167,7 @@ extension Checks {
                 record["capture"] = i <= 151 ? "2026:05:01 08:00:00" : String(format: "2026:05:01 09:%02d:%02d", i / 60, i % 60)
                 var other = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
                 if i > 151 { other.exif?.iso = 200 } else { other.exif = nil }
-                catalogue.append(other)
+                project.append(other)
             }
             var options = ExportOptions()
             options.format = .both
@@ -175,7 +175,7 @@ extension Checks {
             let total = OSAllocatedUnfairLock(initialState: 0)
             PhotoBudget.clockBytes = { n in total.withLock { $0 += n } }
             defer { PhotoBudget.clockBytes = nil }
-            let plan = try await engine.prepareExport([version], catalogue: catalogue, folder: output, options: options)
+            let plan = try await engine.prepareExport([version], project: project, folder: output, options: options)
             if foreign {
                 try expect(plan.replacements.count == 1 && !plan.replacements.contains(photo.name),
                            "Replace leaves an unknown RAW alone and still offers the JPEG")
@@ -206,7 +206,7 @@ extension Checks {
         var replace = ExportOptions()
         replace.format = .raw
         replace.conflict = .replace
-        let stopped = try await engine.prepareExport([version], catalogue: linked + [rated], folder: output, options: replace)
+        let stopped = try await engine.prepareExport([version], project: linked + [rated], folder: output, options: replace)
         try expect(located.count == 1 && stopped.replacements.isEmpty, "Replace protects an original Locate recognises after Add stopped")
         try prior.write(to: target, options: .atomic)
         let imported = try await engine.ingest(moved)
@@ -218,7 +218,7 @@ extension Checks {
         let missing = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: twin))
         for candidate in [original, prior] {
             try candidate.write(to: target, options: .atomic)
-            let plan = try await engine.prepareExport([version], catalogue: [version, missing], folder: output, options: replace)
+            let plan = try await engine.prepareExport([version], project: [version, missing], folder: output, options: replace)
             try expect(plan.replacements.isEmpty, "Replace protects a second owner even when the online master matches first")
         }
         try files.moveItem(at: moved, to: file)
@@ -273,7 +273,7 @@ extension Checks {
             try expect(try protected.skipped == [photo.name + " · Original photo protected."] && Data(contentsOf: target) == noon,
                        "Replace protects a moved DNG after both a metadata edit and a clock change")
         }
-        let recovered = try await FolderRecovery.scan([family[0]], candidates: [target], catalogue: db.load())
+        let recovered = try await FolderRecovery.scan([family[0]], candidates: [target], project: db.load())
         try expect(recovered.first?.canReconnect == true, "Locate recognises a new time after a DNG metadata edit")
         let rejoined = try await db.relink(family[0], to: target)
         let reopened = try db.load().filter { $0.url == target }
@@ -333,7 +333,7 @@ extension Checks {
     }
 
     @MainActor private static func dngAuditChecks(_ template: Photo, folder: URL) async throws {
-        let db = try Catalogue.fixture(at: folder.appending(path: "DNG"))
+        let db = try Project.fixture(at: folder.appending(path: "DNG"))
         let audit = OriginalAudit(cache: db.previews)
         let file = folder.appending(path: "legacy.dng")
         let bytes = try acceptedDNG

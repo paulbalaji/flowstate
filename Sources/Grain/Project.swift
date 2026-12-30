@@ -135,7 +135,7 @@ package enum Flag: String, Codable, Sendable {
 }
 
 // Swift String equality treats different Unicode spellings as the same text.
-// A catalogue key must compare exactly like SQLite and the Zig path index.
+// A project key must compare exactly like SQLite and the Zig path index.
 package struct PathKey: Hashable, Codable, Sendable {
     package let value: String
     package init(_ value: String) { self.value = value }
@@ -193,7 +193,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         var requiresLensWarp: Bool?
         var nefWarpChecked: Bool?
         var edits = Edits()
-        // Nil in catalogues from before versions existed. Read renderingVersion.
+        // Nil in projects from before versions existed. Read renderingVersion.
         var rendering: Rendering?
         var flag = Flag.none
         var rating = 0
@@ -258,13 +258,13 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
         return copy
     }
 
-    package var id: PathKey { PathKey(catalogueKey) }
-    var catalogueKey: String {
+    package var id: PathKey { PathKey(projectKey) }
+    var projectKey: String {
         guard let virtualCopy else { return url.path }
         return "version:\(virtualCopy.utf8.count):\(virtualCopy):\(url.path)"
     }
     fileprivate func checkedKey() throws -> String {
-        let key = catalogueKey
+        let key = projectKey
         guard url.isFileURL, !key.utf8.contains(0) else { throw Failure("Invalid photo key.") }
         return key
     }
@@ -389,8 +389,8 @@ package struct RelinkIndex {
 }
 
 // One portable JSON record per original or virtual version.
-// Zig/catalogue.zig owns the connection, schema and transactions.
-package final class Catalogue {
+// Zig/project.zig owns the connection, schema and transactions.
+package final class Project {
     private let db: OpaquePointer
     private let location: WriteLocation
     @MainActor package private(set) lazy var saves = Saves(self)
@@ -402,9 +402,9 @@ package final class Catalogue {
             guard let openedIdentity, (try? FileStamp(file))?.identity == openedIdentity else {
                 throw Failure("The project was moved or disconnected.")
             }
-            let result = sg_catalogue_begin_batch(db, retry ? token : nil)
+            let result = sg_project_begin_batch(db, retry ? token : nil)
             guard result >= 0 else { throw failure() }
-            defer { sg_catalogue_cancel_batch(db) }
+            defer { sg_project_cancel_batch(db) }
             guard (try? FileStamp(file))?.identity == openedIdentity, atOriginalPath else {
                 throw Failure("The project was moved or disconnected.")
             }
@@ -413,14 +413,14 @@ package final class Catalogue {
                 name = change.name
                 try change.write(self)
             }
-            try check(sg_catalogue_saved(db, token))
+            try check(sg_project_saved(db, token))
         } catch {
             throw Failure("Couldn’t save \(name). " + error.localizedDescription)
         }
     }
 
     private var closeInBackground = false
-    var atOriginalPath: Bool { sg_catalogue_at_path(db) }
+    var atOriginalPath: Bool { sg_project_at_path(db) }
     package let previews: URL
 
     package let file: URL
@@ -484,18 +484,18 @@ package final class Catalogue {
     package func dismissUpgrade() throws {
         // The notice read at open cannot tell us whether a batch committed.
         // Deleting it again after a rollback is safe.
-        try check(sg_catalogue_dismiss_update(db))
+        try check(sg_project_dismiss_update(db))
     }
 
     /// A disposable project shared by checks and local tools.
-    package static func fixture(at root: URL) throws -> Catalogue {
+    package static func fixture(at root: URL) throws -> Project {
         let file = root.appending(path: "Shoot.flowstate")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return try project(file, cache: root, create: !FileManager.default.fileExists(atPath: file.path))
+        return try open(file, cache: root, create: !FileManager.default.fileExists(atPath: file.path))
     }
 
     // Tests stand in for the build with the next renderer through rendering.
-    package static func project(_ file: URL, cache: URL, create: Bool = false, rendering: Int = Rendering.current) throws -> Catalogue {
+    package static func open(_ file: URL, cache: URL, create: Bool = false, rendering: Int = Rendering.current) throws -> Project {
         guard file.isFileURL, file.pathExtension.lowercased() == "flowstate" else {
             throw Failure("Choose a .flowstate project file.")
         }
@@ -503,11 +503,11 @@ package final class Catalogue {
             // Publish a complete, closed database. Never open an existing destination as a new project.
             let temporary = file.deletingLastPathComponent().appending(path: ".\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: temporary) }
-            _ = try Catalogue(file: temporary, cache: cache, create: true, rendering: rendering)
+            _ = try Project(file: temporary, cache: cache, create: true, rendering: rendering)
             try Task.checkCancellation()
             try publishProject(temporary, to: file)
         }
-        return try Catalogue(file: file, cache: cache, create: false, rendering: rendering)
+        return try Project(file: file, cache: cache, create: false, rendering: rendering)
     }
 
     private init(file: URL, cache: URL, create: Bool, rendering: Int) throws {
@@ -518,26 +518,26 @@ package final class Catalogue {
         try FileManager.default.createDirectory(at: previews, withIntermediateDirectories: true)
         location = WriteLocation(file.deletingLastPathComponent())
         var handle: OpaquePointer?
-        guard sg_catalogue_open(file.path, create, Int64(rendering), &handle) == 0, let handle else {
+        guard sg_project_open(file.path, create, Int64(rendering), &handle) == 0, let handle else {
             // A failed open still hands over its message and must be closed. deinit does not run here.
-            defer { sg_catalogue_close(handle) }
-            throw location.catalogueFailure(handle)
+            defer { sg_project_close(handle) }
+            throw location.projectFailure(handle)
         }
         db = handle
-        let pending = sg_catalogue_pending(db)
+        let pending = sg_project_pending(db)
         let updatingPhotos = pending ? try verifyBackupRecords() : false
         // The provisional schema makes old rows readable for validation.
         // Drop the write lock for the backup, then reject intervening edits.
-        if pending { sg_catalogue_rollback(db) }
+        if pending { sg_project_rollback(db) }
         guard let identity = try FileStamp(file)?.identity, atOriginalPath else {
             throw Failure("The project moved while opening.")
         }
         openedIdentity = identity
         if pending {
             schemaBackup = try backupBeforeUpdate(to: rendering)
-            try check(sg_catalogue_resume_schema(db))
+            try check(sg_project_resume_schema(db))
             // Keep the schema in the same transaction as loadUpdated's photo writes.
-            if !updatingPhotos { try check(sg_catalogue_commit(db)) }
+            if !updatingPhotos { try check(sg_project_commit(db)) }
         }
     }
 
@@ -549,9 +549,9 @@ package final class Catalogue {
         previews = cache.appending(path: "Previews")
         location = WriteLocation(file.deletingLastPathComponent())
         var handle: OpaquePointer?
-        guard sg_catalogue_read(file.path, Int64(rendering), &handle) == 0, let handle else {
-            defer { sg_catalogue_close(handle) }
-            throw location.catalogueFailure(handle)
+        guard sg_project_read(file.path, Int64(rendering), &handle) == 0, let handle else {
+            defer { sg_project_close(handle) }
+            throw location.projectFailure(handle)
         }
         db = handle
     }
@@ -560,7 +560,7 @@ package final class Catalogue {
     /// Nothing changes on its drive.
     package static func read(_ file: URL, cache: URL) throws -> [Photo] {
         var photos = [Photo]()
-        try Catalogue(reading: file, cache: cache).readPhotos { photo, _, _ in
+        try Project(reading: file, cache: cache).readPhotos { photo, _, _ in
             try Task.checkCancellation()
             photos.append(photo)
         }
@@ -570,8 +570,8 @@ package final class Catalogue {
     package static func isNewer(_ file: URL) -> Bool {
         guard !needsRecovery(file) else { return false }
         var handle: OpaquePointer?
-        defer { sg_catalogue_close(handle) }
-        return sg_catalogue_read(file.path, Int64(Rendering.current), &handle) == -2
+        defer { sg_project_close(handle) }
+        return sg_project_read(file.path, Int64(Rendering.current), &handle) == -2
     }
 
     static func needsRecovery(_ file: URL) -> Bool {
@@ -586,17 +586,17 @@ package final class Catalogue {
         // of its final close so a stalled filesystem cannot hold the window.
         if closeInBackground && Thread.isMainThread {
             nonisolated(unsafe) let handle = db
-            DispatchQueue.global(qos: .utility).async { sg_catalogue_close(handle) }
-        } else { sg_catalogue_close(db) }
+            DispatchQueue.global(qos: .utility).async { sg_project_close(handle) }
+        } else { sg_project_close(db) }
     }
 
-    private func failure() -> Failure { location.catalogueFailure(db) }
+    private func failure() -> Failure { location.projectFailure(db) }
 
     /// Nothing can save while another project takes over, and never again once it has.
-    package func hold(_ held: Bool) throws { try check(sg_catalogue_hold(db, held)) }
+    package func hold(_ held: Bool) throws { try check(sg_project_hold(db, held)) }
 
     package func revision() throws -> Int64 {
-        let current = sg_catalogue_revision(db)
+        let current = sg_project_revision(db)
         guard current >= 0 else { throw failure() }
         return current
     }
@@ -608,7 +608,7 @@ package final class Catalogue {
     private func next(_ rows: OpaquePointer) throws -> Data? {
         var record: UnsafePointer<CChar>?
         var length = 0
-        let status = sg_catalogue_next(db, rows, &record, &length)
+        let status = sg_project_next(db, rows, &record, &length)
         if status == 0 { return nil }
         guard status == 1, let record else { throw failure() }
         return Data(bytes: record, count: length)
@@ -625,7 +625,7 @@ package final class Catalogue {
     package func loadUpdated() throws -> [Photo] {
         defer {
             schemaBackup = nil
-            if sg_catalogue_pending(db) { sg_catalogue_rollback(db) }
+            if sg_project_pending(db) { sg_project_rollback(db) }
         }
         upgrade = nil
         var photos = [UpdatePhoto](), changes = [Photo]()
@@ -676,8 +676,8 @@ package final class Catalogue {
             try save(changes, notice: notice)
             upgrade = Upgrade(notice, photos: photos)
         } else {
-            guard let rows = sg_catalogue_update_notice(db) else { throw failure() }
-            defer { sg_catalogue_rows_close(rows) }
+            guard let rows = sg_project_update_notice(db) else { throw failure() }
+            defer { sg_project_rows_close(rows) }
             if let data = try next(rows), let notice = try? JSONDecoder().decode(UpdateNotice.self, from: data) {
                 upgrade = Upgrade(notice, photos: photos)
             }
@@ -689,8 +689,8 @@ package final class Catalogue {
     private typealias PhotoRow = (Photo, Data, Int64)
 
     private func readPhotos(_ visit: (Photo, Data, Int64) throws -> Void) throws {
-        guard let rows = sg_catalogue_query_photos(db) else { throw failure() }
-        defer { sg_catalogue_rows_close(rows) }
+        guard let rows = sg_project_query_photos(db) else { throw failure() }
+        defer { sg_project_rows_close(rows) }
         typealias Page = Result<[PhotoRow], Error>
         let queue = DispatchQueue.global(qos: .userInitiated)
         var pending = [(DispatchWorkItem, OSAllocatedUnfairLock<Page?>)]()
@@ -700,7 +700,7 @@ package final class Catalogue {
         while !done || !pending.isEmpty {
             if !done && pending.count < 4 {
                 var count = 0
-                guard let page = sg_catalogue_page(db, rows, &count, &done) else { throw failure() }
+                guard let page = sg_project_page(db, rows, &count, &done) else { throw failure() }
                 let bytes = Data(bytesNoCopy: page, count: count, deallocator: .custom { sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1) })
                 let result = OSAllocatedUnfairLock<Page?>(initialState: nil)
                 let decode = DispatchWorkItem {
@@ -748,7 +748,7 @@ package final class Catalogue {
             offset = end + 1
             let stop = page[offset...].firstIndex(of: 0)!
             let photo = try decoder.decode(Photo.self, from: page[offset..<stop])
-            guard photo.url.isFileURL, key.elementsEqual(photo.catalogueKey.utf8) else {
+            guard photo.url.isFileURL, key.elementsEqual(photo.projectKey.utf8) else {
                 throw Failure("A photo does not match its project entry.")
             }
             photos.append((photo, page[offset..<stop], row))
@@ -800,45 +800,45 @@ package final class Catalogue {
     package func remove(_ photos: [Photo], undoClassic: Bool = false, restoringEdits: [Photo] = [], forgetting: Bool = false) throws -> Removal {
         // A whole library can exceed SQLite's limit for a single JSON value.
         // Keep Undo in pages, all under one transaction.
-        try check(sg_catalogue_begin_removal(db))
-        defer { sg_catalogue_rollback(db) }
+        try check(sg_project_begin_removal(db))
+        defer { sg_project_rollback(db) }
         var pages = [String]()
         let size = undoClassic ? 1024 : max(photos.count, 1)
         for start in stride(from: 0, to: photos.count, by: size) {
             let page = photos[start...].prefix(size)
-            let keys = try JSONEncoder().encode(page.map(\.catalogueKey))
+            let keys = try JSONEncoder().encode(page.map(\.projectKey))
             var length = 0
-            guard let rows = sg_catalogue_remove(db, String(decoding: keys, as: UTF8.self), page.count, &length, undoClassic) else { throw failure() }
+            guard let rows = sg_project_remove(db, String(decoding: keys, as: UTF8.self), page.count, &length, undoClassic) else { throw failure() }
             defer { sg_bytes_free(rows, length) }
             pages.append(String(decoding: UnsafeBufferPointer(start: rows, count: length), as: UTF8.self))
         }
         for photo in restoringEdits { try writeClassicEdits(photo, undo: true) }
         if !undoClassic && !forgetting { try setRemoved(photos, true) }
-        try check(sg_catalogue_commit(db))
+        try check(sg_project_commit(db))
         return Removal(rows: pages, classic: undoClassic)
     }
 
     package func restore(_ removal: Removal, as photos: [Photo], reapplyingEdits: [Photo] = []) throws {
-        let targets = removal.classic ? Data() : try JSONEncoder().encode(photos.map { [$0.catalogueKey, $0.url.absoluteString, $0.digest, $0.dngDigest] })
-        try check(sg_catalogue_begin_removal(db))
-        defer { sg_catalogue_rollback(db) }
+        let targets = removal.classic ? Data() : try JSONEncoder().encode(photos.map { [$0.projectKey, $0.url.absoluteString, $0.digest, $0.dngDigest] })
+        try check(sg_project_begin_removal(db))
+        defer { sg_project_rollback(db) }
         for page in removal.rows {
-            try check(sg_catalogue_restore(db, page, String(decoding: targets, as: UTF8.self), removal.classic))
+            try check(sg_project_restore(db, page, String(decoding: targets, as: UTF8.self), removal.classic))
         }
         for photo in reapplyingEdits { try writeClassicEdits(photo, undo: false) }
         try setRemoved(photos, false)
-        try check(sg_catalogue_commit(db))
+        try check(sg_project_commit(db))
     }
 
     private func setRemoved(_ photos: [Photo], _ removed: Bool) throws {
         let digests = photos.filter { $0.virtualCopy == nil && !$0.needsDetails }.map(\.digest)
-        try check(sg_catalogue_set_removed(db, String(decoding: JSONEncoder().encode(digests), as: UTF8.self), removed))
+        try check(sg_project_set_removed(db, String(decoding: JSONEncoder().encode(digests), as: UTF8.self), removed))
     }
 
-    /// The contents of originals that were removed from this catalogue.
+    /// The contents of originals that were removed from this project.
     package func removedOriginals() throws -> Set<String> {
-        guard let rows = sg_catalogue_removed(db) else { throw failure() }
-        defer { sg_catalogue_rows_close(rows) }
+        guard let rows = sg_project_removed(db) else { throw failure() }
+        defer { sg_project_rows_close(rows) }
         guard let data = try next(rows) else { return [] }
         return try JSONDecoder().decode(Set<String>.self, from: data)
     }
@@ -847,7 +847,7 @@ package final class Catalogue {
 
     package func reserveOrder(_ listed: [Photo]) throws {
         guard !listed.isEmpty else { return }
-        let first = sg_catalogue_reserve(db, Int64(listed.count))
+        let first = sg_project_reserve(db, Int64(listed.count))
         guard first > 0 else { throw failure() }
         for (i, photo) in listed.enumerated() { importOrder[photo.id] = first + Int64(i) }
     }
@@ -860,13 +860,13 @@ package final class Catalogue {
 
     package func saveMarks(_ marks: [Photo.Mark], in photos: [Photo]) throws {
         precondition(marks.count == photos.count)
-        try check(sg_catalogue_begin_marks(db))
-        defer { sg_catalogue_rollback(db) }
+        try check(sg_project_begin_marks(db))
+        defer { sg_project_rollback(db) }
         for (photo, mark) in zip(photos, marks) {
             let key = try photo.checkedKey()
-            try check(sg_catalogue_put_mark(db, key, Int64(mark.rating), mark.flag.rawValue))
+            try check(sg_project_put_mark(db, key, Int64(mark.rating), mark.flag.rawValue))
         }
-        try check(sg_catalogue_commit(db))
+        try check(sg_project_commit(db))
     }
 
     package func save(_ photos: [Photo], admission pending: String? = nil, notice: UpdateNotice? = nil) throws {
@@ -904,8 +904,8 @@ package final class Catalogue {
         let message = try notice.map { String(decoding: try encoder.encode($0), as: UTF8.self) }
         try order.withUnsafeBufferPointer { rows in
             try withExtendedLifetime(photos) {
-                try check(sg_catalogue_save(db, data, data.count, defaults, defaults.count, pending,
-                                            rows.isEmpty ? nil : rows.baseAddress, books, books.count, ids, message))
+                try check(sg_project_save(db, data, data.count, defaults, defaults.count, pending,
+                                          rows.isEmpty ? nil : rows.baseAddress, books, books.count, ids, message))
             }
         }
     }
@@ -945,12 +945,12 @@ package final class Catalogue {
         while true {
             try Task.checkCancellation()
             try await saves.drain()
-            let revision = sg_catalogue_changes(db)
+            let revision = sg_project_changes(db)
             let records = try relinkRecords(moves, relocation: relocation)
             try await Self.checkFiles(moves, relocation: relocation)
             try Task.checkCancellation()
             try await saves.drain()
-            if revision == sg_catalogue_changes(db) {
+            if revision == sg_project_changes(db) {
                 return try writeRelinks(moves, records: records, relocation: relocation)
             }
         }
@@ -1007,8 +1007,8 @@ package final class Catalogue {
     private func writeRelinks(_ moves: [VerifiedMove], records: RelinkResult, relocation: FolderRelocation?) throws -> RelinkResult {
         var families = records.families
         let folders = records.folders
-        try check(sg_catalogue_begin_relink(db))
-        defer { sg_catalogue_rollback(db) }
+        try check(sg_project_begin_relink(db))
+        defer { sg_project_rollback(db) }
         for move in moves {
             let original = move.photo
             guard var family = families[original.url],
@@ -1018,7 +1018,7 @@ package final class Catalogue {
             }
             for i in family.indices {
                 try Task.checkCancellation()
-                let oldID = family[i].catalogueKey
+                let oldID = family[i].projectKey
                 family[i].url = move.destination
                 if family[i].needsOrientation { family[i].takeOrientation(from: original) }
                 var completed = ""
@@ -1032,49 +1032,49 @@ package final class Catalogue {
                     let fields = ["url": move.destination.absoluteString, "digest": digest]
                     completed = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
                 }
-                try check(sg_catalogue_relink_photo(db, oldID, family[i].catalogueKey, move.destination.absoluteString, completed))
+                try check(sg_project_relink_photo(db, oldID, family[i].projectKey, move.destination.absoluteString, completed))
             }
             families[original.url] = family
         }
         if relocation != nil {
             let json = String(decoding: try JSONEncoder().encode(folders), as: UTF8.self)
-            try check(sg_catalogue_relink_folders(db, json))
+            try check(sg_project_relink_folders(db, json))
         }
         try Task.checkCancellation()
-        try check(sg_catalogue_commit(db))
+        try check(sg_project_commit(db))
         return (families, folders)
     }
 
     package func savedFilters() throws -> [SavedFilter] {
-        guard let rows = sg_catalogue_query_filters(db) else { throw failure() }
-        defer { sg_catalogue_rows_close(rows) }
+        guard let rows = sg_project_query_filters(db) else { throw failure() }
+        defer { sg_project_rows_close(rows) }
         guard let data = try next(rows) else { return [] }
         return try JSONDecoder().decode([SavedFilter].self, from: data)
     }
 
     package func saveFilters(_ filters: [SavedFilter]) throws {
         let json = String(decoding: try JSONEncoder().encode(filters), as: UTF8.self)
-        try check(sg_catalogue_begin_filters(db))
-        defer { sg_catalogue_rollback(db) }
-        try check(sg_catalogue_put_filters(db, json))
-        try check(sg_catalogue_commit(db))
+        try check(sg_project_begin_filters(db))
+        defer { sg_project_rollback(db) }
+        try check(sg_project_put_filters(db, json))
+        try check(sg_project_commit(db))
     }
 
     package func importDestinations() throws -> [String: CardImport.Destination] {
-        guard let rows = sg_catalogue_import_destinations(db) else { throw failure() }
-        defer { sg_catalogue_rows_close(rows) }
+        guard let rows = sg_project_import_destinations(db) else { throw failure() }
+        defer { sg_project_rows_close(rows) }
         guard let data = try next(rows) else { return [:] }
         return try JSONDecoder().decode([String: CardImport.Destination].self, from: data)
     }
 
     package func remember(_ destination: CardImport.Destination, for credit: String) throws {
         let record = String(decoding: try JSONEncoder().encode(destination), as: UTF8.self)
-        try check(sg_catalogue_save_destination(db, credit.catalogueText, record))
+        try check(sg_project_save_destination(db, credit.projectText, record))
     }
 
     package func trackedFolders() throws -> [URL] {
-        guard let rows = sg_catalogue_query_tracked_folders(db) else { throw failure() }
-        defer { sg_catalogue_rows_close(rows) }
+        guard let rows = sg_project_query_tracked_folders(db) else { throw failure() }
+        defer { sg_project_rows_close(rows) }
         guard let data = try next(rows) else { return [] }
         let folders = try JSONDecoder().decode([URL].self, from: data)
         try validateFolders(folders)
@@ -1084,7 +1084,7 @@ package final class Catalogue {
     package func saveTrackedFolders(_ folders: [URL]) throws {
         try validateFolders(folders)
         let json = String(decoding: try JSONEncoder().encode(folders), as: UTF8.self)
-        try check(sg_catalogue_save_tracked_folders(db, json))
+        try check(sg_project_save_tracked_folders(db, json))
     }
 
     // A volume can be offline while the project is opened or restored.
@@ -1119,12 +1119,12 @@ package struct ExportRecord: Decodable, Sendable {
     package let finished: Int64
 }
 
-extension Catalogue {
+extension Project {
     @MainActor package final class Journal {
-        let catalogue: Catalogue
+        let project: Project
         package private(set) var pending = Set<String>()
         private var closed = false
-        package init(_ catalogue: Catalogue) { self.catalogue = catalogue }
+        package init(_ project: Project) { self.project = project }
 
         func started(_ name: String) { pending.insert(name) }
         func finished(_ name: String) { pending.remove(name) }
@@ -1149,7 +1149,7 @@ extension Catalogue {
             let folder = url.deletingLastPathComponent()
             while true {
                 guard !closed else { throw CancellationError() }
-                let current = try await catalogue.saves.perform { try $0.revision() }
+                let current = try await project.saves.perform { try $0.revision() }
                 guard !closed else { throw CancellationError() }
                 let cached = originals?.folder == folder
                 if cached, revision == current, let originals {
@@ -1158,18 +1158,18 @@ extension Catalogue {
                     let checked = if let replacing { try await originals.refreshed(protecting: replacing) }
                     else { try await originals.reserving([name]) }
                     guard !closed else { throw CancellationError() }
-                    guard try await catalogue.saves.perform({ try $0.revision() }) == current else { continue }
+                    guard try await project.saves.perform({ try $0.revision() }) == current else { continue }
                     self.originals = checked
                     return checked.names.contains(key)
                 }
-                let snapshot = try await catalogue.saves.perform { db in
-                    guard let rows = sg_catalogue_query_originals(db.db) else { throw db.failure() }
-                    defer { sg_catalogue_rows_close(rows) }
+                let snapshot = try await project.saves.perform { db in
+                    guard let rows = sg_project_query_originals(db.db) else { throw db.failure() }
+                    defer { sg_project_rows_close(rows) }
                     guard let bytes = try db.next(rows) else { throw db.failure() }
                     return bytes
                 }
                 // Ratings and edits leave the paths unchanged. Only regroup
-                // originals when catalogue keys change.
+                // originals when project keys change.
                 if !cached || snapshot != keys {
                     let base = originals.flatMap { $0.folder == folder ? $0 : nil } ?? OriginalFiles(in: folder)
                     originals = try await Self.inspect(snapshot, using: base, replacing: replacing != nil)
@@ -1180,18 +1180,18 @@ extension Catalogue {
         }
 
         func hasExported(_ digest: String) async -> Bool {
-            (try? await catalogue.saves.perform { try !$0.records(digest: digest).isEmpty }) == true
+            (try? await project.saves.perform { try !$0.records(digest: digest).isEmpty }) == true
         }
 
         func record(_ source: Photo, options: ExportOptions, digest: Data,
                     filename: String, bytes: Int, picture: Data?) async throws {
             // A published file still needs its receipt if the edits queue filled.
-            while catalogue.saves.paused { try await catalogue.saves.drain() }
+            while project.saves.paused { try await project.saves.drain() }
             guard !closed else { throw CancellationError() }
-            try catalogue.saves.submit("the record for " + filename) { catalogue in
-                try catalogue.recordExport(source, options: options, digest: digest, filename: filename, bytes: bytes, picture: picture)
+            try project.saves.submit("the record for " + filename) { project in
+                try project.recordExport(source, options: options, digest: digest, filename: filename, bytes: bytes, picture: picture)
             }
-            try await catalogue.saves.drain()
+            try await project.saves.drain()
         }
     }
 
@@ -1206,16 +1206,16 @@ extension Catalogue {
                                         filename: filename, bytes: bytes, picture: picture)
         defer { withExtendedLifetime(source.edits.masks?.book) {} }
         try digest.withUnsafeBytes { raw in
-            try check(sg_catalogue_record_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
+            try check(sg_project_record_export(db, source.projectKey, json(photo), json(source.edits), json(options),
                                                          Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress, source.edits.masks?.book?.handle))
         }
     }
 
     func records(digest: String? = nil, picture: Picture? = nil) throws -> [ExportRecord] {
         let cells = picture?.cells ?? []
-        let cursor = cells.withUnsafeBufferPointer { sg_catalogue_exports(db, digest, $0.baseAddress) }
+        let cursor = cells.withUnsafeBufferPointer { sg_project_exports(db, digest, $0.baseAddress) }
         guard let rows = cursor else { throw failure() }
-        defer { sg_catalogue_rows_close(rows) }
+        defer { sg_project_rows_close(rows) }
         var results = [ExportRecord]()
         while let bytes = try next(rows) {
             var record = try JSONDecoder().decode(ExportRecord.self, from: bytes)
@@ -1226,14 +1226,14 @@ extension Catalogue {
     }
 }
 
-extension Catalogue {
+extension Project {
     fileprivate func acceptOrientation(_ update: OriginalAudit.Orientation, for family: [Photo]) throws {
-        let keys = try JSONEncoder().encode(family.map(\.catalogueKey))
-        try check(sg_catalogue_orientation(db, String(decoding: keys, as: UTF8.self), update.digest, String(update.value)))
+        let keys = try JSONEncoder().encode(family.map(\.projectKey))
+        try check(sg_project_orientation(db, String(decoding: keys, as: UTF8.self), update.digest, String(update.value)))
     }
 }
 
-extension Catalogue.Saves {
+extension Project.Saves {
     package func orientation(_ update: OriginalAudit.Orientation, for family: [Photo]) throws -> [Photo] {
         try submit(update.url.lastPathComponent) { try $0.acceptOrientation(update, for: family) }
         return family.map { photo in
@@ -1247,18 +1247,18 @@ extension Catalogue.Saves {
     // file before accepting its digest, then treat a disconnect like any
     // other original going offline after an edit.
     @concurrent package static func verifyDNG(_ updates: [URL: OriginalAudit.Update]) async throws {
-        try Catalogue.checkFiles(updates)
+        try Project.checkFiles(updates)
     }
 
     package func dng(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {
         guard let first = family.first else { return [] }
-        let changes = try Catalogue.updated(updates, family)
+        let changes = try Project.updated(updates, family)
         try submit(first.name) { try $0.writeDNG(updates, family) }
         return changes
     }
 }
 
-extension Catalogue {
+extension Project {
     fileprivate static func checkFiles(_ updates: [URL: OriginalAudit.Update]) throws {
         for update in updates.values {
             if let stamp = update.stamp, try FileStamp.original(at: update.url) != stamp { throw Failure.changedOriginal }
@@ -1284,13 +1284,13 @@ extension Catalogue {
     }
 
     fileprivate func writeDNG(_ updates: [URL: OriginalAudit.Update], _ family: [Photo]) throws {
-        try check(sg_catalogue_begin_dng(db))
-        defer { sg_catalogue_rollback(db) }
+        try check(sg_project_begin_dng(db))
+        defer { sg_project_rollback(db) }
         for photo in family {
             guard let update = updates[photo.url] else { throw Failure.changedOriginal }
-            try check(sg_catalogue_update_dng(db, photo.catalogueKey, update.old, update.new, update.picture))
+            try check(sg_project_update_dng(db, photo.projectKey, update.old, update.new, update.picture))
         }
-        try check(sg_catalogue_commit(db))
+        try check(sg_project_commit(db))
         for update in updates.values where update.old != update.new {
             NSLog("DNG metadata %@ %@ -> %@", Date().description, update.old, update.new)
         }
@@ -1299,7 +1299,7 @@ extension Catalogue {
     @MainActor package func reviewClassic(_ file: URL, existing: [Photo]) async throws -> ClassicImport {
         try await saves.beginExclusive()
         defer { saves.endExclusive() }
-        guard let rows = sg_catalogue_classic_ids(db) else { throw failure() }
+        guard let rows = sg_project_classic_ids(db) else { throw failure() }
         struct Entry: Decodable {
             let id: String
             let edited: Int
@@ -1307,7 +1307,7 @@ extension Catalogue {
         let decoder = JSONDecoder()
         var known = [String: Bool]()
         do {
-            defer { sg_catalogue_rows_close(rows) }
+            defer { sg_project_rows_close(rows) }
             while let data = try next(rows) {
                 let entry = try decoder.decode(Entry.self, from: data)
                 known[entry.id] = entry.edited != 0
@@ -1328,7 +1328,7 @@ extension Catalogue {
         let encoder = JSONEncoder()
         let edits = String(decoding: try encoder.encode(photo.edits), as: UTF8.self)
         let note = String(decoding: try encoder.encode(photo.classicNote), as: UTF8.self)
-        try check(sg_catalogue_classic_edits(db, photo.catalogueKey, source, edits, note, undo))
+        try check(sg_project_classic_edits(db, photo.projectKey, source, edits, note, undo))
     }
 
     @MainActor package func importClassic(_ plan: ClassicImport, progress: (Int) -> Void) async throws {
@@ -1337,13 +1337,13 @@ extension Catalogue {
         defer { saves.endExclusive() }
         let count = Int64(plan.photos.count)
         guard plan.count > 0 else { return }
-        try check(sg_catalogue_begin_classic(db, count))
-        defer { sg_catalogue_rollback(db) }
+        try check(sg_project_begin_classic(db, count))
+        defer { sg_project_rollback(db) }
         let encoder = JSONEncoder()
         for (index, photo) in plan.photos.enumerated() {
             guard let source = photo.classicID else { throw Failure("Missing Lightroom photo identifier.") }
             let data = try encoder.encode(photo)
-            try check(sg_catalogue_put_classic(db, photo.catalogueKey, String(decoding: data, as: UTF8.self), source, photo.classicNote?.applied == true))
+            try check(sg_project_put_classic(db, photo.projectKey, String(decoding: data, as: UTF8.self), source, photo.classicNote?.applied == true))
             if index % 256 == 0 {
                 progress(index + 1)
                 await Task.yield()
@@ -1359,6 +1359,6 @@ extension Catalogue {
             }
         }
         try Task.checkCancellation()
-        try check(sg_catalogue_commit(db))
+        try check(sg_project_commit(db))
     }
 }

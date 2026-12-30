@@ -163,7 +163,7 @@ final class ImportSelection {
         scanning = true
         let listing = listing, photos = lib.photos
         // Use Add's receipts without waiting for the whole project to finish checking.
-        let audit = OriginalAudit(cache: lib.catalogue.previews, project: lib.catalogue.file,
+        let audit = OriginalAudit(cache: lib.project.previews, project: lib.project.file,
                                   receipts: lib.monitor?.receipts ?? [:])
         task = Task { [weak self] in
             do {
@@ -188,7 +188,7 @@ final class ImportSelection {
         }
     }
 
-    // File discovery never writes a catalogue or builds developed previews.
+    // File discovery never writes a project or builds developed previews.
     private nonisolated static func discover(_ roots: [URL], found: @escaping @Sendable (Int) -> Void) async throws -> (photos: [URL], others: [URL]) {
         try Task.checkCancellation()
         return try await Imaging(previews: .temporaryDirectory).contents(of: roots, found: found)

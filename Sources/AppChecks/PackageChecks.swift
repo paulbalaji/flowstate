@@ -40,7 +40,7 @@ import Grain
     running.standardOutput = try FileHandle(forWritingTo: output)
     running.standardError = FileHandle.nullDevice
     func said() -> String { (try? String(contentsOf: output, encoding: .utf8)) ?? "" }
-    // An old script must not open the user's catalogue instead of checking something.
+    // An old script must not open the user's project instead of checking something.
     let old = Process()
     old.executableURL = executable
     old.arguments = ["--check-workspace"]
@@ -51,7 +51,7 @@ import Grain
     defer { if old.isRunning { old.terminate(); old.waitUntilExit() } }
     try waitFor("The app opens with --check-workspace") { !old.isRunning }
     guard old.terminationStatus == 2, !FileManager.default.fileExists(atPath: home.path) else { throw Failure("The app accepts --check-workspace") }
-    let project = try Catalogue.fixture(at: home)
+    let project = try Project.fixture(at: home)
     try project.save([workspacePhoto(root.appending(path: "package.jpg"), bytes: Data([1]))])
     var list = ProjectList(home: home)
     _ = list.opened(project.file, identity: ProjectIdentity(at: project.file), bookmark: nil)
