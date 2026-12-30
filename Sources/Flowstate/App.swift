@@ -768,13 +768,6 @@ struct Workspace: View {
         return WorkspaceLayout.Comparison(size: stageSize, width: photo.width, height: photo.height, turns: photo.edits.turns).stacked
     }
 
-    @ViewBuilder private var reportButton: some View {
-        if let summary = lib.exportSummary {
-            Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil)
-                .buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
-        }
-    }
-
     var status: some View {
         HStack(spacing: 6) {
             HStack(spacing: 0) {
@@ -806,7 +799,6 @@ struct Workspace: View {
                 }
             }
             Spacer(minLength: 2)
-            if appearance == .dark { reportButton }
             if lib.job != nil {
                 if lib.exportProgress != nil {
                     Button(lib.progressMessage) { lib.show(.export) }.fixedSize()
@@ -848,7 +840,12 @@ struct Workspace: View {
                 Button("Auto Sync") { lib.autoSync = false }
                     .fixedSize().foregroundStyle(Color.ink).help("Turn off Auto Sync")
             }
-            if appearance != .dark { reportButton }
+            // Beside the fixed controls, where nothing else on this line can move it. Coming back to flowstate starts
+            // a look through the originals, so its button can come and go during the very click on the report.
+            if let summary = lib.exportSummary {
+                Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil)
+                    .buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
+            }
             HStack(spacing: 2) {
                 Button { lib.send(.full) } label: { Glyph(.fullView, size: 14) }
                     .help("Photo only (F)").accessibilityLabel("Photo only").disabled(lib.current == nil)
