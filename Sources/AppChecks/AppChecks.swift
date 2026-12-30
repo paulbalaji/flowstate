@@ -80,6 +80,9 @@ private func sideBySide(_ macs: [[Piece]]) -> Int32 {
         let mine = try part()
         guard [1, macs.count].contains(mine.count) else { throw Failure("These pieces are for \(macs.count) Macs, not \(mine.count)") }
         var waiting = mine.count == 1 ? macs.flatMap(\.self) : macs[mine.index]
+        // AppKit and SwiftUI can open preferences before the test bundle has its private identifier.
+        let homes = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: homes) }
         var running = [(piece: Piece, process: Process)](), failed = false
         while !waiting.isEmpty || !running.isEmpty {
             while running.count < 3, !waiting.isEmpty {
@@ -88,9 +91,10 @@ private func sideBySide(_ macs: [[Piece]]) -> Int32 {
                 process.arguments = ["piece"] + piece.arguments
                 var environment = ProcessInfo.processInfo.environment
                 environment["FLOWSTATE_PART"] = piece.part
-                if let home = environment["FLOWSTATE_HOME"] {
-                    environment["FLOWSTATE_HOME"] = "\(home)/\(piece.arguments[0])-\(piece.part.prefix(1))"
-                }
+                let home = homes.appending(path: "\(piece.arguments[0])-\(piece.part.prefix(1))")
+                try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+                environment["CFFIXED_USER_HOME"] = home.path
+                environment["FLOWSTATE_HOME"] = home.path
                 process.environment = environment
                 try process.run()
                 running.append((piece, process))

@@ -30,7 +30,9 @@ private final class BarWindow: PointerWindow {
                            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.titlebarAppearsTransparent = true
     window.titleVisibility = .hidden
-    let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)).environment(\.controlActiveState, .key), in: window)
+    // This row runs right to the window edge. Islands and Shell deliberately inset it by 8 and 6 points.
+    let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade))
+        .environment(\.workspaceAppearance, .dark).environment(\.controlActiveState, .key), in: window)
     defer { view.close() }
     window.orderBack(nil)
     let height = TopBar.height, back = "Back to " + name, forward = name + ", show projects", words = Page.allCases.map(\.rawValue)

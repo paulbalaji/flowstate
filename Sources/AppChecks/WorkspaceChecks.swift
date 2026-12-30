@@ -87,9 +87,13 @@ private let longerChecks = [
         // Projects that a check opens belong on a list of their own.
         setenv("FLOWSTATE_HOME", root.appending(path: "Home").path, 1)
         let before = saved()
+        let marker = "checkProcess"
+        guard UserDefaults.standard.string(forKey: marker) == nil else { throw Failure("Two checks share their settings") }
+        UserDefaults.standard.set(root.lastPathComponent, forKey: marker)
         UserDefaults.standard.set(5, forKey: "canvasShade")
         UserDefaults.standard.synchronize()
-        guard NSDictionary(contentsOf: root.appending(path: "Settings.plist"))?["canvasShade"] as? Int == 5, saved() == before else {
+        guard AppStorage(wrappedValue: "", marker).wrappedValue == root.lastPathComponent,
+              NSDictionary(contentsOf: root.appending(path: "Settings.plist"))?["canvasShade"] as? Int == 5, saved() == before else {
             throw Failure("A test run saves its settings in the user's")
         }
         print("PASS a test run keeps its settings in its own folder")
