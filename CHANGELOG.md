@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - When you save an export preset, you can type its name straight away. Escape cancels just the name.
 - Import shows the selection separately from the estimated number and size of copies for each folder.
 - Import shows the second drive’s name below **Second copy…**.
+- The message after Add clears on your next click, key or scroll.
 - **Track Folder** picks up photos added just as tracking starts.
 - Export groups skipped files by reason. An existing filename no longer means the photo was exported before.
 - **JPEG + RAW** no longer counts a JPEG as missing its RAW when you export both from the same folder.

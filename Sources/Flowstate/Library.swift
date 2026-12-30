@@ -912,8 +912,20 @@ final class Library {
         return status + (catalogue.saves.hasPendingChanges ? " Saving…" : " Your edits are saved.")
     }
 
+    @ObservationIgnored private var showingImportReceipt = false
+
+    private func reportImport(_ receipt: ImportReceipt) {
+        status = receipt.text
+        showingImportReceipt = !receipt.cancelled && receipt.failed == 0 && receipt.added > 0
+    }
+
+    func clearImportReceipt() {
+        if showingImportReceipt { status = "Ready" }
+    }
+
     var status = "Ready" {
         didSet {
+            showingImportReceipt = false
             exportedFolder = nil
             reportedMissing = []
             settingsNotice = nil
@@ -2646,8 +2658,8 @@ final class Library {
                 }
             }
         }
-        status = ImportReceipt(added: queue.progress.written, skipped: queue.progress.skipped,
-                               failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
+        reportImport(.init(added: queue.progress.written, skipped: queue.progress.skipped,
+                           failed: failures.count, folder: nil, cancelled: Task.isCancelled))
         if !failures.isEmpty || error != nil {
             error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
         }
@@ -2851,8 +2863,8 @@ final class Library {
                 }
                 unfinished = nil
                 if folder == nil {
-                    status = ImportReceipt(added: added.count, skipped: completed - added.count - failures.count,
-                                           failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
+                    reportImport(.init(added: added.count, skipped: completed - added.count - failures.count,
+                                       failed: failures.count, folder: nil, cancelled: Task.isCancelled))
                     if !failures.isEmpty { error = ([status] + ImportReceipt.reasons(failures)).joined(separator: "\n") }
                     return
                 }
