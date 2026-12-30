@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- **Sync Settings** opens in the same place in all four appearances.
 - Import labels the source and destination choosers separately and shows **Folders** once.
 - Export shows **Waiting** only after you start an export.
 - Import shows the backup drive and folder below **Second copy…**.

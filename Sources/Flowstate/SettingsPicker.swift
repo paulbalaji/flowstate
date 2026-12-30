@@ -58,7 +58,6 @@ struct SettingsPicker: View {
         .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).frame(width: renaming ? 540 : 676)
         .dialogueSurface()
-        .offset(y: syncing && appearance == .islands ? -8 : 0)
         // Ticks nobody has changed yet follow an edit that lands behind the dialogue.
         .onChange(of: lib.startingGroups) { old, new in if groups == old { groups = new } }
     }
