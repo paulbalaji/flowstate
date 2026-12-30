@@ -63,7 +63,9 @@ struct Inspector: View {
         let hasMasks = lib.masking && !lib.masks.items.isEmpty
         let shortMasks = hasMasks && size.height < 540
         // The window frame already takes space above and below the inspector.
-        let maskInset = 2 * ((shortMasks ? Style.edge : Style.groupGap) - appearance.frame.edge)
+        // A shorter title bar leaves the top of Highlights showing below Contrast at minimum size.
+        let titleGap = shortMasks ? max(0, 32 - TopBar.height) : 0
+        let maskInset = 2 * ((shortMasks ? Style.edge : Style.groupGap) - appearance.frame.edge) + titleGap
         let bottomInset = hasMasks ? maskInset : lib.develop && appearance == .islands ? Style.headerHeight / 2 : 0
         let strip = MaskStrip(appearance: appearance, session: lib.masks)
         let name = strip.nameRow.padding(.horizontal, layout.panelInset).disabled(lib.originalOffline)

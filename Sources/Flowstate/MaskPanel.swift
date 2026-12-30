@@ -61,7 +61,7 @@ struct MaskPanel: View {
                     .menuStyle(.button).menuIndicator(.hidden)
                     .buttonStyle(MaskKeyStyle(on: session.pending?.part == combine || session.brush.adding == combine, wide: true)).fixedSize()
                     .help(combine.help)
-                    .accessibilityRepresentation { Menu("\(combine.name) a selection") { MaskShapes(session: session, combine: combine) } }
+                    .accessibilityRepresentation { Menu(combine.selectionLabel) { MaskShapes(session: session, combine: combine) } }
                 }
             }.font(.system(size: Style.small)).padding(.horizontal, 2).padding(.vertical, 3)
         }.padding(.top, 3)
@@ -364,7 +364,7 @@ struct MaskIcon: View {
     }
 }
 
-private extension MaskCombine {
+extension MaskCombine {
     var name: String {
         switch self {
         case .add: "Add"
@@ -372,7 +372,8 @@ private extension MaskCombine {
         case .intersect: "Intersect"
         }
     }
-    var help: String {
+    var selectionLabel: String { "\(name) a selection" }
+    fileprivate var help: String {
         switch self {
         case .add: "Extend the mask with another selection"
         case .subtract: "Take a selection out of the mask"
