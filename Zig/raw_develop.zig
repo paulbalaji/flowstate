@@ -86,6 +86,7 @@ pub const Prepared = struct {
     source: ?*const Prepared = null,
     meter: tone.Meter = .{},
     he_iso: u16 = 0,
+    reduced_raw: bool = false,
     sony_detail: bool = false,
     sony_mono: bool = true,
     full_long_edge: usize = 0,
@@ -237,6 +238,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .width = w,
             .height = h,
             .neutral = input.neutral,
+            .reduced_raw = input.reduced != null,
             .baseline = if (input.reduced != null) 0.20 else 0.35,
             .rotation = (Rotation.fromTag(input.orientation) catch unreachable).afterPortrait(),
             .iso = input.iso,
@@ -365,6 +367,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .height = input.rotation.size(input.area[2], input.area[3])[1],
             .neutral = input.neutral,
             .baseline = if (input.profile) |p| p.baseline(input.iso) else sdr.sony_baseline,
+            .reduced_raw = input.layout == .reduced,
             .sony_detail = input.supportsDetail(),
             .sony_mono = input.controlled() and mode == .directional,
             .iso = input.iso,
@@ -550,10 +553,25 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
         }
     }
     const pixels = frame.pixels(frame.colour);
-    const reading = if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
-        @import("preview.zig").meterCamera(&frame.colour.buffer, pixels, frame.sensorWidth())
+    const width = frame.sensorWidth();
+    const linear = frame.reduced_raw or frame.linearPhone() or (frame.model == .dng and frame.model.dng == .linear);
+    const noise: ?[2]f32 = if (frame.chroma_calibration) |cal|
+        if (linear) null else .{ cal.shot[1], cal.read[1] }
     else
-        tone.estimate(allocator, pixels, frame.sensorWidth());
+        null;
+    const reading = if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
+        @import("preview.zig").meterCamera(&frame.colour.buffer, pixels, width, noise)
+    else blk: {
+        if (noise) |model| {
+            const copy = allocator.dupe(Camera, pixels) catch {
+                sg_raw_release(frame);
+                return 5;
+            };
+            defer allocator.free(copy);
+            @import("bayer_detail.zig").apply(copy, pixels, width, model);
+        }
+        break :blk tone.estimate(allocator, pixels, width);
+    };
     frame.meter = reading catch |err| {
         sg_raw_release(frame);
         return cameraFailure(err, 6);
@@ -2941,7 +2959,7 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
         src.noise = raw_noise.measured(.q3, iso) orelse .{ .a = @splat(0.0004), .b = @splat(1e-7) };
         src.input.built_in = true;
         src.chroma_calibration = try colourCalibration(&src);
-        src.meter = try gpu.meterCamera(&src.colour.buffer, pixels, src.sensorWidth());
+        src.meter = try gpu.meterCamera(&src.colour.buffer, pixels, src.sensorWidth(), null);
         defer src.colour.buffer.?.release();
         for ([_]f32{ 0, 1, 12, 25, 50, 100 }) |amount| {
             var filtered: ?*Prepared = null;
@@ -3052,7 +3070,7 @@ test "changing RAW colour noise never accumulates and a reduced frame owns its r
     const gpu = @import("preview.zig");
     if (comptime @import("builtin").os.tag == .macos) {
         if (gpu.sg_metal_available()) {
-            owned.meter = try gpu.meterCamera(&owned.colour.buffer, owned.colour.storage, w);
+            owned.meter = try gpu.meterCamera(&owned.colour.buffer, owned.colour.storage, w, null);
         }
     }
     defer if (owned.colour.buffer) |buffer| buffer.release();
@@ -3316,4 +3334,60 @@ test "estimated Sony shadows keep red away from orange without changing bright r
     const other = try profileJob(&frame, .{}, &lifted, &.{}, null);
     try std.testing.expectEqual(try plain.linearPixel(0), try other.linearPixel(0));
     try std.testing.expectEqualSlices(f64, &base.tone, &lifted.tone);
+}
+
+test "Bayer reconstruction separates fine wires without tinting them or bleaching a red light" {
+    const w = 64;
+    const image = try pages.buffer(allocator, Camera, w * w);
+    const frame = try allocator.create(Prepared);
+    frame.* = testFrame(.gr3, image, w);
+    frame.camera_profile = measured.eos5d4;
+    frame.input.built_in = true;
+    frame.noise = .{ .a = @splat(0.00001), .b = @splat(0.0000001) };
+    // A neutral weave with alternating red and cyan interpolation errors.
+    for (image, 0..) |*c, i| {
+        c.* = switch (i % 4) {
+            0 => .{ 11000, 9000, 7000 },
+            2 => .{ 5000, 7000, 9000 },
+            else => @splat(8000),
+        };
+    }
+    const centre = w * 24 + 24;
+    const red: Camera = .{ 30000, 100, 50 };
+    image[centre + 12] = red;
+    var result: ?*Prepared = null;
+    var width: usize = 0;
+    var height: usize = 0;
+    try std.testing.expectEqual(0, publish(frame, &result, &width, &height, .{}));
+    defer sg_raw_release(result.?);
+    const samples = result.?.colour.storage;
+    const wire = samples[centre];
+    try std.testing.expect(@abs(@as(i32, wire[0]) - wire[2]) < 1800);
+    try std.testing.expect(wire[1] > 9000 and samples[centre + 2][1] <= 7000);
+    try std.testing.expect(samples[centre + 12][0] > 29000 and samples[centre + 12][1] < 500);
+}
+
+test "native Bayer detail uses the original rows across strip boundaries" {
+    if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
+    const gpu = @import("preview.zig");
+    if (!gpu.sg_metal_available()) return error.SkipZigTest;
+    const w = 79;
+    const h = 131;
+    const src = try pages.buffer(allocator, Camera, w * h);
+    defer pages.discard(allocator, src);
+    var gen = std.Random.DefaultPrng.init(351);
+    for (src, 0..) |*pixel, i| {
+        for (pixel) |*c| c.* = gen.random().int(u16);
+        if (i / w < 5) pixel.* = @splat(if (i % w < w / 2) 500 else 50000);
+    }
+    var expected: [w * h]Camera = undefined;
+    const noise = [2]f32{ 3, 1024 };
+    @import("bayer_detail.zig").apply(src, &expected, w, noise);
+    try std.testing.expectEqualSlices(Camera, src[0 .. w * 4], expected[0 .. w * 4]);
+    var buffer: ?*gpu.CameraBuffer = null;
+    defer if (buffer) |b| b.release();
+    _ = try gpu.meterCamera(&buffer, src, w, noise);
+    for (expected, src) |want, got| {
+        for (want, got) |a, b| try std.testing.expect(@abs(@as(i32, a) - b) <= 1);
+    }
 }

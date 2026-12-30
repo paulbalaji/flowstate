@@ -2320,6 +2320,47 @@ kernel void cameraCrop(device const ushort *source [[buffer(0)]], device packed_
     target[pos.y * size.x + pos.x] = rgb;
 }
 
+// Keep in step with bayer_detail.zig. The two scratch strips alternate.
+kernel void cameraDetailRecovery(device const packed_ushort3 *src [[buffer(0)]], device packed_ushort3 *out [[buffer(1)]],
+                                 constant float2 &noise [[buffer(5)]], constant uint2 &rows [[buffer(7)]],
+                                 uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    int j = p.y * size.x + p.x;
+    p.y += rows.x;
+    size.y = rows.y;
+    int i = p.y * size.x + p.x;
+    if (any(p == 0) || any(p + 1 == size)) { out[j] = src[i]; return; }
+    float3 value = float3(src[i]), mean = 0;
+    float3 luma = float3(.25f, .5f, .25f);
+    float light = dot(value, luma), lo = light, hi = light;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            float3 s = float3(src[i + dy * int(size.x) + dx]);
+            float y = dot(s, luma);
+            lo = min(y, lo);
+            hi = max(y, hi);
+            mean += s;
+        }
+    }
+    mean *= 1.f / 9;
+    float y = dot(mean, luma);
+    float spread = hi - lo;
+    float v = spread * spread;
+    float signal = v / (v + 10 * (noise.y + noise.x * y) + 1);
+    float3 delta = mean * (light / max(1.f, y)) - value;
+    float support = (.5f * v + .05f * light * light) / (1 + dot(delta, delta));
+    float keep = min(1.f, min(min(value.x, value.y), value.z) * 10 / max(1.f, light));
+    float3 rgb = value + delta * (min(1.f, support) * signal * keep);
+    float gain = 2 * light * (light - y) / (light + y + 1);
+    float extra = .1f * min(spread, max(0.f, lo - spread));
+    float lift = clamp(gain, max(-.16f * light, lo - light), min(.32f * light, hi - light + extra));
+    out[j] = ushort3(clamp(rgb * (1 + signal * lift / max(1.f, light)) + .5f, 0.f, 65535.f));
+}
+
+kernel void copyDetail(device const packed_ushort3 *src [[buffer(0)]], device packed_ushort3 *out [[buffer(1)]],
+                       constant uint &start [[buffer(5)]], uint i [[thread_position_in_grid]]) {
+    out[i + start] = src[i];
+}
+
 // An 8 x 8 sum has 22 bits. Accumulate the exact histogram once, before
 // colour noise reduction. Only the three tone statistics leave the GPU.
 struct ExposureBin { uint count; float ev; };

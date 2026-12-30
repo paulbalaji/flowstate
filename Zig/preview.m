@@ -105,7 +105,7 @@ bool sg_metal_warm(void) {
         const uint32_t canvas = 1u << 28;
         const Pass passes[] = {
             {"bayerGreen", 1}, {"bayerColour", 1}, {"bayerVotes"}, {"cameraCrop"},
-            {"bayerGreen"}, {"bayerColour"},
+            {"bayerGreen"}, {"bayerColour"}, {"cameraDetailRecovery"}, {"copyDetail"},
             {"clearMeter"}, {"readMeter"}, {"sumMeter"}, {"groupMeter"}, {"finishMeter"},
             {"cameraReduce"}, {"cameraReduce", 1}, {"cameraReduce", 2}, {"cameraReduce", 3},
             {"cameraReduce", 6}, {"cameraReduce", 7}, {"cameraCurve"},

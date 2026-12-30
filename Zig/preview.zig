@@ -116,6 +116,7 @@ const Plan = struct {
     // 8 the reduced guides, 9 the transformed frame and 10 the grain.
     // 11 is the light lent by the whole photo to a section.
     sizes: [11]usize = @splat(0),
+    overwrites_source: bool = false,
     // Five distinct glows can each add 24 passes.
     passes: [224]Pass = undefined,
     count: usize = 0,
@@ -586,7 +587,9 @@ fn bufferPasses(camera: ?*?*CameraBuffer, plan: *Plan, src: []const u8, destinat
     defer sg_metal_release(metal);
     if (table.len != 0) @memcpy(@as([*]u8, @ptrCast(data))[0..table.len], table);
     var seconds: f64 = 0;
-    for (0..2) |_| {
+    // A failed command may already have replaced some strips.
+    const attempts: usize = if (plan.overwrites_source) 1 else 2;
+    for (0..attempts) |_| {
         if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) {
             if (camera) |c| c.* = sg_metal_camera(metal, destination != null);
             if (destination != null) return @splat(0);
@@ -613,11 +616,34 @@ pub export fn sg_export_rgb(source: [*]const u8, count: usize, tiff: bool, displ
     return dst.ptr;
 }
 
-pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize) !tone.Meter {
+// Keep two strips so that every neighbourhood still reads the original
+// rows. Copy strip N only after N+1 has finished reading its last row.
+fn recoverDetail(plan: *Plan, w: usize, h: usize, noise: [2]f32) void {
+    const rows = (h + 31) / 32;
+    plan.overwrites_source = true;
+    plan.sizes[8] = w * rows * @sizeOf([3]u16);
+    plan.sizes[9] = plan.sizes[8];
+    var y: usize = 0;
+    var slot: u32 = 8;
+    while (y < h + rows) : (y += rows) {
+        if (y < h) {
+            plan.add("cameraDetailRecovery", 0, w, @min(rows, h - y), .{ 0, slot, 0, 0 }, noise);
+            plan.passes[plan.count - 1].origin = .{ @intCast(y), @intCast(h) };
+        }
+        slot = if (slot == 8) 9 else 8;
+        if (y != 0) {
+            const start = y - rows;
+            plan.add("copyDetail", 0, w * @min(rows, h - start), 1, .{ slot, 0, 0, 0 }, @as(u32, @intCast(w * start)));
+        }
+    }
+}
+
+pub fn meterCamera(camera: *?*CameraBuffer, source: [][3]u16, width: usize, noise: ?[2]f32) !tone.Meter {
     const cols = width / 8;
     const rows = source.len / width / 8;
     if (cols * rows == 0) return .{};
     var plan = Plan{};
+    if (noise) |model| recoverDetail(&plan, width, source.len / width, model);
     const bins = 1 << 22;
     const blocks = bins / 256;
     const groups = blocks / 128;
