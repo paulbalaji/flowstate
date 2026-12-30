@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Reduce red and blue fringes near the edges of more Canon CR3 photos.
 - Correct lens distortion and remove curved bright or dark corners in some PowerShot CR2 and CR3 photos.
 - Fix green shadows in some PowerShot CR2 photos and keep the camera white balance on more early Canon files.
 - Restore exposure in more Canon CR2 photos taken with Highlight Tone Priority. Brighten more CR2 photos shot at ISO 800 or below with Auto Lighting Optimizer set to Standard.

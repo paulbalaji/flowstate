@@ -18,6 +18,8 @@ For other Canon stills, [canon_illumination.zig](../Zig/canon_illumination.zig) 
 
 Some compact cameras store 17 pairs of radii and inward displacements in version 0x8004 of the same lens record. The dense 0x3040 layout instead gives a relative change in radius at 17 points. Check the frame size and spacing, then correct illumination before moving the pixels. Check the radial warp against every pair before resampling. A rectangular crop alone leaves straight lines curved.
 
+For CR3 files with separate red and blue corrections, [r6_cr3.zig](../Zig/r6_cr3.zig) checks the dimensions, sampling margin and radial coverage. The non-compact 0x3040 table uses relative shifts in CTMD item 9. The newer 0x5002 layout requires matching samples in items 9 and 14.
+
 For earlier CR2 files, read as-shot gains from ColorData or compact [WBInfo](https://exiftool.org/TagNames/Canon.html#WBInfo). Compact ColorData -3 repeats the black level, avoiding a border sample that includes the photo. Reduced ColorData 6 and 7 store quarter-scale [JFIF chroma differences](https://www.w3.org/Graphics/JPEG/jfif.pdf#page=4) before channel gains.
 
 On general CR2 and CR3 stills, [LightingOpt](https://exiftool.sourceforge.net/TagNames/Canon.html#LightingOpt) identifies Highlight Tone Priority, which reserves one stop at capture. Restore that stop before the exposure edit. Only CR2 estimates a third of a stop for Standard Auto Lighting Optimizer up to ISO 800.

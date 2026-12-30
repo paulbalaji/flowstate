@@ -92,8 +92,6 @@ const Lateral = struct {
 // An even margin preserves the Bayer phase.
 pub const correction_margin = 8;
 
-// Only use this revision when both the lens block and the independent
-// correction item identify the same samples. Older tables use other units.
 fn fileOptics(boxes: container.Container) !Geometry {
     const lens = std.mem.bytesAsSlice(u16, boxes.lens);
     const copy = std.mem.bytesAsSlice(u16, boxes.corrections);
@@ -101,6 +99,20 @@ fn fileOptics(boxes: container.Container) !Geometry {
     if (a.left < correction_margin or a.top < correction_margin or
         a.left + a.width + correction_margin > a.sensor_width or
         a.top + a.height + correction_margin > a.sensor_height) return error.InvalidTable;
+    if (lens.len == 667 and lens[0] == 0x3040) {
+        // Item 9 alone carries this table. The compact layout has a
+        // different distortion grid and must only be resampled once.
+        if (copy.len != 0 or lens[1] != 1334 or lens[3] != 0 or lens[4] != 1 or lens[10] != 100 or
+            lens[16] == 0 or lens[17] != a.width or lens[18] != a.height or lens[64] > 23)
+            return error.InvalidTable;
+        const data = try Lateral.read(lens[65], lens[297..366]) orelse return geometry.uncorrected;
+        const extent = float(data.samples[46 + data.count - 1]);
+        const radius = extent * 5312.5 / float(lens[16]);
+        const corner = std.math.hypot(float(a.width), float(a.height)) / 2;
+        if (radius < corner or radius > 1.25 * corner) return error.InvalidTable;
+        return .{ .planes = try fitLateral(data, .relative), .wide = false, .radius = radius };
+    }
+    // The newer layout carries a second copy in item 14.
     if (lens.len != 750 or lens[0] != 0x5002 or lens[1] != 1148 or lens[2] != 352 or
         lens[195] != a.width or lens[196] != a.height or lens[598] != lens[680] or
         copy.len != 164 or lens[243] != copy[0] or
@@ -130,8 +142,20 @@ fn optics(prime: ?u16, lens: []align(1) const u16, corrections: []align(1) const
         }
     }
     const data = table orelse return geometry.uncorrected;
+    return .{
+        .planes = try fitLateral(data, .rf),
+        .wide = prime == identity.rf20.id,
+        .radius = std.math.hypot(@as(f64, 3492), 2332),
+    };
+}
+
+fn fitLateral(data: Lateral, units: enum { rf, relative }) ![3][4]f64 {
     const n = data.count;
     const radii = data.samples[46..];
+
+    const extent = radii[n - 1];
+    if (extent == 0 or (units == .rf and extent < 4000)) return error.InvalidTable;
+    const normal: f64 = if (units == .rf) 4103.070466567 else float(extent);
 
     // Fit radial *displacement* in both channels with the same four
     // odd powers of radius. The table scale, one-sided limit and radius
@@ -140,7 +164,7 @@ fn optics(prime: ?u16, lens: []align(1) const u16, corrections: []align(1) const
     for (0..n) |i| {
         const radius = radii[i];
         if (radius > 4600 or (i > 0 and radius <= radii[i - 1])) return error.InvalidTable;
-        const x = float(radius) / 4103.070466567;
+        const x = float(radius) / normal;
         var basis: [6]f64 = undefined;
         basis[0] = x;
         for (1..4) |j| basis[j] = basis[j - 1] * x * x;
@@ -149,13 +173,15 @@ fn optics(prime: ?u16, lens: []align(1) const u16, corrections: []align(1) const
             // The RF85mm F1.4 reaches -2697 in the outer blue knots.
             const lower: f64 = if (offset == 23) -3072 else -2048;
             if (delta < lower or delta > 2048 or (i == 0 and delta != 0)) return error.InvalidTable;
-            basis[j] = x * @min(delta, 450) / (16383 * 500);
+            basis[j] = switch (units) {
+                .rf => x * @min(delta, 450) / (16383 * 500),
+                .relative => x * delta / (16384 * 100),
+            };
         }
         for (&rows, basis[0..4]) |*row, weight| {
             for (row, basis) |*v, b| v.* += b * weight;
         }
     }
-    if (radii[n - 1] < 4000) return error.InvalidTable;
     // Solve the two normal equations together. Reject degenerate tables.
     for (0..4) |i| {
         const pivot = rows[i][i];
@@ -173,7 +199,7 @@ fn optics(prime: ?u16, lens: []align(1) const u16, corrections: []align(1) const
         planes[0][i] += row[4];
         planes[2][i] += row[5];
     }
-    return .{ .planes = planes, .wide = prime == identity.rf20.id, .radius = std.math.hypot(@as(f64, 3492), 2332) };
+    return planes;
 }
 
 test "R6 calibrates from the daylight gains independently of As Shot" {
@@ -267,4 +293,26 @@ test "R6 missing lateral data uses an identity map but a partial table is invali
     lens[243] = 2;
     try std.testing.expectError(error.InvalidTable, optics(null, &lens, &.{}));
     try std.testing.expectError(error.InvalidTable, optics(null, lens[0..700], &.{}));
+}
+
+test "CR3 lens aligns the colour planes from a full 0x3040 lateral table" {
+    var box = std.mem.zeroes(container.Container);
+    box.layout = .{ .sensor_width = 3232, .sensor_height = 2432, .left = 16, .top = 16, .width = 3200, .height = 2400, .masked = 0 };
+    var lens: [667]u16 = @splat(0);
+    lens[0..5].* = .{ 0x3040, 1334, 1, 0, 1 };
+    lens[10] = 100;
+    lens[16..19].* = .{ 5312, 3200, 2400 };
+    lens[64..67].* = .{ 15, 15, 15 };
+    for (0..15) |i| {
+        lens[297 + i] = @intCast(16384 + 32 * i);
+        lens[320 + i] = @intCast(16384 - 24 * i);
+        lens[343 + i] = @intCast(150 * i);
+    }
+    box.lens = std.mem.asBytes(&lens);
+    const g = try fileOptics(box);
+    try std.testing.expect(g.corrected);
+    try std.testing.expect(@reduce(.Add, @as(@Vector(4, f64), g.planes[0])) > 1.0002);
+    try std.testing.expect(@reduce(.Add, @as(@Vector(4, f64), g.planes[2])) < 0.9999);
+    lens[357] = 1900;
+    try std.testing.expectError(error.InvalidTable, fileOptics(box));
 }
