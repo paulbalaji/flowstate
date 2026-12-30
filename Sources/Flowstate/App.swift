@@ -1157,7 +1157,7 @@ struct Workspace: View {
                 }
             if state.grid_style != 0 {
                 HStack(spacing: 5) {
-                    if trial == nil && current { Image(systemName: "eye").frame(width: 20) }
+                    if trial == nil && current && lib.selected.count > 1 { Image(systemName: "eye").frame(width: 20) }
                     Text(item.name).font(.fileName(Style.small)).truncationMode(.middle).lineLimit(1).help(trial == nil ? details : item.name)
                         .foregroundStyle(current || selected ? Color.ink : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
