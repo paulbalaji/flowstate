@@ -6,6 +6,7 @@ struct MaskPanel: View {
     @Environment(\.workspaceAppearance) private var appearance
     let session: MaskSession
     let inset: CGFloat
+    let compact: Bool
     /// Keeps + and − on the sliders of this panel.
     static let group = "Masks"
 
@@ -187,8 +188,12 @@ struct MaskPanel: View {
             }
             limit(item)
             ForEach(Self.groups, id: \.name) { group in
-                Text(group.name).foregroundStyle(Color.restInk).padding(.leading, Style.axis).padding(.top, Style.groupGap).padding(.bottom, 2)
-                    .accessibilityAddTraits(.isHeader)
+                if compact {
+                    Spacer().frame(height: 5)
+                } else {
+                    Text(group.name).foregroundStyle(Color.restInk).padding(.leading, Style.axis).padding(.top, Style.groupGap).padding(.bottom, 2)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ForEach(group.sliders) { slider in
                     control(slider)
                 }

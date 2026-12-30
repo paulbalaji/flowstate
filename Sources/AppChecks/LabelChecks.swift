@@ -85,6 +85,17 @@ import SwiftUI
     window.setContentSize(WorkspaceLayout.minimum)
     lib.show(.develop)
     try draw("Develop", buttons: ["Sync…", "Previous", "Reset"], panel: true)
+    lib.change {
+        $0.edits.masks = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","components":[{"id":"top","shape":{"linear":{"start":[0.5,0.1],"end":[0.5,0.55]}}}]}]}"#)
+    }
+    lib.send(.mask)
+    try draw("Masks")
+    let bottom = view.frame("Reset").maxY
+    for key in ["Masks, Amount", "Masks, Exposure", "Limit to", "Masks, Temp", "Masks, Tint", "Masks, Contrast"] {
+        let frame = view.frame(key)
+        if frame.isEmpty || frame.minY < bottom { problems.append("Masks clips " + key) }
+    }
+    lib.send(.finishTool)
     for sheet in Sheet.allCases {
         lib.sheet = sheet
         switch sheet {
