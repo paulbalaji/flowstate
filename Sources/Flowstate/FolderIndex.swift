@@ -27,6 +27,8 @@ struct FolderIndex {
     private var positions = [PathKey: Int]()
     private var expanded = Set<PathKey>()
 
+    private(set) var pairs = [(raw: Photo.ID, jpeg: Photo.ID)]()
+
     var indexedCount: Int { slotGroups.count }
 
     func originalFolders(_ photos: [Photo]) -> Set<URL> {
@@ -60,6 +62,18 @@ struct FolderIndex {
             counts[group] += 1
         }
 
+        // Count the same originals as Import, without opening any files on a sleeping drive.
+        // Virtual copies keep their own place, even when their master has a partner.
+        var shots = counts
+        pairs.removeAll(keepingCapacity: true)
+        if photos.contains(where: { $0.isRaw }), photos.contains(where: { ["JPG", "JPEG"].contains($0.format) }) {
+            let listing = ImportedPhotos.Listing(review: photos.compactMap { $0.virtualCopy == nil ? $0.url : nil })
+            for (raw, jpeg) in listing.jpeg {
+                pairs.append((PathKey(raw.path), PathKey(jpeg.path)))
+                if let group = groups[PathKey(raw.deletingLastPathComponent().path)] { shots[group] -= 1 }
+            }
+        }
+
         // Keep descendants adjacent even when another folder starts with the
         // same characters (e.g. Trip, Trip/Day 1, Trip-2).
         let ordered = groups.map { path, group in
@@ -74,7 +88,7 @@ struct FolderIndex {
             guard path.first == UInt8(ascii: "/"), !path.contains(0) else { continue }
             if path.count > 1 && path.dropFirst().split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
                 .contains(where: { $0.isEmpty || $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8) }) { continue }
-            inputs.append(sg_folder_input(offset: bytes.count, length: item.path.count, direct: counts[item.group]))
+            inputs.append(sg_folder_input(offset: bytes.count, length: item.path.count, direct: shots[item.group]))
             bytes.append(contentsOf: item.path)
         }
         let size = sg_folder_tree(bytes, bytes.count, inputs, inputs.count, nil, 0)

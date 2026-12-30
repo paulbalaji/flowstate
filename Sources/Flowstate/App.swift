@@ -6,6 +6,10 @@ func photoCountLabel(_ count: Int) -> String {
     count == 1 ? "1 photo" : "\(count.formatted()) photos"
 }
 
+func photoCountLabel(_ count: Int, files: Int) -> String {
+    photoCountLabel(count) + (files > count ? ", \(files.formatted()) files" : "")
+}
+
 func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoCountLabel(count) }
 
 @_cdecl("sg_macos_run")

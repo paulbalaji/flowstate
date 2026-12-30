@@ -125,7 +125,7 @@ package enum CardImport {
     }
 
     package struct Space: Sendable {
-        package var count = 0, bytes: Int64 = 0, upper = false
+        package var count = 0, pairs = 0, bytes: Int64 = 0, upper = false
         package var free: Int64?
         mutating func include(photo: Bool, size: Int64, uncertain: Bool = false) {
             if photo { count += 1 }

@@ -59,6 +59,7 @@ final class ImportSelection {
     private var sizes = [URL: Int64]()
     private var totalBytes: Int64?
     private var exceptionBytes: Int64 = 0
+    private var exceptionPairs = 0
 
     var selectedBytes: Int64? { totalBytes.map { included ? $0 - exceptionBytes : exceptionBytes } }
 
@@ -82,6 +83,7 @@ final class ImportSelection {
     @ObservationIgnored private var task: Task<Void, Never>?
 
     var selectedCount: Int { included ? tiles.count - exceptions.count : exceptions.count }
+    var selectedPairs: Int { included ? shots.jpeg.count - exceptionPairs : exceptionPairs }
     var selectedFiles: [URL] {
         let exceptions = exceptions, included = included
         if exceptions.isEmpty { return included ? files : [] }
@@ -114,12 +116,14 @@ final class ImportSelection {
     }
 
     private func select(_ urls: some Sequence<URL>, _ enabled: Bool) {
-        var changed = exceptions, bytes = exceptionBytes
+        var changed = exceptions, bytes = exceptionBytes, pairs = exceptionPairs
         for url in urls where isSelected(url) != enabled {
-            if changed.insert(url).inserted { bytes += sizes[url, default: 0] }
-            else { changed.remove(url); bytes -= sizes[url, default: 0] }
+            let inserted = changed.insert(url).inserted
+            if !inserted { changed.remove(url) }
+            bytes += (inserted ? 1 : -1) * sizes[url, default: 0]
+            if shots.jpeg[url] != nil { pairs += inserted ? 1 : -1 }
         }
-        (exceptions, exceptionBytes) = (changed, bytes)
+        (exceptions, exceptionBytes, exceptionPairs) = (changed, bytes, pairs)
     }
 
     func selectKnown(_ enabled: Bool) {
@@ -136,6 +140,7 @@ final class ImportSelection {
         anchor = nil
         interval = nil
         exceptionBytes = 0
+        exceptionPairs = 0
     }
 
     func cancel() {

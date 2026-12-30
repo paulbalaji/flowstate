@@ -204,7 +204,7 @@ struct ImportWorkspace: View {
     private func estimate(_ folder: URL, to target: URL) -> some View {
         let title = "To " + target.folderLabel
         let amount = space[folder].map { estimate in
-            var parts = [(estimate.upper ? "Up to " : "") + photoCountLabel(estimate.count), size(estimate.bytes)]
+            var parts = [(estimate.upper ? "Up to " : "") + photoCountLabel(estimate.count, files: estimate.count + estimate.pairs), size(estimate.bytes)]
             if let free = estimate.free { parts.append(size(free) + " free") }
             return parts.joined(separator: ", ")
         } ?? "Checking…"
@@ -213,14 +213,15 @@ struct ImportWorkspace: View {
 
     @ViewBuilder private var summary: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Selected " + photoCountLabel(selection.selectedCount) + (selection.selectedBytes.map { ", " + size($0) } ?? ""))
-            if let destination, let target {
+            let selected = photoCountLabel(selection.selectedCount, files: selection.selectedCount + selection.selectedPairs)
+            Text("Selected " + selected + (selection.selectedBytes.map { ", " + size($0) } ?? ""))
+            if copy, let destination, let target {
                 Text("Estimated copies").foregroundStyle(appearance.caption)
                 estimate(destination, to: target)
                 if let second = draft.second, let folder = try? CardImport.destination(in: second, photographer: subfolder) {
                     estimate(second, to: folder)
                 }
-            } else { Text("Choose a destination folder") }
+            } else if copy { Text("Choose a destination folder") }
         }
     }
 
@@ -384,7 +385,7 @@ struct ImportWorkspace: View {
                     }
                 }
             }.scrollBounceBehavior(.basedOnSize)
-            if copy {
+            if copy || selection.selectedPairs > 0 {
                 Hairline()
                 summary.font(.figures(Style.body)).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)

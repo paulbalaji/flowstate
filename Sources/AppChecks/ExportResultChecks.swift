@@ -4,7 +4,7 @@ import CryptoKit
 @testable import Grain
 
 /// An even grey Bayer DNG that flowstate can develop. Its header has the fields of `Checks.syntheticDNG`.
-private func greyDNG(_ level: UInt16) throws -> Data {
+func greyDNG(_ level: UInt16) throws -> Data {
     guard let packed = Data(base64Encoded: """
         8/TUYuBgYGAQZ/jHwMLAyAAFjFA2M5AJYzMBESMzmC0AkoKyQZgNylZuYGDgZ2Ri4AKylYACAlC2DpAtCDVnAZAQQtIrisQWQ7JLHMZm4GHobWIG\
         CQExE0NfEyPQpSANjExCxyBsoFIGYRgbqEnkGMReMyBb6hgz3EzZYxAz/9szMCge42LgBLIdgAIax1hBXmXoALKjoOpFoUERXJlXkpFakpmMlTW1\
