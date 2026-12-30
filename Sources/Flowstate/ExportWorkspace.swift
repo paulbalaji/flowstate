@@ -306,7 +306,7 @@ struct ExportWorkspace: View {
             }
             if reason == nil { Spacer(minLength: 4) }
             if changed {
-                Button("Clear") { checking?.cancel(); lib.exportDraft = nil; lib.sheet = nil }
+                Button("Discard and close") { checking?.cancel(); lib.exportDraft = nil; lib.sheet = nil }
                     .help("Discard these export settings and go back")
             }
             Button(checking == nil ? photoCountLabel(photos.count, verb: "Export") : "Checking…", action: submit)
