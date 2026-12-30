@@ -91,7 +91,7 @@ struct Inspector: View {
                 }
                 .frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.bottom, lib.develop && (appearance == .islands || appearance == .glow || lib.masking && appearance == .dark) ? Style.headerHeight / 2 : 0)
+            .padding(.bottom, lib.develop && (appearance == .islands || lib.masking && (appearance == .dark || appearance == .glow)) ? Style.headerHeight / 2 : 0)
             if lib.develop {
                 let several = lib.selected.count > 1
                 HStack(spacing: several ? 3 : 5) {
