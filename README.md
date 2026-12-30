@@ -243,7 +243,7 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 **Export** (⇧⌘E) uses the current Library selection. In Develop and Loupe, moving between selected photos with ←, → or ⇧P keeps the selection. Marks in Develop and Loupe apply to the current photo. Back in Grid they apply to the whole selection. Click a photo in Library or Develop to select just that one.
 
-An eye marks the current proof and each photo shows its export result. A skip symbol covers the thumbnail of a skipped photo. In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
+An eye marks the current proof and each photo shows its export result. A skip symbol covers a photo if all its files were skipped. **JPEG only** or **RAW only** means that **JPEG + RAW** exported one of the two files. Point at the photo to see why. In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
 A stalled read in Develop lets exports from other drives continue when memory allows. Export can write new files while another drive sleeps. A matching filename can still make it wait. Before replacing a file, flowstate checks every project folder to protect your originals.
 

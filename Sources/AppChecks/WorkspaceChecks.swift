@@ -422,6 +422,7 @@ private let longerChecks = [
         return true
     }
     check("marks for photos an export did not write") { try checkExportMarks(root) }
+    check("export marks, the summary and VoiceOver say what is in the folder") { try checkExportResults(root) }
     check("After export keeps the chosen app in settings and presets") { try checkAfterExport() }
     check("Return exports from Develop with the name on screen and keeps zoom") { try checkQuickExport(root) }
     check("Original RAW keeps both copies unchanged, Escape saves nothing and Replace keeps the previous file without a Trash") { try checkRawExport(root) }

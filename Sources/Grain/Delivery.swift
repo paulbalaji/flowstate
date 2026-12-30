@@ -42,7 +42,7 @@ package struct Delivery: Sendable {
         var problem: String?
         var numberedFrom: String?
     }
-    fileprivate enum Kind { case jpeg, tiff, original }
+    package enum Kind: String, Sendable { case jpeg = "JPEG", tiff = "TIFF", original = "RAW" }
 
     // Only consecutive rendered copies can borrow the same verified RAW.
     // A brush must bind to the unfiltered original before colour noise reduction.
@@ -56,8 +56,12 @@ package struct Delivery: Sendable {
 
     package var didPublish: (@Sendable (Int32) throws -> Void)?
     fileprivate var outputs = [Output]()
-    fileprivate var missingRaw: String?
+    fileprivate var missingRaw: Photo?
+    /// What Try Again no longer has to write.
+    fileprivate var exported = [Kind]()
     fileprivate var members = [Photo.ID]()
+    /// The photo that shows the result. One without a RAW still has a result in Original RAW.
+    fileprivate var proof: Photo? { outputs.first?.source ?? missingRaw }
     package var photoIDs: [Photo.ID] { outputs.map(\.source.id) }
     package var filenames: [String] { outputs.map(\.name) }
 }
@@ -371,15 +375,44 @@ private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
 }
 
 package struct DeliveryReport: Sendable {
+    /// The photo that shows this result. A pair shares one.
+    package let photo: Photo.ID?
+    /// The files that are in the folder, also from before Try Again.
+    package fileprivate(set) var exported: [Delivery.Kind]
+    /// JPEG + RAW of a photo with no RAW selected. Its JPEG is all there is to export, so no file was skipped.
+    package let withoutRaw: Photo?
     package fileprivate(set) var renderedFile: RenderedFile?
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var replaced = [URL: String]()
     package fileprivate(set) var retainedPrevious = false
-    package fileprivate(set) var skipped = [String]()
     package fileprivate(set) var warnings = [String]()
+    package struct Skipped: Sendable {
+        fileprivate let output: Delivery.Output? // nil for a RAW that isn’t there
+        package let kind: Delivery.Kind
+        fileprivate let filename, reason: String
+        package var details: String { "\(filename) · \(reason)" }
+    }
+
+    package fileprivate(set) var skippedFiles = [Skipped]()
+    package var skipped: [String] { skippedFiles.map(\.details) }
+
+    fileprivate init(_ item: Delivery) {
+        photo = item.proof?.id
+        exported = item.exported
+        withoutRaw = item.outputs.isEmpty ? nil : item.missingRaw
+        if item.outputs.isEmpty, let photo = item.missingRaw {
+            skippedFiles = [Skipped(output: nil, kind: .original, filename: photo.name, reason: "No RAW selected.")]
+        }
+    }
+
+    fileprivate mutating func skip(_ output: Delivery.Output, _ reason: String) {
+        skippedFiles.append(Skipped(output: output, kind: output.kind, filename: output.name, reason: reason))
+    }
+
     package struct Missing: Sendable {
         fileprivate let output: Delivery.Output
         package let reason: String? // nil when the batch stopped before publication
+        package var kind: Delivery.Kind { output.kind }
         package var source: Photo { output.source }
         package var filename: String { output.name }
     }
@@ -497,6 +530,7 @@ package struct DeliveryReport: Sendable {
         if missingTime { warnings.append("\(output.name) has no capture time. Exported an unchanged copy.") }
         if correcting && !corrected { warnings.append("\(output.name) couldn’t take the corrected time. Exported an unchanged copy.") }
         written.append(url)
+        exported.append(output.kind)
     }
 }
 
@@ -656,7 +690,7 @@ extension ExportOptions {
             if format.includesOriginal {
                 if let raw {
                     item.outputs.append(.init(source: raw, name: plan.name + "." + raw.url.pathExtension, kind: .original))
-                } else { item.missingRaw = source.name }
+                } else { item.missingRaw = source }
             }
             return item
         }
@@ -695,12 +729,20 @@ package struct DeliveryBatch: Sendable {
     package func retry(_ reports: [DeliveryReport]) -> DeliveryBatch? {
         let remaining = reports.compactMap { report -> Delivery? in
             guard !report.missing.isEmpty else { return nil }
-            return Delivery(outputs: report.missing.map { item in
+            let missing = report.missing.map { item in
                 var output = item.output
                 // A failed destination check never authorised a replacement.
                 output.problem = nil
                 return output
-            })
+            }
+            // The other file of a pair stays skipped and the photo's result keeps saying so.
+            let skipped = report.skippedFiles.compactMap { item in
+                var output = item.output
+                output?.skip = item.reason
+                return output
+            }
+            let outputs = (skipped + missing).sorted { $0.kind != .original && $1.kind == .original }
+            return Delivery(outputs: outputs, missingRaw: report.withoutRaw, exported: report.exported)
         }
         return remaining.isEmpty ? nil : DeliveryBatch(plans: remaining, location: location, parent: parent, originals: originals, options: options)
     }
@@ -709,6 +751,7 @@ package struct DeliveryBatch: Sendable {
     package func updating(_ current: (Photo) -> Photo) -> DeliveryBatch {
         var batch = self
         for plan in batch.plans.indices {
+            batch.plans[plan].missingRaw = plans[plan].missingRaw.map(current)
             for output in batch.plans[plan].outputs.indices {
                 batch.plans[plan].outputs[output].source = current(plans[plan].outputs[output].source)
             }
@@ -719,7 +762,7 @@ package struct DeliveryBatch: Sendable {
     /// The same names, pairs and conflicts as the job, without publishing anything.
     package var names: [Photo.ID: String] {
         var names = [Photo.ID: String]()
-        for plan in plans {
+        for plan in plans where !plan.outputs.isEmpty {
             let label = plan.filenames.joined(separator: " + ")
             for id in plan.members.isEmpty ? plan.photoIDs : plan.members { names[id] = label }
         }
@@ -736,11 +779,11 @@ package struct DeliveryBatch: Sendable {
         return pairs
     }
 
-    package var pictures: [Photo] { plans.compactMap { $0.outputs.first?.source } }
+    package var pictures: [Photo] { plans.compactMap(\.proof) }
 
     package var warning: String? {
         for plan in plans {
-            if let missing = plan.missingRaw { return missing + " · No RAW selected." }
+            if let missing = plan.missingRaw { return missing.name + " · No RAW selected." }
             for file in plan.outputs {
                 if let problem = file.problem ?? file.skip { return file.name + " · " + problem }
                 if let from = file.numberedFrom { return from + " exists. Saving as " + file.name + "." }
@@ -1037,8 +1080,7 @@ extension Imaging {
 
     private func deliver(_ item: Delivery, location: WriteLocation, parent: DestinationDirectory, options: ExportOptions,
                          originals: OriginalFiles? = nil, journal: Catalogue.Journal?, original: ExportOriginal? = nil) async throws -> DeliveryReport {
-        var report = DeliveryReport()
-        if let name = item.missingRaw { report.skipped.append("\(name) · No RAW selected.") }
+        var report = DeliveryReport(item)
         for output in item.outputs {
             let destination = location.folder.appending(path: output.name)
             if let problem = output.problem {
@@ -1046,7 +1088,7 @@ extension Imaging {
                 continue
             }
             if let skip = output.skip {
-                report.skipped.append("\(output.name) · \(skip)")
+                report.skip(output, skip)
                 continue
             }
             let turn = await startPhoto(output.source, .export, bytesPerPixel: Int(Self.bytesPerPixel))
@@ -1058,7 +1100,7 @@ extension Imaging {
                 guard !location.disconnected else { throw POSIXError(.ENODEV) }
                 try parent.checkDirectory(location.folder, during: "export")
                 if output.replacing == nil, FileManager.default.fileExists(atPath: destination.path) {
-                    report.skipped.append("\(output.name) · \(ExportConflict.skipped)")
+                    report.skip(output, ExportConflict.skipped)
                     await journal?.finished(output.name)
                     continue
                 }
@@ -1183,7 +1225,7 @@ extension Imaging {
             order.sort { !batch.plans[$0].outputs.contains(where: waits) && batch.plans[$1].outputs.contains(where: waits) }
         }
         return try await withThrowingTaskGroup(of: (Int, Imaging, DeliveryReport).self) { group in
-            var results = [DeliveryReport](repeating: DeliveryReport(), count: batch.count)
+            var results = batch.plans.map(DeliveryReport.init)
             var queue = JobQueue(count: batch.count, workers: workers)
             var nextOriginal: ExportOriginal?
             func submit(_ worker: Imaging) {
@@ -1219,10 +1261,8 @@ extension Imaging {
             // The queue issues consecutive slots. After the workers drain,
             // only this tail was never started.
             for i in order.dropFirst(queue.progress.completed) {
-                let item = batch.plans[i]
-                if let name = item.missingRaw { results[i].skipped.append("\(name) · No RAW selected.") }
-                for output in item.outputs {
-                    if let skip = output.skip { results[i].skipped.append("\(output.name) · \(skip)") }
+                for output in batch.plans[i].outputs {
+                    if let skip = output.skip { results[i].skip(output, skip) }
                     else { results[i].missing.append(.init(output: output, reason: nil)) }
                 }
             }

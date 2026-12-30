@@ -1,0 +1,174 @@
+import AppKit
+import CryptoKit
+@testable import Flowstate
+@testable import Grain
+
+/// An even grey Bayer DNG that flowstate can develop. Its header has the fields of `Checks.syntheticDNG`.
+private func greyDNG(_ level: UInt16) throws -> Data {
+    guard let packed = Data(base64Encoded: """
+        8/TUYuBgYGAQZ/jHwMLAyAAFjFA2M5AJYzMBESMzmC0AkoKyQZgNylZuYGDgZ2Ri4AKylYACAlC2DpAtCDVnAZAQQtIrisQWQ7JLHMZm4GHobWIG\
+        CQExE0NfEyPQpSANjExCxyBsoFIGYRgbqEnkGMReMyBb6hgz3EzZYxAz/9szMCge42LgBLIdgAIax1hBXmXoALKjoOpFoUERXJlXkpFakpmMlTW1\
+        DuhLdQaGr4f//wfR7W8gtPItCO3hCZGfzwihdZggNMcPiLyPJoQPCwF0DAA=
+        """) else { throw Failure("Invalid grey DNG") }
+    var file = try (packed as NSData).decompressed(using: .zlib) as Data
+    for _ in 0..<768 * 512 { withUnsafeBytes(of: level.littleEndian) { file.append(contentsOf: $0) } }
+    return file
+}
+
+/// The mark on a photo, the summary and VoiceOver say what a look into the folder shows.
+@MainActor func checkExportResults(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "ExportResults", directoryHint: .isDirectory)
+    try manager.createDirectory(at: base, withIntermediateDirectories: true)
+    func finished<T: Sendable>(_ failure: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
+        var result: Result<T, Error>?
+        Task { do { result = .success(try await work()) } catch { result = .failure(error) } }
+        try waitFor(failure) { result != nil }
+        guard let result else { throw Failure(failure) }
+        return try result.get()
+    }
+    let engine = Imaging(previews: base)
+    func photo(_ name: String, _ bytes: Data) throws -> Photo {
+        let url = base.appending(path: name)
+        try bytes.write(to: url)
+        return try finished("Cannot add \(name)") { try await engine.ingest(url) }
+    }
+    let only = try photo("only.jpg", plainPicture(768, 512, white: 0.4))
+    let jpeg = try photo("pair.jpg", plainPicture(768, 512, white: 0.6)), raw = try photo("pair.dng", greyDNG(6000))
+    let solo = try photo("solo.dng", greyDNG(3000))
+    var copy = solo.copyVersion()
+    copy.edits.exposure = 1
+    let catalogue = try Catalogue.fixture(at: base.appending(path: "Project"))
+    try catalogue.save([only, jpeg, raw, solo, copy])
+    let stage = try Stage(Library(catalogue: catalogue)), lib = stage.lib
+    defer { stage.close(); lib.previousExport = nil }
+
+    typealias Item = (photos: [Photo], stem: String)
+    /// Another file under the same name has another number, whatever is in it.
+    func files(_ folder: URL) throws -> [String: Int] {
+        try manager.contentsOfDirectory(atPath: folder.path).reduce(into: [:]) { files, name in
+            files[name] = try manager.attributesOfItem(atPath: folder.appending(path: name).path)[.systemFileNumber] as? Int
+        }
+    }
+    func words(_ value: String) -> String {
+        value.replacingOccurrences(of: "Export status, ", with: "").replacingOccurrences(of: "On screen, ", with: "").components(separatedBy: " · ")[0]
+    }
+    /// What each photo's mark tells VoiceOver. One photo has its mark above the picture, several have them on their thumbnails.
+    func marks(_ items: [Item]) throws -> [String] {
+        let names = items.flatMap(\.photos).map(\.name)
+        try waitFor("No report: \(stage.state)") { lib.exportSummary != nil && stage.spoken.frame("Done").width > 0 }
+        try nextTurn("The report did not finish drawing")
+        if items.count == 1 { return stage.spoken.labels.filter { $0.hasPrefix("Export status, ") } }
+        return stage.spoken.all().filter { names.contains(stage.spoken.label($0)) }.compactMap { stage.spoken.read($0, "accessibilityValue") as? String }
+    }
+
+    var problems = [String]()
+    func export(_ items: [Item], _ format: ExportFormat, to folder: URL) throws -> [String] {
+        var options = ExportOptions()
+        (options.format, options.conflict) = (format, .replace)
+        let before = try files(folder), photos = items.flatMap(\.photos)
+        let batch = try finished("No export plan") {
+            try await lib.worker.prepareExport(photos, catalogue: lib.photos, folder: folder, options: options,
+                                               journal: Catalogue.Journal(lib.catalogue)) { try FileManager.default.removeItem(at: $0) }
+        }
+        lib.export(batch)
+        if lib.replacement != nil { lib.confirmReplacement() }
+        lib.show(.export)
+        try waitFor("Export did not finish") { lib.job == nil }
+        let written = try files(folder).filter { before[$0.key] != $0.value }.map(\.key)
+        for name in written {
+            let digest = try SHA256.hash(data: Data(contentsOf: folder.appending(path: name))).map { String(format: "%02x", $0) }.joined()
+            guard try finished("No answer from the project", { await Catalogue.Journal(lib.catalogue).hasExported(digest) }) else {
+                throw Failure("Find Exported Edit has no record of \(name)")
+            }
+        }
+        return written
+    }
+    /// Everything expected here comes from the folder and the photos, nothing from the report.
+    func check(_ what: String, _ items: [Item], _ format: ExportFormat, to folder: URL) throws {
+        let written = try export(items, format, to: folder)
+        var expected = [String](), skipped = 0, without = 0
+        for item in items {
+            let hasRaw = item.photos.contains(where: \.isRaw)
+            let asked = (format.includesJPEG ? [("JPEG", "jpg")] : []) + (format.includesOriginal ? [("RAW", "dng")] : [])
+            let made = asked.filter { written.contains(item.stem + "." + $0.1) }.map(\.0), left = asked.map(\.0).filter { !made.contains($0) }
+            if format == .both && !hasRaw { without += 1 }
+            skipped += left.count - (format == .both && !hasRaw ? 1 : 0)
+            expected.append(made.isEmpty ? "Skipped" : left.isEmpty ? "Exported" : "\(made[0]) exported, " + (hasRaw ? "\(left[0]) skipped" : "no RAW"))
+        }
+        func count(_ n: Int) -> String { format == .both ? (n == 1 ? "1 file" : "\(n) files") : photoCountLabel(n) }
+        let title = written.isEmpty ? "Nothing exported" : skipped == 0 ? "Exported" : format == .both ? "Some files skipped" : "Some photos skipped"
+        let counts = written.isEmpty ? (skipped == 1 ? "1 photo" : count(skipped)) + " skipped"
+            : count(written.count) + " exported" + (skipped > 0 ? "  ·  \(skipped) skipped" : "")
+                + (without > 0 ? "  ·  \(photoCountLabel(without)) without RAW" : "")
+        let spoken = try marks(items), summary = lib.exportSummary
+        let row = "\(what), \(format.rawValue), wrote \(written.sorted())"
+        if spoken.map(words) != expected { problems.append("\(row): the marks say \(spoken) instead of \(expected)") }
+        if summary?.title != title || summary?.counts != counts || !stage.spoken.texts.contains(title) || !stage.spoken.texts.contains(counts) {
+            problems.append("\(row): the summary says \(summary?.title ?? "nothing"), \(summary?.counts ?? "") instead of \(title), \(counts)")
+        }
+        lib.cancelPresentation()
+    }
+    func folder(_ name: String) throws -> URL {
+        let url = base.appending(path: name, directoryHint: .isDirectory)
+        try manager.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    let items: [(String, Item)] = [("JPEG only", ([only], "only")), ("RAW and JPEG", ([jpeg, raw], "pair")),
+                                   ("RAW only", ([solo], "solo")), ("virtual copy", ([copy], "solo"))]
+    for format in [ExportFormat.jpeg, .raw, .both] {
+        for (name, item) in items { try check(name, [item], format, to: folder("\(name) \(format.rawValue)")) }
+        // Again into the same folder. Every file there is an earlier export and makes way.
+        try check("RAW and JPEG again", [items[1].1], format, to: folder("RAW and JPEG \(format.rawValue)"))
+        try check("a mixed shoot", items.map { $0.0 == "virtual copy" ? ([copy], "solo-2") : $0.1 }, format, to: folder("Mixed \(format.rawValue)"))
+    }
+
+    // Replace with one of the two files protected, then with both.
+    let unknown = try folder("Unknown RAW"), linked = try folder("Linked JPEG"), both = try folder("Both protected")
+    func stranger(_ folder: URL) throws { try Data([2]).write(to: folder.appending(path: "pair.dng")) }
+    func link(_ folder: URL) throws { try manager.createSymbolicLink(at: folder.appending(path: "pair.jpg"), withDestinationURL: only.url) }
+    try stranger(unknown)
+    try Data([1]).write(to: unknown.appending(path: "pair.jpg"))
+    try check("an unknown RAW stays", [items[1].1], .both, to: unknown)
+    _ = try export([items[1].1], .raw, to: linked)
+    lib.cancelPresentation()
+    try link(linked)
+    try check("a linked JPEG stays", [items[1].1], .both, to: linked)
+    try stranger(both)
+    try link(both)
+    try check("both files stay", [items[1].1], .both, to: both)
+    try check("a JPEG makes way", [items[0].1], .both, to: folder("JPEG only JPEG + RAW"))
+
+    // A failure wins, and Try Again still knows what the first attempt left out.
+    for (place, first, second) in [(try folder("Failed RAW"), ["pair.jpg"], "Exported"), (try folder("Failed RAW, linked JPEG"), [], "RAW exported, JPEG skipped")] {
+        if first.isEmpty { try link(place) }
+        let bytes = try Data(contentsOf: raw.url)
+        try Data([3]).write(to: raw.url)
+        let written = try export([items[1].1], .both, to: place)
+        let failed = try marks([items[1].1])
+        if written != first || failed.map(words) != ["Failed"] || lib.exportSummary?.title != "Export incomplete" {
+            problems.append("a changed RAW, wrote \(written): the mark says \(failed), the summary \(lib.exportSummary?.title ?? "nothing")")
+        }
+        try bytes.write(to: raw.url)
+        try stage.spoken.press("Try Again")
+        lib.show(.export)
+        try waitFor("Try Again did not finish") { lib.job == nil && lib.exportSummary?.retry == nil }
+        let again = try marks([items[1].1])
+        if try files(place)["pair.dng"] == nil || again.map(words) != [second] { problems.append("Try Again in \(place.lastPathComponent): the mark says \(again) instead of \(second)") }
+        lib.cancelPresentation()
+    }
+
+    // Stop after the first file of a pair.
+    var options = ExportOptions()
+    options.format = .both
+    var pair = try options.plan([jpeg, raw])[0]
+    pair.didPublish = { _ in withUnsafeCurrentTask { $0?.cancel() } }
+    let stopped = try folder("Stopped"), delivery = pair, settings = options
+    let outcome = ExportOutcome(try finished("Stop did not finish") { try await lib.worker.deliver(delivery, folder: stopped, options: settings) })
+    if try files(stopped).keys.sorted() != ["pair.jpg"] || outcome.description != "JPEG exported, RAW cancelled" {
+        problems.append("Stop after \(try files(stopped).keys.sorted()): the mark says \(outcome.description)")
+    }
+    if !problems.isEmpty { throw Failure("\(problems.count) wrong\n" + problems.joined(separator: "\n")) }
+    return true
+}
