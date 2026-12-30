@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The name field in **New Smart Collection from Filters** shows its full focus ring.
 - Dialogue titles match the menu commands. The local editing tool is called **Masks** throughout. **Edge mask** in Sharpening controls which edges to sharpen.
 - The sidebar explains which photos count as **Unavailable** and what **Offline** means.
 - In Grid, the eye marks the current photo only when several photos are selected. A single photo has more room for its name.

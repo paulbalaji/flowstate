@@ -74,7 +74,8 @@ struct Dialog: View {
             let width = min(space.width, sheet == .time && mode == .events ? 580 : normal)
             VStack(alignment: .leading, spacing: 16) {
                 Text(title).font(.system(size: Style.title, weight: .medium))
-                StudioForm { fields }
+                // The name field’s focus ring extends past the scroll view on three sides.
+                StudioForm { fields }.scrollClipDisabled(sheet == .smart)
                 if sheet == .time { timeSummary(plan) }
                 actions(plan)
             }
