@@ -433,7 +433,7 @@ struct ImportWorkspace: View {
 
     private func mode(_ title: String, enabled: Bool) -> some View {
         Button(title) { draft.importing.choose(copy: enabled); draft.track = false; draft.message = nil }
-            .buttonStyle(ToolButtonStyle(active: copy == enabled, word: true, width: 48)).font(.system(size: Style.heading, weight: .medium))
+            .buttonStyle(ToolButtonStyle(active: copy == enabled, width: 48)).font(.system(size: Style.heading, weight: .medium))
             .help(enabled ? "Copy the photos into a folder and check each copy" : "Use the files where they are, without a second file")
     }
 

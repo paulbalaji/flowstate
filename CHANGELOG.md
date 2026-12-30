@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Import highlights the selected mode, **Add** or **Copy**.
 - **Discard and close** in Export makes it clear that leaving this way discards the draft settings.
 - The name field in **New Smart Collection from Filters** shows its full focus ring.
 - Dialogue titles match the menu commands. The local editing tool is called **Masks** throughout. **Edge mask** in Sharpening controls which edges to sharpen.
