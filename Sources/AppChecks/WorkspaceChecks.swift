@@ -433,6 +433,7 @@ private let longerChecks = [
         return true
     }
     check("marks for photos an export did not write") { try checkExportMarks(root) }
+    check("export reports name collisions and reveals the failed photo") { try checkExportCollisions(root) }
     check("export marks, the summary and VoiceOver match each format") { try checkExportResults(root, .formats) }
     check("export marks match the folder after Replace, Try Again and Stop") { try checkExportResults(root, .conflicts) }
     check("After export keeps the chosen app in settings and presets") { try checkAfterExport() }
@@ -3204,7 +3205,7 @@ private struct LateField: View {
         throw Failure("Escape changed the unknown RAW")
     }
     try send("Export 1 photo")
-    guard lib.exportSummary?.details == ["raw.CR3 · Unrecognised RAW left in place. Choose Number to keep both."],
+    guard lib.exportSummary?.details == ["Unrecognised RAW left in place. Choose Number to keep both.\nraw.CR3"],
           try names() == ["raw.CR3"], try Data(contentsOf: unknown) == Data([2]) else {
         throw Failure("Replace did not protect and explain the unknown RAW: \(lib.exportSummary?.details ?? [])")
     }
@@ -3567,7 +3568,10 @@ private struct LateField: View {
     try waitFor("Import does not name both folders") { spoken.texts.contains("4 photos are already in DROP 1 and DROP 2") }
     try stage.click("Select photos already in the project")
     try stage.click("Copy")
-    try waitFor("DROP 2 was not kept: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n4 photos") } }
+    try waitFor("DROP 2 has two of the four photos already: \(spoken.texts)") {
+        let lines = spoken.texts
+        return lines.contains { $0.hasPrefix("Selected 4 photos, ") } && lines.contains { $0.contains("DROP 2\n2 photos, ") }
+    }
     try stage.click("Import 4 photos")
     try done("Select them")
     guard try names(drop2) == late.union([pair, "1.xmp", "2.jpg"]), lib.photos.count == count + 4 else {
@@ -3848,6 +3852,18 @@ private struct LateField: View {
     // Two more on the card, and one second copy was lost.
     for i in 6...7 { _ = try cardPhoto(shots.appending(path: "s\(i).jpg"), 200 + i) }
     try manager.removeItem(at: spare4.appending(path: "s2.jpg"))
+    // Two new photos for the first drive, and the lost copy as well for the second.
+    try stage.open(shots.deletingLastPathComponent(), "Import 2 photos")
+    try stage.click("Copy")
+    lib.importDraft?.picked = drop4
+    lib.importDraft?.second = spare4
+    try waitFor("Import confuses the selection with the two destinations: \(stage.spoken.texts)") {
+        let lines = stage.spoken.texts
+        return lines.contains { $0.hasPrefix("Selected 7 photos, ") } &&
+            lines.contains { $0.hasPrefix("To \(drop4.folderLabel)\n2 photos, ") } &&
+            lines.contains { $0.hasPrefix("To \(spare4.folderLabel)\n3 photos, ") }
+    }
+    try stage.click("Library")
     let mixed = try copy(to: drop4, second: spare4, photos: 7, "Mixed")
     guard try names(drop4) == ["s6.jpg", "s7.jpg"], try names(spare4) == family.union(["s6.jpg", "s7.jpg"]), lib.photos.count == count + 2 else {
         throw Failure("Mixed: \(try names(drop4)), \(try names(spare4)), \(mixed)")
@@ -7303,7 +7319,7 @@ private func checkImportSafety() throws -> Bool {
     reopened.select(photos[0])
     reopened.exportAgain()
     try waitFor("Export Again did not end") { reopened.job == nil }
-    guard reopened.exportSummary?.details == ["one.tif · Original photo protected."],
+    guard reopened.exportSummary?.details == ["Original photo protected.\none.tif"],
           try Data(contentsOf: first) == Data([42]) else { throw Failure("Export Again targeted a catalogue original") }
 
     repeatOptions.conflict = .skip

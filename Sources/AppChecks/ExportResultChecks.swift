@@ -41,7 +41,14 @@ enum ExportResultRun: String { case formats, conflicts }
     var copy = solo.copyVersion()
     copy.edits.exposure = 1
     let catalogue = try Catalogue.fixture(at: base.appending(path: "Project"))
-    try catalogue.save([only, jpeg, raw, solo, copy])
+    let jpg = base.appending(path: "stem.jpg"), dng = base.appending(path: "stem.dng")
+    try manager.copyItem(at: jpeg.url, to: jpg)
+    try manager.copyItem(at: raw.url, to: dng)
+    let a = try workspacePhoto(jpg, bytes: Data(contentsOf: jpg), camera: "A", width: 768, height: 512)
+    let b = try workspacePhoto(dng, bytes: Data(contentsOf: dng), camera: "B", width: 768, height: 512)
+    try manager.createDirectory(at: base.appending(path: "Other"), withIntermediateDirectories: true)
+    let other = try photo("Other/stem.jpg", plainPicture(768, 512, white: 0.3))
+    try catalogue.save([only, jpeg, raw, solo, copy, a, b, other])
     let stage = try Stage(Library(catalogue: catalogue)), lib = stage.lib
     defer { stage.close(); lib.previousExport = nil }
 
@@ -130,6 +137,14 @@ enum ExportResultRun: String { case formats, conflicts }
             try check("RAW and JPEG again", [items[1].1], format, to: folder("RAW and JPEG \(format.rawValue)"))
             try check("a mixed shoot", items.map { $0.0 == "virtual copy" ? ([copy], "solo-2") : $0.1 }, format, to: folder("Mixed \(format.rawValue)"))
         }
+        // Add can leave different camera details on two siblings. Keep both edits, but count the RAW only once.
+        let separate: [Item] = [([a], "stem"), ([b], "stem-2"), ([other], "stem-3")]
+        let written = try export(separate, .both, to: folder("Separate siblings"))
+        let summary = lib.exportSummary
+        guard written.count == 4, written.contains("stem-2.dng"), summary?.counts == "4 files exported  ·  1 photo without RAW",
+              summary?.outcomes[a.id] == .exported, summary?.outcomes[other.id]?.words == "JPEG exported, no RAW" else {
+            throw Failure("Separate siblings wrote \(written), reported \(summary?.counts ?? "")")
+        }
         return try result()
     }
 
@@ -179,4 +194,58 @@ enum ExportResultRun: String { case formats, conflicts }
         problems.append("Stop after \(try files(stopped).keys.sorted()): the mark says \(outcome.description)")
     }
     return try result()
+}
+
+/// Unrelated files occupy every name except the missing original at the far end of Grid.
+@MainActor func checkExportCollisions(_ root: URL) throws -> Bool {
+    let base = root.appending(path: "Collisions"), out = base.appending(path: "Out")
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    let bytes = try workspaceJPEG()
+    let photos = try (1...66).map { i in
+        let name = String(format: "Frame%02d.jpg", i), url = base.appending(path: name)
+        if i < 66 {
+            try bytes.write(to: url)
+            if i < 65 { try Data([1]).write(to: out.appending(path: name)) }
+        }
+        return try workspacePhoto(url, bytes: bytes, width: 24, height: 16)
+    }
+    let catalogue = try Catalogue.fixture(at: base.appending(path: "Project"))
+    try catalogue.save(photos)
+    let stage = try Stage(Library(catalogue: catalogue)), lib = stage.lib
+    defer { stage.close(); lib.previousExport = nil }
+    stage.window.setContentSize(WorkspaceLayout.minimum)
+    var planned: Result<DeliveryBatch, Error>?
+    Task {
+        do { planned = .success(try await lib.worker.prepareExport(photos, catalogue: photos, folder: out, options: ExportOptions())) }
+        catch { planned = .failure(error) }
+    }
+    try waitFor("No collision plan") { planned != nil }
+    guard let batch = try planned?.get() else { throw Failure("No plan") }
+    // One more name was taken after the preview.
+    try Data([2]).write(to: out.appending(path: "Frame65.jpg"))
+    lib.export(batch)
+    lib.show(.export)
+    try waitFor("Missing export report") { lib.job == nil && stage.spoken.contains("Show in Library") }
+    var faults = [String]()
+    for photo in [photos[0], photos[64]] {
+        let mark = lib.exportSummary?.outcomes[photo.id]?.description ?? ""
+        if !mark.contains("A file with this name already exists.") { faults.append(mark) }
+    }
+    let text = stage.spoken.all().compactMap { item -> String? in
+        guard stage.spoken.read(item, "accessibilityRole") as? String == "AXStaticText" else { return nil }
+        return stage.spoken.read(item, "accessibilityValue") as? String
+    }.joined(separator: "\n")
+    if !text.contains("65 files already existed. Choose Number in Export to keep both.") ||
+        text.components(separatedBy: "Choose Number").count != 2 ||
+        !photos.allSatisfy({ text.contains($0.name) }) { faults.append("Ungrouped skips or missing names: \(text.prefix(220))") }
+    try stage.click("Show in Library")
+    try waitFor("No Grid") { lib.sheet == nil && stage.spoken.contains("Loupe") }
+    try waitFor("The failed photo is out of view: \(stage.state)") {
+        guard lib.active?.name == "Frame66.jpg",
+              let tile = stage.spoken.all().first(where: { stage.spoken.label($0).hasPrefix("Frame66.jpg") }) else { return false }
+        let frame = stage.spoken.frame(of: tile)
+        return !frame.isEmpty && stage.window.frame.contains(frame) && (lib.gridPosition ?? 0) > 0.9
+    }
+    if !faults.isEmpty { throw Failure(faults.joined(separator: " | ")) }
+    return true
 }

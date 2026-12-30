@@ -113,6 +113,7 @@ struct MaskPanel: View {
             Text("Limit to").accessibilityHidden(true)
             Spacer()
             LimitMenu(session: session, mode: session.mode).frame(width: 130)
+                .accessibilityLabel("Limit to")
                 .chip(appearance == .dark ? .clear : appearance.selectedKey)
         }.frame(height: Style.row)
         if session.mode == .brightness {
@@ -170,7 +171,6 @@ private struct LimitMenu: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Button {
         let button = Button(frame: .zero, pullsDown: false)
-        button.setAccessibilityLabel("Limit to")
         button.controlSize = .small
         for mode in MaskSession.Mode.allCases {
             button.addItem(withTitle: mode.rawValue)

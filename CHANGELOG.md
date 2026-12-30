@@ -43,8 +43,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Labels in Library and Develop fit even in the smallest window.
 - Import and Export no longer say a missing original has changed.
 - When you save an export preset, you can type its name straight away. Escape cancels just the name.
+- Import shows the selection separately from the estimated number and size of copies for each folder.
 - Import shows the second drive’s name below **Second copy…**.
+- The message after Add clears on your next click, key or scroll.
 - **Track Folder** picks up photos added just as tracking starts.
+- Export groups skipped files by reason. An existing filename no longer means the photo was exported before.
+- **JPEG + RAW** no longer counts a JPEG as missing its RAW when you export both from the same folder.
+- **Show in Library** scrolls to the photo that failed to export.
 - The export report opens on the first click when you come back to flowstate.
 - Bright blue skies in Sony α7 IV RAWs no longer turn violet in Develop and export. **After update** lists all RAWs from this camera.
 - Bright white signs and lamps in RAWs show fewer pink specks.

@@ -105,6 +105,7 @@ const Delivery = struct {
     source: usize,
     jpeg: ?usize = null,
     raw: ?usize = null,
+    raw_sibling: bool = false,
     name: Text = "",
 };
 
@@ -139,6 +140,8 @@ fn plan(bytes: [*]const u8, photos: []const Input, batch: Batch, example: ?*Coun
         if ((try seen.getOrPut(a, p.id)).found_existing) continue;
         var item = Delivery{ .source = slot, .jpeg = if (batch.jpeg) slot else null, .raw = if (p.raw) slot else null };
         const group = families.get(p.family).?;
+        // Different metadata keeps both edits separate. The RAW is still in this export.
+        item.raw_sibling = batch.both and p.jpeg and group.raw != null;
         if (group.count == 2 and group.raw != null and group.jpeg != null) {
             const raw = group.raw.?;
             const jpeg = group.jpeg.?;

@@ -912,8 +912,20 @@ final class Library {
         return status + (catalogue.saves.hasPendingChanges ? " Saving…" : " Your edits are saved.")
     }
 
+    @ObservationIgnored private var showingImportReceipt = false
+
+    private func reportImport(_ receipt: ImportReceipt) {
+        status = receipt.text
+        showingImportReceipt = !receipt.cancelled && receipt.failed == 0 && receipt.added > 0
+    }
+
+    func clearImportReceipt() {
+        if showingImportReceipt { status = "Ready" }
+    }
+
     var status = "Ready" {
         didSet {
+            showingImportReceipt = false
             exportedFolder = nil
             reportedMissing = []
             settingsNotice = nil
@@ -2646,8 +2658,8 @@ final class Library {
                 }
             }
         }
-        status = ImportReceipt(added: queue.progress.written, skipped: queue.progress.skipped,
-                               failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
+        reportImport(.init(added: queue.progress.written, skipped: queue.progress.skipped,
+                           failed: failures.count, folder: nil, cancelled: Task.isCancelled))
         if !failures.isEmpty || error != nil {
             error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
         }
@@ -2851,8 +2863,8 @@ final class Library {
                 }
                 unfinished = nil
                 if folder == nil {
-                    status = ImportReceipt(added: added.count, skipped: completed - added.count - failures.count,
-                                           failed: failures.count, folder: nil, cancelled: Task.isCancelled).text
+                    reportImport(.init(added: added.count, skipped: completed - added.count - failures.count,
+                                       failed: failures.count, folder: nil, cancelled: Task.isCancelled))
                     if !failures.isEmpty { error = ([status] + ImportReceipt.reasons(failures)).joined(separator: "\n") }
                     return
                 }
@@ -2990,6 +3002,7 @@ final class Library {
         if reveal(ids).count != ids.count { recall(SavedFilter(name: "")) }
         send(.grid)
         select(ids)
+        gridPosition = nil
     }
 
     func export(_ batch: DeliveryBatch) {
@@ -3040,15 +3053,31 @@ final class Library {
         }
         guard generation == jobGeneration else { return }
         let written = results.reduce(0) { $0 + $1.written.count }
-        let skipped = results.flatMap(\.skipped)
+        let skipped = results.flatMap(\.skippedFiles)
         let withoutRaw = results.compactMap(\.withoutRaw)
         let missing = results.flatMap(\.missing)
         // Stop leaves photos that never reported. The results have those, too.
         let outcomes = Dictionary(results.compactMap { report in report.photo.map { ($0, ExportOutcome(report)) } }) { first, _ in first }
-        let stopped = missing.count { $0.reason == nil }
-        let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
+        var failures = Dictionary(grouping: missing, by: \.reason)
+        let cancelled = failures.removeValue(forKey: nil) ?? []
+        let stopped = cancelled.count
+        var groups = failures.map { ($0.key ?? "", $0.value) }.sorted { $0.0 < $1.0 }
+        if stopped > 0 { groups.append(("Cancelled before export finished.", cancelled)) }
         let warnings = results.flatMap(\.warnings)
-        var details = warnings + skipped + withoutRaw.map { $0.name + " · No RAW selected." }
+        var details = [String]()
+        func describe(_ notices: [DeliveryReport.Notice]) {
+            for (reason, files) in Dictionary(grouping: notices, by: \.reason).sorted(by: { $0.key < $1.key }) {
+                let heading: String
+                if reason == ExportConflict.skipped && files.count > 1 {
+                    heading = "\(files.count.formatted()) files already existed. Choose Number in Export to keep both."
+                } else {
+                    heading = files.count == 1 ? reason : "\(files.count.formatted()) files  ·  \(reason)"
+                }
+                details.append(([heading] + files.map(\.filename)).joined(separator: "\n"))
+            }
+        }
+        describe(warnings)
+        describe(skipped.map { .init($0.filename, $0.reason) } + withoutRaw.map { .init($0.name, "No RAW selected.") })
         // Only JPEG + RAW can write two files for one photo.
         let paired = batch.options.format == .both
         func count(_ files: Int) -> String { paired ? (files == 1 ? "1 file" : "\(files.formatted()) files") : photoCountLabel(files) }
@@ -3069,7 +3098,7 @@ final class Library {
             } catch is CancellationError { }
             catch {
                 handoffFailed = true
-                details.insert("\(action.title) failed. The exported files are still on disk. \(error.localizedDescription)", at: 0)
+                details.insert("\(action.title) failed after export. \(error.localizedDescription)", at: 0)
             }
         }
         guard generation == jobGeneration else { return }
@@ -3100,7 +3129,7 @@ final class Library {
         else { title = "Exported" }
         status = counts
         let summary = ExportSummary(title: title, batch: batch, counts: counts,
-                                    groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
+                                    groups: groups,
                                     details: details, retry: batch.retry(results), outcomes: outcomes)
         if sheet == .export { viewedExport = summary } else { unreadExports.append(summary) }
     }

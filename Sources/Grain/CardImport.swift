@@ -120,22 +120,30 @@ package enum CardImport {
         return person
     }
 
-    /// Says so if the copies don't fit. A file with the same name and size counts as copied, so that a full card can be continued.
-    @concurrent package static func shortage(_ files: [URL], in shoot: URL, photographer: String?) async -> String? {
-        guard let free = freeSpace(shoot), let folder = try? destination(in: shoot, photographer: photographer) else { return nil }
+    package struct Space: Sendable {
+        package let count: Int, bytes: Int64, free: Int64?
+        package func shortage(in folder: URL) -> String? {
+            guard let free, bytes > free else { return nil }
+            func text(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+            return "Not enough space in \(folder.lastPathComponent): \(text(bytes)) needed, \(text(free)) free"
+        }
+    }
+
+    /// An estimate only. A matching name and size let a full card resume. Copy checks the contents.
+    @concurrent package static func space(_ files: [URL], in shoot: URL, photographer: String?) async -> Space? {
+        guard let folder = try? destination(in: shoot, photographer: photographer) else { return nil }
+        let free = freeSpace(shoot)
         func size(_ file: URL) -> Int64 {
             var info = stat()
             return stat(file.path, &info) == 0 ? info.st_size : -1
         }
-        var needed: Int64 = 0
+        var count = 0, needed: Int64 = 0
         for file in files {
             if Task.isCancelled { return nil }
             let bytes = size(file)
-            if bytes > 0, size(folder.appending(component: file.lastPathComponent)) != bytes { needed += bytes }
+            if bytes > 0, size(folder.appending(component: file.lastPathComponent)) != bytes { count += 1; needed += bytes }
         }
-        guard needed > free else { return nil }
-        func text(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
-        return "Not enough space in \(shoot.lastPathComponent): \(text(needed)) needed, \(text(free)) free"
+        return Space(count: count, bytes: needed, free: free)
     }
 
     package struct Copies: Sendable {
@@ -170,7 +178,8 @@ package enum CardImport {
         }
         _ = try checkDrives(first, second, cards: cards, sources: sources)
         for folder in [first, second].compactMap({ $0 }) {
-            if let shortage = await shortage(folder == first ? files.filter { !owned.contains($0) } : files, in: folder, photographer: photographer) { throw Failure(shortage + ".") }
+            let estimate = await space(folder == first ? files.filter { !owned.contains($0) } : files, in: folder, photographer: photographer)
+            if let shortage = estimate?.shortage(in: folder) { throw Failure(shortage + ".") }
         }
         var made = [URL]()
         func folder(in shoot: URL) throws -> URL {

@@ -132,7 +132,7 @@ struct ImportWorkspace: View {
     @ViewState private var enteringCredit = false
     @ViewState private var regular: String?
     @ViewState private var overPeople = false
-    @ViewState private var free: Int64?
+    @ViewState private var space = [URL: CardImport.Space]()
     @ViewState private var shortage: String?
     @ViewState private var dropping = false
 
@@ -196,19 +196,30 @@ struct ImportWorkspace: View {
         return copy ? "Copies and checks each file. Identical files are skipped." : "Leaves your files where they are."
     }
 
-    private var summary: String {
-        guard let target else { return "Choose a destination folder" }
-        return "To " + target.folderLabel + "\n" + capacity
+    private func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+
+    private func estimate(_ folder: URL, to target: URL) -> some View {
+        let title = "To " + target.folderLabel
+        let amount = space[folder].map { estimate in
+            var parts = [photoCountLabel(estimate.count), size(estimate.bytes)]
+            if let free = estimate.free { parts.append(size(free) + " free") }
+            return parts.joined(separator: ", ")
+        } ?? "Checking…"
+        return Text(title + "\n" + amount).help(target.path + "\n" + amount)
     }
 
-    private var capacity: String {
-        var parts = [photoCountLabel(selection.selectedCount)]
-        if let bytes = selection.selectedBytes { parts.append(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) }
-        if let free { parts.append(ByteCountFormatter.string(fromByteCount: free, countStyle: .file) + " free") }
-        return parts.joined(separator: ", ")
+    @ViewBuilder private var summary: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Selected " + photoCountLabel(selection.selectedCount) + (selection.selectedBytes.map { ", " + size($0) } ?? ""))
+            if let destination, let target {
+                Text("Estimated copies").foregroundStyle(appearance.caption)
+                estimate(destination, to: target)
+                if let second = draft.second, let folder = try? CardImport.destination(in: second, photographer: subfolder) {
+                    estimate(second, to: folder)
+                }
+            } else { Text("Choose a destination folder") }
+        }
     }
-
-    @concurrent private static func freeSpace(_ folder: URL) async -> Int64? { CardImport.freeSpace(folder) }
 
     /// What decides whether the copies fit.
     private struct Room: Equatable {
@@ -275,21 +286,17 @@ struct ImportWorkspace: View {
             }.padding(.horizontal, Style.edge).padding(.vertical, 8)
         }
         .background(appearance == .dark ? Color.panel : .clear)
-        .task(id: destination) {
-            free = nil
-            guard let destination else { return }
-            let bytes = await Self.freeSpace(destination)
-            if !Task.isCancelled { free = bytes }
-        }
         .task(id: room) {
             shortage = nil
+            space = [:]
             let files = selection.selectedFiles
-            // Only the second drive gets photos that the project already has.
+            // Allow for copies the project already has. Transfer checks which drive still needs them.
             let first = draft.second == nil ? files : files.filter { selection.known[$0] == nil }
-            for folder in room.folders where shortage == nil {
-                let found = await CardImport.shortage(folder == destination ? first : files, in: folder, photographer: subfolder)
+            for folder in room.folders {
+                let found = await CardImport.space(folder == destination ? first : files, in: folder, photographer: subfolder)
                 guard !Task.isCancelled else { return }
-                shortage = found
+                space[folder] = found
+                if shortage == nil { shortage = found?.shortage(in: folder) }
             }
         }
     }
@@ -354,10 +361,9 @@ struct ImportWorkspace: View {
             }.scrollBounceBehavior(.basedOnSize)
             if copy {
                 Hairline()
-                Text(summary).font(.figures(Style.body)).lineSpacing(4)
+                summary.font(.figures(Style.body)).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, Style.edge).padding(.top, 8)
-                    .help([target?.path, summary].compactMap { $0 }.joined(separator: "\n"))
                     .task(id: selection.files.count) { await selection.measure() }
                     .id(selection.listing)
             }
