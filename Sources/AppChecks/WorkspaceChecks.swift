@@ -389,7 +389,9 @@ private let longerChecks = [
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
-        check("A second drive gets just the missing copies and both formats") { try checkSecondDrive(root); return true }
+        for situation in SecondDrive.allCases {
+            check("A second drive " + situation.rawValue) { try checkSecondDrive(root, situation); return true }
+        }
         if third.count == 1 {
             try checkSecondPart(root, check)
             try checkThirdPart(root, check)
@@ -419,8 +421,9 @@ private let longerChecks = [
     check("Shift-click in Filters shows the whole ISO range") { try checkFilterRange(root) }
     check("Library panels stay in place and readable in every appearance") { try checkLibraryAppearance(root) }
     check("Develop panels stay in place and readable in every appearance") { try checkDevelopAppearance(root) }
-    check("Masks stays readable in every appearance on any photo") { try checkMaskAppearance(root, transparent: true) }
-    check("Masks stays readable with Reduce Transparency or Increase Contrast") { try checkMaskAppearance(root, transparent: false) }
+    check("Masks stays readable in Dark and Shell on any photo") { try checkMaskAppearance(root, transparent: true, in: [.dark, .shell]) }
+    check("Masks stays readable in Islands and Glow on any photo") { try checkMaskAppearance(root, transparent: true, in: [.islands, .glow]) }
+    check("Masks stays readable with Reduce Transparency or Increase Contrast") { try checkMaskAppearance(root, transparent: false, in: WorkspaceAppearance.allCases) }
     check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
     check("Undo during removal keeps restored copies with their original") { try checkRemovalAfterUndo(root) }
     check("Find Exported Edit shows the current edit after Undo") { try checkCurrentMatch(root) }
@@ -3802,8 +3805,14 @@ private struct LateField: View {
 }
 
 /// DROP 3 has photos already. Then someone asks for a second copy, for DROP 4. The open panel is left out.
-@MainActor private func checkSecondDrive(_ root: URL) throws {
-    let base = root.resolvingSymlinksInPath().appending(path: "Second drive", directoryHint: .isDirectory)
+private enum SecondDrive: String, CaseIterable {
+    case gaps = "gets only the missing copies"
+    case formats = "gets both formats even when it holds the project original"
+    case undated = "keeps a different JPEG of the same size without a capture date"
+}
+
+@MainActor private func checkSecondDrive(_ root: URL, _ situation: SecondDrive) throws {
+    let base = root.resolvingSymlinksInPath().appending(path: situation.rawValue, directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
     let first = try cardPhoto(base.appending(path: "first.jpg"), 0)
     let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib
@@ -3851,126 +3860,131 @@ private struct LateField: View {
             guard lib.sheet != .ingest else { throw Failure("The import did not start") }
         } else { try stage.click("Library") }
     }
-    let shots = try folder(base, "Card 2/DCIM")
-    let old = try (1...5).map { try cardPhoto(shots.appending(path: "s\($0).jpg"), 200 + $0, xmp: $0 == 1) }
-    let family: Set = ["s1.jpg", "s1.xmp", "s2.jpg", "s3.jpg", "s4.jpg", "s5.jpg"]
     let drop3 = try folder(main, "DROP 3"), drop4 = try folder(main, "DROP 4"), spare4 = try folder(spare, "DROP 4")
+    switch situation {
+    case .gaps:
+        let shots = try folder(base, "Card 2/DCIM")
+        let old = try (1...5).map { try cardPhoto(shots.appending(path: "s\($0).jpg"), 200 + $0, xmp: $0 == 1) }
+        let family: Set = ["s1.jpg", "s1.xmp", "s2.jpg", "s3.jpg", "s4.jpg", "s5.jpg"]
 
-    /// As Import does it, with what it lists and ticks.
-    func copy(to first: URL, second: URL, photos: Int, _ what: String) throws -> String {
-        let grid = ImportSelection()
-        grid.secondCopy = true
-        grid.scan([shots], folderCount: 1, in: lib)
-        try waitFor("The scan did not finish") { !grid.scanning }
-        guard grid.selectedCount == photos, grid.known.count == 5 else { throw Failure("\(what): \(grid.selectedCount) ticked, \(grid.known.count) known") }
-        lib.importCards = [shots]
-        CardImport.$testDrives.withValue([shots, main, spare]) {
-            lib.ingest(grid.selectedFiles, destination: first, second: second, listed: grid.files, known: grid.known, photographer: "")
+        /// As Import does it, with what it lists and ticks.
+        func copy(to first: URL, second: URL, photos: Int, _ what: String) throws -> String {
+            let grid = ImportSelection()
+            grid.secondCopy = true
+            grid.scan([shots], folderCount: 1, in: lib)
+            try waitFor("The scan did not finish") { !grid.scanning }
+            guard grid.selectedCount == photos, grid.known.count == 5 else { throw Failure("\(what): \(grid.selectedCount) ticked, \(grid.known.count) known") }
+            lib.importCards = [shots]
+            CardImport.$testDrives.withValue([shots, main, spare]) {
+                lib.ingest(grid.selectedFiles, destination: first, second: second, listed: grid.files, known: grid.known, photographer: "")
+            }
+            try waitFor("\(what) did not finish") { lib.job == nil && !lib.checkingOriginals }
+            guard lib.error == nil else { throw Failure("\(what): \(lib.error ?? "")") }
+            return lib.status
         }
-        try waitFor("\(what) did not finish") { lib.job == nil && !lib.checkingOriginals }
-        guard lib.error == nil else { throw Failure("\(what): \(lib.error ?? "")") }
-        return lib.status
-    }
-    try estimates(shots, selected: 5, new: 5, first: drop4, 5, second: spare4, 5)
-    lib.ingest(old, destination: drop3, photographer: "")
-    try finish("DROP 3")
-    let count = lib.photos.count
+        try estimates(shots, selected: 5, new: 5, first: drop4, 5, second: spare4, 5)
+        lib.ingest(old, destination: drop3, photographer: "")
+        try finish("DROP 3")
+        let count = lib.photos.count
 
-    // Two folders on one disk are one drive.
-    lib.ingest(old, destination: drop4, second: spare4, photographer: "")
-    try waitFor("The refusal did not arrive") { lib.job == nil }
-    guard lib.error?.contains("Choose another drive for the second copy.") == true, try names(drop4).isEmpty, try names(spare4).isEmpty else {
-        throw Failure("Two folders on one disk count as two drives: \(lib.error ?? lib.status)")
-    }
-    lib.error = nil
+        // Two folders on one disk are one drive.
+        lib.ingest(old, destination: drop4, second: spare4, photographer: "")
+        try waitFor("The refusal did not arrive") { lib.job == nil }
+        guard lib.error?.contains("Choose another drive for the second copy.") == true, try names(drop4).isEmpty, try names(spare4).isEmpty else {
+            throw Failure("Two folders on one disk count as two drives: \(lib.error ?? lib.status)")
+        }
+        lib.error = nil
 
-    // The first copies are inside the chosen destination and their mirrors are in an earlier shoot.
-    let mirror = spare.appending(path: "DROP 3")
-    try manager.copyItem(at: drop3, to: mirror)
-    try estimates(shots, selected: 5, new: 0, first: drop3, 0, second: spare4, 0, submit: true)
-    guard try names(spare4).isEmpty else { throw Failure("An earlier second copy is duplicated") }
-    try manager.removeItem(at: mirror)
+        // The first copies are inside the chosen destination and their mirrors are in an earlier shoot.
+        let mirror = spare.appending(path: "DROP 3")
+        try manager.copyItem(at: drop3, to: mirror)
+        try estimates(shots, selected: 5, new: 0, first: drop3, 0, second: spare4, 0, submit: true)
+        guard try names(spare4).isEmpty else { throw Failure("An earlier second copy is duplicated") }
+        try manager.removeItem(at: mirror)
 
-    // The second drive lacks all five. None gets another first copy.
-    try estimates(shots, selected: 5, new: 0, first: drop4, 0, second: spare4, 5)
-    let gap = try copy(to: drop4, second: spare4, photos: 5, "The gap")
-    guard try names(drop4).isEmpty, try names(spare4) == family, lib.photos.count == count,
-          gap == "All 5 photos copied and checked on two drives." else {
-        throw Failure("The gap: \(try names(drop4)), \(try names(spare4)), \(gap)")
-    }
-    try estimates(shots, selected: 5, new: 0, first: drop4, 0, second: spare4, 0)
-    let again = try copy(to: drop4, second: spare4, photos: 5, "Again")
-    guard try names(drop4).isEmpty, try names(spare4) == family, again == "5 already on two drives · Checked again, nothing new to copy." else {
-        throw Failure("Again: \(try names(drop4)), \(again)")
-    }
+        // The second drive lacks all five. None gets another first copy.
+        try estimates(shots, selected: 5, new: 0, first: drop4, 0, second: spare4, 5)
+        let gap = try copy(to: drop4, second: spare4, photos: 5, "The gap")
+        guard try names(drop4).isEmpty, try names(spare4) == family, lib.photos.count == count,
+              gap == "All 5 photos copied and checked on two drives." else {
+            throw Failure("The gap: \(try names(drop4)), \(try names(spare4)), \(gap)")
+        }
+        try estimates(shots, selected: 5, new: 0, first: drop4, 0, second: spare4, 0)
+        let again = try copy(to: drop4, second: spare4, photos: 5, "Again")
+        guard try names(drop4).isEmpty, try names(spare4) == family, again == "5 already on two drives · Checked again, nothing new to copy." else {
+            throw Failure("Again: \(try names(drop4)), \(again)")
+        }
 
-    let xmp = spare4.appending(path: "s1.xmp")
-    try manager.removeItem(at: xmp)
-    let repaired = try copy(to: drop4, second: spare4, photos: 5, "Missing XMP")
-    guard manager.contentsEqual(atPath: xmp.path, andPath: shots.appending(path: "s1.xmp").path),
-          repaired.contains("XMP"), !repaired.contains("nothing new") else { throw Failure("Missing XMP: \(repaired)") }
+        let xmp = spare4.appending(path: "s1.xmp")
+        try manager.removeItem(at: xmp)
+        let repaired = try copy(to: drop4, second: spare4, photos: 5, "Missing XMP")
+        guard manager.contentsEqual(atPath: xmp.path, andPath: shots.appending(path: "s1.xmp").path),
+              repaired.contains("XMP"), !repaired.contains("nothing new") else { throw Failure("Missing XMP: \(repaired)") }
 
-    // Two more on the card, and one second copy was lost.
-    for i in 6...7 { _ = try cardPhoto(shots.appending(path: "s\(i).jpg"), 200 + i) }
-    try manager.removeItem(at: spare4.appending(path: "s2.jpg"))
-    // Two new photos for the first drive, and the lost copy as well for the second.
-    // A new JPEG can be the same size as an earlier one, depending on the macOS encoder.
-    try estimates(shots, selected: 7, new: 2, first: drop4, 2, second: spare4, 3, upper: nil)
-    let mixed = try copy(to: drop4, second: spare4, photos: 7, "Mixed")
-    guard try names(drop4) == ["s6.jpg", "s7.jpg"], try names(spare4) == family.union(["s6.jpg", "s7.jpg"]), lib.photos.count == count + 2 else {
-        throw Failure("Mixed: \(try names(drop4)), \(try names(spare4)), \(mixed)")
-    }
+        // Two more on the card, and one second copy was lost.
+        for i in 6...7 { _ = try cardPhoto(shots.appending(path: "s\(i).jpg"), 200 + i) }
+        try manager.removeItem(at: spare4.appending(path: "s2.jpg"))
+        // Two new photos for the first drive, and the lost copy as well for the second.
+        // A new JPEG can be the same size as an earlier one, depending on the macOS encoder.
+        try estimates(shots, selected: 7, new: 2, first: drop4, 2, second: spare4, 3, upper: nil)
+        let mixed = try copy(to: drop4, second: spare4, photos: 7, "Mixed")
+        guard try names(drop4) == ["s6.jpg", "s7.jpg"], try names(spare4) == family.union(["s6.jpg", "s7.jpg"]), lib.photos.count == count + 2 else {
+            throw Failure("Mixed: \(try names(drop4)), \(try names(spare4)), \(mixed)")
+        }
 
-    // The project's only copy is on the drive that is chosen for the second one. Both drives must have it afterwards.
-    let shots5 = try folder(base, "Card 3/DCIM"), one = try cardPhoto(shots5.appending(path: "t1.jpg"), 300, xmp: true)
-    let spare5 = try folder(spare, "DROP 5"), main6 = try folder(main, "DROP 6"), spare6 = try folder(spare, "DROP 6")
-    lib.ingest([one], destination: spare5, photographer: "")
-    try finish("DROP 5")
-    try estimates(shots5, selected: 1, new: 0, first: main6, 1, second: spare6, 0)
-    CardImport.$testDrives.withValue([shots5, main, spare]) {
-        lib.ingest([one], destination: main6, second: spare6, photographer: "")
-    }
-    try finish("The other way round")
-    guard try names(main6) == ["t1.jpg", "t1.xmp"], try names(spare6).isEmpty else {
-        throw Failure("One drive has both copies: \(try names(main6)), \(try names(spare6))")
-    }
+    case .formats:
+        // The project's only copy is on the drive that is chosen for the second one. Both drives must have it afterwards.
+        let shots5 = try folder(base, "Card 3/DCIM"), one = try cardPhoto(shots5.appending(path: "t1.jpg"), 300, xmp: true)
+        let spare5 = try folder(spare, "DROP 5"), main6 = try folder(main, "DROP 6"), spare6 = try folder(spare, "DROP 6")
+        lib.ingest([one], destination: spare5, photographer: "")
+        try finish("DROP 5")
+        try estimates(shots5, selected: 1, new: 0, first: main6, 1, second: spare6, 0)
+        CardImport.$testDrives.withValue([shots5, main, spare]) {
+            lib.ingest([one], destination: main6, second: spare6, photographer: "")
+        }
+        try finish("The other way round")
+        guard try names(main6) == ["t1.jpg", "t1.xmp"], try names(spare6).isEmpty else {
+            throw Failure("One drive has both copies: \(try names(main6)), \(try names(spare6))")
+        }
 
-    // One format of a shot is on each drive. Each file has to end up on both.
-    let shots7 = try folder(base, "Card 4/DCIM"), jpeg = try cardPhoto(shots7.appending(path: "u1.jpg"), 400), png = shots7.appending(path: "u1.png")
-    guard let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
-          let target = CGImageDestinationCreateWithURL(png as CFURL, "public.png" as CFString, 1, nil) else { throw Failure("No second format") }
-    CGImageDestinationAddImage(target, image, nil)
-    guard CGImageDestinationFinalize(target) else { throw Failure("No second format") }
-    let main7 = try folder(main, "DROP 7"), spare7 = try folder(spare, "DROP 7"), main8 = try folder(main, "DROP 8"), spare8 = try folder(spare, "DROP 8")
-    for (file, place) in [(png, main7), (jpeg, spare7)] {
-        lib.ingest([file], destination: place, photographer: "")
-        try finish("One format")
-    }
-    CardImport.$testDrives.withValue([shots7, main, spare]) {
-        lib.ingest([jpeg, png], destination: main8, second: spare8, photographer: "")
-    }
-    try finish("Both formats")
-    guard try names(main7).union(names(main8)) == ["u1.jpg", "u1.png"], try names(spare7).union(names(spare8)) == ["u1.jpg", "u1.png"] else {
-        throw Failure("A format is on one drive only: \(try names(main8)), \(try names(spare8)), \(lib.status)")
-    }
+        // One format of a shot is on each drive. Each file has to end up on both.
+        let shots7 = try folder(base, "Card 4/DCIM"), jpeg = try cardPhoto(shots7.appending(path: "u1.jpg"), 400), png = shots7.appending(path: "u1.png")
+        guard let source = CGImageSourceCreateWithURL(jpeg as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let target = CGImageDestinationCreateWithURL(png as CFURL, "public.png" as CFString, 1, nil) else { throw Failure("No second format") }
+        CGImageDestinationAddImage(target, image, nil)
+        guard CGImageDestinationFinalize(target) else { throw Failure("No second format") }
+        let main7 = try folder(main, "DROP 7"), spare7 = try folder(spare, "DROP 7"), main8 = try folder(main, "DROP 8"), spare8 = try folder(spare, "DROP 8")
+        for (file, place) in [(png, main7), (jpeg, spare7)] {
+            lib.ingest([file], destination: place, photographer: "")
+            try finish("One format")
+        }
+        CardImport.$testDrives.withValue([shots7, main, spare]) {
+            lib.ingest([jpeg, png], destination: main8, second: spare8, photographer: "")
+        }
+        try finish("Both formats")
+        guard try names(main7).union(names(main8)) == ["u1.jpg", "u1.png"], try names(spare7).union(names(spare8)) == ["u1.jpg", "u1.png"] else {
+            throw Failure("A format is on one drive only: \(try names(main8)), \(try names(spare8)), \(lib.status)")
+        }
 
-    // An undated original is recognised only by reading its contents.
-    let another = try folder(spare, "DROP 9"), undated = try folder(base, "Card 5/DCIM"), file = undated.appending(path: "V.jpg")
-    let jpegBytes = try workspaceJPEG()
-    let prior = jpegBytes + Data([1]), fresh = jpegBytes + Data([2])
-    try prior.write(to: file)
-    lib.ingest([file], destination: drop3, photographer: "")
-    try finish("Undated")
-    let grid = ImportSelection()
-    grid.scan([undated], folderCount: 1, in: lib)
-    try waitFor("The undated photo was not checked") { !grid.scanning }
-    guard grid.known[file]?.url == drop3.appending(path: "V.jpg"), grid.selectedCount == 0 else { throw Failure("The undated JPEG is offered again") }
-    try prior.write(to: another.appending(path: "V.jpg"))
-    try fresh.write(to: file, options: .atomic)
-    try estimates(undated, selected: 1, new: 1, first: drop4, 1, second: another, 1, upper: true, submit: true)
-    guard try Data(contentsOf: drop4.appending(path: "V.jpg")) == fresh,
-          try Data(contentsOf: another.appending(path: "V-2.jpg")) == fresh,
-          try Data(contentsOf: another.appending(path: "V.jpg")) == prior else { throw Failure("A same-size JPEG was skipped or replaced") }
+    case .undated:
+        // An undated original is recognised only by reading its contents.
+        let another = try folder(spare, "DROP 9"), undated = try folder(base, "Card 5/DCIM"), file = undated.appending(path: "V.jpg")
+        let jpegBytes = try workspaceJPEG()
+        let prior = jpegBytes + Data([1]), fresh = jpegBytes + Data([2])
+        try prior.write(to: file)
+        lib.ingest([file], destination: drop3, photographer: "")
+        try finish("Undated")
+        let grid = ImportSelection()
+        grid.scan([undated], folderCount: 1, in: lib)
+        try waitFor("The undated photo was not checked") { !grid.scanning }
+        guard grid.known[file]?.url == drop3.appending(path: "V.jpg"), grid.selectedCount == 0 else { throw Failure("The undated JPEG is offered again") }
+        try prior.write(to: another.appending(path: "V.jpg"))
+        try fresh.write(to: file, options: .atomic)
+        try estimates(undated, selected: 1, new: 1, first: drop4, 1, second: another, 1, upper: true, submit: true)
+        guard try Data(contentsOf: drop4.appending(path: "V.jpg")) == fresh,
+              try Data(contentsOf: another.appending(path: "V-2.jpg")) == fresh,
+              try Data(contentsOf: another.appending(path: "V.jpg")) == prior else { throw Failure("A same-size JPEG was skipped or replaced") }
+    }
 }
 
 @MainActor private func checkKnownPhotos(_ root: URL) throws -> Bool {
