@@ -190,9 +190,12 @@ private enum ExportExit: String, CaseIterable {
         // A watched result, or the unsubmitted set that can wrongly survive a click in Library.
         let watching = way == .done || next == .again || next == .shortcut
         if watching {
+            // Aim first. Three small photos can be done before a click that still looks for its button.
+            let button = stage.window.convertFromScreen(stage.spoken.frame("Export"))
+            guard button.width > 0 else { throw Failure("No Export in the bar") }
             try submit()
             try waitFor("No export to watch") { lib.exportProgress != nil }
-            try stage.click("Export")
+            try stage.window.click(CGPoint(x: button.midX, y: button.midY))
             try files(all)
             guard stage.spoken.contains("Done") else { throw Failure("No result for the watched export") }
         }

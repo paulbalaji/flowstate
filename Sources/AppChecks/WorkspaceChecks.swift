@@ -2398,16 +2398,22 @@ func menuStep(_ name: String) {
 
     func close() { lib.stopMonitoring(); spoken.close() }
 
-    private func frame(_ name: String) -> CGRect { window.convertFromScreen(spoken.frame(name)) }
-
     /// A new dialogue moves its buttons once more when it knows its height. Nobody clicks that fast, so this waits
     /// until the place stays the same. If it moves under the mouse, the app would lose the click for a person, too.
-    /// `held` runs while the button is down.
+    /// The words can change while it waits, as on a project's tile that has just read its photos, so this follows the
+    /// button and not its name. `held` runs while the button is down.
     func click(_ name: String, modifiers: NSEvent.ModifierFlags = [], held: () throws -> Void = {}) throws {
-        var place = frame(name), turns = 0
+        var target = spoken.all().first { spoken.label($0) == name }
+        func look() -> CGRect {
+            let all = spoken.all()
+            target = all.first { $0 === target } ?? all.first { spoken.label($0) == name }
+            return target.map { window.convertFromScreen(spoken.frame(of: $0)) } ?? .zero
+        }
+        var place = look(), turns = 0
         guard place.width > 0 else { throw Failure("Nothing on screen is called \(name)") }
         try waitFor("\(name) keeps moving, now to \(place)") {
-            let now = frame(name)
+            let now = look()
+            guard now.width > 0 else { throw Failure("\(name) went away before the click: \(spoken.labels)") }
             (place, turns) = (now, now == place ? turns + 1 : 0)
             return turns > 2
         }
@@ -2415,7 +2421,7 @@ func menuStep(_ name: String) {
         var moved = CGRect.zero
         try window.click(point, modifiers: modifiers) {
             try held()
-            moved = frame(name)
+            moved = look()
         }
         guard moved.isEmpty || moved.contains(point) else { throw Failure("\(name) moved from \(place) to \(moved) under the mouse") }
     }
@@ -7481,7 +7487,8 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
     /// Plain text is a value, not a label.
     var texts: [String] { all().compactMap { read($0, "accessibilityValue") as? String } }
     func contains(_ name: String) -> Bool { all().contains { label($0) == name } }
-    func frame(_ name: String) -> CGRect { all().first { label($0) == name }.flatMap { read($0, "accessibilityFrame") as? NSValue }?.rectValue ?? .zero }
+    func frame(of element: NSObject) -> CGRect { (read(element, "accessibilityFrame") as? NSValue)?.rectValue ?? .zero }
+    func frame(_ name: String) -> CGRect { all().first { label($0) == name }.map(frame(of:)) ?? .zero }
     func isSelected(_ name: String) -> Bool {
         all().contains { label($0) == name && $0.responds(to: Selector(("isAccessibilitySelected"))) && $0.value(forKey: "accessibilitySelected") as? Bool == true }
     }
