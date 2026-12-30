@@ -1662,7 +1662,7 @@ test "optional gain flattens only shaded samples after black and skips an invali
     bytes[455] = 0;
     const required = try prepare(try Ifd.root(&bytes));
     defer allocator.free(required.colour.storage);
-    try std.testing.expect(required.estimated_start);
+    try std.testing.expect(!corrected.lens_warning and skipped.lens_warning and required.lens_warning);
     try std.testing.expectEqualSlices(Camera, skipped.colour.storage, required.colour.storage);
 }
 

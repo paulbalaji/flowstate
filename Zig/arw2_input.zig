@@ -562,11 +562,17 @@ test "ARW2 borrows one full strip and reads unsorted curve, white balance and IS
         try std.testing.expect((try parse(data)).estimated);
         data[i] ^= 1;
     }
-    for ([_]usize{ 0, 62, 88, 138, 150, 162, 174, 186, 198, 210, 222, 234, 246, 282, 294, 366 }) |i| {
+    for ([_]usize{ 0, 62, 88, 138, 150, 162, 174, 186, 198, 210, 222, 234, 246, 294, 366 }) |i| {
         data[i] ^= 1;
         if (parse(data)) |_| return error.ExpectedRejection else |_| {}
         data[i] ^= 1;
     }
+    // TIFF permits a final strip shorter than RowsPerStrip.
+    tiff.field(data, 274, .little, 278, 3, 1, 4689);
+    try std.testing.expectEqual(input.payload.ptr, (try parse(data)).payload.ptr);
+    tiff.field(data, 274, .little, 278, 3, 1, 4687);
+    if (parse(data)) |_| return error.ExpectedRejection else |_| {}
+    @memcpy(data[0..header.len], &header);
     tiff.field(data, 58, .little, 330, 4, 1, 8);
     try std.testing.expectError(error.InvalidOffset, parse(data));
     @memcpy(data[0..header.len], &header);
