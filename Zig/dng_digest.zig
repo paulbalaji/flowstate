@@ -1,8 +1,8 @@
 //! Identify the picture independently of the placement of TIFF data.
-//! Only the supported camera readers can qualify a file. Never rely on
-//! a digest claimed by the writer of the new file.
+//! Use the same sensor directory and pixel locations as the DNG reader.
 const std = @import("std");
 const dng = @import("dng_warp.zig");
+const reader = @import("dng_reader.zig");
 const short = dng.short;
 const word = dng.word;
 const region = dng.region;
@@ -11,20 +11,11 @@ const Hash = std.crypto.hash.sha2.Sha256;
 
 pub export fn sg_dng_digest(bytes: [*]const u8, len: usize, check_clock: bool, out: *[32]u8) bool {
     const data = bytes[0..len];
-    const order = dng.byteOrder(data) catch return false;
-    inline for (.{
-        @import("gr3_dng.zig").parse,
-        @import("iphone_dng.zig").parse,
-        @import("iphone_mosaic.zig").parse,
-        @import("r6_mosaic.zig").Five.read,
-        @import("r6_mosaic.zig").rawIfd,
-        dng.q3Strip,
-    }) |parse| {
-        if (parse(data)) |_| break else |_| {}
-    } else return false;
-    var state = Digest{ .order = order, .budget = len * 2, .check_clock = check_clock };
+    const root = dng.Ifd.root(data) catch return false;
+    const raw = reader.rawDirectory(root) catch return false;
+    var state = Digest{ .order = root.order, .sensor = raw.offset, .budget = len * 2, .check_clock = check_clock };
     state.hash.update(data[0..4]);
-    state.directory(data, word(data[4..], order), .root) catch return false;
+    state.directory(data, root.offset, .root) catch return false;
     state.hash.final(out);
     return true;
 }
@@ -32,6 +23,7 @@ pub export fn sg_dng_digest(bytes: [*]const u8, len: usize, check_clock: bool, o
 const Digest = struct {
     hash: Hash = .init(.{}),
     order: std.lang.Endian,
+    sensor: usize,
     budget: usize,
     check_clock: bool,
 
@@ -49,25 +41,31 @@ const Digest = struct {
     // default. A mask is another image, even when Develop ignores it.
     fn directory(self: *Digest, data: []const u8, offset: usize, dir: Dir) anyerror!void {
         const order = self.order;
-        const count: usize = short(try region(data, offset, 2), order);
-        if (count > 1024) return error.InvalidDirectory;
-        const table = try region(data, offset, 6 + count * 12);
-        if (word(table[table.len - 4 ..], order) != 0) return error.UnknownChain;
-        const rows = std.mem.bytesAsSlice([12]u8, table[2 .. table.len - 4]);
-        const ifd = dng.Ifd{ .data = data, .order = order, .rows = rows };
-        const image = dir == .sensor or dir == .auxiliary or (dir == .root and ifd.find(330) == null);
+        const ifd = if (dir == .ricoh) try dng.Ifd.versioned(data, order, offset) else try dng.Ifd.init(data, order, offset);
+        const image = dir == .sensor or dir == .auxiliary or (dir == .root and offset == self.sensor);
         try self.add(&.{@backingInt(dir)});
-        var prior: ?u16 = null;
-        for (rows) |*row| {
+        for (ifd.rows) |*row| {
             const tag = short(row, order);
-            if (prior != null and tag <= prior.?) return error.InvalidDirectory;
-            prior = tag;
             const kind = short(row[2..], order);
             const n: usize = word(row[4..], order);
+            if (tag == 330 and dir == .root) {
+                // rawDirectory already found the sensor. Ignore the same broken
+                // preview pointers here, including a sibling before the sensor.
+                if (n > 64) continue;
+                const offsets = ifd.subIfdOffsets() catch continue;
+                for (0..n) |i| {
+                    const child = word(offsets[4 * i ..], order);
+                    const sub = reader.subImage(ifd, child) catch continue;
+                    const role = reader.value(sub, 254, 0) catch continue;
+                    if (role == 0 and child != self.sensor) continue;
+                    try self.directory(data, child, if (role == 0) .sensor else if (role == 1) .preview else .auxiliary);
+                }
+                continue;
+            }
             const size = n * @as(usize, switch (kind) {
                 1, 2, 6, 7 => 1,
                 3, 8 => 2,
-                4, 9, 11 => 4,
+                4, 9, 11, 13 => 4,
                 5, 10, 12, 16, 17 => 8,
                 else => return error.UnknownType,
             });
@@ -95,17 +93,6 @@ const Digest = struct {
                         34665 => {
                             if (dir != .root or kind != 4 or n != 1) return error.InvalidExif;
                             try self.directory(data, ptr, .exif);
-                            continue;
-                        },
-                        330 => {
-                            if (dir != .root or kind != 4 or n == 0 or n > 64) return error.InvalidChildren;
-                            for (0..n) |i| {
-                                const child = word(value[i * 4 ..], order);
-                                const sub = try dng.Ifd.init(data, order, child);
-                                const role = word(try sub.read(254, 4, 1), order);
-                                if (i == 0 and role != 0) return error.InvalidSensor;
-                                try self.directory(data, child, if (i == 0) .sensor else if (role == 1) .preview else .auxiliary);
-                            }
                             continue;
                         },
                         37500, 50740 => {
@@ -151,12 +138,12 @@ const Digest = struct {
         const tag: u16 = if (tiled) 324 else 273;
         const n = word((ifd.find(tag) orelse return error.MissingPixels)[4..], order);
         if (n == 0 or n > 1_000_000) return error.InvalidCount;
-        const offsets = try ifd.read(tag, 4, n);
-        const sizes = try ifd.read(if (tiled) 325 else 279, 4, n);
+        const offsets = try reader.Locations.read(ifd, tag, n);
+        const sizes = try reader.Locations.read(ifd, if (tiled) 325 else 279, n);
         for (0..n) |i| {
-            const size = word(sizes[4 * i ..], order);
+            const size = sizes.at(i);
             if (size == 0) return error.Empty;
-            try self.add(try region(data, word(offsets[4 * i ..], order), size));
+            try self.add(try region(data, offsets.at(i), size));
         }
     }
 };
@@ -180,6 +167,17 @@ test "a relocated strip and new preview keep the picture, a different sensor, in
         } else changed[offset] ^= if (offset == 54) @as(u8, 7) else 1;
         try std.testing.expect(!sg_dng_digest(&changed, changed.len, true, &actual) or !std.mem.eql(u8, &expected, &actual));
     }
+}
+
+test "a Ricoh maker note starts with version tag zero" {
+    var data = @import("gr3_dng.zig").fixture() ++ @as([26]u8, @splat(0));
+    data[8] += 1;
+    dng.field(&data, 154, .little, 50740, 1, 26, 660);
+    @memcpy(data[660..668], "RICOH\x00II");
+    data[668] = 1;
+    dng.field(&data, 670, .little, 0, 1, 4, 13);
+    var hash: [32]u8 = undefined;
+    try std.testing.expect(sg_dng_digest(&data, data.len, true, &hash));
 }
 
 test "DNG picture check allows an absent or shifted capture time but rejects a damaged one" {

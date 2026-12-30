@@ -858,7 +858,7 @@ private struct ProjectOriginals {
 private extension FileStamp {
     // Nil means the picture matches but the date cannot be verified. Protect it.
     func replacement(_ url: URL, source: Photo, project: ProjectOriginals,
-                     journal: Catalogue.Journal?, memory: UInt64) async throws -> (String, [Photo]?) {
+                     memory: UInt64) async throws -> (String, [Photo]?) {
         guard let candidates = project.rewrites[url.pathExtension.uppercased()], size <= Imaging.originalLimit else {
             let hash = try await originalDigest(url)
             return (hash, project.owners(hash))
@@ -880,8 +880,6 @@ private extension FileStamp {
                 let first = file.match(source)
                 if first == .uncertain { return (hash, nil) }
                 if first.verified { owners = project.owners(source.digest) }
-                else if let receipt = await journal?.exportSource(hash), let owner = project.exact[receipt]?.first,
-                        file.match(owner).verified { owners = project.owners(receipt) }
             }
             let picture = owners.first?.dngDigest ?? file.picture
             if owners.first?.dngDigest == nil, let picture, let group = project.pictures[picture], let owner = group.first {
@@ -929,8 +927,7 @@ extension Imaging {
             let url = folder.appending(path: output.name, directoryHint: .notDirectory)
             // Capture the baseline before confirmation. A moved original may
             // have a corrected clock or new DNG metadata.
-            guard let (digest, matches) = try? await stamp.replacement(url, source: output.source, project: project,
-                                                                      journal: journal, memory: memory) else {
+            guard let (digest, matches) = try? await stamp.replacement(url, source: output.source, project: project, memory: memory) else {
                 try Task.checkCancellation()
                 batch.plans[i].outputs[j].problem = "Cannot verify the previous file."
                 continue
@@ -941,6 +938,11 @@ extension Imaging {
                 owners?.append(contentsOf: try await PhotoBudget.reading(url) {
                     pending.filter { $0.pendingMatch(url, stamp) }
                 })
+            }
+            // A metadata edit may have changed the checksum of a moved RAW.
+            if output.kind == .original, owners?.isEmpty == true, await journal?.hasExported(digest) != true {
+                batch.plans[i].outputs[j].skip = "Unrecognised RAW left in place. Choose Number to keep both."
+                continue
             }
             // Only a copy if every matching original still exists on its own drive.
             var copy = owners != nil

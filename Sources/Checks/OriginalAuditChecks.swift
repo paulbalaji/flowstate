@@ -157,7 +157,7 @@ extension Checks {
         }
         // One earlier pair, with and without picture checksums for the other photos.
         // Half share a second with no settings. The others differ in ISO.
-        func clockBytes(_ count: Int, pictures: Bool = true) async throws -> Int {
+        func clockBytes(_ count: Int, pictures: Bool = true, foreign: Bool = false) async throws -> Int {
             var catalogue = [version]
             var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(version)) as? [String: Any] ?? [:]
             for i in 1..<count {
@@ -176,7 +176,12 @@ extension Checks {
             PhotoBudget.clockBytes = { n in total.withLock { $0 += n } }
             defer { PhotoBudget.clockBytes = nil }
             let plan = try await engine.prepareExport([version], catalogue: catalogue, folder: output, options: options)
-            try expect(plan.replacements.count == 2, "Replace offers both files in a project of \(count)")
+            if foreign {
+                try expect(plan.replacements.count == 1 && !plan.replacements.contains(photo.name),
+                           "Replace leaves an unknown RAW alone and still offers the JPEG")
+            } else {
+                try expect(plan.replacements.count == 2, "Replace offers both files in a project of \(count)")
+            }
             return total.withLock { $0 }
         }
         let small = try await clockBytes(2)
@@ -189,7 +194,7 @@ extension Checks {
         var unrelated = prior + [0]
         unrelated[prior.count - 16] ^= 1
         try unrelated.write(to: target, options: .atomic)
-        let foreign = try await clockBytes(302, pictures: false)
+        let foreign = try await clockBytes(302, pictures: false, foreign: true)
         try expect(foreign == unrelated.count * 2,
                    "Replace keeps missing settings, skips different ISO values and hashes each date once (\(foreign) bytes)")
         let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: linked)

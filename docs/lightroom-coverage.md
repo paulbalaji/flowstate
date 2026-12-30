@@ -103,6 +103,7 @@ Locate, Import, Check Originals and Replace can recognise a RAW by restoring the
 If Add stopped before it could check the whole file, Check Originals marks the photo as unfinished. Replace uses the same evidence as Locate to protect it.
 Replace checks every original that shares a DNG picture checksum. For other RAWs, it rules out photos with different camera settings or fractions of a second, then checks each remaining time once. Missing settings never rule out a photo.
 When two originals differ only in their clocks, both must still be in place before Replace will overwrite a copy.
+An unmatched RAW could be a moved original with new metadata. Replace leaves it in place unless this project recorded an export with the same file checksum. Choose **Number** to save another copy.
 
 Not planned: publishing services, proof galleries, books and print layouts.
 

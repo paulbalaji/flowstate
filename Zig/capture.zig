@@ -229,7 +229,7 @@ const ClockFields = struct {
                 const offsets = try dir.read(tag, 4, count);
                 for (0..count) |j| {
                     const p = tiff.word(offsets[4 * j ..], order);
-                    dirs[used] = if (tag == 34853) try tiff.Ifd.gps(data, order, p) else try tiff.Ifd.init(data, order, p);
+                    dirs[used] = if (tag == 34853) try tiff.Ifd.versioned(data, order, p) else try tiff.Ifd.init(data, order, p);
                     used += 1;
                 }
             }

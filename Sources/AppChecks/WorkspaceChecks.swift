@@ -3121,9 +3121,17 @@ private struct LateField: View {
         try stage.click(Page.export.rawValue)
         try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.folderLabel) }
     }
+    let unknown = folder.appending(path: "raw.CR3")
+    try Data([2]).write(to: unknown)
     try open()
+    try waitFor("Replace did not explain how to keep both RAW files") {
+        stage.spoken.texts.contains { $0.contains("Choose Number to keep both") }
+    }
     try stage.key(53, "\u{1b}")
-    guard lib.sheet == nil, try names().isEmpty else { throw Failure("Escape wrote a file") }
+    guard lib.sheet == nil, try names() == ["raw.CR3"], try Data(contentsOf: unknown) == Data([2]) else {
+        throw Failure("Escape changed the unknown RAW")
+    }
+    try manager.removeItem(at: unknown)
 
     try open()
     try waitFor("Export is not ready: \(stage.spoken.texts)") {
@@ -3139,7 +3147,7 @@ private struct LateField: View {
 
     let plain = base.appending(path: "Plain", directoryHint: .isDirectory)
     try manager.createDirectory(at: plain, withIntermediateDirectories: true)
-    try Data([2]).write(to: plain.appending(path: "raw.CR3"))
+    try bytes.write(to: plain.appending(path: "raw.CR3"))
     var batch: Result<DeliveryBatch, Error>?
     Task {
         do { batch = .success(try await lib.worker.prepareExport([raw], catalogue: lib.photos, folder: plain, options: options) { _ in throw Failure("No Trash") }) }

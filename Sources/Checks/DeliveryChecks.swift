@@ -3,7 +3,7 @@ import Grain
 import ImageIO
 
 extension Checks {
-    static func dngReplacement(_ photo: Photo, engine: Imaging, folder: URL) async throws {
+    @MainActor static func dngReplacement(_ photo: Photo, engine: Imaging, folder: URL) async throws {
         let out = folder.appending(path: "Replace DNG")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let copy = out.appending(path: photo.url.lastPathComponent)
@@ -15,16 +15,25 @@ extension Checks {
               <r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:HasCrop="False" \(edited ? #"c:Exposure2012="+1.50""# : "")/>
             </r:RDF>
             """
-            // Little-endian IFD with XMP at byte 38 and DNGVersion 1.4.
-            guard let size = UInt8(exactly: xml.utf8.count) else { throw Failure("DNG fixture is too large") }
-            let previous = Data([73, 73, 42, 0, 8, 0, 0, 0, 2, 0,
-                                 188, 2, 1, 0, size, 0, 0, 0, 38, 0, 0, 0,
-                                 18, 198, 1, 0, 4, 0, 0, 0, 1, 4, 0, 0, 0, 0, 0, 0]) + Data(xml.utf8)
-            try previous.write(to: copy)
-            let batch = try await engine.prepareExport([photo], catalogue: [photo], folder: out, options: options) { _ in throw POSIXError(.ENOTSUP) }
+            let project = try Catalogue.fixture(at: folder.appending(path: "Receipt-\(edited)"))
+            let journal = Catalogue.Journal(project)
+            let file = project.previews.appending(path: photo.name)
+            try syntheticDNG(model: "Synthetic", at: file, xmp: xml)
+            let earlier = try await engine.ingest(file)
+            try project.save([earlier])
+            let previous = try Data(contentsOf: file)
+            let sent = try await engine.deliver(options.plan([earlier])[0], folder: out, options: options, journal: journal)
+            try expect(sent.written == [copy] && sent.warnings.isEmpty, "A DNG export has a receipt")
+            let unknown = try await engine.prepareExport([photo], catalogue: [photo], folder: out, options: options)
+            try expect(unknown.replacements.isEmpty && unknown.warning?.contains("Choose Number") == true,
+                       "Without a match or receipt, Replace explains how to keep both RAW files")
+            let batch = try await engine.prepareExport([photo], catalogue: [photo], folder: out, options: options, journal: journal) {
+                _ in throw POSIXError(.ENOTSUP)
+            }
             try expect(batch.replacements == [copy.lastPathComponent] && batch.replacedEdits == (edited ? 1 : 0),
                        "Replace warns only for a DNG with edits")
-            if edited {
+            if !edited { try FileManager.default.removeItem(at: copy) }
+            else {
                 let result = try await engine.export(batch)
                 let backup = out.appending(path: copy.deletingPathExtension().lastPathComponent + "-2.DNG")
                 try expect(try result.first?.retainedPrevious == true && Data(contentsOf: backup) == previous &&

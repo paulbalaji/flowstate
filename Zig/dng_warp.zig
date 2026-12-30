@@ -214,7 +214,7 @@ pub const Ifd = struct {
         return checkedDirectory(data, order, offset, false);
     }
 
-    pub fn gps(data: []const u8, order: Endian, offset: usize) !Ifd {
+    pub fn versioned(data: []const u8, order: Endian, offset: usize) !Ifd {
         return checkedDirectory(data, order, offset, true);
     }
 

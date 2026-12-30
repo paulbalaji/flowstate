@@ -37,7 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - If a save fails while you’re drawing, quitting and choosing **Keep Open** finishes the stroke so the next one starts separately.
-- **Replace** protects moved originals even if you stopped Add after rating a photo. It also recognises RAWs after a clock correction or a supported DNG metadata edit. Checking an earlier export usually takes the same number of file reads in a large project as in a small one.
+- **Replace** protects moved originals even if you stopped Add after rating a photo. It also recognises RAWs after a clock correction and DNGs after a rating change. If flowstate can’t identify a RAW or confirm the project exported it, it leaves the file in place and suggests **Number**.
 - Bright white signs and lamps in RAW photos show fewer pink specks.
 - **Replace** protects a linked original if its target folder moves after you confirm the export.
 - Projects with a damaged **After update** notice open without the notice.
