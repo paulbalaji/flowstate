@@ -24,6 +24,8 @@ package struct PhotoCount: Equatable, Sendable {
         ImportedPhotos.Listing(review: items.compactMap { $0.virtualCopy == nil ? $0.url : nil })
     }
 
+    package static func fileLabel(_ files: Int) -> String { files == 1 ? "1 file" : "\(files.formatted()) files" }
+
     package static let zero = PhotoCount(files: 0, pairs: 0)
 }
 

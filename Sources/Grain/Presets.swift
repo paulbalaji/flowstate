@@ -254,7 +254,8 @@ package struct Preset: Identifiable, Sendable {
         for name in order {
             guard let indices = recipients[name], seen.insert(indices).inserted else { continue }
             let settings = order.filter { recipients[$0] == indices }.formatted(.list(type: .and))
-            let count = omissions.count == 1 ? "this photo" : "\(indices.count) of \(omissions.count) photos"
+            // One member of a pair can accept a setting that the other cannot.
+            let count = omissions.count == 1 ? "this photo" : "\(indices.count) of " + PhotoCount.fileLabel(omissions.count)
             let photos = skippedPhotoNames(indices.map { omissions[$0].photo })
             messages.append("\(settings) left out on \(count) · \(photos).")
         }

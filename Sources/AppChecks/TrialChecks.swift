@@ -282,7 +282,7 @@ private func transformPreset(_ root: URL, _ name: String, _ attributes: String) 
         }
     }
     let session = try begin(lib, tilt)
-    guard let notice = session.partial, ["Rotate", "Scale", "X", "2 of 4 photos · 001.jpg, 003.jpg"].allSatisfy(notice.contains) else {
+    guard let notice = session.partial, ["Rotate", "Scale", "X", "2 of 4 files · 001.jpg, 003.jpg"].allSatisfy(notice.contains) else {
         throw Failure("Try hid a Transform omission: \(session.partial ?? "none")")
     }
     try grouped(undo) { try applyTrialAndWait(lib) }

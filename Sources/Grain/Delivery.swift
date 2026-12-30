@@ -783,7 +783,7 @@ package struct DeliveryBatch: Sendable {
     package var pictures: [Photo] { plans.compactMap(\.proof) }
 
     package var existingFiles: String? {
-        existing > 1 ? "\(existing.formatted()) files already exist." : nil
+        existing > 1 ? "\(PhotoCount.fileLabel(existing)) already exist." : nil
     }
 
     package var warning: String? {

@@ -6,7 +6,6 @@ extension PhotoCount {
     /// Buttons can omit the detail when the full count is alongside.
     var short: String { photos.formatted() + (photos == 1 ? " photo" : " photos") }
     var label: String { pairs == 0 ? short : short + ", " + Self.fileLabel(files) }
-    static func fileLabel(_ files: Int) -> String { files == 1 ? "1 file" : "\(files.formatted()) files" }
 }
 
 @_cdecl("sg_macos_run")
