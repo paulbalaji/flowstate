@@ -1092,6 +1092,16 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .soften_green = estimated,
         .estimated_arw = estimated_arw,
     };
+    if (frame.model == .nef or frame.model == .zr) {
+        // Use capture white even when a preset supplies another white balance.
+        // The adapted ZR matrix holds blue further into the highlights.
+        const white = try @import("dcp_matrix.zig").cameraWhite(frame.neutral);
+        job.nikon_blue = .{
+            .green = 1 / white[1],
+            .blue = 1 / white[2],
+            .start = if (frame.model == .zr) 7.0 / 16.0 else 5.0 / 16.0,
+        };
+    }
     if (frame.model == .arw) {
         // Only the original α7 needs a weaker correction in daylight.
         const strength = if (frame.estimated_profile) 1 else 0.5 + 0.5 * job.transform.share;
@@ -3331,4 +3341,22 @@ test "estimated Sony shadows keep red away from orange without changing bright r
     const other = try profileJob(&frame, .{}, &lifted, &.{}, null);
     try std.testing.expectEqual(try plain.linearPixel(0), try other.linearPixel(0));
     try std.testing.expectEqualSlices(f64, &base.tone, &lifted.tone);
+}
+
+test "Nikon bright blue keeps its capture correction when Exposure changes" {
+    var samples = [_]Camera{ .{ 8192, 20480, 28672 }, .{ 2048, 5120, 7168 } };
+    for ([_]Model{ .{ .nef = 0 }, .zr }) |model| {
+        var frame = testFrame(model, &samples, samples.len);
+        frame.camera_profile = measured.cameras.get(model).matrices;
+        frame.neutral = .{ 0.5, 1, 0.625 };
+        var tables: ProfileTables = undefined;
+        const job = try profileJob(&frame, .{}, &tables, &.{}, null);
+        const sky = try job.linearPixel(0);
+        const dim = try job.linearPixel(1);
+        try std.testing.expect(sky[1] > 4 * dim[1] + 0.03);
+        const lifted = try profileJob(&frame, .{ .exposure_ev = 2 }, &tables, &.{}, null);
+        const lowered = try profileJob(&frame, .{ .exposure_ev = -2 }, &tables, &.{}, null);
+        for (try lifted.linearPixel(1), dim) |a, b| try std.testing.expectApproxEqAbs(a, 4 * b, 1e-12);
+        for (try lowered.linearPixel(0), sky) |a, b| try std.testing.expectApproxEqAbs(a, b / 4, 1e-12);
+    }
 }

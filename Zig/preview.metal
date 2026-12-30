@@ -19,6 +19,7 @@ struct Tables {
     RGB destination[3], cameraMatrix[3], neutral;
     float red[2];
     uint softenGreen, estimatedArw;
+    RGB nikonBlue;
     float warmCast, dngShoulder, dngWeight, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
@@ -414,9 +415,13 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         scene.gb += float2(t.red[0], t.red[1]) * amount;
     }
     float3 src = codes / 65535.f;
-    if (t.estimatedArw && scene.b > max(scene.r, scene.g)) {
+    float3 nikon = t.nikonBlue;
+    if ((t.estimatedArw || nikon.y > 0) && scene.b > max(scene.r, scene.g)) {
         float excess = scene.b - max(scene.r, scene.g);
-        scene.g += (3.f / 16) * excess * smoothstep(0.f, 0.5f, src.b / t.neutral[2]);
+        float blue = src.b * nikon.y;
+        float strength = t.estimatedArw ? smoothstep(0.f, 0.5f, src.b / t.neutral[2])
+            : smoothstep(nikon.z, nikon.z + 0.25f, blue) * smoothstep(0.f, 0.125f, blue - src.g * nikon.x);
+        scene.g += (3.f / 16) * excess * strength;
     }
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
     float level = mix(middle, high(src), t.dngWeight);

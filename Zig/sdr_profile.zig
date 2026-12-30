@@ -255,6 +255,7 @@ pub const Render = struct {
     red: [2]f64 = @splat(0),
     soften_green: bool = false,
     estimated_arw: bool = false,
+    nikon_blue: struct { green: f64 = 0, blue: f64 = 0, start: f64 = 0 } = .{},
     response: *const profile.Response,
 
     treatment: Treatment = .srgb,
@@ -322,11 +323,17 @@ pub const Render = struct {
                 var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, src);
                 for (&rgb) |*c| c.* *= self.ramp * gain;
                 if (self.red[0] != 0 or self.red[1] != 0) calibrateRed(&rgb, self.red, if (self.estimated_arw) src[0] / self.transform.neutral[0] else 1);
-                // The estimated forward matrix leaves bright blues short of green.
-                // Weight by capture blue so changing Exposure cannot move the hue.
-                if (self.estimated_arw and rgb[2] > @max(rgb[0], rgb[1])) {
+                // Restore green in bright blues. Weight the matrix correction
+                // by capture samples so Exposure cannot move the transition.
+                const nikon = self.nikon_blue;
+                if ((self.estimated_arw or nikon.blue > 0) and rgb[2] > @max(rgb[0], rgb[1])) {
+                    const smooth = @import("colour.zig").smooth;
                     const excess = rgb[2] - @max(rgb[0], rgb[1]);
-                    const strength = @import("colour.zig").smooth(2 * src[2] / self.transform.neutral[2]);
+                    const blue = src[2] * nikon.blue;
+                    const strength = if (self.estimated_arw)
+                        smooth(2 * src[2] / self.transform.neutral[2])
+                    else
+                        smooth(4 * (blue - nikon.start)) * smooth(8 * (blue - src[1] * nikon.green));
                     rgb[1] += (3.0 / 16.0) * excess * strength;
                 }
                 recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
