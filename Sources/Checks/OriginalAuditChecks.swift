@@ -119,7 +119,7 @@ extension Checks {
         try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
         let moved = elsewhere.appending(path: photo.name)
         try bytes.write(to: moved)
-        let known = try await ImportedPhotos.find([moved], in: saved, audit: audit, onCard: { _ in false }) { _, _ in }
+        let known = try await ImportedPhotos.find([moved], in: saved, audit: audit, onCard: { _ in false }) { _, _ in }.known
         try expect(known[moved]?.url == file, "Already in recognises a corrected RAW by its original checksum")
         try FileManager.default.removeItem(at: file)
         let matches = try await FolderRecovery.scan([photo], candidates: [moved], project: saved)

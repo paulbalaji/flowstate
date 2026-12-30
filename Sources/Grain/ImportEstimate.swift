@@ -20,6 +20,7 @@ package actor ImportEstimate {
 
     private struct Shot {
         let files: [URL], sizes: [Int64], photos: Int
+        let paired: Bool
         var first = [Copy](), second = [Copy]()
 
         func count(_ indices: [Int], among copies: [Copy], into space: inout CardImport.Space) {
@@ -31,7 +32,9 @@ package actor ImportEstimate {
                 if copy.inside, indices.allSatisfy({ copy.matches[$0] == .same || copy.matches[$0] == .absent }),
                    indices.contains(where: { $0 < photos && copy.matches[$0] == .same }) { best = copy }
             }
+            let before = space.count
             for i in indices where best?.matches[i] != .same { space.include(files[i], size: sizes[i], uncertain: uncertain) }
+            if paired && space.count == before + 2 { space.count -= 1 }
         }
     }
 
@@ -101,7 +104,8 @@ package actor ImportEstimate {
         for files in groups {
             try Task.checkCancellation()
             let sizes = files.map { (try? FileStamp($0))?.size ?? 0 }
-            var shot = Shot(files: files, sizes: sizes, photos: files.count { $0.pathExtension.lowercased() != "xmp" })
+            let originals = files.filter { $0.pathExtension.lowercased() != "xmp" }
+            var shot = Shot(files: files, sizes: sizes, photos: originals.count, paired: ImportedPhotos.pair(originals) != nil)
             let stem = files[0].deletingPathExtension().lastPathComponent.lowercased()
             for (base, backup) in locations[stem] ?? [:] {
                 let matches = files.indices.map { i in

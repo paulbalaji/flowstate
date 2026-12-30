@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Import checks the space needed on each drive again when you connect or disconnect a drive.
 - Import warns beside **Second copy** if the folder is on the same drive as the first copy or the source folder.
+- A RAW and JPEG pair shares one tile, one count and one tick in Import. If the project already has one file, **Add** brings in the other.
 
 ## [0.11.1] - 2026-12-30
 

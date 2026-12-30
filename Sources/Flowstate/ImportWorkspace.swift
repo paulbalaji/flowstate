@@ -549,7 +549,9 @@ struct ImportWorkspace: View {
         guard !selection.scanning, selection.selectedCount > 0, lib.job == nil else { return }
         guard !copy || destination != nil && shortage == nil && sameDrive == nil else { return }
         CardImport.$testDrives.withValue(draft.testDrives) {
-            lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? draft.second : nil,
+            let selected = selection.selectedFiles, partial = selection.shots.partial
+            let files = copy || partial.isEmpty ? selected : selected.filter { !partial.contains($0) }
+            lib.ingest(files, destination: copy ? destination : nil, second: copy ? draft.second : nil,
                        subfolder: subfolder,
                        listed: selection.files, known: selection.known, others: selection.others,
                        photographer: credit, reviewing: draft.reviewing, saved: saved, tracking: draft.track && !copy ? draft.trackable : nil)

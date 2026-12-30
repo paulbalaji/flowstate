@@ -81,7 +81,7 @@ extension Checks {
             let before = try drives.map(contents)
             let estimate = ImportEstimate()
             let known = try await ImportedPhotos.find(sources, in: project, audit: OriginalAudit(cache: base, receipts: audit), estimate: estimate,
-                                                       onCard: { _ in false }) { _, _ in }
+                                                       onCard: { _ in false }) { _, _ in }.known
             try await CardImport.$testDrives.withValue([card] + drives) {
                 let preview = await estimate.space(sources, selected: sources, first: destinations[0], second: destinations[1], photographer: nil,
                                                       known: known, library: project, engine: engine)
@@ -103,8 +103,9 @@ extension Checks {
                         + " complete \(complete) known \(known.count) estimated \(estimate.bytes) wrote \(added)"
                     func fail(_ why: String) { if failures[why] == nil { failures[why] = detail } }
                     if final.bytes != added || final.count != count { fail("preflight") }
-                    if !sameHeader[side], added > estimate.bytes || count > estimate.count { fail("under") }
-                    if !estimate.upper && (added < estimate.bytes || count < estimate.count) { fail("over") }
+                    let shots = pair ? min(1, count) : count
+                    if !sameHeader[side], added > estimate.bytes || shots > estimate.count { fail("under") }
+                    if !estimate.upper && (added < estimate.bytes || shots < estimate.count) { fail("over") }
                     if complete[side] && added > 0 { fail("duplicate") }
                     for photo in project where written[photo.url] != nil {
                         if try Imaging.digest(photo.url) != photo.digest { fail("wrong restoration") }

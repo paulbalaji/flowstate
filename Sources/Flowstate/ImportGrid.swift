@@ -10,7 +10,18 @@ final class ImportSelection {
     private(set) var error: String?
     private(set) var folderCount = 0
     /// Photos that the project already has. They are marked and start without a tick.
-    private(set) var known = [URL: ImportedPhotos.Copy]()
+    private(set) var shots = ImportedPhotos.Listing()
+    var known: [URL: ImportedPhotos.Copy] { shots.known }
+    private(set) var tiles = [URL]()
+    private(set) var knownCount = 0
+
+    private func show(_ originals: [URL], _ listing: ImportedPhotos.Listing) {
+        files = originals
+        shots = listing
+        let partners = Set(shots.jpeg.values)
+        tiles = partners.isEmpty ? files : files.filter { !partners.contains($0) }
+        knownCount = known.count - partners.count { known[$0] != nil }
+    }
     private(set) var knownSelected = false
     private(set) var places = ""
     /// What else is in the folder, such as 12 videos and 1 other file.
@@ -54,8 +65,9 @@ final class ImportSelection {
     func measure() async {
         guard totalBytes == nil, !files.isEmpty, let bytes = await Self.measure(files), !Task.isCancelled else { return }
         sizes = bytes
+        for (raw, jpeg) in shots.jpeg { sizes[raw, default: 0] += bytes[jpeg, default: 0] }
         totalBytes = bytes.values.reduce(0, +)
-        exceptionBytes = exceptions.reduce(0) { $0 + bytes[$1, default: 0] }
+        exceptionBytes = exceptions.reduce(0) { $0 + sizes[$1, default: 0] }
     }
 
     @concurrent private static func measure(_ files: [URL]) async -> [URL: Int64]? {
@@ -69,28 +81,29 @@ final class ImportSelection {
     private var exceptions = Set<URL>()
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    var selectedCount: Int { included ? files.count - exceptions.count : exceptions.count }
+    var selectedCount: Int { included ? tiles.count - exceptions.count : exceptions.count }
     var selectedFiles: [URL] {
         if exceptions.isEmpty { return included ? files : [] }
-        return files.filter { isSelected($0) }
+        if shots.jpeg.isEmpty { return files.filter { isSelected($0) } }
+        return tiles.filter { isSelected($0) }.flatMap { file in shots.jpeg[file].map { [file, $0] } ?? [file] }
     }
 
     func firstSelected(_ count: Int) -> [URL] {
-        selectedCount == 0 ? [] : Array(files.lazy.filter { self.isSelected($0) }.prefix(count))
+        selectedCount == 0 ? [] : Array(tiles.lazy.filter { self.isSelected($0) }.prefix(count))
     }
 
     func isSelected(_ url: URL) -> Bool { included != exceptions.contains(url) }
 
     /// The photo clicked last. With Shift, everything from there to the next click gets the same tick.
     private var anchor: URL?
-    var current: URL? { anchor ?? files.first }
+    var current: URL? { anchor ?? tiles.first }
     private(set) var interval: ClosedRange<Int>?
 
     func click(_ url: URL, range: Bool) {
-        if range, let anchor, let from = files.firstIndex(of: anchor), let to = files.firstIndex(of: url) {
+        if range, let anchor, let from = tiles.firstIndex(of: anchor), let to = tiles.firstIndex(of: url) {
             let span = min(from, to)...max(from, to)
             interval = span
-            select(files[span], isSelected(anchor))
+            select(tiles[span], isSelected(anchor))
         } else {
             interval = nil
             select([url], !isSelected(url))
@@ -109,7 +122,8 @@ final class ImportSelection {
 
     func selectKnown(_ enabled: Bool) {
         interval = nil
-        select(known.keys, enabled)
+        if shots.jpeg.isEmpty { select(known.keys, enabled) }
+        else { select(tiles.filter { known[$0] != nil }, enabled) }
         knownSelected = enabled
     }
 
@@ -133,8 +147,7 @@ final class ImportSelection {
 
     func reset(folderCount: Int = 0) {
         cancel()
-        files = []
-        known = [:]
+        show([], .init())
         others = nil
         progress = nil
         found = 0
@@ -153,7 +166,8 @@ final class ImportSelection {
     func review(_ additions: [URL], folderCount: Int) {
         reset(folderCount: folderCount)
         var seen = Set<URL>()
-        files = additions.filter { seen.insert($0).inserted }
+        let originals = additions.filter { seen.insert($0).inserted }
+        show(originals, .init(review: originals))
     }
 
     func scan(_ roots: [URL], folderCount: Int, in lib: Library) {
@@ -172,15 +186,14 @@ final class ImportSelection {
                 let (found, others) = try await Self.discover(roots) { count in
                     Task { @MainActor in if let self, self.listing == listing { self.found = count } }
                 }
-                let known = try await ImportedPhotos.find(found, in: photos, audit: audit, estimate: estimate) { checked, total in
+                let shots = try await ImportedPhotos.find(found, in: photos, audit: audit, estimate: estimate) { checked, total in
                     guard !Task.isCancelled else { return }
                     self?.progress = "Comparing \(checked.formatted()) of \(total.formatted()) with the project…"
                 }
                 try Task.checkCancellation()
-                self?.files = found
+                self?.show(found, shots)
                 self?.others = Self.label(others)
-                self?.known = known
-                self?.places = ImportedPhotos.places(known.values)
+                self?.places = ImportedPhotos.places(shots.known.values)
                 if let self { selectKnown(secondCopy) }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -217,9 +230,9 @@ struct ImportGrid: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !selection.files.isEmpty {
+            if !selection.tiles.isEmpty {
                 HStack(spacing: 6) {
-                    Text("\(selection.selectedCount.formatted()) of \(selection.files.count.formatted()) selected")
+                    Text("\(selection.selectedCount.formatted()) of \(selection.tiles.count.formatted()) selected")
                         .font(.figures(Style.body)).lineLimit(1)
                     if selection.folderCount > 1 {
                         ViewThatFits {
@@ -228,7 +241,7 @@ struct ImportGrid: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    let all = selection.selectedCount == selection.files.count
+                    let all = selection.selectedCount == selection.tiles.count
                     Button(all ? "Select none" : "Select all") { selection.selectAll(!all) }
                         .accessibilityLabel(all ? "Deselect all photos" : "Select all photos")
                         .help(all ? "Deselect all photos" : "Select all photos")
@@ -236,7 +249,7 @@ struct ImportGrid: View {
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).modifier(PanelSurface(kind: .bar))
             }
             if !selection.known.isEmpty {
-                let count = selection.known.count, selected = selection.knownSelected
+                let count = selection.knownCount, selected = selection.knownSelected
                 let text: String = "\(count.formatted()) \(count == 1 ? "photo is" : "photos are") already in \(selection.places)"
                     + (selection.secondCopy ? ". Import only adds the copies that are missing." : "")
                 HStack(spacing: 6) {
@@ -261,7 +274,7 @@ struct ImportGrid: View {
                     }
                 } else if let error = selection.error {
                     Text(error).lineLimit(4).help(error).padding()
-                } else if selection.files.isEmpty {
+                } else if selection.tiles.isEmpty {
                     Text(selection.folderCount == 0 ? "Choose a folder on the left or drop one here" : "No photos in this folder")
                         .captionInk().padding()
                 } else {
@@ -293,7 +306,7 @@ private struct ImportPhotos: NSViewRepresentable {
 
     func updateNSView(_ scroll: Scroll, context: Context) {
         // Observe ticks even on the first update, before AppKit has sized the clip.
-        scroll.setAccessibilityValue("\(selection.selectedCount.formatted()) of \(selection.files.count.formatted()) selected")
+        scroll.setAccessibilityValue("\(selection.selectedCount.formatted()) of \(selection.tiles.count.formatted()) selected")
         if scroll.symbols.increased != Contrast.shared.increased || scroll.symbols.appearance != appearance {
             scroll.symbols = Symbols(appearance: appearance)
         }
@@ -351,7 +364,7 @@ private struct ImportPhotos: NSViewRepresentable {
             let columns = max(1, Int(span / (120 + gap)))
             let width = span / CGFloat(columns) - gap
             let height = ceil(max(1, width - 12) / 1.5) + 41
-            let files = selection.files, rows = (files.count + columns - 1) / columns
+            let files = selection.tiles, rows = (files.count + columns - 1) / columns
             let size = CGSize(width: rect.width, height: CGFloat(rows) * (height + gap) + 2 * inset - gap)
             if documentView.frame.size != size {
                 documentView.setFrameSize(size)
@@ -415,11 +428,16 @@ private struct ImportPhotos: NSViewRepresentable {
             needsDisplay = true
         }
 
+        private var name: String {
+            guard let jpeg = selection.shots.jpeg[url] else { return url.lastPathComponent }
+            return url.lastPathComponent + " + " + jpeg.pathExtension.uppercased()
+        }
+
         private func describe() {
             let value = [current ? "Current" : nil, checked ? "Selected" : "Left out", inRange ? "In range" : nil, already, failed ? "Preview unavailable" : nil]
             setAccessibilityValue(value.compactMap { $0 }.joined(separator: ", "))
             let path = selection.known[url].map { "\nAlready in " + $0.url.path } ?? ""
-            toolTip = (checked ? "Leave out" : "Select") + (failed ? " · Preview unavailable" : "") + "\n" + url.path + path
+            toolTip = (checked ? "Leave out" : "Select") + (failed ? " · Preview unavailable" : "") + "\n" + url.path + (selection.shots.jpeg[url].map { "\n" + $0.path } ?? "") + path
         }
 
         init(url: URL, selection: ImportSelection, project: String, symbols: Symbols) {
@@ -431,7 +449,7 @@ private struct ImportPhotos: NSViewRepresentable {
             wantsLayer = true
             setAccessibilityElement(true)
             setAccessibilityRole(.button)
-            setAccessibilityLabel(url.lastPathComponent)
+            setAccessibilityLabel(name)
             describe()
         }
 
@@ -532,7 +550,7 @@ private struct ImportPhotos: NSViewRepresentable {
                 (text as NSString).draw(in: CGRect(x: 32, y: y, width: bounds.width - (already == nil ? 38 : 64), height: 16),
                                         withAttributes: [.font: font, .foregroundColor: colour, .paragraphStyle: paragraph])
             }
-            line(url.lastPathComponent, y: already == nil ? 10 : 17, font: Self.nameFont, colour: ink)
+            line(name, y: already == nil ? 10 : 17, font: Self.nameFont, colour: ink)
             if let already { line(already, y: 3, font: .systemFont(ofSize: Style.small), colour: NSColor(checked ? Color.ink : .quietInk)) }
         }
     }
