@@ -277,23 +277,15 @@ package struct ProjectList: Sendable {
     private static func inBin(_ file: URL) -> Bool { file.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" } }
 
     static func drive(of file: URL) -> String? {
-        let path = file.pathComponents
-        return path.count > 2 && path[1] == "Volumes" ? path[2] : nil
+        let root = Photo.drive(file)
+        return root == "/" ? nil : (root as NSString).lastPathComponent
     }
 
     // MARK: Finding a file
 
     /// Every mounted drive, from what the system already knows. Asks no drive, so none can hold this up.
     package static func mountedDrives() -> Set<String> {
-        let count = getfsstat(nil, 0, MNT_NOWAIT)
-        guard count > 0 else { return [] }
-        let empty = statfs()
-        var disks = Array(repeating: empty, count: Int(count) + 8)
-        let found = getfsstat(&disks, Int32(disks.count * MemoryLayout.stride(ofValue: empty)), MNT_NOWAIT)
-        return Set(disks.prefix(Int(max(0, found))).compactMap { disk in
-            let path = withUnsafeBytes(of: disk.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-            return drive(of: URL(filePath: path, directoryHint: .isDirectory))
-        })
+        Set(Photo.mountedVolumes().compactMap { $0.path == "/" ? nil : $0.lastPathComponent })
     }
 
     /// Asks the drive, so it can take for ever. `find` never does.
@@ -313,7 +305,7 @@ package struct ProjectList: Sendable {
         if let drive = record.drive {
             guard mounted.contains(drive) else { return .disconnected }
             // Another drive can have the same name. One without an identifier could be any.
-            guard let volume = disk(URL(filePath: "/Volumes/" + drive))?.volume,
+            guard let volume = disk(URL(filePath: Photo.drive(record.file), directoryHint: .isDirectory))?.volume,
                   record.identity == nil || record.identity?.volume == volume else { return .disconnected }
         }
         return there(record.file) ?? .missing
@@ -325,7 +317,7 @@ package struct ProjectList: Sendable {
 
     package static func find(_ record: ProjectRecord, within limit: Double = 5,
                              look: @escaping @Sendable (ProjectRecord) -> ProjectPlace = { look(for: $0) }) async -> ProjectPlace {
-        let drive = record.drive ?? ""
+        let drive = Photo.drive(record.file)
         let queue: DispatchQueue? = lines.withLock { lines in
             guard !lines.stuck.contains(drive) else { return nil }
             if lines.queues[drive] == nil { lines.queues[drive] = DispatchQueue(label: "Projects on " + drive, qos: .userInitiated) }

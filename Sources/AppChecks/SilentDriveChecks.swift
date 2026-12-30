@@ -274,8 +274,12 @@ private final class TestDrive: Sendable {
     do {
         let place = folder.appending(path: "Two drives")
         let project = try Project.fixture(at: place)
-        let first = place.appending(path: "one.jpg"), second = URL(filePath: "/tmp/" + UUID().uuidString + ".jpg")
-        defer { try? FileManager.default.removeItem(at: second) }
+        let card = place.appending(path: "Card", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+        let mounted = Photo.mountedVolumes()
+        Photo.updateVolumes(mounted + [card])
+        defer { Photo.updateVolumes(mounted) }
+        let first = place.appending(path: "one.jpg"), second = card.appending(path: "two.jpg")
         guard Photo.drive(first) != Photo.drive(second) else { throw Failure("Only one drive") }
         try project.save([first, second].enumerated().map { i, url in
             let bytes = jpeg + Data([UInt8(i)])

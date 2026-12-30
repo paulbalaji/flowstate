@@ -106,6 +106,12 @@ struct Flowstate: App {
 
     init() {
         // Not from the window: with some homes it never appears in the background.
+        let workspace = NSWorkspace.shared.notificationCenter
+        for event in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification, NSWorkspace.didRenameVolumeNotification] {
+            _ = workspace.addObserver(forName: event, object: nil, queue: nil) { _ in
+                Photo.updateVolumes(Photo.mountedVolumes())
+            }
+        }
         AfterExport.migrate()
         Self.started?(projects)
     }

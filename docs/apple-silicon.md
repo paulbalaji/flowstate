@@ -416,7 +416,7 @@ After a second of silence a read lends its place to another photo. A partial fil
 Cached planes and partial files count towards the limit for concurrent work. When nothing is running or drawing, one photo can always start because those bytes may stay in memory indefinitely.
 A filmstrip tile can need a full development. If it would exceed the budget while a draw still holds cached samples, it waits for their release or the existing 950 ms deadline between starts. Returning to Grid ends the wait.
 Stop detaches the caller. Waiting alone never fails a read. The slow drive checks hold the system calls while another drive finishes Grid, Develop and Export.
-Export uses the drive prefix to defer checks of other folders. New files claim their names exclusively. When a replacement might need another drive, new files go first.
+Original reads use the closest mount in the cached macOS mount table. A mount, rename or removal clears the folder assignments. Export uses them to defer checks of folders on other volumes. New files claim their names exclusively. When a replacement might need another drive, new files go first.
 Before replacing a file, flowstate checks the live project, including deferred folders. A file or folder can become a link after confirmation.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
 At 100% on these Macs, preparation for the next slider drag takes a background preview place. It can build a full linear picture even for a small visible tile. This keeps a large export and that preparation from starting together. Drawing the current view still takes priority.

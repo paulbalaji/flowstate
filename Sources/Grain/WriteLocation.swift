@@ -14,8 +14,8 @@ struct WriteLocation: Codable, Sendable {
         self.folder = folder
         let values = try? folder.resourceValues(forKeys: [.volumeNameKey, .volumeURLKey, .volumeUUIDStringKey])
         uuid = values?.volumeUUIDString
-        let path = folder.pathComponents
-        let external = path.count >= 3 && path[1] == "Volumes" ? URL(filePath: "/Volumes/" + path[2]) : nil
+        let root = Photo.drive(folder)
+        let external = root == "/" ? nil : URL(filePath: root, directoryHint: .isDirectory)
         volume = values?.volume ?? external
         name = values?.volumeName ?? external?.lastPathComponent ?? folder.lastPathComponent
     }
