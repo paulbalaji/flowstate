@@ -2925,7 +2925,7 @@ final class Library {
                 // What was not copied comes first, because the offer to stack a burst can cut off the end.
                 status = omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · "
                 if !new.isEmpty {
-                    status += (omitted.isEmpty && copied > 1 ? "All " : "") + photoCountLabel(copied, files: new.count) + " copied and checked"
+                    status += (omitted.isEmpty && copied > 1 && copied == new.count ? "All " : "") + photoCountLabel(copied, files: new.count) + " copied and checked"
                         + (firstCopies.isEmpty || secondCopies.isEmpty ? "" : drives) + "."
                 } else if sidecars > 0 {
                     status += (sidecars == 1 ? "1 XMP file" : "\(sidecars.formatted()) XMP files") + " copied and checked."

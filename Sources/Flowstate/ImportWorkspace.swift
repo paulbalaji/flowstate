@@ -204,9 +204,10 @@ struct ImportWorkspace: View {
     private func estimate(_ folder: URL, to target: URL) -> some View {
         let title = "To " + target.folderLabel
         let amount = space[folder].map { estimate in
-            var parts = [(estimate.upper ? "Up to " : "") + photoCountLabel(estimate.count, files: estimate.count + estimate.pairs), size(estimate.bytes)]
-            if let free = estimate.free { parts.append(size(free) + " free") }
-            return parts.joined(separator: ", ")
+            let count = photoCountLabel(estimate.count, files: estimate.count + estimate.pairs)
+            let copies = (estimate.upper ? "Up to " : "") + count + ", " + size(estimate.bytes)
+            guard let free = estimate.free else { return copies }
+            return copies + (estimate.pairs > 0 ? "\n" : ", ") + size(free) + " free"
         } ?? "Checking…"
         return Text(title + "\n" + amount).help(target.path + "\n" + amount)
     }
@@ -218,7 +219,7 @@ struct ImportWorkspace: View {
             if copy, let destination, let target {
                 Text("Estimated copies").foregroundStyle(appearance.caption)
                 estimate(destination, to: target)
-                if let second = draft.second, let folder = try? CardImport.destination(in: second, photographer: subfolder) {
+                if sameDrive == nil, let second = draft.second, let folder = try? CardImport.destination(in: second, photographer: subfolder) {
                     estimate(second, to: folder)
                 }
             } else if copy { Text("Choose a destination folder") }

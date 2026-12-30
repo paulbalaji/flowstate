@@ -730,7 +730,7 @@ struct Workspace: View {
                     Text("Sort").foregroundStyle(appearance.caption).fixedSize()
                         .padding(.leading, 6).padding(.trailing, compact ? 3 : 0)
                     StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
-                        .frame(width: compact ? 102 : 122)
+                        .frame(width: compact ? 108 : 122)
                     if !layout.compactToolbar {
                         Button { lib.sheet = .statistics } label: { Image(systemName: "chart.bar.xaxis").font(.system(size: 13)) }
                             .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting Statistics")
@@ -754,7 +754,7 @@ struct Workspace: View {
                 } else {
                     DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
                                 neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true, unit: "points")
-                        .frame(minWidth: 30, maxWidth: layout.thumbnailRail)
+                        .frame(minWidth: compact ? 24 : 30, maxWidth: layout.thumbnailRail)
                         .padding(.leading, compact ? 3 : 0).help("Thumbnail size")
                 }
                 Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel").accessibilityValue(state.sidebar ? "Shown" : "Hidden")
@@ -824,7 +824,7 @@ struct Workspace: View {
             Text(scopeTitle).lineLimit(1).truncationMode(.middle).padding(.trailing, 9)
                 .help(lib.selectedFolder ?? scopeTitle)
             Text(lib.selectionSummary)
-                .font(.figures(Style.body)).layoutPriority(1).padding(.trailing, 9)
+                .font(.figures(Style.body)).layoutPriority(2).padding(.trailing, 9)
             if let photo = lib.active {
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
                     .help(photo.name)
