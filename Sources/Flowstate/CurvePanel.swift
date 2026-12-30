@@ -233,7 +233,7 @@ struct CurvePanel: View {
                 } label: { Image(systemName: "minus.circle") }
                     .disabled(selected == 0 || selected == curve.points.count - 1).help("Remove selected point").accessibilityLabel("Remove selected point")
             } else {
-                Text(mode.rawValue + " point curve").foregroundStyle(Color.quietInk)
+                Text(mode.rawValue + " point curve").captionInk()
             }
             Spacer(minLength: 0)
             Button("Linear") {

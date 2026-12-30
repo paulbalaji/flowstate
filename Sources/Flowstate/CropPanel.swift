@@ -10,7 +10,7 @@ struct CropPanel: View {
         @Bindable var crop = lib.crop
         VStack(spacing: 2) {
             HStack(spacing: 6) {
-                Text("Aspect").foregroundStyle(Color.quietInk).frame(width: Style.axis - 7, alignment: .trailing)
+                Text("Aspect").captionInk().frame(width: Style.axis - 7, alignment: .trailing)
                 StudioPicker("Aspect", selection: $crop.shape, options: CropShape.allCases) { $0.rawValue }
                 button("arrow.left.arrow.right", "Swap width and height (X)") { crop.swap() }.disabled(!crop.canSwap)
                 button(crop.locked ? "lock.fill" : "lock.open", crop.locked ? "Unlock the shape" : "Lock the shape", active: crop.locked) { crop.locked.toggle() }

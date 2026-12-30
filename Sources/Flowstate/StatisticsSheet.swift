@@ -32,7 +32,7 @@ struct StatisticsSheet: View {
             HStack {
                 Text("Shooting Statistics").font(.system(size: Style.title, weight: .medium))
                 Spacer()
-                Text(scope + "  ·  " + photoCountLabel(photos.count)).font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1)
+                Text(scope + "  ·  " + photoCountLabel(photos.count)).font(.figures(Style.body)).captionInk().lineLimit(1)
             }
             if photos.isEmpty {
                 EmptyMessage(title: "No photos in this view") {}
@@ -51,7 +51,7 @@ struct StatisticsSheet: View {
                                  options: MetadataField.allCases.filter { $0 != .flag && $0 != .capture },
                                  title: { $0.rawValue }).frame(maxWidth: 145)
                     Spacer()
-                    columns("Photos", "Picked", "Keepers").foregroundStyle(Color.quietInk)
+                    columns("Photos", "Picked", "Keepers").captionInk()
                         .help("Keepers are picked photos out of all photos in the group, unflagged ones included.")
                 }
                 if let report, report.field == field, report.overall.total == photos.count {
@@ -79,7 +79,7 @@ struct StatisticsSheet: View {
 
     private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+            Text(title).font(.system(size: Style.small)).captionInk()
             Text(value).font(.figures(20))
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

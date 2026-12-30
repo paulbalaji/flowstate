@@ -50,11 +50,11 @@ struct PresetPanel: View {
                             return .handled
                         }
                     Text("Click a preset to keep it in view. Click a photo to leave it out.")
-                        .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                        .font(.system(size: Style.small)).captionInk()
                         .padding(.leading, Style.indent).padding(.vertical, 6)
                 } else if lib.selected.count > 1, !empty {
                     Text(lib.autoSync ? "Applies to the selection" : "Applies to this photo only")
-                        .lineLimit(1).font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
+                        .lineLimit(1).font(.system(size: Style.body)).captionInk()
                         .padding(.leading, Style.indent).frame(maxWidth: .infinity, alignment: .leading).frame(height: Style.row)
                 }
                 if let note, session == nil {
@@ -66,7 +66,7 @@ struct PresetPanel: View {
                 }
                 foldersView(lib.personal.presets, personal: true)
                 if !lib.personal.presets.isEmpty && !lib.presets.isEmpty {
-                    Text("Lightroom").font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                    Text("Lightroom").font(.system(size: Style.small)).captionInk()
                         .padding(.leading, Style.indent).frame(maxWidth: .infinity, alignment: .leading).frame(height: Style.row)
                 }
                 foldersView(lib.presets, personal: false)
@@ -227,7 +227,7 @@ private struct PresetEffect: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .font(.system(size: Style.small)).foregroundStyle(Color.quietInk).textSelection(.enabled)
+        .font(.system(size: Style.small)).captionInk().textSelection(.enabled)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

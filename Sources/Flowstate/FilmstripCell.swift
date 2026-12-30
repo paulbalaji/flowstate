@@ -137,7 +137,7 @@ struct FilmstripCell: View {
         return HStack(spacing: 0) {
             Stars(count: photo.rating, size: Stars.size(fitting: both ? edited : width, upTo: size))
             Spacer(minLength: 0)
-            if both, photo.developed { Glyph(.adjust, size: size).foregroundStyle(current ? Color.ink : .quietInk) }
+            if both, photo.developed { Glyph(.adjust, size: size).foregroundStyle(current ? Color.ink : appearance.caption) }
         }
     }
 }

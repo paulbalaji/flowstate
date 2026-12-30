@@ -82,7 +82,7 @@ private struct FilterRow<Choices: View>: View {
                 Text(title).fixedSize()
                 Spacer(minLength: 0)
                 Text(value.isEmpty ? "Any" : value).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(value.isEmpty ? Color.quietInk : .active)
+                    .captionInk(value.isEmpty ? nil : .active)
             }.padding(.leading, Style.indent)
         }
         .buttonStyle(SidebarRowStyle())

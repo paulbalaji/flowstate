@@ -217,7 +217,7 @@ struct ImportGrid: View {
                         .font(.figures(Style.body)).lineLimit(1)
                     if selection.folderCount > 1 {
                         ViewThatFits {
-                            Text("·  \(selection.folderCount) folders").foregroundStyle(Color.quietInk)
+                            Text("·  \(selection.folderCount) folders").captionInk()
                             EmptyView()
                         }
                     }
@@ -234,7 +234,7 @@ struct ImportGrid: View {
                 let text: String = "\(count.formatted()) \(count == 1 ? "photo is" : "photos are") already in \(selection.places)"
                     + (selection.secondCopy ? ". Import only adds the copies that are missing." : "")
                 HStack(spacing: 6) {
-                    Text(text).font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1).help(text)
+                    Text(text).font(.figures(Style.body)).captionInk().lineLimit(1).help(text)
                     Spacer(minLength: 0)
                     Button(selected ? "Deselect them" : "Select them") { selection.selectKnown(!selected) }
                         .accessibilityLabel(selected ? "Deselect photos already in the project" : "Select photos already in the project")
@@ -242,7 +242,7 @@ struct ImportGrid: View {
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).modifier(PanelSurface(kind: .bar))
             }
             if let others = selection.others {
-                Text("Import leaves out \(others)").font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1)
+                Text("Import leaves out \(others)").font(.figures(Style.body)).captionInk().lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.edge).frame(height: 28).modifier(PanelSurface(kind: .bar))
             }
             Group {
@@ -257,7 +257,7 @@ struct ImportGrid: View {
                     Text(error).lineLimit(4).help(error).padding()
                 } else if selection.files.isEmpty {
                     Text(selection.folderCount == 0 ? "Choose a folder on the left or drop one here" : "No photos in this folder")
-                        .foregroundStyle(Color.quietInk).padding()
+                        .captionInk().padding()
                 } else {
                     ImportPhotos(selection: selection, project: project).id(selection.listing)
                         .padding(appearance == .shell ? 9 : 0)

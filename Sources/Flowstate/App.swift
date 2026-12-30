@@ -78,7 +78,7 @@ struct Flowstate: App {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openURL) private var openURL
     @ViewState private var projects = Projects()
-    @AppStorage("workspaceAppearance") private var appearance = WorkspaceAppearance.dark
+    @AppStorage(ChosenAppearance.setting) private var appearance = WorkspaceAppearance.dark
     @AppStorage("canvasShade") private var canvasShade = Style.canvasShade
     /// The checks of the menu bar need the running app.
     static var started: ((Projects) -> Void)?
@@ -111,7 +111,7 @@ struct Flowstate: App {
         let _ = quitting.reopen = { openWindow(id: "main") }
         Window("flowstate", id: "main") {
             MainView(projects: projects, canvasShade: $canvasShade)
-            .environment(\.workspaceAppearance, appearance)
+            .modifier(ChosenAppearance())
             .onOpenURL { projects.open($0) }
             .onDisappear { projects.stopOpening() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
@@ -267,7 +267,7 @@ struct Flowstate: App {
         }
 
         Window("About flowstate", id: "about") {
-            About().environment(\.workspaceAppearance, appearance).preferredColorScheme(.dark)
+            About().modifier(ChosenAppearance()).preferredColorScheme(.dark)
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
@@ -291,7 +291,7 @@ struct Flowstate: App {
 
 @MainActor private func cameraCounts(_ counts: [String: Int]) -> some View {
     ForEach(counts.keys.sorted(), id: \.self) { camera in
-        Text("\(camera) · \(counts[camera, default: 0])").foregroundStyle(Color.quietInk)
+        Text("\(camera) · \(counts[camera, default: 0])").captionInk()
     }
 }
 
@@ -624,9 +624,6 @@ struct Workspace: View {
                 }.frame(width: layout.canvas).background(appearance == .dark ? backdrop : .clear)
                     .clipped()
                 if state.inspector, !state.full, let photo = lib.active {
-                    // Leave room by the stage without narrowing the tools on a small window.
-                    let minimum = WorkspaceLayout(size: .zero, leftVisible: false, rightVisible: true).right
-                    let room = appearance == .glow ? min(24, max(0, layout.right - minimum)) : 0
                     DraftContent {
                         Inspector(lib: lib, photo: photo)
                             .disabled(lib.catalogue.saves.paused)
@@ -635,7 +632,6 @@ struct Workspace: View {
                         .environment(\.targetAdjustment, { name, value, range, digits in
                             selectedAdjustment = AdjustmentTarget(name: name, value: value, scale: SliderScale(range, digits: digits))
                         })
-                        .padding(.leading, room)
                         .frame(width: layout.right - frame.edge)
                         .modifier(PanelSurface(appearance: appearance))
                         .padding(.trailing, frame.edge).focusSection()

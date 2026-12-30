@@ -50,7 +50,7 @@ struct MaskPanel: View {
                         MaskIcon(radial ? .radial : .linear).frame(width: 24)
                         Text(radial ? "Radial Gradient" : "Linear Gradient").foregroundStyle(Color.ink)
                         Spacer(minLength: 0)
-                        Text(radial ? "⇧M" : "M").foregroundStyle(Color.quietInk)
+                        Text(radial ? "⇧M" : "M").captionInk()
                     }.padding(.horizontal, Style.bleed).frame(height: Style.row)
                 }.buttonStyle(MaskKeyStyle(on: session.pending == .init(radial: radial, part: nil), wide: true))
                     .help("Hold Shift while you drag to keep it \(radial ? "round" : "level or upright")")

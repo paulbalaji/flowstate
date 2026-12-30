@@ -7,13 +7,14 @@ import SwiftUI
 /// VoiceOver gives the full string even when SwiftUI draws only a part of it.
 /// Compare that string with the space it actually got in the window.
 @MainActor func checkLabels(_ root: URL, appearance: WorkspaceAppearance) throws -> Bool {
+    choose(appearance)
+    defer { choose(nil) }
     let folder = root.appending(path: "Labels " + appearance.rawValue)
     let lib = try localLibrary(folder)
     let projects = Projects(library: lib)
     let window = PointerWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: WorkspaceLayout.minimum),
                                styleMask: .borderless, backing: .buffered, defer: false)
-    let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade))
-        .environment(\.workspaceAppearance, appearance), in: window)
+    let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)), in: window)
     defer { lib.stopMonitoring(); view.close() }
     window.orderBack(nil)
     try waitFor("Presets did not finish loading") { !lib.scanning }

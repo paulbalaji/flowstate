@@ -271,7 +271,7 @@ struct EmptyMessage<Actions: View>: View {
         VStack(spacing: 6) {
             Text(title).font(.system(size: Style.title, weight: .medium)).foregroundStyle(Color.ink)
                 .lineLimit(1).truncationMode(.middle)
-            if !detail.isEmpty { Text(detail).font(.system(size: Style.body)).foregroundStyle(Color.quietInk).multilineTextAlignment(.center) }
+            if !detail.isEmpty { Text(detail).font(.system(size: Style.body)).captionInk().multilineTextAlignment(.center) }
             HStack(spacing: 6) { actions }.buttonStyle(StudioButtonStyle()).padding(.top, 10)
         }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity)
     }

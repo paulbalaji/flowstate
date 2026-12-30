@@ -18,7 +18,7 @@ struct FolderPanel: View {
                     Spacer(minLength: 6)
                     Button("Stop", action: lib.stopFolderScan).buttonStyle(HeadingButtonStyle(shown: true, symbol: false))
                         .accessibilityLabel("Stop looking for new photos")
-                }.font(.system(size: Style.body)).foregroundStyle(Color.quietInk).padding(.leading, Style.indent).frame(height: Style.row)
+                }.font(.system(size: Style.body)).captionInk().padding(.leading, Style.indent).frame(height: Style.row)
             }
             LazyVStack(spacing: 0) {
                 ForEach(rows, id: \.id) { row in

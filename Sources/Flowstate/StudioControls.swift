@@ -175,7 +175,7 @@ struct StudioToggleStyle: ToggleStyle {
                     .frame(width: 13, height: 13)
                     .chip(appearance == .shell ? Color.black.opacity(0.44) : .well)
                     .overlay(RoundedRectangle(cornerRadius: Style.radius).strokeBorder(on && enabled ? appearance.caption : .controlEdge))
-                configuration.label.foregroundStyle(enabled ? Color.ink : .quietInk)
+                configuration.label.foregroundStyle(enabled ? Color.ink : appearance.caption)
             }.font(.system(size: Style.body)).contentShape(Rectangle())
         }
         .buttonStyle(BareButtonStyle())
@@ -226,7 +226,7 @@ struct StudioPicker<T: Hashable>: View {
                 Text(title(selection)).lineLimit(1).truncationMode(.middle)
                 if inline == nil { Spacer(minLength: 0) }
                 Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(Color.quietInk)
+                    .font(.system(size: 9, weight: .semibold)).captionInk()
             }
             .font(.system(size: Style.body))
             .foregroundStyle(!available ? Color.disabledInk : edited == true ? .active : edited == false && !hovering ? .restInk : .ink)

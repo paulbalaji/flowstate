@@ -67,6 +67,26 @@ extension EnvironmentValues {
     }
 }
 
+/// What Settings and View → Appearance say, for everything inside.
+struct ChosenAppearance: ViewModifier {
+    static let setting = "workspaceAppearance"
+    @AppStorage(setting) private var choice = WorkspaceAppearance.dark
+
+    func body(content: Content) -> some View { content.environment(\.workspaceAppearance, choice) }
+}
+
+/// Quiet words and symbols on a panel, or `other` in its place. The lighter panels of Shell and Glow need a lighter grey than quietInk,
+/// which stays for what lies on a well, a photo or the canvas.
+private struct CaptionInk: ViewModifier {
+    let other: Color?
+    @Environment(\.workspaceAppearance) private var appearance
+    func body(content: Content) -> some View { content.foregroundStyle(other ?? appearance.caption) }
+}
+
+extension View {
+    func captionInk(_ other: Color? = nil) -> some View { modifier(CaptionInk(other: other)) }
+}
+
 struct AppearancePicker: View {
     @Binding var choice: WorkspaceAppearance
 

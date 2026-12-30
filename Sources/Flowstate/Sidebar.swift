@@ -168,7 +168,7 @@ struct SidebarRow: View {
     /// A word before the number, such as Offline.
     var note = ""
     var symbol: String?
-    var tint: Color = .quietInk
+    var tint: Color?
     /// Nil when nothing is folded below this row.
     var open: Bool?
     /// Keeps a closed arrow out of sight until the pointer or the keyboard is on the row.
@@ -198,7 +198,7 @@ struct SidebarRow: View {
             .padding(.leading, Style.indent + inset)
             .overlay(alignment: .leading) {
                 if let symbol {
-                    Image(systemName: symbol).font(.system(size: 9)).foregroundStyle(tint)
+                    Image(systemName: symbol).font(.system(size: 9)).foregroundStyle(tint ?? appearance.caption)
                         .frame(width: Style.indent, alignment: .leading).padding(.leading, inset)
                 }
             }
@@ -225,7 +225,7 @@ private struct ChevronStyle: ButtonStyle {
     @Environment(\.isFocused) private var focused
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(shown || focused ? Color.quietInk : .clear)
+        configuration.label.captionInk(shown || focused ? nil : .clear)
             .frame(width: Style.indent + Style.bleed, height: Style.row).focusRing(focused && !ringed)
             // The empty margin in front makes it easier to hit.
             .padding(.leading, Style.edge - Style.bleed).contentShape(Rectangle())
