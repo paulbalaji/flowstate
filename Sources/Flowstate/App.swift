@@ -728,9 +728,9 @@ struct Workspace: View {
                     }
                 } else {
                     Text("Sort").foregroundStyle(appearance.caption).fixedSize()
-                        .padding(compact ? .trailing : .leading, compact ? 3 : 6)
+                        .padding(.leading, 6).padding(.trailing, compact ? 3 : 0)
                     StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
-                        .frame(width: compact ? 108 : 122)
+                        .frame(width: compact ? 102 : 122)
                     if !layout.compactToolbar {
                         Button { lib.sheet = .statistics } label: { Image(systemName: "chart.bar.xaxis").font(.system(size: 13)) }
                             .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting Statistics")
