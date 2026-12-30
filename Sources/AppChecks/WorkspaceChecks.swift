@@ -466,7 +466,8 @@ private let longerChecks = [
     check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
     check("spoken labels for picks, rejects, crops and edits") { try checkMarkLabels() }
     check("every mark on a photo has its own corner and stays readable, whatever the photo and the size") { try checkMarkCorners(root) }
-    check("Import, Export and dialogues stay readable in every appearance, and fields show the keyboard") { try checkAppearanceDialogues(root) }
+    check("Import and Export stay readable in every appearance") { try checkImportExportAppearance(root) }
+    check("dialogues stay readable in every appearance, and fields show the keyboard") { try checkAppearanceDialogues(root) }
     check("another appearance keeps a held slider, half a name and a running export") { try checkAppearanceSwitch(root) }
     check("a click on the stack count opens and closes the stack, in Grid and the filmstrip and in the smallest window") { try checkStackCount(root) }
 }

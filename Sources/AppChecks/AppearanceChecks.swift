@@ -277,7 +277,7 @@ private extension Drawing {
     return try seen.passed()
 }
 
-/// Import, Export and two dialogues, which lie on their own light. White is the hardest photo for them.
+/// Dialogues lie on their own light. White is the hardest photo for them.
 @MainActor func checkAppearanceDialogues(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
     let seen = try Pictured(root.appending(path: "Appearance dialogues")), lib = seen.lib, stage = seen.stage, white = [seen.photos[0]]
@@ -296,13 +296,20 @@ private extension Drawing {
         lib.cancelPresentation()
         try waitFor("\(sheet.rawValue) stays open") { lib.dialogue == nil }
     }
-    lib.exportSelection()
+    return try seen.passed()
+}
+
+@MainActor func checkImportExportAppearance(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let seen = try Pictured(root.appending(path: "Import and Export appearance")), stage = seen.stage
+    defer { seen.close() }
+    seen.lib.exportSelection()
     try seen.inEach("Export") { try seen.read("Export") }
     let card = seen.folder.appending(path: "DCIM"), picture = try plainPicture(600, 400, white: 1)
     try FileManager.default.createDirectory(at: card, withIntermediateDirectories: false)
     for i in 0...2 { try (picture + Data(repeating: 0, count: i)).write(to: card.appending(path: "\(i).jpg")) }
     try stage.open(seen.folder, "Import 3 photos")
-    try seen.inEach("Import") { try seen.read("Import", on: white) }
+    try seen.inEach("Import") { try seen.read("Import", on: [seen.photos[0]]) }
     return try seen.passed()
 }
 
