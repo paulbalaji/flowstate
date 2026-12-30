@@ -209,6 +209,10 @@ final class Library {
         }
         if case .gradient(let radial) = action { masks.arm(radial: radial) }
         else if !masking { masks.close() }
+        else if action == .mask, workspace.zoom == 0, active?.edits.masks == nil {
+            // At Fit there is nothing to pan. Let the first drag draw straight away.
+            masks.arm(radial: false)
+        }
         return true
     }
 

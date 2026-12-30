@@ -5,7 +5,6 @@ import SwiftUI
 
 /// Masks from the pointer to the project: what each drag, key and copy saves.
 @MainActor func checkMasks(_ root: URL) throws {
-    try checkMaskCorners()
     try checkLimitGestures(root)
     let project = try Project.fixture(at: root.appending(path: "Masks"))
     var photos = try (0..<3).map { try workspacePhoto(root.appending(path: "mask-\($0).jpg"), bytes: Data([UInt8($0 + 40)]), width: 600, height: 400) }
@@ -347,28 +346,5 @@ import SwiftUI
         guard try saved() == prior else { throw Failure("Undo Auto Sync \(step)") }
         undo.redo()
         guard try saved() == result else { throw Failure("Redo Auto Sync \(step)") }
-    }
-}
-
-@MainActor private func checkMaskCorners() throws {
-    let stage = CGSize(width: 776, height: 636)
-    let divider = WorkspaceLayout(size: WorkspaceLayout.defaultSize, leftVisible: true, rightVisible: true).gap
-    for mode in WorkspaceAppearance.allCases {
-        let frame = mode.frame
-        let horizontal = frame.photoInset.width - max(0, frame.gap - divider)
-        let vertical = frame.photoInset.height - frame.gap / 2
-        for size in [CGSize(width: 242, height: 141), CGSize(width: 81, height: 75)] {
-            for left in [false, true] {
-                for bottom in [false, true] {
-                    let place = WorkspaceLayout.Floating(stage: stage, panel: size, right: left ? stage.width : 0,
-                                                         top: bottom ? stage.height : 0, margin: mode.maskGap)
-                    let x = left ? stage.width - size.width - place.right : place.right
-                    let y = bottom ? stage.height - size.height - place.top : place.top
-                    guard x == y, x > 0, x <= horizontal, y <= vertical else {
-                        throw Failure("A strip of the Fit photo shows beside Masks in \(mode.rawValue), gap \(x) × \(y)")
-                    }
-                }
-            }
-        }
     }
 }

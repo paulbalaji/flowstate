@@ -59,19 +59,6 @@ package struct WorkspaceLayout {
         }
     }
 
-    /// A panel over the photo. Its place counts from the top right corner.
-    package struct Floating {
-        private let metrics: sg_floating_metrics
-        package var right: CGFloat { metrics.right }
-        package var top: CGFloat { metrics.top }
-        package var height: CGFloat { metrics.height }
-        package var tight: Bool { metrics.tight != 0 }
-
-        package init(stage: CGSize, panel: CGSize, right: CGFloat, top: CGFloat, margin: CGFloat) {
-            metrics = sg_floating_layout(stage.width, stage.height, panel.width, panel.height, right, top, margin)
-        }
-    }
-
     /// Where the marks on a photo go, in points of its frame.
     package struct Marks {
         private let places: sg_mark_places

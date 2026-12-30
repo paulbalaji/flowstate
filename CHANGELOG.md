@@ -6,8 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Masks stay above their sliders, leaving the whole photo in view. Point at a thumbnail to see what the mask covers. At Fit you can draw the first linear gradient as soon as you open Masks.
+
 ### Fixed
 
+- The mask overlay and pins stay visible while the full preview loads.
 - Grid and the filmstrip select photos on mouse down. Holding a ⌘-click works, and you can still drag several selected photos into a collection.
 - **Fit**, **100%**, **200%**, **Heal** and **Clone** show the current choice with a lighter background.
 - In **Glow**, the Develop panel has the same room for headings as in **Dark**.

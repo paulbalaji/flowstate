@@ -610,14 +610,6 @@ struct Workspace: View {
                         .simultaneousGesture(TapGesture().onEnded { focusPhoto() }, including: lib.toolOpen || lib.masking ? .subviews : .all)
                         .onChange(of: lib.develop) { focusPhoto() }
                         .onChange(of: lib.scope) { lib.keyboard.canvasFocus?.wrappedValue = true }
-                        .overlay {
-                            // It goes with the sidebar that holds the sliders of its masks.
-                            if lib.masking, state.inspector, !state.full, !lib.masks.items.isEmpty {
-                                GeometryReader { MaskListPanel(session: lib.masks, stage: $0.size) }
-                                    .padding(.horizontal, frame.side)
-                                    .padding(.bottom, state.toolbar ? frame.gap : 0)
-                            }
-                        }
                     if !state.full && state.toolbar {
                         toolbar(layout)
                             .padding(.horizontal, frame.side).focusSection()

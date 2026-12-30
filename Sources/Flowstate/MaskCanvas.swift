@@ -16,17 +16,27 @@ struct MaskCanvas: View {
 
     @ViewBuilder private var content: some View {
         if let frame = session.frame {
+            let hover = session.hovered.flatMap { id in session.items.firstIndex { $0.id == id } }
             ZStack {
-                if session.overlayShown, let image = session.brush.overlay {
+                if hover == nil, session.overlayShown, let image = session.brush.overlay {
                     Image(image, scale: 1, label: Text("Mask overlay")).resizable().interpolation(.medium)
                         .allowsHitTesting(false)
-                } else if session.overlayShown, !session.newBrush, let record = session.photo?.edits.masks, let mask = session.selectedIndex {
-                    MaskOverlay(request: .init(frame: frame, record: record, mask: mask, colour: session.colour, quick: session.dragging, guided: session.guide != nil), guide: session.guide)
+                } else if let record = session.photo?.edits.masks,
+                          let mask = hover ?? (session.overlayShown && !session.newBrush ? session.selectedIndex : nil),
+                          !session.items[mask].locked {
+                    MaskOverlay(request: .init(frame: frame, record: record, mask: mask, colour: session.colour, quick: hover != nil || session.dragging, guided: session.guide != nil), guide: session.guide)
+                        .id(session.items[mask].id)
+                }
+                if let hover {
+                    Text(session.items[hover].name).lineLimit(1).truncationMode(.middle)
+                        .foregroundStyle(Color.active).padding(.horizontal, 5).photoPlate(5)
+                        .frame(maxWidth: max(0, visible.width - 24))
+                        .position(x: visible.midX, y: visible.maxY - 24).allowsHitTesting(false)
                 }
                 // Keep this one view from the press to the release. The first step of a
                 // drag creates the mask, and a replaced view would lose the pointer.
                 MaskMarks(session: session, scene: .init(frame: frame, items: session.items, mask: session.selectedIndex,
-                                                         part: session.selectedPartIndex, quiet: session.quiet, drawing: session.pending != nil || session.picking,
+                                                         part: session.selectedPartIndex, quiet: hover != nil || session.quiet, drawing: session.pending != nil || session.picking,
                                                          sample: session.picking ? session.cursor : nil,
                                                          tip: session.brush.armed ? session.brush.tip : nil, visible: visible))
             }
@@ -94,7 +104,7 @@ struct MaskThumbnail: View {
     var body: some View {
         Color.well
             .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() } }
-            .frame(width: 42, height: 28).accessibilityHidden(true)
+            .accessibilityHidden(true)
             .task(id: Request(frame: frame, record: record, mask: mask, guided: guide != nil, shapes: shapes, digest: digest)) {
                 let (frame, record, mask, guide) = (frame, record, mask, guide)
                 let next = await Task.detached { frame.paint(record, mask: mask, edge: 96, colour: nil, guide: guide) }.value
@@ -229,7 +239,6 @@ final class MaskMarksView: NSView {
     private func updateCursor() {
         guard let window, window.isKeyWindow else { return }
         let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        // The Masks panel can cover the photo, and has its own pointer.
         let content = window.contentView, hit = content?.hitTest(content?.superview?.convert(window.mouseLocationOutsideOfEventStream, from: nil) ?? .zero)
         guard pressed != nil || hit === self else { return show(nil) }
         if scene.tip != nil {

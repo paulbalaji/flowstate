@@ -79,6 +79,11 @@ struct Inspector: View {
                 .disabled(lib.originalOffline)
             }
             Hairline()
+            if lib.masking, !lib.masks.items.isEmpty {
+                MaskStrip(session: lib.masks)
+                    .padding(.horizontal, layout.panelInset).disabled(lib.originalOffline)
+                Hairline()
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                 // A tool is one task with its own Done. The other panels come back with it.
