@@ -525,6 +525,8 @@ Glow keeps its CPU stages. Retry a failed command once from the original input a
 
 ### Export memory
 
+When a batch has two workers, take turns rendering independent RAWs so both full-size working buffers need not be live together. Decoding, colour conversion and encoding can still overlap. A prepared brush mask stays with its worker. Runs of virtual copies share their original as before. Three-worker batches keep independent renderers to maintain throughput.
+
 Metal writes ProPhoto16 directly into page-aligned output. Keep bands to 512 rows to limit uninterrupted work between cancellation checks.
 Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.
 

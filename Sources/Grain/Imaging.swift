@@ -72,6 +72,7 @@ extension MaskRecord {
 package actor Imaging {
     private var livePicture: PicturePreview?
     weak var activeGuide: BrushGuide?
+    private nonisolated let exportRender: ExportRender?
     private var dragGuide: BrushGuide? {
         didSet {
             guard oldValue !== dragGuide else { return }
@@ -485,6 +486,7 @@ package actor Imaging {
 
     private init(previews: URL, memory: UInt64, saved: SavedPreviews, sharing viewer: Imaging?) {
         self.saved = saved
+        exportRender = nil
         engine = viewer?.engine ?? EngineQueue(previews: previews)
         frames = viewer?.frames ?? OSAllocatedUnfairLock(initialState: [:])
         unreadable = viewer?.unreadable ?? OSAllocatedUnfairLock(initialState: [])
@@ -497,7 +499,8 @@ package actor Imaging {
         }
     }
 
-    init(sharingContextWith worker: Imaging, guide: BrushGuide? = nil) {
+    init(sharingContextWith worker: Imaging, guide: BrushGuide? = nil, render: ExportRender? = nil) {
+        exportRender = render
         activeGuide = guide
         engine = EngineQueue(previews: worker.previews)
         frames = OSAllocatedUnfairLock(initialState: [:])
@@ -1500,7 +1503,12 @@ package actor Imaging {
                 return (try EngineFrame.forExport(data, edits: photo.edits, imaging: self, prepared: prepared), metadata)
             }
             try Task.checkCancellation()
-            let image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: edge, geometryOnly: false, prepared: masks)
+            let image: CGImage
+            if let exportRender, masks == nil {
+                image = try await exportRender.image(frame, edits: photo.edits, edge: edge)
+            } else {
+                image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: edge, geometryOnly: false, prepared: masks)
+            }
             try Task.checkCancellation()
             return (try context.convert(image, format: format, space: outputSpace), metadata, frame.estimatedColour)
         }

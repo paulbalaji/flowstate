@@ -1235,6 +1235,15 @@ extension Imaging {
     }
 }
 
+// Two workers can overlap decoding and encoding while taking turns
+// on full-size Develop. A longer queue needs more than one renderer.
+actor ExportRender {
+    func image(_ frame: EngineFrame, edits: Edits, edge: Int) throws -> CGImage {
+        try Task.checkCancellation()
+        return try frame.repaired(edits.repairs).image(edits, edge: edge, geometryOnly: false)
+    }
+}
+
 // One decode for a run of copies. Colour noise is already applied to this
 // frame. Each copy still applies its own repairs, other edits and credit.
 private actor ExportOriginal {
@@ -1308,8 +1317,9 @@ extension Imaging {
                 }
             }
             // Leave the viewer's actor free for navigation and Develop.
+            let render = workers == 2 ? ExportRender() : nil
             for _ in 0..<min(workers, batch.count) {
-                submit(Imaging(sharingContextWith: self, guide: await activeGuide))
+                submit(Imaging(sharingContextWith: self, guide: await activeGuide, render: render))
             }
             while let (index, worker, report) = try await group.next() {
                 results[index] = report
