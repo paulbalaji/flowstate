@@ -1318,7 +1318,8 @@ final class Library {
         if !urls.isEmpty { UserDefaults.standard.set(locations, forKey: key) }
         Task {
             let scan = await Task.detached(priority: .utility) {
-                Preset.discover(in: Preset.defaultLocations + locations.map { URL(fileURLWithPath: $0) })
+                let home = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"].map { URL(fileURLWithPath: $0) }
+                return Preset.discover(in: Preset.defaultLocations + locations.map { URL(fileURLWithPath: $0) }, within: home)
             }.value
             presets = scan.presets
             presetFailures = scan.failures

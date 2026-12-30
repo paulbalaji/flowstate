@@ -120,6 +120,8 @@ private let longerChecks = [
             try (third.index == 1 ? checkSecondPart : checkThirdPart)(root, check)
             return failures == 0 ? 0 : 1
         }
+        try checkPresetLocations(root)
+        print("PASS a test home reads only its own presets")
         try checkPhotoMemory(root)
         let library = try Library(catalogue: Catalogue.fixture(at: root))
         func key(_ input: String) throws {
