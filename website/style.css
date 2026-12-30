@@ -77,10 +77,10 @@ input:nth-of-type(4):not(:checked) ~ :not(.view) .four, input:nth-of-type(4):not
 .app .bar { margin-bottom: .5rem }
 .app > a { display: block; cursor: zoom-in; outline: 1px solid var(--line) }
 /* The views differ by a few pixels in height. Nothing below them moves. */
-.app > a img { aspect-ratio: 132 / 83; object-fit: contain; object-position: 0 0 }
+.app:not(.same-size) > a img { aspect-ratio: 132 / 83; object-fit: contain; object-position: 0 0 }
 .app > a:hover { outline-color: #555 }
 /* A whole window is too small to tell four appearances apart on a phone. It gets the corner instead. */
-@media (max-width: 40rem) { .looks > a img { aspect-ratio: 1 } }
+@media (max-width: 40rem) { .app.looks > a img { aspect-ratio: 1 } }
 .looks .under { max-width: 44rem; min-height: 3em; margin-top: .875rem }
 /* A row of thumbnails belongs to the text above it. */
 .row { padding-top: 1.75rem }
@@ -280,9 +280,9 @@ td:last-child { color: var(--bright) }
 .measured td { white-space: nowrap }
 .measured td:last-child { width: 8.5rem }
 .measured .fine { font-size: .875rem }
-.times + table { margin-top: 2rem }
+p + .times, .times + p, .times + table { margin-top: 1.75rem }
 table + .fine { margin-top: 1rem }
-.times { --version: 3.25rem; --label: 5rem; padding: 0; font-variant-numeric: tabular-nums }
+.times { --version: 3.25rem; --label: 5.5rem; padding: 0; font-variant-numeric: tabular-nums }
 .times > div { position: relative; isolation: isolate; padding-bottom: 1.75rem }
 .times p { position: relative; margin: 0; padding-bottom: .375rem; color: var(--bright); background: var(--ground) }
 .times div + p { padding-top: 1.5rem }
@@ -443,6 +443,11 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .panel i { transition: --at .7s cubic-bezier(.4, 0, .1, 1) }
 }
 
+@media (max-width: 75rem) {
+  .tour .head { flex-wrap: wrap }
+  .tour nav { order: 1; flex-basis: 100%; flex-wrap: wrap; gap: 0 1.5rem }
+}
+
 /* Below this width the photograph moves under the version number. */
 @media (max-width: 60rem) {
   .intro, .topic, .facts, .prose, .measured, .costs, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
@@ -451,8 +456,6 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 }
   .panel { padding: 1.75rem var(--side) 0 }
   .controls { max-width: 32rem }
-  .tour .head { flex-wrap: wrap }
-  .tour nav { order: 1; flex-basis: 100%; flex-wrap: wrap; gap: 0 1.5rem }
   .slide { grid-template-columns: minmax(0, 1fr) }
   .slide img { max-height: none }
   .slide .panel { padding: 1.25rem 0 0 }
