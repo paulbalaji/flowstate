@@ -16,7 +16,7 @@
 
 For other Canon stills, [canon_illumination.zig](../Zig/canon_illumination.zig) reads [PeripheralLighting](https://exiftool.org/TagNames/Canon.html#VignettingCorr) and the radial light samples in MakerNote 0x4015. It scales the radii by recorded pixel pitch and frame size and lifts all three channels together before colour rendering. An off switch, unknown layout or incomplete radial coverage leaves the frame alone. The measured R6 Mark III and 5D Mark IV paths keep their own calibration.
 
-Some compact cameras store 17 pairs of radii and inward displacements in version 0x8004 of the same lens record. Use the first table and its own units if the frame size matches. Check the radial warp against every pair before resampling. A rectangular crop alone leaves straight lines curved.
+Some compact cameras store 17 pairs of radii and inward displacements in version 0x8004 of the same lens record. The dense 0x3040 layout instead gives a relative change in radius at 17 points. Check the frame size and spacing, then correct illumination before moving the pixels. Check the radial warp against every pair before resampling. A rectangular crop alone leaves straight lines curved.
 
 For earlier CR2 files, read as-shot gains from ColorData or compact [WBInfo](https://exiftool.org/TagNames/Canon.html#WBInfo). Compact ColorData -3 repeats the black level, avoiding a border sample that includes the photo. Reduced ColorData 6 and 7 store quarter-scale [JFIF chroma differences](https://www.w3.org/Graphics/JPEG/jfif.pdf#page=4) before channel gains.
 

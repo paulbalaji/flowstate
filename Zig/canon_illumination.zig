@@ -54,20 +54,42 @@ const warp = @import("warp_probe.zig");
 // displacement) pairs. The divisors precede the first pair. Fit the
 // shared radial warp to displacement, keeping the centre at unit scale.
 fn compact(table: []const u8, width: usize, height: usize) ?warp.Projection {
-    if (table.len != 1012) return null;
-    const t = std.mem.bytesAsSlice(u32, table);
-    if (t[0] != 0x8004 or t[1] != table.len or t[3] != 2 or t[4] != 1 or
-        t[11] != width or t[12] != height or t[19] != 17 or t[20] != 0 or
-        t[21] != 16 or t[22] != 256 or t[23] != 0 or t[24] != 0 or t[56] == 0) return null;
     const cx = @as(f64, @floatFromInt(width)) / 2;
     const cy = @as(f64, @floatFromInt(height)) / 2;
     const radius = std.math.hypot(cx, cy);
+    var samples: [16][2]f64 = undefined;
+    if (table.len == 1012) {
+        const t = std.mem.bytesAsSlice(u32, table);
+        if (t[0] != 0x8004 or t[1] != table.len or t[3] != 2 or t[4] != 1 or
+            t[11] != width or t[12] != height or t[19] != 17 or t[20] != 0 or
+            t[21] != 16 or t[22] != 256 or t[23] != 0 or t[24] != 0 or t[56] == 0) return null;
+        for (&samples, 1..) |*pair, i| {
+            const r = @as(f64, @floatFromInt(t[23 + i * 2])) / 16;
+            if (@abs(r * 16 - radius * @as(f64, @floatFromInt(i))) > 1) return null;
+            pair.* = .{ r, @as(f64, @floatFromInt(t[24 + i * 2])) / 256 };
+        }
+    } else if (table.len == 1334) {
+        // The dense 0x3040 record stores a relative change in radius,
+        // in the same units as the R6 distortion table. Only the compact
+        // layout spans the picture diagonal in 16 equal steps.
+        const t = std.mem.bytesAsSlice(u16, table);
+        if (t[0] != 0x3040 or t[1] != table.len or t[3] != 1 or t[9] != 100 or
+            t[17] != width or t[18] != height or t[64] != 61 or t[66] != 17 or
+            t[366] != 16384 or t[382] >= 16384 or t[389] != 0) return null;
+        const corner: f64 = @floatFromInt(t[405]);
+        if (corner < 16 or corner > 4600 or @abs(corner - radius * float(t[16]) / 5312.5) > corner / 100) return null;
+        for (&samples, 1..) |*pair, i| {
+            const fraction = @as(f64, @floatFromInt(i)) / 16;
+            if (@abs(float(t[389 + i]) - corner * fraction) > 1 or t[366 + i] > t[365 + i]) return null;
+            const r = radius * fraction;
+            pair.* = .{ r, r * (16384 - float(t[366 + i])) / 20480 };
+        }
+    } else return null;
     var matrix: [9]f64 = @splat(0);
     var rhs: [3]f64 = @splat(0);
-    for (1..17) |i| {
-        const r = @as(f64, @floatFromInt(t[23 + i * 2])) / 16;
-        const d = @as(f64, @floatFromInt(t[24 + i * 2])) / 256;
-        if (@abs(r * 16 - radius * @as(f64, @floatFromInt(i))) > 1 or d > r / 4) return null;
+    for (samples) |pair| {
+        const r, const d = pair;
+        if (d > r / 4) return null;
         const x = r / radius;
         const xx = x * x;
         const basis = [3]f64{ x * xx, x * xx * xx, x * xx * xx * xx };
@@ -81,9 +103,8 @@ fn compact(table: []const u8, width: usize, height: usize) ?warp.Projection {
     if (a + @min(0, b) + @min(0, c) < 0 or
         3 * @max(0, a) + 5 * @max(0, b) + 7 * @max(0, c) >= 1) return null;
     // Reject any fit which misses a recorded displacement by a pixel.
-    for (1..17) |i| {
-        const r = @as(f64, @floatFromInt(t[23 + i * 2])) / 16;
-        const d = @as(f64, @floatFromInt(t[24 + i * 2])) / 256;
+    for (samples) |pair| {
+        const r, const d = pair;
         const x = r * r / (radius * radius);
         if (@abs(r * x * (a + x * (b + x * c)) - d) >= 1) return null;
     }
@@ -102,6 +123,7 @@ fn compact(table: []const u8, width: usize, height: usize) ?warp.Projection {
 
 pub fn correct(allocator: std.mem.Allocator, table: []const u8, pixels: [][3]u16, width: usize, shadows: ?*@import("raw_shadows.zig").Grid) !void {
     const projection = compact(table, width, pixels.len / width) orelse return apply(table, pixels, width);
+    apply(table, pixels, width);
     const source = try allocator.dupe([3]u16, pixels);
     defer allocator.free(source);
     try warp.cameraCrop(allocator, source, pixels, width, projection);
@@ -212,5 +234,29 @@ test "Canon compact lens pulls the corners inside the image circle" {
     try std.testing.expect(compact(bytes, 256, 192) == null);
     table[3] = 2;
     table[48] = 0;
+    try std.testing.expect(compact(bytes, 256, 192) == null);
+}
+
+test "Canon compact CR3 lens scales keep the image circle outside the corners" {
+    var table: [667]u16 = @splat(0);
+    table[0..4].* = .{ 0x3040, 1334, 1, 1 };
+    table[9] = 100;
+    table[16..19].* = .{ 5312, 256, 192 };
+    table[64..67].* = .{ 61, 17, 17 };
+    for (0..17) |i| {
+        table[366 + i] = @intCast(16384 - 10 * i * i);
+        table[389 + i] = @intCast(10 * i);
+    }
+    const pixels = try std.testing.allocator.alloc([3]u16, 256 * 192);
+    defer std.testing.allocator.free(pixels);
+    for (pixels, 0..) |*p, i| p.* = @splat(@intCast(i % 256));
+    const bytes = std.mem.asBytes(&table);
+    try correct(std.testing.allocator, bytes, pixels, 256, null);
+    try std.testing.expectEqual(16, pixels[0][1]);
+    try std.testing.expectEqual(128, pixels[96 * 256 + 128][1]);
+    table[392] = 45;
+    try std.testing.expect(compact(bytes, 256, 192) == null);
+    table[392] = 30;
+    table[3] = 0;
     try std.testing.expect(compact(bytes, 256, 192) == null);
 }
