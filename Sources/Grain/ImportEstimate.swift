@@ -1,0 +1,141 @@
+import Foundation
+
+/// One listing of the card. Selecting photos only sums the matches made when the folders were chosen.
+/// These matches are never accepted as receipts. Before writing, ImportBatch checks contents and space together.
+package actor ImportEstimate {
+    private let read: @Sendable (URL) -> Header?
+    package init() { read = Self.readHeader }
+    init(read: @escaping @Sendable (URL) -> Header?) { self.read = read }
+
+    struct Header: Equatable, Sendable {
+        let time: String, camera: String, serial: String?
+        init(_ photo: Photo) { time = photo.capture; camera = photo.camera; serial = photo.exif?.serial }
+    }
+
+    private enum Match { case absent, same, different, undated }
+    private struct Copy {
+        let inside: Bool
+        let matches: [Match]
+    }
+
+    private struct Shot {
+        let files: [URL], sizes: [Int64], photos: Int
+        var first = [Copy](), second = [Copy]()
+
+        func count(_ indices: [Int], among copies: [Copy], into space: inout CardImport.Space) {
+            var best: Copy?, uncertain = false
+            for copy in copies {
+                if indices.allSatisfy({ copy.matches[$0] == .same }) { return }
+                if indices.contains(where: { copy.matches[$0] == .undated }) { uncertain = true }
+                // Only a compatible partial shot in the chosen folder can be completed in place.
+                if copy.inside, indices.allSatisfy({ copy.matches[$0] == .same || copy.matches[$0] == .absent }),
+                   indices.contains(where: { $0 < photos && copy.matches[$0] == .same }) { best = copy }
+            }
+            for i in indices where best?.matches[i] != .same { space.include(files[i], size: sizes[i], uncertain: uncertain) }
+        }
+    }
+
+    private var headers = [URL: Header?]()
+    private var folders = [URL](), shots = [Shot]()
+
+    func header(_ url: URL) -> Header? {
+        if let value = headers[url] { return value }
+        let value = read(url)
+        headers[url] = .some(value)
+        return value
+    }
+
+    static func readHeader(_ url: URL) -> Header? {
+        autoreleasepool {
+            guard let properties = Photo.properties(at: url) else { return nil }
+            return Header(Imaging.details(url, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0))
+        }
+    }
+
+    private func compare(_ source: URL, size: Int64, to target: URL) -> Match {
+        guard let stamp = try? FileStamp(target) else { return .absent }
+        guard !stamp.placeholder, stamp.size == size else { return .different }
+        if source.pathExtension.lowercased() == "xmp" { return .same }
+        guard let a = header(source), !a.time.isEmpty, let b = header(target), !b.time.isEmpty else { return .undated }
+        return a == b ? .same : .different
+    }
+
+    /// Index earlier shoots and numbered names once. An unlisted second copy may be beside a different shoot.
+    private func prepare(_ files: [URL], first: URL, second: URL?, targets: [URL], known: [URL: ImportedPhotos.Copy],
+                         library: [Photo], engine: Imaging) async throws -> [Shot] {
+        var failures = [String](), result = [Shot](), drives = CardImport.Drives()
+        let groups = try ImportBatch.families(files, failures: &failures)
+        let stems = Set(groups.map { $0[0].deletingPathExtension().lastPathComponent.lowercased() })
+        var locations = [String: [URL: Bool]]()
+        func index(_ file: URL, backup: Bool) {
+            let base = file.deletingPathExtension()
+            for name in Imaging.unnumbered(base.lastPathComponent.lowercased()) where stems.contains(name) {
+                locations[name, default: [:]][base] = backup
+            }
+        }
+        for (i, folder) in targets.enumerated() {
+            for url in (try? await engine.files(in: [folder])) ?? [] { index(url, backup: i == 1) }
+        }
+        var info = stat()
+        let device = stat(first.path, &info) == 0 ? info.st_dev : nil
+        let selectedAgain = Set(known.values.map(\.url))
+        var onCard = [URL: Bool]()
+        for photo in library where photo.virtualCopy == nil && !photo.needsDetails {
+            try Task.checkCancellation()
+            let url = photo.url, folder = url.deletingLastPathComponent()
+            guard Imaging.unnumbered(url.deletingPathExtension().lastPathComponent.lowercased()).contains(where: stems.contains),
+                  let stamp = try? FileStamp(url) else { continue }
+            if onCard[folder] == nil { onCard[folder] = CardImport.removable(containing: folder) != nil }
+            if onCard[folder] == true { continue }
+            if selectedAgain.contains(url) { headers[url] = Header(photo) }
+            if let second {
+                let place = drives.place(folder, beside: device == stamp.identity.device, second: second)
+                guard place != .unknown else { continue }
+                index(url, backup: place == .second)
+                for mirror in CardImport.Drives.mirrors(url, in: place == .first ? second : first) { index(mirror, backup: place == .first) }
+            } else if !selectedAgain.contains(url) {
+                index(url, backup: false)
+            }
+        }
+        for files in groups {
+            try Task.checkCancellation()
+            let sizes = files.map { (try? FileStamp($0))?.size ?? 0 }
+            var shot = Shot(files: files, sizes: sizes, photos: files.count { $0.pathExtension.lowercased() != "xmp" })
+            let stem = files[0].deletingPathExtension().lastPathComponent.lowercased()
+            for (base, backup) in locations[stem] ?? [:] {
+                let matches = files.indices.map { i in
+                    compare(files[i], size: sizes[i], to: base.appendingPathExtension(files[i].pathExtension))
+                }
+                let copy = Copy(inside: base.deletingLastPathComponent().path == targets[backup ? 1 : 0].path, matches: matches)
+                if backup { shot.second.append(copy) } else { shot.first.append(copy) }
+            }
+            result.append(shot)
+        }
+        return result
+    }
+
+    package func space(_ files: [URL], selected: [URL], first: URL, second: URL?, photographer: String?,
+                       known: [URL: ImportedPhotos.Copy], library: [Photo], engine: Imaging) async -> [URL: CardImport.Space] {
+        guard !files.isEmpty else { return [:] }
+        do {
+            let targets = try [first, second].compactMap { $0 }.map { try CardImport.destination(in: $0, photographer: photographer) }
+            if targets != folders {
+                let ready = try await prepare(files, first: first, second: second, targets: targets, known: known, library: library, engine: engine)
+                try Task.checkCancellation()
+                (folders, shots) = (targets, ready)
+            }
+            let included = Set(selected)
+            var a = CardImport.Space(), b = CardImport.Space()
+            for shot in shots {
+                var indices = (0..<shot.photos).filter { included.contains(shot.files[$0]) }
+                guard !indices.isEmpty else { continue }
+                indices += shot.photos..<shot.files.count
+                shot.count(indices, among: shot.first, into: &a)
+                if second != nil { shot.count(indices, among: shot.second, into: &b) }
+            }
+            var amounts = [first: a.checking(first)]
+            if let second { amounts[second] = b.checking(second) }
+            return amounts
+        } catch { return [:] }
+    }
+}

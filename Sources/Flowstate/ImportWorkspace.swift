@@ -27,6 +27,8 @@ struct ImportMode: Equatable {
 /// The project keeps the choices and the scan, even without a window.
 @MainActor @Observable final class ImportDraft {
     let selection = ImportSelection()
+    // SwiftUI can start the estimate after the check that chose the folders has left its task.
+    @ObservationIgnored var testDrives = [URL]()
     var source = URL.picturesDirectory
     var picked: URL?
     var addingPerson = false
@@ -201,7 +203,7 @@ struct ImportWorkspace: View {
     private func estimate(_ folder: URL, to target: URL) -> some View {
         let title = "To " + target.folderLabel
         let amount = space[folder].map { estimate in
-            var parts = [photoCountLabel(estimate.count), size(estimate.bytes)]
+            var parts = [(estimate.upper ? "Up to " : "") + photoCountLabel(estimate.count), size(estimate.bytes)]
             if let free = estimate.free { parts.append(size(free) + " free") }
             return parts.joined(separator: ", ")
         } ?? "Checking…"
@@ -290,8 +292,10 @@ struct ImportWorkspace: View {
             shortage = nil
             space = [:]
             guard let destination else { return }
-            let estimates = await CardImport.space(selection.selectedFiles, first: destination, second: draft.second,
-                                                   photographer: subfolder, known: selection.known)
+            let estimates = await CardImport.$testDrives.withValue(draft.testDrives) {
+                await selection.estimate.space(selection.files, selected: selection.selectedFiles, first: destination, second: draft.second,
+                                               photographer: subfolder, known: selection.known, library: lib.photos, engine: lib.worker)
+            }
             guard !Task.isCancelled else { return }
             space = estimates
             shortage = room.folders.compactMap { estimates[$0]?.shortage(in: $0) }.first
@@ -517,10 +521,12 @@ struct ImportWorkspace: View {
     private func submit() {
         guard !selection.scanning, selection.selectedCount > 0, lib.job == nil else { return }
         guard !copy || destination != nil && shortage == nil else { return }
-        lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? draft.second : nil,
-                   subfolder: subfolder,
-                   listed: selection.files, known: selection.known, others: selection.others,
-                   photographer: credit, reviewing: draft.reviewing, saved: saved, tracking: draft.track && !copy ? draft.trackable : nil)
+        CardImport.$testDrives.withValue(draft.testDrives) {
+            lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? draft.second : nil,
+                       subfolder: subfolder,
+                       listed: selection.files, known: selection.known, others: selection.others,
+                       photographer: credit, reviewing: draft.reviewing, saved: saved, tracking: draft.track && !copy ? draft.trackable : nil)
+        }
         guard lib.job != nil else { return }
         if !draft.reviewing, lib.importCards.isEmpty {
             lib.recentSources = [draft.source] + lib.recentSources.filter { $0 != draft.source }.prefix(2)

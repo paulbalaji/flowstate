@@ -1,0 +1,182 @@
+import Foundation
+import ImageIO
+import os
+@testable import Grain
+
+extension Checks {
+    /// Vary the folders and the contents independently. Only the files on disk decide whether the estimate held.
+    static func copyChecks(_ root: URL, engine: Imaging, jpeg: Data) async throws {
+        let seed: UInt64 = 37191, manager = FileManager.default
+        let undated = NSMutableData()
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let target = CGImageDestinationCreateWithData(undated, "public.jpeg" as CFString, 1, nil) else { throw Failure("No JPEG") }
+        CGImageDestinationAddImage(target, image, nil)
+        guard CGImageDestinationFinalize(target) else { throw Failure("No undated JPEG") }
+        var state = seed
+        func draw(_ limit: Int) -> Int {
+            state = state &* 6364136223846793005 &+ 1
+            return Int(state >> 32) % limit
+        }
+        var failures = [String: String]()
+        try await checkEstimateReads(root, engine: engine, jpeg: jpeg)
+        for trial in 0..<240 {
+            let base = root.appending(path: "Copies \(trial)")
+            defer { try? manager.removeItem(at: base) }
+            let card = base.appending(path: "Card"), drives = ["First", "Second"].map { base.appending(path: $0) }
+            let destinations = drives.map { $0.appending(path: ["Day1", "Day2", ""][draw(3)], directoryHint: .isDirectory) }
+            let dated = draw(2) == 0, pair = draw(3) == 0
+            let formats = pair ? ["jpg", "dng", "xmp"] : ["jpg"]
+            let files = formats.map { card.appending(path: "C." + $0) }
+            let sources = Array(files.prefix(pair ? 2 : 1))
+            let bytes = [dated ? jpeg : undated as Data, Data(repeating: 4, count: 256), Data([5])]
+            func write(_ file: URL, _ data: Data) throws {
+                try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: file)
+            }
+            for (file, data) in zip(files, bytes) { try write(file, data) }
+            var project = [Photo](), audit = OriginalAudit.Receipts()
+            let present = draw(4)
+            var complete = [false, false], sameHeader = [false, false], mirrored = Set<String>()
+            // On a later import the two drives can change places.
+            let order = trial.isMultiple(of: 2) ? [0, 1] : [1, 0]
+            for side in order {
+                try manager.createDirectory(at: destinations[side], withIntermediateDirectories: true)
+                guard present & (1 << side) != 0 else { continue }
+                let other = draw(4) == 0, copies = 1 + draw(2)
+                for index in 0..<copies {
+                    let old = drives[side].appending(path: index > 0 ? "Again" : other ? "Old" : "Day1")
+                    let missing = pair && draw(3) == 0 ? draw(3) : -1
+                    let changed = draw(5) == 0
+                    let lost = (trial + index + side) % 5 == 1 ? 0 : -1
+                    if !changed && missing < 0 && lost < 0 {
+                        complete[side] = true
+                        if side == order[0] { mirrored.insert(old.lastPathComponent) }
+                    }
+                    for i in files.indices where i != missing {
+                        let target = old.appending(path: files[i].lastPathComponent)
+                        var data = bytes[i]
+                        if changed { data[data.count - 1] ^= 1 }
+                        try write(target, data)
+                        if i == 0, dated, changed, i != lost, let original = ImportEstimate.readHeader(files[i]),
+                           original == ImportEstimate.readHeader(target) { sameHeader[side] = true }
+                        if i == 2 { continue }
+                        let hash = try Imaging.digest(target)
+                        if i == lost { try manager.removeItem(at: target) }
+                        // A backup can be in the selected tree or the matching shoot without a project entry.
+                        if side == order[1] && (mirrored.contains(old.lastPathComponent) || destinations[side].path == drives[side].path) { continue }
+                        project.append(Photo(url: target, digest: hash, width: 900, height: 600, camera: "Test Camera", lens: "",
+                                             capture: dated ? "2026:04:20 05:12:09" : "", settings: "", correctable: false))
+                        if let stamp = try FileStamp(target) { audit[target] = (stamp, hash) }
+                    }
+                }
+            }
+            func contents(_ drive: URL) throws -> [URL: Data] {
+                var found = [URL: Data]()
+                guard let walk = manager.enumerator(at: drive, includingPropertiesForKeys: [.isRegularFileKey]) else { throw Failure("Missing drive") }
+                for case let file as URL in walk where try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
+                    found[file] = try Data(contentsOf: file)
+                }
+                return found
+            }
+            let before = try drives.map(contents)
+            let estimate = ImportEstimate()
+            let known = try await ImportedPhotos.find(sources, in: project, audit: OriginalAudit(cache: base, receipts: audit), estimate: estimate,
+                                                       onCard: { _ in false }) { _, _ in }
+            try await CardImport.$testDrives.withValue([card] + drives) {
+                let preview = await estimate.space(sources, selected: sources, first: destinations[0], second: destinations[1], photographer: nil,
+                                                      known: known, library: project, engine: engine)
+                let first = try await ImportBatch(engine: engine, destination: destinations[0], photographer: "", library: project)
+                let second = try await ImportBatch(engine: engine, destination: destinations[1], photographer: "", library: project)
+                let plan = try await first.plan(sources, second: second)
+                for item in plan.items {
+                    let result = try await first.copy(item, second: second)
+                    guard result.failures.isEmpty else { throw Failure("Seed \(seed), trial \(trial): \(result.failures)") }
+                }
+                for side in drives.indices {
+                    let after = try contents(drives[side])
+                    let written = after.filter { before[side][$0.key] == nil }
+                    let added = written.values.reduce(Int64(0)) { $0 + Int64($1.count) }
+                    guard let estimate = preview[destinations[side]] else { throw Failure("No estimate for seed \(seed), trial \(trial)") }
+                    let final = side == 0 ? plan.first : plan.second
+                    let count = written.keys.count { $0.pathExtension != "xmp" }
+                    let detail = "trial \(trial) side \(side) \(destinations.map(\.lastPathComponent)) dated \(dated) pair \(pair)"
+                        + " complete \(complete) known \(known.count) estimated \(estimate.bytes) wrote \(added)"
+                    func fail(_ why: String) { if failures[why] == nil { failures[why] = detail } }
+                    if final.bytes != added || final.count != count { fail("preflight") }
+                    if !sameHeader[side], added > estimate.bytes || count > estimate.count { fail("under") }
+                    if !estimate.upper && (added < estimate.bytes || count < estimate.count) { fail("over") }
+                    if complete[side] && added > 0 { fail("duplicate") }
+                    for photo in project where written[photo.url] != nil {
+                        if try Imaging.digest(photo.url) != photo.digest { fail("wrong restoration") }
+                    }
+                    if !before[side].allSatisfy({ after[$0.key] == $0.value }) { fail("replaced") }
+                    let whole = after.keys.contains { url in
+                        files.indices.allSatisfy { after[url.deletingPathExtension().appendingPathExtension(formats[$0])] == bytes[$0] }
+                    }
+                    if !whole { fail("missing") }
+                }
+            }
+        }
+        // A missing original owns its spelling and takes precedence over an identical, earlier name on the card.
+        for (index, names) in [["C.JPG"], ["A.jpg", "C.jpg"]].enumerated() {
+            let base = root.appending(path: "Recover \(index)"), card = base.appending(path: "Card")
+            let first = base.appending(path: "First"), spare = base.appending(path: "Spare"), target = first.appending(path: "C.jpg")
+            defer { try? manager.removeItem(at: base) }
+            for folder in [card, first, spare] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+            let sources = names.map { card.appending(path: $0) }
+            for file in sources { try jpeg.write(to: file) }
+            let photo = Photo(url: target, digest: try Imaging.digest(sources[0]), width: 900, height: 600, camera: "Test Camera",
+                              lens: "", capture: "2026:04:20 05:12:09", settings: "", correctable: false)
+            let batch = try await ImportBatch(engine: engine, destination: first, photographer: "", library: [photo])
+            let backup = try await ImportBatch(engine: engine, destination: spare, photographer: "", library: [photo])
+            for item in try await batch.plan(sources, second: backup).items {
+                let result = try await batch.copy(item, second: backup)
+                if result.item != nil || !result.failures.isEmpty { failures[names.joined()] = "extra project entry or failed copy" }
+            }
+            let saved = try manager.contentsOfDirectory(atPath: first.path)
+            if (try? Data(contentsOf: target)) != jpeg || saved != ["C.jpg"] {
+                failures[names.joined()] = "lost photo stayed offline"
+            }
+        }
+        if !failures.isEmpty { throw Failure("Seed \(seed): \(failures)") }
+        print("PASS 240 two-drive imports, seed \(seed): preflight covers every byte and complete shots are never copied twice")
+    }
+
+    private static func checkEstimateReads(_ root: URL, engine: Imaging, jpeg: Data) async throws {
+        let base = root.appending(path: "Estimate"), card = base.appending(path: "Card"), shoot = base.appending(path: "Shoot")
+        defer { try? FileManager.default.removeItem(at: base) }
+        for folder in [card, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let files = try ["A.jpg", "B.jpg"].map { name in
+            let file = card.appending(path: name)
+            try jpeg.write(to: file)
+            var copy = jpeg
+            if name == "B.jpg" {
+                // The same second and file size are not enough. The camera also has to match.
+                guard let model = copy.range(of: Data("Test Camera".utf8)) else { throw Failure("No camera in the test JPEG") }
+                copy.replaceSubrange(model, with: Data("Next Camera".utf8))
+            }
+            try copy.write(to: shoot.appending(path: name))
+            return file
+        }
+        let bytes = OSAllocatedUnfairLock(initialState: 0)
+        let estimate = ImportEstimate { url in
+            if url.deletingLastPathComponent().path == card.path {
+                guard let data = try? Data(contentsOf: url), let photo = Imaging.details(url, bytes: data) else { return nil }
+                bytes.withLock { $0 += data.count }
+                return ImportEstimate.Header(photo)
+            }
+            return ImportEstimate.readHeader(url)
+        }
+        func preview(_ selected: [URL]) async -> CardImport.Space? {
+            await estimate.space(files, selected: selected, first: shoot, second: nil, photographer: nil, known: [:], library: [], engine: engine)[shoot]
+        }
+        let first = await preview([files[0]])
+        let initial = bytes.withLock { $0 }
+        // The numbers still work with the whole card out of reach. A tick cannot reopen it.
+        try FileManager.default.moveItem(at: card, to: base.appending(path: "Away"))
+        let next = await preview(files)
+        guard initial == 2 * jpeg.count, first?.count == 0, next?.count == 1, next?.bytes == Int64(jpeg.count), next?.upper == false,
+              bytes.withLock({ $0 }) == initial else { throw Failure("Changing the ticks reread the card or lost the matches") }
+        print("PASS changing one tick reads 0 more bytes from the card")
+    }
+}

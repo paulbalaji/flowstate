@@ -30,7 +30,9 @@ private final class BarWindow: PointerWindow {
                            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.titlebarAppearsTransparent = true
     window.titleVisibility = .hidden
-    let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)).environment(\.controlActiveState, .key), in: window)
+    // This row runs right to the window edge. Islands and Shell deliberately inset it by 8 and 6 points.
+    let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade))
+        .environment(\.workspaceAppearance, .dark).environment(\.controlActiveState, .key), in: window)
     defer { view.close() }
     window.orderBack(nil)
     let height = TopBar.height, back = "Back to " + name, forward = name + ", show projects", words = Page.allCases.map(\.rawValue)
@@ -51,30 +53,41 @@ private final class BarWindow: PointerWindow {
         try waitFor("\(step) shows \(lib.page), not \(page)") { lib.page == page }
         try waitFor("After \(step) the line isn’t under \(page.rawValue) alone: \(view.labels.prefix(30))") { words.filter { view.isSelected($0) } == [page.rawValue] }
     }
-    func enabled(_ name: String) -> Bool {
-        view.all().contains { view.label($0) == name && $0.value(forKey: "accessibilityEnabled") as? Bool == true }
+    func enabled(_ name: String, in bar: SpokenView) -> Bool {
+        bar.all().contains { bar.label($0) == name && $0.value(forKey: "accessibilityEnabled") as? Bool == true }
     }
-    func usable(_ expected: [Page], _ step: String) throws {
-        try waitFor("\(step) should leave \(expected.map(\.rawValue)) usable") { words.filter(enabled) == expected.map(\.rawValue) }
-    }
-    func row(_ step: String) throws {
-        view.host.layoutSubtreeIfNeeded()
-        guard window.frame.height - window.contentLayoutRect.height == height else { throw Failure("\(step): the title bar isn’t \(height) high") }
-        let lights = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }.map { $0.convert($0.bounds, to: nil) }
-        let projectName = try place(forward), places = try words.map(place)
-        guard lights.count == 3, lights.allSatisfy({ abs($0.midY - (top - height / 2)) <= 0.5 }), abs(projectName.midY - lights[0].midY) <= 0.5 else {
-            throw Failure("\(step): the window’s buttons at \(lights) are off the middle of the bar, \(projectName)")
+    func usable(_ expected: [Page], _ step: String, in bar: SpokenView = view) throws {
+        var left = [String]()
+        try waitFor("\(step) leaves \(left) usable, expected \(expected.map(\.rawValue))") {
+            left = words.filter { enabled($0, in: bar) }
+            return left == expected.map(\.rawValue)
         }
-        guard projectName.minX > lights[2].maxX, projectName.maxX <= window.frame.width / 2 - 28 - 24, projectName.width <= 320 else { throw Failure("\(step): the name takes \(projectName)") }
-        guard zip(places, places.dropFirst()).allSatisfy({ abs($0.maxX - $1.minX) < 0.5 }), abs(places[3].maxX - window.frame.width) < 0.5,
-              places.allSatisfy({ abs($0.height - height) < 0.5 }) else { throw Failure("\(step): gaps between \(places)") }
+    }
+    func row(_ step: String, size: CGSize = WorkspaceLayout.minimum) throws {
+        // Accessibility can still report the previous row after AppKit has resized the window.
+        var lights = [CGRect](), projectName = CGRect.zero, places = [CGRect]()
+        try waitFor("\(step): window \(window.frame.size) (expected \(size)), bar \(top - window.contentLayoutRect.height) high (expected \(height)), " +
+                    "buttons \(lights), name \(projectName), views \(places)") {
+            view.host.layoutSubtreeIfNeeded()
+            lights = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }.map { $0.convert($0.bounds, to: nil) }
+            projectName = window.convertFromScreen(view.frame(forward))
+            places = words.map { window.convertFromScreen(view.frame($0)) }
+            let width = window.frame.width
+            return window.frame.size == size && top - window.contentLayoutRect.height == height &&
+                lights.count == 3 && lights.allSatisfy { abs($0.midY - (top - height / 2)) <= 0.5 } &&
+                abs(projectName.midY - lights[0].midY) <= 0.5 && projectName.minX > lights[2].maxX &&
+                projectName.maxX <= width / 2 - 28 - 24 && projectName.width > 0 && projectName.width <= 320 &&
+                zip(places, places.dropFirst()).allSatisfy { abs($0.maxX - $1.minX) < 0.5 } &&
+                abs(places[3].maxX - width) < 0.5 && places.allSatisfy { $0.width > 0 && abs($0.height - height) < 0.5 }
+        }
     }
 
     try row("The smallest window")
     try shows(.library, "Opening")
     window.title = "Another title"
-    window.setFrame(CGRect(x: -20000, y: -20000, width: 1440, height: 900), display: false)
-    try row("A larger window")
+    let large = CGSize(width: 1440, height: 900)
+    window.setFrame(CGRect(origin: CGPoint(x: -20000, y: -20000), size: large), display: false)
+    try row("A larger window", size: large)
     window.setContentSize(WorkspaceLayout.minimum)
     try row("Small again")
 
@@ -108,7 +121,7 @@ private final class BarWindow: PointerWindow {
     guard lib.exportDraft === draft, draft.customEdge == "1234", draft.kilobytes == "567" else { throw Failure("The projects cost Export its choices") }
     // Not while it works. Then the name is a piece of the empty bar.
     lib.job = Task { try? await Task.sleep(for: .seconds(60)) }
-    try waitFor("The project can be left behind a running export") { !enabled(forward) }
+    try waitFor("The project can be left behind a running export") { !enabled(forward, in: view) }
     try click(forward, asks: ["drag"])
     guard !projects.showsWall, try look() == usual else { throw Failure("A click behind a running export opens the projects or dims the name") }
     lib.job?.cancel()
@@ -197,14 +210,16 @@ private final class BarWindow: PointerWindow {
     lib.send(.full)
     let whole = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)), in: screen)
     defer { whole.close() }
-    guard !(screen.contentView?.hitTest(CGPoint(x: 500, y: 638)) is WindowGrip.Grip) else { throw Failure("F keeps a bar in full screen") }
+    try waitFor("F keeps a bar in full screen") {
+        whole.host.layoutSubtreeIfNeeded()
+        return !(screen.contentView?.hitTest(CGPoint(x: 500, y: 638)) is WindowGrip.Grip)
+    }
     lib.send(.full)
 
     // Nothing to develop or export without a photo.
     let none = try SpokenView(MainView(projects: Projects(library: Library(project: Project.fixture(at: home.appending(path: "Empty")))), canvasShade: .constant(Style.canvasShade)),
                               size: WorkspaceLayout.minimum)
     defer { none.close() }
-    let left = words.filter { word in none.all().contains { none.label($0) == word && $0.value(forKey: "accessibilityEnabled") as? Bool == true } }
-    guard left == ["Import", "Library"] else { throw Failure("Without a photo the bar offers \(left)") }
+    try usable([.importing, .library], "Opening an empty project", in: none)
     return true
 }

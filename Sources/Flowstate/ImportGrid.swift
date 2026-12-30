@@ -24,6 +24,7 @@ final class ImportSelection {
     private(set) var found = 0
     private(set) var progress: String?
     private(set) var previews = ImportPreviews()
+    private(set) var estimate = ImportEstimate()
     private var picture: (URL, FileStamp, Imaging.Preview)?
 
     // Start alongside the first date, even if Import has not drawn its tiles yet.
@@ -141,6 +142,7 @@ final class ImportSelection {
         sizes = [:]
         error = nil
         previews = ImportPreviews()
+        estimate = ImportEstimate()
         picture = nil
         selectAll(true)
         self.folderCount = folderCount
@@ -161,7 +163,7 @@ final class ImportSelection {
             return
         }
         scanning = true
-        let listing = listing, photos = lib.photos
+        let listing = listing, photos = lib.photos, estimate = estimate
         // Use Add's receipts without waiting for the whole project to finish checking.
         let audit = OriginalAudit(cache: lib.project.previews, project: lib.project.file,
                                   receipts: lib.monitor?.receipts ?? [:])
@@ -170,7 +172,7 @@ final class ImportSelection {
                 let (found, others) = try await Self.discover(roots) { count in
                     Task { @MainActor in if let self, self.listing == listing { self.found = count } }
                 }
-                let known = try await ImportedPhotos.find(found, in: photos, audit: audit) { checked, total in
+                let known = try await ImportedPhotos.find(found, in: photos, audit: audit, estimate: estimate) { checked, total in
                     guard !Task.isCancelled else { return }
                     self?.progress = "Comparing \(checked.formatted()) of \(total.formatted()) with the project…"
                 }

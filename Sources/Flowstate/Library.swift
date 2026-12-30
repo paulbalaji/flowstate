@@ -2697,7 +2697,7 @@ final class Library {
             let wanted = second == nil ? Set(known.keys) : []
             if let destination {
                 let copies = try await CardImport.prepareCopies(destination, second: second,
-                    photographer: subfolder, saved: saved, cards: cards, files: files, known: known)
+                    photographer: subfolder, saved: saved, cards: cards, files: files)
                 folders.made = copies.made
                 (folder, other, sources, parent) = (copies.folder, copies.second, copies.sources, copies.parent)
                 try Task.checkCancellation()
@@ -2733,6 +2733,7 @@ final class Library {
                 status = "Checking \(checked.formatted()) of \(total.formatted()) earlier \(total == 1 ? "copy" : "copies")"
             }
             try Task.checkCancellation()
+            if let folder { try await plan.checkSpace(folder, backup: other) }
             var completed = 0
             let listed = listed ?? files
             var done = Set<URL>()
@@ -2874,6 +2875,7 @@ final class Library {
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let failed = transferFailures + changed.count
             let new = await batch.newPhotos.union(await backup?.newPhotos ?? []), out = await batch.leftOut
+            let sidecars = await batch.newSidecars.union(await backup?.newSidecars ?? []).count
             guard generation == jobGeneration else { return }
             // Copies from an earlier import can be on a third drive.
             let drives = backup == nil ? "" : (separate ? " on " : " in ") + (out.isEmpty ? "both " : "two ") + (separate ? "drives" : "folders")
@@ -2897,8 +2899,12 @@ final class Library {
                 if there > 0 { omitted.insert("\(there) already" + (backup == nil ? " there" : drives), at: 0) }
                 if notAdded > 0 { omitted.append("\(notAdded) could not be added") }
                 // What was not copied comes first, because the offer to stack a burst can cut off the end.
-                status = (omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · ")
-                    + (new.isEmpty ? "Checked again, nothing new to copy." : (omitted.isEmpty && new.count > 1 ? "All " : "") + photoCountLabel(new.count) + " copied and checked\(drives).")
+                status = omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · "
+                if !new.isEmpty {
+                    status += (omitted.isEmpty && new.count > 1 ? "All " : "") + photoCountLabel(new.count) + " copied and checked\(drives)."
+                } else if sidecars > 0 {
+                    status += (sidecars == 1 ? "1 XMP file" : "\(sidecars.formatted()) XMP files") + " copied and checked."
+                } else { status += "Checked again, nothing new to copy." }
                 if failures.isEmpty, let parent {
                     try project.saves.submit("the import destination") { try $0.remember(parent, for: photographer) }
                 }

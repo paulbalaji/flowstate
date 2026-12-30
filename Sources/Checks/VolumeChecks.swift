@@ -17,13 +17,53 @@ extension Checks {
             print("SKIPPED export disk images outside CI. Set FLOWSTATE_TEST_DISKS=1 to run them.")
             return
         }
+        // The pending export keeps an O_EVTONLY directory for the remount check.
+        // It appears in lsof but cannot block eject. A regular directory or file can.
+        func holdsVolume(_ device: dev_t) -> Bool {
+            var file = stat()
+            for fd in 0..<getdtablesize() where fstat(fd, &file) == 0 && file.st_dev == device {
+                let flags = fcntl(fd, F_GETFL)
+                if file.st_mode & S_IFMT != S_IFDIR || flags == -1 || flags & O_EVTONLY == 0 { return true }
+            }
+            return false
+        }
         func disk(_ arguments: String...) throws {
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: tool)
-            task.arguments = arguments
-            try task.run()
-            task.waitUntilExit()
-            guard task.terminationStatus == 0 else { throw Failure("hdiutil failed: \(arguments)") }
+            let deadline = ContinuousClock.now + .seconds(4)
+            while true {
+                let task = Process(), errors = Pipe()
+                task.executableURL = URL(fileURLWithPath: tool)
+                task.arguments = arguments
+                task.standardError = errors
+                try task.run()
+                let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                task.waitUntilExit()
+                if task.terminationStatus == 0 { return }
+                let failure = Failure("hdiutil failed: \(arguments) · \(message)")
+                guard arguments.first == "detach", let volume = arguments.last, message.contains("Resource busy") else { throw failure }
+
+                // Eject can fail after unmount. Never inspect or try to detach the host disk.
+                var drive = stat(), parent = stat()
+                guard stat(volume, &drive) == 0, stat(volume + "/..", &parent) == 0, drive.st_dev != parent.st_dev else {
+                    print("The test volume is no longer mounted at \(volume).")
+                    throw failure
+                }
+                let held = holdsVolume(drive.st_dev)
+                func holders(_ options: [String]) throws {
+                    let list = Process()
+                    list.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+                    list.arguments = ["-nP", "+fg"] + options + ["+f", "--", volume]
+                    try list.run()
+                    list.waitUntilExit()
+                    guard list.terminationStatus == 0 || list.terminationStatus == 1 else { throw failure }
+                }
+                print("Busy volume \(volume), open files in Checks (\(getpid())):")
+                try holders(["-a", "-p", String(getpid())])
+                if held { throw failure }
+                print("Other open files:")
+                try holders(["-a", "-p", "^" + String(getpid())])
+                guard ContinuousClock.now < deadline else { throw failure }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
         }
         var deliveryTime = Duration.zero
         for format in ["ExFAT", "MS-DOS FAT32", "Case-sensitive APFS", "HFS+"] {
@@ -63,7 +103,7 @@ extension Checks {
             catch { failure = error }
             if let failure {
                 // A failed check can still hold a file open. Never let ejecting hide the reason.
-                try? disk("detach", "-force", volume.path)
+                try? disk("detach", volume.path)
                 throw failure
             }
             try disk("detach", volume.path)

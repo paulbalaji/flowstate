@@ -120,8 +120,8 @@ private extension Drawing {
     }
 
     /// One run says what is wrong in all of them.
-    func inEach(_ page: String, _ body: () throws -> Void) throws {
-        for appearance in WorkspaceAppearance.allCases {
+    func inEach(_ page: String, in appearances: [WorkspaceAppearance] = WorkspaceAppearance.allCases, _ body: () throws -> Void) throws {
+        for appearance in appearances {
             choose(appearance)
             current = appearance
             try nextTurn("The window did not follow")
@@ -283,9 +283,9 @@ private extension Drawing {
 }
 
 /// Also with the two options of System Settings that take the transparency away.
-@MainActor func checkMaskAppearance(_ root: URL, transparent: Bool) throws -> Bool {
+@MainActor func checkMaskAppearance(_ root: URL, transparent: Bool, in appearances: [WorkspaceAppearance]) throws -> Bool {
     guard hasSession else { return false }
-    let folder = root.appending(path: transparent ? "Mask appearance" : "Solid mask panels")
+    let folder = root.appending(path: transparent ? "Masks " + appearances.map(\.rawValue).joined() : "Solid mask panels")
     let seen = try Pictured(folder), lib = seen.lib, stage = seen.stage, window = stage.window
     defer { seen.close() }
     lib.send(.develop)
@@ -297,7 +297,7 @@ private extension Drawing {
     try waitFor("No Masks panel") { stage.spoken.contains("Masks") }
     for option in Surroundings.Option.allCases where (option == .none) == transparent {
         seen.around.option = option
-        try seen.inEach("Masks") {
+        try seen.inEach("Masks", in: appearances) {
             guard stage.spoken.contains("Masks") else { throw Failure("The Masks panel closed") }
             guard stage.spoken.contains("Limit to") else { throw Failure("The mask limit has no name") }
             try seen.read("Masks")

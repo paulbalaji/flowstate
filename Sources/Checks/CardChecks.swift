@@ -43,6 +43,7 @@ extension Checks {
         let alex = try CardImport.prepare(in: shoot, photographer: "Alex", cards: [cardA])
         let sam = try CardImport.prepare(in: shoot, photographer: "Sam", cards: [cardB])
         let engine = Imaging(previews: try Project.fixture(at: root.appending(path: "Library")).previews)
+        try await copyChecks(root, engine: engine, jpeg: bytesA)
         let one = try await ImportBatch(engine: engine, destination: alex, photographer: "Alex", library: [])
         guard let photo = try await one.add(a) else { throw Failure("First card skipped.") }
         let two = try await ImportBatch(engine: engine, destination: sam, photographer: "Sam", library: [photo])
@@ -115,10 +116,10 @@ extension Checks {
             let primary = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: project ?? [earlier])
             var backup: ImportBatch?
             if let second { backup = try await ImportBatch(engine: engine, destination: second, photographer: "", library: [earlier]) }
-            let plan = try await primary.plan([a], second: backup, wanted: wanted)
+            let plan = try await CardImport.$testDrives.withValue([main, spare]) { try await primary.plan([a], second: backup, wanted: wanted) }
             var failures = plan.failures, opened = 0, done = Set<URL>()
             for item in plan.items {
-                let result = try await CardImport.$testDrives.withValue([main, spare]) { try await primary.copy(item, second: backup) }
+                let result = try await primary.copy(item, second: backup)
                 failures += result.failures
                 if result.failures.isEmpty { done.insert(item.url) }
                 if result.item != nil, !item.sidecar { opened += 1 }
