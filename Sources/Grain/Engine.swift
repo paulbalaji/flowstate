@@ -93,6 +93,8 @@ package final class EngineFrame: @unchecked Sendable {
         if status != 0 { try Self.checkDamage(raw) }
         if let reason = sg_raw_problem(status) { throw UnsupportedByEngine(String(cString: reason)) }
         if status == 1 { throw UnsupportedByEngine() }
+        if status == 15 { throw Failure("Extract a single photo from this RAW burst on the camera first.") }
+        if status == 16 { throw Failure("This reduced Canon RAW can’t be opened in Develop yet.") }
         if status == 11 { throw Failure("Multiple exposures aren’t supported yet.") }
         if status == 12 { throw Failure("High Efficiency RAW isn’t supported yet. Choose lossless compression on the camera.") }
         if status == 13 { throw Failure("This photo needs a lens correction that flowstate doesn’t support yet.") }
@@ -210,6 +212,7 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     package var estimatedColour: Bool { sg_raw_estimated(handle) }
+    package var estimatedWhiteBalance: Bool { sg_raw_estimated_white(handle) }
 
     package var asShotWhite: WhiteBalance { WhiteBalance(asShot.temperature, asShot.tint) }
 

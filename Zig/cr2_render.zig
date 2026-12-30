@@ -5,14 +5,14 @@ const jpeg = @import("cr2_jpeg.zig");
 const frame = @import("cr2_frame.zig");
 const output = @import("camera_export.zig");
 
-fn unslice(scan: []const u16, sensor: []u16, half: usize) void {
-    // The two equal-width strips are stored left then right. The lossless
-    // predictor resets by JPEG row, not by sensor row. Decode it first.
-    const mid = scan.len / 2;
-    for (0..mid / half) |y| {
-        const x = y * half;
-        @memcpy(sensor[2 * x ..][0..half], scan[x..][0..half]);
-        @memcpy(sensor[2 * x + half ..][0..half], scan[mid + x ..][0..half]);
+pub fn unslice(scan: []const u16, sensor: []u16, stride: usize, regular: usize, count: usize) void {
+    const height = scan.len / stride;
+    for (0..count + 1) |i| {
+        const left = i * regular;
+        const span = if (i == count) stride - left else regular;
+        for (0..height) |y| {
+            @memcpy(sensor[y * stride + left ..][0..span], scan[left * height + y * span ..][0..span]);
+        }
     }
 }
 
@@ -23,7 +23,7 @@ pub fn decode(allocator: std.mem.Allocator, input: cr2.Input) ![]u16 {
     defer allocator.free(scan);
     try jpeg.decode(input.payload, scan);
     const sensor = try allocator.alloc(u16, size);
-    unslice(scan, sensor, cr2.slice_width);
+    unslice(scan, sensor, cr2.sensor_width, cr2.slice_width, 1);
     return sensor;
 }
 
@@ -101,7 +101,9 @@ pub fn main(init: std.process.Init) !void {
 test "Canon joins full-height slices after prediction, including the last row" {
     const scan = [_]u16{ 1, 2, 5, 6, 9, 10, 3, 4, 7, 8, 11, 12 };
     var sensor: [scan.len]u16 = undefined;
-    unslice(&scan, &sensor, 2);
+    unslice(&scan, &sensor, 4, 2, 1);
+    try std.testing.expectEqualSlices(u16, &.{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, &sensor);
+    unslice(&.{ 1, 2, 7, 8, 3, 4, 5, 6, 9, 10, 11, 12 }, &sensor, 6, 2, 1);
     try std.testing.expectEqualSlices(u16, &.{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, &sensor);
 }
 

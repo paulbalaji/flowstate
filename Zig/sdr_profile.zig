@@ -256,6 +256,7 @@ pub const Render = struct {
     soften_green: bool = false,
     sony_hues: bool = false,
     nikon_blue: struct { green: f64 = 0, blue: f64 = 0, start: f64 = 0 } = .{},
+    estimated_cr3: bool = false,
     response: *const profile.Response,
 
     treatment: Treatment = .srgb,
@@ -335,6 +336,28 @@ pub const Render = struct {
                     else
                         smooth(4 * (blue - nikon.start)) * smooth(8 * (blue - src[1] * nikon.green));
                     rgb[1] += (3.0 / 16.0) * excess * strength;
+                }
+                if (self.estimated_cr3) {
+                    // In pale skies the estimate leaves too much red. Weight
+                    // the shift by capture green and stop at the violet side.
+                    const r, const g, const b = rgb;
+                    const sky = @max(0, @min((b - g) / 8, g - r));
+                    rgb[0] -= sky * @import("colour.zig").smooth(2 * src[1] / self.transform.neutral[1]);
+                    // Ease the opposite ends of the blue axis before the
+                    // gamut limit flattens lights or yellow texture.
+                    const blue = @max(0, b - 2 * @max(r, g)) / 8 * @import("colour.zig").smooth(4 * src[2] / self.transform.neutral[2]);
+                    rgb[0] += 1.5 * blue;
+                    rgb[1] += blue;
+                    rgb[2] += @max(0, @min(r, g) - b - @abs(r - g)) / 8;
+                    // Saturated reds run pink as display green clips.
+                    // Deep shadows on skin can have the same ratios.
+                    // Require a red signal above twice the other channels
+                    // at capture, independent of the Exposure edit.
+                    const neutral = self.transform.neutral;
+                    const signal = src[0] / neutral[0] - 2 * @max(src[1] / neutral[1], src[2] / neutral[2]);
+                    const red = @max(0, @min(r - 2.5 * @max(g, b), 1.5 * b)) / 4 * @import("colour.zig").smooth(64 * signal - 2);
+                    rgb[1] += red;
+                    rgb[2] -= red;
                 }
                 recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
                     .dng => |d| d.weight,

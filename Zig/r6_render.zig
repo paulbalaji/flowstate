@@ -18,8 +18,11 @@ pub const Source = struct {
     cal: mosaic.Calibration,
     geometry: geometry.Geometry,
     planes: ?crx.Planes,
+    illumination: []const u8 = &.{},
+    general: ?@import("r6_container.zig").Layout = null,
 
     pub fn dimensions(self: *const Source) [2]usize {
+        if (self.general) |area| return self.cal.rotation.size(area.width, area.height);
         return self.cal.rotation.size(camera.width, camera.height);
     }
 };
@@ -30,7 +33,7 @@ pub fn inspect(data: []const u8) !Source {
         return .{ .cal = cal, .geometry = try geometry.read(data), .planes = null };
     }
     const file = try cr3.read(data);
-    return .{ .cal = file.cal, .geometry = file.geometry, .planes = file.planes };
+    return .{ .cal = file.cal, .geometry = file.geometry, .planes = file.planes, .general = file.general, .illumination = file.illumination };
 }
 
 pub export fn sg_r6_dimensions(bytes: [*]const u8, len: usize, width: *usize, height: *usize) bool {
@@ -116,9 +119,98 @@ fn finish(pixels: []Pixel, g: geometry.Geometry, settings: sdr.Render) c_int {
     return 0;
 }
 
+fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6_container.zig").Layout, raw: []u16, pixels: []Pixel, shadows: ?*@import("raw_shadows.zig").Grid) !void {
+    const g = file.geometry;
+    const margin: usize = if (g.corrected) cr3.correction_margin else 0;
+    const w = area.width + 2 * margin;
+    const h = area.height + 2 * margin;
+    const stride: usize = area.sensor_width;
+    var levels = file.cal.levels;
+    if (area.masked >= 24) {
+        mosaic.checkMasked(raw, stride, area.top, area.masked, levels.black) catch {
+            levels.black = mosaic.estimateBlack(raw, stride, area.top, area.masked);
+            levels.offsets = @splat(0);
+        };
+    }
+    const active = raw[0 .. w * h];
+    for (0..h) |y| {
+        const row = raw[(y + area.top - margin) * stride + area.left - margin ..][0..w];
+        for (row, active[y * w ..][0..w], 0..) |v, *dst, x| {
+            const delta = levels.offsets[(y % 2) * 2 + x % 2];
+            dst.* = if (v >= levels.white) levels.white else v -| delta;
+        }
+    }
+    if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
+    const rgb = if (g.corrected) try allocator.alloc(Pixel, active.len) else pixels;
+    defer if (g.corrected) allocator.free(rgb);
+    try @import("bayer.zig").rggb(active, w, h, rgb, file.cal.neutral, levels.black, levels.white);
+    const noise = @import("raw_noise.zig");
+    if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = noise.measure(active, rgb, w, levels.black, levels.white);
+    if (!g.corrected) return;
+    var projection = @import("warp_probe.zig").Projection{
+        .width = w,
+        .height = h,
+        .stride = w,
+        .left = margin,
+        .top = margin,
+        .cx = @floatFromInt(w / 2),
+        .cy = @floatFromInt(h / 2),
+        .radius = g.radius,
+        .planes = g.planes,
+    };
+    @import("warp_probe.zig").cameraCrop(allocator, rgb, pixels, area.width, projection) catch |err| {
+        if (err != error.InvalidWarp) return err;
+        projection.planes = geometry.uncorrected.planes;
+        // A bad optional displacement must not discard a complete image.
+        for (0..area.height) |y| {
+            @memcpy(pixels[y * area.width ..][0..area.width], rgb[(y + margin) * w + margin ..][0..area.width]);
+        }
+    };
+    if (shadows) |grid| grid.map = projection;
+}
+
+test "CR3 keeps the lens sampling margin until after colour correction" {
+    var source = Source{
+        .cal = .{ .levels = .{ .iso = 100, .black = 512, .white = 15000 }, .neutral = @splat(1), .diagonal = @splat(1), .baseline = 0, .signature = "" },
+        .geometry = geometry.uncorrected,
+        .planes = null,
+    };
+    source.geometry.corrected = true;
+    source.geometry.planes[0][0] = 1.001;
+    var raw: [80 * 64]u16 = @splat(4096);
+    for (0..64) |y| @memset(raw[y * 80 ..][0..24], 512);
+    // A dark patch inside the crop still contributes its negative
+    // measurements when the surrounding image has to be resampled.
+    for (24..40) |y| @memset(raw[y * 80 + 40 ..][0..16], 500);
+    var grid = @import("raw_shadows.zig").Grid{};
+    defer std.testing.allocator.free(grid.cells);
+    var pixels: [32 * 32]Pixel = undefined;
+    try prepareGeneral(std.testing.allocator, &source, .{
+        .sensor_width = 80,
+        .sensor_height = 64,
+        .masked = 24,
+        .left = 32,
+        .top = 16,
+        .width = 32,
+        .height = 32,
+    }, &raw, &pixels, &grid);
+    try std.testing.expect(grid.cells.len == 9 and grid.cells[4][0] < 0 and grid.cells[4][3] == 1);
+    try std.testing.expectEqual(source.geometry.planes, grid.map.?.planes);
+    try std.testing.expect(pixels[0][0] > 0);
+    try std.testing.expectEqual(pixels[0], pixels[pixels.len - 1]);
+}
+
 /// Fill in the noise model of a file that has none.
 pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel, shadows: ?*@import("raw_shadows.zig").Grid) !f64 {
     const allocator = std.heap.page_allocator;
+    if (file.general) |area| {
+        if (lens) return error.UnsupportedLens;
+        const raw = try crx.decodeSensor(allocator, file.planes.?, area.sensor_width, area.sensor_height);
+        defer allocator.free(raw);
+        try prepareGeneral(allocator, file, area, raw, pixels, shadows);
+        try @import("canon_illumination.zig").correct(allocator, file.illumination, pixels, area.width, shadows, .cr3);
+        return 0;
+    }
     const correction = if (lens) try correctionLens(try cr3.read(data)) else null;
     const raw = if (file.planes) |planes| try crx.decode(allocator, planes) else try mosaic.decode(allocator, data);
     const rgb = try reconstruct(allocator, raw, &file.cal, shadows);

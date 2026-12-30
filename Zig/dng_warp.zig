@@ -213,21 +213,34 @@ pub const Ifd = struct {
     }
 
     pub fn init(data: []const u8, order: Endian, offset: usize) !Ifd {
-        return checkedDirectory(data, order, offset, false);
+        return checkedDirectory(data, order, offset, .standard);
     }
 
     pub fn versioned(data: []const u8, order: Endian, offset: usize) !Ifd {
-        return checkedDirectory(data, order, offset, true);
+        return checkedDirectory(data, order, offset, .versioned);
     }
 
-    fn checkedDirectory(data: []const u8, order: Endian, offset: usize, allow_version: bool) !Ifd {
+    pub fn canonMakerNote(data: []const u8, order: Endian, offset: usize) !Ifd {
+        return checkedDirectory(data, order, offset, .canon);
+    }
+
+    fn checkedDirectory(data: []const u8, order: Endian, offset: usize, comptime kind: enum { standard, versioned, canon }) !Ifd {
         const rows = try entries(data, order, offset);
         // Camera and rewritten directories can be unsorted. A repeated
         // tag is ambiguous even if its first occurrence was out of order.
         var highest: u16 = 0;
         for (rows, 0..) |*row, i| {
             const tag = short(row, order);
-            if (tag == 0 and !allow_version) return error.InvalidDirectory;
+            if (tag == 0 and kind != .versioned) {
+                // Some Canon MakerNotes leave an unused row between real tags.
+                if (kind == .canon and std.mem.allEqual(u8, row, 0)) continue;
+                // Some compact cameras also use tag zero for a SHORT[20] record.
+                if (kind != .canon or short(row[2..], order) != 3 or word(row[4..], order) != 20)
+                    return error.InvalidDirectory;
+                const start = word(row[8..], order);
+                if (start < offset + 6 + rows.len * 12) return error.InvalidOffset;
+                _ = try region(data, start, 40);
+            }
             if (tag <= highest) {
                 for (rows[0..i]) |*prior| if (short(prior, order) == tag) return error.InvalidDirectory;
             } else highest = tag;

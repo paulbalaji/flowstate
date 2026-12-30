@@ -1,4 +1,4 @@
-// EOS 5D Mark IV CR2. Both standard and Dual Pixel files store
+// Canon CR2. Both standard and Dual Pixel files store
 // the primary full-resolution mosaic in IFD3, after two preview IFDs.
 const std = @import("std");
 const tiff = @import("dng_warp.zig");
@@ -26,6 +26,12 @@ pub const Input = struct {
     dual: bool,
     multiple: bool = false,
     reduced: ?reduced_raw.Reduced = null,
+
+    pub fn checkHeader(self: Input) !void {
+        if (self.reduced) |r| {
+            _ = try reduced_raw.scanWidth(if (r.size == .medium) 2 else 1, r.size.width(), r.size.height(), self.payload);
+        } else try @import("cr2_jpeg.zig").decode(self.payload, null);
+    }
 
     // The detail filters use the sensor grid or its counterclockwise turn.
     // Apply the remaining turn or reflection after filtering.
@@ -67,7 +73,7 @@ fn canonNotes(exif: Ifd) !Ifd {
         // to the MakerNote, after its directory and before its end.
         const start: usize = tiff.word(row[8..], .little);
         const note = try tiff.region(exif.data, start, tiff.word(row[4..], .little));
-        const maker = try Ifd.init(exif.data[0 .. start + note.len], .little, start);
+        const maker = try Ifd.canonMakerNote(exif.data[0 .. start + note.len], .little, start);
         const first = start + 6 + 12 * maker.rows.len;
         for (maker.rows) |*entry| switch (tiff.short(entry, .little)) {
             0x9a, 0xe0, 0x4001, 0x4021 => if (tiff.word(entry[8..], .little) < first) return error.InvalidOffset,
@@ -102,17 +108,24 @@ fn asShot(maker: Ifd, exif: Ifd, input: *Input, comptime size: ?reduced_raw.Size
     if (tiff.short(color, .little) != 13) return error.UnsupportedCr2;
     // ColorData v13 as-shot RGGB gains. The probe derives black from
     // the masked sensor margin independently of the recorded levels.
+    const neutral = try balance(color, 63);
+    for (neutral) |v| if (v > 1) return error.InvalidNeutral;
+    input.neutral = if (input.multiple) @splat(1) else neutral;
+    if (size) |r| input.reduced = try reduced_raw.Reduced.init(r, color[0..3184]);
+}
+
+fn balance(color: []const u8, start: usize) ![3]f64 {
+    if (color.len < 2 * (start + 4)) return error.InvalidNeutral;
     var response: [4]f64 = undefined;
-    for (&response, 63..) |*v, i| {
+    for (&response, start..) |*v, i| {
         const gain = tiff.short(color[2 * i ..], .little);
         if (gain == 0) return error.InvalidNeutral;
         v.* = 1 / @as(f64, @floatFromInt(gain));
     }
     const green = (response[1] + response[2]) / 2;
     const neutral = [3]f64{ response[0] / green, 1, response[3] / green };
-    for (neutral) |v| if (v < 0.001 or v > 1) return error.InvalidNeutral;
-    input.neutral = if (input.multiple) @splat(1) else neutral;
-    if (size) |r| input.reduced = try reduced_raw.Reduced.init(r, color[0..3184]);
+    for (neutral) |v| if (v < 0.001 or v > 2) return error.InvalidNeutral;
+    return neutral;
 }
 
 const Strip = struct {
@@ -158,9 +171,12 @@ fn adjacent(data: []const u8, end: usize, start: usize) bool {
     return end == start or (end % 2 == 1 and end + 1 == start and data[end] == 0);
 }
 
-pub fn parse(data: []const u8) !Input {
-    if (data.len < 16 or !std.mem.eql(u8, data[0..4], header[0..4]) or
+const Directories = struct { root: Ifd, thumb: usize, preview: Ifd, offset: usize, sensor: usize };
+
+fn directories(data: []const u8) !Directories {
+    if (data.len < 12 or !std.mem.eql(u8, data[0..4], header[0..4]) or
         !std.mem.eql(u8, data[8..12], header[8..12])) return error.InvalidHeader;
+    if (data.len < 16) return error.DamagedFile;
     const first: usize = tiff.word(data[4..], .little);
     const sensor: usize = tiff.word(data[12..], .little);
     if (first < 16 or sensor > data.len) return error.InvalidOffset;
@@ -178,6 +194,17 @@ pub fn parse(data: []const u8) !Input {
     if (offset > sensor or offset < link + 6 + 12 * preview.rows.len) return error.UnsupportedCr2;
     // Moving the directory must not let indirect fields read sensor bytes.
     root.data = data[0..offset];
+    return .{ .root = root, .thumb = thumb, .preview = preview, .offset = offset, .sensor = sensor };
+}
+
+pub fn parse(data: []const u8) !Input {
+    const dirs = try directories(data);
+    const root = dirs.root;
+    const first = root.offset;
+    const thumb = dirs.thumb;
+    const preview = dirs.preview;
+    const offset = dirs.offset;
+    const sensor = dirs.sensor;
     const orientation = tiff.short(try root.read(274, 3, 1), .little);
     if (!try root.matches(256, &.{width}) or !try root.matches(257, &.{height}) or
         !std.mem.eql(u8, try root.read(271, 2, 6), "Canon\x00") or
@@ -241,6 +268,260 @@ pub fn parse(data: []const u8) !Input {
         inline else => |r| try asShot(maker, exif, &input, r),
     } else try asShot(maker, exif, &input, null);
     return input;
+}
+
+const Mosaic = @import("cr2_jpeg.zig").Mosaic;
+const Rotation = @import("raw_rotation.zig").Rotation;
+
+pub const General = struct {
+    payload: []const u8,
+    mosaic: ?Mosaic,
+    baseline: f64 = 0,
+    illumination: []const u8 = &.{},
+    row_margin: usize,
+    black: ?u16 = null,
+    reduced: reduced_raw.Levels,
+    neutral: ?[3]f64,
+    rotation: Rotation,
+    iso: u32,
+    stride: usize,
+    rows: usize,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+    regular: usize,
+    count: usize,
+};
+
+fn exposure(maker: Ifd, iso: u32) f64 {
+    const row = maker.find(0x4018) orelse return 0;
+    const n = tiff.word(row[4..], .little);
+    if (n < 3 or n > 16 or tiff.word(row[8..], .little) < maker.offset + 6 + 12 * maker.rows.len) return 0;
+    const lighting = maker.read(0x4018, 4, n) catch return 0;
+    return @import("canon_illumination.zig").exposure(lighting, iso);
+}
+
+fn illumination(maker: Ifd) []const u8 {
+    const row = maker.find(0x4015) orelse return &.{};
+    const n = tiff.word(row[4..], .little);
+    if (n < 116 or n > 1500 or tiff.word(row[8..], .little) < maker.offset + 6 + 12 * maker.rows.len) return &.{};
+    return maker.read(0x4015, 7, n) catch &.{};
+}
+
+fn colorData(maker: Ifd) ![]const u8 {
+    const row = maker.find(0x4001) orelse return error.MissingTag;
+    const n = tiff.word(row[4..], .little);
+    if (n < 2) return error.MissingTag;
+    if (tiff.short(row[2..], .little) == 7) return maker.read(0x4001, 7, n);
+    return maker.read(0x4001, 3, n);
+}
+
+// Compact ColorData -3 repeats the sensor pedestal twice. A narrow
+// masked border can put live pixels inside the usual 20-column sample.
+fn compactBlack(colour: []const u8) ?u16 {
+    if (colour.len != 5120 or tiff.short(colour, .little) != 0xfffd) return null;
+    const words = std.mem.bytesAsSlice(u16, colour);
+    const black = words[264];
+    if (black == 0 or black > 2048) return null;
+    for ([_]usize{ 264, 703 }) |start| {
+        for (words[start..][0..4]) |v| if (v != black) return null;
+    }
+    return black;
+}
+
+// Older compacts store GRBG as 32-bit words in WBInfo, with one
+// eight-word record per white balance setting.
+fn compactBalance(maker: Ifd) ![3]f64 {
+    const info = try maker.read(0x29, 1, 2048);
+    const shot = try maker.read(4, 3, 34);
+    const start = maker.offset + 6 + 12 * maker.rows.len;
+    if (tiff.short(shot, .little) != shot.len) return error.InvalidNeutral;
+    for ([_]u16{ 4, 0x29 }) |tag| {
+        if (tiff.word(maker.find(tag).?[8..], .little) < start) return error.InvalidOffset;
+    }
+    const index: usize = switch (tiff.short(shot[14..], .little)) {
+        0...5 => |n| n,
+        15 => 8,
+        16 => 9,
+        else => return error.InvalidNeutral,
+    };
+    const g = std.mem.bytesAsSlice(u32, info)[2 + index * 8 ..][0..4];
+    for (g) |v| if (v == 0 or v > 65535) return error.InvalidNeutral;
+    const rggb = [_]u16{ @intCast(g[1]), @intCast(g[0]), @intCast(g[3]), @intCast(g[2]) };
+    return balance(std.mem.asBytes(&rggb), 0);
+}
+
+fn asShotGains(colour: []const u8) ![3]f64 {
+    if (colour.len < 2) return error.MissingTag;
+    const offset: usize = switch (tiff.short(colour, .little)) {
+        // Early records lead with their byte length, later ones with a version.
+        1164 => 25,
+        0xfffc, 0xfffd => 71,
+        1...15 => 63,
+        else => return error.InvalidNeutral,
+    };
+    return balance(colour, offset);
+}
+
+pub fn general(data: []const u8) !General {
+    const dirs = directories(data) catch |err| switch (err) {
+        error.InvalidHeader => return err,
+        else => return error.DamagedFile,
+    };
+    return readGeneral(data, dirs) catch |err| switch (err) {
+        error.UnsupportedCr2, error.UnsupportedJpeg, error.UnsupportedTable, error.ReducedColour, error.MultipleExposure => return err,
+        else => return error.DamagedFile,
+    };
+}
+
+// In the verified full RAW layouts tag 0xc5e0 is 1 for RGGB and 3
+// for GBRG. Start interpolation on a red row even when the crop doesn't.
+fn rowMargin(pattern: u32, y: usize, bottom: usize, rows: usize) !usize {
+    const margin = switch (pattern) {
+        1 => y & 1,
+        3 => (y & 1) ^ 1,
+        else => return error.UnsupportedCr2,
+    };
+    if (y < margin or bottom + margin >= rows) return error.UnsupportedCr2;
+    return margin;
+}
+
+test "CR2 crop keeps red on the correct row in both Bayer patterns" {
+    try std.testing.expectEqual(0, try rowMargin(1, 56, 3511, 3516));
+    try std.testing.expectEqual(1, try rowMargin(3, 56, 3511, 3516));
+    try std.testing.expectEqual(1, try rowMargin(1, 19, 2322, 2328));
+    try std.testing.expectEqual(0, try rowMargin(3, 19, 2322, 2328));
+    try std.testing.expectError(error.UnsupportedCr2, rowMargin(3, 0, 3515, 3516));
+}
+
+fn checkMosaic(scan: Mosaic, stride: usize, rows: usize, regular: usize) !void {
+    // A slice must start on the same Bayer phase. Four-component scans
+    // can pack two sensor rows in each JPEG row (including Dual Pixel).
+    if (regular % 2 != 0) return error.DamagedFile;
+    if (scan.stride == stride and scan.rows == rows) return;
+    if (scan.components != 4 or scan.stride != 2 * stride or 2 * scan.rows != rows) return error.DamagedFile;
+}
+
+test "CR2 slice boundaries and JPEG rows must preserve Bayer pairs" {
+    const scan = Mosaic{ .stride = 3516, .rows = 2328, .bits = 12, .components = 2, .dc = "", .entropy = "" };
+    try checkMosaic(scan, 3516, 2328, 1758);
+    try std.testing.expectError(error.DamagedFile, checkMosaic(scan, 3516, 2328, 1759));
+    try std.testing.expectError(error.DamagedFile, checkMosaic(scan, 2328, 3516, 0));
+}
+
+fn readGeneral(data: []const u8, dirs: Directories) !General {
+    const root = dirs.root;
+    var raw = try Ifd.init(data, .little, dirs.offset);
+    if (!try raw.matches(259, &.{6})) return error.UnsupportedCr2;
+    const start = try long(raw, 273);
+    if (start < dirs.offset + 6 + 12 * raw.rows.len) return error.DamagedFile;
+    const payload = try tiff.region(data, start, try long(raw, 279));
+    if (!std.mem.startsWith(u8, payload, "\xff\xd8") or !std.mem.endsWith(u8, payload, "\xff\xd9")) return error.DamagedFile;
+    raw.data = data[0..start];
+    const aux = next(raw, dirs.offset);
+    if (dirs.sensor != dirs.offset and dirs.sensor != aux) return error.DamagedFile;
+    if (aux != 0) {
+        if (aux < dirs.offset + 6 + 12 * raw.rows.len or aux >= start) return error.DamagedFile;
+        const second = try Ifd.init(data[0..start], .little, aux);
+        const at = try long(second, 273);
+        const bytes = try tiff.region(data, at, try long(second, 279));
+        if (at < aux + 6 + 12 * second.rows.len or (at < start + payload.len and at + bytes.len > start) or
+            !std.mem.startsWith(u8, bytes, "\xff\xd8") or !std.mem.endsWith(u8, bytes, "\xff\xd9")) return error.DamagedFile;
+    }
+    const exif = try Ifd.init(root.data, .little, try long(root, 34665));
+    for ([_]u16{ 40962, 40963 }) |tag| {
+        if (exif.find(tag)) |row| if (tiff.word(row[8..], .little) == 0) return error.DamagedFile;
+    }
+    const maker = try canonNotes(exif);
+    if (maker.find(0x4021) != null and tiff.word((try maker.read(0x4021, 4, 5))[4..], .little) != 0) return error.MultipleExposure;
+    const info = try maker.read(0xe0, 3, 17);
+    const stride: usize = tiff.short(info[2..], .little);
+    const rows: usize = tiff.short(info[4..], .little);
+    const x: usize = tiff.short(info[10..], .little);
+    const y: usize = tiff.short(info[12..], .little);
+    const right: usize = tiff.short(info[14..], .little);
+    const bottom: usize = tiff.short(info[16..], .little);
+    if (stride == 0 or rows == 0 or x >= right or y >= bottom or right >= stride or bottom >= rows) return error.DamagedFile;
+    if (stride > 12288 or rows > 12288 or stride * rows > 64_000_000 or right - x < 31 or bottom - y < 31) return error.UnsupportedCr2;
+    for ([_]u16{ 256, 257 }, [_]usize{ stride, rows }) |tag, size| {
+        if (raw.find(tag) != null and tiff.short(try raw.read(tag, 3, 1), .little) != size) return error.DamagedFile;
+    }
+    const colour = colorData(maker) catch &.{};
+    const mode = if (raw.find(0xc6c5) != null) try long(raw, 0xc6c5) else 1;
+    var mosaic: ?Mosaic = null;
+    var reduced: reduced_raw.Levels = .{};
+    var row_margin: usize = 0;
+    var unit: usize = 1;
+    switch (mode) {
+        1 => {
+            const m = try Mosaic.read(payload);
+            if ((stride | rows | (right - x + 1) | (bottom - y + 1)) & 1 != 0) return error.UnsupportedCr2;
+            row_margin = try rowMargin(try long(raw, 0xc5e0), y, bottom, rows);
+            mosaic = m;
+        },
+        4 => {
+            if (payload.len < 107) return error.DamagedFile;
+            const vertical: usize = switch (payload[83]) {
+                0x21 => 1,
+                0x22 => 2,
+                else => return error.ReducedColour,
+            };
+            unit = 1 + vertical;
+            _ = reduced_raw.scanWidth(vertical, stride, rows, payload) catch |err| switch (err) {
+                error.UnsupportedJpeg => return error.ReducedColour,
+                else => return err,
+            };
+            if (stride % 2 != 0 or rows % 2 != 0 or colour.len < 2) return error.ReducedColour;
+            const version = tiff.short(colour, .little);
+            const index: usize = switch (version) {
+                3, 6, 7, 9 => 78,
+                10, 11 => 123,
+                13 => 128,
+                else => return error.ReducedColour,
+            };
+            reduced = .{
+                .gains = reduced_raw.inverseGains(colour, index) catch return error.ReducedColour,
+                .quarter_chroma = version == 6 or version == 7,
+                // Early sRAW retains a common pedestal before channel gains.
+                .black = if (version == 3) 512 else 0,
+            };
+        },
+        else => return error.UnsupportedCr2,
+    }
+    var count: usize = 0;
+    var regular: usize = 0;
+    if (raw.find(0xc640) != null) {
+        const slices = try raw.read(0xc640, 3, 3);
+        count = tiff.short(slices, .little);
+        const span: usize = tiff.short(slices[2..], .little);
+        const last: usize = tiff.short(slices[4..], .little);
+        if (last == 0 or (count > 0 and span == 0) or count * span + last != unit * stride or span % unit != 0) return error.DamagedFile;
+        regular = span / unit;
+        if (mode == 4 and regular % 2 != 0) return error.ReducedColour;
+    }
+    if (mosaic) |m| try checkMosaic(m, stride, rows, regular);
+    const iso = tiff.exifSensitivity(exif) catch 0;
+    return .{
+        .payload = payload,
+        .mosaic = mosaic,
+        .illumination = illumination(maker),
+        .row_margin = row_margin,
+        .reduced = reduced,
+        .neutral = if (colour.len == 0) compactBalance(maker) catch null else asShotGains(colour) catch null,
+        .black = compactBlack(colour),
+        .iso = iso,
+        .baseline = exposure(maker, iso),
+        .rotation = Rotation.fromRoot(root) catch .none,
+        .stride = stride,
+        .rows = rows,
+        .x = x,
+        .y = y,
+        .w = right - x + 1,
+        .h = bottom - y + 1,
+        .count = count,
+        .regular = regular,
+    };
 }
 
 pub export fn sg_5d4_profile_supported(bytes: [*]const u8, len: usize, imported: bool) bool {
@@ -497,4 +778,60 @@ test "5D IV follows the primary when a writer reverses the strips or moves IFD0"
     try std.testing.expectError(error.InvalidOffset, parse(moved[0 .. moved.len - 1]));
     std.mem.writeInt(u32, moved[moved.len - 4 ..], source.len, .little);
     try std.testing.expectError(error.InvalidOffset, parse(&moved));
+}
+
+test "Canon CR2 reads early EOS and compact as-shot gains" {
+    var words: [2560]u16 = @splat(0);
+    for ([_]u16{ 1, 2, 0xfffd }, [_]usize{ 63, 63, 71 }) |version, offset| {
+        words[0] = version;
+        @memcpy(words[offset..][0..4], &[_]u16{ 1800, 900, 900, 1200 });
+        try std.testing.expectEqual([3]f64{ 0.5, 1, 0.75 }, try asShotGains(std.mem.asBytes(&words)));
+    }
+}
+
+test "Canon CR2 reads a MakerNote with a populated tag zero record" {
+    var data: [128]u8 = @splat(0);
+    data[8] = 2;
+    tiff.field(&data, 22, .little, 0, 3, 20, 44);
+    tiff.field(&data, 10, .little, 0xe0, 3, 17, 84);
+    const m = try Ifd.canonMakerNote(&data, .little, 8);
+    try std.testing.expectEqual(34, (try m.read(0xe0, 3, 17)).len);
+    try std.testing.expectError(error.InvalidDirectory, Ifd.init(&data, .little, 8));
+    data[26] = 19;
+    try std.testing.expectError(error.InvalidDirectory, Ifd.canonMakerNote(&data, .little, 8));
+}
+
+test "Canon CR2 reads eleven-bit Huffman prefixes in two-component full RAW" {
+    var dc: [17]u8 = @splat(0);
+    dc[10] = 1; // category zero after eleven zero bits
+    const m = Mosaic{ .stride = 2, .rows = 1, .bits = 14, .components = 2, .dc = &dc, .entropy = &.{ 0, 0, 3 } };
+    var pixels: [2]u16 = undefined;
+    try m.decodeScan(&pixels);
+    try std.testing.expectEqual([2]u16{ 8192, 8192 }, pixels);
+}
+
+test "Canon compact black rejects mismatched pedestal copies" {
+    var words: [2560]u16 = @splat(0);
+    words[0] = 0xfffd;
+    @memset(words[264..268], 128);
+    @memset(words[703..707], 128);
+    const colour = std.mem.asBytes(&words);
+    try std.testing.expectEqual(128, compactBlack(colour).?);
+    words[706] = 130;
+    try std.testing.expectEqual(null, compactBlack(colour));
+}
+
+test "Canon CR2 LightingOpt accepts the short ALO record and restores priority headroom" {
+    var data: [72]u8 = @splat(0);
+    data[8] = 1;
+    tiff.field(&data, 10, .little, 0x4018, 4, 3, 32);
+    const maker = try Ifd.canonMakerNote(&data, .little, 8);
+    data[32] = 12;
+    try std.testing.expectEqual(1.0 / 3.0, exposure(maker, 400));
+    try std.testing.expectEqual(0.0, exposure(maker, 2000));
+    data[14] = 7;
+    data[44] = 1;
+    try std.testing.expectEqual(0.0, exposure(maker, 400));
+    data[32] = 28;
+    try std.testing.expectEqual(1.0, exposure(maker, 400));
 }

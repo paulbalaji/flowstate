@@ -18,7 +18,7 @@ struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
     float red[2];
-    uint softenGreen, sonyHues;
+    uint softenGreen, sonyHues, estimatedCr3;
     RGB nikonBlue;
     float warmCast, dngShoulder, dngWeight, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
@@ -422,6 +422,18 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         float strength = t.sonyHues ? smoothstep(0.f, 0.5f, src.b / t.neutral[2])
             : smoothstep(nikon.z, nikon.z + 0.25f, blue) * smoothstep(0.f, 0.125f, blue - src.g * nikon.x);
         scene.g += (3.f / 16) * excess * strength;
+    }
+    if (t.estimatedCr3) {
+        float r = scene.r, g = scene.g, b = scene.b;
+        float sky = max(0.f, min((b - g) / 8, g - r));
+        scene.r -= sky * smoothstep(0.f, 0.5f, src.g / t.neutral[1]);
+        float blue = max(0.f, b - 2 * max(r, g)) / 8 * smoothstep(0.f, 0.25f, src.b / t.neutral[2]);
+        scene.rg += float2(1.5f, 1.f) * blue;
+        scene.b += max(0.f, min(r, g) - b - abs(r - g)) / 8;
+        float3 balanced = src / float3(t.neutral);
+        float signal = balanced.r - 2 * max(balanced.g, balanced.b);
+        float red = max(0.f, min(r - 2.5f * max(g, b), 1.5f * b)) / 4 * smoothstep(0.f, 1.f, 64 * signal - 2);
+        scene.gb += float2(red, -red);
     }
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
     float level = mix(middle, high(src), t.dngWeight);

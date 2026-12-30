@@ -784,6 +784,7 @@ const Tables = extern struct {
     red: [2]f32,
     soften_green: u32,
     sony_hues: u32,
+    estimated_cr3: u32,
     nikon_blue: sdr.Linear,
     warm_cast: f32,
     dng_shoulder: f32,
@@ -903,6 +904,7 @@ pub const Preview = struct {
         for (&t.red, job.red) |*v, c| v.* = @floatCast(c);
         t.soften_green = @intFromBool(job.soften_green);
         t.sony_hues = @intFromBool(job.sony_hues);
+        t.estimated_cr3 = @intFromBool(job.estimated_cr3);
         const nikon = job.nikon_blue;
         t.nikon_blue = .{ @floatCast(nikon.green), @floatCast(nikon.blue), @floatCast(nikon.start) };
         t.warm_cast = switch (job.sensor.matrix_only) {
@@ -1894,6 +1896,7 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
     try checkReducedColour(.zr, profiles.cameras.get(.zr).matrices.?);
     try checkReducedColour(.{ .arw = .{ .red = profiles.arw_red } }, profiles.arw);
     try checkReducedColour(.{ .a7iv = .compressed }, profiles.a7iv);
+    try checkReducedColour(.{ .cr3 = .{ .headroom_ev = 0 } }, profiles.cr3);
     try checkReducedColour(.{ .arw = .{ .red = sony.red } }, sony.matrices);
 }
 
@@ -1902,10 +1905,13 @@ fn checkReducedColour(model: @FieldType(raw.Prepared, "model"), profile: @import
         .{ 6500, 22000, 6400 },
         .{ 7000, 4063, 1638 },
         .{ 3000, 1200, 600 },
+        .{ 4000, 1500, 850 },
         @splat(0),
         .{ 335, 690, 432 },
         .{ 5111.5, 12456.25, 16789.75 },
         .{ 8192, 20480, 28672 },
+        .{ 1000, 2600, 6500 },
+        .{ 7000, 10000, 2000 },
         .{ 27391, 34012, 26098 },
         .{ 65535, 33012, 21005 },
         @splat(65535),
@@ -1915,7 +1921,7 @@ fn checkReducedColour(model: @FieldType(raw.Prepared, "model"), profile: @import
     defer allocator.free(samples);
     const frame = raw.Prepared{
         .model = model,
-        .estimated_profile = model == .arw and profile.forward1 != null,
+        .estimated_profile = (model == .arw or model == .cr3) and profile.forward1 != null,
         .camera_profile = profile,
         .colour = .{ .averages = samples },
         .width = w,

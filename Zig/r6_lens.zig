@@ -22,18 +22,15 @@ fn rounded(value: f64) f64 {
     return @round(value * 1e6) / 1e6;
 }
 
-fn distortion(lens: []align(1) const u16, focal: f64, corner: f64) ![4]f64 {
-    const n: usize = lens[245];
-    if (lens[568] != 0 or lens[545] != 16384 or lens[568 + n - 1] < 4000) return error.InvalidTable;
-
-    // Least squares on displacement at the recorded, nonuniform radii.
-    // The origin contributes zero to all four odd powers.
+// Odd powers of radius give the displacement, with zero shift at the centre.
+pub fn displacement(radii: []align(1) const u16, scales: []align(1) const u16, normal: f64) ![4]f64 {
+    if (radii.len < 5 or radii.len != scales.len or radii[0] != 0 or scales[0] != 16384 or !(normal > 0)) return error.InvalidTable;
     var rows: [4][5]f64 = @splat(@splat(0));
-    for (1..n) |i| {
-        const radius = lens[568 + i];
-        const delta = float(lens[545 + i]) - 16384;
-        if (radius <= lens[567 + i] or radius > 4600 or @abs(delta) > 4096) return error.InvalidTable;
-        const x = float(radius) * pitch / focal * crop / active;
+    for (1..radii.len) |i| {
+        const radius = radii[i];
+        const delta = float(scales[i]) - 16384;
+        if (radius <= radii[i - 1] or radius > 4600 or @abs(delta) > 4096) return error.InvalidTable;
+        const x = float(radius) / normal;
         var basis: [5]f64 = undefined;
         basis[0] = x;
         for (1..4) |j| basis[j] = basis[j - 1] * x * x;
@@ -53,10 +50,17 @@ fn distortion(lens: []align(1) const u16, focal: f64, corner: f64) ![4]f64 {
         }
     }
 
-    var scale = 1 + rows[0][4];
+    return .{ rows[0][4], rows[1][4], rows[2][4], rows[3][4] };
+}
+
+fn distortion(lens: []align(1) const u16, focal: f64, corner: f64) ![4]f64 {
+    const n: usize = lens[245];
+    if (lens[568 + n - 1] < 4000) return error.InvalidTable;
+    const coefficients = try displacement(lens[568..][0..n], lens[545..][0..n], focal / pitch * active / crop);
+    var scale = 1 + coefficients[0];
     if (!(scale > 0)) return error.InvalidTable;
     var p: [4]f64 = undefined;
-    for (1..4) |j| p[j] = rows[j][4] / scale;
+    for (1..4) |j| p[j] = coefficients[j] / scale;
     const t = corner * corner;
     const limit = 1 / (1 + t * (p[1] + t * (p[2] + t * p[3])));
     if (!(limit > 0)) return error.InvalidTable;

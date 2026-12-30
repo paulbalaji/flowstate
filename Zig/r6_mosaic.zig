@@ -93,6 +93,7 @@ pub const Calibration = struct {
     levels: Levels,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     neutral: [3]f64,
+    estimated_white: bool = false,
     diagonal: [3]f64,
     baseline: f64,
     signature: [:0]const u8,
@@ -276,18 +277,52 @@ pub const Five = struct {
 // Check optical black before compacting. Allow for wavelet rounding
 // in C-RAW and isolated hot sites in either compression mode.
 pub fn checkBlack(raw: []const u16, stride: usize, top: usize, black: u16) !void {
+    return strip(raw, stride, top, 24, black);
+}
+
+// The outermost covered columns may have their own offset. Use a strip
+// inside the recorded optical black boundary, before compacting the crop.
+pub fn checkMasked(raw: []const u16, stride: usize, top: usize, end: usize, black: u16) !void {
+    if (end < 24 or end > stride) return error.InvalidBlack;
+    // Cropped samples can already contain image data at the inner edge.
+    strip(raw, stride, top, end, black) catch return checkBlack(raw, stride, top, black);
+}
+
+fn strip(raw: []const u16, stride: usize, top: usize, end: usize, black: u16) !void {
+    if (end > stride or top >= raw.len / stride) return error.InvalidBlack;
     // Test the median. At extended ISO individual covered sites can
     // be hundreds of codes from black, even with a stable pedestal.
     var below: usize = 0;
     var above: usize = 0;
     const height = raw.len / stride;
     for (top..height) |y| {
-        for (raw[y * stride ..][4..24]) |v| {
+        for (raw[y * stride ..][end - 20 .. end]) |v| {
             below += @intFromBool(v < black -| 32);
             above += @intFromBool(v > black +| 32);
         }
     }
     if (@max(below, above) >= (height - top) * 10) return error.InvalidBlack;
+}
+
+// Only consult covered sites when the colour record is absent or
+// inconsistent. A crop starting at the sensor origin has no such strip.
+pub fn estimateBlack(raw: []const u16, stride: usize, top: usize, end: usize) u16 {
+    if (end < 24 or end > stride or top >= raw.len / stride) return 0;
+    // The inner edge can already contain subject detail. Measure the
+    // same covered columns as checkBlack, skipping the four border sites.
+    var histogram: [4097]u32 = @splat(0);
+    const height = raw.len / stride;
+    for (top..height) |y| {
+        for (raw[y * stride ..][4..24]) |v| {
+            if (v < histogram.len) histogram[v] += 1;
+        }
+    }
+    var count: usize = 0;
+    for (histogram, 0..) |n, code| {
+        count += n;
+        if (count > (height - top) * 10) return @intCast(code);
+    }
+    return 0;
 }
 
 test "Canon masked columns reject a false pedestal despite a plausible span" {
@@ -297,6 +332,8 @@ test "Canon masked columns reject a false pedestal despite a plausible span" {
         for (12..20) |x| raw[y * 64 + x] += 300;
         raw[y * 64 + 20] = 16000;
     }
+    try std.testing.expectEqual(2048, estimateBlack(&raw, 64, 0, 24));
+    try std.testing.expectEqual(0, estimateBlack(&raw, 64, 0, 0));
     try checkBlack(&raw, 64, 0, 2048);
     try std.testing.expectError(error.InvalidBlack, checkBlack(&raw, 64, 0, 512));
 }
@@ -422,4 +459,12 @@ test "R6 calibration recovers rounded gains and rejects inconsistent metadata" {
     data[94] = 1;
     data[166] = 1;
     try std.testing.expectError(error.UnsupportedDng, readCalibration(try Ifd.init(&data, .little, 8), try Levels.parse(100, 512, 13995)));
+}
+
+test "Canon cropped C-RAW checks the outer masked strip when inner columns have another offset" {
+    var raw: [96 * 16]u16 = @splat(1990);
+    for (0..16) |y| @memset(raw[y * 96 + 4 ..][0..20], 2048);
+    try checkMasked(&raw, 96, 0, 60, 2048);
+    try std.testing.expectEqual(2048, estimateBlack(&raw, 96, 0, 60));
+    try std.testing.expectError(error.InvalidBlack, checkMasked(&raw, 96, 0, 60, 512));
 }

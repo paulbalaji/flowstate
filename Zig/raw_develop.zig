@@ -63,6 +63,8 @@ const Model = union(measured.Body) {
     dng: enum { bayer, linear },
     arw: struct { red: [2]f64, standard_black: bool = true },
     nef: zr.Exposure,
+    cr2,
+    cr3: struct { headroom_ev: f64 },
 };
 
 pub const Prepared = struct {
@@ -215,10 +217,19 @@ pub export fn sg_raw_check(bytes: ?[*]const u8, len: usize) c_int {
     return decode((bytes orelse return 1)[0..len], null, .{ .built_in = true }, null);
 }
 
+test "Add rejects a CR2 whose primary strip has markers but no JPEG header" {
+    const file = cr2.fixture();
+    _ = try cr2.parse(&file);
+    try std.testing.expectEqual(5, sg_raw_check(&file, file.len));
+}
+
 fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
     if (cr2.parse(data)) |input| {
         if (input.multiple) return 11;
-        const frame = destination orelse return 0;
+        const frame = destination orelse {
+            input.checkHeader() catch return 5;
+            return 0;
+        };
         if (options.imported and (!input.uprightIso100() or options.detail)) return 8;
         if (options.detail and (input.iso < 2500 or input.iso > 8000)) return 9;
         const w, const h = input.dimensions();
@@ -246,7 +257,34 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         };
         // Lifted high-pedestal Monochrome also reads the masked sensor.
         if (!source.high_pedestal or options.detail or options.imported) return 0;
-    } else |_| if (@import("r6_mosaic.zig").Five.read(data)) |five| {
+    } else |_| if (cr2.general(data)) |input| {
+        const frame = destination orelse return 0;
+        if (options.imported or options.detail) return 8;
+        const w, const h = input.rotation.size(input.w, input.h);
+        frame.* = .{
+            .model = .cr2,
+            .estimated_start = input.neutral == null,
+            .estimated_profile = true,
+            .iso = input.iso,
+            .rotation = input.rotation,
+            .width = w,
+            .height = h,
+            .neutral = input.neutral orelse (canon.daylight(measured.all_sensors) catch return 4),
+            .baseline = input.baseline,
+        };
+        frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
+        frame.noise = canon.general(allocator, input, frame.neutral, frame.colour.storage) catch |err| {
+            if (err == error.UnsupportedJpeg and input.mosaic == null) return 16;
+            return cameraFailure(err, 5);
+        };
+        @import("canon_illumination.zig").correct(allocator, input.illumination, frame.colour.storage, input.w, null, .cr2) catch |err|
+            return cameraFailure(err, 5);
+        return 0;
+    } else |cr2_err| if (cr2_err == error.ReducedColour) {
+        return 16;
+    } else if (cr2_err == error.MultipleExposure) {
+        return 11;
+    } else if (@import("r6_mosaic.zig").Five.read(data)) |five| {
         const frame = destination orelse return 0;
         if (options.imported or options.detail) return 8;
         const w, const h = five.rotation.size(cr2.width, cr2.height);
@@ -272,14 +310,30 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         var file = source;
         const w, const h = file.dimensions();
         const cal = file.cal;
-        frame.* = .{ .model = .{ .r6 = .{ .cal = cal, .geometry = file.geometry } }, .iso = cal.levels.iso, .noise = cal.noise, .rotation = cal.rotation, .width = w, .height = h, .neutral = cal.neutral, .baseline = cal.baseline };
+        const general = file.general != null;
+        frame.* = .{
+            .model = if (general)
+                .{ .cr3 = .{ .headroom_ev = cal.levels.headroom_ev } }
+            else
+                .{ .r6 = .{ .cal = cal, .geometry = file.geometry } },
+            .estimated_profile = general,
+            .estimated_start = cal.estimated_white,
+            .iso = cal.levels.iso,
+            .rotation = cal.rotation,
+            .width = w,
+            .height = h,
+            .neutral = cal.neutral,
+            .baseline = cal.baseline,
+        };
         frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
         frame.colour.floor = r6.prepare(data, &file, options.lens, frame.colour.storage, sensor) catch |err| {
             return if (err == error.UnsupportedLens) 1 else cameraFailure(err, 5);
         };
         frame.noise = file.cal.noise;
         return 0;
-    } else |_| if (gr3.parse(data)) |input| {
+    } else |cr3_err| if (cr3_err == error.BurstRoll) {
+        return 15;
+    } else if (gr3.parse(data)) |input| {
         const frame = destination orelse return 0;
         const w, const h = input.dimensions();
         frame.* = .{
@@ -490,6 +544,9 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         sg_raw_release(frame);
         return status;
     }
+    if (sg_raw_estimated_white(frame)) {
+        frame.neutral = canon.estimateWhite(frame.pixels(frame.colour), frame.sensorWidth(), frame.neutral);
+    }
     const calibration = measured.cameras.get(frame.model);
     if (frame.noise == null) {
         const calibrated = switch (frame.model) {
@@ -573,6 +630,10 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
 
 pub export fn sg_raw_estimated(frame: *const Prepared) bool {
     return frame.estimated_start or frame.estimated_profile;
+}
+
+pub export fn sg_raw_estimated_white(frame: *const Prepared) bool {
+    return frame.estimated_start and (frame.model == .cr2 or frame.model == .cr3);
 }
 
 pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {
@@ -1055,6 +1116,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     const offset = switch (frame.model) {
         .r6 => |r| r.cal.levels.headroom_ev,
         .nef => |exposure| exposure.ev,
+        .cr3 => |r| r.headroom_ev,
         .arw => (frame.camera_profile orelse return error.MissingProfile).exposure_offset,
         else => 0,
     };
@@ -1065,9 +1127,10 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     const estimated_arw = estimated and frame.model == .arw and frame.model.arw.standard_black;
     const lift_shadows = estimated_arw or (frame.model == .nef and frame.model.nef.lift_shadows);
     profileTone(calibration.exposure_ev + offset, lift_shadows, response);
-    // Only the DNG baseline comes from the file. Keep the comparison
-    // profiles' exposure assumptions out of our camera calibration.
+    // Keep comparison profiles' exposure assumptions out of our calibration.
+    // Highlight Tone Priority is a capture adjustment, like an exposure edit.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
+    const exposure = if (frame.model == .cr2 or frame.model == .cr3) frame.baseline else baseline;
     var job = sdr.Render{
         .camera = frame.colour.storage,
         .averages = frame.colour.averages,
@@ -1087,11 +1150,12 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
             } else .{ .soften_white = calibration.warm_cast },
         },
         .transform = try cameraTransform(frame, edits),
-        .ramp = @exp2(baseline + edits.exposure_ev),
+        .ramp = @exp2(exposure + edits.exposure_ev),
         .treatment = .prophoto,
         .response = response,
         .soften_green = estimated,
         .sony_hues = estimated_arw or frame.model == .a7iv,
+        .estimated_cr3 = estimated and frame.model == .cr3,
     };
     if (frame.model == .nef or frame.model == .zr) {
         // Use capture white even when a preset supplies another white balance.
@@ -1193,7 +1257,7 @@ fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     const p = try @import("dcp.zig").parse(data);
     const model = measured.cameras.get(frame.model).model;
     const supported = switch (frame.model) {
-        .dng => false,
+        .cr2, .cr3, .dng => false,
         .r6 => |meta| std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name) and std.mem.eql(u8, p.calibration_signature, meta.cal.signature),
         .nef => false,
         .canon5d4, .zr => std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name),
@@ -1316,7 +1380,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
         return sdr.finishHe(job.rgba, job.width, frame.he_iso, frame.input.imported);
     if (job.treatment != .monochrome or status != 0) return status;
     switch (frame.model) {
-        .r6, .canon5d4, .dng, .arw => unreachable,
+        .r6, .canon5d4, .cr2, .cr3, .dng, .arw => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
         .nef => unreachable,
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
@@ -1598,7 +1662,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
         .q3_detail_pass = q3_import or (frame.model == .q3 and frame.input.detail),
         .q3_weights = if (q3_import) @import("q3_detail.zig").sensorWeights(transform.forward, transform.neutral) catch null else null,
         .sensor = switch (frame.model) {
-            .dng => return 4,
+            .cr2, .cr3, .dng => return 4,
             .r6 => .{ .r6 = patch },
             .canon5d4 => .{ .canon5d4 = if (!imported and selected != null) patch else null },
             .q3 => .{ .q3 = patch },
@@ -1988,7 +2052,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
     const profiles = [_]Treatment{ .standard, .colour, .monochrome, .embedded };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const name: []const u8 = switch (model) {
-            .dng => unreachable,
+            .cr2, .cr3, .dng => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2073,7 +2137,7 @@ test "Monochrome gives an even patch the same grey in the preview and at full si
     defer allocator.free(out);
     for ([_]Model{ canon_5d, .q3, .gr3, .{ .a7iv = .compressed }, .{ .a7iv = .lossless }, .zr, phone }) |model| {
         const p = testProfile(switch (model) {
-            .dng => unreachable,
+            .cr2, .cr3, .dng => unreachable,
             .r6 => unreachable, // The next test, because its full size is fixed.
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2485,7 +2549,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
     const size = @sizeOf(@TypeOf(out));
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, phone }, 0..) |model, i| {
         const name: []const u8 = switch (model) {
-            .dng => unreachable,
+            .cr2, .cr3, .dng => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -2630,6 +2694,15 @@ test "R6 specular headroom lifts grey and keeps bright steps distinct" {
     try std.testing.expect(image[0][1] > original[0][1]);
     try std.testing.expect(image[1][1] < image[2][1]);
     try std.testing.expectEqual(original[2], image[2]);
+
+    // Equal headroom must give both CR3 paths the same response.
+    var measured_tables: ProfileTables = undefined;
+    var general_tables: ProfileTables = undefined;
+    _ = try profileJob(&frame, .{}, &measured_tables, &.{}, null);
+    frame.model = .{ .cr3 = .{ .headroom_ev = 0.1 } };
+    frame.camera_profile = measured.cr3;
+    _ = try profileJob(&frame, .{}, &general_tables, &.{}, null);
+    try std.testing.expectEqualSlices(f64, &measured_tables.tone, &general_tables.tone);
 }
 
 test "estimated colour softens bright green without changing warm highlights" {
@@ -2683,7 +2756,7 @@ test "Sony sky stays on the cyan side of blue with either α7 IV layout" {
 
 test "measured profiles preserve As Shot grey without a file or an external profile" {
     const neutral = [3]f64{ 0.5, 1, 0.625 };
-    for (measured.cameras.values ++ [_]measured.Calibration{.{ .matrices = measured.all_sensors }}) |entry| {
+    for (measured.cameras.values) |entry| {
         const p = entry.matrices orelse continue;
         const t = try profileTransform(p, neutral, .{});
         const grey = try t.stages(.{ 0.125, 0.25, 0.15625 });
@@ -2921,7 +2994,7 @@ test "only Q3 previews average noisy colours in linear light after the point cur
     const settings = Settings{ .exposure_ev = 1, .develop = &.{ .contrast = 20 } };
     for ([_]Model{ .q3, .gr3, .{ .a7iv = .lossless }, .zr, phone, five, six }) |model| {
         const p = testProfile(switch (model) {
-            .dng => unreachable,
+            .cr2, .cr3, .dng => unreachable,
             .r6 => "Canon EOS R6 Mark III",
             .canon5d4 => "Canon EOS 5D Mark IV",
             .q3 => "LEICA Q3",
@@ -3410,4 +3483,50 @@ test "Nikon Active D-Lighting preserves sky brightness while recovering river sh
     }
     try std.testing.expect(values[3][1] > values[0][1]);
     try std.testing.expectEqual(values[3], values[4]);
+}
+
+test "Canon Highlight Tone Priority restores one stop before the exposure edit" {
+    var samples = [_]Camera{.{ 3000, 6000, 3750 }};
+    for ([_]Model{ .cr2, .{ .cr3 = .{ .headroom_ev = 0 } } }) |model| {
+        var frame = testFrame(model, &samples, samples.len);
+        frame.neutral = .{ 0.5, 1, 0.625 };
+        frame.camera_profile = measured.cameras.get(model).matrices;
+        var tables: ProfileTables = undefined;
+        const original = try (try profileJob(&frame, .{}, &tables, &.{}, null)).linearPixel(0);
+        frame.baseline = 1;
+        const lifted = try (try profileJob(&frame, .{}, &tables, &.{}, null)).linearPixel(0);
+        for (original, lifted) |a, b| try std.testing.expectApproxEqAbs(2 * a, b, 1e-10);
+        const undone = try (try profileJob(&frame, .{ .exposure_ev = -1 }, &tables, &.{}, null)).linearPixel(0);
+        try std.testing.expectEqual(original, undone);
+    }
+}
+
+test "CR3 estimated colour protects saturated colours without shifting skin at capture exposure" {
+    var samples = [_]Camera{
+        .{ 7000, 10000, 2000 }, .{ 1000, 2600, 6500 }, .{ 3000, 6000, 3750 },
+        .{ 4000, 1500, 850 },   .{ 4500, 5600, 3200 }, .{ 500, 188, 106 },
+    };
+    var frame = testFrame(.{ .cr3 = .{ .headroom_ev = 0 } }, &samples, samples.len);
+    frame.camera_profile = measured.cr3;
+    frame.neutral = .{ 0.5, 1, 0.625 };
+    var tables: ProfileTables = undefined;
+    const plain = try profileJob(&frame, .{}, &tables, &.{}, null);
+    frame.estimated_profile = true;
+    const job = try profileJob(&frame, .{}, &tables, &.{}, null);
+    const yellow = try job.linearPixel(0);
+    const violet = try job.linearPixel(1);
+    try std.testing.expect(yellow[2] > (try plain.linearPixel(0))[2]);
+    try std.testing.expect(violet[0] > (try plain.linearPixel(1))[0]);
+    try std.testing.expect(violet[2] > violet[0] and violet[0] > violet[1]);
+    try std.testing.expectEqual(try plain.linearPixel(2), try job.linearPixel(2));
+    const red = try job.linearPixel(3);
+    const pink = try plain.linearPixel(3);
+    try std.testing.expect(red[1] > pink[1] and red[2] < pink[2]);
+    try std.testing.expectEqual(try plain.linearPixel(4), try job.linearPixel(4));
+    try std.testing.expectEqual(try plain.linearPixel(5), try job.linearPixel(5));
+    var darker = job;
+    darker.ramp *= 0.5;
+    for (0..samples.len) |i| {
+        for (try job.linearPixel(i), try darker.linearPixel(i)) |a, b| try std.testing.expectApproxEqAbs(a, 2 * b, 1e-10);
+    }
 }

@@ -1,30 +1,47 @@
-//! Single-tile R6 III CRX. Lossless planes and the C-RAW low band
+//! Canon CRX. Lossless planes and the C-RAW low band
 //! share the same adaptive Rice predictor and run coding.
 const std = @import("std");
 
 const mosaic = @import("r6_mosaic.zig");
 const craw = @import("r6_craw.zig");
 const Lossless = [4][]const u8;
+const max_width = 12288;
+const Strips = struct {
+    first: Lossless,
+    second: ?Lossless = null,
+};
 pub const Planes = union(enum) {
-    lossless: Lossless,
+    lossless: Strips,
     compressed: craw.Tile,
 };
 
-pub fn parse(tile: []const u8, compressed: bool) !Planes {
-    if (compressed) return .{ .compressed = try craw.parse(tile) };
-    return .{ .lossless = try lossless(tile) };
+pub fn parse(boxes: @import("r6_container.zig").Container) !Planes {
+    if (boxes.tiles != 1 and boxes.tiles != 2) return error.InvalidTile;
+    if (!boxes.compressed) return .{ .lossless = try lossless(boxes.raw, boxes.tiles) };
+    return .{ .compressed = if (boxes.grid) try craw.parse(boxes.raw) else try craw.fixed(boxes.raw, boxes.tiles) };
 }
 
 fn word(bytes: []const u8) u32 {
     return std.mem.readInt(u32, bytes[0..4], .big);
 }
 
-// Tile header, four component/subband header pairs, then four zero
-// bytes. Sizes include byte padding at the end of each component.
-fn lossless(tile: []const u8) !Lossless {
-    if (tile.len < 112 or word(tile) != 0xff010008 or word(tile[4..]) != tile.len - 112 or
-        word(tile[8..]) != 0 or word(tile[108..]) != 0) return error.InvalidTile;
-    var payload = tile[112..];
+// All tile headers precede all payloads. Only the complete header is
+// padded to a multiple of eight bytes.
+fn lossless(data: []const u8, tiles: usize) !Strips {
+    const start = if (tiles == 1) @as(usize, 112) else 216;
+    if (data.len < start or (tiles == 1 and word(data[108..]) != 0)) return error.InvalidTile;
+    var rest = data[start..];
+    const first = try strip(data[0..108], &rest, 0);
+    const second = if (tiles == 2) try strip(data[108..216], &rest, 1) else null;
+    if (rest.len != 0) return error.InvalidTile;
+    return .{ .first = first, .second = second };
+}
+
+fn strip(tile: []const u8, rest: *[]const u8, index: u32) !Lossless {
+    const length = word(tile[4..]);
+    if (word(tile) != 0xff010008 or word(tile[8..]) != index << 16 or length > rest.len) return error.InvalidTile;
+    var payload = rest.*[0..length];
+    rest.* = rest.*[length..];
     var planes: Lossless = undefined;
     for (&planes, 0..) |*data, i| {
         const comp = tile[12 + 24 * i ..];
@@ -48,23 +65,31 @@ pub fn decode(allocator: std.mem.Allocator, planes: Planes) ![]u16 {
     return decodeSensor(allocator, planes, mosaic.sensor_width, mosaic.sensor_height);
 }
 
-pub fn decodeSensor(allocator: std.mem.Allocator, planes: Planes, comptime width: usize, comptime height: usize) ![]u16 {
+pub fn decodeSensor(allocator: std.mem.Allocator, planes: Planes, width: usize, height: usize) ![]u16 {
+    if (width < 2 or width > max_width or height < 2 or height > max_width or (width | height) & 1 != 0) return error.InvalidDimensions;
     const pixels = try allocator.alloc(u16, width * height);
     errdefer allocator.free(pixels);
     const Jobs = struct {
-        data: Lossless,
+        data: Strips,
+        w: usize,
+        h: usize,
         out: []u16,
 
         fn phases(self: *const @This(), _: []void, first: usize, end: usize) !void {
-            for (first..end) |i| try plane(width, height, self.data[i], self.out, i);
+            const span = if (self.data.second != null) self.w / 2 else self.w;
+            for (first..end) |i| {
+                try plane(span, self.h, self.data.first[i], self.out, i, self.w);
+                if (self.data.second) |other| try plane(span, self.h, other[i], self.out[span..], i, self.w);
+            }
         }
     };
     switch (planes) {
         .lossless => |parts| {
-            const jobs = Jobs{ .data = parts, .out = pixels };
-            try @import("raw_blocks.zig").run(void, allocator, 0, parts.len, &jobs, Jobs.phases);
+            if (parts.second != null and width % 4 != 0) return error.InvalidDimensions;
+            const jobs = Jobs{ .data = parts, .out = pixels, .w = width, .h = height };
+            try @import("raw_blocks.zig").run(void, allocator, 0, 4, &jobs, Jobs.phases);
         },
-        .compressed => |tile| try tile.decode(allocator, pixels),
+        .compressed => |tile| try tile.decodeGrid(allocator, pixels, width / 2, height / 2),
     }
     return pixels;
 }
@@ -158,12 +183,13 @@ pub fn signed(u: u32) i32 {
 
 // Decode in RGGB phase order, keeping just the preceding and current
 // rows. The predictor is the median of left, above and the local gradient.
-pub fn plane(comptime width: usize, comptime height: usize, bytes: []const u8, dest: anytype, phase: usize) !void {
+pub fn plane(width: usize, height: usize, bytes: []const u8, dest: anytype, phase: usize, stride: usize) !void {
     const low = @TypeOf(dest[0]) == i32;
     const columns = width / 2;
     var state = Coding{ .stream = .{ .bytes = bytes } };
-    var rows: [2][columns]i32 = undefined;
-    @memset(&rows[1], if (low) 0 else 8192);
+    if (columns > max_width / 2) return error.InvalidDimensions;
+    var rows: [2][max_width / 2]i32 = undefined;
+    @memset(rows[1][0..columns], if (low) 0 else 8192);
     for (0..height / 2) |y| {
         const prev = &rows[1 - y % 2];
         const row = &rows[y % 2];
@@ -189,10 +215,10 @@ pub fn plane(comptime width: usize, comptime height: usize, bytes: []const u8, d
             x += 1;
         }
         if (low) {
-            @memcpy(dest[y * columns ..][0..columns], row);
+            @memcpy(dest[y * columns ..][0..columns], row[0..columns]);
         } else {
-            const start = width * (2 * y + phase / 2) + phase % 2;
-            for (row, 0..) |value, j| dest[start + 2 * j] = @intCast(value);
+            const start = stride * (2 * y + phase / 2) + phase % 2;
+            for (row[0..columns], 0..) |value, j| dest[start + 2 * j] = @intCast(value);
         }
     }
     try state.stream.finish();
@@ -202,13 +228,13 @@ test "lossless CRX handles a zero run, a signed difference and raw phase placeme
     // At the 8192 seed, 0 declines the run. 001 is +1, then 1
     // repeats left. Row two starts with a two-pixel run (11).
     var raw: [4 * 4]u16 = @splat(0);
-    try plane(4, 4, "\x1e", &raw, 3);
+    try plane(4, 4, "\x1e", &raw, 3, 4);
     for (raw, 0..) |value, i| {
         try std.testing.expectEqual(@as(u16, if (i / 4 % 2 == 1 and i % 2 == 1) 8193 else 0), value);
     }
-    try std.testing.expectError(error.BadPadding, plane(4, 4, "\x1f", &raw, 3));
-    try std.testing.expectError(error.BadPadding, plane(4, 4, "\x1e\x00", &raw, 3));
-    try std.testing.expectError(error.Truncated, plane(4, 4, "", &raw, 3));
+    try std.testing.expectError(error.BadPadding, plane(4, 4, "\x1f", &raw, 3, 4));
+    try std.testing.expectError(error.BadPadding, plane(4, 4, "\x1e\x00", &raw, 3, 4));
+    try std.testing.expectError(error.Truncated, plane(4, 4, "", &raw, 3, 4));
 }
 
 test "lossless CRX escape consumes a stop bit and 21 raw bits" {
@@ -219,7 +245,7 @@ test "lossless CRX escape consumes a stop bit and 21 raw bits" {
     var invalid = Stream{ .bytes = &@as([8]u8, @splat(0)) };
     try std.testing.expectError(error.BadCode, invalid.rice(0, 41, 21));
     var raw: [4]u16 = undefined;
-    try std.testing.expectError(error.BadSample, plane(2, 2, "\x00\x00\x00\x00\x00\x40\x80\x00", &raw, 0));
+    try std.testing.expectError(error.BadSample, plane(2, 2, "\x00\x00\x00\x00\x00\x40\x80\x00", &raw, 0, 2));
 }
 
 test "lossless CRX rejects inconsistent sizes, phases and alignment padding" {
@@ -233,14 +259,28 @@ test "lossless CRX rejects inconsistent sizes, phases and alignment padding" {
         }
         tile[112 + i * 8] = 0xc0;
     }
-    const planes = try lossless(&tile);
-    for (planes) |part| try std.testing.expectEqualSlices(u8, "\xc0", part);
+    const planes = try lossless(&tile, 1);
+    for (planes.first) |part| try std.testing.expectEqualSlices(u8, "\xc0", part);
+    // Only the end of the combined header is aligned. Each tile has
+    // its own predictor, but both write to the full sensor stride.
+    var pair = tile[0..108].* ++ tile[0..108].* ++ tile[112..].* ++ tile[112..].*;
+    pair[117] = 1;
+    for (0..4) |phase| pair[248 + phase * 8] = 0x18;
+    const joined = try lossless(&pair, 2);
+    const pixels = try decodeSensor(std.testing.allocator, .{ .lossless = joined }, 8, 2);
+    defer std.testing.allocator.free(pixels);
+    for (pixels, 0..) |v, x| try std.testing.expectEqual(@as(u16, if (x % 8 < 4) 8192 else 8193), v);
+    for (0..pair.len) |end| {
+        if (lossless(pair[0..end], 2)) |_| return error.AcceptedCut else |_| {}
+    }
+    pair[117] = 0;
+    try std.testing.expectError(error.InvalidTile, lossless(&pair, 2));
     for ([_]usize{ 1, 7, 11, 19, 20, 24, 31, 32, 108, 113, tile.len - 1 }) |i| {
         var altered = tile;
         altered[i] ^= 1;
-        if (lossless(&altered)) |_| return error.ExpectedRejection else |_| {}
+        if (lossless(&altered, 1)) |_| return error.ExpectedRejection else |_| {}
     }
-    try std.testing.expectError(error.InvalidTile, lossless(tile[0..111]));
+    try std.testing.expectError(error.InvalidTile, lossless(tile[0..111], 1));
 }
 
 test "lossless CRX runs at the end of a row and truncated escapes" {

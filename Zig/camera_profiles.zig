@@ -14,6 +14,17 @@ pub const all_sensors = Profile{
     .illuminant2 = 21,
 };
 
+// Equal weights for the six measured Canon sensors.
+pub const cr3 = Profile{
+    .matrix1 = .{ 0.83524573, -0.11997833, -0.05849704, -0.52895392, 1.42604166, 0.43563270, -0.11299950, 0.25313494, 0.85608697 },
+    .matrix2 = .{ 0.56562684, -0.01659710, -0.07763448, -0.52588831, 1.21989056, 0.25709878, -0.18270549, 0.29842014, 0.59109647 },
+    .model = "Canon sensors",
+    .forward1 = .{ 0.68678249, 0.14935629, 0.12805808, 0.17874532, 0.95977842, -0.13852374, 0.08579281, -0.61958074, 1.35891052 },
+    .forward2 = .{ 0.88884623, -0.06825053, 0.14360116, 0.37991717, 0.85008961, -0.23000678, 0.05084826, -0.32193485, 1.09620918 },
+    .illuminant1 = 17,
+    .illuminant2 = 21,
+};
+
 // Average the four measured Sony sensors after balancing each to white.
 pub const arw_red = [2]f64{ 0.05, -0.15 };
 pub const arw = Profile{
@@ -94,7 +105,7 @@ const zr_donor = Profile{
     .illuminant2 = 21,
 };
 
-pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, dng, arw, nef };
+pub const Body = enum { r6, canon5d4, q3, gr3, iphone, a7iv, zr, dng, arw, nef, cr2, cr3 };
 
 pub const Calibration = struct {
     // Catalogue identity is a shortlist, never proof a file can be read.
@@ -123,6 +134,8 @@ pub const telephoto = Calibration{ .exposure_ev = -1.0 / 12.0, .warm_cast = 0.5 
 // manufacturer coefficients are distributed. All other pairs use the
 // Apache-2.0 measurements and CC BY 4.0 observer credited above.
 pub const cameras = @import("std").EnumArray(Body, Calibration).init(.{
+    .cr2 = .{ .noise_curve = true, .matrices = all_sensors },
+    .cr3 = .{ .noise_curve = true, .matrices = cr3 },
     .arw = .{
         .model = "ILCE-7",
         .format = "ARW",

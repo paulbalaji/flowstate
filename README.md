@@ -55,6 +55,12 @@ The development version also opens 12-bit and 14-bit NEFs from other Nikon camer
 
 RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet.
 
+**Other Canon CR2 files.** This development version opens more 12-bit and 14-bit full-size RAW files. On some PowerShot files it corrects the curved black corners using the lens data in the photo. Some reduced mRAW and sRAW files also open, including older files from the EOS 5D Mark II, 50D and 1D Mark IV. Where recorded, flowstate restores the stop reserved by Highlight Tone Priority. Otherwise, Standard Auto Lighting Optimizer adds an estimated third of a stop up to ISO 800. When peripheral illumination correction was on, flowstate uses the light falloff recorded in the file where available. Check the white balance and exposure in Develop when Profile says they’re estimated.
+
+**Other Canon CR3 files.** In this development version, flowstate can also read 14-bit RAW and C-RAW stills from the EOS R5, R5 C, R5 Mark II, R6 and R6 Mark II. It uses the main image in Dual Pixel RAW. It keeps the camera’s white balance even when it has to estimate black, and restores the stop reserved by Highlight Tone Priority. It uses the sensor’s recorded white levels for brightness and ignores Auto Lighting Optimizer. Check reds and greens in Develop when Profile says colour and exposure are estimated. When peripheral illumination correction was on, flowstate uses the light falloff recorded in the file where available. It also uses recorded lens data to straighten some wide-angle photos. If it detects a dark rim without usable distortion data, it crops inside the rim. For RAW bursts, extract a single photo on the camera first.
+
+If flowstate can’t read the white balance in a CR2 or CR3, it estimates it from the photo and says so under **Profile**.
+
 On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 
 <details>

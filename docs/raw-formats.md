@@ -14,6 +14,20 @@
 | ARW, original α7 | SR2 levels | File gains, measured α7 III donor with red correction | File Bayer | EXIF dimensions, TIFF rotation | Estimated from the image | File correction packets where present |
 | ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against sensor bounds, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
 
+For other Canon stills, [canon_illumination.zig](../Zig/canon_illumination.zig) reads [PeripheralLighting](https://exiftool.org/TagNames/Canon.html#VignettingCorr) and the radial light samples in MakerNote 0x4015. It scales the radii by recorded pixel pitch and frame size and lifts all three channels together before colour rendering. An off switch, unknown layout or incomplete radial coverage disables the light correction. The measured R6 Mark III and 5D Mark IV paths keep their own calibration.
+
+Some compact cameras store 17 pairs of radii and inward displacements in version 0x8004 of the same lens record. CR3 records such as 0x3060 and 0x3100 give relative changes at uneven radii. The dense 0x3040 grid ends at the corner. Fit displacement with the [R6 model](../Zig/r6_lens.zig) and require an inward, increasing map within one pixel at every knot. Apply illumination before resampling.
+
+Without a usable warp, a steep rise in green at the same radius in three dark CR3 corners suggests the lens does not cover the sensor. Crop inside that rim. This removes the edge but cannot straighten lines.
+
+For CR3 files with separate red and blue corrections, [r6_cr3.zig](../Zig/r6_cr3.zig) checks the dimensions, sampling margin and radial coverage. The non-compact 0x3040 table uses relative shifts in CTMD item 9. The newer 0x5002 layout requires matching samples in items 9 and 14.
+
+For earlier CR2 files, read as-shot gains from ColorData or compact [WBInfo](https://exiftool.org/TagNames/Canon.html#WBInfo). Compact ColorData -3 repeats the black level, avoiding a border sample that includes the photo. Reduced ColorData 6 and 7 store quarter-scale [JFIF chroma differences](https://www.w3.org/Graphics/JPEG/jfif.pdf#page=4) before channel gains.
+
+On general CR2 and CR3 stills, [LightingOpt](https://exiftool.sourceforge.net/TagNames/Canon.html#LightingOpt) identifies Highlight Tone Priority, which reserves one stop at capture. Restore that stop before the exposure edit. Only CR2 estimates a third of a stop for Standard Auto Lighting Optimizer up to ISO 800.
+
+For CR3, use the normal and specular white levels at the recorded sensitivity. As on the R6 Mark III, meter grey against normal white after subtracting black. Apply the ratio of the usable range to that span through the shared tone curve. Earlier ColorData versions can have detail above specular white, so keep the full 14-bit range. Auto Lighting Optimizer changes the JPEG independently of the sensor levels.
+
 Read Zig/raw_develop.zig alongside camera_profiles.zig and raw_noise.zig for precedence. The readers are dng_warp, gr3_dng, iphone_dng, iphone_mosaic, r6_mosaic, r6_identity, r6_container, cr2_ifd, zr_correct and arw2_input. Exposure offsets and lens fits are separate from sensor colour. ISO alone supplies neither.
 
 ## Order for experiments
