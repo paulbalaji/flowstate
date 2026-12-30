@@ -451,7 +451,8 @@ Loupe and the editable RAW preview share one decode after Add. The preview store
 Coarse timestamps, damage or memory pressure prevent reuse. Each RAW preview uses at most 10 MB and shares the [space limit](zig.md#saved-previews) with finished Grid pictures.
 Keep Try's direct reduction. Halving the preview softens fine lines when its short side is odd.
 
-At 100%, Loupe checks for a saved rendering before requesting the full-size preview.
+At 100% and 200%, Loupe requests the full-size preview alongside the saved rendering. A native picture takes precedence whenever both are available.
+From 16 GiB, Loupe requests the next two photos in the same direction, including any saved Fit pictures. Each full-size preview needs a separate reservation. Below 16 GiB it waits for the selected preview before requesting one neighbour. Changing direction cancels reads outside the new path.
 It skips camera previews at Fit, including neighbours, because they cannot show focus at that zoom.
 At Fit, Loupe still prepares nearby photos as you step.
 Loupe can decode the camera picture while it checks the same bytes against the original's digest. It keeps the result only if the digest and file stamp both match.

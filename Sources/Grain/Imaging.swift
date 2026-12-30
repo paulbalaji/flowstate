@@ -661,25 +661,28 @@ package actor Imaging {
         return Preview(image)
     }
 
+    package nonisolated var focusAhead: Int { memory >= 16 << 30 ? 2 : 1 }
+
     @concurrent package nonisolated func prepareLoupe(_ photo: Photo, native: Bool, visible: Bool = true) async {
         guard !photo.needsDetails, !Task.isCancelled else { return }
         if native {
             if loupePreview(photo, native: true) != nil { return }
         } else if await savedLoupe(photo) != nil { return }
         let key = Self.key(photo, "loupe")
-        // Keep large reads and decodes serial with the original. Fit neighbours
-        // can still read their small saved pictures in parallel.
         guard photo.canPreviewInLoupe, native || photo.isRaw, !Task.isCancelled,
               photo.width > 0, photo.height > 0, Double(photo.width) * Double(photo.height) * 24 < Double(memory) / 3,
               !native || Double(photo.width) * Double(photo.height) * 4 <= 260_000_000 else { return }
         await withPhoto(photo, visible ? .screen : .preview, bytesPerPixel: 24) {
-            guard let image = await Self.focusImage(photo, native: native, on: engine) else { return }
+            // Only speculative native reads may overlap. The screen still
+            // goes first, and every neighbour holds its own reservation.
+            let overlap = native && !visible && focusAhead > 1
+            guard let image = await Self.focusImage(photo, native: native, on: overlap ? nil : engine) else { return }
             let frame = Frame(source: key, edits: photo.edits, image: image, kind: photo.isRaw ? .camera : .rendered)
-            remember(frame, at: native ? .native : .fit, limit: native ? 2 : 6)
+            remember(frame, at: native ? .native : .fit, limit: native ? 1 + focusAhead : 6)
         }
     }
 
-    private static func focusImage(_ photo: Photo, native: Bool, on queue: isolated EngineQueue) async -> CGImage? {
+    private static func focusImage(_ photo: Photo, native: Bool, on queue: isolated EngineQueue?) async -> CGImage? {
         let edge = max(photo.width, photo.height)
         guard !Task.isCancelled, let stamp = try? await photo.askStamp(), !stamp.placeholder,
               let data = try? await originalBytes(photo, limit: originalLimit), !Task.isCancelled else { return nil }

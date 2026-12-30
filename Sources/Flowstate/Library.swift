@@ -2037,35 +2037,45 @@ final class Library {
         guard preparing[key] == nil, viewer.loupePreview(photo, native: native) == nil else { return }
         let visible = photo.id == current
         preparing[key] = Task(priority: visible ? .userInitiated : .utility) { [weak self, viewer] in
-            await viewer.prepareLoupe(photo, native: native, visible: visible)
+            if native && !visible && viewer.focusAhead > 1 {
+                // Have Fit available if the key arrives before full detail.
+                async let fit = viewer.savedLoupe(photo)
+                await viewer.prepareLoupe(photo, native: true, visible: false)
+                _ = await fit
+            } else {
+                await viewer.prepareLoupe(photo, native: native, visible: visible)
+            }
             if !Task.isCancelled { self?.preparing[key] = nil }
         }
     }
 
-    // Only the visible focus picture can start the next full-size read.
+    // On smaller Macs, wait for the selected picture before reading ahead.
     func focusVisible(_ photo: Photo) {
         guard current == photo.id, stepping, !develop else { return }
         delayBuild()
-        if !conserveMemory, let next = neighbor(direction) { prepare(next, native: true) }
+        if !conserveMemory, viewer.focusAhead == 1, let next = neighbor(direction) { prepare(next, native: true) }
     }
 
     // Keep a neighbour's in-flight read when it becomes the selected photo.
     func prepareLoupe(_ photo: Photo, native: Bool) async -> Imaging.Preview? {
         guard current == photo.id, !develop, !Task.isCancelled else { return nil }
         var candidates = [photo]
-        if !native && !conserveMemory {
+        let ahead = native && !conserveMemory && viewer.focusAhead > 1
+        if ahead {
+            candidates += [neighbor(direction), neighbor(2 * direction)].compactMap { $0 }
+        } else if !native && !conserveMemory {
             candidates += [neighbor(direction), neighbor(2 * direction), neighbor(-direction)].compactMap { $0 }
         }
         let selected = request(photo, native: native)
         let wanted = candidates.map { request($0, native: native) }
         for (key, job) in preparing {
             if key.native {
-                if key == request(photo, native: true) { continue }
+                if key == request(photo, native: true) || wanted.contains(key) { continue }
             } else if native || wanted.contains(key) { continue }
             job.cancel()
             preparing[key] = nil
         }
-        viewer.discardFocus(except: photo)
+        if !ahead { viewer.discardFocus(except: photo) }
         for candidate in candidates { prepare(candidate, native: native) }
         let job = preparing[selected]
         if native || stepping { delayBuild(after: job) }
