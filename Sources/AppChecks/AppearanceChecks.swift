@@ -4,19 +4,8 @@ import Foundation
 import Grain
 import SwiftUI
 
-// The temporary preferences can still return Glow after a write of Shell. Drive the same
-// environment value as Settings directly, so each drawing uses the appearance it names.
-@MainActor @Observable private final class AppearanceChoice {
-    var value = WorkspaceAppearance.dark
-}
-
-@MainActor private let choice = AppearanceChoice()
-
-@MainActor func choose(_ appearance: WorkspaceAppearance?) { choice.value = appearance ?? .dark }
-
-struct CheckAppearance: ViewModifier {
-    func body(content: Content) -> some View { content.environment(\.workspaceAppearance, choice.value) }
-}
+/// As in Settings. Windows that are open follow at once. Nil goes back to a new user's.
+@MainActor func choose(_ appearance: WorkspaceAppearance?) { UserDefaults.standard.set(appearance?.rawValue, forKey: ChosenAppearance.setting) }
 
 /// The same in Dark, Islands, Shell and Glow, for what is drawn differently in each. One run says what is wrong in all of them.
 @MainActor func inEveryAppearance(_ body: (WorkspaceAppearance) throws -> Void) throws {

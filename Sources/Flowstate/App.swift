@@ -25,18 +25,22 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
     Flowstate.main()
 }
 
-// Test runs must not change the user's settings, nor may the window position
-// that AppKit saves. Both go to the file named after the bundle identifier, which
-// can be a path. Must come before anything reads a setting.
+let checkPrefix = "com.paulbalaji.flowstate.checks."
+func checkIdentifier(_ pid: pid_t) -> String { checkPrefix + String(pid) }
+
+// macOS can treat a path used as a bundle identifier as managed preferences.
+// Give every test process its own ordinary domain, before anything reads a setting.
 @MainActor func keepSettings(in folder: URL) -> Bool {
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let bundle = CFBundleGetMainBundle(), path = folder.appending(path: "Settings").path
-    (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = path
+    let bundle = CFBundleGetMainBundle(), name = checkIdentifier(getpid())
+    (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = name
+    let defaults = UserDefaults.standard
+    defaults.removePersistentDomain(forName: name) // macOS reuses process identifiers.
     // macOS keeps which windows were open for all copies of the app together. After a run without one, the next opened none.
-    CFPreferencesSetAppValue("ApplePersistence" as CFString, false as CFBoolean, path as CFString)
+    CFPreferencesSetAppValue("ApplePersistence" as CFString, false as CFBoolean, name as CFString)
     // Too late if anything has read a setting. Prove it by reading, because a write could land in the user's file.
-    CFPreferencesSetAppValue("testRun" as CFString, true as CFBoolean, path as CFString)
-    return UserDefaults.standard.bool(forKey: "testRun")
+    CFPreferencesSetAppValue("testRun" as CFString, name as CFString, name as CFString)
+    return defaults.string(forKey: "testRun") == name && defaults.synchronize()
 }
 
 /// The open project, or every project to choose from.

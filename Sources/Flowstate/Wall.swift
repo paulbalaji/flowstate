@@ -263,6 +263,7 @@ struct OtherPhotos: View {
     @MainActor static var quiet = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled }
     /// The checks don't wait as long as people do, and count what still runs.
     @MainActor static var pace = 1.0
+    @MainActor static var rest: Duration { .seconds(0.45 * pace) }
     @MainActor private(set) static var running = 0
     @MainActor private(set) static var turns = 0
 
@@ -298,7 +299,7 @@ struct OtherPhotos: View {
         if !shown.isEmpty { withAnimation(Self.back) { shown = [] } }
         guard window == .key, !menu, !Self.quiet() else { return }
         pointer.moved = .now
-        let rest = Duration.seconds(0.45 * Self.pace)
+        let rest = Self.rest
         while pointer.moved.duration(to: .now) < rest {
             guard (try? await Task.sleep(for: rest - pointer.moved.duration(to: .now))) != nil else { return }
         }

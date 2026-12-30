@@ -84,6 +84,7 @@ private let longerChecks = [
             CFPreferencesCopyMultiple(nil, "com.paulbalaji.flowstate" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         }
         guard keepSettings(in: root) else { throw Failure("Cannot keep the settings of a test run apart") }
+        guard checkProcessSettings() else { return 1 }
         // Projects that a check opens belong on a list of their own.
         setenv("FLOWSTATE_HOME", root.appending(path: "Home").path, 1)
         let before = saved()
@@ -93,10 +94,10 @@ private let longerChecks = [
         UserDefaults.standard.set(5, forKey: "canvasShade")
         UserDefaults.standard.synchronize()
         guard AppStorage(wrappedValue: "", marker).wrappedValue == root.lastPathComponent,
-              NSDictionary(contentsOf: root.appending(path: "Settings.plist"))?["canvasShade"] as? Int == 5, saved() == before else {
+              CFPreferencesCopyAppValue("canvasShade" as CFString, checkIdentifier(getpid()) as CFString) as? Int == 5, saved() == before else {
             throw Failure("A test run saves its settings in the user's")
         }
-        print("PASS a test run keeps its settings in its own folder")
+        print("PASS a test run has its own writable settings")
         if controls {
             Watchdog.shared.begin("Held controls")
             print(try checkHeldControls(root))
@@ -390,7 +391,9 @@ private let longerChecks = [
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
         check("New drives leave the destination folder under the pointer") { try checkFolderUnderPointer(root, source: false) }
         check("New drives leave the source folder under the pointer") { try checkFolderUnderPointer(root, source: true) }
-        check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
+        check("Copy keeps the chosen folder, photographer and ticks across windows") { try checkImportCopy(root) }
+        check("Import refuses a copy that does not fit") { try checkImportSpace(root) }
+        check("Import opens with unreadable saved destinations") { try checkDamagedDestinations(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
         for situation in SecondDrive.allCases {
@@ -2269,6 +2272,7 @@ func menuStep(_ name: String) {
 /// Runs in the app that `checkAppMenu` starts. The menu bar only stays up to date while the app's own event loop goes on.
 @MainActor func checkMenu(_ projects: Projects) {
     reportCrashesHere()
+    guard checkProcessSettings() else { exit(1) }
     menuStep("Open project")
     @MainActor func wait(_ failure: @autoclosure () -> String, _ ready: @MainActor () -> Bool) async throws {
         for _ in 0..<100 {
@@ -3308,15 +3312,21 @@ private struct LateField: View {
     return true
 }
 
-@MainActor private func checkImportCopy(_ root: URL) throws -> Bool {
-    guard hasSession else { return false }
-    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Import copy", directoryHint: .isDirectory)
-    let card = base.appending(path: "Card"), full = base.appending(path: "Full card")
-    let start = base.appending(path: "Start", directoryHint: .isDirectory), picked = start.appending(path: "Picked", directoryHint: .isDirectory)
-    for folder in [card.appending(path: "DCIM"), full.appending(path: "DCIM"), picked] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
-    let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
+@MainActor private func importCopyFixture(_ base: URL) throws -> (card: URL, first: URL) {
+    let card = base.appending(path: "Card"), first = base.appending(path: "first.jpg")
+    try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
+    let jpeg = try workspaceJPEG()
     try jpeg.write(to: first)
     for i in 1...3 { try (jpeg + Data([UInt8(i)])).write(to: card.appending(path: "DCIM/\(i).jpg")) }
+    return (card, first)
+}
+
+@MainActor private func checkImportCopy(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: "Import copy", directoryHint: .isDirectory)
+    let (card, first) = try importCopyFixture(base)
+    let start = base.appending(path: "Start", directoryHint: .isDirectory), picked = start.appending(path: "Picked", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
     var stage = try Stage(base.appending(path: "Project"), photo: first)
     let lib = stage.lib
     defer { stage.close() }
@@ -3362,11 +3372,23 @@ private struct LateField: View {
     try stage.click("Import 2 photos")
     try waitFor("The copy did not finish") { lib.job == nil }
     // The project already has the first one.
-    guard try Set(manager.contentsOfDirectory(atPath: picked.path)) == ["2.jpg", "3.jpg"] else {
+    guard try Set(FileManager.default.contentsOfDirectory(atPath: picked.path)) == ["2.jpg", "3.jpg"] else {
         throw Failure("Correcting the photographer's name changes where the photos go")
     }
     guard lib.status.hasPrefix("1 already in "), lib.status.hasSuffix(" · 2 photos copied and checked.") else { throw Failure("Copy does not say what it left out: \(lib.status)") }
+    return true
+}
 
+@MainActor private func checkImportSpace(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: "Import space")
+    let full = base.appending(path: "Full card"), destination = base.appending(path: "Destination")
+    for folder in [full.appending(path: "DCIM"), destination] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
+    try jpeg.write(to: first)
+    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib
+    defer { stage.close() }
+    try lib.project.afterSaves().remember(CardImport.Destination(destination, subfolder: false), for: "")
     // A petabyte that takes no room.
     let huge = full.appending(path: "DCIM/huge.jpg")
     try jpeg.write(to: huge)
@@ -3379,8 +3401,13 @@ private struct LateField: View {
     try waitFor("Import does not say that the photos don't fit") { stage.spoken.texts.contains { $0.hasPrefix("Not enough space") } }
     try stage.click("Import 1 photo")
     guard lib.job == nil, lib.sheet == .ingest, lib.photos.count == before else { throw Failure("Import starts a copy that doesn't fit") }
+    return true
+}
 
-    // Destinations that cannot be read are no reason to keep the photographer out.
+@MainActor private func checkDamagedDestinations(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: "Unreadable destinations")
+    let (card, first) = try importCopyFixture(base)
     let damaged = base.appending(path: "Damaged")
     do { _ = try Project.fixture(at: damaged) }
     var db: OpaquePointer?
@@ -7583,7 +7610,7 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
 
     init(_ view: some View, in window: NSWindow) throws {
         _ = NSApplication.shared
-        let counted = CountedHost(rootView: view.modifier(CheckAppearance()))
+        let counted = CountedHost(rootView: view.modifier(ChosenAppearance()))
         (host, layouts) = (counted, { counted.layouts })
         self.window = window
         window.isReleasedWhenClosed = false
