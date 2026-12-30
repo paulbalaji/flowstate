@@ -2987,7 +2987,7 @@ final class Library {
     func exportAgain() {
         guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), keepTool(), draft == nil else { return }
         guard let previous = previousExport else {
-            exportNotice = "No previous export. Choose a folder."
+            exportNotice = nil
             sheet = .export
             return
         }

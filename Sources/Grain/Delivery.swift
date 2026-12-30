@@ -711,6 +711,36 @@ package struct DeliveryBatch: Sendable {
     package let options: ExportOptions
     fileprivate var existing = 0
 
+    /// Keep the project folder open so a drive change cannot create Exports on a different disk.
+    package struct Suggestion: Sendable {
+        private let parent: DestinationDirectory
+        package let folder: URL
+        package let new: Bool
+
+        @concurrent package static func beside(_ project: URL) async -> Self? {
+            let base = project.deletingLastPathComponent().resolvingSymlinksInPath()
+            let folder = base.appending(path: "Exports", directoryHint: .isDirectory)
+            let files = FileManager.default
+            guard files.isWritableFile(atPath: base.path), let parent = try? DestinationDirectory(base, ejectable: true) else { return nil }
+            var info = stat()
+            let new = lstat(folder.path, &info) != 0
+            guard new ? errno == ENOENT : info.st_mode & S_IFMT == S_IFDIR && files.isWritableFile(atPath: folder.path) else { return nil }
+            return Suggestion(parent: parent, folder: folder, new: new)
+        }
+
+        @concurrent package func confirm() async throws {
+            try Task.checkCancellation()
+            try parent.checkDirectory(folder.deletingLastPathComponent(), during: "export")
+            if new && mkdirat(parent.fileDescriptor, folder.lastPathComponent, 0o755) != 0 && errno != EEXIST {
+                throw Failure("Couldn’t create Exports. Choose another folder.")
+            }
+            var info = stat()
+            guard lstat(folder.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else {
+                throw Failure("The export folder has changed. Choose another folder.")
+            }
+        }
+    }
+
     // Remember the destination and choices, never a selection or an authorisation to replace files.
     package struct Previous: Codable, Sendable {
         fileprivate let location: WriteLocation

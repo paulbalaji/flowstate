@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The first export suggests **Exports** beside the project. flowstate creates the folder only when you click **Export**.
+
 ### Fixed
 
 - Import checks the space needed on each drive again when you connect or disconnect a drive.
