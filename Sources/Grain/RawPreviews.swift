@@ -8,15 +8,28 @@ import os
 // as it stands, but this earlier frame can also take a different edit.
 final class RawPreviews: Sendable {
     private let folder: URL
-    private let pressure = OSAllocatedUnfairLock(initialState: false)
+    private typealias Copy = (key: PreviewKey, stamp: FileStamp, frame: EngineFrame)
+    private let state = OSAllocatedUnfairLock(initialState: (pressure: false, copy: Copy?.none))
     private static let writer = DispatchSemaphore(value: 1)
     private static let limit = 10_000_000
 
     init(_ previews: URL) { folder = previews.appending(path: "Reductions", directoryHint: .isDirectory) }
 
-    func memoryPressure(_ active: Bool) { pressure.withLock { $0 = active } }
+    func memoryPressure(_ active: Bool) {
+        state.withLock {
+            $0.pressure = active
+            if active { $0.copy = nil }
+        }
+    }
 
-    private var available: Bool { !Task.isCancelled && !pressure.withLock { $0 } }
+    // One checked copy, ready for an immediate edit without a disk write.
+    func offer(_ frame: EngineFrame, for photo: Photo, stamp: FileStamp) {
+        guard available, !stamp.coarseTimes else { return }
+        let key = Imaging.key(photo, "loupe")
+        state.withLock { if !$0.pressure { $0.copy = (key, stamp, frame) } }
+    }
+
+    private var available: Bool { !Task.isCancelled && !state.withLock { $0.pressure } }
 
     // Bind the checksum to both the verified original and the settings that
     // precede reduction. No paths or photography metadata in the filename.
@@ -37,8 +50,10 @@ final class RawPreviews: Sendable {
     }
 
     func read(_ photo: Photo, stamp: FileStamp) -> EngineFrame? {
-        guard available, !stamp.placeholder, !stamp.coarseTimes, let url = file(photo),
-              let data = try? Imaging.readCameraFile(url, limit: Self.limit), data.count > 36 else { return nil }
+        guard available, !stamp.placeholder, !stamp.coarseTimes, let url = file(photo) else { return nil }
+        if let copy = state.withLock({ $0.copy }), copy.stamp == stamp, copy.key == Imaging.key(photo, "loupe"),
+           copy.frame.colour == photo.edits.rawColour, (try? FileStamp(photo.url)) == stamp { return copy.frame }
+        guard let data = try? Imaging.readCameraFile(url, limit: Self.limit), data.count > 36 else { return nil }
         let bytes = data.dropLast(32)
         guard checksum(photo, stamp, bytes).elementsEqual(data.suffix(32)), available else { return nil }
         let count = Int(bytes.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })

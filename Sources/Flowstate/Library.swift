@@ -2804,7 +2804,7 @@ final class Library {
                 defer { opening(i + 1) }
                 let file = item.source
                 do {
-                    let photo = try await batch.open(item) { [self] photo in
+                    let photo = try await batch.open(item, viewer: viewer) { [self] photo in
                         if folder == nil { try await discovery?.validateAddition(file) }
                         try Task.checkCancellation()
                         // Between grid refreshes the newest copies are not indexed yet.

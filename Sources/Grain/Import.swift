@@ -277,7 +277,7 @@ extension Imaging {
         }
         let details = try autoreleasepool { try readSource(url, bytes: bytes, photographer: credit, embedded: true) }
         guard try await FileStamp.requireOriginal(url) == stamp else { throw Failure("The original changed during import.") }
-        return details
+        return details.photo
     }
 
     package func finishAdding(_ abandoned: [Photo]? = nil) {
@@ -290,12 +290,14 @@ extension Imaging {
         if folder != nil {
             let hash = try await PhotoBudget.reading(input) { try Self.digest(input) }
             try await Self.copyVerified(input, to: url, expected: hash)
-            return try await read(url, digest: hash, photographer: photographer)
+            return try await read(url, digest: hash, photographer: photographer).photo
         }
-        return try await read(input, digest: nil, photographer: photographer)
+        return try await read(input, digest: nil, photographer: photographer).photo
     }
 
-    func read(_ input: URL, digest: String?, photographer: String) async throws -> Photo {
+    typealias Opened = (photo: Photo, reduced: EngineFrame?)
+
+    func read(_ input: URL, digest: String?, photographer: String) async throws -> Opened {
         let raw = Self.raw.contains(input.pathExtension.lowercased())
         let limit = raw ? Self.originalLimit : Int(memory / 4)
         let bytes = try await PhotoBudget.reading(input, .bytes(limit)) {
@@ -329,7 +331,7 @@ extension Imaging {
         return !sg_camera_tuned(model, "DNG")
     }
 
-    private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil, embedded: Bool) throws -> Photo {
+    private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil, embedded: Bool) throws -> Opened {
         try Task.checkCancellation()
         let digest = PreviewKey.hex(SHA256.hash(data: bytes))
         if let expected, digest != expected { throw Failure("Original changed during import.") }
@@ -345,6 +347,7 @@ extension Imaging {
         let useEmbedded = embedded && !developedSize
         var corrections: sg_lens_corrections?
         let image: CGImage
+        var reduced: EngineFrame?
         if useEmbedded, let source {
             if Self.raw.contains(ext) { try EngineFrame.checkHeader(bytes) }
             let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
@@ -378,7 +381,11 @@ extension Imaging {
                 properties[kCGImagePropertyPixelWidth] = sideways ? frame.height : frame.width
                 properties[kCGImagePropertyPixelHeight] = sideways ? frame.width : frame.height
             }
-            image = try develop(frame.forLoupe(.rawDefaults), edits: .rawDefaults, edge: 2048)
+            let loupe = try frame.forLoupe(.rawDefaults)
+            image = try develop(loupe, edits: .rawDefaults, edge: 2048)
+            // High ISO Loupe can keep a full-size plane. Only pass on a
+            // self-contained reduction already made for the preview.
+            if !frame.needsFit, frame.nativeEdge > 2048 { reduced = loupe }
         } else {
             image = try savedPicture(reducedPicture(decodedPicture(input, data: bytes, readOrientation: false).image, edge: 2048))
         }
@@ -395,7 +402,7 @@ extension Imaging {
         // Ingest has already verified the original and any destination copy.
         photo.requiresLensWarp = corrections?.required ?? false
         if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
-        return photo
+        return (photo, reduced)
     }
 
     // Read the same fields as Add from the bytes being verified, never
@@ -910,7 +917,7 @@ package actor ImportBatch {
         package let url: URL
         let digest: String
         let stamp: FileStamp
-        fileprivate var prepared: Result<Photo, Error>?
+        fileprivate var prepared: Result<Imaging.Opened, Error>?
     }
 
     // Hash the card once for both destinations. A bad drive must not stop
@@ -1119,16 +1126,20 @@ package actor ImportBatch {
         return copy
     }
 
-    package func open(_ item: Original, publish: @MainActor @Sendable (Photo) async throws -> Bool) async throws -> Photo? {
+    package func open(_ item: Original, viewer: Imaging? = nil, publish: @MainActor @Sendable (Photo) async throws -> Bool) async throws -> Photo? {
         try Task.checkCancellation()
-        let photo = if let prepared = item.prepared { try prepared.get() }
+        let opened = if let prepared = item.prepared { try prepared.get() }
                     else { try await engine.read(item.url, digest: item.digest, photographer: photographer) }
         guard let current = try await item.stamp.recheckOriginal(item.url, digest: item.digest) else {
             throw Failure("The file changed during import.")
         }
         if destination != nil { receipts[item.url] = (current, item.digest) }
         try Task.checkCancellation()
+        let photo = opened.photo
         let added = try await publish(photo)
+        if added, let frame = opened.reduced {
+            viewer?.engine.reductions.offer(frame, for: photo, stamp: current)
+        }
         known[photo.id] = photo.digest
         return added ? photo : nil
     }
