@@ -66,8 +66,9 @@ extension Photo {
 }
 
 extension Edits {
-    package var modifiedGroups: Set<EditGroup> {
-        // Imported presets can store explicit zeros in otherwise neutral settings.
+    // Returning a slider to its start or importing a preset can leave explicit
+    // zeros and empty groups. Compare those as absent without changing the saved edit.
+    private var withoutExplicitZeros: Edits {
         var source = self
         if tint == 0 { source.tint = nil }
         if vibrance == 0 { source.vibrance = nil }
@@ -78,7 +79,24 @@ extension Edits {
             channels.primaries = channels.primaries.filter { $0.value != ColourControl() }
             source.colour = channels
         }
-        let request = Request(targets: [], source: source, previous: nil, selected: [], modified: true)
+        return source
+    }
+
+    var forComparison: Edits {
+        var source = withoutExplicitZeros
+        let neutral = Edits.neutralGroups
+        if basic == neutral.basic { source.basic = nil }
+        if curves == neutral.curves { source.curves = nil }
+        if source.colour == neutral.colour { source.colour = nil }
+        if finishing == neutral.finishing { source.finishing = nil }
+        if glow?.glows.isEmpty == true { source.glow = nil }
+        if repairs?.count == 0 { source.repairs = nil }
+        if masks?.isEmpty == true { source.masks = nil }
+        return source
+    }
+
+    package var modifiedGroups: Set<EditGroup> {
+        let request = Request(targets: [], source: withoutExplicitZeros, previous: nil, selected: [], modified: true)
         let names: [String] = (try? request.run()) ?? []
         return Set(names.compactMap(EditGroup.init(rawValue:)))
     }
