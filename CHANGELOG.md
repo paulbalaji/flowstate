@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- **Export** uses the RAW when only that half of a RAW and JPEG pair has edits, including turning Colour Noise off. The preview shows the same source even before the export folder exists.
+- **Export** uses the RAW when only that half of a RAW and JPEG pair has edits, including turning Colour Noise off. The preview shows the same source even before the export folder exists. When both files become JPEGs, the preview shows which gets each filename.
 - **Masks** keeps the whole Limit to menu in view at 820 × 500 when you open the histogram or return with it open.
 - A **RAW and JPEG pair** counts as one photo wherever both files take part, including Picked, Try, Export, Review new photos and the question when quitting during Copy.
 

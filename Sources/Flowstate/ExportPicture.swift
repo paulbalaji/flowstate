@@ -23,6 +23,10 @@ struct ExportPicture: View {
         return outcomes[photo.id] ?? (finished ? .cancelled : .waiting)
     }
 
+    private func output(_ source: String, _ name: String) -> some View {
+        Text(source + " → " + name).lineLimit(1).truncationMode(.middle).help(source + " → " + name)
+    }
+
     private struct Request: Equatable {
         let id: Photo.ID, digest: String, edits: Edits, format: ExportFormat, space: ExportSpace, edge: Int
     }
@@ -66,8 +70,17 @@ struct ExportPicture: View {
                     } catch { if !Task.isCancelled { problem = error.localizedDescription } }
                 }
                 HStack {
-                    if let name = names[photo.id], name != photo.name {
-                        Text(name).lineLimit(1).truncationMode(.middle)
+                    if let name = names[photo.id], options.format == .jpeg, let partner = lib.partner(of: photo), let other = names[partner] {
+                        // Different capture details keep both edits. Otherwise one JPEG comes
+                        // from the camera JPEG, or from the RAW if only it has edits.
+                        if name == other {
+                            output(source.isRaw ? "RAW" : "JPEG", name)
+                        } else {
+                            output("RAW", photo.isRaw ? name : other)
+                            output("JPEG", photo.isRaw ? other : name)
+                        }
+                    } else if let name = names[photo.id], name != photo.name {
+                        Text(name).lineLimit(1).truncationMode(.middle).help(name)
                     }
                     if original { Text("Original RAW · Copies keep the original pixels") }
                     else if let image {
