@@ -13,8 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Masks** sit in a row above their sliders, leaving the photo clear. The smallest window shows five whole sliders. Point at a thumbnail to see the area it covers. At **Fit**, drag on the photo to draw your first linear gradient.
-- **Copy** opens RAW photos faster on the internal drive of Macs with at least 24 GB of memory, even when the card includes JPEGs. The first and last photos open faster in Develop too.
-- **Copy** uses less memory when making previews of high ISO RAWs.
+- On Macs with at least 24 GB of memory, **Copy** can open up to four files at once from the internal drive. This uses more memory. In our test with 92 RAWs and one JPEG, the first photo took about as long to open in Develop and the last took about half the time.
 - **Import** and **Library** count a RAW and JPEG pair as one photo and two files. One tick selects both in Import. If the project already has one file, **Add** brings in the other.
 - Photos in **Import** and **Try** grow to fill each row, with more room for filenames.
 - **Import** shows **Choose files or folders…** once and names the drive you’re waiting for.
@@ -22,9 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Export** suggests an **Exports** folder beside the project the first time. It creates the folder when you click **Export**.
 - **Export** counts existing files before you start. If a file fails, the report opens when you’re free and you can return to it after **Show in Library**.
 - The **Colour Noise** sliders are faster on RAW photos at **Fit** and **100%**.
-- Photos from the Q3 at very high ISO open faster.
-- Adjusting a painted mask on a RAW is faster with **Follow edges** on.
-- Zooming to **100%** is faster after dragging a slider in Develop while the original is opening.
+- Develop prepares Leica Q3 RAWs faster at very high ISO.
+- At **Fit**, Develop can keep opening a RAW while you drag a slider. When you adjust a painted mask with **Follow edges** on, it can reuse the open RAW.
 - Grid and the filmstrip select photos as soon as you press the mouse button. You can hold a ⌘-click or drag several selected photos into a collection.
 - **Fit**, **100%**, **200%**, **Heal** and **Clone** highlight the current choice.
 - When you update a project, you can see the backup date.
@@ -37,7 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - In a narrow Library window, **Before** and both panel buttons stay visible in Loupe, even with **Try** in the toolbar.
 - **Import** checks the space needed on each drive again when you connect or disconnect a drive.
 - **Import** recognises matching undated photos on both drives and reports a second copy only when both drives received photos.
-- A file over 128 MiB no longer slows down the rest of an **Add** from the internal drive.
+- After opening a file over 128 MiB on its own, **Add** can resume opening several files at a time from the internal drive.
 - **Add** reserves enough memory to open a DNG or ARW when it needs the full photo to find its size.
 
 ## [0.11.2] - 2026-12-30
