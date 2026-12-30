@@ -108,15 +108,10 @@ pub fn parse(data: []const u8) !Input {
         !std.mem.eql(u8, try root.read(50706, 1, 4), "\x01\x02\x00\x00"))
         return error.UnsupportedDng;
 
-    // Decline additional calibration and alternate white balance.
-    for (root.rows) |*row| switch (dng.short(row, root.order)) {
-        50706, 50708, 50721, 50722, 50727, 50728, 50730...50732, 50734, 50740, 50778, 50779 => {},
-        50707 => {
-            const version = dng.word(try root.read(50707, 1, 4), .big);
-            if (version < 0x01000000 or version > 0x01020000) return error.UnsupportedDng;
-        },
-        else => |tag| if (!dng.previewTag(tag)) return error.UnsupportedDng,
-    };
+    if (root.find(50707) != null) {
+        const version = dng.word(try root.read(50707, 1, 4), .big);
+        if (version < 0x01000000 or version > 0x01020000) return error.UnsupportedDng;
+    }
     if (!try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21}) or
         !try root.unit(50727, &.{ 1, 1, 1 }) or !try root.unit(50731, &.{1}) or
         !try root.unit(50732, &.{1}) or !try root.unit(50734, &.{1})) return error.UnsupportedDng;
@@ -129,13 +124,9 @@ pub fn parse(data: []const u8) !Input {
 
     const raw = try Ifd.init(data, root.order, dng.word(try root.subIfds(), root.order));
     if (try raw.scalar(254) != 0) return error.UnsupportedDng;
-    // Reject tiles, reordering, linearisation, black deltas and required opcodes.
-    for (raw.rows) |*row| switch (dng.short(row, raw.order)) {
-        254, 256...259, 262, 273, 274, 277...279, 284, 33421, 33422 => {},
-        50711, 50713, 50714, 50717...50720, 50733, 50738, 50829, 51041 => {},
-        51022 => try raw.optionalOpcodes(51022),
-        else => |tag| if (!dng.descriptive(tag)) return error.UnsupportedDng,
-    };
+    try @import("dng_reader.zig").cameraLayout(root, raw, .bayer);
+    try raw.reject(&.{ 324, 325, 51008 });
+    try raw.optionalOpcodes(51022);
     if (try raw.scalar(256) != sensor_width or try raw.scalar(257) != sensor_height or
         !try raw.matches(258, &.{14}) or !try raw.matches(259, &.{7}) or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or
@@ -288,7 +279,7 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     try std.testing.expectError(error.UnsupportedDng, parse(&data));
     data = original;
     data[176] += 1;
-    for ([_]u16{ 700, 51041 }) |tag| {
+    for ([_]u16{ 11, 700, 51041, 52547, 65000 }) |tag| {
         dng.field(&data, 430, .little, tag, 4, 1, 1);
         try std.testing.expectEqualSlices(u8, original[656..], (try parse(&data)).payload);
     }
@@ -300,7 +291,7 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     data[463] = 1;
     _ = try parse(&data);
     for ([_]u16{ 50974, 51008, 51009, 52547 }) |tag| {
-        dng.field(&data, 430, .little, tag, 4, 1, 1);
+        dng.field(&data, 430, .little, tag, 4, 1, 2);
         try std.testing.expectError(error.UnsupportedDng, parse(&data));
     }
     data = original;
@@ -312,7 +303,7 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     try std.testing.expectError(error.InvalidDirectory, parse(&data));
 }
 
-test "GR III ignores descriptive tags but rejects unknown adjustments and unsupported reader versions" {
+test "GR III ignores unused fields but checks orientation and minimum reader version" {
     var data = fixture();
     data[8] += 1;
     @memmove(data[82..166], data[70..154]);
@@ -320,7 +311,7 @@ test "GR III ignores descriptive tags but rejects unknown adjustments and unsupp
     const original = fixture();
     const control = try parse(&original);
     try std.testing.expectError(error.InvalidOffset, parse(data[0..165]));
-    for ([_]u16{ 270, 315, 700, 33723, 34377, 50966, 50973, 51111, 59932 }) |tag| {
+    for ([_]u16{ 11, 270, 315, 700, 33723, 34377, 50966, 50973, 51111, 59932 }) |tag| {
         dng.field(&data, 70, .little, tag, 1, 4, 1);
         const input = try parse(&data);
         try std.testing.expectEqualSlices(u8, control.payload, input.payload);
@@ -329,8 +320,8 @@ test "GR III ignores descriptive tags but rejects unknown adjustments and unsupp
     std.mem.writeInt(u32, data[544..548], 8, .little);
     try std.testing.expectError(error.InvalidOffset, parse(&data));
     @memcpy(data[544..548], original[544..548]);
-    dng.field(&data, 70, .little, 65000, 1, 4, 1);
-    try std.testing.expectError(error.UnsupportedDng, parse(&data));
+    dng.field(&data, 70, .little, 65000, 65535, 0xffffffff, 0xffffffff);
+    _ = try parse(&data);
     dng.field(&data, 70, .little, 274, 3, 1, 6);
     try std.testing.expectError(error.InvalidDirectory, parse(&data));
     @memcpy(data[70..82], data[82..94]);

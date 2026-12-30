@@ -120,26 +120,6 @@ pub fn nefRequiresWarp(data: []const u8) bool {
     return warpInFile(data, true) catch false;
 }
 
-// TIFF and DNG metadata that never selects a sensor layout or colour transform.
-// XMP (including Develop settings), IPTC and Photoshop resources are opaque.
-pub fn descriptive(tag: u16) bool {
-    return switch (tag) {
-        269, 270, 282, 283, 285, 296, 297, 305, 306, 315, 316, 700 => true,
-        18246, 18249, 32781, 33432, 33723, 34377, 34665, 34853, 36867, 36868, 37393, 37510, 40091...40095 => true,
-        50709, 50735, 50736, 50741, 50781, 50827, 50828, 51105 => true, // Camera, lens and original file
-        50941, 50942, 50966...50973, 51089...51091, 51111, 51112, 59932 => true, // Preview settings, digests and padding
-        else => false,
-    };
-}
-
-// Only for IFD0 when the sensor lives in a separate SubIFD.
-pub fn previewTag(tag: u16) bool {
-    return switch (tag) {
-        254, 256...259, 262, 271...274, 277...279, 284, 322...325, 330, 513, 514, 529...532 => true,
-        else => descriptive(tag),
-    };
-}
-
 /// Missing corrections are normal. Keep usable corrections when another fails.
 pub inline fn skipLens(err: anyerror, warning: *bool) @TypeOf(null) {
     if (err != error.MissingTag) warning.* = true;
@@ -185,10 +165,6 @@ pub const Ifd = struct {
         return checkedDirectory(data, order, offset, .standard);
     }
 
-    pub fn versioned(data: []const u8, order: Endian, offset: usize) !Ifd {
-        return checkedDirectory(data, order, offset, .versioned);
-    }
-
     // CTMD and SR2 omit the four-byte next-directory link.
     pub fn packedDirectory(data: []const u8, offset: usize) !Ifd {
         return checkedDirectory(data, .little, offset, .packed_maker);
@@ -198,7 +174,7 @@ pub const Ifd = struct {
         return checkedDirectory(data, order, offset, .canon);
     }
 
-    fn checkedDirectory(data: []const u8, order: Endian, offset: usize, comptime kind: enum { standard, versioned, canon, packed_maker }) !Ifd {
+    fn checkedDirectory(data: []const u8, order: Endian, offset: usize, comptime kind: enum { standard, canon, packed_maker }) !Ifd {
         const count: usize = short(try region(data, offset, 2), order);
         if (count > 1024) return error.InvalidDirectory;
         const linked = kind != .packed_maker;
@@ -209,7 +185,6 @@ pub const Ifd = struct {
         var highest: u16 = 0;
         for (rows, 0..) |*row, i| {
             const tag = short(row, order);
-            if (tag == 0 and kind == .standard) return error.InvalidDirectory;
             // Canon uses zero for both a private tag and an unused slot.
             if (tag == 0 and (kind == .canon or kind == .packed_maker) and std.mem.allEqual(u8, row, 0)) continue;
             if (tag <= highest) {
@@ -345,6 +320,12 @@ pub const Ifd = struct {
 
     // Only skip well-formed, optional corrections on paths with no
     // implementation for this list. Opcode streams are always big-endian.
+    // A specialised camera path must decline transforms it cannot apply.
+    // Never interpret the type, count or pointer of an unrelated field.
+    pub fn reject(self: Ifd, comptime tags: []const u16) !void {
+        for (tags) |tag| if (self.find(tag) != null) return error.UnsupportedDng;
+    }
+
     pub fn optionalOpcodes(self: Ifd, tag: u16) !void {
         const entry = self.find(tag) orelse return;
         const list = try self.read(tag, 7, word(entry[4..], self.order));
@@ -412,6 +393,7 @@ fn q3Layout(data: []const u8) !Q3 {
     // Accept only the verified 60 MP Bayer layout. Do not apply this to
     // linear DNGs or other Q3 resolution modes.
     const raw = try Ifd.init(data, order, word(try main.subIfds(), order));
+    try @import("dng_reader.zig").cameraLayout(main, raw, .bayer);
     if (try raw.scalar(254) != 0 or
         try raw.scalar(256) != 9536 or try raw.scalar(257) != 6344 or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or
@@ -451,7 +433,6 @@ pub fn q3Strip(data: []const u8) ![]const u8 {
     if (!try raw.matches(258, &.{14}) or !try raw.matches(259, &.{7}) or
         try raw.scalar(278) < 6344 or
         raw.find(324) != null or raw.find(325) != null or
-        raw.find(50974) != null or raw.find(50975) != null or raw.find(52547) != null or
         (raw.find(50711) != null and !try raw.matches(50711, &.{1}))) return error.UnsupportedDng;
     const offset = try raw.scalar(273);
     const count = try raw.scalar(279);
@@ -548,14 +529,7 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
     const op = try raw.read(51008, 7, 28);
     if (word(op[20..], .big) != 0 or word(op[24..], .big) != 0) return error.UnsupportedDng;
 
-    for (root.rows) |*row| switch (short(row, order)) {
-        50706...50708, 50721, 50722, 50728, 50730...50732, 50734, 50778, 50779 => {},
-        else => |tag| if (!previewTag(tag)) return error.UnsupportedDng,
-    };
-    for (raw.rows) |*row| switch (short(row, order)) {
-        254, 256...259, 262, 273, 277...279, 284, 33421, 33422, 50711, 50713, 50714, 50717...50720, 50733, 50738, 50780, 50829, 51008, 51022, 51041, 51125 => {},
-        else => |tag| if (!descriptive(tag)) return error.UnsupportedDng,
-    };
+    try root.reject(&.{50727}); // AnalogBalance
     const light1 = short(try root.read(50778, 3, 1), order);
     const light2 = short(try root.read(50779, 3, 1), order);
     const baseline = try root.read(50730, 10, 1);
@@ -1553,6 +1527,8 @@ test "NEF permits green-first Bayer only on older sensor records" {
     try std.testing.expectError(error.UnsupportedNef, nefRaw(root));
     data[120] = 9;
     _ = try nefRaw(root);
+    field(&data, 170, .little, 65000, 3, 1, 0);
+    try std.testing.expectEqual(1, try (try nefRaw(root)).scalar(259));
     field(&data, 170, .little, 259, 3, 1, 1);
     field(&data, 218, .little, 33422, 1, 4, 0x01020001);
     _ = try nefRaw(root);

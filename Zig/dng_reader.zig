@@ -1181,6 +1181,18 @@ fn pixelLayout(root: Ifd, raw: Ifd) !void {
     }
 }
 
+// The measured cameras share the general reader's sample ordering rules.
+// Check only fields that change the pixels, in the directory where they apply.
+pub fn cameraLayout(root: Ifd, raw: Ifd, comptime kind: enum { bayer, linear, canon }) !void {
+    pixelLayout(root, raw) catch return error.UnsupportedDng;
+    if (raw.find(339) != null and !try raw.matches(339, if (kind == .linear) &.{ 1, 1, 1 } else &.{1}))
+        return error.UnsupportedDng;
+    try raw.reject(&.{ 50715, 50716, 51009 }); // Black deltas and OpcodeList2
+    if (kind != .linear) try raw.reject(&.{50712}); // Linearisation
+    try root.reject(&.{ 50729, 50831, 51109, 52529, 52530, 52531 }); // Alternate white, ICC, baseline and third illuminant
+    if (kind != .canon) try root.reject(&.{ 50723, 50724, 50964, 50965 }); // Camera calibration and forward matrices
+}
+
 pub fn checkedProblem(root: Ifd) anyerror {
     const raw = rawDirectory(root) catch return error.CheckedCamera;
     checkScale(raw) catch return error.UnsupportedScale;

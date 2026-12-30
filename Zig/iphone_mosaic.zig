@@ -74,11 +74,10 @@ pub fn parse(data: []const u8) !Input {
     const root = try dng.Ifd.root(data);
     if ((try root.read(50706, 1, 4))[0] != 1 or !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21})) return error.UnsupportedDng;
     const nested = root.find(330) != null;
-    try phone.checkRoot(root, !nested);
+    try phone.checkRoot(root);
     const raw = if (nested) try dng.Ifd.init(data, root.order, dng.word(try root.subIfds(), root.order)) else root;
-    if (nested) for (raw.rows) |*row| {
-        if (!phone.bayerTag(dng.short(row, raw.order))) return error.UnsupportedDng;
-    };
+    try @import("dng_reader.zig").cameraLayout(root, raw, .bayer);
+    try raw.reject(&.{ 273, 279, 51008 });
     if (try raw.scalar(254) != 0 or !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or !try raw.matches(284, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(50710, 1, 3), "\x00\x01\x02") or

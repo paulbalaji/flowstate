@@ -86,15 +86,10 @@ pub fn linearImage(root: Ifd) !Ifd {
         !try raw.matches(50714, &.{ 0, 0, 0 }) or !try raw.matches(50717, &.{ 65535, 65535, 65535 }))
         return error.UnsupportedDng;
 
-    // Decline crops, pre-demosaic opcodes, extra transforms and non-unsigned samples.
-    for (raw.rows) |*row| switch (dng.short(row, raw.order)) {
-        254, 256...259, 262, 277, 284, 322...325, 50712, 50714, 50717, 51041, 51110, 52525 => {},
-        51022 => try raw.optionalOpcodes(51022),
-        274 => if (root.find(274) != null and try Rotation.fromRoot(raw) != try Rotation.fromRoot(root)) return error.UnsupportedDng,
-        317 => if (!try raw.matches(317, &.{1})) return error.UnsupportedDng,
-        339 => if (!try raw.matches(339, &.{ 1, 1, 1 })) return error.UnsupportedDng,
-        else => |tag| if (!dng.descriptive(tag)) return error.UnsupportedDng,
-    };
+    try @import("dng_reader.zig").cameraLayout(root, raw, .linear);
+    try raw.reject(&.{ 273, 279, 50719, 50720, 50829, 51008, 51125 });
+    try raw.optionalOpcodes(51022);
+    if (raw.find(274) != null and root.find(274) != null and try Rotation.fromRoot(raw) != try Rotation.fromRoot(root)) return error.UnsupportedDng;
     return raw;
 }
 
@@ -104,23 +99,10 @@ pub export fn sg_iphone_profile_model(bytes: [*]const u8, len: usize) ?[*:0]cons
     return (@import("iphone_mosaic.zig").parse(bytes[0..len]) catch return null).model.ptr;
 }
 
-// A Bayer image may store its tiles directly in IFD0 instead of a SubIFD.
-pub fn checkRoot(root: Ifd, inline_bayer: bool) !void {
-    for (root.rows) |*row| switch (dng.short(row, root.order)) {
-        50707 => {
-            const version = dng.word(try root.read(50707, 1, 4), .big);
-            if (version < 0x01000000 or version > 0x01070000) return error.UnsupportedDng;
-        },
-        50706, 50708, 50721, 50722, 50727, 50728, 50730, 50732, 50778, 50779, 50935, 50936, 50940 => {},
-        else => |tag| if (!dng.previewTag(tag) and !(inline_bayer and bayerTag(tag))) return error.UnsupportedDng,
-    };
-}
-
-pub fn bayerTag(tag: u16) bool {
-    return switch (tag) {
-        254, 256...259, 262, 274, 277, 284, 322...325, 33421, 33422, 50710, 50711, 50713, 50714, 50717...50720, 50733, 50738, 50780, 50829, 51022, 51041, 51125 => true,
-        else => dng.descriptive(tag),
-    };
+pub fn checkRoot(root: Ifd) !void {
+    if (root.find(50707) == null) return;
+    const version = dng.word(try root.read(50707, 1, 4), .big);
+    if (version < 0x01000000 or version > 0x01070000) return error.UnsupportedDng;
 }
 
 pub fn parse(data: []const u8) !Input {
@@ -130,7 +112,7 @@ pub fn parse(data: []const u8) !Input {
         (try root.read(50706, 1, 4))[0] != 1 or
         !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21}))
         return error.UnsupportedDng;
-    try checkRoot(root, false);
+    try checkRoot(root);
 
     var input: Input = undefined;
     input.iso = dng.sensitivity(root) catch 0;

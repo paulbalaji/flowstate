@@ -41,7 +41,7 @@ const Digest = struct {
     // default. A mask is another image, even when Develop ignores it.
     fn directory(self: *Digest, data: []const u8, offset: usize, dir: Dir) anyerror!void {
         const order = self.order;
-        const ifd = if (dir == .ricoh) try dng.Ifd.versioned(data, order, offset) else try dng.Ifd.init(data, order, offset);
+        const ifd = try dng.Ifd.init(data, order, offset);
         const image = dir == .sensor or dir == .auxiliary or (dir == .root and offset == self.sensor);
         try self.add(&.{@backingInt(dir)});
         for (ifd.rows) |*row| {
@@ -106,7 +106,7 @@ const Digest = struct {
                         34853, 40965, 50933 => {
                             if (dir != .root or tag != 34853 or kind != 4 or n != 1) return error.UnknownPointer;
                             // GPS is descriptive. Do not skip unknown GPS extensions.
-                            const gps = try dng.Ifd.versioned(data, order, ptr);
+                            const gps = try dng.Ifd.init(data, order, ptr);
                             if (gps.rows.len > 32 or gps.next() != 0) return error.InvalidGPS;
                             for (gps.rows) |*item| if (short(item, order) > 31) return error.InvalidGPS;
                             continue;

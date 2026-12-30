@@ -39,21 +39,12 @@ fn canonIfd(data: []const u8, comptime five: bool) !Ifd {
         !root.isCamera(name[0 .. name.len - 1]) or
         !std.mem.eql(u8, try root.read(50706, 1, 4), if (five) "\x01\x04\x00\x00" else "\x01\x07\x00\x00")) return error.UnsupportedDng;
 
-    for (root.rows) |*row| switch (dng.short(row, root.order)) {
-        50706...50708, 50721...50724, 50727, 50728, 50730...50732, 50734, 50739, 50740, 50778, 50779, 50931, 50932, 50936...50939, 50964, 50965, 50981, 50982, 51041 => {},
-        else => |tag| if (!dng.previewTag(tag)) return error.UnsupportedDng,
-    };
     const children = try root.subIfds();
     const raw = try Ifd.init(data, root.order, dng.word(children, root.order));
 
-    // Only the measured tiled layout. Exclude strips, reordered rows,
-    // linearisation, masked areas and earlier opcode lists.
-    for (raw.rows) |*row| switch (dng.short(row, raw.order)) {
-        254, 256...259, 262, 274, 277, 284, 322...325, 33421, 33422 => {},
-        50710, 50711, 50713, 50714, 50717...50720, 50733, 50738, 50780, 50829, 51041 => {},
-        51022 => if (five) try raw.optionalOpcodes(51022),
-        else => |tag| if (!dng.descriptive(tag)) return error.UnsupportedDng,
-    };
+    try @import("dng_reader.zig").cameraLayout(root, raw, .canon);
+    try raw.reject(&.{ 273, 279, 51008 });
+    if (five) try raw.optionalOpcodes(51022);
 
     const width = if (five) cr2.sensor_width else sensor_width;
     const height = if (five) cr2.sensor_height else sensor_height;
@@ -134,10 +125,6 @@ fn pedestal(raw: Ifd) !u16 {
 }
 
 fn readCalibration(root: Ifd, levels: Levels) !Calibration {
-    for (root.rows) |*row| switch (dng.short(row, root.order)) {
-        50729, 52530 => return error.UnsupportedDng, // AsShotWhiteXY or CameraCalibration3
-        else => {},
-    };
     if (!try root.unit(50727, &.{ 1, 1, 1 })) return error.UnsupportedDng;
     const first = try rationals(root, 50723, i32, 9);
     const second = try rationals(root, 50724, i32, 9);

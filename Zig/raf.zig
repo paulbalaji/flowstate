@@ -270,7 +270,7 @@ pub const Sensor = struct {
 fn exposure(photo: tiff.Ifd) !f64 {
     const note = try tiff.cameraSetting(photo.values(37500, 7)) orelse return 0;
     if (note.len < 12 or !std.mem.startsWith(u8, note, "FUJIFILM")) return error.DamagedFile;
-    const maker = try tiff.Ifd.versioned(note, .little, tiff.word(note[8..], .little));
+    const maker = try tiff.Ifd.init(note, .little, tiff.word(note[8..], .little));
     return development(maker.rows);
 }
 

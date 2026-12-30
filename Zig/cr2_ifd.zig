@@ -617,7 +617,7 @@ test "Canon CR2 reads a MakerNote with a populated tag zero record" {
     tiff.field(&data, 10, .little, 0xe0, 3, 17, 84);
     const m = try Ifd.canonMakerNote(&data, .little, 8);
     try std.testing.expectEqual(34, (try m.read(0xe0, 3, 17)).len);
-    try std.testing.expectError(error.InvalidDirectory, Ifd.init(&data, .little, 8));
+    _ = try Ifd.init(&data, .little, 8); // An unused tag zero is opaque outside the MakerNote.
     data[26] = 19;
     _ = try Ifd.canonMakerNote(&data, .little, 8);
 }
