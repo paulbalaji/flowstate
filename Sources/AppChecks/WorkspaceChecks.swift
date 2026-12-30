@@ -1568,7 +1568,8 @@ private enum Interruption { case cancel, abandon, move }
     Task { release = await lib.viewer.startPhoto(screen, .screen) }
     try waitFor("No screen reservation") { release != nil }
     defer { release?() }
-    try CardImport.$testDrives.withValue([input, out]) { try stage.click("Import 3 photos") }
+    lib.importDraft?.testDrives = [input, out]
+    try stage.click("Import 3 photos")
     try waitFor("Import did not pause: \(stage.state)") { lib.visible.count == (copy ? 2 : 4) && stage.spoken.contains("Stop") || lib.job == nil }
     if !copy {
         try stage.sendKey(0, "a", .command)
@@ -3816,29 +3817,28 @@ private struct LateField: View {
     }
     func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
     func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int) throws {
-        try CardImport.$testDrives.withValue([source, main, spare]) {
-            try stage.open(source.deletingLastPathComponent(), photoCountLabel(new, verb: "Import"))
-            try stage.click("Copy")
-            lib.importDraft?.picked = first
-            lib.importDraft?.second = second
-            @MainActor func line(_ folder: URL) -> String? {
-                stage.spoken.texts.first { $0.hasPrefix("To \(folder.folderLabel)\n") && !$0.contains("Checking") }
-            }
-            try waitFor("No copy estimates: \(stage.spoken.texts)") {
-                stage.spoken.texts.contains { $0.hasPrefix("Selected \(photoCountLabel(selected)), ") } &&
-                    line(first) != nil && line(second) != nil
-            }
-            guard line(first)?.contains("\n\(photoCountLabel(a)), ") == true,
-                  line(second)?.contains("\n\(photoCountLabel(b)), ") == true else {
-                throw Failure("Expected \(a) and \(b) copies, got \(line(first) ?? "none") and \(line(second) ?? "none")")
-            }
-            if selected == 1 {
-                let bytes = try names(source).reduce(0) { try $0 + Data(contentsOf: source.appending(path: $1)).count }
-                let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
-                guard line(first)?.contains("1 photo, " + size) == true else { throw Failure("The estimate leaves out the sidecar") }
-            }
-            try stage.click("Library")
+        try stage.open(source.deletingLastPathComponent(), photoCountLabel(new, verb: "Import"))
+        try stage.click("Copy")
+        lib.importDraft?.testDrives = [source, main, spare]
+        lib.importDraft?.picked = first
+        lib.importDraft?.second = second
+        @MainActor func line(_ folder: URL) -> String? {
+            stage.spoken.texts.first { $0.hasPrefix("To \(folder.folderLabel)\n") && !$0.contains("Checking") }
         }
+        try waitFor("No copy estimates: \(stage.spoken.texts)") {
+            stage.spoken.texts.contains { $0.hasPrefix("Selected \(photoCountLabel(selected)), ") } &&
+                line(first) != nil && line(second) != nil
+        }
+        guard line(first)?.contains("\n\(photoCountLabel(a)), ") == true,
+              line(second)?.contains("\n\(photoCountLabel(b)), ") == true else {
+            throw Failure("Expected \(a) and \(b) copies, got \(line(first) ?? "none") and \(line(second) ?? "none")")
+        }
+        if selected == 1 {
+            let bytes = try names(source).reduce(0) { try $0 + Data(contentsOf: source.appending(path: $1)).count }
+            let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+            guard line(first)?.contains("1 photo, " + size) == true else { throw Failure("The estimate leaves out the sidecar") }
+        }
+        try stage.click("Library")
     }
     let shots = try folder(base, "Card 2/DCIM")
     let old = try (1...5).map { try cardPhoto(shots.appending(path: "s\($0).jpg"), 200 + $0, xmp: $0 == 1) }

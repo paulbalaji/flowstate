@@ -27,6 +27,8 @@ struct ImportMode: Equatable {
 /// The project keeps the choices and the scan, even without a window.
 @MainActor @Observable final class ImportDraft {
     let selection = ImportSelection()
+    // SwiftUI can start the estimate after the check that chose the folders has left its task.
+    @ObservationIgnored var testDrives = [URL]()
     var source = URL.picturesDirectory
     var picked: URL?
     var addingPerson = false
@@ -290,8 +292,10 @@ struct ImportWorkspace: View {
             shortage = nil
             space = [:]
             guard let destination else { return }
-            let estimates = await CardImport.space(selection.selectedFiles, first: destination, second: draft.second,
-                                                   photographer: subfolder, known: selection.known)
+            let estimates = await CardImport.$testDrives.withValue(draft.testDrives) {
+                await CardImport.space(selection.selectedFiles, first: destination, second: draft.second,
+                                       photographer: subfolder, known: selection.known)
+            }
             guard !Task.isCancelled else { return }
             space = estimates
             shortage = room.folders.compactMap { estimates[$0]?.shortage(in: $0) }.first
@@ -517,10 +521,12 @@ struct ImportWorkspace: View {
     private func submit() {
         guard !selection.scanning, selection.selectedCount > 0, lib.job == nil else { return }
         guard !copy || destination != nil && shortage == nil else { return }
-        lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? draft.second : nil,
-                   subfolder: subfolder,
-                   listed: selection.files, known: selection.known, others: selection.others,
-                   photographer: credit, reviewing: draft.reviewing, saved: saved, tracking: draft.track && !copy ? draft.trackable : nil)
+        CardImport.$testDrives.withValue(draft.testDrives) {
+            lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? draft.second : nil,
+                       subfolder: subfolder,
+                       listed: selection.files, known: selection.known, others: selection.others,
+                       photographer: credit, reviewing: draft.reviewing, saved: saved, tracking: draft.track && !copy ? draft.trackable : nil)
+        }
         guard lib.job != nil else { return }
         if !draft.reviewing, lib.importCards.isEmpty {
             lib.recentSources = [draft.source] + lib.recentSources.filter { $0 != draft.source }.prefix(2)

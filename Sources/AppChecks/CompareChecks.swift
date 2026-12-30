@@ -377,7 +377,8 @@ import SQLite3
         try waitFor("Copy does not start in the last folder") { spoken.texts.contains { $0.hasPrefix("To " + two.folderLabel + "\n") } }
         // As from a card. The check has no removable drive.
         lib.importCards = [card]
-        try CardImport.$testDrives.withValue([card, copies]) { try stage.click("Import 2 photos") }
+        lib.importDraft?.testDrives = [card, copies]
+        try stage.click("Import 2 photos")
         let label = stacks ? "Add 2 photos to 1 stack" : "Stack 1 burst (5 shots)"
         try offered(label, "The second half")
         guard spoken.texts.contains(where: { $0 == "3 already in One \(minute) · 2 photos copied and checked." }) else {
