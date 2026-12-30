@@ -83,6 +83,31 @@ pub fn shorts(tiff: Bytes, tag: u16) !Bytes {
     return variable(tiff, tag, 3);
 }
 
+// LightingOpt starts with its size in bytes. On and Enhanced both
+// reserve one stop of sensor headroom. The mode is not an EV count.
+pub fn highlightPriority(maker: Bytes) bool {
+    const lighting = variable(maker, 0x4018, 4) catch return false;
+    if (lighting.len < 16 or le32(lighting) != lighting.len) return false;
+    return switch (le32(lighting[12..])) {
+        1, 2 => true,
+        else => false,
+    };
+}
+
+test "CR3 Highlight Tone Priority checks the mode and the declared lighting record" {
+    var maker: [24 + 56]u8 = @splat(0);
+    @memcpy(maker[0..22], "II*\x00\x08\x00\x00\x00\x01\x00\x18\x40\x04\x00\x0e\x00\x00\x00\x18\x00\x00\x00");
+    maker[24] = 56;
+    for (0..4) |mode| {
+        maker[36] = @intCast(mode);
+        try std.testing.expectEqual(mode == 1 or mode == 2, highlightPriority(&maker));
+    }
+    maker[36] = 1;
+    try std.testing.expect(!highlightPriority(maker[0 .. maker.len - 1]));
+    maker[24] = 12;
+    try std.testing.expect(!highlightPriority(&maker));
+}
+
 fn variable(tiff: Bytes, tag: u16, kind: u16) !Bytes {
     const rows = try slice(tiff, 10, 12 * @as(usize, le16(try slice(tiff, 8, 2))));
     var i: usize = 0;

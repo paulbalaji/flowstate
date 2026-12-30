@@ -34,7 +34,7 @@ pub fn fromContainer(boxes: container.Container) !Frame {
             .neutral = camera.neutral,
             .levels = camera.levels,
             .rotation = camera.rotation,
-            .baseline = 0,
+            .baseline = if (container.highlightPriority(boxes.cmt3)) 1 else 0,
             .diagonal = @splat(1),
             .signature = "",
         },

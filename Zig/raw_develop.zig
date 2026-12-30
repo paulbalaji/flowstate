@@ -1103,9 +1103,10 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     // the existing response for other sensor ranges.
     const estimated_arw = estimated and frame.model == .arw and frame.model.arw.standard_black;
     profileTone(calibration.exposure_ev + offset, estimated_arw, response);
-    // Only the DNG baseline comes from the file. Keep the comparison
-    // profiles' exposure assumptions out of our camera calibration.
+    // Keep comparison profiles' exposure assumptions out of our calibration.
+    // Highlight Tone Priority is a capture adjustment, like an exposure edit.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
+    const exposure = if (frame.model == .cr3) frame.baseline else baseline;
     var job = sdr.Render{
         .camera = frame.colour.storage,
         .averages = frame.colour.averages,
@@ -1125,7 +1126,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
             } else .{ .soften_white = calibration.warm_cast },
         },
         .transform = try cameraTransform(frame, edits),
-        .ramp = @exp2(baseline + edits.exposure_ev),
+        .ramp = @exp2(exposure + edits.exposure_ev),
         .treatment = .prophoto,
         .response = response,
         .soften_green = estimated,
@@ -3363,4 +3364,18 @@ test "estimated Sony shadows keep red away from orange without changing bright r
     const other = try profileJob(&frame, .{}, &lifted, &.{}, null);
     try std.testing.expectEqual(try plain.linearPixel(0), try other.linearPixel(0));
     try std.testing.expectEqualSlices(f64, &base.tone, &lifted.tone);
+}
+
+test "Canon Highlight Tone Priority restores one stop before the exposure edit" {
+    var samples = [_]Camera{.{ 3000, 6000, 3750 }};
+    var frame = testFrame(.cr3, &samples, samples.len);
+    frame.neutral = .{ 0.5, 1, 0.625 };
+    frame.camera_profile = measured.cr3;
+    var tables: ProfileTables = undefined;
+    const original = try (try profileJob(&frame, .{}, &tables, &.{}, null)).linearPixel(0);
+    frame.baseline = 1;
+    const lifted = try (try profileJob(&frame, .{}, &tables, &.{}, null)).linearPixel(0);
+    for (original, lifted) |a, b| try std.testing.expectApproxEqAbs(2 * a, b, 1e-10);
+    const undone = try (try profileJob(&frame, .{ .exposure_ev = -1 }, &tables, &.{}, null)).linearPixel(0);
+    try std.testing.expectEqual(original, undone);
 }
