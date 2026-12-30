@@ -132,7 +132,7 @@ struct WorkspaceLight: View {
     let still: WorkspaceStill
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
-    @ViewState private var light: (picture: Picture, image: CGImage)?
+    @ViewState private var light: CGImage?
 
     private struct Sample: Equatable {
         let picture: Picture?
@@ -162,9 +162,9 @@ struct WorkspaceLight: View {
                     let stage = shell ? window : source.stage.map { area[$0] } ?? window
                     let sample = Sample(picture: picture, size: area.size, stage: stage)
                     ZStack(alignment: .topLeading) {
-                        if let light, light.picture == picture {
+                        if picture != nil, let light {
                             let rect = source.zoom.map { area[$0] } ?? window
-                            Image(decorative: light.image, scale: 1).resizable()
+                            Image(decorative: light, scale: 1).resizable()
                                 .frame(width: rect.width, height: rect.height)
                                 .offset(x: rect.minX, y: rect.minY)
                         } else {
@@ -174,8 +174,8 @@ struct WorkspaceLight: View {
                     }
                     .task(id: sample) {
                         guard !Task.isCancelled else { return }
-                        if light?.picture != picture || picture == nil { light = nil; still.sample = nil }
-                        guard let picture else { return }
+                        // Leave the old light in place until the new one is ready or both reads have failed.
+                        guard let picture else { light = nil; still.sample = nil; return }
                         let result = await Self.load(size: sample.size, stage: stage, shell: shell) {
                             if case .card(let urls, _) = picture, let card {
                                 var images = [CGImage]()
@@ -190,7 +190,7 @@ struct WorkspaceLight: View {
                             return [try await lib.viewer.thumbnail(proof).image]
                         }
                         guard !Task.isCancelled else { return }
-                        light = result.map { (picture, $0.panel) }
+                        light = result?.panel
                         still.sample = result.map { (proof?.id, appearance, $0.edge, $0.floating) }
                     }
                 }
@@ -369,7 +369,6 @@ extension WorkspaceAppearance {
 }
 
 struct PhotoRim: View {
-    let photo: Photo.ID
     var width: CGFloat = 2
     @Environment(WorkspaceStill.self) private var light: WorkspaceStill?
     @Environment(\.workspaceAppearance) private var appearance
@@ -381,7 +380,7 @@ struct PhotoRim: View {
         ZStack {
             if contrast == .increased {
                 shape.strokeBorder(.white, lineWidth: width)
-            } else if !solid, let sample = light?.sample, sample.photo == photo, sample.appearance == appearance {
+            } else if !solid, let sample = light?.sample, sample.appearance == appearance {
                 let colour = Image(decorative: sample.image, scale: 1).resizable()
                 if appearance == .glow {
                     colour.mask {
@@ -402,7 +401,7 @@ struct PhotoRim: View {
 
 struct PhotoMount: ViewModifier {
     static let underline = Color(white: 187 / 255)
-    let current: Photo.ID?
+    let current: Bool
     var selected = true
     var range = false
     @Environment(\.workspaceAppearance) private var appearance
@@ -413,11 +412,11 @@ struct PhotoMount: ViewModifier {
         content
             .background(appearance.mount(selected: selected), in: shape)
             .overlay {
-                if let current { PhotoRim(photo: current) }
+                if current { PhotoRim() }
                 else if contrast == .increased { shape.strokeBorder(.white, lineWidth: 1) }
             }
             .overlay(alignment: .bottom) {
-                if range && current == nil { Self.underline.frame(height: 1).padding(.horizontal, appearance.mountRadius) }
+                if range && !current { Self.underline.frame(height: 1).padding(.horizontal, appearance.mountRadius) }
             }
             .contentShape(Rectangle())
     }

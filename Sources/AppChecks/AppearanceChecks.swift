@@ -40,6 +40,7 @@ private final class FineWindow: PointerWindow {
     var option = Option.none { didSet { Contrast.shared.increased = option == .strong } }
     @ObservationIgnored private let before = Contrast.shared.increased
     @ObservationIgnored var light: WorkspaceStill?
+    @ObservationIgnored var lostLight = false
 
     func restore() { Contrast.shared.increased = before }
 
@@ -54,7 +55,10 @@ private final class FineWindow: PointerWindow {
     struct Light: View {
         let around: Surroundings
         @Environment(WorkspaceStill.self) private var still
-        var body: some View { Color.clear.onAppear { around.light = still } }
+        var body: some View {
+            Color.clear.onAppear { around.light = still }
+                .onChange(of: still.sample == nil) { _, missing in if missing { around.lostLight = true } }
+        }
     }
 }
 
@@ -290,7 +294,9 @@ private extension Drawing {
     defer { seen.close() }
     try seen.inEach("Library") {
         try seen.sameLayout("Library")
+        seen.around.lostLight = false
         try seen.read("Library")
+        guard !seen.around.lostLight else { throw Failure("The panels went grey between photos") }
         try seen.focus("Search photos") { try stage.clickField("Search photos") }
         try window.click(CGPoint(x: seen.host.bounds.midX, y: 200))
         try waitFor("The search field keeps the keyboard") { !(window.firstResponder is NSTextView) }

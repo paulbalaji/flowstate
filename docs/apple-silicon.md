@@ -459,7 +459,8 @@ When a RAW is open and there is no memory pressure, one cold thumbnail can decod
 
 Shell and Glow soften a 64 × 40 thumbnail on the CPU. Glow also spreads its edges across a 160 × 100 grid at Fit.
 Both blur in linear RGB and draw one still. This keeps shader compilation out of a decoration that could otherwise quit the app.
-If a preview fails, the window tries once more after 150 ms. A missing photo leaves the background in place.
+The panels and current photo’s rim keep their light until the new preview arrives, so they never flash grey between photos.
+If a preview fails, the window tries once more after 150 ms. A second failure or an empty selection brings back the background.
 
 ### Releasing a slider
 
