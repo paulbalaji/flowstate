@@ -50,8 +50,8 @@ fn strip(tile: []const u8, rest: *[]const u8, index: u32) !Lossless {
         const pad = flags & 7;
         if (word(comp) != 0xff020008 or word(comp[8..]) != (0x08000000 | i << 28) or
             word(comp[12..]) != 0xff030008 or word(comp[16..]) != size or
-            flags & ~@as(u32, 7) != 0x00200000 or size % 8 != 0 or size <= pad or
-            size > payload.len) return error.InvalidComponent;
+            size % 8 != 0 or size <= pad or size > payload.len) return error.InvalidComponent;
+        if (flags & ~@as(u32, 7) != 0x00200000) return error.InvalidQuantiser;
         const end = size - pad;
         for (payload[end..size]) |byte| if (byte != 0) return error.BadPadding;
         data.* = payload[0..end];
@@ -259,6 +259,9 @@ test "lossless CRX rejects inconsistent sizes, phases and alignment padding" {
         }
         tile[112 + i * 8] = 0xc0;
     }
+    var unknown = tile;
+    unknown[33] = 0x28;
+    try std.testing.expectError(error.InvalidQuantiser, lossless(&unknown, 1));
     const planes = try lossless(&tile, 1);
     for (planes.first) |part| try std.testing.expectEqualSlices(u8, "\xc0", part);
     // Only the end of the combined header is aligned. Each tile has

@@ -101,7 +101,8 @@ fn colourData(color: []const u8) !Colour {
         48 => .{ .words = 3778, .gains = 105, .black = 636 },
         64 => .{ .words = 4528, .gains = 105, .black = 656 },
         65, 66 => .{ .words = 3778, .gains = 105, .black = 656 },
-        else => return error.UnsupportedColorData,
+        0, 0xffff => return error.UnsupportedColorData,
+        else => return error.UnsupportedVersion,
     };
     if (color.len != layout.words * 2) return error.UnsupportedColorData;
     return layout;
@@ -149,7 +150,10 @@ pub fn read(boxes: cr3.Container) !Identity {
     const maker = boxes.cmt3;
     const iso = if (exif.len == 0) 0 else try dng.cameraIso(dng.Ifd.init(exif, .little, 8) catch return error.DamagedFile);
     const orientation = if (boxes.cmt1.len == 0) null else try dng.cameraSetting(Rotation.fromRoot(dng.Ifd.root(boxes.cmt1) catch return error.DamagedFile));
-    const levels = if (boxes.color.len == 0) null else sensorLevels(boxes.color, iso) catch return error.DamagedFile;
+    const levels = if (boxes.color.len == 0) null else sensorLevels(boxes.color, iso) catch |err| switch (err) {
+        error.UnsupportedVersion => return err,
+        else => return error.DamagedFile,
+    };
     const neutral = if (boxes.color.len == 0) null else asShot(boxes.color) catch return error.DamagedFile;
     const model = if (maker.len == 0) null else cr3.optionalField(maker, 0x10, 4, 1) catch return error.DamagedFile;
     const id = if (model) |v| dng.word(v, .little) else null;
@@ -166,6 +170,16 @@ pub fn read(boxes: cr3.Container) !Identity {
         .levels = levels orelse .{ .iso = iso, .black = 0, .white = 16383 },
         .rotation = orientation orelse .none,
     };
+}
+
+test "CR3 unknown ColorData versions are unsupported, broken known ones are damaged" {
+    var boxes = std.mem.zeroes(cr3.Container);
+    boxes.color = &.{ 67, 0, 1, 0 };
+    try std.testing.expectError(error.UnsupportedVersion, read(boxes));
+    for ([_]u8{ 0, 66, 255 }) |v| {
+        boxes.color = &.{ v, if (v == 255) @as(u8, 255) else 0, 1, 0 };
+        try std.testing.expectError(error.DamagedFile, read(boxes));
+    }
 }
 
 test "R6 version 66 retains As Shot integer gain precision and requires all four recorded black levels" {

@@ -170,7 +170,7 @@ extension Checks {
 
         // Both strips are broken. The missing ISO must not mask that damage.
         for (file, header) in [("missing-iso.dng", try missingISO()), ("empty-strip.dng", try acceptedDNG)] {
-            let reason = "Could not develop this RAW. The file may be damaged."
+            let reason = "Could not develop this RAW."
             let broken = folder.appending(path: file)
             try header.write(to: broken)
             var record = fields

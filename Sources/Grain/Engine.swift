@@ -98,7 +98,7 @@ package final class EngineFrame: @unchecked Sendable {
         if status == 11 { throw Failure("Multiple exposures aren’t supported yet.") }
         if status == 12 { throw Failure("High Efficiency RAW isn’t supported yet. Choose lossless compression on the camera.") }
         if status == 13 { throw Failure("This photo needs a lens correction that flowstate doesn’t support yet.") }
-        if status == 5 { throw Failure("Could not develop this RAW. The file may be damaged.") }
+        if status == 5 { throw Failure("Could not develop this RAW.") }
         if status != 0 {
             Logger().error("RAW preparation failed with status \(status)")
             throw Failure("Could not open this RAW file. Check the original and its compression setting.")

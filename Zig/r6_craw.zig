@@ -35,8 +35,8 @@ pub fn parse(data: Bytes) !Tile {
             // The four coarsest bands use unit steps. Finer bands use
             // 1/2, 1 or 2 times the local step according to direction.
             const scale = [_]u32{ 0, 0, 0, 0, 4, 4, 8, 8, 8, 16 };
-            if (word(b) != 0xff130010 or word(b[8..]) != (i << 28 | scale[i]) or
-                word(b[12..]) != @intFromBool(i < 4) or word(b[16..]) & 0xffff != 0) return error.InvalidBand;
+            if (word(b) != 0xff130010 or word(b[8..]) >> 28 != i or word(b[16..]) & 0xffff != 0) return error.InvalidBand;
+            if (word(b[8..]) & 0x0fffffff != scale[i] or word(b[12..]) != @intFromBool(i < 4)) return error.InvalidQuantiser;
             band.* = try payload(&rest, word(b[4..]), word(b[16..]) >> 16);
         }
         if (start - rest.len != word(c[4..])) return error.InvalidComponent;
@@ -61,9 +61,9 @@ const Strip = struct {
             for (bands, 0..) |*band, i| {
                 const b = c[12 + 12 * i ..];
                 const flags = word(b[8..]);
-                if (word(b) != 0xff030008 or flags >> 28 != i or flags & 0x0e07fff8 != 0) return error.InvalidBand;
+                if (word(b) != 0xff030008 or flags >> 28 != i) return error.InvalidBand;
                 const q: u8 = @intCast((flags >> 19) & 63);
-                if (i < 4 and q != 4) return error.InvalidQuantiser;
+                if (flags & 0x0e07fff8 != 0 or (i < 4 and q != 4)) return error.InvalidQuantiser;
                 strip.steps[phase][i] = q;
                 band.* = try payload(rest, word(b[4..]), flags & 7);
             }

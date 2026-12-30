@@ -15,7 +15,7 @@ pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
     }
     const zr = @import("zr_correct.zig");
     if (zr.parse(data)) |input| {
-        zr.checkHeader(input) catch return true;
+        zr.checkHeader(input) catch |err| return err != error.UnsupportedNef;
         return false;
     } else |err| if (err == error.DamagedFile) return true;
     if (@import("cr2_ifd.zig").parse(data)) |_| {} else |err| switch (err) {
