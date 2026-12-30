@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Export** uses the RAW when only that half of a RAW and JPEG pair has edits, including turning Colour Noise off. The preview shows the same source even before the export folder exists. When both files become JPEGs, the preview shows which gets each filename.
 - **Masks** keeps the whole Limit to menu in view at 820 × 500 when you open the histogram or return with it open.
 - In **Detail**, dragging Colour Noise to zero on a RAW photo keeps the slider in view when Noise Reduction is folded.
+- The **Export** metadata note fits above the footer at the smallest window size in Shell and Islands with the standard JPEG settings.
 - A **RAW and JPEG pair** counts as one photo wherever both files take part, including Picked, Try, Export, Review new photos and the question when quitting during Copy.
 
 ## [0.12.0] - 2026-12-30

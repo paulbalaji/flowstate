@@ -205,7 +205,10 @@ struct ExportWorkspace: View {
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Self.labelWidth + 6)
                     }
                 }
-            }.padding(Style.edge)
+            }
+            .padding(.horizontal, Style.edge)
+            .padding(.top, Style.edge - appearance.frame.edge / 2)
+            .padding(.bottom, Style.edge)
         }
         .scrollBounceBehavior(.basedOnSize)
         .disabled(checking != nil)
@@ -487,7 +490,9 @@ struct ExportWorkspace: View {
             }
             .buttonStyle(BareButtonStyle()).accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                VStack(alignment: .leading, spacing: 4) { content() }.padding(.bottom, 8)
+                // Account for the outer frame so the metadata note fits at 500 pt.
+                VStack(alignment: .leading, spacing: 4) { content() }
+                    .padding(.bottom, max(2, 8 - appearance.frame.edge))
             }
         }
     }
