@@ -201,12 +201,30 @@ struct FrontWall: View {
     guard try pixels() != usual else { throw Failure("Nothing fades in before scrolling") }
     try wheel(-6)
     try waitFor("Another photo stays while the projects scroll") { try pixels() == usual }
-    try top()
-    try starts("again before scrolling")
-    let scrolled = OtherPhotos.turns
-    for i in 0..<40 { try wheel(i % 2 == 0 ? -6 : 6); try pause(0.01) }
-    guard OtherPhotos.turns <= scrolled + 1 else { throw Failure("\(OtherPhotos.turns - scrolled) turns while scrolling") }
-    try waitFor("Nothing takes turns after scrolling") { OtherPhotos.turns > scrolled + 3 }
+    for attempt in 1...3 {
+        try top()
+        try starts("again before scrolling")
+        let scrolled = OtherPhotos.turns
+        var previous = ContinuousClock.now, longest = Duration.zero
+        for i in 0..<40 {
+            try wheel(i % 2 == 0 ? -6 : 6)
+            try pause(0.01)
+            let now = ContinuousClock.now
+            longest = max(longest, previous.duration(to: now))
+            previous = now
+            // One turn can already be on its way. After a rest the app may start again.
+            if longest < OtherPhotos.rest, OtherPhotos.turns > scrolled + 1 {
+                throw Failure("\(OtherPhotos.turns - scrolled) turns while scrolling, longest gap \(longest)")
+            }
+        }
+        if longest < OtherPhotos.rest {
+            try waitFor("Nothing takes turns after scrolling") { OtherPhotos.turns > scrolled + 3 }
+            break
+        }
+        print("Wheel attempt \(attempt), longest gap \(longest), rest \(OtherPhotos.rest)")
+        guard attempt < 3 else { throw Failure("this Mac is too slow to keep scrolling for 40 steps") }
+        try window.point(away)
+    }
     OtherPhotos.pace = 0.05
     // Lake scrolls away under a pointer that stays where it is and sends nothing.
     try top()
