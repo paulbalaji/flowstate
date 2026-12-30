@@ -117,13 +117,19 @@ fn sensorLevels(color: []const u8, iso: u32) !Levels {
     var sites: [4]u16 = undefined;
     for (&sites, 0..) |*v, j| v.* = short(color, i + j);
     const black = std.mem.min(u16, &sites);
+    const strict = short(color, 0) == 66;
     const spread = std.mem.max(u16, &sites) - black;
-    if (spread > 32 or (short(color, 0) == 66 and spread != 0)) return error.UnsupportedLevels;
+    if (spread > 32 or (strict and spread != 0)) return error.UnsupportedLevels;
     const normal = short(color, i + 4);
     const white = short(color, i + 5);
-    const ratio: i32 = if (short(color, 0) == 66) 1060 else 1100;
-    if (normal <= black or normal > white or @abs(@as(i32, white) * 1000 - @as(i32, normal) * ratio) > normal) return error.UnsupportedLevels;
+    if (normal <= black or normal > white) return error.UnsupportedLevels;
+    const ratio: i32 = if (strict) 1060 else 1100;
     var levels = try Levels.init(iso, black, white, normal);
+    if (!strict and normal == white) {
+        // Identical whites give no independent check on clipping. Keep
+        // the four black offsets but retain the full 14-bit range.
+        levels.white = 16383;
+    } else if (@abs(@as(i32, white) * 1000 - @as(i32, normal) * ratio) > normal) return error.UnsupportedLevels;
     for (&levels.offsets, sites) |*offset, v| offset.* = v - black;
     return levels;
 }
@@ -243,6 +249,12 @@ test "CR3 v33 normalises individual black levels in RGGB order" {
     const levels = try sensorLevels(bytes, 100);
     try std.testing.expectEqual(508, levels.black);
     try std.testing.expectEqual([3]f64{ 0.5, 1, 0.5 }, try asShot(bytes));
+    // A pair of identical white codes gives no measured headroom.
+    data[811] = data[810];
+    const fallback = try sensorLevels(bytes, 100);
+    try std.testing.expectEqual(16383, fallback.white);
+    try std.testing.expectEqual(levels.offsets, fallback.offsets);
+    try std.testing.expectEqual(levels.black, fallback.black);
     data[809] = 0;
     try std.testing.expectError(error.UnsupportedLevels, sensorLevels(bytes, 100));
 }

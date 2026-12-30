@@ -118,7 +118,7 @@ fn finish(pixels: []Pixel, g: geometry.Geometry, settings: sdr.Render) c_int {
     return 0;
 }
 
-fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6_container.zig").Layout, raw: []u16, pixels: []Pixel) !void {
+fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6_container.zig").Layout, raw: []u16, pixels: []Pixel, shadows: ?*@import("raw_shadows.zig").Grid) !void {
     const g = file.geometry;
     const margin: usize = if (g.corrected) cr3.correction_margin else 0;
     const w = area.width + 2 * margin;
@@ -139,13 +139,14 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
             dst.* = if (v >= levels.white) levels.white else v -| delta;
         }
     }
+    if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
     const rgb = if (g.corrected) try allocator.alloc(Pixel, active.len) else pixels;
     defer if (g.corrected) allocator.free(rgb);
     try @import("bayer.zig").rggb(active, w, h, rgb, file.cal.neutral, levels.black, levels.white);
     const noise = @import("raw_noise.zig");
     if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = noise.measure(active, rgb, w, levels.black, levels.white);
     if (!g.corrected) return;
-    @import("warp_probe.zig").cameraCrop(allocator, rgb, pixels, area.width, .{
+    var projection = @import("warp_probe.zig").Projection{
         .width = w,
         .height = h,
         .stride = w,
@@ -155,13 +156,16 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
         .cy = @floatFromInt(h / 2),
         .radius = g.radius,
         .planes = g.planes,
-    }) catch |err| {
+    };
+    @import("warp_probe.zig").cameraCrop(allocator, rgb, pixels, area.width, projection) catch |err| {
         if (err != error.InvalidWarp) return err;
+        projection.planes = geometry.uncorrected.planes;
         // A bad optional displacement must not discard a complete image.
         for (0..area.height) |y| {
             @memcpy(pixels[y * area.width ..][0..area.width], rgb[(y + margin) * w + margin ..][0..area.width]);
         }
     };
+    if (shadows) |grid| grid.map = projection;
 }
 
 test "CR3 keeps the lens sampling margin until after colour correction" {
@@ -174,6 +178,11 @@ test "CR3 keeps the lens sampling margin until after colour correction" {
     source.geometry.planes[0][0] = 1.001;
     var raw: [80 * 64]u16 = @splat(4096);
     for (0..64) |y| @memset(raw[y * 80 ..][0..24], 512);
+    // A dark patch inside the crop still contributes its negative
+    // measurements when the surrounding image has to be resampled.
+    for (24..40) |y| @memset(raw[y * 80 + 40 ..][0..16], 500);
+    var grid = @import("raw_shadows.zig").Grid{};
+    defer std.testing.allocator.free(grid.cells);
     var pixels: [32 * 32]Pixel = undefined;
     try prepareGeneral(std.testing.allocator, &source, .{
         .sensor_width = 80,
@@ -183,7 +192,9 @@ test "CR3 keeps the lens sampling margin until after colour correction" {
         .top = 16,
         .width = 32,
         .height = 32,
-    }, &raw, &pixels);
+    }, &raw, &pixels, &grid);
+    try std.testing.expect(grid.cells.len == 9 and grid.cells[4][0] < 0 and grid.cells[4][3] == 1);
+    try std.testing.expectEqual(source.geometry.planes, grid.map.?.planes);
     try std.testing.expect(pixels[0][0] > 0);
     try std.testing.expectEqual(pixels[0], pixels[pixels.len - 1]);
 }
@@ -195,7 +206,7 @@ pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel, sha
         if (lens) return error.UnsupportedLens;
         const raw = try crx.decodeSensor(allocator, file.planes.?, area.sensor_width, area.sensor_height);
         defer allocator.free(raw);
-        try prepareGeneral(allocator, file, area, raw, pixels);
+        try prepareGeneral(allocator, file, area, raw, pixels, shadows);
         return 0;
     }
     const correction = if (lens) try correctionLens(try cr3.read(data)) else null;

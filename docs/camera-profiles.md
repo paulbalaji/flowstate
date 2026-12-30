@@ -6,13 +6,17 @@ On linear ProRAW with the embedded Apple profile, the file’s map and curve rep
 
 A missing Bayer colour transform can use the general pair. Develop says “Colour and exposure are estimated.” under Profile when the reader estimated a starting value.
 
-## Other Canon CR2 stills
+## Other Canon stills
 
-The primary lossless JPEG can carry two or four interleaved components at 12 or 14 bits. Prediction follows the JPEG rows before the vertical slices are placed on the sensor. A JPEG row holds one or two sensor rows. Each slice starts on the same Bayer phase. SensorInfo gives the crop. The sensor pattern selects the first red row before interpolation. As Shot comes from recognised ColorData records, with equal gains if absent. The covered columns supply black for the mosaic. Reduced 15-bit colour samples have their own chroma and gain reconstruction. Add checks the JPEG header even when a preview opens. Errors in the compressed samples can still surface in Develop. The 5D Mark IV keeps its calibration. Other files use the [all-sensors pair](../Zig/camera_profiles.zig) with zero exposure offset.
+When As Shot is unreadable, the CR2 and CR3 readers start interpolation with the profile’s daylight balance. The estimate uses red and blue relative to green across the whole photo, skipping dark, clipped and strongly coloured samples. With no usable samples it stays at daylight. Develop flags the estimate under Profile.
 
-## Other Canon CR3 stills
+### CR2
 
-The main sensor track must have a bounded, decodable 14-bit RGGB layout. The crop comes from IAD1, then SensorInfo, then the whole sensor. The track dimensions must match the sensor or the crop. Unknown extra boxes are skipped within their parent. As Shot and levels come from ColorData. Without them the reader uses equal gains, a masked black estimate where available and the full code range. Missing orientation leaves the image unrotated. Invalid optional lens corrections are omitted. For other CR3s, averaging six measured Canon sensors at A and D65 improves red saturation. The same estimate exaggerates colour under blue light in CR2s, so they keep the wider average. The R6 Mark III full-size calibration stays separate.
+The primary lossless JPEG can carry two or four interleaved components at 12 or 14 bits. Prediction follows the JPEG rows before the vertical slices are placed on the sensor. A JPEG row holds one or two sensor rows. Each slice starts on the same Bayer phase. SensorInfo gives the crop. The sensor pattern selects the first red row before interpolation. As Shot comes from recognised ColorData records. The covered columns supply black for the mosaic. Reduced 15-bit colour samples have their own chroma and gain reconstruction. Add checks the JPEG header even when a preview opens. Errors in the compressed samples can still surface in Develop. The 5D Mark IV keeps its calibration. Other files use the [all-sensors pair](../Zig/camera_profiles.zig) with zero exposure offset.
+
+### CR3
+
+The main sensor track must have a bounded, decodable 14-bit RGGB layout. The crop comes from IAD1, then SensorInfo, then the whole sensor. The track dimensions must match the sensor or the crop. Unknown extra boxes are skipped within their parent. As Shot and sensor levels are checked separately in ColorData. Equal white codes leave the full 14-bit range but preserve valid black offsets. The inner margin can contain picture detail, so missing black comes from covered columns 4 to 23 where available. The colour filter keeps signed shadow readings through lens correction. Highlight Tone Priority reserves one stop in both modes. Develop restores it before applying Exposure. Missing orientation leaves the image unrotated. Invalid optional lens corrections are omitted. For other CR3s, averaging six measured Canon sensors at A and D65 improves red saturation. The same estimate exaggerates colour under blue light in CR2s, so they keep the wider average. The R6 Mark III full-size calibration stays separate.
 
 ## Where each camera's colour comes from
 

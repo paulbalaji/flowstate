@@ -55,7 +55,9 @@ RAW photos follow the orientation recorded in the file, including reflections. D
 
 **Other Canon CR2 files.** This development version opens more 12-bit and 14-bit full-size RAW files. Some reduced mRAW and sRAW files also open. Check the white balance and exposure in Develop when Profile says they’re estimated.
 
-**Other Canon CR3 files.** In this development version, flowstate can also read 14-bit RAW and C-RAW stills from the EOS R5, R5 C, R5 Mark II, R6 and R6 Mark II. It uses the main image in Dual Pixel RAW. The crop and white balance come from the file. Check reds and greens in Develop when Profile says colour and exposure are estimated. Lens corrections depend on the data in the file. RAW burst rolls don’t open.
+**Other Canon CR3 files.** In this development version, flowstate can also read 14-bit RAW and C-RAW stills from the EOS R5, R5 C, R5 Mark II, R6 and R6 Mark II. It uses the main image in Dual Pixel RAW. It keeps the camera’s white balance even when it has to estimate black, and restores the stop reserved by Highlight Tone Priority. Check reds and greens in Develop when Profile says colour and exposure are estimated. Lens corrections depend on the data in the file. For RAW bursts, extract a single photo on the camera first.
+
+If flowstate can’t read the white balance in a CR2 or CR3, it estimates it from the photo and says so under **Profile**.
 
 On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 

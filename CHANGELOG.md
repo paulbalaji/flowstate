@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Open more Canon CR2 files, including older 12-bit photos and some reduced mRAW and sRAW files.
-- Open more Canon RAW and C-RAW stills, including 1.6× crops and the main image in Dual Pixel RAW. For these CR3 files, flowstate estimates colour from six Canon sensors.
+- Open more Canon RAW and C-RAW stills, including 1.6× crops and the main image in Dual Pixel RAW. For these CR3 files, flowstate estimates colour from six Canon sensors and restores the stop reserved by Highlight Tone Priority.
 - Open compressed RAW photos from the original Sony α7, including APS-C crops. Colour is provisional.
 - Open ARW photos from more Sony cameras. Develop estimates their colour.
 - Open more Bayer and linear DNGs. Metadata shows which cameras we haven’t checked.
@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- More Canon RAW photos keep their original white balance. If it’s missing, Develop estimates it from the photo and tells you under Profile. Dark areas in noisy CR3 photos are less likely to turn magenta.
 - If a save fails while you’re drawing, quitting and choosing **Keep Open** finishes the stroke so the next one starts separately.
 - **Replace** protects moved RAW originals after a clock correction or a supported DNG metadata edit. Checking an earlier export usually takes the same number of file reads in a large project as in a small one.
 - Bright white signs and lamps in RAW photos show fewer pink specks.
