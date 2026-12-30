@@ -530,11 +530,14 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
         }
         return points.reduce(0, +) / Double(max(1, points.count))
     }
-    /// The tile's mount beside the photo, and how much the place of the Developed symbol in the caption stands out from it.
-    func marks(_ photo: Photo) throws -> (mount: Double, symbol: Double) {
-        guard let mount = try light(photo, at: { [CGPoint(x: $0.minX + 2, y: $0.midY)] }).first else { throw Failure("No mount") }
+    /// Sample inside the 2 pt rim and on the mount beyond it. The Developed symbol sits on the mount.
+    func marks(_ photo: Photo) throws -> (rim: Double, symbol: Double) {
+        let edge = try light(photo) { place in
+            [CGPoint(x: place.minX + 1, y: place.midY), CGPoint(x: place.minX + 4, y: place.midY)]
+        }
+        guard edge.count == 2 else { throw Failure("No rim or mount") }
         let symbol = try light(photo) { place in (0..<484).map { CGPoint(x: place.maxX - 17 + Double($0 % 22) / 2, y: place.minY + 6 + Double($0 / 22) / 2) } }
-        return (mount, symbol.map { abs($0 - mount) }.max() ?? 0)
+        return (edge[0], symbol.map { abs($0 - edge[1]) }.max() ?? 0)
     }
     try waitFor("Try does not show the photos as they are") {
         session.picture(broken) != nil || library.viewer.cachedPreview(broken, edge: 640) != nil
@@ -582,7 +585,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
 
     // No photo stands out as the current one, and none is marked as developed.
     let looks = try [0, 2].map { try marks(library.visible[$0]) }
-    guard library.current == library.visible[0].id, abs(looks[0].mount - looks[1].mount) < 0.01, looks.allSatisfy({ $0.symbol < 0.05 }) else {
+    guard library.current == library.visible[0].id, abs(looks[0].rim - looks[1].rim) < 0.01, looks.allSatisfy({ $0.symbol < 0.05 }) else {
         throw Failure("Try marks the current photo or the preset's edits: \(looks)")
     }
 
@@ -619,7 +622,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
           after[broken.id] == before[broken.id], after[library.visible[0].id]?.exposure == 0.5 else { throw Failure("⌘Return applied something else than Try showed") }
     try waitFor("The Grid does not mark the current photo and its edits again") {
         guard let current = try? marks(library.visible[0]), let other = try? marks(library.visible[2]) else { return false }
-        return abs(current.mount - other.mount) > 0.02 && current.symbol > 0.2 && other.symbol > 0.2
+        return current.rim > other.rim + 0.2 && current.symbol > 0.2 && other.symbol > 0.2
     }
     undo.undo()
     try untouched("One Undo after Apply")
