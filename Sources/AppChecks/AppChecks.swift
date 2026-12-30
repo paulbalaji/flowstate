@@ -62,13 +62,7 @@ import Grain
 }
 
 @MainActor func checkProcessSettings() -> Bool {
-    guard let preferences = cleanCheckSettings() else { print("FAIL Cannot locate the settings of a test run"); return false }
-    let name = checkIdentifier(getpid())
-    atexit_b {
-        // Removing the domain here can leave an empty plist. Flush pending writes before unlinking.
-        UserDefaults.standard.synchronize()
-        unlink(preferences.appending(path: name + ".plist").path)
-    }
+    guard cleanCheckSettings() != nil else { print("FAIL Cannot locate the settings of a test run"); return false }
     return checkAppearanceSetting()
 }
 

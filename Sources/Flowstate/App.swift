@@ -34,6 +34,13 @@ func checkIdentifier(_ pid: pid_t) -> String { checkPrefix + String(pid) }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let bundle = CFBundleGetMainBundle(), name = checkIdentifier(getpid())
     (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = name
+    // cfprefsd writes to the account's home even when a test sets CFFIXED_USER_HOME.
+    guard let home = getpwuid(getuid())?.pointee.pw_dir else { return false }
+    let file = String(cString: home) + "/Library/Preferences/" + name + ".plist"
+    atexit_b {
+        UserDefaults.standard.synchronize()
+        unlink(file)
+    }
     let defaults = UserDefaults.standard
     defaults.removePersistentDomain(forName: name) // macOS reuses process identifiers.
     // macOS keeps which windows were open for all copies of the app together. After a run without one, the next opened none.
