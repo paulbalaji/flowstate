@@ -221,6 +221,7 @@ enum ExportResultRun: String { case formats, conflicts }
     }
     try waitFor("No collision plan") { planned != nil }
     guard let batch = try planned?.get() else { throw Failure("No plan") }
+    guard batch.warning?.contains("64 files already exist") == true else { throw Failure("Existing names in preview: \(batch.warning ?? "none")") }
     // One more name was taken after the preview.
     try Data([2]).write(to: out.appending(path: "Frame65.jpg"))
     lib.export(batch)

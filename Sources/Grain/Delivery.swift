@@ -709,6 +709,7 @@ package struct DeliveryBatch: Sendable {
     fileprivate var originals: OriginalFiles?
     package var folder: URL { location.folder }
     package let options: ExportOptions
+    fileprivate var existing = 0
 
     // Remember the destination and choices, never a selection or an authorisation to replace files.
     package struct Previous: Codable, Sendable {
@@ -787,6 +788,14 @@ package struct DeliveryBatch: Sendable {
     package var pictures: [Photo] { plans.compactMap(\.proof) }
 
     package var warning: String? {
+        if existing > 1 {
+            let count = "\(existing.formatted()) files already exist. "
+            switch options.conflict {
+            case .skip: return count + "Choose Add a number to keep both."
+            case .number: return count + "New files will be numbered."
+            case .replace: return count + "Review before replacing."
+            }
+        }
         for plan in plans {
             if let missing = plan.missingRaw { return missing.name + " · No RAW selected." }
             for file in plan.outputs {
@@ -1019,7 +1028,7 @@ extension Imaging {
         let folder = originals.folder
         let parent = try DestinationDirectory(folder, ejectable: true)
         let location = WriteLocation(folder)
-        var plans = initial
+        var plans = initial, existing = 0
         var checks = [(Int, Int, FileStamp, Set<String>)]()
         var reserved = originals.names.union(plans.flatMap(\.filenames).map(OriginalFiles.fold))
         for i in plans.indices {
@@ -1029,16 +1038,17 @@ extension Imaging {
             let stem = (first.name as NSString).deletingPathExtension
             var suffix = 1
             // Keep both halves of a RAW + JPEG pair together when numbering.
-            retry: while true {
+            while true {
                 try PhotoBudget.progress()
                 let base = suffix == 1 ? stem : try numbered(stem, suffix)
-                var resolved = [Delivery.Output]()
+                var resolved = [Delivery.Output](), renumber = false
                 for var output in outputs {
                     let name = base + "." + (output.name as NSString).pathExtension
                     let url = folder.appending(path: name, directoryHint: .notDirectory)
                     var info = stat()
                     let exists = lstat(url.path, &info) == 0
                     let code = errno
+                    if exists && suffix == 1 { existing += 1 }
                     if name != output.name { output.numberedFrom = output.name }
                     output.name = name
                     let original = originals.names.contains(OriginalFiles.fold(name)) ||
@@ -1052,7 +1062,7 @@ extension Imaging {
                     let occupied = exists || (suffix > 1 && reserved.contains(OriginalFiles.fold(name)))
                     switch Int(sg_delivery_conflict(options.conflict == .number, replaces,
                                                     occupied, original, !linked)) {
-                    case SG_NUMBER: suffix += 1; continue retry
+                    case SG_NUMBER: renumber = true
                     case SG_ORIGINAL: output.skip = "Original photo protected."
                     case SG_SKIP: output.skip = ExportConflict.skipped
                     case SG_LINK: output.skip = "Cannot replace links or folders."
@@ -1068,12 +1078,14 @@ extension Imaging {
                     }
                     resolved.append(output)
                 }
+                // A collision renumbers both files. Count only the names actually taken.
+                if renumber { suffix += 1; continue }
                 plans[i].outputs = resolved
                 if suffix > 1 { for output in resolved { reserved.insert(OriginalFiles.fold(output.name)) } }
                 break
             }
         }
-        return (DeliveryBatch(plans: plans, location: location, parent: parent, originals: originals, options: options), checks)
+        return (DeliveryBatch(plans: plans, location: location, parent: parent, originals: originals, options: options, existing: existing), checks)
     }
 
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions,

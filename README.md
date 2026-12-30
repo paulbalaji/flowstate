@@ -268,7 +268,7 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - In **After export**, show the new JPEGs or TIFFs in Finder or open them together in an app you choose. Check its save settings first. It may change those files.
 
-If you cancel an export or some files fail, the summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. Quitting during an export or a copy asks first.
+Export counts existing files before you start. If an export fails, the report opens automatically unless you’re busy editing or answering a dialogue. After **Show in Library**, click **Export incomplete** to return to the report. The summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. Quitting during an export or a copy asks first.
 
 ### Keep another edit
 

@@ -2942,13 +2942,17 @@ final class Library {
     var exportDraft: ExportDraft?
     var exportAsked = false
     var exportBatch: DeliveryBatch?
-    // Only the report button opens an unread result. A new delivery has its own photos and progress.
+    // Keep reports separate from the next delivery and its selection.
     private var unreadExports = [ExportSummary]()
     private var viewedExport: ExportSummary?
     var exportSummary: ExportSummary? { sheet == .export ? viewedExport : unreadExports.last }
 
     func showExportReport() {
         guard !presenting, exportProgress == nil, !unreadExports.isEmpty else { return }
+        openExportReport()
+    }
+
+    private func openExportReport() {
         viewedExport = unreadExports.last
         sheet = .export
         if sheet == .export { unreadExports.removeLast() } else { viewedExport = nil }
@@ -3017,6 +3021,7 @@ final class Library {
     func showMissingExports() {
         guard let summary = exportSummary else { return }
         let ids = Set(summary.groups.flatMap { $0.items.map { $0.source.id } })
+        if viewedExport != nil { unreadExports.append(summary) }
         sheet = nil
         if reveal(ids).count != ids.count { recall(SavedFilter(name: "")) }
         send(.grid)
@@ -3149,7 +3154,15 @@ final class Library {
         let summary = ExportSummary(title: title, batch: batch, counts: counts,
                                     groups: groups,
                                     details: details, retry: batch.retry(results), outcomes: outcomes)
-        if sheet == .export { viewedExport = summary } else { unreadExports.append(summary) }
+        if sheet == .export { viewedExport = summary }
+        else {
+            unreadExports.append(summary)
+            // Never close a dialogue or commit an edit to show a background failure.
+            if !Task.isCancelled, !missing.isEmpty || handoffFailed, !presenting, !toolOpen, !masking,
+               !drafting, draft == nil, keyboard.view == nil || keyboard.free {
+                openExportReport()
+            }
+        }
     }
 
     func addToCollection(_ name: String, dropped: [CollectionItem]) -> Bool {
