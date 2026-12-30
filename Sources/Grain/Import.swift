@@ -337,7 +337,7 @@ extension Imaging {
     }
 
     private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil, embedded: Bool) throws -> Opened {
-        try Task.checkCancellation()
+        try PhotoBudget.checkReader()
         let digest = PreviewKey.hex(SHA256.hash(data: bytes))
         if let expected, digest != expected { throw Failure("Original changed during import.") }
         let source = CGImageSourceCreateWithData(bytes as CFData, Self.referenceOptions(input))
@@ -377,6 +377,7 @@ extension Imaging {
             image = tile
             try Task.checkCancellation()
         } else if Self.raw.contains(ext) {
+            try PhotoBudget.checkReader()
             let frame = try EngineFrame.forImport(bytes)
             if developedSize || ext == "raf" {
                 // Store the sensor dimensions and the turn separately.
@@ -386,13 +387,18 @@ extension Imaging {
                 properties[kCGImagePropertyPixelWidth] = sideways ? frame.height : frame.width
                 properties[kCGImagePropertyPixelHeight] = sideways ? frame.width : frame.height
             }
+            try PhotoBudget.checkReader()
             let loupe = try frame.forLoupe(.rawDefaults)
+            try PhotoBudget.checkReader()
             image = try develop(loupe, edits: .rawDefaults, edge: 2048)
             // High ISO Loupe can keep a full-size plane. Only pass on a
             // self-contained reduction already made for the preview.
             if !frame.needsFit, frame.nativeEdge > 2048 { reduced = loupe }
         } else {
-            image = try savedPicture(reducedPicture(decodedPicture(input, data: bytes, readOrientation: false).image, edge: 2048))
+            try PhotoBudget.checkReader()
+            let original = try decodedPicture(input, data: bytes, readOrientation: false)
+            try PhotoBudget.checkReader()
+            image = try savedPicture(reducedPicture(original.image, edge: 2048))
         }
         if Self.raw.contains(input.pathExtension.lowercased()) { corrections = LensCorrections.read(bytes) }
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
@@ -400,6 +406,7 @@ extension Imaging {
         photo.dngDigest = Self.dngDigest(input, bytes)
         photo.picture = Picture(image)?.signature
         let preview = !useEmbedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
+        try PhotoBudget.checkReader()
         if let file = file(preview) {
             if !useEmbedded { try savePreview(image, for: photo, to: file) }
             else { try jpeg(image, quality: 0.94).write(to: file, options: .atomic) }
@@ -1092,7 +1099,7 @@ package actor ImportBatch {
         }
         guard start < items.endIndex else { return }
         let remaining = items[start...]
-        guard destination != nil, engine.memory >= 24 << 30,
+        guard destination != nil, engine.memory >= 16 << 30,
               remaining.contains(where: { Imaging.raw.contains($0.url.pathExtension.lowercased()) }),
               remaining.allSatisfy({ item in
                   let ext = item.url.pathExtension.lowercased()
@@ -1111,15 +1118,32 @@ package actor ImportBatch {
             start += 1
         }
         guard start < items.endIndex else { return }
-        let width = min(4, items.endIndex - start)
+        let adaptive = engine.memory < 24 << 30
+        let width = min(adaptive ? 2 : 4, items.endIndex - start)
         let readers = [engine] + (1..<width).map { _ in Imaging(sharingContextWith: engine) }
         try await withThrowingTaskGroup(of: (Int, Original).self) { group in
             // Refill each reader only after its result has been published.
             var next = start, ready = [Int: Original]()
             for i in start..<items.endIndex {
-                while next < min(i + width, items.endIndex) {
+                // During edits return to the usual single reader. Nothing
+                // from the read-ahead window can be in flight when next == i.
+                if adaptive && next == i && !PhotoBudget.idle {
+                    guard try await visit(i, items[i]) else { return }
+                    next += 1
+                    continue
+                }
+                // Drain both slots together on a smaller Mac. Rolling the
+                // second reader forward would mark both reads as spare.
+                let end = adaptive && next > i ? next : min(i + width, items.endIndex)
+                while next < end {
                     let slot = next, reader = readers[slot % width]
-                    group.addTask { (slot, await self.prepare(items[slot], using: reader)) }
+                    let spare = adaptive && slot != i
+                    if spare && !PhotoBudget.idle { break }
+                    group.addTask {
+                        await PhotoBudget.$spare.withValue(spare) {
+                            (slot, await self.prepare(items[slot], using: reader))
+                        }
+                    }
                     next += 1
                 }
                 while ready[i] == nil, let (slot, item) = try await group.next() { ready[slot] = item }
@@ -1140,10 +1164,13 @@ package actor ImportBatch {
         defer { release() }
         var copy = item
         do {
-            try Task.checkCancellation()
+            try PhotoBudget.checkReader()
             copy.prepared = .success(try await release.hold {
                 try await reader.read(item.url, digest: item.digest, photographer: photographer)
             })
+        } catch is CancellationError where PhotoBudget.spare && !Task.isCancelled {
+            // The second reader yielded. Open in order on the first reader.
+            return item
         } catch { copy.prepared = .failure(error) }
         return copy
     }

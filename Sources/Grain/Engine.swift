@@ -143,6 +143,7 @@ package final class EngineFrame: @unchecked Sendable {
     // frame can give up the original samples once Colour Noise is applied.
     static func forImport(_ raw: Data) throws -> EngineFrame {
         let frame = try EngineFrame(raw)
+        try PhotoBudget.checkReader()
         if frame.needsFit { try frame.filterInPlace(Edits.rawDefaults.rawColour) }
         return frame
     }

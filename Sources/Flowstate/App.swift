@@ -412,6 +412,10 @@ struct Workspace: View {
             if let search = lib.originalSearch { FindOriginal(lib: lib, search: search) }
         }
         .onAppear { lib.undo = undo }
+        .onChange(of: lib.holdingDrag || (lib.masking && lib.masks.sliding), initial: true) { _, held in
+            PhotoBudget.drag(lib.viewer, held: held)
+        }
+        .onDisappear { PhotoBudget.drag(lib.viewer, held: false) }
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidBeginEditingNotification)) { _ in lib.editingText = true }
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { _ in lib.editingText = false }
         .onChange(of: lib.presenting) {
