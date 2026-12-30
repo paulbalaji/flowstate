@@ -10,6 +10,15 @@ extension Edits {
 
 extension Photo {
     package var initialEdits: Edits { isRaw ? .rawDefaults : Edits() }
+
+    /// The crop and its rotation have their own place in the photo marks.
+    package var developed: Bool {
+        let edit = edits.forComparison
+        var start = initialEdits
+        (start.crop, start.framing, start.centerX, start.centerY, start.turns) =
+            (edit.crop, edit.framing, edit.centerX, edit.centerY, edit.turns)
+        return edit != start
+    }
 }
 
 package enum GrainType: String, Codable, CaseIterable, Sendable {

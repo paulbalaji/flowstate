@@ -27,12 +27,16 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     package func hash(into hasher: inout Hasher) { hasher.combine(json) }
 
     let limited: Bool
+    let isEmpty: Bool
     var needsPlane: Bool { limited || book != nil }
 
     package init(json: String) {
         self.json = json
-        struct Header: Decodable { let version: UInt32 }
-        limited = (try? JSONDecoder().decode(Header.self, from: Data(json.utf8)))?.version == 2
+        struct Mask: Decodable {}
+        struct Header: Decodable { let version: UInt32, masks: [Mask]? }
+        let header = try? JSONDecoder().decode(Header.self, from: Data(json.utf8))
+        limited = header?.version == 2
+        isEmpty = (header?.version == 1 || limited) && header?.masks?.isEmpty == true
     }
 
     // A book changes the resolution used for painting. Missing brush

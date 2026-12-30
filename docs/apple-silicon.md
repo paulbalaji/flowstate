@@ -412,7 +412,8 @@ Export allows up to three originals at 64 bytes per pixel before resizing. Repla
 When the destination can hold the original RGB picture, use the same ProPhoto16 pages for both. The last stage writes only after all source reads, including alpha and any Metal retry. Check full size, rotation and transparency against separate buffers.
 Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
 One system call at a time per original. Requests for the same stamp or bytes share the reply. Each drive can have ten reads in flight. Further requests wait without a thread and keep their photo reservation while the drive makes progress.
-After a second of silence a read with no file buffer lends its place to another photo. If the drive wakes, the photo regains its place before reading the original. A partial file keeps its memory reserved.
+After a second of silence a read lends its place to another photo. A partial file keeps its memory reserved. When the drive wakes, the photo regains its place before processing the reply or retrying an unopened file.
+Cached planes and partial files count towards the limit for concurrent work. When nothing is running or drawing, one photo can always start because those bytes may stay in memory indefinitely.
 Stop detaches the caller. Waiting alone never fails a read. The slow drive checks hold the system calls while another drive finishes Grid, Develop and Export.
 Export uses the drive prefix to defer checks of other folders. New files claim their names exclusively. When a replacement might need another drive, new files go first.
 Before replacing a file, flowstate checks the live project, including deferred folders. A file or folder can become a link after confirmation.
@@ -461,6 +462,13 @@ From 24 GiB, a RAW that queued behind the first group can use the three JPEG rea
 On smaller Macs and under memory pressure, Grid prepares one original at a time. No Grid decode on this queue runs on the canvas actor.
 Develop holds new background starts until 200 ms after the last slider or brush draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job gets a turn once a second between draws, subject to memory and worker limits. Grid, import, export and previews each qualify only while idle. A second worker on the same batch can delay the next draw. Grid and Add share one check per pending original.
 When a RAW is open and there is no memory pressure, one cold thumbnail can decode and reduce away from the queue serving zoomed drags.
+
+### Light around the photo
+
+Shell and Glow soften a 64 × 40 thumbnail on the CPU. Glow also spreads its edges across a 160 × 100 grid at Fit.
+Both blur in linear RGB and draw one still. This keeps shader compilation out of a decoration that could otherwise quit the app.
+The panels and current photo’s rim keep their light until the new preview arrives, so they never flash grey between photos.
+If a preview fails, the window tries once more after 150 ms. A second failure or an empty selection brings back the background.
 
 ### Releasing a slider
 

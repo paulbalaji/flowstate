@@ -1,4 +1,3 @@
-import CoreImage
 import Grain
 import GrainZig
 import SwiftUI
@@ -163,7 +162,7 @@ struct WorkspaceLight: View {
                     let stage = shell ? window : source.stage.map { area[$0] } ?? window
                     let sample = Sample(picture: picture, size: area.size, stage: stage)
                     ZStack(alignment: .topLeading) {
-                        if let light {
+                        if picture != nil, let light {
                             let rect = source.zoom.map { area[$0] } ?? window
                             Image(decorative: light, scale: 1).resizable()
                                 .frame(width: rect.width, height: rect.height)
@@ -174,19 +173,22 @@ struct WorkspaceLight: View {
                         }
                     }
                     .task(id: sample) {
-                        if picture == nil { light = nil; still.sample = nil; return }
-                        var images = [CGImage]()
-                        if case .card(let urls, _) = picture, let card {
-                            for url in urls {
-                                if let image = await card.previews.thumbnail(url, leading: url == card.files.first) { images.append(image) }
-                                guard !Task.isCancelled else { return }
-                            }
-                        } else if let lib, let proof {
-                            if let cached = lib.viewer.cachedThumbnail(proof) { images = [cached.image] }
-                            else if let preview = try? await lib.viewer.thumbnail(proof) { images = [preview.image] }
-                        }
                         guard !Task.isCancelled else { return }
-                        let result = await Self.sample(images, size: sample.size, stage: stage, shell: shell)
+                        // Leave the old light in place until the new one is ready or both reads have failed.
+                        guard let picture else { light = nil; still.sample = nil; return }
+                        let result = await Self.load(size: sample.size, stage: stage, shell: shell) {
+                            if case .card(let urls, _) = picture, let card {
+                                var images = [CGImage]()
+                                for url in urls {
+                                    if let image = await card.previews.thumbnail(url, leading: url == card.files.first) { images.append(image) }
+                                    try Task.checkCancellation()
+                                }
+                                return images
+                            }
+                            guard let lib, let proof else { return [] }
+                            if let cached = lib.viewer.cachedThumbnail(proof) { return [cached.image] }
+                            return [try await lib.viewer.thumbnail(proof).image]
+                        }
                         guard !Task.isCancelled else { return }
                         light = result?.panel
                         still.sample = result.map { (proof?.id, appearance, $0.edge, $0.floating) }
@@ -198,11 +200,22 @@ struct WorkspaceLight: View {
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 
-    private nonisolated static let renderer = CIContext(options: [.cacheIntermediates: false])
+    typealias Light = (panel: CGImage, edge: CGImage, floating: CGImage)
+
+    // A failed preview does not change the task's key. Give it one more chance, then leave the gradient.
+    static func load(size: CGSize, stage: CGRect, shell: Bool, thumbnails: () async throws -> [CGImage]) async -> Light? {
+        for attempt in 0..<2 {
+            if attempt > 0 { try? await Task.sleep(for: .milliseconds(150)) }
+            guard !Task.isCancelled else { return nil }
+            if let images = try? await thumbnails(), !images.isEmpty, !Task.isCancelled,
+               let light = await sample(images, size: size, stage: stage, shell: shell) { return light }
+        }
+        return nil
+    }
 
     /// Pan by moving the finished still. Neither the zoom origin nor the current
     /// adjustment is part of its key.
-    @concurrent private static func sample(_ images: [CGImage], size: CGSize, stage: CGRect, shell: Bool) async -> (panel: CGImage, edge: CGImage, floating: CGImage)? {
+    @concurrent private static func sample(_ images: [CGImage], size: CGSize, stage: CGRect, shell: Bool) async -> Light? {
         let width = Int(size.width.rounded()), height = Int(size.height.rounded())
         guard let first = images.first, width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
@@ -212,39 +225,34 @@ struct WorkspaceLight: View {
             context.setAlpha(1 / CGFloat(i + 1))
             context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
         }
-        guard let small = context.makeImage() else { return nil }
-        let light = CIImage(cgImage: small).transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-        let soft = light.clampedToExtent().applyingGaussianBlur(sigma: shell ? 29 : 6)
-        guard let blurred = renderer.createCGImage(soft, from: light.extent),
+        guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self),
               let output = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                      space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
               let data = output.data else { return nil }
         let still = data.assumingMemoryBound(to: UInt8.self)
         if shell {
+            sg_blur_light(pixels, true, nil, 0, 0, 0, 0)
+            guard let blurred = context.makeImage() else { return nil }
             output.interpolationQuality = .high
             output.draw(blurred, in: CGRect(x: 0, y: 0, width: width, height: height))
             sg_shell_light(still, UInt(width * height))
         } else {
             // Each panel is lit by the part of the photo nearest to it, so the photo lies where Fit shows it. Several fill the stage.
             let grid = CGRect(x: 0, y: 0, width: 160, height: 100), room = stage.insetBy(dx: Style.margin, dy: Style.margin)
+            guard !room.isEmpty else { return nil }
             let photo = images.count > 1 ? room.size : CGSize(width: first.width, height: first.height)
             let fit = min(room.width / photo.width, room.height / photo.height)
-            let shown = CGRect(x: stage.midX, y: size.height - stage.midY, width: 0, height: 0)
+            let shown = CGRect(x: stage.midX, y: stage.midY, width: 0, height: 0)
                 .insetBy(dx: -photo.width * fit / 2, dy: -photo.height * fit / 2)
                 .applying(CGAffineTransform(scaleX: grid.width / size.width, y: grid.height / size.height))
-            // Its edge runs on outwards before it is placed. Between two cells the edge would be half transparent, and so the panel.
-            let cast = CIImage(cgImage: small).clampedToExtent().transformed(by: CGAffineTransform(translationX: shown.minX, y: shown.minY)
-                .scaledBy(x: shown.width / CGFloat(small.width), y: shown.height / CGFloat(small.height))).applyingGaussianBlur(sigma: 10.9)
             var picture = [Float](repeating: 0, count: 160 * 100 * 4)
-            renderer.render(cast, toBitmap: &picture, rowBytes: 160 * 16, bounds: grid, format: .RGBAf, colorSpace: space)
+            sg_blur_light(pixels, false, &picture, Float(shown.minX), Float(shown.minY), Float(shown.width), Float(shown.height))
             sg_glow_light(still, UInt(width), UInt(height), picture, 160, 100,
                           Float(stage.minX), Float(stage.minY), Float(stage.maxX), Float(stage.maxY))
         }
         // The current mount borrows the same soft picture. A scroll only moves it.
-        guard let panel = output.makeImage(), let pixels = context.data else { return nil }
-        context.setAlpha(1)
-        context.draw(blurred, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
-        sg_photo_rim(pixels.assumingMemoryBound(to: UInt8.self), UInt(context.width * context.height), shell)
+        guard let panel = output.makeImage() else { return nil }
+        sg_photo_rim(pixels, UInt(context.width * context.height), shell)
         guard let edge = context.makeImage() else { return nil }
         if shell { return (panel, edge, panel) }
         // One continuous gradient, even on the smallest folded panel.
@@ -361,7 +369,6 @@ extension WorkspaceAppearance {
 }
 
 struct PhotoRim: View {
-    let photo: Photo.ID
     var width: CGFloat = 2
     @Environment(WorkspaceStill.self) private var light: WorkspaceStill?
     @Environment(\.workspaceAppearance) private var appearance
@@ -373,7 +380,7 @@ struct PhotoRim: View {
         ZStack {
             if contrast == .increased {
                 shape.strokeBorder(.white, lineWidth: width)
-            } else if !solid, let sample = light?.sample, sample.photo == photo, sample.appearance == appearance {
+            } else if !solid, let sample = light?.sample, sample.appearance == appearance {
                 let colour = Image(decorative: sample.image, scale: 1).resizable()
                 if appearance == .glow {
                     colour.mask {
@@ -394,7 +401,7 @@ struct PhotoRim: View {
 
 struct PhotoMount: ViewModifier {
     static let underline = Color(white: 187 / 255)
-    let current: Photo.ID?
+    let current: Bool
     var selected = true
     var range = false
     @Environment(\.workspaceAppearance) private var appearance
@@ -405,11 +412,11 @@ struct PhotoMount: ViewModifier {
         content
             .background(appearance.mount(selected: selected), in: shape)
             .overlay {
-                if let current { PhotoRim(photo: current) }
+                if current { PhotoRim() }
                 else if contrast == .increased { shape.strokeBorder(.white, lineWidth: 1) }
             }
             .overlay(alignment: .bottom) {
-                if range && current == nil { Self.underline.frame(height: 1).padding(.horizontal, appearance.mountRadius) }
+                if range && !current { Self.underline.frame(height: 1).padding(.horizontal, appearance.mountRadius) }
             }
             .contentShape(Rectangle())
     }

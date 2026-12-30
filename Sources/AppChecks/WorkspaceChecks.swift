@@ -416,7 +416,7 @@ private let longerChecks = [
     check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
     check("Import never credits someone whose name isn't ticked") { try checkCredit(root) }
     check("The Lens panel never describes another photo") { try checkLensText(root) }
-    check("a closed window opens at the next start and a minimised one stays minimised, with macOS set to keep windows") { try checkReopening(root) }
+    check("a closed window reopens, a minimised one stays minimised and the appearance chosen in Settings survives restart") { try checkReopening(root) }
     check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
     check("Bursts from Add, Copy, a later import and one after Stop become a stack only on request") { try checkBurstImport(root) }
     check("No key reaches a photo that a closed stack hides, however it was selected") { try checkHiddenPhotos(root) }
@@ -475,8 +475,10 @@ private let longerChecks = [
     check("curve and colour wheel drags stay with their photo and give the keyboard back") { try checkPhotoDrags(root) }
     check("panel eyes that always change the photo, and none where nothing would") { try checkPanelPreview(); try checkImportMode(); return true }
     check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
+    check("only edits beyond the crop mark a photo as developed") { try checkDevelopedMark(root) }
     check("spoken labels for picks, rejects, crops and edits") { try checkMarkLabels() }
     check("every mark on a photo has its own corner and stays readable, whatever the photo and the size") { try checkMarkCorners(root) }
+    check("Shell recovers after a failed thumbnail and stops for a missing photo") { try checkLightRecovery() }
     check("Import and Export stay readable in every appearance") { try checkImportExportAppearance(root) }
     check("dialogues stay readable in every appearance, and fields show the keyboard") { try checkAppearanceDialogues(root) }
     check("another appearance keeps a held slider and half a name") { try checkAppearanceSwitch(root) }
@@ -780,6 +782,50 @@ private func checkImportMode() throws {
         guard lib.active?.edits.turns == 1 else { throw Failure("Redo while an eye is held") }
         undo.undo()
         try ends("Undo and release", release)
+    }
+    return true
+}
+
+/// Reopen the settings Add saves for each format. The crop has a mark of its own.
+@MainActor private func checkDevelopedMark(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Developed mark")
+    let formats = Imaging.raw + ["jpg", "dng"]
+    let photos = try formats.enumerated().map { i, ext in
+        var photo = try workspacePhoto(folder.appending(path: "\(i).\(ext)"), bytes: Data([UInt8(i)]),
+                                       camera: i == formats.count - 1 ? "iPhone 18 Pro" : "")
+        photo.edits = photo.initialEdits
+        return photo
+    }
+    try Project.fixture(at: folder).save(photos)
+    let saved = try Project.fixture(at: folder).loadUpdated()
+    guard saved.count == photos.count else { throw Failure("Lost a photo on reopening") }
+    for var photo in saved {
+        guard !photo.developed, !photo.frameDescription(issue: nil, export: nil).contains("Developed") else {
+            throw Failure("An untouched \(photo.format) is marked as developed")
+        }
+        photo.edits.crop = .square
+        guard !photo.developed else { throw Failure("A crop also gets the Develop mark") }
+        var copy = photo.copyVersion()
+        if copy.isRaw { copy.edits.finishing?.chroma = 0 }
+        else { copy.edits.exposure = 1 }
+        guard copy.developed, !photo.developed else { throw Failure("Missing edit on a virtual copy") }
+        copy.edits = copy.initialEdits
+        guard !copy.developed else { throw Failure("Reset leaves the Develop mark") }
+        copy.edits.tint = 0
+        copy.edits.vibrance = 0
+        copy.edits.basic = BasicEdits()
+        copy.edits.curves = CurveEdits()
+        copy.edits.colour = ColourEdits()
+        copy.edits.colour?.mixer["Blue"] = ColourControl()
+        copy.edits.colour?.primaries["Red"] = ColourControl()
+        copy.edits.colour?.grading["Global"] = ColourControl()
+        copy.edits.colour?.grayMixer = ["Green": 0]
+        if !copy.isRaw { copy.edits.finishing = FinishingEdits() }
+        copy.edits.glow = GlowList(sg_glow_list())
+        copy.edits.masks = MaskRecord(json: #"{"version":1,"masks":[]}"#)
+        guard !copy.developed else { throw Failure("Empty settings mark a \(copy.format) as developed") }
+        copy.edits.masks = MaskRecord(json: #"{"version":1,"masks":[{"id":"own","components":[]}]}"#)
+        guard copy.developed else { throw Failure("A mask alone has no Develop mark") }
     }
     return true
 }
@@ -7582,7 +7628,7 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
 
     init(_ view: some View, in window: NSWindow) throws {
         _ = NSApplication.shared
-        let counted = CountedHost(rootView: view.modifier(ChosenAppearance()))
+        let counted = CountedHost(rootView: view.modifier(CheckAppearance()))
         (host, layouts) = (counted, { counted.layouts })
         self.window = window
         window.isReleasedWhenClosed = false

@@ -61,6 +61,7 @@ package struct PhotoBudget {
         let limit: UInt64
         var cost: UInt64
         var holdsBytes = false
+        var paused = false
     }
 
     // For checks.
@@ -147,9 +148,10 @@ package struct PhotoBudget {
         var count = running.values.reduce(0, +)
         while count < slots, let index = nextRequest() {
             let next = waiting[index]
-            // Leave room for the canvas and caches. A large original can
-            // always run alone, subject to the decoder's own size check.
-            if reserved > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
+            // A cache or a silent drive can hold bytes indefinitely. Always
+            // let one photo run alone, then charge only new reservations.
+            let extra = places[next.id] == nil ? next.bytes : 0
+            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit { break }
             take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
             count += 1
             ready.append(waiting.remove(at: index))
@@ -164,9 +166,11 @@ package struct PhotoBudget {
     private mutating func take(_ id: UUID, _ place: Place) {
         if place.work == .screen {
             screens.insert(id)
-            // A stalled screen read can return with its buffer still reserved.
-            if places[id] != nil { return }
         } else { running[place.work, default: 0] += 1 }
+        if places[id] != nil {
+            places[id]?.paused = false
+            return
+        }
         places[id] = place
         reserved += place.cost
     }
@@ -183,12 +187,15 @@ package struct PhotoBudget {
             return update {
                 guard let place = $0.places[id] else { return nil }
                 if place.work == .screen {
-                    // Stop holding up other drives, but keep charging for bytes already read.
                     $0.screens.remove(id)
-                    if !finishing, place.holdsBytes { return place }
-                } else {
-                    guard finishing || !place.holdsBytes else { return nil }
+                } else if !place.paused {
                     $0.running[place.work, default: 0] -= 1
+                }
+                // Lend the worker to another drive, keeping the buffer
+                // charged until the read resumes or is cancelled.
+                if !finishing, place.holdsBytes {
+                    $0.places[id]?.paused = true
+                    return place
                 }
                 $0.places[id] = nil
                 $0.reserved -= place.cost

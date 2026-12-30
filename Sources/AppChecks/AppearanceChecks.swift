@@ -4,8 +4,19 @@ import Foundation
 import Grain
 import SwiftUI
 
-/// As in Settings. Windows that are open follow at once. Nil goes back to a new user's.
-@MainActor func choose(_ appearance: WorkspaceAppearance?) { UserDefaults.standard.set(appearance?.rawValue, forKey: ChosenAppearance.setting) }
+// The temporary preferences can still return Glow after a write of Shell. Drive the same
+// environment value as Settings directly, so each drawing uses the appearance it names.
+@MainActor @Observable private final class AppearanceChoice {
+    var value = WorkspaceAppearance.dark
+}
+
+@MainActor private let choice = AppearanceChoice()
+
+@MainActor func choose(_ appearance: WorkspaceAppearance?) { choice.value = appearance ?? .dark }
+
+struct CheckAppearance: ViewModifier {
+    func body(content: Content) -> some View { content.environment(\.workspaceAppearance, choice.value) }
+}
 
 /// The same in Dark, Islands, Shell and Glow, for what is drawn differently in each. One run says what is wrong in all of them.
 @MainActor func inEveryAppearance(_ body: (WorkspaceAppearance) throws -> Void) throws {
@@ -29,6 +40,7 @@ private final class FineWindow: PointerWindow {
     var option = Option.none { didSet { Contrast.shared.increased = option == .strong } }
     @ObservationIgnored private let before = Contrast.shared.increased
     @ObservationIgnored var light: WorkspaceStill?
+    @ObservationIgnored var lostLight = false
 
     func restore() { Contrast.shared.increased = before }
 
@@ -43,7 +55,10 @@ private final class FineWindow: PointerWindow {
     struct Light: View {
         let around: Surroundings
         @Environment(WorkspaceStill.self) private var still
-        var body: some View { Color.clear.onAppear { around.light = still } }
+        var body: some View {
+            Color.clear.onAppear { around.light = still }
+                .onChange(of: still.sample == nil) { _, missing in if missing { around.lostLight = true } }
+        }
     }
 }
 
@@ -252,13 +267,36 @@ private extension Drawing {
     }
 }
 
+@MainActor func checkLightRecovery() throws -> Bool {
+    try result("Light after a failed thumbnail") {
+        let window = CGRect(x: 0, y: 0, width: 160, height: 100)
+        guard let image = ImageRenderer(content: Color.white.frame(width: 32, height: 32)).cgImage else { throw Failure("No thumbnail") }
+        var reads = 0
+        let light = await WorkspaceLight.load(size: window.size, stage: window, shell: true) {
+            reads += 1
+            if reads == 1 { throw Failure("Thumbnail unavailable") }
+            return [image]
+        }
+        guard light != nil, reads == 2 else { throw Failure("Expected light on the second read, got \(reads) attempts") }
+        reads = 0
+        let missing = await WorkspaceLight.load(size: window.size, stage: window, shell: true) {
+            reads += 1
+            return []
+        }
+        guard missing == nil, reads == 2 else { throw Failure("Missing photo read \(reads) times") }
+        return true
+    }
+}
+
 @MainActor func checkLibraryAppearance(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
     let seen = try Pictured(root.appending(path: "Library appearance")), stage = seen.stage, window = stage.window
     defer { seen.close() }
     try seen.inEach("Library") {
         try seen.sameLayout("Library")
+        seen.around.lostLight = false
         try seen.read("Library")
+        guard !seen.around.lostLight else { throw Failure("The panels went grey between photos") }
         try seen.focus("Search photos") { try stage.clickField("Search photos") }
         try window.click(CGPoint(x: seen.host.bounds.midX, y: 200))
         try waitFor("The search field keeps the keyboard") { !(window.firstResponder is NSTextView) }

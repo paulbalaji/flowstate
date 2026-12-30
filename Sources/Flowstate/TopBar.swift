@@ -128,7 +128,9 @@ struct TopBar: View {
                 }
             }
         }
+        // The native buttons stay put. Keep Export level with the panels, but let the bar reach both window edges.
         .padding(.leading, Self.inset)
+        .padding(.trailing, appearance.frame.edge)
         .frame(height: Self.height)
         .overlay {
             Group {
@@ -148,8 +150,8 @@ struct TopBar: View {
                 if appearance == .dark { Hairline().allowsHitTesting(false) }
             }
         }
-        .modifier(PanelSurface(appearance: appearance))
-        .padding(.horizontal, appearance.frame.edge)
+        // In Islands a straight title bar, not another card.
+        .modifier(PanelSurface(appearance: appearance, kind: appearance == .islands ? .bar : .panel))
     }
 
     private var project: some View {

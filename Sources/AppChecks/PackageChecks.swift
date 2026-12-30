@@ -192,6 +192,31 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
         guard done() else { throw Failure(failure) }
     }
 
+    // The Projects screen still has the appearance’s inset when the window is minimised.
+    func expect(_ appearance: WorkspaceAppearance) async throws {
+        func keys(_ view: NSView) -> WorkspaceKeys.KeyView? {
+            if let found = view as? WorkspaceKeys.KeyView { return found }
+            for child in view.subviews { if let found = keys(child) { return found } }
+            return nil
+        }
+        try await wait("The window did not follow \(appearance.rawValue) on \(step)") {
+            guard let content = window?.contentView else { return false }
+            content.layoutSubtreeIfNeeded()
+            return UserDefaults.standard.string(forKey: ChosenAppearance.setting) == appearance.rawValue
+                && keys(content)?.bounds.width == content.bounds.width - 2 * appearance.frame.edge
+        }
+    }
+
+    func pick(_ appearance: WorkspaceAppearance) async throws {
+        guard let settings = NSApp.mainMenu?.item(withTitle: "Settings")?.submenu else { throw Failure("No Settings menu") }
+        settings.delegate?.menuNeedsUpdate?(settings)
+        let menu = settings.item(withTitle: "Appearance")?.submenu ?? settings
+        menu.delegate?.menuNeedsUpdate?(menu)
+        guard let item = menu.item(withTitle: appearance.rawValue), item.isEnabled else { throw Failure("No \(appearance.rawValue) in \(menu.items.map(\.title))") }
+        menu.performActionForItem(at: menu.index(of: item))
+        try await expect(appearance)
+    }
+
     func run() async throws {
         if step == closeStep {
             // Nothing to close if an earlier run left none and the app opens none.
@@ -200,6 +225,7 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
             try await wait("The window does not close") { window?.isVisible != true }
         } else if step == minimisedStep {
             try await wait("The window is not minimised again") { ready == 2 && window?.isMiniaturized == true }
+            try await expect(.shell)
             // Only the launch can have opened it, and that is over.
             try await Task.sleep(for: .seconds(1))
             guard window?.isMiniaturized == true else { throw Failure("The app opened the minimised window") }
@@ -214,6 +240,8 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
                   window.minSize == CGSize(width: WorkspaceLayout.minimum.width, height: WorkspaceLayout.minimum.height + title) else {
                 throw Failure("The bar is \(TopBar.height) high, macOS’s \(title) with buttons at \(lights). Smallest \(window.minSize)")
             }
+            try await pick(.islands)
+            try await pick(.shell)
             window.miniaturize(nil)
             try await wait("The window cannot be minimised") { window.isMiniaturized }
         }
