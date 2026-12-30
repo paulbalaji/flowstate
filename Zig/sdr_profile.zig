@@ -342,6 +342,15 @@ pub const Render = struct {
                     rgb[0] += 1.5 * blue;
                     rgb[1] += blue;
                     rgb[2] += @max(0, @min(r, g) - b - @abs(r - g)) / 8;
+                    // Saturated reds run pink as display green clips.
+                    // Deep shadows on skin can have the same ratios.
+                    // Require a red signal above twice the other channels
+                    // at capture, independent of the Exposure edit.
+                    const neutral = self.transform.neutral;
+                    const signal = src[0] / neutral[0] - 2 * @max(src[1] / neutral[1], src[2] / neutral[2]);
+                    const red = @max(0, @min(r - 2.5 * @max(g, b), 1.5 * b)) / 4 * @import("colour.zig").smooth(64 * signal - 2);
+                    rgb[1] += red;
+                    rgb[2] -= red;
                 }
                 recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
                     .dng => |d| d.weight,

@@ -1900,6 +1900,7 @@ fn checkReducedColour(model: @FieldType(raw.Prepared, "model"), profile: @import
         .{ 6500, 22000, 6400 },
         .{ 7000, 4063, 1638 },
         .{ 3000, 1200, 600 },
+        .{ 4000, 1500, 850 },
         @splat(0),
         .{ 335, 690, 432 },
         .{ 5111.5, 12456.25, 16789.75 },

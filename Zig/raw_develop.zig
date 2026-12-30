@@ -3407,9 +3407,10 @@ test "Canon Highlight Tone Priority restores one stop before the exposure edit" 
     }
 }
 
-test "CR3 estimated colour keeps detail in yellow and violet at capture exposure" {
+test "CR3 estimated colour protects saturated colours without shifting skin at capture exposure" {
     var samples = [_]Camera{
         .{ 7000, 10000, 2000 }, .{ 1000, 2600, 6500 }, .{ 3000, 6000, 3750 },
+        .{ 4000, 1500, 850 },   .{ 4500, 5600, 3200 }, .{ 500, 188, 106 },
     };
     var frame = testFrame(.{ .cr3 = .{ .headroom_ev = 0 } }, &samples, samples.len);
     frame.camera_profile = measured.cr3;
@@ -3424,6 +3425,11 @@ test "CR3 estimated colour keeps detail in yellow and violet at capture exposure
     try std.testing.expect(violet[0] > (try plain.linearPixel(1))[0]);
     try std.testing.expect(violet[2] > violet[0] and violet[0] > violet[1]);
     try std.testing.expectEqual(try plain.linearPixel(2), try job.linearPixel(2));
+    const red = try job.linearPixel(3);
+    const pink = try plain.linearPixel(3);
+    try std.testing.expect(red[1] > pink[1] and red[2] < pink[2]);
+    try std.testing.expectEqual(try plain.linearPixel(4), try job.linearPixel(4));
+    try std.testing.expectEqual(try plain.linearPixel(5), try job.linearPixel(5));
     var darker = job;
     darker.ramp *= 0.5;
     for (0..samples.len) |i| {

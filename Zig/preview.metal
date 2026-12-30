@@ -425,6 +425,10 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         float blue = max(0.f, b - 2 * max(r, g)) / 8 * smoothstep(0.f, 0.25f, src.b / t.neutral[2]);
         scene.rg += float2(1.5f, 1.f) * blue;
         scene.b += max(0.f, min(r, g) - b - abs(r - g)) / 8;
+        float3 balanced = src / float3(t.neutral);
+        float signal = balanced.r - 2 * max(balanced.g, balanced.b);
+        float red = max(0.f, min(r - 2.5f * max(g, b), 1.5f * b)) / 4 * smoothstep(0.f, 1.f, 64 * signal - 2);
+        scene.gb += float2(red, -red);
     }
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
     float level = mix(middle, high(src), t.dngWeight);
