@@ -18,6 +18,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fine patterns in Bayer RAW photos, such as woven cloth, wire mesh and branches against the sky, show fewer coloured specks.
 - Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections recorded in the file.
 
+## [0.11.1] - 2026-12-30
+
+[See what changed in 0.11.1](https://flowstate.rocks/blog/0-11-1/)
+
+### Fixed
+
+- In **Shell** and **Glow**, flowstate no longer quits if macOS can’t prepare the light around the photo.
+- If the preview fails to load once, the panels try again without waiting for you to select another photo.
+
 ## [0.11.0] - 2026-12-30
 
 **Back up each project before updating.** This update saves one dated **before v8** backup beside the project. Older versions can open a copy of that backup. It won’t include later edits.
@@ -598,7 +607,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.11.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/paulbalaji/flowstate/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/paulbalaji/flowstate/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...v0.9.0

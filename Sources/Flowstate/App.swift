@@ -1173,7 +1173,7 @@ struct Workspace: View {
         .padding(.horizontal, 6).padding(.top, 5)
         .background {
             if trial == nil {
-                Color.clear.modifier(PhotoMount(current: current ? item.id : nil, selected: selected, range: selected && lib.selectedRange))
+                Color.clear.modifier(PhotoMount(current: current, selected: selected, range: selected && lib.selectedRange))
             } else if selected { surface }
         }
         .accessibilityElement(children: .ignore)

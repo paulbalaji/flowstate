@@ -26,6 +26,8 @@ bool sg_sync_selection(sg_workspace workspace, bool active_selected);
 // White through black (0...5). Invalid preferences use medium grey (2).
 int32_t sg_canvas_shade(int32_t preference);
 double sg_canvas_white(sg_workspace state, int32_t preference);
+// Soften a 64 x 40 sRGB thumbnail in place. For Glow, also fill a 160 x 100 RGBA float grid around the fitted rectangle.
+void sg_blur_light(uint8_t *rgba, bool shell, float *picture, float x, float y, float w, float h);
 // The light on the panels as one RGBA8 sRGB still, one pixel per point. Shell turns the photo into its own.
 void sg_shell_light(uint8_t *rgba, uintptr_t count);
 // `picture` is RGBA float in sRGB, top row first, and covers the window. The stage's bounds are in points.

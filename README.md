@@ -2,7 +2,7 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.11.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.11.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.11.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.11.1)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
 In 0.11.0, choose from three new appearances. Limit a mask to one brightness or colour. Open DNGs from other cameras and more Sony ARWs. [See what changed](https://flowstate.rocks/blog/0-11-0/).
 
@@ -131,7 +131,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.11.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.11.1 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -402,7 +402,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.11.0](https://flowstate.rocks/blog/0-11-0/), latest** · 30 December 2026 · Three new [appearance choices](https://github.com/paulbalaji/flowstate/issues/142) beside Dark. [Limit to](https://github.com/paulbalaji/flowstate/issues/52) keeps a mask to one brightness or colour. [Opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127) covers DNGs from other cameras and more Sony ARWs, and the [original Sony α7](https://github.com/paulbalaji/flowstate/issues/157) joins the [cameras we’ve checked](#required-raw-cameras). Check the colour on a few photos before editing a whole shoot.
+- **[0.11.1](https://flowstate.rocks/blog/0-11-1/), latest** · 30 December 2026 · Fixed a rare crash in Shell and Glow. If a preview fails to load, the panels try again.
+- **[0.11.0](https://flowstate.rocks/blog/0-11-0/)** · 30 December 2026 · Three new [appearance choices](https://github.com/paulbalaji/flowstate/issues/142) beside Dark. [Limit to](https://github.com/paulbalaji/flowstate/issues/52) keeps a mask to one brightness or colour. [Opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127) covers DNGs from other cameras and more Sony ARWs, and the [original Sony α7](https://github.com/paulbalaji/flowstate/issues/157) joins the [cameras we’ve checked](#required-raw-cameras). Check the colour on a few photos before editing a whole shoot.
 - **[0.10.0](https://flowstate.rocks/blog/0-10-0/)** · 29 December 2026 · Start editing the first photo after Copy while the rest open. [Check fine detail](https://github.com/paulbalaji/flowstate/issues/140) at 100% as you drag Grain or Colour Noise on a RAW. [ProRAW photos from the iPhone 18 Pro](https://github.com/paulbalaji/flowstate/issues/149) start closer to the phone’s picture. Export shows which [drive](https://github.com/paulbalaji/flowstate/issues/144) it’s waiting for.
 - **[0.9.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.9.0)** · 29 December 2026 · [One bar](https://github.com/paulbalaji/flowstate/issues/152) for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. RAWs keep up while you drag Colour under Noise Reduction.
 - **[0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1)** · Scrolling or opening Projects while photos load no longer freezes flowstate.
