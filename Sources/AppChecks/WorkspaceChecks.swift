@@ -4379,11 +4379,13 @@ func checkMixedDeliveries(_ root: URL) throws {
     let folder = root.appending(path: "Copies")
     let project = try Project.fixture(at: folder)
     let files = (1...7).map { root.appending(path: "conflict-\($0).jpg") }
-    let originals = try files.map { file in
+    let originals = try files.enumerated().map { i, file in
         let target = folder.appending(path: file.lastPathComponent)
-        try Data([1]).write(to: file)
-        // Even an offline project row must keep its path and edits.
-        return try workspacePhoto(target, bytes: Data([2]))
+        // The card matches a replacement file, not the original whose edits own this path.
+        let replacement = Data([1, UInt8(i)])
+        try replacement.write(to: file)
+        try replacement.write(to: target)
+        return try workspacePhoto(target, bytes: Data([2, UInt8(i)]))
     }
     try project.save(originals)
     let lib = try Library(project: project)
@@ -4396,8 +4398,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     guard lib.status.contains("7 failed"),
           lib.error?.components(separatedBy: "\n") == [lib.status, "7 photos · Destination \(folder.path) · " +
             "Another photo in this project already uses this destination. (conflict-1.jpg, conflict-2.jpg, conflict-3.jpg and 4 more)"],
-          originals.allSatisfy({ !FileManager.default.fileExists(atPath: $0.url.path) }) else {
-        throw Failure("Import hid a conflict or changed an existing copy")
+          zip(originals, files).allSatisfy({ FileManager.default.contentsEqual(atPath: $0.url.path, andPath: $1.path) }),
+          try project.savedPhotos().map(\.digest) == originals.map(\.digest) else {
+        throw Failure("Import hid a conflict or changed an existing copy: \(lib.error ?? lib.status)")
     }
     lib.cancelPresentation()
     disconnectAfterFirst(lib, name: files[0].lastPathComponent)

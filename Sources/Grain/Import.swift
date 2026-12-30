@@ -525,7 +525,7 @@ package actor ImportBatch {
         var second = false
     }
 
-    private func earlier(_ files: [URL], first: URL, second: URL?) async -> Earlier {
+    private func earlierCopies(_ files: [URL], first: URL, second: URL?) async -> Earlier {
         var found = Earlier()
         guard !originals.isEmpty, let file = files.first,
               let source = try? await FileStamp.read(file), let hash = try? await digest(file, stamp: source) else { return found }
@@ -876,9 +876,15 @@ package actor ImportBatch {
         for (index, group) in groups.enumerated() {
             try Task.checkCancellation()
             let compare = estimating?.contains(group[0]) ?? true
-            var earlier = compare && wanted.isDisjoint(with: group) ? await earlier(group, first: firstDrive, second: secondDrive) : Earlier()
+            var earlier = Earlier()
             if compare {
-                if earlier.first == nil, !group.allSatisfy(here.contains), let url = await unlisted(group) {
+                let inPlace = group.allSatisfy(here.contains)
+                // A retry in place still flushes and admits an interrupted first copy.
+                // With two drives that same copy also tells us where to look for its mirror.
+                if (!inPlace || other != nil) && wanted.isDisjoint(with: group) {
+                    earlier = await earlierCopies(group, first: firstDrive, second: secondDrive)
+                }
+                if !inPlace, earlier.first == nil, let url = await unlisted(group) {
                     earlier.first = ImportedPhotos.Copy(at: url)
                 }
                 if !earlier.second, !group.allSatisfy(there.contains), let second {
