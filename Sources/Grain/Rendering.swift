@@ -44,9 +44,12 @@ package struct Rendering: Codable, Hashable, Sendable {
                 return (0..<repairs.count).contains { sg_spots_item(spots, $0, &item) && item.opacity > 0 }
             }) == true
         },
-        // 8, in 0.11.0. Estimate noise from the catalogue, even offline.
+        // 8, in 0.11.0. The catalogue knows the camera even offline, but cannot tell which photos have bright blues.
         { photo, _ in
-            if photo.isRaw { return (photo.cameraSettings.iso ?? 0) >= 6400 && photo.edits.rawColour.amount > 0 }
+            if photo.isRaw {
+                if photo.camera.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "ILCE-7M4" { return true }
+                return (photo.cameraSettings.iso ?? 0) >= 6400 && photo.edits.rawColour.amount > 0
+            }
             return photo.edits.exposure < 0 || photo.edits.masks?.changesExposure(lowerOnly: true) == true
         }
     ]

@@ -40,7 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Bright blue skies in Sony α7 IV RAW photos keep their cyan tones in Develop and export.
+- Bright blue skies in Sony α7 IV RAW photos keep their cyan tones in Develop and export. **After update** lists all RAW photos from this camera.
 - If a save fails while you’re drawing, quitting and choosing **Keep Open** finishes the stroke so the next one starts separately.
 - **Replace** protects moved RAW originals after a clock correction or a supported DNG metadata edit. Checking an earlier export usually takes the same number of file reads in a large project as in a small one.
 - Bright white signs and lamps in RAW photos show fewer pink specks.

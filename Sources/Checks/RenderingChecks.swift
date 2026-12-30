@@ -49,6 +49,13 @@ extension Checks {
             var unknown = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
             unknown.edits = .rawDefaults
             photos.append(unknown)
+            for (model, ext) in [("ILCE-7M4", "arw"), ("ILCE-7M4", "dng"), ("ILCE-7M4", "jpg"), ("ILCE-7", "arw")] {
+                fields["camera"] = model
+                fields["url"] = folder.appending(path: "\(model).\(ext)").absoluteString
+                var copy = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields)).copyVersion()
+                copy.edits = Edits()
+                photos.append(copy)
+            }
             try Catalogue.project(file, cache: folder, create: true).save(photos)
             try run(file, "UPDATE photos SET rendering='{\"version\":\(version)}'")
             let db = try Catalogue.project(file, cache: folder, rendering: 8)
@@ -58,8 +65,8 @@ extension Checks {
             let away = folder.appending(path: "Away.jpg")
             try manager.moveItem(at: source, to: away)
             let updated = try db.loadUpdated()
-            try expect(db.upgrade?.slots == [1, 2, 5],
-                       "v\(version) to 8 lists darkened and high ISO copies with Colour Noise while offline, got \(db.upgrade?.slots.sorted() ?? [])")
+            try expect(db.upgrade?.slots == [1, 2, 5, 7, 8],
+                       "v\(version) to 8 lists darkened photos, high ISO copies with Colour Noise and all Sony α7 IV RAWs while offline, got \(db.upgrade?.slots.sorted() ?? [])")
             try expect(zip(old, updated).allSatisfy { Imaging.key($0, "grid") != Imaging.key($1, "grid") },
                        "use fresh preview keys even when ISO is unknown")
             let grid = Imaging(previews: db.previews)
@@ -73,7 +80,7 @@ extension Checks {
             edited.edits.finishing?.chroma = 0
             try db.save([edited, updated[5].copyVersion()])
             let reopened = try db.loadUpdated()
-            try expect(reopened.count == photos.count + 1 && db.upgrade?.slots == [1, 2, 5],
+            try expect(reopened.count == photos.count + 1 && db.upgrade?.slots == [1, 2, 5, 7, 8],
                        "reopening keeps the review fixed at upgrade, excluding later copies")
             let backups = try manager.contentsOfDirectory(atPath: folder.path).filter { $0.contains("before v") }
             try expect(backups.count == 1 && reopened.allSatisfy { $0.renderingVersion == 8 && $0.rendering?.earlier?.version == version },
