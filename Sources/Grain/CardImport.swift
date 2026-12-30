@@ -129,8 +129,107 @@ package enum CardImport {
         }
     }
 
-    /// An estimate only. A matching name and size let a full card resume. Copy checks the contents.
-    @concurrent package static func space(_ files: [URL], in shoot: URL, photographer: String?) async -> Space? {
+    /// Where a shot is missing. The estimate goes by the name and size of earlier copies.
+    /// Transfer also reads them back before relying on them.
+    struct Drives {
+        private enum Place { case thisDrive, another, unknown }
+        private var places = [URL: Place]()
+
+        private mutating func place(_ folder: URL, beside: Bool, second: URL) -> Place {
+            if let known = places[folder] { return known }
+            let result: Place
+            do {
+                // A network drive says nothing about its disks. Beside the first copies it is as separate as they are.
+                let apart = try checkDrives(second, nil, cards: [folder])
+                result = apart || beside ? .another : .unknown
+            } catch { result = .thisDrive }
+            if !Task.isCancelled { places[folder] = result }
+            return result
+        }
+
+        /// A drive missing any member gets the whole family so the RAW, JPEG and XMP stay together.
+        mutating func needed(_ copies: [URL: FileStamp], first: dev_t?, second: URL, device: dev_t?,
+                             matches: @Sendable (URL, URL, FileStamp) async -> Bool) async -> (first: Bool, second: Bool) {
+            guard !copies.isEmpty else { return (true, true) }
+            var needsFirst = false, needsSecond = false
+            for (copy, stamp) in copies {
+                switch place(copy.deletingLastPathComponent(), beside: first == stamp.identity.device, second: second) {
+                case .thisDrive: needsFirst = true
+                case .unknown: return (true, true)
+                case .another:
+                    if await !has(copy, stamp: stamp, second: second, device: device, matches: matches) { needsSecond = true }
+                }
+            }
+            return (needsFirst, needsSecond)
+        }
+
+        private func has(_ copy: URL, stamp: FileStamp, second: URL, device: dev_t?,
+                         matches: @Sendable (URL, URL, FileStamp) async -> Bool) async -> Bool {
+            let folder = copy.deletingLastPathComponent()
+            // The second drive may already have the file in a folder with the same name as the first copy's.
+            guard let device else { return false }
+            let names = folder.pathComponents.dropFirst().suffix(4)
+            var base = second.standardizedFileURL
+            while true {
+                var info = stat()
+                guard stat(base.path, &info) == 0, info.st_dev == device else { return false }
+                for start in names.indices {
+                    let other = names[start...].reduce(base) { $0.appending(component: $1, directoryHint: .isDirectory) }
+                    let url = other.appending(component: copy.lastPathComponent)
+                    guard other.path != folder.path, let found = try? FileStamp(url), found.size == stamp.size,
+                          found.identity.device == device, await matches(copy, url, found) else { continue }
+                    return true
+                }
+                guard base.path != "/" else { return false }
+                base = base.deletingLastPathComponent()
+            }
+        }
+    }
+
+    /// A matching name and size let a full card resume. Copy checks the contents.
+    @concurrent package static func space(_ files: [URL], first: URL, second: URL?, photographer: String?,
+                                          known: [URL: ImportedPhotos.Copy]) async -> [URL: Space] {
+        var drives = Drives()
+        func device(_ folder: URL) -> dev_t? {
+            var info = stat()
+            return stat(folder.path, &info) == 0 ? info.st_dev : nil
+        }
+        func earlier(_ family: [URL]) -> [URL: FileStamp] {
+            var places = [URL](), sidecars = [URL]()
+            for file in family {
+                if file.pathExtension.lowercased() == "xmp" { sidecars.append(file) }
+                else if let copy = known[file] { places.append(copy.url) }
+                else { return [:] }
+            }
+            guard let found = ImportedPhotos.sidecars(sidecars, beside: places) else { return [:] }
+            var copies = [URL: FileStamp]()
+            for place in places + found.values {
+                guard let stamp = try? FileStamp(place), !stamp.placeholder else { return [:] }
+                copies[place] = stamp
+            }
+            return copies
+        }
+        var failures = [String]()
+        guard let families = try? ImportBatch.families(files, failures: &failures) else { return [:] }
+        let firstDevice = device(first), secondDevice = second.flatMap(device)
+        var primary = [URL](), backup = [URL]()
+        for family in families {
+            if Task.isCancelled { return [:] }
+            if let second {
+                let need = await drives.needed(earlier(family), first: firstDevice, second: second, device: secondDevice) { _, _, _ in true }
+                if need.first { primary += family }
+                if need.second { backup += family }
+            } else {
+                primary += family
+            }
+        }
+        var estimates = [URL: Space]()
+        estimates[first] = space(primary, in: first, photographer: photographer)
+        if let second { estimates[second] = space(backup, in: second, photographer: photographer) }
+        return estimates
+    }
+
+    private static func space(_ files: [URL], in shoot: URL, photographer: String?) -> Space? {
         guard let folder = try? destination(in: shoot, photographer: photographer) else { return nil }
         let free = freeSpace(shoot)
         func size(_ file: URL) -> Int64 {
@@ -141,7 +240,10 @@ package enum CardImport {
         for file in files {
             if Task.isCancelled { return nil }
             let bytes = size(file)
-            if bytes > 0, size(folder.appending(component: file.lastPathComponent)) != bytes { count += 1; needed += bytes }
+            if bytes > 0, size(folder.appending(component: file.lastPathComponent)) != bytes {
+                if file.pathExtension.lowercased() != "xmp" { count += 1 }
+                needed += bytes
+            }
         }
         return Space(count: count, bytes: needed, free: free)
     }
@@ -161,7 +263,7 @@ package enum CardImport {
     }
 
     @concurrent package static func prepareCopies(_ first: URL, second: URL?, photographer: String?, saved: Destination?,
-                                                   cards: Set<URL>, files: [URL], owned: Set<URL> = []) async throws -> Copies {
+                                                   cards: Set<URL>, files: [URL], known: [URL: ImportedPhotos.Copy]) async throws -> Copies {
         if let saved {
             guard saved.folder == first, await saved.available() else {
                 throw Failure("The saved destination is unavailable. Choose the folder again.")
@@ -177,9 +279,9 @@ package enum CardImport {
             }
         }
         _ = try checkDrives(first, second, cards: cards, sources: sources)
+        let estimates = await space(files, first: first, second: second, photographer: photographer, known: known)
         for folder in [first, second].compactMap({ $0 }) {
-            let estimate = await space(folder == first ? files.filter { !owned.contains($0) } : files, in: folder, photographer: photographer)
-            if let shortage = estimate?.shortage(in: folder) { throw Failure(shortage + ".") }
+            if let shortage = estimates[folder]?.shortage(in: folder) { throw Failure(shortage + ".") }
         }
         var made = [URL]()
         func folder(in shoot: URL) throws -> URL {

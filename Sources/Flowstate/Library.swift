@@ -2694,10 +2694,10 @@ final class Library {
                 if let submitted, importDraft === submitted { importDraft = nil }
             }
             // With a second copy, a photo that the project has only goes to the drive that lacks it. Without one, a tick means copy it anyway.
-            let owned = second == nil ? [] : Set(known.keys), wanted = second == nil ? Set(known.keys) : []
+            let wanted = second == nil ? Set(known.keys) : []
             if let destination {
                 let copies = try await CardImport.prepareCopies(destination, second: second,
-                    photographer: subfolder, saved: saved, cards: cards, files: files, owned: owned)
+                    photographer: subfolder, saved: saved, cards: cards, files: files, known: known)
                 folders.made = copies.made
                 (folder, other, sources, parent) = (copies.folder, copies.second, copies.sources, copies.parent)
                 try Task.checkCancellation()

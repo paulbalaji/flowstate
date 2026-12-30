@@ -289,15 +289,12 @@ struct ImportWorkspace: View {
         .task(id: room) {
             shortage = nil
             space = [:]
-            let files = selection.selectedFiles
-            // Allow for copies the project already has. Transfer checks which drive still needs them.
-            let first = draft.second == nil ? files : files.filter { selection.known[$0] == nil }
-            for folder in room.folders {
-                let found = await CardImport.space(folder == destination ? first : files, in: folder, photographer: subfolder)
-                guard !Task.isCancelled else { return }
-                space[folder] = found
-                if shortage == nil { shortage = found?.shortage(in: folder) }
-            }
+            guard let destination else { return }
+            let estimates = await CardImport.space(selection.selectedFiles, first: destination, second: draft.second,
+                                                   photographer: subfolder, known: selection.known)
+            guard !Task.isCancelled else { return }
+            space = estimates
+            shortage = room.folders.compactMap { estimates[$0]?.shortage(in: $0) }.first
         }
     }
 

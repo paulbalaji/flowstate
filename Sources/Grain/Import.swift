@@ -523,64 +523,33 @@ package actor ImportBatch {
         return found
     }
 
-    private enum Place { case thisDrive, another, unknown }
-    private var places = [URL: Place]()
+    private var drives = CardImport.Drives()
     private var needs = [Int: (first: Bool, second: Bool)]()
 
-    /// Where the project's copy is, seen from the second drive. `first` is where new first copies go.
-    private func place(of copy: Held, first: ImportBatch) async -> Place {
-        guard let destination else { return .unknown }
-        let folder = copy.place.deletingLastPathComponent()
-        if let known = places[folder] { return known }
-        let result: Place
-        do {
-            // A network drive says nothing about its disks. Beside the first copies it is as separate as they are.
-            let apart = try CardImport.checkDrives(destination, nil, cards: [folder]), beside = await first.holds(copy.stamp)
-            result = apart || beside ? .another : .unknown
-        } catch { result = .thisDrive }
-        if !Task.isCancelled { places[folder] = result }
-        return result
-    }
-
-    /// Which drives get a shot. One that lacks any of its files gets them all, so that RAW, JPEG and XMP stay together.
     private func lacking(_ family: Int, second: ImportBatch?) async -> (first: Bool, second: Bool) {
         if let known = needs[family] { return known }
         let copies = await elsewhere(family).values
-        var result = (first: copies.isEmpty, second: copies.isEmpty)
-        if let second {
-            for copy in copies {
-                switch await second.place(of: copy, first: self) {
-                case .thisDrive: result.first = true
-                case .another: if await !second.has(copy) { result.second = true }
-                case .unknown: result = (true, true)
-                }
-            }
+        guard !copies.isEmpty else { return (true, true) }
+        guard let second, let folder = second.destination else { return (false, false) }
+        var existing = [URL: FileStamp]()
+        for copy in copies { existing[copy.place] = copy.stamp }
+        var drives = self.drives
+        let checked = held
+        let result = await drives.needed(existing, first: device(), second: folder, device: second.device()) { original, url, stamp in
+            guard let hash = checked[original]?.hash else { return false }
+            return await second.confirm(url, stamp: stamp, hash: hash)
         }
+        self.drives = drives
         needs[family] = result
         return result
     }
 
-    private func holds(_ stamp: FileStamp) -> Bool { destination.flatMap { try? checkFolder($0) } == stamp.identity.device }
+    private func device() -> dev_t? { destination.flatMap { try? checkFolder($0) } }
 
-    /// Whether this drive has the file too, in a folder with the same name as the one that has the first copy.
-    private func has(_ copy: Held) async -> Bool {
-        guard let destination, let device = try? checkFolder(destination) else { return false }
-        let place = copy.place.deletingLastPathComponent(), names = place.pathComponents.dropFirst().suffix(4)
-        var base = destination.standardizedFileURL
-        while true {
-            var info = stat()
-            guard stat(base.path, &info) == 0, info.st_dev == device else { return false }
-            for start in names.indices {
-                let folder = names[start...].reduce(base) { $0.appending(component: $1, directoryHint: .isDirectory) }
-                let url = folder.appending(component: copy.place.lastPathComponent)
-                guard folder.path != place.path, let stamp = try? FileStamp(url), stamp.size == copy.stamp.size, stamp.identity.device == device,
-                      (try? await digest(url, stamp: stamp)) == copy.hash else { continue }
-                held[url] = (stamp, copy.hash)
-                return true
-            }
-            guard base.path != "/" else { return false }
-            base = base.deletingLastPathComponent()
-        }
+    private func confirm(_ url: URL, stamp: FileStamp, hash: String) async -> Bool {
+        guard (try? await digest(url, stamp: stamp)) == hash else { return false }
+        held[url] = (stamp, hash)
+        return true
     }
 
     private var directory: DestinationDirectory?

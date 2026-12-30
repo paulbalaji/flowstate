@@ -3815,6 +3815,31 @@ private struct LateField: View {
         return url
     }
     func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
+    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int) throws {
+        try CardImport.$testDrives.withValue([source, main, spare]) {
+            try stage.open(source.deletingLastPathComponent(), photoCountLabel(new, verb: "Import"))
+            try stage.click("Copy")
+            lib.importDraft?.picked = first
+            lib.importDraft?.second = second
+            @MainActor func line(_ folder: URL) -> String? {
+                stage.spoken.texts.first { $0.hasPrefix("To \(folder.folderLabel)\n") && !$0.contains("Checking") }
+            }
+            try waitFor("No copy estimates: \(stage.spoken.texts)") {
+                stage.spoken.texts.contains { $0.hasPrefix("Selected \(photoCountLabel(selected)), ") } &&
+                    line(first) != nil && line(second) != nil
+            }
+            guard line(first)?.contains("\n\(photoCountLabel(a)), ") == true,
+                  line(second)?.contains("\n\(photoCountLabel(b)), ") == true else {
+                throw Failure("Expected \(a) and \(b) copies, got \(line(first) ?? "none") and \(line(second) ?? "none")")
+            }
+            if selected == 1 {
+                let bytes = try names(source).reduce(0) { try $0 + Data(contentsOf: source.appending(path: $1)).count }
+                let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+                guard line(first)?.contains("1 photo, " + size) == true else { throw Failure("The estimate leaves out the sidecar") }
+            }
+            try stage.click("Library")
+        }
+    }
     let shots = try folder(base, "Card 2/DCIM")
     let old = try (1...5).map { try cardPhoto(shots.appending(path: "s\($0).jpg"), 200 + $0, xmp: $0 == 1) }
     let family: Set = ["s1.jpg", "s1.xmp", "s2.jpg", "s3.jpg", "s4.jpg", "s5.jpg"]
@@ -3835,6 +3860,7 @@ private struct LateField: View {
         guard lib.error == nil else { throw Failure("\(what): \(lib.error ?? "")") }
         return lib.status
     }
+    try estimates(shots, selected: 5, new: 5, first: drop4, 5, second: spare4, 5)
     lib.ingest(old, destination: drop3, photographer: "")
     try finish("DROP 3")
     let count = lib.photos.count
@@ -3848,11 +3874,13 @@ private struct LateField: View {
     lib.error = nil
 
     // The second drive lacks all five. None gets another first copy.
+    try estimates(shots, selected: 5, new: 0, first: drop4, 0, second: spare4, 5)
     let gap = try copy(to: drop4, second: spare4, photos: 5, "The gap")
     guard try names(drop4).isEmpty, try names(spare4) == family, lib.photos.count == count,
           gap == "All 5 photos copied and checked on two drives." else {
         throw Failure("The gap: \(try names(drop4)), \(try names(spare4)), \(gap)")
     }
+    try estimates(shots, selected: 5, new: 0, first: drop4, 0, second: spare4, 0)
     let again = try copy(to: drop4, second: spare4, photos: 5, "Again")
     guard try names(drop4).isEmpty, try names(spare4) == family, again == "5 already on two drives · Checked again, nothing new to copy." else {
         throw Failure("Again: \(try names(drop4)), \(again)")
@@ -3862,17 +3890,7 @@ private struct LateField: View {
     for i in 6...7 { _ = try cardPhoto(shots.appending(path: "s\(i).jpg"), 200 + i) }
     try manager.removeItem(at: spare4.appending(path: "s2.jpg"))
     // Two new photos for the first drive, and the lost copy as well for the second.
-    try stage.open(shots.deletingLastPathComponent(), "Import 2 photos")
-    try stage.click("Copy")
-    lib.importDraft?.picked = drop4
-    lib.importDraft?.second = spare4
-    try waitFor("Import confuses the selection with the two destinations: \(stage.spoken.texts)") {
-        let lines = stage.spoken.texts
-        return lines.contains { $0.hasPrefix("Selected 7 photos, ") } &&
-            lines.contains { $0.hasPrefix("To \(drop4.folderLabel)\n2 photos, ") } &&
-            lines.contains { $0.hasPrefix("To \(spare4.folderLabel)\n3 photos, ") }
-    }
-    try stage.click("Library")
+    try estimates(shots, selected: 7, new: 2, first: drop4, 2, second: spare4, 3)
     let mixed = try copy(to: drop4, second: spare4, photos: 7, "Mixed")
     guard try names(drop4) == ["s6.jpg", "s7.jpg"], try names(spare4) == family.union(["s6.jpg", "s7.jpg"]), lib.photos.count == count + 2 else {
         throw Failure("Mixed: \(try names(drop4)), \(try names(spare4)), \(mixed)")
@@ -3883,6 +3901,7 @@ private struct LateField: View {
     let spare5 = try folder(spare, "DROP 5"), main6 = try folder(main, "DROP 6"), spare6 = try folder(spare, "DROP 6")
     lib.ingest([one], destination: spare5, photographer: "")
     try finish("DROP 5")
+    try estimates(shots5, selected: 1, new: 0, first: main6, 1, second: spare6, 0)
     CardImport.$testDrives.withValue([shots5, main, spare]) {
         lib.ingest([one], destination: main6, second: spare6, photographer: "")
     }
