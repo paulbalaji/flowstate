@@ -3058,11 +3058,10 @@ final class Library {
         let missing = results.flatMap(\.missing)
         // Stop leaves photos that never reported. The results have those, too.
         let outcomes = Dictionary(results.compactMap { report in report.photo.map { ($0, ExportOutcome(report)) } }) { first, _ in first }
-        var failures = Dictionary(grouping: missing, by: \.reason)
-        let cancelled = failures.removeValue(forKey: nil) ?? []
-        let stopped = cancelled.count
-        var groups = failures.map { ($0.key ?? "", $0.value) }.sorted { $0.0 < $1.0 }
-        if stopped > 0 { groups.append(("Cancelled before export finished.", cancelled)) }
+        let cancelled = "Cancelled before export finished."
+        let failures = Dictionary(grouping: missing) { $0.reason ?? cancelled }
+        let stopped = failures[cancelled]?.count ?? 0
+        let groups = failures.map { ($0.key, $0.value) }.sorted { $0.0 != cancelled && ($1.0 == cancelled || $0.0 < $1.0) }
         let warnings = results.flatMap(\.warnings)
         var details = [String]()
         func describe(_ notices: [DeliveryReport.Notice]) {
