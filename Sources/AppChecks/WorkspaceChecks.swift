@@ -5905,11 +5905,12 @@ func checkMixedDeliveries(_ root: URL) throws {
     let project = try Project.fixture(at: root.appending(path: "SliderKeys"))
     // A missing picture cannot accept slider changes.
     let jpeg = try workspaceJPEG()
-    let photos = try (0...2).map { i in
+    var photos = try (0...2).map { i in
         let url = root.appending(path: "slider-\(i).jpg")
         try jpeg.write(to: url)
         return try workspacePhoto(url, bytes: jpeg, camera: i == 1 ? "XP5 XにP5" : "", width: 24, height: 16)
     }
+    photos[0].edits.contrast = 1.17
     try project.save(photos)
     let lib = try Library(project: project)
     lib.send(.develop)
@@ -5923,6 +5924,12 @@ func checkMixedDeliveries(_ root: URL) throws {
     host.layoutSubtreeIfNeeded()
     try waitFor("No workspace key monitor or photo focus") {
         lib.keyboard.view?.handle != nil && window.firstResponder is NSView
+    }
+    let spoken = SpokenView(reading: window)
+    try waitFor("Missing Contrast slider") { spoken.contains("Contrast") }
+    for slider in spoken.all() where spoken.label(slider) == "Contrast" {
+        let value = spoken.read(slider, "accessibilityValue")
+        guard (value as? NSNumber)?.doubleValue == 34 else { throw Failure("Contrast reports \(String(describing: value)) instead of +34") }
     }
     window.recalculateKeyViewLoop()
     func update() throws {

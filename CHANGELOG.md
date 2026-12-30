@@ -45,6 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import and Export no longer say a missing original has changed.
 - When you save an export preset, you can type its name straight away. Escape cancels just the name.
 - Import shows the selection separately from the estimated number and size of copies for each folder.
+- VoiceOver gives slider values to the same precision as the number beside each slider.
 - Import shows the destination folder below **Second copy…**.
 - The message after Add clears on your next click or key.
 - **Track Folder** picks up photos added just as tracking starts.

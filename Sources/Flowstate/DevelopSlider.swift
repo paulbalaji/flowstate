@@ -176,7 +176,7 @@ struct DevelopSlider: View {
                 #endif
                 .onHover { hovering = $0 }
                 .accessibilityRepresentation {
-                    Slider(value: Binding(get: { value }, set: { if available { commit(scale.rounded($0)) } }), in: scale.range) {
+                    Slider(value: Binding(get: { scale.rounded(value) }, set: { if available { commit(scale.rounded($0)) } }), in: scale.range) {
                         Text(spokenTitle)
                     }
                     .accessibilityValue(spokenValue)
