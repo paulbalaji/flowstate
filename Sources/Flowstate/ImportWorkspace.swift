@@ -136,6 +136,7 @@ struct ImportWorkspace: View {
     @ViewState private var overPeople = false
     @ViewState private var space = [URL: CardImport.Space]()
     @ViewState private var shortage: String?
+    @ViewState private var sameDrive: String?
     @ViewState private var dropping = false
 
     private var selection: ImportSelection { draft.selection }
@@ -251,8 +252,26 @@ struct ImportWorkspace: View {
         .padding(Style.edge)
     }
 
+    // Check hardware off the main thread, once per choice. Import checks the actual
+    // set of selected files again before it creates either destination.
+    private struct Drives: Equatable, Sendable {
+        let first: URL?, second: URL?, source: URL?, mounts: Int
+
+        @concurrent func warning() async -> String? {
+            guard let second else { return nil }
+            if let first, (try? CardImport.checkDrives(second, nil, cards: [first])) == nil {
+                return "Same drive as the first copy"
+            }
+            if let source, (try? CardImport.checkDrives(second, nil, cards: [source])) == nil {
+                return "Same drive as the originals"
+            }
+            return nil
+        }
+    }
+
     private var copyPanel: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let drives = Drives(first: destination, second: draft.second, source: draft.roots.count == 1 ? draft.source : nil, mounts: draft.mounts)
+        return VStack(alignment: .leading, spacing: 0) {
             Hairline()
             SectionTitle("Destination").accessibilityAddTraits(.isHeader).padding(.horizontal, Style.edge).frame(height: 30)
             HStack {
@@ -284,10 +303,18 @@ struct ImportWorkspace: View {
                 }
                 if let second = draft.second {
                     Text(second.folderLabel).font(.fileName(Style.small)).lineLimit(1).truncationMode(.middle).help(second.path)
+                    if let sameDrive {
+                        Label(sameDrive, systemImage: "exclamationmark.triangle").foregroundStyle(Color.warning).lineLimit(1)
+                    }
                 }
             }.padding(.horizontal, Style.edge).padding(.vertical, 8)
         }
         .background(appearance == .dark ? Color.panel : .clear)
+        .task(id: drives) {
+            sameDrive = nil
+            let warning = await CardImport.$testDrives.withValue(draft.testDrives) { await drives.warning() }
+            if !Task.isCancelled { sameDrive = warning }
+        }
         .task(id: room) {
             shortage = nil
             space = [:]
@@ -377,7 +404,7 @@ struct ImportWorkspace: View {
                 Text(photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)
             }
             .buttonStyle(StudioButtonStyle(primary: true, primaryFill: appearance.primaryFill))
-            .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil)))
+            .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil || sameDrive != nil)))
             .padding(Style.edge)
         }
     }
@@ -520,7 +547,7 @@ struct ImportWorkspace: View {
 
     private func submit() {
         guard !selection.scanning, selection.selectedCount > 0, lib.job == nil else { return }
-        guard !copy || destination != nil && shortage == nil else { return }
+        guard !copy || destination != nil && shortage == nil && sameDrive == nil else { return }
         CardImport.$testDrives.withValue(draft.testDrives) {
             lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? draft.second : nil,
                        subfolder: subfolder,
