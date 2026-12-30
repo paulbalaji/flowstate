@@ -42,7 +42,7 @@
         <p class="when now"><a href="/blog/0-1-0/">Since 0.1.0</a></p>
         <h1 id="title">Export photos</h1>
       </div>
-      <p>Select photos in Library and press ⇧⌘E. Export shows each one with its size and name before you write any files.</p>
+      <p>Select photos in Library and press ⇧⌘E. Check the size and name of each file. For your first export, flowstate suggests an <strong>Exports</strong> folder beside the project if it can write there. Click <strong>Change…</strong> to choose another folder. The new folder is created only when you click Export.</p>
     </section>
 
     <figure>
@@ -75,7 +75,7 @@
         <li><strong>Virtual copies</strong> Export a RAW and its copies together, one after another. New JPEG and TIFF files can share the work of opening the RAW if Colour under Noise Reduction is the same and none has brush strokes.</li>
         <li><strong>Long edge</strong> Set the size in pixels. flowstate doesn’t enlarge smaller photos.</li>
         <li><strong>Names</strong> Keep the original names or add a prefix and a number. You see an example as you type.</li>
-        <li><strong>If a file exists</strong> Skip it, add a number or replace it. flowstate asks before it replaces anything. Replace skips a moved or linked original if its contents still match the project. If it can’t identify a RAW, it leaves the file alone.</li>
+        <li><strong>If a file exists</strong> Export counts existing files before you start. Skip them, add a number or replace them. flowstate asks before it replaces anything. Replace skips a moved or linked original if its contents still match the project. If it can’t identify a RAW, it leaves the file alone.</li>
         <li><strong>Finishing in Lightroom</strong> 0.10.0 was the last version with Include edits for Lightroom. Export a TIFF instead.</li>
         <li><strong>Private details</strong> JPEGs and TIFFs leave out location, camera details and Develop settings. You choose whether they include credit, copyright and keywords.</li>
       </ul>
@@ -85,6 +85,7 @@
       <h2 id="after-title">After the export</h2>
       <div>
         <p>You can keep editing while flowstate exports. The line under Export shows how far it is. Click Export to see more or to stop. Each thumbnail shows its result, and an eye marks the photo you’re checking.</p>
+        <p>If a file fails, the report opens unless you’re editing or answering a dialogue. Choose <strong>Show in Library</strong> to see the affected photos. Click <strong>Export incomplete</strong> to return to the report. <strong>Try Again</strong> leaves finished files alone.</p>
         <p>Since 0.11.0, Export can save new files while another drive in the project sleeps. If a file with the same name is there already, it may <a href="/features/projects/#drives">wait for that drive</a>. Before Replace overwrites anything, it checks every folder to protect your originals.</p>
         <p>Under After export, choose Finder or any app. It gets all finished JPEGs or TIFFs together. Check how that app saves, because it may change the files.</p>
         <p>To repeat an export with other photos, choose File → Export Again or press ⌥⇧⌘E. It uses the same folder, settings and app.</p>

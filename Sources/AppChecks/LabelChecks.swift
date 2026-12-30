@@ -29,6 +29,7 @@ import SwiftUI
         let footer = scene == Sheet.savePreset.rawValue ? view.frame("Cancel").maxY + 28 : nil
         var missing = Set(buttons)
         var sort = false
+        var menus = [String: CGRect]()
         func check(_ text: String, _ frame: CGRect, padding: CGFloat, font: NSFont) {
             let width = (text as NSString).size(withAttributes: [.font: font]).width
             if frame.width + 1 < width + padding || frame.height > (scene == "Projects" ? 36 : 26) {
@@ -48,11 +49,32 @@ import SwiftUI
                 if !window.frame.contains(frame) { problems.append("\(scene) cuts off \(label) \(window.convertFromScreen(frame))") }
             }
             guard role == "AXStaticText", let text = view.read(item, "accessibilityValue") as? String else { continue }
+            // SwiftUI can expose a menu as its spoken title and all its actions
+            // superimposed in one group. Only the menu itself is on screen.
+            if let parent = view.read(item, "accessibilityParent") as? NSObject,
+               view.read(parent, "accessibilityRole") as? String == "AXGroup",
+               let children = view.read(parent, "accessibilityChildren") as? [NSObject],
+               children.contains(where: {
+                   view.read($0, "accessibilityRole") as? String == "AXButton" &&
+                   view.frame(of: $0).contains(CGPoint(x: frame.midX, y: frame.midY))
+               }) {
+                menus[text] = view.frame(of: parent)
+                continue
+            }
             if text == "Sort" { sort = true }
             // Paths can shorten in the middle. Sentences and summaries may wrap.
             if text != "Choose a folder on the left or drop one here",
                !text.contains("\n"), !text.contains("/"), !text.contains(". "), !text.hasSuffix("."), !text.contains(" · ") {
                 check(text, frame, padding: 0, font: .systemFont(ofSize: text == "Sort" ? Style.body : Style.small))
+            }
+        }
+        if scene == "Masks" {
+            for combine in MaskCombine.allCases {
+                let spoken = combine.selectionLabel
+                // The word, 16 pt icon and 4 pt gap must fit the label.
+                // Only the whole menu group includes the two 5 pt outer insets.
+                let group = menus[spoken]
+                check(combine.name, group ?? view.frame(spoken), padding: group == nil ? 20 : 30, font: .systemFont(ofSize: Style.small))
             }
         }
         if grid || loupe {
@@ -85,6 +107,23 @@ import SwiftUI
     window.setContentSize(WorkspaceLayout.minimum)
     lib.show(.develop)
     try draw("Develop", buttons: ["Sync…", "Previous", "Reset"], panel: true)
+    lib.change {
+        $0.edits.masks = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","components":[{"id":"top","shape":{"linear":{"start":[0.5,0.1],"end":[0.5,0.55]}}}]}]}"#)
+    }
+    lib.send(.mask)
+    try draw("Masks")
+    guard let scroll = lib.keyboard.rows.allObjects.first(where: { $0.window === window })?.enclosingScrollView else {
+        throw Failure("No scrolling mask controls")
+    }
+    let clip = scroll.contentView
+    let bottom = window.convertToScreen(clip.convert(clip.bounds, to: nil)).minY
+    for key in ["Masks, Amount", "Masks, Exposure", "Limit to", "Masks, Temp", "Masks, Tint", "Masks, Contrast"] {
+        let frame = view.frame(key)
+        if frame.isEmpty || frame.minY < bottom { problems.append("Masks clips " + key) }
+    }
+    let next = view.frame("Masks, Highlights")
+    if next.minY < bottom && next.maxY > bottom + 2 { problems.append("Masks clips Highlights by \(bottom - next.minY)") }
+    lib.send(.finishTool)
     for sheet in Sheet.allCases {
         lib.sheet = sheet
         switch sheet {

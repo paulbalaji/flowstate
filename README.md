@@ -2,9 +2,9 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.11.2](https://github.com/paulbalaji/flowstate/releases/tag/v0.11.2)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.12.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.12.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-Export, Try and Grid could get stuck on large photos. [0.11.2 fixes this](https://flowstate.rocks/blog/0-11-2/). You can open the same projects in 0.11.0 and 0.11.1.
+[0.12.0](https://flowstate.rocks/blog/0-12-0/) moves Masks off the photo and imports a RAW and JPEG with one tick. You can open the same projects in 0.11.x.
 
 **Updating from before 0.11.0?** [Read the 0.11.0 notes](https://flowstate.rocks/blog/0-11-0/) and [back up each project first](https://flowstate.rocks/blog/0-11-0/#before). Use **File → Back Up Project…** and back up the original photos separately. Versions before 0.11.0 can’t open the updated project. Before the update, flowstate automatically saves a dated **before v8** backup in the same folder as the project. [How to go back](#projects-and-backups)
 
@@ -119,7 +119,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.11.2 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.12.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -140,13 +140,13 @@ Choose **New Project…** and save the project. The bar at the top switches betw
 
 ### Import from a card
 
-Cards and USB sticks start on **Copy**. Choose a drive separate from the card. Choose **Second copy…** to check a second copy against the card. From 0.10.0, the second drive can start copying while the first reads its copy back. A warning appears if flowstate cannot confirm the drives are separate.
+Cards and USB sticks start on **Copy**. Choose a drive separate from the card. Choose **Second copy…** to check a second copy against the card. From 0.10.0, the second drive can start copying while the first reads its copy back. If you choose the drive with the originals or the first copy, a warning beside **Second copy…** tells you which one. Choose a separate drive to enable Import.
 
 Import shows the number and size of the selected photos, then estimates how much each folder will receive. The estimate uses file names, sizes, capture times and camera details. If a date is missing, you may see **Up to**. Copy checks every selected original, even files flowstate cannot open. It skips identical copies and adds a number when names clash, keeping RAW, JPEG and XMP files together.
 
 If an original goes missing, use **Copy** to restore it from the card to its old folder. Your edits stay with the photo.
 
-After the whole selection has finished copying, flowstate opens the first photo on its own. From 0.10.0, you can edit it while the rest open. Grid selects the first new photo when it arrives unless you already selected several photos, changed your selection, scrolled or started working elsewhere, including in Export. On Macs with at least 24 GB of memory, **Copy** can open up to four RAWs at a time from the internal drive after the first two photos. While you drag a slider, reads in progress can finish and new ones wait. Photos still appear in import order.
+After the whole selection has finished copying, flowstate opens the first photo on its own. From 0.10.0, you can edit it while the rest open. Grid selects the first new photo when it arrives unless you already selected several photos, changed your selection, scrolled or started working elsewhere, including in Export. When you copy RAWs to the internal drive of a Mac with at least 24 GB of memory, **Copy** opens the first two photos one at a time, then up to four files together. This uses more memory and shortens the wait for the last photo. While you drag a slider, reads in progress can finish and new ones wait. Photos still appear in import order.
 
 Switching back to a folder restores **Add** unless you chose Copy for folders. From 0.10.0, you can rate the first photo right away. Add checks the original while reading the dates of later photos. In **Capture time**, new photos stay at the end in import order so earlier shots don’t move the one you’re looking at. Choose **Capture time** again to sort them in, or switch collections. If Add stops, photos you rated or edited keep their place. Reconnect the drive or reopen the project to finish.
 
@@ -209,11 +209,11 @@ Return applies the crop and Escape cancels it. Moving to another photo or tool, 
 
 Press ⇧W for **Masks**. At Fit, drag straight away to draw the first linear gradient. Press M for a linear gradient or ⇧M for a radial one. Choose **Subject** to select the foreground on this Mac.
 
-Point at a thumbnail above the sliders to see the mask’s name and the area it covers. Click to select it. The eye beside the name switches the effect off and on. Use **+** for a new mask. Use **Add**, **Subtract** or **Intersect** to change the area of the current one.
+Point at a thumbnail above the sliders to see the mask’s name and the area it covers. Click to select it. With more than six masks, use the arrows to move one at a time or hold to keep going. In short windows the histogram starts folded and the thumbnails stay in view as you scroll. The eye beside the name switches the effect off and on. Use **+** for a new mask. Use **Add**, **Subtract** or **Intersect** to change the area of the current one.
 
 On a RAW photo, Exposure in a mask adds to Exposure in Basic before highlights roll off. On JPEG, HEIC, PNG and TIFF photos, lowering Exposure in either place deepens mid-tones and keeps more colour in bright skies. Small changes leave white clouds bright. Pull the slider further to darken them too. O shows the overlay, ↑ and ↓ move between masks and their parts. Drag a thumbnail or press ⌥↑ or ⌥↓ to change the order. Delete removes the selected part. Sync and Paste leave the destination’s masks alone if the source includes Subject.
 
-**Limit to** narrows the selected mask. For bright clouds above trees, draw a gradient and choose **Brightness**. Raise **From** until the trees drop out. Lower **To** to leave the brightest spots alone.
+**Limit to**, below Amount and Exposure, narrows the selected mask. For bright clouds above trees, draw a gradient and choose **Brightness**. Raise **From** until the trees drop out. Lower **To** to leave the brightest spots alone.
 
 For **Colour**, click or drag across the photo to sample up to five colours. You can also move the sample point with the arrow keys and press Return. Shift takes bigger steps. Click a swatch to remove it. **Width** sets how close a match has to be. **Off** removes the limit and keeps the mask. Exposure and white balance leave the selection in place.
 
@@ -322,7 +322,7 @@ Reopening a project on this Mac brings back your photo, folder or collection, fi
 
 From 0.6.0, open the project and click **Import photos…** when you insert the card. Import starts on the photos and loads the visible previews first so you can scroll through a large card while it reads. Under **Photographer**, click whoever took them or press Tab and use ↑ and ↓. With Keyboard navigation on, press Tab to reach a name and Space to choose it. The list has everyone in the project, whoever imported last first. If only one person has used this camera in the project, they come first and it says so. Click **Someone new…** to type a name. **From the photo** uses the artist in each photo. In a project without names there is only the field to type in. Click a folder to choose it, or use **Other…** and press ⇧⌘G to type a path. Under **Destination**, check the destination, selection size and free space before you click **Import**. If the copies don’t fit, Import says how much space is missing and doesn’t start. Photos already in the folder don’t count. If a photo is already in another folder in the project, Import leaves it unticked and shows which folder it’s in. Tick it if you want it in the new folder too. Afterwards flowstate says how many photos it copied and checked, and what it didn’t copy: photos that are already somewhere else, unselected ones, and videos and other files it can’t import.
 
-A RAW and JPEG with the same name in one folder share a tile and a tick in Import. If the project has only one, the pair stays ticked. **Add** adds the missing file. **Copy** checks both files at each destination. You can still edit each file separately in Library.
+A RAW and JPEG with the same name in one folder share a tile and a tick in Import. Import and Library count them as one photo and two files. If the project has only one, the pair stays ticked. **Add** adds the missing file. **Copy** checks both files at each destination. You can still edit each file separately in Library.
 
 You can use the same card again for another folder. Photos already in the project start without a tick. A stack below each picture names the project. The current photo has a white outline if ticked, or a thin grey outline if left out. Hold the pointer over it to see the file path. Shift-click to copy the last tick or empty square across a range. Click **Select them** to copy them to the new folder as well. A photo stays ticked if its drive is away, if its original or XMP file there has changed, or if flowstate hasn’t checked the original yet. TIFF and PNG files always start with a tick, because an edited one can look the same from the outside. Import still compares contents, so it doesn’t copy identical files twice. If you choose a second copy, photos that the project already has are only copied to the drive that lacks them. Shift-click ticks or unticks every photo from the last one you clicked. **Select none** unticks them all. Returning to this project from Projects or reopening the window keeps the source, ticks, photographer and destination. Choosing another source starts a new selection.
 
@@ -398,7 +398,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.11.2](https://flowstate.rocks/blog/0-11-2/), latest** · 30 December 2026 · Export, Try and Grid no longer get stuck on large photos with a mask limit. Untouched RAWs no longer show as edited. The window buttons have more room in Islands and Shell.
+- **[0.12.0](https://flowstate.rocks/blog/0-12-0/), latest** · 30 December 2026 · Masks sit above the sliders. Import groups a RAW with its JPEG. Export counts existing files and lets you reopen a failure report.
+- **[0.11.2](https://flowstate.rocks/blog/0-11-2/)** · 30 December 2026 · Export, Try and Grid no longer get stuck on large photos with a mask limit. Untouched RAWs no longer show as edited. The window buttons have more room in Islands and Shell.
 - **[0.11.1](https://flowstate.rocks/blog/0-11-1/)** · 30 December 2026 · Fixed a rare crash in Shell and Glow. If a preview fails to load, the panels try again.
 - **[0.11.0](https://flowstate.rocks/blog/0-11-0/)** · 30 December 2026 · Three new [appearance choices](https://github.com/paulbalaji/flowstate/issues/142) beside Dark. [Limit to](https://github.com/paulbalaji/flowstate/issues/52) keeps a mask to one brightness or colour. [Opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127) covers DNGs from other cameras and more Sony ARWs, and the [original Sony α7](https://github.com/paulbalaji/flowstate/issues/157) joins the [cameras we’ve checked](#required-raw-cameras). Check the colour on a few photos before editing a whole shoot.
 - **[0.10.0](https://flowstate.rocks/blog/0-10-0/)** · 29 December 2026 · Start editing the first photo after Copy while the rest open. [Check fine detail](https://github.com/paulbalaji/flowstate/issues/140) at 100% as you drag Grain or Colour Noise on a RAW. [ProRAW photos from the iPhone 18 Pro](https://github.com/paulbalaji/flowstate/issues/149) start closer to the phone’s picture. Export shows which [drive](https://github.com/paulbalaji/flowstate/issues/144) it’s waiting for.
@@ -418,8 +419,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.12.0, planned** · More Nikon, Canon and Fujifilm RAWs, clearer glass, fine detail and a Sky mask. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
-- **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. A small neural network for noise reduction needs real photos to train on. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
+- **Planned** · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
 

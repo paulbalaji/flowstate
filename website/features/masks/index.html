@@ -13,7 +13,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Masks, flowstate. Part of a picture: A red overlay marks the lodge and a few irises in front of it. The mask sliders are on the right">
+  <meta property="og:image:alt" content="Masks, flowstate. Part of a picture: A red overlay covers the lodge and the lamp in front of it. The Subject mask sits above the sliders on the right">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="Use a gradient, a brush or Subject to adjust one area of a photo, then limit it to one brightness or colour. Try it on a photo in your browser.">
   <meta name="theme-color" content="#0e0e0e">
@@ -66,7 +66,7 @@
     <section class="facts" id="ways" aria-labelledby="ways-title">
       <h2 id="ways-title">Four ways to select</h2>
       <ul>
-        <li><strong>Linear gradient</strong> Press M and drag across the sky or foreground. The adjustment fades along the line you draw.</li>
+        <li><strong>Linear gradient</strong> Press M and drag across the sky or foreground. At Fit, open Masks with ⇧W and drag straight away to draw your first gradient. The adjustment fades along the line you draw.</li>
         <li><strong>Radial gradient</strong> Press ⇧M and drag out an oval, for example around a face or a patch of light.</li>
         <li><strong>Brush</strong> Paint the area yourself and hold Option to erase. Follow edges stops at a clear boundary such as a skyline. Leave it off for hair and fine leaves.</li>
         <li><strong>Subject</strong> Click once to select the foreground. Your Mac makes the selection without uploading the photo.</li>
@@ -74,8 +74,8 @@
     </section>
 
     <figure>
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/masks-subject-tall.avif"><source type="image/avif" srcset="/photos/masks-subject.avif"><img src="/photos/masks-subject.jpg" data-card="42% 24% 1.7" loading="lazy" width="2160" height="1440" alt="A red overlay marks the lodge and a few irises in front of it. The mask sliders are on the right"></picture>
-      <figcaption>Subject picked up a few irises along with the lodge. To leave the flowers out, choose Subtract and brush over them.</figcaption>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/masks-subject-tall.avif"><source type="image/avif" srcset="/photos/masks-subject.avif"><img src="/photos/masks-subject.jpg" data-card="42% 24% 1.7" loading="lazy" width="2160" height="1440" alt="A red overlay covers the lodge and the lamp in front of it. The Subject mask sits above the sliders on the right"></picture>
+      <figcaption>Subject picked up the lamp in front of the lodge too. To leave it out, choose Subtract and brush over it.</figcaption>
     </figure>
 
     <section class="prose" id="combine" aria-labelledby="combine-title">
@@ -134,13 +134,15 @@
       </ul>
     </section>
 
-    <section class="beside" id="panel" aria-labelledby="panel-title">
+    <section class="beside" id="row" aria-labelledby="row-title">
       <div>
-        <h2 id="panel-title">Move the panel</h2>
-        <p>Drag the Masks panel by its title and let go near a corner of the photo area. It snaps into place.</p>
-        <p>Limit to is at the top of the mask’s own sliders on the right.</p>
+        <h2 id="row-title">Choose a mask</h2>
+        <p>Point at a thumbnail above the sliders to see the mask’s name and the area it covers. Click to adjust it. The eye beside the name switches the effect off and on.</p>
+        <p>Click <strong>+</strong> to make a mask. Drag a thumbnail to change the order. With more than six masks, click an arrow beside the count to move one at a time or hold it to keep going.</p>
+        <p>Six thumbnails stay in view as you scroll through the sliders. In short windows the histogram starts folded.</p>
+        <p>Look for <strong>Limit to</strong> below Amount and Exposure.</p>
       </div>
-      <picture><source type="image/avif" srcset="/photos/limit-panel.avif"><img src="/photos/limit-panel.jpg" loading="lazy" width="1240" height="840" alt="The Masks panel in a corner of the photo. On the right, Limit to is set to Brightness with From at 0 and To at 100"></picture>
+      <picture><source type="image/avif" srcset="/photos/limit-panel.avif"><img src="/photos/limit-panel.jpg" loading="lazy" width="1240" height="840" alt="The mask thumbnail above the sliders. Below Exposure, Limit to is set to Brightness"></picture>
     </section>
 
     <section class="pick photo" id="skies" role="radiogroup" aria-labelledby="skies-title">
@@ -172,7 +174,8 @@
         <div><dt><kbd> [ </kbd> <kbd> ] </kbd></dt><dd>Brush size</dd></div>
         <div><dt><kbd>⇧</kbd> <kbd> [ </kbd></dt><dd>Softer or harder brush</dd></div>
         <div><dt><kbd>⌥</kbd></dt><dd>Erase while painting</dd></div>
-        <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move through the list</dd></div>
+        <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move between masks and their parts</dd></div>
+        <div><dt><kbd>⌥</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move a mask up or down</dd></div>
         <div><dt><kbd>Delete</kbd></dt><dd>Remove the selected part</dd></div>
       </dl>
     </section>
@@ -193,9 +196,9 @@
     <section class="prose" id="limits" aria-labelledby="limits-title">
       <h2 id="limits-title">Where it falls short</h2>
       <div>
-        <p>For skies, use a linear gradient or Brush. A one-click Sky mask is <a href="/roadmap/#next">planned for 0.12.0</a>.</p>
+        <p>There’s no one-click selection for the sky. Use a linear gradient with <a href="#limit">Limit to</a> or paint the sky with Brush.</p>
         <p>You can’t select people separately. Limit to can’t tell two things apart if they have the same brightness and colour. Check the overlay around fine hair, spokes and glass. Subject can miss those edges.</p>
-        <p>We’ve compared masks in Develop with exports on JPEGs and other finished photos. We still need to do that for RAW files. Check one RAW export before sending a batch.</p>
+        <p>We’ve compared masks in Develop with exports on JPEGs and other finished photos. On three RAWs, we cropped and rotated each photo and applied two masks. The exports matched the Develop previews in both Colour and Monochrome. For other combinations, check one export before sending a batch.</p>
         <p>Masks from a Lightroom Classic catalogue stay in Lightroom.</p>
       </div>
     </section>

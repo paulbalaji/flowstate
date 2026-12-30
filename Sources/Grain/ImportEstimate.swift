@@ -35,6 +35,7 @@ package actor ImportEstimate {
             let before = space.count
             for i in indices where best?.matches[i] != .same {
                 let photo = i < photos && (!paired || space.count == before)
+                if i < photos && !photo { space.pairs += 1 }
                 space.include(photo: photo, size: sizes[i], uncertain: uncertain)
             }
         }

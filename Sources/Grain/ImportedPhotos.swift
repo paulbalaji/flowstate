@@ -8,7 +8,7 @@ package enum ImportedPhotos {
     private static let telling = Set(Imaging.raw + ["jpg", "jpeg", "heic"])
 
     /// Only an unambiguous RAW and JPEG share a tick. Other files with that stem stay independent.
-    static func pair(_ files: [URL]) -> (raw: URL, jpeg: URL)? {
+    package static func pair(_ files: [URL]) -> (raw: URL, jpeg: URL)? {
         guard files.count == 2,
               let raw = files.first(where: { Imaging.raw.contains($0.pathExtension.lowercased()) }),
               let jpeg = files.first(where: { ["jpg", "jpeg"].contains($0.pathExtension.lowercased()) }) else { return nil }

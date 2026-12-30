@@ -6,6 +6,7 @@ struct MaskPanel: View {
     @Environment(\.workspaceAppearance) private var appearance
     let session: MaskSession
     let inset: CGFloat
+    let compact: Bool
     /// Keeps + and − on the sliders of this panel.
     static let group = "Masks"
 
@@ -60,7 +61,7 @@ struct MaskPanel: View {
                     .menuStyle(.button).menuIndicator(.hidden)
                     .buttonStyle(MaskKeyStyle(on: session.pending?.part == combine || session.brush.adding == combine, wide: true)).fixedSize()
                     .help(combine.help)
-                    .accessibilityRepresentation { Menu("\(combine.name) a selection") { MaskShapes(session: session, combine: combine) } }
+                    .accessibilityRepresentation { Menu(combine.selectionLabel) { MaskShapes(session: session, combine: combine) } }
                 }
             }.font(.system(size: Style.small)).padding(.horizontal, 2).padding(.vertical, 3)
         }.padding(.top, 3)
@@ -187,8 +188,13 @@ struct MaskPanel: View {
             }
             limit(item)
             ForEach(Self.groups, id: \.name) { group in
-                Text(group.name).foregroundStyle(Color.restInk).padding(.leading, Style.axis).padding(.top, Style.groupGap).padding(.bottom, 2)
-                    .accessibilityAddTraits(.isHeader)
+                if compact {
+                    Spacer().frame(height: Style.edge / 2)
+                } else {
+                    Text(group.name).foregroundStyle(Color.restInk).padding(.leading, Style.axis)
+                        .padding(.bottom, 2).frame(height: Style.row, alignment: .bottom)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ForEach(group.sliders) { slider in
                     control(slider)
                 }
@@ -358,7 +364,7 @@ struct MaskIcon: View {
     }
 }
 
-private extension MaskCombine {
+extension MaskCombine {
     var name: String {
         switch self {
         case .add: "Add"
@@ -366,7 +372,8 @@ private extension MaskCombine {
         case .intersect: "Intersect"
         }
     }
-    var help: String {
+    var selectionLabel: String { "\(name) a selection" }
+    fileprivate var help: String {
         switch self {
         case .add: "Extend the mask with another selection"
         case .subtract: "Take a selection out of the mask"

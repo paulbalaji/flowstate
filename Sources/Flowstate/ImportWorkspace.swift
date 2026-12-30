@@ -204,23 +204,25 @@ struct ImportWorkspace: View {
     private func estimate(_ folder: URL, to target: URL) -> some View {
         let title = "To " + target.folderLabel
         let amount = space[folder].map { estimate in
-            var parts = [(estimate.upper ? "Up to " : "") + photoCountLabel(estimate.count), size(estimate.bytes)]
-            if let free = estimate.free { parts.append(size(free) + " free") }
-            return parts.joined(separator: ", ")
+            let count = photoCountLabel(estimate.count, files: estimate.count + estimate.pairs)
+            let copies = (estimate.upper ? "Up to " : "") + count + ", " + size(estimate.bytes)
+            guard let free = estimate.free else { return copies }
+            return copies + (estimate.pairs > 0 ? "\n" : ", ") + size(free) + " free"
         } ?? "Checking…"
         return Text(title + "\n" + amount).help(target.path + "\n" + amount)
     }
 
     @ViewBuilder private var summary: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Selected " + photoCountLabel(selection.selectedCount) + (selection.selectedBytes.map { ", " + size($0) } ?? ""))
-            if let destination, let target {
+            let selected = photoCountLabel(selection.selectedCount, files: selection.selectedCount + selection.selectedPairs)
+            Text("Selected " + selected + (selection.selectedBytes.map { ", " + size($0) } ?? ""))
+            if copy, let destination, let target {
                 Text("Estimated copies").foregroundStyle(appearance.caption)
                 estimate(destination, to: target)
-                if let second = draft.second, let folder = try? CardImport.destination(in: second, photographer: subfolder) {
+                if sameDrive == nil, let second = draft.second, let folder = try? CardImport.destination(in: second, photographer: subfolder) {
                     estimate(second, to: folder)
                 }
-            } else { Text("Choose a destination folder") }
+            } else if copy { Text("Choose a destination folder") }
         }
     }
 
@@ -260,10 +262,10 @@ struct ImportWorkspace: View {
         @concurrent func warning() async -> String? {
             guard let second else { return nil }
             if let first, (try? CardImport.checkDrives(second, nil, cards: [first])) == nil {
-                return "Same drive as the first copy"
+                return "Second copy is on the first copy’s drive. Choose another drive."
             }
             if let source, (try? CardImport.checkDrives(second, nil, cards: [source])) == nil {
-                return "Same drive as the originals"
+                return "Second copy is on the originals’ drive. Choose another drive."
             }
             return nil
         }
@@ -303,9 +305,6 @@ struct ImportWorkspace: View {
                 }
                 if let second = draft.second {
                     Text(second.folderLabel).font(.fileName(Style.small)).lineLimit(1).truncationMode(.middle).help(second.path)
-                    if let sameDrive {
-                        Label(sameDrive, systemImage: "exclamationmark.triangle").foregroundStyle(Color.warning).lineLimit(1)
-                    }
                 }
             }.padding(.horizontal, Style.edge).padding(.vertical, 8)
         }
@@ -332,7 +331,7 @@ struct ImportWorkspace: View {
     /// What is still in the way of the import.
     private var obstacle: String? {
         if let message = draft.message { return message }
-        if copy, let shortage { return shortage }
+        if copy, let problem = sameDrive ?? shortage { return problem }
         if copy, available == false, destination == nil { return "Saved folder unavailable. Choose a destination." }
         if !selection.scanning && selection.selectedCount == 0 { return "Select photos to import." }
         return copy && destination != nil && target == nil ? "Enter a valid photographer folder name" : nil
@@ -387,7 +386,7 @@ struct ImportWorkspace: View {
                     }
                 }
             }.scrollBounceBehavior(.basedOnSize)
-            if copy {
+            if copy || selection.selectedPairs > 0 {
                 Hairline()
                 summary.font(.figures(Style.body)).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -397,8 +396,8 @@ struct ImportWorkspace: View {
             }
             if let obstacle {
                 Text(obstacle).lineLimit(2).truncationMode(.middle).help(obstacle)
-                    .foregroundStyle(draft.message == nil && (shortage == nil || !copy) ? appearance.caption : Color.warning)
-                    .padding(.horizontal, Style.edge)
+                    .foregroundStyle(draft.message == nil && (!copy || sameDrive == nil && shortage == nil) ? appearance.caption : Color.warning)
+                    .padding(.horizontal, Style.edge).padding(.top, 5)
             }
             Button(action: submit) {
                 Text(photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)

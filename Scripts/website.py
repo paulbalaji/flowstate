@@ -334,8 +334,12 @@ def problems(pages):
                 yield f"{page.path} links to {link}, but there is no such place on that page"
             if path != page.path and (link in own or path in dict(MENU)):
                 linked.add(path)
-        # After 0.7.0 comes 0.8.0 or 1.0.0.
         if page.path == "/roadmap/":
+            posts = {post.version for post in pages if post.version}
+            for version in sorted(set(re.findall(r"\bv?(\d+\.\d+\.\d+)\b", text))):
+                if version in posts or release_times.at_or_before_app_version(version):
+                    yield f"{page.path} still mentions {version}. Move released versions to /releases/"
+            # After 0.7.0 comes 0.8.0 or 1.0.0.
             planned = [(int(major), int(minor)) for major, minor in re.findall(r"<h2>(\d+)\.(\d+)\.0\b", page.main)]
             for (major, minor), following in zip(planned, planned[1:]):
                 if following not in ((major, minor + 1), (major + 1, 0)):

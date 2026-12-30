@@ -44,6 +44,15 @@ struct MaskCanvas: View {
     }
 }
 
+private enum MaskPicture {
+    case loading, ready(CGImage), needsOriginal, failed
+
+    init(_ image: CGImage?, record: MaskRecord, guide: BrushGuide?) {
+        if let image { self = .ready(image) }
+        else { self = guide == nil && record.needsGuide ? .needsOriginal : .failed }
+    }
+}
+
 private struct MaskOverlay: View {
     struct Request: Equatable {
         let frame: MaskFrame
@@ -55,15 +64,22 @@ private struct MaskOverlay: View {
     }
     let request: Request
     let guide: BrushGuide?
-    @ViewState private var image: CGImage?
+    @ViewState private var picture = MaskPicture.loading
 
     var body: some View {
         Color.clear
-            .overlay { if let image { Image(image, scale: 1, label: Text("Mask overlay")).resizable().interpolation(.medium) } }
+            .overlay {
+                switch picture {
+                case .loading: EmptyView()
+                case .ready(let image): Image(image, scale: 1, label: Text("Mask overlay")).resizable().interpolation(.medium)
+                case .needsOriginal: Text("This mask needs the original.").padding(5).photoPlate(5)
+                case .failed: Text("Couldn’t draw this mask.").padding(5).photoPlate(5)
+                }
+            }
             .allowsHitTesting(false)
             .task(id: request) {
-                // Show a finished picture even if the shape has moved on since.
-                if let next = await MaskPainter.shared.overlay(request, guide), !Task.isCancelled { image = next }
+                let next = await MaskPainter.shared.overlay(request, guide)
+                if !Task.isCancelled { picture = MaskPicture(next, record: request.record, guide: guide) }
             }
     }
 
@@ -85,7 +101,7 @@ struct MaskThumbnail: View {
     let guide: BrushGuide?
     let shapes: MaskSet
     let digest: String
-    @ViewState private var image: CGImage?
+    @ViewState private var picture = MaskPicture.loading
 
     private struct Request: Equatable {
         let frame: MaskFrame
@@ -103,12 +119,19 @@ struct MaskThumbnail: View {
 
     var body: some View {
         Color.well
-            .overlay { if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() } }
+            .overlay {
+                switch picture {
+                case .loading: EmptyView()
+                case .ready(let image): Image(decorative: image, scale: 1).resizable().scaledToFit()
+                case .needsOriginal: Image(systemName: "hourglass")
+                case .failed: Image(systemName: "exclamationmark.triangle")
+                }
+            }
             .accessibilityHidden(true)
             .task(id: Request(frame: frame, record: record, mask: mask, guided: guide != nil, shapes: shapes, digest: digest)) {
                 let (frame, record, mask, guide) = (frame, record, mask, guide)
                 let next = await Task.detached { frame.paint(record, mask: mask, edge: 96, colour: nil, guide: guide) }.value
-                if !Task.isCancelled { image = next }
+                if !Task.isCancelled { picture = MaskPicture(next, record: record, guide: guide) }
             }
     }
 }

@@ -3,29 +3,30 @@ import SwiftUI
 
 /// Stays above the inspector's scroll view, including while editing the last slider.
 struct MaskStrip: View {
-    @Environment(\.workspaceAppearance) private var appearance
+    let appearance: WorkspaceAppearance
     let session: MaskSession
     @ViewState private var moving: (id: String, to: Int)?
     private static let page = 6
+    @ViewState private var first = 0
 
     var body: some View {
         let items = session.items
         if let index = session.selectedIndex {
-            VStack(spacing: 0) {
-                HStack(spacing: 6) {
-                    GeometryReader { space in
-                        let width = max(8, min(48, floor((space.size.width + 2) / CGFloat(min(items.count, Self.page))) - 2))
-                        let start = index / Self.page * Self.page
-                        HStack(spacing: 2) {
-                            ForEach(Array(items.enumerated().dropFirst(start).prefix(Self.page)), id: \.element.id) { i, item in
-                                tile(item, i, items.count, width, selected: index == i)
-                            }
+            // Keep the other thumbnails still until the selection crosses an edge.
+            let lastStart = max(0, items.count - Self.page)
+            let start = min(lastStart, index, max(first, index + 1 - Self.page))
+            HStack(spacing: 6) {
+                GeometryReader { space in
+                    let width = max(8, min(48, floor((space.size.width + 2) / CGFloat(min(items.count, Self.page))) - 2))
+                    HStack(spacing: 2) {
+                        ForEach(Array(items.enumerated().dropFirst(start).prefix(Self.page)), id: \.element.id) { i, item in
+                            tile(item, i, items.count, width, selected: index == i)
                         }
-                    }.frame(height: 34)
-                    create
-                }.frame(height: 44)
-                title(items[index], index, items.count)
-            }
+                    }
+                }.frame(height: 34)
+                create
+            }.frame(height: 44)
+            .onChange(of: start, initial: true) { first = start }
             .buttonStyle(.plain).font(.system(size: Style.body)).foregroundStyle(Color.restInk)
             .accessibilityElement(children: .contain).accessibilityLabel("Masks")
             .onDisappear { session.hovered = nil }
@@ -79,6 +80,13 @@ struct MaskStrip: View {
         } else { Color.well }
     }
 
+    @ViewBuilder var nameRow: some View {
+        if let index = session.selectedIndex {
+            title(session.items[index], index, session.items.count)
+                .buttonStyle(.plain).font(.system(size: Style.body)).foregroundStyle(Color.restInk)
+        }
+    }
+
     private func title(_ item: MaskItem, _ index: Int, _ count: Int) -> some View {
         HStack(spacing: 2) {
             if !item.locked { eye(item, index) }
@@ -111,16 +119,16 @@ struct MaskStrip: View {
     }
 
     private func pageButton(_ index: Int, _ count: Int, forward: Bool) -> some View {
-        let step = forward ? Self.page : -Self.page
+        let step = forward ? 1 : -1
         let name = forward ? "Next masks" : "Previous masks"
         return Button {
             guard let current = session.selectedIndex else { return }
-            if let item = session.items[safe: current - current % Self.page + step] { session.select(mask: item.id) }
+            if let item = session.items[safe: current + step] { session.select(mask: item.id) }
         } label: {
             Image(systemName: forward ? "chevron.right" : "chevron.left").font(.system(size: 10, weight: .medium))
         }
         .buttonStyle(MaskKeyStyle(size: 20)).buttonRepeatBehavior(.enabled)
-        .disabled(forward ? (index / Self.page + 1) * Self.page >= count : index < Self.page)
+        .disabled(forward ? index + 1 >= count : index == 0)
         .accessibilityLabel(Text(name)).help("\(name) · Hold to keep scrolling")
     }
 

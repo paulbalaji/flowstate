@@ -398,6 +398,9 @@ void sg_metal_release(void *handle) {
 }
 @end
 @implementation SGBrush
+// A failed replay can leave an unsubmitted batch. End it without painting
+// a partial stroke. A submitted batch has already cleared its encoder.
+- (void)dealloc { [encoder endEncoding]; }
 @end
 
 enum { side = 128 };

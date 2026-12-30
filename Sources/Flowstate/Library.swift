@@ -52,6 +52,7 @@ final class Library {
     private let model: PhotoModel
     private(set) var photos: [Photo]
     private(set) var visible = VisiblePhotos()
+    private var visiblePairs = 0
     // Selecting the same photo again is still a choice made during import.
     @ObservationIgnored private var selectionRevision = 0
     private(set) var selectedRange = false
@@ -1400,7 +1401,7 @@ final class Library {
                 }
             }
         }
-        var counts: [Scope: Int] = [.all: photos.count, .updated: model.updated.count,
+        var counts: [Scope: Int] = [.all: photos.count - folders.pairs.count, .updated: model.updated.count,
                                     .rawReview: model.rawReview.count, .picks: 0, .rejects: 0, .duplicates: 0]
         var named = Set<String>(), people = Set<String>()
         for photo in photos {
@@ -1486,6 +1487,9 @@ final class Library {
     func refresh() {
         // Never expose the previous grid to Select All while text is pending.
         visible = searchPending ? model.hideAll() : VisiblePhotos(photos, slots: query().slots)
+        visiblePairs = visible.count == photos.count ? folders.pairs.count : folders.pairs.values.count {
+            model.find($0.raw, visible: true) != nil && model.find($0.jpeg, visible: true) != nil
+        }
         // Compare can keep judging a photo after a mark filters it out, but not after Undo puts it into a closed stack.
         if comparison != nil || (keepingCandidate && selected.count == 1 && active != nil && closedStack(current) == nil) { return }
         if searchPending {
@@ -2921,7 +2925,7 @@ final class Library {
                 // What was not copied comes first, because the offer to stack a burst can cut off the end.
                 status = omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · "
                 if !new.isEmpty {
-                    status += (omitted.isEmpty && copied > 1 ? "All " : "") + photoCountLabel(copied) + " copied and checked"
+                    status += (omitted.isEmpty && copied > 1 && copied == new.count ? "All " : "") + photoCountLabel(copied, files: new.count) + " copied and checked"
                         + (firstCopies.isEmpty || secondCopies.isEmpty ? "" : drives) + "."
                 } else if sidecars > 0 {
                     status += (sidecars == 1 ? "1 XMP file" : "\(sidecars.formatted()) XMP files") + " copied and checked."
@@ -3225,8 +3229,8 @@ struct ImportReceipt {
     var text: String {
         var parts = cancelled ? ["Cancelled."] : []
         if added == 0 { parts.append(folder == nil ? "No photos added." : "No photos copied.") }
-        else if let folder { parts.append("\(photoCountLabel(added)) copied to \(folder.lastPathComponent).") }
-        else { parts.append("\(photoCountLabel(added - pairs)) added. The \(added == 1 ? "file stays where it is" : "files stay where they are").") }
+        else if let folder { parts.append("\(photoCountLabel(added - pairs, files: added)) copied to \(folder.lastPathComponent).") }
+        else { parts.append("\(photoCountLabel(added - pairs, files: added)) added. The \(added == 1 ? "file stays where it is" : "files stay where they are").") }
         if skipped > 0 { parts.append("\(photoCountLabel(skipped)) already in the project.") }
         if failed > 0 { parts.append("\(photoCountLabel(failed)) failed.") }
         return parts.joined(separator: " ")
@@ -3448,6 +3452,13 @@ extension Library {
         let place = visible.count > 1 ? visibleIndex(current).map { "\(($0 + 1).formatted()) of " } ?? "" : ""
         if !searchPending, model.matched > visible.count {
             return place + "\(visible.count.formatted()) shown · \((model.matched - visible.count).formatted()) hidden in stacks · \(selected.count.formatted()) selected"
+        }
+        if visiblePairs > 0 {
+            let count = photoCountLabel(visible.count - visiblePairs, files: visible.count)
+            if selected.count == 1, let index = visibleIndex(current) {
+                return "\((index + 1).formatted())/\(visible.count.formatted()) · " + count
+            }
+            return count + ", \(selected.count.formatted()) selected"
         }
         return place + photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count.formatted()) selected" : "")
     }

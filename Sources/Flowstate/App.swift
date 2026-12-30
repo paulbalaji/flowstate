@@ -6,6 +6,10 @@ func photoCountLabel(_ count: Int) -> String {
     count == 1 ? "1 photo" : "\(count.formatted()) photos"
 }
 
+func photoCountLabel(_ count: Int, files: Int) -> String {
+    photoCountLabel(count) + (files > count ? ", \(files.formatted()) files" : "")
+}
+
 func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoCountLabel(count) }
 
 @_cdecl("sg_macos_run")
@@ -724,7 +728,7 @@ struct Workspace: View {
                     }
                 } else {
                     Text("Sort").foregroundStyle(appearance.caption).fixedSize()
-                        .padding(compact ? .trailing : .leading, compact ? 3 : 6)
+                        .padding(.leading, 6).padding(.trailing, compact ? 3 : 0)
                     StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
                         .frame(width: compact ? 108 : 122)
                     if !layout.compactToolbar {
@@ -750,7 +754,7 @@ struct Workspace: View {
                 } else {
                     DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
                                 neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true, unit: "points")
-                        .frame(minWidth: 30, maxWidth: layout.thumbnailRail)
+                        .frame(minWidth: compact ? 24 : 30, maxWidth: layout.thumbnailRail)
                         .padding(.leading, compact ? 3 : 0).help("Thumbnail size")
                 }
                 Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel").accessibilityValue(state.sidebar ? "Shown" : "Hidden")
@@ -820,7 +824,7 @@ struct Workspace: View {
             Text(scopeTitle).lineLimit(1).truncationMode(.middle).padding(.trailing, 9)
                 .help(lib.selectedFolder ?? scopeTitle)
             Text(lib.selectionSummary)
-                .font(.figures(Style.body)).layoutPriority(1).padding(.trailing, 9)
+                .font(.figures(Style.body)).allowsTightening(true).layoutPriority(1).padding(.trailing, 9)
             if let photo = lib.active {
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
                     .help(photo.name)

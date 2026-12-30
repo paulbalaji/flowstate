@@ -60,8 +60,17 @@ struct Inspector: View {
     private func inspector(size: CGSize) -> some View {
         let width = max(0, size.width - bar)
         let layout = WorkspaceLayout.Inspector(size: size, panelWidth: width)
+        let hasMasks = lib.masking && !lib.masks.items.isEmpty
+        let shortMasks = hasMasks && size.height < 540
+        // The window frame already takes space above and below the inspector.
+        // A shorter title bar leaves the top of Highlights showing below Contrast at minimum size.
+        let titleGap = shortMasks ? max(0, 32 - TopBar.height) : 0
+        let maskInset = 2 * ((shortMasks ? Style.edge : Style.groupGap) - appearance.frame.edge) + titleGap
+        let bottomInset = hasMasks ? maskInset : lib.develop && appearance == .islands ? Style.headerHeight / 2 : 0
+        let strip = MaskStrip(appearance: appearance, session: lib.masks)
+        let name = strip.nameRow.padding(.horizontal, layout.panelInset).disabled(lib.originalOffline)
         return VStack(spacing: 0) {
-            DraftContent { histogram(layout) }
+            DraftContent { histogram(layout, open: shortMasks ? $shortHistogramOpen : $histogramOpen) }
             if lib.develop {
                 Hairline()
                 HStack(spacing: 14) {
@@ -79,16 +88,17 @@ struct Inspector: View {
                 .disabled(lib.originalOffline)
             }
             Hairline()
-            if lib.masking, !lib.masks.items.isEmpty {
-                MaskStrip(session: lib.masks)
-                    .padding(.horizontal, layout.panelInset).disabled(lib.originalOffline)
+            if hasMasks {
+                strip.padding(.horizontal, layout.panelInset).disabled(lib.originalOffline)
+                if !shortMasks { name }
                 Hairline()
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                 // A tool is one task with its own Done. The other panels come back with it.
                 if lib.masking {
-                    MaskPanel(session: lib.masks, inset: layout.panelInset).disabled(lib.originalOffline)
+                    if shortMasks { name }
+                    MaskPanel(session: lib.masks, inset: layout.panelInset, compact: shortMasks).disabled(lib.originalOffline)
                 } else if lib.develop && !lib.toolOpen {
                     DraftContent { adjustments(layout) }.disabled(lib.originalOffline)
                 }
@@ -96,7 +106,7 @@ struct Inspector: View {
                 }
                 .frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.bottom, lib.develop && (appearance == .islands || lib.masking && (appearance == .dark || appearance == .glow)) ? Style.headerHeight / 2 : 0)
+            .padding(.bottom, bottomInset)
             if lib.develop {
                 let several = lib.selected.count > 1
                 HStack(spacing: several ? 3 : 5) {
@@ -182,25 +192,28 @@ struct Inspector: View {
     @AppStorage("inspector.metadata.develop") private var factsInDevelop = false
     @ViewState private var histogramOpen = true
 
-    private func histogram(_ layout: WorkspaceLayout.Inspector) -> some View {
+    // A short Masks panel opens with the plot folded. Opening it here leaves Edit alone.
+    @ViewState private var shortHistogramOpen = false
+
+    private func histogram(_ layout: WorkspaceLayout.Inspector, open: Binding<Bool>) -> some View {
         // The plot needs no title. Its shooting data stays when it is folded away.
         let settings = photo.cameraSettings.display
         let shot = settings.components(separatedBy: "  ·  ")
         return VStack(spacing: 0) {
-            if histogramOpen {
+            if open.wrappedValue {
                 Histogram(lib: lib, photo: displayed, warnings: lib.develop).frame(height: layout.histogram + 12)
             }
-            Button { histogramOpen.toggle() } label: {
+            Button { open.wrappedValue.toggle() } label: {
                 HStack(spacing: 0) {
                     ForEach(shot, id: \.self) { part in
                         Text(part).lineLimit(1).allowsTightening(true).font(.figures(Style.body))
                         Spacer(minLength: 4)
                     }
-                    DisclosureMark(open: histogramOpen)
+                    DisclosureMark(open: open.wrappedValue)
                 }.foregroundStyle(appearance.caption).frame(height: 27).contentShape(Rectangle())
             }
-            .help(histogramOpen ? "Hide the histogram" : "Show the histogram")
-            .accessibilityLabel("Histogram, " + settings).accessibilityValue(histogramOpen ? "Expanded" : "Collapsed")
+            .help(open.wrappedValue ? "Hide the histogram" : "Show the histogram")
+            .accessibilityLabel("Histogram, " + settings).accessibilityValue(open.wrappedValue ? "Expanded" : "Collapsed")
             if !lib.develop { rating.padding(.leading, Style.axis).padding(.top, 4).padding(.bottom, 8) }
         }.padding(.horizontal, layout.panelInset).padding(.top, 8)
     }
