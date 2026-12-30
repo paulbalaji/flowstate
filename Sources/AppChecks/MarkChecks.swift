@@ -66,15 +66,17 @@ import SwiftUI
     }
 
     /// The contrast of the strongest ink that passes against the most common colour in the place. Its corner would not do: that can be
-    /// the smooth edge of a rounded photo. `everywhere` is for words that lie on uneven light: it takes the worst place around them.
+    /// the smooth edge of a rounded photo. Light from a photo spreads over many greys, so near ones count together, or flat ink wins.
+    /// `everywhere` is for words that lie on uneven light: it takes the worst place around them.
     func contrast(in place: CGRect, everywhere: Bool = false, _ passes: (Int) -> Bool = { _ in true }) -> Double {
-        var count = [Int: Int](), inks = Set<Int>()
+        var count = [Int: [Int: Int]](), inks = Set<Int>()
         for y in max(0, Int(place.minY * 2))..<min(height, Int(place.maxY * 2)) { for x in max(0, Int(place.minX * 2))..<min(width, Int(place.maxX * 2)) {
             let i = (y * width + x) * 4, colour = colour(i)
-            count[colour, default: 0] += 1
+            count[colour & 0xF0F0F0, default: [:]][colour, default: 0] += 1
             if passes(i) { inks.insert(colour) }
         } }
-        guard let behind = count.max(by: { $0.value < $1.value })?.key else { return 1 }
+        guard let near = count.values.max(by: { $0.values.reduce(0, +) < $1.values.reduce(0, +) }),
+              let behind = near.max(by: { $0.value < $1.value })?.key else { return 1 }
         guard let ink = inks.max(by: { Self.contrast($0, behind) < Self.contrast($1, behind) }) else { return 1 }
         guard everywhere else { return Self.contrast(ink, behind) }
         // A caret can stand at the start.
