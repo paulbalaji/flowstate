@@ -1,5 +1,5 @@
 import Foundation
-import Grain
+@testable import Grain
 import os
 
 extension Checks {
@@ -67,7 +67,7 @@ extension Checks {
             let task = Task { defer { done = true }; try await work() }
             // Count turns so suspending the whole test process doesn't exhaust the deadline.
             for _ in 0..<350 where !done { try await Task.sleep(for: .milliseconds(5)) }
-            guard done else { task.cancel(); throw Failure("A silent drive holds up \(name)") }
+            guard done else { task.cancel(); throw Failure("Timed out \(name)") }
             try await task.value
         }
         do {
@@ -138,6 +138,15 @@ extension Checks {
         }
         PhotoBudget.memoryPressure(true)
         defer { PhotoBudget.memoryPressure(false) }
+        do {
+            PhotoBudget.detail(from: 0, to: 24_000_000)
+            defer { PhotoBudget.detail(from: 24_000_000, to: 0) }
+            try await finishes("starting a large export with a mask plane still in memory") {
+                let release = await PhotoBudget.start(.export, bytes: 3_000_000_000, memory: 8 << 30)
+                release()
+            }
+            print("PASS a large export starts while a mask plane is kept")
+        }
         // Four callers, including one who leaves. The system read stays alive.
         let silent = DispatchSemaphore(value: 0)
         let hits = OSAllocatedUnfairLock(initialState: 0)
@@ -162,28 +171,31 @@ extension Checks {
         guard hits.withLock({ $0 }) == 1 else { throw Failure("Opened one sleeping file twice") }
         PhotoBudget.asking = { _ in }
 
-        // Stop after the first bytes have reached Develop, when the file buffer is already reserved.
-        do {
+        // Stop after the first bytes arrive, when the file buffer is already reserved.
+        for work in [PhotoBudget.Work.screen, .grid] {
             let gate = DispatchSemaphore(value: 0)
             PhotoBudget.transferred = { _ in
                 PhotoBudget.transferred = nil
                 gate.wait()
             }
             let canvas = try viewer()
-            let draw = Task { _ = try await canvas.canvas(photo, revision: 0) }
+            let draw = Task {
+                if work == .screen { _ = try await canvas.canvas(photo, revision: 0) }
+                else { _ = try await canvas.thumbnail(photo) }
+            }
             defer { PhotoBudget.transferred = nil; gate.signal(); draw.cancel() }
-            try await finishes("starting a Develop read") {
+            try await finishes("starting a \(work) read") {
                 while PhotoBudget.transferred != nil { try await Task.sleep(for: .milliseconds(1)) }
             }
             await PhotoBudget.simulateSilence(.seconds(8))
-            try await finishes("exporting from a healthy drive during a Develop read") {
+            try await finishes("exporting from a healthy drive during a \(work) read") {
                 guard try await export(source, healthy[0]) else { throw Failure("Missing export") }
             }
-            guard PhotoBudget.counts.reserved > 0 else { throw Failure("Develop lost its buffer reservation") }
+            guard PhotoBudget.counts.reserved > 0 else { throw Failure("\(work) lost its buffer reservation") }
             gate.signal()
             try await draw.value
-            guard PhotoBudget.counts == (0, 0, 0, 0) else { throw Failure("Develop kept a reservation") }
-            print("PASS Export finishes while Develop holds a partial read on another drive")
+            guard PhotoBudget.counts == (0, 0, 0, 0) else { throw Failure("\(work) kept a reservation") }
+            print("PASS Export finishes during a partial \(work) read on another drive")
         }
 
         // A nested card and its destination can share a queue. Taking the

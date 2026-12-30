@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Export, Try and Grid could get stuck on large photos with a mask limit open on an 8 GB Mac or while another drive was unresponsive on an 8 or 16 GB Mac.
+
 ## [0.11.1] - 2026-12-30
 
 [See what changed in 0.11.1](https://flowstate.rocks/blog/0-11-1/)
