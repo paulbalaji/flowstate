@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Navigator outlines the part you see when you zoom in to develop a photo. In Grid, Compare, Export and the filmstrip, the current photo has a rim that matches the appearance.
 - Import shows larger ticks and a stack for photos already in the project. Export marks the current proof with an eye, shows each result and puts a skip symbol over skipped photos.
 - Drag the Masks panel near a corner of the photo area to snap it into place.
+- In Sharpening, **Masking** is now called **Edge mask**.
 - You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If a save fails, **Try Again** saves the changes in order.
 - Ricoh GR III RAWs open faster in Develop.
 - Releasing a slider and moving to the next photo redraw less of the window.
@@ -44,7 +45,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import and Export no longer say a missing original has changed.
 - When you save an export preset, you can type its name straight away. Escape cancels just the name.
 - Import shows the selection separately from the estimated number and size of copies for each folder.
-- Import shows the second drive’s name below **Second copy…**.
+- Import shows the destination folder below **Second copy…**.
 - The message after Add clears on your next click, key or scroll.
 - **Track Folder** picks up photos added just as tracking starts.
 - Export groups skipped files by reason. An existing filename no longer means the photo was exported before.
