@@ -28,6 +28,7 @@ struct ExportWorkspace: View {
     @ViewState private var suggestion: DeliveryBatch.Suggestion?
     @ViewState private var pendingReturn = false
     @ViewState private var warning: String?
+    @ViewState private var existingFiles: String?
     @ViewState private var names = [Photo.ID: String]()
     @ViewState private var paired = [Photo.ID: Photo]()
     @FocusState private var onPhoto: Bool
@@ -157,6 +158,7 @@ struct ExportWorkspace: View {
         names = [:]
         paired = [:]
         warning = nil
+        existingFiles = nil
         guard suggestion?.new != true, let destination, let settings = preview.options else { return }
         do {
             try await Task.sleep(for: .milliseconds(140))
@@ -166,6 +168,7 @@ struct ExportWorkspace: View {
             names = batch.names
             paired = batch.paired
             warning = batch.warning
+            existingFiles = batch.existingFiles
         } catch { if !Task.isCancelled { warning = error.localizedDescription } }
     }
 
@@ -304,8 +307,12 @@ struct ExportWorkspace: View {
                     if let missing = photos.first(where: { lib.issue(for: $0) != nil }) {
                         Text(missing.name + "  ·  Original unavailable").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.warning)
                     } else { Text(preview.text).lineLimit(1).truncationMode(.middle) }
-                    if let warning { Text(warning).foregroundStyle(Color.warning).lineLimit(1).help(warning) }
-                    else if let suggestion {
+                    if let warning {
+                        HStack {
+                            Text(warning).lineLimit(2).truncationMode(.middle).help(warning)
+                            if let existingFiles { Text(existingFiles).fixedSize() }
+                        }.foregroundStyle(Color.warning)
+                    } else if let suggestion {
                         Text("Exports beside your project").lineLimit(1).help(suggestion.folder.path)
                     }
                 }
