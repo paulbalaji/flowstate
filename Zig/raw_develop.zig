@@ -1098,7 +1098,9 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         // The adapted ZR matrix holds blue further into the highlights.
         const white = try @import("dcp_matrix.zig").cameraWhite(frame.neutral);
         job.nikon_blue = .{
-            .green = 1 / white[1],
+            // Keep pale blues with the estimated matrix unchanged until
+            // blue exceeds green by an eighth.
+            .green = (if (frame.model == .nef) @as(f64, 1.125) else 1) / white[1],
             .blue = 1 / white[2],
             .start = if (frame.model == .zr) 7.0 / 16.0 else 5.0 / 16.0,
         };
@@ -3345,7 +3347,10 @@ test "estimated Sony shadows keep red away from orange without changing bright r
 }
 
 test "Nikon bright blue keeps its capture correction when Exposure changes" {
-    var samples = [_]Camera{ .{ 8192, 20480, 28672 }, .{ 2048, 5120, 7168 } };
+    var samples = [_]Camera{
+        .{ 8192, 20480, 28672 },  .{ 2048, 5120, 7168 },
+        .{ 13312, 32768, 22528 }, .{ 3328, 8192, 5632 },
+    };
     for ([_]Model{ .{ .nef = .{ .ev = 0 } }, .zr }) |model| {
         var frame = testFrame(model, &samples, samples.len);
         frame.camera_profile = measured.cameras.get(model).matrices;
@@ -3355,6 +3360,12 @@ test "Nikon bright blue keeps its capture correction when Exposure changes" {
         const sky = try job.linearPixel(0);
         const dim = try job.linearPixel(1);
         try std.testing.expect(sky[1] > 4 * dim[1] + 0.03);
+        // The estimated matrix already places pale blues correctly.
+        if (model == .nef) {
+            const pale = try job.linearPixel(2);
+            const shade = try job.linearPixel(3);
+            try std.testing.expectApproxEqAbs(pale[1], 4 * shade[1], 1e-12);
+        }
         const lifted = try profileJob(&frame, .{ .exposure_ev = 2 }, &tables, &.{}, null);
         const lowered = try profileJob(&frame, .{ .exposure_ev = -2 }, &tables, &.{}, null);
         for (try lifted.linearPixel(1), dim) |a, b| try std.testing.expectApproxEqAbs(a, 4 * b, 1e-12);
