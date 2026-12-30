@@ -163,6 +163,9 @@ extension Checks {
                 else { throw Failure("Invalid synthetic record") }
                 fields["url"] = url.absoluteString
                 photo = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+                // Renaming a JPEG fixture does not run RAW import. Without
+                // the RAW defaults the stand-in has Colour Noise turned off.
+                photo.edits = photo.initialEdits
             }
             bytes[photo.digest] = try Data(contentsOf: url)
             photos.append(photo)
