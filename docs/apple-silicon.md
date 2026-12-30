@@ -429,6 +429,7 @@ The R6 Mark III reads independent full-size C-RAW bands in parallel. The 5D Mark
 
 Copy starts a single read after the first admission so a pair cannot race the first edit. Keep at most two photos in flight and start the next read once the leading photo is published. Readers wait for the same screen reservation as Grid, held for 200 ms after a canvas frame. Reads in flight can finish.
 From 16 GiB, Add prepares up to four new photos on one internal volume. It rechecks stamps and saves each family in order with its latest edits.
+When Add needs to develop a DNG or ARW to learn its size, it reserves space for at least 64 MP, as Copy does. The header can give the dimensions of a thumbnail.
 External and removable drives keep one reader. A change of device or an original over 128 MiB ends read-ahead. Known paths do not use a reader slot.
 Read the original capture time with the file stamp before making a row editable. The first saved rating then has the evidence Locate needs even if Add stops before verification. A changed stamp or unreadable header supplies no evidence.
 Check the first original while reading the next three dates. Once the four readers have work, publish dates in groups of 32 to limit Grid updates. Request the first camera thumbnail alongside its date. Grid can reuse the picture already shown in Import if the path and stamp match. A pending edit still needs the verified original.

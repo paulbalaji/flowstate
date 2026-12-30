@@ -321,6 +321,14 @@ extension Imaging {
         return data.range(of: Data([0xff, 0xd9]), in: scan.upperBound..<data.endIndex) != nil
     }
 
+    // ImageIO can report just a thumbnail for an unfamiliar DNG.
+    static func needsDevelopedSize(_ ext: String, _ metadata: [CFString: Any]?) -> Bool {
+        guard let metadata else { return true }
+        guard ext == "dng" else { return false }
+        let model = (metadata[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
+        return !sg_camera_tuned(model, "DNG")
+    }
+
     private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil, embedded: Bool) throws -> Photo {
         try Task.checkCancellation()
         let digest = PreviewKey.hex(SHA256.hash(data: bytes))
@@ -333,10 +341,8 @@ extension Imaging {
             throw Failure("Invalid or unsupported image.")
         }
         var properties = metadata ?? [:]
-        // ImageIO may see only a thumbnail. Use the developed size for unfamiliar DNGs.
-        let model = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
-        let readDNG = ext == "dng" && (metadata == nil || !sg_camera_tuned(model, "DNG"))
-        let useEmbedded = embedded && metadata != nil && !readDNG
+        let developedSize = Self.needsDevelopedSize(ext, metadata)
+        let useEmbedded = embedded && !developedSize
         var corrections: sg_lens_corrections?
         let image: CGImage
         if useEmbedded, let source {
@@ -364,7 +370,7 @@ extension Imaging {
             try Task.checkCancellation()
         } else if Self.raw.contains(ext) {
             let frame = try EngineFrame(bytes)
-            if readDNG || metadata == nil {
+            if developedSize {
                 // Store the sensor dimensions and the turn separately.
                 let turn = Int(sg_dng_orientation(frame.handle))
                 if turn != 0 { properties[kCGImagePropertyOrientation] = turn }
