@@ -171,7 +171,10 @@ package actor Imaging {
         try Task.checkCancellation()
         func current() -> CanvasFrame? {
             guard let lastCanvas, lastCanvas.source == photo.renderID,
-                  lastCanvas.revision == revision, lastCanvas.scrubbing == scrubbing, lastCanvas.edits == photo.edits else { return nil }
+                  lastCanvas.revision == revision, lastCanvas.edits == photo.edits else { return nil }
+            // A mask limit can change quality on release. An unmasked
+            // render already has the final pixels for these edits.
+            if lastCanvas.scrubbing != scrubbing, masks != nil || lastCanvas.frame.source != .rendered { return nil }
             return lastCanvas.frame
         }
         if let frame = current() { return frame }
