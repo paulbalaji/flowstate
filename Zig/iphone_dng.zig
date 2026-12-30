@@ -19,10 +19,6 @@ pub const Input = struct {
     noise_profile: ?@import("raw_noise.zig").Model,
 };
 
-fn long(ifd: Ifd, tag: u16) !u32 {
-    return dng.word(try ifd.read(tag, 4, 1), ifd.order);
-}
-
 // The image and each complete tile are bounded before allocation.
 // Offsets remain borrowed only until the sensor has been unpacked.
 pub const Tiles = struct {
@@ -37,10 +33,10 @@ pub const Tiles = struct {
     sizes: []const u8,
 
     pub fn init(raw: Ifd) !Tiles {
-        const w: usize = try long(raw, 256);
-        const h: usize = try long(raw, 257);
-        const tw: usize = try long(raw, 322);
-        const th: usize = try long(raw, 323);
+        const w: usize = try raw.scalar(256);
+        const h: usize = try raw.scalar(257);
+        const tw: usize = try raw.scalar(322);
+        const th: usize = try raw.scalar(323);
         if (w < 8 or h < 8 or w > 65535 or h > 65535 or w * h > 100_000_000 or
             tw == 0 or th == 0 or w % tw != 0 or h % th != 0) return error.InvalidDimensions;
         const count: u32 = @intCast(w / tw * (h / th));
@@ -63,13 +59,8 @@ pub const Tiles = struct {
 };
 
 pub fn module(root: Ifd) ![:0]const u8 {
-    const entry = root.find(50708) orelse return error.MissingTag;
-    const n = dng.word(entry[4..], root.order);
-    if (n < 2 or n > 128) return error.UnsupportedDng;
-    const bytes = try root.read(50708, 2, n);
-    for (models) |model| {
-        if (bytes[n - 1] == 0 and std.mem.eql(u8, bytes[0 .. n - 1], model)) return model;
-    }
+    const name = try root.cameraText(50708);
+    for (models) |model| if (std.mem.eql(u8, name, model)) return model;
     return error.UnsupportedDng;
 }
 
@@ -88,10 +79,10 @@ pub fn rationals(root: Ifd, tag: u16, comptime T: type, comptime count: u32) ![c
 pub fn linearImage(root: Ifd) !Ifd {
     // Ignore any semantic masks, never treat one as a colour image.
     const raw = try Ifd.init(root.data, root.order, dng.word(try root.subIfds(), root.order));
-    if (try long(raw, 254) != 0 or
+    if (try raw.scalar(254) != 0 or
         !try raw.matches(258, &.{ 10, 10, 10 }) or (!try raw.matches(259, &.{7}) and !try raw.matches(259, &.{52546})) or
         !try raw.matches(262, &.{34892}) or !try raw.matches(277, &.{3}) or
-        !try raw.matches(284, &.{1}) or try long(raw, 322) != try long(raw, 323) or
+        !try raw.matches(284, &.{1}) or try raw.scalar(322) != try raw.scalar(323) or
         !try raw.matches(50714, &.{ 0, 0, 0 }) or !try raw.matches(50717, &.{ 65535, 65535, 65535 }))
         return error.UnsupportedDng;
 
@@ -99,7 +90,7 @@ pub fn linearImage(root: Ifd) !Ifd {
     for (raw.rows) |*row| switch (dng.short(row, raw.order)) {
         254, 256...259, 262, 277, 284, 322...325, 50712, 50714, 50717, 51041, 51110, 52525 => {},
         51022 => try raw.optionalOpcodes(51022),
-        274 => if (try Rotation.fromRoot(raw) != try Rotation.fromRoot(root)) return error.UnsupportedDng,
+        274 => if (root.find(274) != null and try Rotation.fromRoot(raw) != try Rotation.fromRoot(root)) return error.UnsupportedDng,
         317 => if (!try raw.matches(317, &.{1})) return error.UnsupportedDng,
         339 => if (!try raw.matches(339, &.{ 1, 1, 1 })) return error.UnsupportedDng,
         else => |tag| if (!dng.descriptive(tag)) return error.UnsupportedDng,
@@ -127,26 +118,22 @@ pub fn checkRoot(root: Ifd, inline_bayer: bool) !void {
 
 pub fn bayerTag(tag: u16) bool {
     return switch (tag) {
-        254, 256...259, 262, 277, 284, 322...325, 33421, 33422, 50710, 50711, 50713, 50714, 50717...50720, 50733, 50738, 50780, 50829, 51022, 51041, 51125 => true,
+        254, 256...259, 262, 274, 277, 284, 322...325, 33421, 33422, 50710, 50711, 50713, 50714, 50717...50720, 50733, 50738, 50780, 50829, 51022, 51041, 51125 => true,
         else => dng.descriptive(tag),
     };
 }
 
 pub fn parse(data: []const u8) !Input {
     const root = try Ifd.root(data);
-    const rotation = Rotation.fromRoot(root) catch return error.UnsupportedDng;
-    if (dng.word(data[root.offset + 2 + root.rows.len * 12 ..], root.order) != 0 or
-        try long(root, 254) != 1 or
+    if (root.next() != 0 or
+        try root.scalar(254) != 1 or
         (try root.read(50706, 1, 4))[0] != 1 or
-        !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
-        !std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
         !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21}))
         return error.UnsupportedDng;
     try checkRoot(root, false);
 
     var input: Input = undefined;
     input.iso = dng.sensitivity(root) catch 0;
-    input.rotation = rotation.afterClockwise();
     input.model = try module(root);
     // iphoneNeutral validates both matrices before interpolating the white.
     input.first = try rationals(root, 50721, i32, 9);
@@ -159,6 +146,7 @@ pub fn parse(data: []const u8) !Input {
         return error.UnsupportedDng;
 
     const raw = try linearImage(root);
+    input.rotation = (Rotation.fromImage(root, raw) catch return error.UnsupportedDng).afterClockwise();
     const bytes = try raw.read(50712, 3, input.lut.len);
     for (&input.lut, 0..) |*entry, i| {
         entry.* = dng.short(bytes[2 * i ..], raw.order);

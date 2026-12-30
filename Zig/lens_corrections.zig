@@ -4,7 +4,6 @@ const std = @import("std");
 const tiff = @import("dng_warp.zig");
 const word = tiff.word;
 const short = tiff.short;
-const region = tiff.region;
 
 pub const Set = extern struct {
     distortion: bool = false,
@@ -20,46 +19,6 @@ const Corrections = extern struct {
     required: bool = false,
     // Enable Profile Corrections changes the picture under the standard profiles.
     adjustable: bool = false,
-};
-
-const Directory = struct {
-    data: []const u8,
-    order: std.lang.Endian,
-    rows: []const [12]u8,
-
-    // Camera makers do not always sort their directories.
-    fn init(data: []const u8, order: std.lang.Endian, offset: usize) !Directory {
-        const n: usize = short(try region(data, offset, 2), order);
-        const bytes = try region(data, offset + 2, 12 * n);
-        return .{ .data = data, .order = order, .rows = std.mem.bytesAsSlice([12]u8, bytes) };
-    }
-
-    fn find(self: Directory, tag: u16) ?[]const u8 {
-        for (self.rows) |*row| {
-            if (short(row, self.order) != tag) continue;
-            const size = @as(usize, word(row[4..], self.order)) * @as(usize, switch (short(row[2..], self.order)) {
-                1, 2, 6, 7 => 1,
-                3, 8 => 2,
-                4, 9, 11, 13 => 4,
-                5, 10, 12 => 8,
-                else => return null,
-            });
-            if (size <= 4) return row[8..][0..size];
-            return region(self.data, word(row[8..], self.order), size) catch null;
-        }
-        return null;
-    }
-
-    fn pointer(self: Directory, tag: u16) !usize {
-        for (self.rows) |*row| if (short(row, self.order) == tag) return word(row[8..], self.order);
-        return error.MissingDirectory;
-    }
-
-    fn child(self: Directory, tag: u16, index: usize) !Directory {
-        const offsets = self.find(tag) orelse return error.MissingDirectory;
-        if (offsets.len < 4 * index + 4) return error.MissingDirectory;
-        return init(self.data, self.order, word(offsets[4 * index ..], self.order));
-    }
 };
 
 fn varies(bytes: []const u8, neutral: u16) bool {
@@ -100,45 +59,41 @@ fn opcodes(list: []const u8, set: *Set) !void {
     }
 }
 
-fn readDng(root: Directory, out: *Corrections) !void {
-    const children = if (root.find(330)) |offsets| offsets.len / 4 else 0;
-    for (0..@min(children, 32) + 1) |i| {
-        const raw = if (i == 0) root else try root.child(330, i - 1);
-        if (raw.find(254)) |kind| {
-            if (kind.len != 4 or word(kind, raw.order) != 0) continue;
-        }
+fn readDng(root: tiff.Ifd, out: *Corrections) !void {
+    const children = root.subIfds() catch &.{};
+    for (0..@min(children.len / 4, 32) + 1) |i| {
+        const raw = if (i == 0) root else try tiff.Ifd.init(root.data, root.order, word(children[(i - 1) * 4 ..], root.order));
+        if (try raw.scalar(254) != 0) continue;
         for ([_]u16{ 51008, 51009, 51022 }) |tag| {
-            if (raw.find(tag)) |list| try opcodes(list, &out.carried);
+            if (raw.get(tag)) |list| try opcodes(list, &out.carried);
         }
     }
     out.required = tiff.dngRequiresWarp(root.data);
     // Apple RAW ignores the corrections in a converted Nikon ZR file.
-    out.adjustable = out.carried.distortion and !std.mem.startsWith(u8, root.find(271) orelse "", "NIKON");
+    out.adjustable = out.carried.distortion and !std.mem.startsWith(u8, root.get(271) orelse "", "NIKON");
 }
 
-fn readNikon(root: Directory, out: *Corrections) !void {
-    const raw = try tiff.nefRaw(try tiff.Ifd.root(root.data));
-    const entry = raw.find(0xc7d5) orelse return;
-    const info = try raw.read(0xc7d5, 7, word(entry[4..], raw.order));
-    if (info.len < 18 or tiff.nefVersion(info) == null or !std.mem.startsWith(u8, info[10..], "II*\x00")) return error.UnsupportedNef;
-    const records = try Directory.init(info[10..], .little, word(info[14..], .little));
+fn readNikon(root: tiff.Ifd, out: *Corrections) !void {
+    const raw = try tiff.nefRaw(root);
+    if (raw.find(0xc7d5) == null) return;
+    const records = try tiff.nefInfo(raw);
     // Byte 4 of each record: 1 on, 2 off. Distortion uses 3 for required.
-    if (records.find(5)) |v| out.carried.distortion = v.len > 4 and (v[4] == 1 or v[4] == 3);
-    if (records.find(6)) |v| out.carried.vignetting = v.len > 4 and v[4] == 1;
-    if (records.find(7)) |v| out.carried.chromatic = v.len > 4 and v[4] == 1;
+    if (records.get(5)) |v| out.carried.distortion = v.len > 4 and (v[4] == 1 or v[4] == 3);
+    if (records.get(6)) |v| out.carried.vignetting = v.len > 4 and v[4] == 1;
+    if (records.get(7)) |v| out.carried.chromatic = v.len > 4 and v[4] == 1;
     out.required = tiff.nefRequiresWarp(root.data);
     out.adjustable = out.carried.distortion or out.carried.vignetting or out.carried.chromatic;
 }
 
-fn readSony(root: Directory, out: *Corrections) !void {
-    const raw = try root.child(330, 0);
+fn readSony(root: tiff.Ifd, out: *Corrections) !void {
+    const raw = try tiff.Ifd.init(root.data, root.order, word(try root.subIfds(), root.order));
     // A count, then one table of 16 knots, or two for red and blue.
-    if (raw.find(0x7032)) |v| out.carried.vignetting = v.len > 2 and varies(v[2..], 0);
-    if (raw.find(0x7035)) |v| out.carried.chromatic = v.len > 2 and varies(v[2..], 0);
-    if (raw.find(0x7037)) |v| out.carried.distortion = v.len > 2 and varies(v[2..], 0);
+    if (raw.get(0x7032)) |v| out.carried.vignetting = v.len > 2 and varies(v[2..], 0);
+    if (raw.get(0x7035)) |v| out.carried.chromatic = v.len > 2 and varies(v[2..], 0);
+    if (raw.get(0x7037)) |v| out.carried.distortion = v.len > 2 and varies(v[2..], 0);
     // 17 means the lens relies on its distortion correction. Apple RAW offers
     // corrections for those lenses only.
-    if (raw.find(0x7036)) |v| out.adjustable = out.carried.distortion and v.len == 2 and short(v, .little) == 17;
+    if (raw.get(0x7036)) |v| out.adjustable = out.carried.distortion and v.len == 2 and short(v, .little) == 17;
 }
 
 // Canon's table 0x4015 holds light falloff as a share of 8191 and radial
@@ -166,58 +121,16 @@ fn canon(table: []const u8, set: *Set) !void {
     };
 }
 
-fn box(parent: []const u8, name: *const [4]u8, index: usize) ![]const u8 {
-    var rest = parent;
-    var left = index;
-    while (rest.len >= 8) {
-        const large = word(rest, .big) == 1;
-        const start: usize = if (large) 16 else 8;
-        if (rest.len < start) break;
-        const size: u64 = if (large) std.mem.readInt(u64, rest[8..16], .big) else word(rest, .big);
-        if (size < start or size > rest.len) break;
-        const end: usize = @intCast(size);
-        if (std.mem.eql(u8, rest[4..8], name)) {
-            if (left == 0) return rest[start..end];
-            left -= 1;
-        }
-        rest = rest[end..];
-    }
-    return error.MissingBox;
-}
-
-// The fourth track is timed metadata. One item holds a TIFF directory with
-// the same table. Lossless and compact RAW share this layout.
-fn readCr3(data: []const u8, out: *Corrections) !void {
-    const movie = try box(data, "moov", 0);
-    const track = try box(movie, "trak", 3);
-    const samples = try box(try box(try box(track, "mdia", 0), "minf", 0), "stbl", 0);
-    const offsets = try box(samples, "co64", 0);
-    const sizes = try box(samples, "stsz", 0);
-    if (offsets.len < 16 or sizes.len < 8) return error.InvalidTrack;
-    const offset = std.math.cast(usize, std.mem.readInt(u64, offsets[8..16], .big)) orelse return error.InvalidTrack;
-    var rest = try region(data, offset, word(sizes[4..], .big));
-    while (rest.len >= 20) {
-        const size: usize = word(rest, .little);
-        if (size < 12 or size > rest.len) return error.InvalidTrack;
-        const item = rest[0..size];
-        rest = rest[size..];
-        if (size < 30 or short(item[4..], .little) != 9 or word(item[16..], .little) != 0x927c) continue;
-        const maker = try Directory.init(item[20..], .little, 8);
-        try canon(maker.find(0x4015) orelse return, &out.carried);
-        out.adjustable = out.carried.distortion;
-        return;
-    }
-}
-
 fn read(data: []const u8) !Corrections {
     var out = Corrections{};
     if (data.len < 16) return error.UnsupportedFile;
     if (std.mem.eql(u8, data[4..12], "ftypcrx ")) {
-        try readCr3(data, &out);
+        const file = try @import("r6_container.zig").parse(data);
+        if (file.lens.len != 0) try canon(file.lens, &out.carried);
+        out.adjustable = out.carried.distortion;
     } else {
-        const order: std.lang.Endian = if (std.mem.startsWith(u8, data, "II*\x00")) .little else if (std.mem.startsWith(u8, data, "MM\x00*")) .big else return error.UnsupportedFile;
-        const root = try Directory.init(data, order, word(data[4..], order));
-        const make = root.find(271) orelse "";
+        const root = try tiff.Ifd.root(data);
+        const make = root.get(271) orelse "";
         if (root.find(50706) != null) {
             try readDng(root, &out);
         } else if (std.mem.startsWith(u8, make, "NIKON")) {
@@ -225,9 +138,8 @@ fn read(data: []const u8) !Corrections {
         } else if (std.mem.startsWith(u8, make, "SONY")) {
             try readSony(root, &out);
         } else if (std.mem.startsWith(u8, make, "Canon")) {
-            const exif = try root.child(34665, 0);
-            const maker = try Directory.init(data, order, try exif.pointer(37500));
-            if (maker.find(0x4015)) |table| try canon(table, &out.carried);
+            const maker = try @import("cr2_ifd.zig").canonNotes(try root.exif());
+            if (maker.get(0x4015)) |table| try canon(table, &out.carried);
         } else return error.UnsupportedFile;
     }
     const all = applies(data);

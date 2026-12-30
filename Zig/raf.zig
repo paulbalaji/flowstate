@@ -15,8 +15,10 @@ fn block(data: []const u8, at: usize) ![]const u8 {
     return tiff.region(data, pos, tiff.word(data[at + 4 ..], .big));
 }
 
-fn long(raw: tiff.Ifd, tag: u16) !u32 {
-    return tiff.word(try raw.read(tag, 4, 1), raw.order);
+pub fn preview(data: []const u8) ![]const u8 {
+    if (data.len < 112) return invalid;
+    if (tiff.word(data[84..], .big) == 0 and tiff.word(data[88..], .big) == 0) return &.{};
+    return block(data, 84);
 }
 
 pub const Mode = enum { words, packed12, lossless, lossy };
@@ -31,19 +33,19 @@ pub const Container = struct {
 
     pub fn read(data: []const u8) !Container {
         if (data.len < 112 or !std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) return invalid;
-        const jpeg = if (tiff.word(data[84..], .big) == 0 and tiff.word(data[88..], .big) == 0) &.{} else try block(data, 84);
+        const jpeg = try preview(data);
         const meta = try block(data, 92);
         const section = try block(data, 100);
         const root = try tiff.Ifd.root(section);
         const sub = root.find(0xf000) orelse return invalid;
         if (root.order != .little or tiff.short(sub[2..], .little) != 13 or tiff.word(sub[4..], .little) != 1) return invalid;
         const raw = try tiff.Ifd.init(section, .little, tiff.word(sub[8..], .little));
-        const offset = try long(raw, 0xf007);
-        const bytes = try tiff.region(section, offset, try long(raw, 0xf008));
+        const offset = try raw.long(0xf007);
+        const bytes = try tiff.region(section, offset, try raw.long(0xf008));
         if (raw.overlaps(offset, bytes.len) or root.overlaps(offset, bytes.len)) return error.DamagedFile;
-        const w: usize = try long(raw, 0xf001);
-        const h: usize = try long(raw, 0xf002);
-        const bits = try long(raw, 0xf003);
+        const w: usize = try raw.long(0xf001);
+        const h: usize = try raw.long(0xf002);
+        const bits = try raw.long(0xf003);
         if (w < 6 or h < 6 or w > 20000 or h > 20000 or w * h > 100_000_000) return invalid;
         const mode: Mode = switch (tiff.word(data[108..], .big)) {
             0 => if (bits == 14 and bytes.len >= w * h * 2) .words else if (bits == 12 and w % 2 == 0 and bytes.len >= w * h / 2 * 3) .packed12 else return invalid,
@@ -238,15 +240,10 @@ pub const Sensor = struct {
 
     fn settings(sensor: *Sensor, jpeg: []const u8) !void {
         if (jpeg.len == 0) return;
-        if (!std.mem.startsWith(u8, jpeg, "\xff\xd8")) return error.DamagedFile;
-        if (jpeg.len < 12 or !std.mem.startsWith(u8, jpeg, "\xff\xd8\xff\xe1") or !std.mem.eql(u8, jpeg[6..12], "Exif\x00\x00")) return;
-        const length = tiff.short(jpeg[4..], .big);
-        if (length < 16 or length > jpeg.len - 4) return error.DamagedFile;
-        const exif = try tiff.Ifd.root(jpeg[12..][0 .. length - 8]);
-        sensor.rotation = try tiff.cameraSetting(Rotation.fromRoot(exif)) orelse .none;
-        const offset = try tiff.cameraSetting(long(exif, 34665)) orelse return;
-        if (exif.overlaps(offset, 2)) return error.DamagedFile;
-        const photo = try tiff.Ifd.init(exif.data, exif.order, offset);
+        const root = tiff.jpegExif(jpeg) catch return error.DamagedFile;
+        const exif = root orelse return;
+        sensor.rotation = try Rotation.fromRoot(exif);
+        const photo = try tiff.cameraSetting(exif.exif()) orelse return;
         sensor.iso = try tiff.cameraIso(photo);
         sensor.baseline = try exposure(photo);
     }
@@ -255,11 +252,10 @@ pub const Sensor = struct {
 // ExifTool FujiFilm tags. A MakerNote is optional and has its own
 // little-endian directory, including a version at tag zero.
 fn exposure(photo: tiff.Ifd) !f64 {
-    const entry = photo.find(37500) orelse return 0;
-    const note = try photo.read(37500, 7, tiff.word(entry[4..], photo.order));
+    const note = try tiff.cameraSetting(photo.values(37500, 7)) orelse return 0;
     if (note.len < 12 or !std.mem.startsWith(u8, note, "FUJIFILM")) return error.DamagedFile;
-    const rows = try tiff.entries(note, .little, tiff.word(note[8..], .little));
-    return development(rows);
+    const maker = try tiff.Ifd.versioned(note, .little, tiff.word(note[8..], .little));
+    return development(maker.rows);
 }
 
 fn development(rows: []const [12]u8) !f64 {
@@ -411,4 +407,12 @@ test "RAF lateral correction moves red and blue in opposite directions on a ramp
     }
     std.mem.writeInt(i32, entries[80..84], std.math.maxInt(i32), .little);
     try std.testing.expect(lens.lateral(file.raw) == null);
+}
+
+test "RAF orientation survives JPEG fill and an earlier non-Exif APP1" {
+    var sensor: Sensor = undefined;
+    sensor.rotation = .none;
+    try sensor.settings("\xff\xd8\xff\xe1\x00\x05XMP\xff\xff\xff\xe1\x00\x22Exif\x00\x00" ++
+        "II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00");
+    try std.testing.expectEqual(Rotation.left, sensor.rotation);
 }

@@ -61,11 +61,6 @@ fn float(bytes: []const u8, endian: Endian) f32 {
     return @bitCast(int(u32, bytes, endian));
 }
 
-fn region(data: []const u8, offset: usize, length: usize) ![]const u8 {
-    if (offset < 8 or offset > data.len or length > data.len - offset) return error.InvalidOffset;
-    return data[offset..][0..length];
-}
-
 const Entry = struct {
     kind: u16,
     bytes: []const u8,
@@ -175,9 +170,8 @@ pub fn parse(data: []const u8) !Profile {
     else
         return error.InvalidHeader;
     const offset = int(u32, data[4..], endian);
-    const count: usize = int(u16, try region(data, offset, 2), endian);
-    const ifd = try region(data, offset, 6 + count * 12);
-    if (int(u32, ifd[ifd.len - 4 ..], endian) != 0) return error.UnsupportedDirectory;
+    const ifd = try @import("dng_warp.zig").Ifd.init(data, endian, offset);
+    if (ifd.next() != 0) return error.UnsupportedDirectory;
 
     var result = Profile{};
     var maps: ?[3]usize = null;
@@ -187,28 +181,11 @@ pub fn parse(data: []const u8) !Profile {
     var look: ?Entry = null;
     var map_srgb = false;
     var look_srgb = false;
-    var seen = std.StaticBitSet(65536).empty;
-    for (0..count) |i| {
-        const row = ifd[2 + i * 12 ..][0..12];
+    for (ifd.rows) |*row| {
         const tag = int(u16, row, endian);
-        if (seen.isSet(tag)) return error.DuplicateTag;
-        seen.set(tag);
         const kind = int(u16, row[2..], endian);
-        const width: usize = switch (kind) {
-            1, 2, 6, 7 => 1,
-            3, 8 => 2,
-            4, 9, 11, 13 => 4,
-            5, 10, 12 => 8,
-            else => return error.UnsupportedType,
-        };
-        const length = try std.math.mul(usize, width, int(u32, row[4..], endian));
-        if (length == 0) return error.InvalidCount;
-        const bytes = if (length <= 4) row[8..][0..length] else blk: {
-            const start = int(u32, row[8..], endian);
-            const payload = try region(data, start, length);
-            if (start < offset + ifd.len and start + length > offset) return error.InvalidOffset;
-            break :blk payload;
-        };
+        const bytes = try ifd.payload(row);
+        if (bytes.len == 0) return error.InvalidCount;
         const entry = Entry{ .kind = kind, .bytes = bytes, .endian = endian };
         switch (tag) {
             50708 => result.model = try entry.string(),
@@ -234,13 +211,13 @@ pub fn parse(data: []const u8) !Profile {
             51107 => map_srgb = try entry.binaryFlag(),
             51108 => look_srgb = try entry.binaryFlag(),
             51109 => {
-                if (kind != 10 or length != 8) return error.InvalidRational;
+                if (kind != 10 or bytes.len != 8) return error.InvalidRational;
                 result.exposure_offset = try entry.signedRational(0);
             },
             51110 => result.disable_black = try entry.binaryFlag(),
             52529, 52531, 52532, 52537 => return error.UnsupportedThirdIlluminant,
             52551 => {
-                if (kind != 7 or length != 8 or int(u16, bytes, endian) != 1 or int(u16, bytes[2..], endian) != 0)
+                if (kind != 7 or bytes.len != 8 or int(u16, bytes, endian) != 1 or int(u16, bytes[2..], endian) != 0)
                     return error.UnsupportedDynamicRange;
                 if (!std.math.isFinite(float(bytes[4..], endian))) return error.InvalidDynamicRange;
             },
@@ -403,7 +380,7 @@ test "DCP rejects truncation, bad offsets and counts, invalid numbers and unsupp
         .{ .offset = 0, .value = 42, .expected = error.InvalidHeader },
         .{ .offset = 4, .value = 0xffffffff, .expected = error.InvalidOffset },
         .{ .offset = 18, .value = 10, .expected = error.InvalidOffset },
-        .{ .offset = 22, .value = 10 << 16 | 50708, .expected = error.DuplicateTag },
+        .{ .offset = 22, .value = 10 << 16 | 50708, .expected = error.InvalidDirectory },
         .{ .offset = 26, .value = 12, .expected = error.UnsupportedMatrix },
         .{ .offset = 30, .value = 0xffffffff, .expected = error.InvalidOffset },
         .{ .offset = 98, .value = 23, .expected = error.InvalidDimensions },

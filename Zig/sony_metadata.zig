@@ -36,17 +36,10 @@ pub fn directory(root: Ifd, scratch: *[16384]u8) !Ifd {
     const seed = tiff.word(try outer.read(0x7221, 7, 4), .little);
     const block = try tiff.region(root.data, start, size);
     // Only the leading directory and its calibration data are needed.
-    const data = scratch[12..][0..@min(block.len & ~@as(usize, 3), scratch.len - 12)];
+    const data = scratch[8..][0..@min(block.len & ~@as(usize, 3), scratch.len - 8)];
     @memcpy(data, block[0..data.len]);
     unpack(data, seed);
-    // SR2 stores the first value immediately after the last entry. Make
-    // room for the four-byte next-directory field expected by TIFF.
-    if (data.len < 2) return error.InvalidDirectory;
-    const end = 2 + 12 * @as(usize, tiff.short(data, .little));
-    if (end > data.len) return error.InvalidDirectory;
-    std.mem.copyForwards(u8, scratch[8..], data[0..end]);
-    @memset(scratch[8 + end ..][0..4], 0);
-    const inner = try Ifd.init(scratch[0 .. 12 + data.len], .little, 8);
+    const inner = try Ifd.packedDirectory(scratch[0 .. 8 + data.len], 8);
     for (inner.rows, 0..) |*row, i| {
         switch (tiff.short(row, .little)) {
             0x7310, 0x7313, 0x7800, 0x7820, 0x7822, 0x787f => {},
@@ -56,7 +49,7 @@ pub fn directory(root: Ifd, scratch: *[16384]u8) !Ifd {
         if (tiff.short(row, .little) == 0x787f and tiff.word(row[4..], .little) == 1) continue;
         const absolute = tiff.word(row[8..], .little);
         if (absolute < start or absolute - start >= data.len) return error.InvalidOffset;
-        std.mem.writeInt(u32, scratch[18 + 12 * i ..][0..4], absolute - start + 12, .little);
+        std.mem.writeInt(u32, scratch[18 + 12 * i ..][0..4], absolute - start + 8, .little);
     }
     return inner;
 }

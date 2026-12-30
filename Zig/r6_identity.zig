@@ -1,6 +1,7 @@
 //! CR3 sensor metadata. Calibration is selected after checking the file.
 //! The container parser checks the 14-bit RGGB CMP1 and CDI1 crop boxes.
 const std = @import("std");
+const dng = @import("dng_warp.zig");
 const cr3 = @import("r6_container.zig");
 
 pub const model_id = 0x80000518;
@@ -65,18 +66,18 @@ fn short(bytes: []const u8, index: usize) u16 {
     return std.mem.readInt(u16, bytes[index * 2 ..][0..2], .little);
 }
 
-fn calibratedPrime(exif: []const u8, maker: []const u8, lens: []const u8) !?u16 {
+fn calibratedPrime(exif: dng.Ifd, maker: dng.Ifd, lens: []const u8) !?u16 {
     if (lens.len == 0) return null;
     if (lens.len != 1500) return error.UnsupportedLens;
-    const file = try cr3.optionalField(maker, 0x93, 3, 91) orelse return null;
+    const file = try dng.cameraSetting(maker.read(0x93, 3, 91)) orelse return null;
     const id = short(file, 61);
     inline for (primes) |prime| {
         if (id == prime.id) {
-            const focal = try cr3.field(exif, 37386, 5, 1);
-            const numerator = std.mem.readInt(u32, focal[0..4], .little);
-            const denominator: u64 = std.mem.readInt(u32, focal[4..8], .little);
+            const focal = try exif.read(37386, 5, 1);
+            const numerator = dng.word(focal, exif.order);
+            const denominator: u64 = dng.word(focal[4..], exif.order);
             if (denominator == 0 or numerator != prime.mm * denominator) return error.UnsupportedLens;
-            const model = try cr3.field(exif, 42036, 2, prime.name.len + 1);
+            const model = try exif.read(42036, 2, prime.name.len + 1);
             if (short(lens, 598) != prime.mm or !std.mem.eql(u8, model, prime.name ++ "\x00"))
                 return error.UnsupportedLens;
             return id;
@@ -134,30 +135,26 @@ fn asShot(color: []const u8) ![3]f64 {
 }
 
 pub fn read(boxes: cr3.Container) !Identity {
-    const dng = @import("dng_warp.zig");
     const exif = boxes.cmt2;
     const maker = boxes.cmt3;
-    const iso = if (exif.len == 0) 0 else try dng.cameraIso(dng.Ifd.init(exif, .little, 8) catch return error.DamagedFile);
-    const orientation = if (boxes.cmt1.len == 0) null else try dng.cameraSetting(Rotation.fromRoot(dng.Ifd.root(boxes.cmt1) catch return error.DamagedFile));
+    const iso = try dng.cameraIso(exif);
+    const orientation = Rotation.canon(boxes.cmt1, maker) catch return error.DamagedFile;
     const levels = if (boxes.color.len == 0) null else sensorLevels(boxes.color, iso) catch |err| switch (err) {
         error.UnsupportedVersion => return err,
         else => return error.DamagedFile,
     };
     const neutral = if (boxes.color.len == 0) null else asShot(boxes.color) catch return error.DamagedFile;
-    const model = if (maker.len == 0) null else cr3.optionalField(maker, 0x10, 4, 1) catch return error.DamagedFile;
-    const id = if (model) |v| dng.word(v, .little) else null;
-    if (id == 0 or id == 0xffffffff) return error.DamagedFile;
+    const known = try boxes.cmt1.canonModel(maker, "Canon EOS R6 Mark III", model_id);
     const full = cr3.Layout{ .masked = 160, .sensor_width = 7144, .sensor_height = 4760, .top = 108, .left = 172, .width = 6960, .height = 4640 };
-    const calibrated = levels != null and neutral != null and orientation != null and
-        std.meta.eql(boxes.layout, full) and short(boxes.color, 0) == 66 and
-        id == model_id;
+    const calibrated = levels != null and neutral != null and known and
+        std.meta.eql(boxes.layout, full) and short(boxes.color, 0) == 66;
     return .{
         .calibrated = calibrated,
         .prime = if (calibrated) calibratedPrime(exif, maker, boxes.lens) catch null else null,
         .neutral = neutral,
         // A zero pedestal requests measurement from masked sensor sites.
         .levels = levels orelse .{ .iso = iso, .black = 0, .white = 16383 },
-        .rotation = orientation orelse .none,
+        .rotation = orientation,
     };
 }
 
@@ -217,7 +214,6 @@ test "R6 lossless conversions meter diffuse white like the original CR3" {
 }
 
 test "R6 CMT1 cannot read the camera model from its own directory or beyond the box" {
-    const dng = @import("dng_warp.zig");
     var bytes: [48]u8 = @splat(0);
     @memcpy(bytes[0..8], "II*\x00\x1e\x00\x00\x00");
     bytes[30] = 1;
@@ -283,9 +279,6 @@ test "CR3 missing maker records leave As Shot for estimation" {
         .compressed = false,
         .tiles = 1,
         .grid = false,
-        .cmt1 = "",
-        .cmt2 = "",
-        .cmt3 = "",
         .color = "",
         .lens = "",
         .corrections = "",

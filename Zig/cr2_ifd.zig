@@ -50,31 +50,11 @@ pub const Input = struct {
     }
 };
 
-fn long(ifd: Ifd, tag: u16) !u32 {
-    return tiff.word(try ifd.read(tag, 4, 1), .little);
-}
-
-// Ifd.init checks the four-byte link following the entries.
-fn next(ifd: Ifd) usize {
-    return tiff.word(ifd.data[ifd.offset + 2 + 12 * ifd.rows.len ..], .little);
-}
-
-fn canonNotes(exif: Ifd) !Ifd {
-    for (exif.rows) |*row| {
-        if (tiff.short(row, .little) != 37500) continue;
-        if (tiff.short(row[2..], .little) != 7) return error.InvalidDirectory;
-        // Canon offsets are file-relative. Bound the referenced records
-        // to the MakerNote, after its directory and before its end.
-        const start: usize = tiff.word(row[8..], .little);
-        const note = try tiff.region(exif.data, start, tiff.word(row[4..], .little));
-        const maker = try Ifd.canonMakerNote(exif.data[0 .. start + note.len], .little, start);
-        for (maker.rows) |*entry| switch (tiff.short(entry, .little)) {
-            0xe0, 0x4001, 0x4015, 0x4018, 0x4021 => if (tiff.word(entry[8..], .little) < start) return error.InvalidOffset,
-            else => {},
-        };
-        return maker;
-    }
-    return error.MissingTag;
+pub fn canonNotes(exif: Ifd) !Ifd {
+    const note = try exif.values(37500, 7);
+    const start = @intFromPtr(note.ptr) - @intFromPtr(exif.data.ptr);
+    if (note.len < 6) return error.InvalidDirectory;
+    return Ifd.canonMakerNote(exif.data[0 .. start + note.len], .little, start);
 }
 
 fn balance(color: []const u8, start: usize) ![3]f64 {
@@ -254,19 +234,19 @@ fn read(data: []const u8) !Photo {
     // the Dual Pixel auxiliary. No payload has to be adjacent to another.
     var raw = root;
     for (0..3) |_| {
-        const at = next(raw);
+        const at = raw.next();
         if (at < 16 or at == root.offset) return error.InvalidOffset;
         raw = try Ifd.init(data, .little, at);
     }
     if (!try raw.matches(259, &.{6})) return error.UnsupportedCr2;
-    const aux = next(raw);
+    const aux = raw.next();
     const sensor = tiff.word(data[12..], .little);
     if (sensor == 0 or (sensor != raw.offset and sensor != aux)) return error.DamagedFile;
-    const start = try long(raw, 273);
-    const payload = try tiff.region(data, start, try long(raw, 279));
+    const start = try raw.scalar(273);
+    const payload = try tiff.region(data, start, try raw.scalar(279));
     if (raw.overlaps(start, payload.len) or root.overlaps(start, payload.len) or
         !std.mem.startsWith(u8, payload, "\xff\xd8") or !std.mem.endsWith(u8, payload, "\xff\xd9")) return error.DamagedFile;
-    const exif = try Ifd.init(data, .little, try long(root, 34665));
+    const exif = try root.exif();
     const maker = try canonNotes(exif);
     const multiple = maker.find(0x4021) != null and tiff.word((try maker.read(0x4021, 4, 5))[4..], .little) != 0;
     const info = try maker.read(0xe0, 3, 17);
@@ -283,24 +263,24 @@ fn read(data: []const u8) !Photo {
     }
     const colour = try tiff.cameraSetting(colorData(maker)) orelse &.{};
     const neutral = if (colour.len == 0) try tiff.cameraSetting(compactBalance(maker)) else try asShotGains(colour);
-    const mode = if (raw.find(0xc6c5) != null) try long(raw, 0xc6c5) else 1;
+    const mode = if (raw.find(0xc6c5) != null) try raw.long(0xc6c5) else 1;
     const iso = try tiff.cameraIso(exif);
-    const rotation = try tiff.cameraSetting(Rotation.fromRoot(root)) orelse .none;
+    const rotation = try Rotation.canon(root, maker);
     // Only the early, unsliced layout omits the slice record. Later
     // writers declare even a single slice explicitly with a count of zero.
     const slices = try tiff.cameraSetting(raw.read(0xc640, 3, 3));
     if (slices == null and (raw.find(0xc6c5) != null or colour.len < 2 or tiff.short(colour, .little) != 1164 or
-        try long(maker, 0x10) != 0x80000175)) return error.DamagedFile;
+        (try tiff.cameraSetting(maker.long(0x10)) orelse 0x80000175) != 0x80000175)) return error.DamagedFile;
     const count: usize = if (slices) |v| tiff.short(v, .little) else 0;
     const span: usize = if (slices) |v| tiff.short(v[2..], .little) else 0;
     const last: usize = if (slices) |v| tiff.short(v[4..], .little) else stride;
-    const pattern = if (mode == 1) try long(raw, 0xc5e0) else 0;
+    const pattern = if (mode == 1) try raw.long(0xc5e0) else 0;
     const w = right - x + 1;
     const h = bottom - y + 1;
 
     // Calibration changes the processing, never how we read the file.
     if (neutral != null and colour.len == 3184 and tiff.short(colour, .little) == 13 and
-        std.mem.eql(u8, root.cameraName() catch "", "Canon EOS 5D Mark IV") and try long(maker, 0x10) == 0x80000349)
+        try root.canonModel(maker, "Canon EOS 5D Mark IV", 0x80000349))
     {
         var input = Input{ .payload = payload, .neutral = if (multiple) @splat(1) else neutral.?, .iso = iso, .orientation = rotation.tag(), .dual = aux != 0, .multiple = multiple };
         if (mode == 1 and pattern == 1 and stride == sensor_width and rows == sensor_height and
@@ -661,4 +641,12 @@ test "Canon CR2 LightingOpt accepts the short ALO record and restores priority h
     try std.testing.expectError(error.DamagedFile, exposure(maker, 400));
     data[32] = 28;
     try std.testing.expectEqual(1.0, try exposure(maker, 400));
+}
+
+test "5D IV retains calibration with either camera identifier" {
+    for ([_]usize{ 182, 54 }) |pos| {
+        var data = fixture();
+        data[pos] += 1;
+        _ = try parse(&data);
+    }
 }

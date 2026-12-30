@@ -63,8 +63,7 @@ fn ratios(ifd: Ifd, tag: u16, comptime n: usize) ![n]f64 {
 }
 
 fn text(ifd: Ifd, tag: u16) ![]const u8 {
-    const row = ifd.find(tag) orelse return "";
-    return ifd.read(tag, 2, dng.word(row[4..], ifd.order));
+    return if (ifd.find(tag) != null) ifd.values(tag, 2) else "";
 }
 
 // Never use a less restrictive reader to retry a failed checked camera.
@@ -1225,7 +1224,7 @@ pub fn prepare(root: Ifd) !develop.Prepared {
     var estimated = false;
     const g = try Geometry.read(raw, &estimated);
     const Rotation = @import("raw_rotation.zig").Rotation;
-    const rotation = Rotation.fromRoot(root) catch blk: {
+    const rotation = Rotation.fromImage(root, raw) catch blk: {
         estimated = true;
         break :blk Rotation.none;
     };

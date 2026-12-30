@@ -76,16 +76,14 @@ pub fn unpack(t: phone.Tiles, allocator: Allocator, raw: []u16) !void {
 
 pub fn parse(data: []const u8) !Input {
     const root = try dng.Ifd.root(data);
-    if (!std.mem.eql(u8, try root.read(272, 2, 14), "iPhone 18 Pro\x00") or
-        !std.mem.eql(u8, try root.read(271, 2, 6), "Apple\x00") or
-        (try root.read(50706, 1, 4))[0] != 1 or !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21})) return error.UnsupportedDng;
+    if ((try root.read(50706, 1, 4))[0] != 1 or !try root.matches(50778, &.{17}) or !try root.matches(50779, &.{21})) return error.UnsupportedDng;
     const nested = root.find(330) != null;
     try phone.checkRoot(root, !nested);
     const raw = if (nested) try dng.Ifd.init(data, root.order, dng.word(try root.subIfds(), root.order)) else root;
     if (nested) for (raw.rows) |*row| {
         if (!phone.bayerTag(dng.short(row, raw.order))) return error.UnsupportedDng;
     };
-    if (dng.word(try raw.read(254, 4, 1), raw.order) != 0 or !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or
+    if (try raw.scalar(254) != 0 or !try raw.matches(258, &.{16}) or !try raw.matches(259, &.{7}) or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or !try raw.matches(284, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(50710, 1, 3), "\x00\x01\x02") or
         !try raw.matches(50713, &.{ 1, 1 }) or
@@ -115,7 +113,7 @@ pub fn parse(data: []const u8) !Input {
     _ = try @import("dcp_neutral.zig").adaptedForward(profile, neutral);
     var applied = Set{};
     const corrections = try opticalCorrections(raw, width, height, &applied);
-    return .{ .iso = dng.sensitivity(root) catch 0, .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromRoot(root), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = @import("raw_noise.zig").fromDng(raw) catch null, .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections, .applied = applied };
+    return .{ .iso = dng.sensitivity(root) catch 0, .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromImage(root, raw), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = @import("raw_noise.zig").fromDng(raw) catch null, .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections, .applied = applied };
 }
 
 fn opticalCorrections(raw: dng.Ifd, width: usize, height: usize, applied: *Set) ![]const u8 {

@@ -62,15 +62,8 @@ const Digest = struct {
                 }
                 continue;
             }
-            const size = n * @as(usize, switch (kind) {
-                1, 2, 6, 7 => 1,
-                3, 8 => 2,
-                4, 9, 11, 13 => 4,
-                5, 10, 12, 16, 17 => 8,
-                else => return error.UnknownType,
-            });
             const ptr = word(row[8..], order);
-            const value = if (size <= 4) row[8..][0..size] else try region(data, ptr, size);
+            const value = try ifd.payload(row);
             switch (dir) {
                 .apple, .leica, .ricoh => {
                     // Ricoh's private JPEG length and offset.
@@ -113,10 +106,9 @@ const Digest = struct {
                         34853, 40965, 50933 => {
                             if (dir != .root or tag != 34853 or kind != 4 or n != 1) return error.UnknownPointer;
                             // GPS is descriptive. Do not skip unknown GPS extensions.
-                            const gps: usize = short(try region(data, ptr, 2), order);
-                            const fields = try region(data, ptr, 6 + gps * 12);
-                            if (gps > 32 or word(fields[fields.len - 4 ..], order) != 0) return error.InvalidGPS;
-                            for (0..gps) |i| if (short(fields[2 + 12 * i ..], order) > 31) return error.InvalidGPS;
+                            const gps = try dng.Ifd.versioned(data, order, ptr);
+                            if (gps.rows.len > 32 or gps.next() != 0) return error.InvalidGPS;
+                            for (gps.rows) |*item| if (short(item, order) > 31) return error.InvalidGPS;
                             continue;
                         },
                         else => {},

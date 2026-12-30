@@ -2,6 +2,36 @@
 const std = @import("std");
 const pages = @import("pages.zig");
 
+// T.81 B.1.1.2. Skip fill only before a marker. Return the bounded
+// payload, leaving entropy (with its different stuffing rules) to Scan.
+pub const Markers = struct {
+    rest: []const u8,
+
+    pub fn init(data: []const u8) !Markers {
+        if (!std.mem.startsWith(u8, data, "\xff\xd8")) return error.UnsupportedJpeg;
+        return .{ .rest = data[2..] };
+    }
+
+    pub fn next(self: *Markers) !struct { u8, []const u8 } {
+        const p = self.rest;
+        if (p.len < 2 or p[0] != 0xff) return error.UnsupportedJpeg;
+        var i: usize = 1;
+        while (i < p.len and p[i] == 0xff) i += 1;
+        if (i == p.len or p[i] == 0) return error.UnsupportedJpeg;
+        const id = p[i];
+        const value = p[i + 1 ..];
+        if (id == 1 or (id >= 0xd0 and id <= 0xd9)) {
+            self.rest = value;
+            return .{ id, &.{} };
+        }
+        if (value.len < 2) return error.UnsupportedJpeg;
+        const n = std.mem.readInt(u16, value[0..2], .big);
+        if (n < 2 or n > value.len) return error.UnsupportedJpeg;
+        self.rest = value[n..];
+        return .{ id, value[2..n] };
+    }
+};
+
 pub const Code = struct {
     total: u5 = 0,
     category: u5 = 0,

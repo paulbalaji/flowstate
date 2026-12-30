@@ -112,32 +112,13 @@ const Camera = struct {
     fn read(file: []const u8) !Camera {
         if (file.len >= 12 and std.mem.eql(u8, file[4..12], "ftypcrx ")) {
             const boxes = try @import("r6_container.zig").parse(file);
-            return .{ .root = try tiff.Ifd.root(boxes.cmt1), .exif = try tiff.Ifd.root(boxes.cmt2) };
+            return .{ .root = boxes.cmt1, .exif = boxes.cmt2 };
         }
-        const data = if (std.mem.startsWith(u8, file, "FUJIFILMCCD-RAW ")) try rafExif(file) else file;
-        const root = try tiff.Ifd.root(data);
-        const offset = tiff.word(try root.read(34665, 4, 1), root.order);
-        return .{ .root = root, .exif = try tiff.Ifd.init(data, root.order, offset) };
-    }
-
-    // RAF keeps its primary EXIF in the first APP1 segment of its JPEG.
-    // Bound every TIFF pointer by APP1, not by the length of the RAW.
-    fn rafExif(file: []const u8) ![]const u8 {
-        if (file.len < 108) return error.InvalidHeader;
-        var end: usize = 108;
-        for ([_]usize{ 84, 92, 100 }) |p| {
-            const offset = tiff.word(file[p..], .big);
-            const length = tiff.word(file[p + 4 ..], .big);
-            if (offset < end or length == 0) return error.InvalidOffset;
-            _ = try tiff.region(file, offset, length);
-            end = @as(usize, offset) + length;
-        }
-        const jpeg = try tiff.region(file, tiff.word(file[84..], .big), tiff.word(file[88..], .big));
-        if (jpeg.len < 12 or !std.mem.startsWith(u8, jpeg, "\xff\xd8\xff\xe1") or
-            !std.mem.eql(u8, jpeg[6..12], "Exif\x00\x00")) return error.InvalidHeader;
-        const limit = 4 + @as(usize, tiff.short(jpeg[4..], .big));
-        if (limit < 12 or limit > jpeg.len) return error.InvalidOffset;
-        return jpeg[12..limit];
+        const root = if (std.mem.startsWith(u8, file, "FUJIFILMCCD-RAW "))
+            try tiff.jpegExif(try @import("raf.zig").preview(file)) orelse return error.MissingTag
+        else
+            try tiff.Ifd.root(file);
+        return .{ .root = root, .exif = try root.exif() };
     }
 };
 
@@ -226,14 +207,14 @@ const ClockFields = struct {
                 const row = dir.find(tag) orelse continue;
                 const count = tiff.word(row[4..], order);
                 if (count == 0 or (tag != 330 and count != 1) or count > dirs.len - used) return error.InvalidDirectory;
-                const offsets = try dir.read(tag, 4, count);
+                const offsets = if (tag == 330) try dir.subIfds() else try dir.read(tag, 4, count);
                 for (0..count) |j| {
                     const p = tiff.word(offsets[4 * j ..], order);
                     dirs[used] = if (tag == 34853) try tiff.Ifd.versioned(data, order, p) else try tiff.Ifd.init(data, order, p);
                     used += 1;
                 }
             }
-            const next = tiff.word(data[dir.offset + 2 + dir.rows.len * 12 ..], order);
+            const next = dir.next();
             if (next != 0) {
                 if (used == dirs.len) return error.InvalidDirectory;
                 dirs[used] = try tiff.Ifd.init(data, order, next);
@@ -247,16 +228,8 @@ const ClockFields = struct {
             try self.check(data[dir.offset..][0 .. 6 + dir.rows.len * 12]);
             for (dir.rows) |*row| {
                 const tag = tiff.short(row, order);
-                const width: usize = switch (tiff.short(row[2..], order)) {
-                    1, 2, 6, 7 => 1,
-                    3, 8 => 2,
-                    4, 9, 11 => 4,
-                    5, 10, 12 => 8,
-                    else => return error.InvalidType,
-                };
-                const size = width * tiff.word(row[4..], order);
-                if (size <= 4) continue;
-                const span = try tiff.region(data, tiff.word(row[8..], order), size);
+                const span = try dir.payload(row);
+                if (span.len <= 4) continue;
                 if ((tag == 306 or tag == 0x9003 or tag == 0x9004) and std.mem.eql(u8, span[0..19], self.original)) continue;
                 try self.check(span);
             }

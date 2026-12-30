@@ -69,13 +69,6 @@ pub fn byteOrder(bytes: []const u8) !Endian {
     return error.InvalidHeader;
 }
 
-pub fn entries(data: []const u8, order: Endian, offset: usize) ![]const [12]u8 {
-    const count: usize = short(try region(data, offset, 2), order);
-    if (count > 1024) return error.InvalidDirectory;
-    const ifd = try region(data, offset, 6 + count * 12);
-    return std.mem.bytesAsSlice([12]u8, ifd[2 .. ifd.len - 4]);
-}
-
 // ExifTool Nikon::NEFInfo tag 5, DistortionInfo version 0100.
 // The inner TIFF has its own byte order and offsets relative to its header.
 // 1 is optional, 2 is off. Only 3 requires the built-in correction.
@@ -85,99 +78,46 @@ pub fn nefVersion(info: []const u8) ?u8 {
     return info[7];
 }
 
-fn nikonRequired(info: []const u8) !bool {
-    if (nefVersion(info) == null) return false;
-    const tiff = info[10..];
-    const order = try byteOrder(tiff);
-    var previous: u16 = 0;
-    var found = false;
-    for (try entries(tiff, order, word(tiff[4..], order))) |*row| {
-        const tag = short(row, order);
-        if (tag <= previous) return error.InvalidDirectory;
-        previous = tag;
-        if (tag != 5) continue;
-        if (short(row[2..], order) != 7 or word(row[4..], order) != 84) return false;
-        const distortion = try region(tiff, word(row[8..], order), 84);
-        found = std.mem.startsWith(u8, distortion, "0100\x03");
+fn requiresWarp(dir: Ifd, comptime nef: bool) !bool {
+    if (try dir.scalar(254) != 0 or dir.find(262) == null) return false;
+    const cfa = try dir.matches(262, &.{32803});
+    if (nef) {
+        if (!cfa or dir.find(0xc7d5) == null) return false;
+        const info = try dir.values(0xc7d5, 7);
+        if (nefVersion(info) == null) return false;
+        const records = try Ifd.root(info[10..]);
+        return std.mem.startsWith(u8, try records.read(5, 7, 84), "0100\x03");
     }
-    return found;
+    if (dir.find(51022) == null or (!cfa and !try dir.matches(262, &.{34892}))) return false;
+    const planes = if (cfa)
+        (if (dir.find(50710) != null) (try dir.values(50710, 1)).len else 3)
+    else
+        try dir.scalar(277);
+    if (planes == 0 or planes > 4) return error.InvalidDirectory;
+    return required(try dir.values(51022, 7), planes);
 }
 
-const Format = enum { dng, nef };
-
-fn directory(data: []const u8, order: Endian, offset: usize, comptime root: bool, comptime format: Format) !bool {
-    var info: ?[]const u8 = null;
-    var dng = false;
-    var full = true;
-    var photo: u16 = 0;
-    var samples: u16 = 1;
-    var colors: usize = 3;
-    var list: ?[]const u8 = null;
-    var children: []const u8 = &.{};
-    var previous: u16 = 0;
-    for (try entries(data, order, offset)) |*row| {
-        const tag = short(row, order);
-        if (tag <= previous) return error.InvalidDirectory;
-        previous = tag;
-        const kind = short(row[2..], order);
-        const n: usize = word(row[4..], order);
-        const value = row[8..];
-        switch (tag) {
-            254 => full = kind == 4 and n == 1 and word(value, order) == 0,
-            262, 277 => {
-                if (kind != 3 or n != 1) return error.InvalidDirectory;
-                if (tag == 262) photo = short(value, order) else samples = short(value, order);
-            },
-            330 => if (root) {
-                if ((kind != 4 and kind != 13) or n == 0 or n > 32) return error.InvalidDirectory;
-                children = if (n == 1) value else try region(data, word(value, order), 4 * n);
-            },
-            50706 => dng = kind == 1 and n == 4 and value[0] == 1,
-            50710 => if (format == .dng) {
-                if (kind != 1 or n == 0 or n > 4) return error.InvalidDirectory;
-                colors = n;
-            },
-            51022 => if (format == .dng) {
-                if (kind != 7 or n < 4) return error.InvalidList;
-                list = if (n == 4) value else try region(data, word(value, order), n);
-            },
-            0xc7d5 => if (!root and format == .nef and kind == 7) {
-                info = try region(data, word(value, order), n);
-            },
-            else => {},
-        }
-    }
-    if (root) switch (format) {
-        .dng => if (!dng) return false,
-        .nef => if (dng) return false,
-    };
-    if (format == .nef) {
-        if (full and photo == 32803) {
-            if (info) |bytes| return nikonRequired(bytes);
-        }
-    } else if (full and (photo == 32803 or photo == 34892)) {
-        if (list) |bytes| {
-            const planes = if (photo == 32803) colors else samples;
-            if (planes == 0 or planes > 4) return error.InvalidDirectory;
-            if (try required(bytes, planes)) return true;
-        }
-    }
-    if (root) {
-        for (0..children.len / 4) |i| {
-            if (try directory(data, order, word(children[4 * i ..], order), false, format)) return true;
-        }
+fn warpInFile(data: []const u8, comptime nef: bool) !bool {
+    const root = try Ifd.root(data);
+    if ((root.find(50706) != null) == nef) return false;
+    if (!nef and (try root.read(50706, 1, 4))[0] != 1) return false;
+    if (try requiresWarp(root, nef)) return true;
+    if (root.find(330) == null) return false;
+    const children = try root.subIfds();
+    if (children.len > 32 * 4) return false;
+    for (0..children.len / 4) |i| {
+        const child = try Ifd.init(data, root.order, word(children[i * 4 ..], root.order));
+        if (try requiresWarp(child, nef)) return true;
     }
     return false;
 }
 
 pub fn dngRequiresWarp(data: []const u8) bool {
-    const order = byteOrder(data) catch return false;
-    return directory(data, order, word(data[4..8], order), true, .dng) catch false;
+    return warpInFile(data, false) catch false;
 }
 
 pub fn nefRequiresWarp(data: []const u8) bool {
-    const order = byteOrder(data) catch return false;
-    return directory(data, order, word(data[4..8], order), true, .nef) catch false;
+    return warpInFile(data, true) catch false;
 }
 
 // TIFF and DNG metadata that never selects a sensor layout or colour transform.
@@ -209,12 +149,26 @@ pub fn cameraSetting(result: anytype) error{DamagedFile}!?@typeInfo(@TypeOf(resu
     };
 }
 
-// The renderer accepts a narrower range of layouts than the preset conflict check.
+pub fn jpegExif(jpeg: []const u8) !?Ifd {
+    var markers = try @import("lossless_jpeg.zig").Markers.init(jpeg);
+    while (markers.rest.len != 0) {
+        const id, const payload = try markers.next();
+        if (id == 0xda or id == 0xd9) break;
+        if (id == 0xe1 and std.mem.startsWith(u8, payload, "Exif\x00\x00")) return try Ifd.root(payload[6..]);
+    }
+    return null;
+}
+
 pub const Ifd = struct {
     data: []const u8,
     order: Endian,
     rows: []const [12]u8,
     offset: usize = 0,
+    linked: bool = true,
+    pixels: ?[]const u8 = null,
+    minimum: usize = 8,
+
+    pub const empty = Ifd{ .data = &.{}, .order = .little, .rows = &.{}, .linked = false };
 
     pub fn root(data: []const u8) !Ifd {
         const order = try byteOrder(data);
@@ -229,12 +183,21 @@ pub const Ifd = struct {
         return checkedDirectory(data, order, offset, .versioned);
     }
 
+    // CTMD and SR2 omit the four-byte next-directory link.
+    pub fn packedDirectory(data: []const u8, offset: usize) !Ifd {
+        return checkedDirectory(data, .little, offset, .packed_maker);
+    }
+
     pub fn canonMakerNote(data: []const u8, order: Endian, offset: usize) !Ifd {
         return checkedDirectory(data, order, offset, .canon);
     }
 
-    fn checkedDirectory(data: []const u8, order: Endian, offset: usize, comptime kind: enum { standard, versioned, canon }) !Ifd {
-        const rows = try entries(data, order, offset);
+    fn checkedDirectory(data: []const u8, order: Endian, offset: usize, comptime kind: enum { standard, versioned, canon, packed_maker }) !Ifd {
+        const count: usize = short(try region(data, offset, 2), order);
+        if (count > 1024) return error.InvalidDirectory;
+        const linked = kind != .packed_maker;
+        const dir = try region(data, offset, 2 + count * 12 + @as(usize, if (linked) 4 else 0));
+        const rows = std.mem.bytesAsSlice([12]u8, dir[2..][0 .. count * 12]);
         // Camera and rewritten directories can be unsorted. A repeated
         // tag is ambiguous even if its first occurrence was out of order.
         var highest: u16 = 0;
@@ -242,25 +205,49 @@ pub const Ifd = struct {
             const tag = short(row, order);
             if (tag == 0 and kind == .standard) return error.InvalidDirectory;
             // Canon uses zero for both a private tag and an unused slot.
-            if (tag == 0 and kind == .canon and std.mem.allEqual(u8, row, 0)) continue;
+            if (tag == 0 and (kind == .canon or kind == .packed_maker) and std.mem.allEqual(u8, row, 0)) continue;
             if (tag <= highest) {
                 for (rows[0..i]) |*prior| if (short(prior, order) == tag) return error.InvalidDirectory;
             } else highest = tag;
         }
-        return .{ .data = data, .order = order, .rows = rows, .offset = offset };
+        return .{ .data = data, .order = order, .rows = rows, .offset = offset, .linked = linked, .minimum = if (kind == .canon) offset else 8 };
     }
 
     pub fn overlaps(self: Ifd, start: usize, length: usize) bool {
-        return start < self.offset + 6 + 12 * self.rows.len and start + length > self.offset;
+        return start < self.offset + 2 + 12 * self.rows.len + @as(usize, if (self.linked) 4 else 0) and start + length > self.offset;
+    }
+
+    pub fn next(self: Ifd) usize {
+        return if (self.linked) word(self.data[self.offset + 2 + 12 * self.rows.len ..], self.order) else 0;
+    }
+
+    pub fn exif(self: Ifd) !Ifd {
+        const offset = try self.long(34665);
+        const dir = try init(self.data, self.order, offset);
+        if (self.overlaps(offset, 6 + dir.rows.len * 12)) return error.InvalidOffset;
+        return dir;
     }
 
     pub fn cameraName(self: Ifd) ![]const u8 {
-        return self.cameraText(272);
+        return self.cameraText(if (self.find(272) != null) 272 else 50708);
     }
 
-    fn cameraText(self: Ifd, tag: u16) ![]const u8 {
-        const entry = self.find(tag) orelse return error.MissingTag;
-        const model = try self.read(tag, 2, word(entry[4..], self.order));
+    pub fn isCamera(self: Ifd, model: []const u8) bool {
+        for ([_]u16{ 272, 50708 }) |tag| {
+            const name = self.cameraText(tag) catch continue;
+            if (std.mem.eql(u8, std.mem.trim(u8, name, " "), model)) return true;
+        }
+        return false;
+    }
+
+    pub fn canonModel(self: Ifd, maker: Ifd, model: []const u8, id: u32) !bool {
+        const code = try cameraSetting(maker.long(0x10));
+        if (code == 0 or code == 0xffffffff) return error.DamagedFile;
+        return if (code) |v| v == id else self.isCamera(model);
+    }
+
+    pub fn cameraText(self: Ifd, tag: u16) ![]const u8 {
+        const model = try self.values(tag, 2);
         if (model.len < 2 or model[model.len - 1] != 0) return error.InvalidDirectory;
         return model[0 .. model.len - 1];
     }
@@ -282,20 +269,54 @@ pub const Ifd = struct {
         return null;
     }
 
+    pub fn get(self: Ifd, tag: u16) ?[]const u8 {
+        return self.payload(self.find(tag) orelse return null) catch null;
+    }
+
+    pub fn values(self: Ifd, tag: u16, comptime kind: u16) ![]const u8 {
+        const row = self.find(tag) orelse return error.MissingTag;
+        return self.read(tag, kind, word(row[4..], self.order));
+    }
+
+    pub fn long(self: Ifd, tag: u16) !u32 {
+        return word(try self.read(tag, 4, 1), self.order);
+    }
+
+    // TIFF 6.0, pp. 30-39. Apply defaults only to image fields, never to
+    // an explicit invalid value or an unrelated maker tag with the same ID.
+    pub fn scalar(self: Ifd, tag: u16) !u32 {
+        const row = self.find(tag) orelse return switch (tag) {
+            254 => 0,
+            258, 259, 266, 274, 277, 284, 317, 339 => 1,
+            278 => 0xffffffff,
+            else => error.MissingTag,
+        };
+        return if (short(row[2..], self.order) == 4) self.long(tag) else short(try self.read(tag, 3, 1), self.order);
+    }
+
     pub fn read(self: Ifd, tag: u16, comptime kind: u16, count: u32) ![]const u8 {
         const row = self.find(tag) orelse return error.MissingTag;
         if (short(row[2..], self.order) != kind or word(row[4..], self.order) != count)
             return error.InvalidDirectory;
-        const size = count * @as(usize, switch (kind) {
-            1, 2, 7 => 1,
+        return self.payload(row);
+    }
+
+    pub fn payload(self: Ifd, row: *const [12]u8) ![]const u8 {
+        const width: usize = switch (short(row[2..], self.order)) {
+            1, 2, 6, 7 => 1,
             3, 8 => 2,
-            4, 11, 13 => 4,
-            5, 10, 12 => 8,
-            else => unreachable,
-        });
+            4, 9, 11, 13 => 4,
+            5, 10, 12, 16, 17 => 8,
+            else => return error.UnsupportedType,
+        };
+        const size = width * word(row[4..], self.order);
         if (size <= 4) return row[8..][0..size];
         const start = word(row[8..], self.order);
-        if (self.overlaps(start, size)) return error.InvalidOffset;
+        if (start < self.minimum or self.overlaps(start, size)) return error.InvalidOffset;
+        if (self.pixels) |strip| {
+            const pos = @intFromPtr(strip.ptr) - @intFromPtr(self.data.ptr);
+            if (start < pos + strip.len and start + size > pos) return error.InvalidOffset;
+        }
         return region(self.data, start, size);
     }
 
@@ -335,6 +356,7 @@ pub const Ifd = struct {
     }
 
     pub fn matches(self: Ifd, tag: u16, comptime expected: []const u16) !bool {
+        if (expected.len == 1) return try self.scalar(tag) == expected[0];
         const bytes = try self.read(tag, 3, expected.len);
         for (expected, 0..) |value, i| if (short(bytes[i * 2 ..], self.order) != value) return false;
         return true;
@@ -377,23 +399,21 @@ fn q3Layout(data: []const u8) !Q3 {
     const main = try Ifd.root(data);
     const order = main.order;
     const version = try main.read(50706, 1, 4);
-    const orientation = short(try main.read(274, 3, 1), order);
-    if (version[0] != 1 or version[1] < 3 or (orientation < 1 or orientation > 8) or
-        !std.mem.eql(u8, try main.read(272, 2, 9), "LEICA Q3\x00") or
-        !std.mem.eql(u8, try main.read(50708, 2, 9), "LEICA Q3\x00") or
-        word(try main.read(254, 4, 1), order) != 1) return error.UnsupportedDng;
+    if (version[0] != 1 or version[1] < 3 or
+        !main.isCamera("LEICA Q3") or
+        try main.scalar(254) != 1) return error.UnsupportedDng;
 
     // Accept only the verified 60 MP Bayer layout. Do not apply this to
     // linear DNGs or other Q3 resolution modes.
     const raw = try Ifd.init(data, order, word(try main.subIfds(), order));
-    if (word(try raw.read(254, 4, 1), order) != 0 or
-        word(try raw.read(256, 4, 1), order) != 9536 or word(try raw.read(257, 4, 1), order) != 6344 or
+    if (try raw.scalar(254) != 0 or
+        try raw.scalar(256) != 9536 or try raw.scalar(257) != 6344 or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02") or
         !try raw.matches(50829, &.{ 0, 0, 6344, 9536 }) or !try raw.matches(50719, &.{ 4, 4 }) or
         !try raw.matches(50720, &.{ 9520, 6336 }) or !try raw.unit(50718, &.{ 1, 1 }) or
         !try raw.unit(50780, &.{1}) or
-        raw.find(274) != null or raw.find(50710) != null or raw.find(51009) != null) return error.UnsupportedDng;
+        raw.find(50710) != null or raw.find(51009) != null) return error.UnsupportedDng;
     if (raw.find(51008) != null) {
         const first = try raw.read(51008, 7, 28);
         // The only companion opcode observed is FixBadPixelsConstant.
@@ -401,7 +421,7 @@ fn q3Layout(data: []const u8) !Q3 {
             word(first[12..], .big) != 0 or word(first[16..], .big) != 8)
             return error.UnsupportedDng;
     }
-    return .{ .root = main, .raw = raw, .orientation = orientation, .crop = try q3Crop(raw) };
+    return .{ .root = main, .raw = raw, .orientation = (Rotation.fromImage(main, raw) catch return error.UnsupportedDng).tag(), .crop = try q3Crop(raw) };
 }
 
 // A full Q3 JPEG can go straight to ImageIO without a thumbnail buffer.
@@ -413,22 +433,22 @@ pub fn q3Preview(data: []const u8) ![]const u8 {
     const order = layout.root.order;
     const dirs = try layout.root.read(330, 4, 3);
     const jpeg = try Ifd.init(data, order, word(dirs[8..], order));
-    if (word(try jpeg.read(254, 4, 1), order) != 1 or !try jpeg.matches(259, &.{7}) or
-        word(try jpeg.read(256, 4, 1), order) != 9520 or word(try jpeg.read(257, 4, 1), order) != 6336)
+    if (try jpeg.scalar(254) != 1 or !try jpeg.matches(259, &.{7}) or
+        try jpeg.scalar(256) != 9520 or try jpeg.scalar(257) != 6336)
         return error.UnsupportedDng;
-    return region(data, word(try jpeg.read(273, 4, 1), order), word(try jpeg.read(279, 4, 1), order));
+    return region(data, try jpeg.scalar(273), try jpeg.scalar(279));
 }
 
 // Original sensor order, before defect correction, black subtraction or crop.
 pub fn q3Strip(data: []const u8) ![]const u8 {
     const raw = (try q3Layout(data)).raw;
     if (!try raw.matches(258, &.{14}) or !try raw.matches(259, &.{7}) or
-        word(try raw.read(278, 4, 1), raw.order) != 6344 or
+        try raw.scalar(278) < 6344 or
         raw.find(324) != null or raw.find(325) != null or
         raw.find(50974) != null or raw.find(50975) != null or raw.find(52547) != null or
         (raw.find(50711) != null and !try raw.matches(50711, &.{1}))) return error.UnsupportedDng;
-    const offset = word(try raw.read(273, 4, 1), raw.order);
-    const count = word(try raw.read(279, 4, 1), raw.order);
+    const offset = try raw.scalar(273);
+    const count = try raw.scalar(279);
     return region(data, offset, count);
 }
 
@@ -458,8 +478,7 @@ pub fn cameraIso(exif: Ifd) !u32 {
 }
 
 pub fn sensitivity(root: Ifd) !u32 {
-    const offset = word(try root.read(34665, 4, 1), root.order);
-    return exifSensitivity(try Ifd.init(root.data, root.order, offset));
+    return exifSensitivity(try root.exif());
 }
 
 // Some files retain only the wider sensitivity field. Keep zero for
@@ -656,14 +675,14 @@ pub const ZrLayout = struct { estimated: bool = false, area: ZrArea = ZrArea.fx,
 // Ignore reduced JPEGs and masks. Never infer the sensor from the
 // position of the SubIFD, the model string or the preview dimensions.
 pub fn nefRaw(main: Ifd) !Ifd {
-    if (main.find(50706) != null or word(try main.read(254, 4, 1), main.order) != 1)
+    if (main.find(50706) != null or try main.scalar(254) != 1)
         return error.UnsupportedNef;
     if (main.find(330) == null) return error.UnsupportedNef;
     const children = try main.subIfds();
     var sensor: ?Ifd = null;
     for (0..children.len / 4) |i| {
         const child = try Ifd.init(main.data, main.order, word(children[4 * i ..], main.order));
-        if (word(try child.read(254, 4, 1), main.order) != 0) continue;
+        if (try child.scalar(254) != 0) continue;
         if (sensor != null) return error.UnsupportedNef;
         sensor = child;
     }
@@ -698,8 +717,7 @@ pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayou
     const raw = try nefRaw(main);
     const records = try nefInfo(raw);
     try main.checkCameraNames();
-    const orientation = try cameraSetting(Rotation.fromRoot(main));
-    const rotation = orientation orelse try cameraSetting(Rotation.fromRoot(raw)) orelse .none;
+    const rotation = Rotation.fromImage(main, raw) catch return error.DamagedFile;
     const w = word(raw.read(256, 4, 1) catch return error.DamagedFile, main.order);
     const h = word(raw.read(257, 4, 1) catch return error.DamagedFile, main.order);
     if (records.find(13) == null and records.find(10) == null) return error.OlderNef;
@@ -711,7 +729,7 @@ pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayou
         else => return error.UnsupportedNef,
     }
     const crop = try cameraSetting(activeArea(records, w, h));
-    var estimated = orientation == null or crop == null;
+    var estimated = crop == null;
     if (purpose == .mandatory and estimated) return error.UnsupportedNef;
     const area = crop orelse try ZrArea.checked(w, h, .{ 0, 0, w, h });
     for ([_]u16{ 5, 6, 7, 8 }, [_]u32{ 84, 116, 104, 24 }) |tag, size| {
@@ -799,7 +817,7 @@ fn zrRectilinear(lens: zr_lens.Lens) ![17]f64 {
 
 // The offline reference profile and its fixed projection are ZR-only.
 pub fn isZr(main: Ifd) bool {
-    return std.mem.eql(u8, main.read(272, 2, 9) catch return false, "NIKON ZR\x00");
+    return main.isCamera("NIKON ZR");
 }
 
 pub export fn sg_zr_rectilinear(bytes: [*]const u8, len: usize, values: *[17]f64) bool {
@@ -1265,7 +1283,7 @@ test "Q3 declines unsupported crops, orientations, opcodes and unbounded maps wi
         b[42] = tag;
         try std.testing.expect(!sg_q3_geometry(&b, b.len, &out));
     }
-    for ([_]usize{ 22, 30, 50, 298, 92, 166, 190, 226, 238, 250, 288, 270, 339, 343, 351, 359, 392, 504 }) |offset| {
+    for ([_]usize{ 50, 298, 92, 166, 190, 226, 238, 250, 288, 270, 339, 343, 351, 359, 392, 504 }) |offset| {
         var b = original;
         b[offset] ^= 2;
         try std.testing.expect(!sg_q3_geometry(&b, b.len, &out));
@@ -1282,7 +1300,7 @@ test "Q3 declines unsupported crops, orientations, opcodes and unbounded maps wi
 test "Q3 probe reads one bounded 14-bit strip without changing warp eligibility" {
     var b: [724]u8 = @splat(0);
     b[0..520].* = q3Fixture();
-    try std.testing.expectError(error.MissingTag, q3Strip(&b));
+    try std.testing.expectError(error.UnsupportedDng, q3Strip(&b));
     // Move the raw IFD after the warp to make room for strip fields.
     put(&b, 298, 520, .little);
     b[520] = 16;
@@ -1301,7 +1319,7 @@ test "Q3 probe reads one bounded 14-bit strip without changing warp eligibility"
     try std.testing.expectEqual(try q3Geometry(&q3Fixture()), try q3Geometry(&b));
     for ([_]usize{ 558, 570, 618 }) |row| {
         var other = b;
-        other[row + 8] ^= 1;
+        other[row + 8] ^= 8;
         try std.testing.expectError(error.UnsupportedDng, q3Strip(&other));
     }
     // Substitute optional tags for the unused warp. Sensor order must be
@@ -1406,8 +1424,8 @@ test "Q3 desktop profiles cover continuous ISO ranges without extending import d
     for (rows) |*row| switch (short(row, .little)) {
         // Another bit depth, compression, strip layout or white level.
         258, 259, 278, 50717 => {
-            row[8] ^= 1;
-            defer row[8] ^= 1;
+            row[8] ^= 8;
+            defer row[8] ^= 8;
             try std.testing.expect(!sg_q3_profile_supported(&file, file.len, false));
         },
         else => {},
@@ -1535,4 +1553,14 @@ test "NEF permits green-first Bayer only on older sensor records" {
     _ = try nefRaw(root);
     data[226] = 5;
     try std.testing.expectError(error.UnsupportedNef, nefRaw(root));
+}
+
+test "TIFF either DNG camera name and single-plane defaults keep a Bayer photo readable" {
+    var data = q3Fixture();
+    field(&data, 194, .little, 65534, 3, 1, 1);
+    for ([_]usize{ 22, 70 }) |offset| {
+        data[offset] ^= 128;
+        _ = try q3Layout(&data);
+        data[offset] ^= 128;
+    }
 }

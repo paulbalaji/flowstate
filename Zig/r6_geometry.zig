@@ -2,7 +2,6 @@
 const std = @import("std");
 const dng = @import("dng_warp.zig");
 const identity = @import("r6_identity.zig");
-const container = @import("r6_container.zig");
 const mosaic = @import("r6_mosaic.zig");
 
 pub const Geometry = struct {
@@ -23,7 +22,7 @@ pub fn read(data: []const u8) !Geometry {
     // rawIfd checks the model, orientation, active area and default crop.
     const raw = try mosaic.rawIfd(data);
     const root = try dng.Ifd.root(data);
-    const exif = try dng.Ifd.init(data, root.order, dng.word(try root.read(34665, 4, 1), root.order));
+    const exif = try root.exif();
     const wide = wideLens(exif, maker(root)) catch false;
     const entry = raw.find(51022) orelse return uncorrected;
     const op = try raw.read(51022, 7, dng.word(entry[4..], raw.order));
@@ -42,11 +41,12 @@ fn maker(root: dng.Ifd) ?[]const u8 {
 }
 
 fn checkMaker(tiff: []const u8, wide: bool) !void {
-    if (try container.optionalField(tiff, 0x10, 4, 1)) |model|
+    const dir = try dng.Ifd.packedDirectory(tiff, 8);
+    if (try dng.cameraSetting(dir.read(0x10, 4, 1))) |model|
         if (dng.word(model, .little) != identity.model_id) return error.UnsupportedDng;
-    if (try container.optionalField(tiff, 1, 3, 73)) |settings|
+    if (try dng.cameraSetting(dir.read(1, 3, 73))) |settings|
         if (dng.short(settings[6..], .little) != identity.raw_quality) return error.UnsupportedQuality;
-    if (try container.optionalField(tiff, 0x93, 3, 91)) |file|
+    if (try dng.cameraSetting(dir.read(0x93, 3, 91))) |file|
         if (wide != (dng.short(file[122..], .little) == identity.rf20.id)) return error.UnsupportedLens;
 }
 

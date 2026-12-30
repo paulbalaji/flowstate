@@ -26,8 +26,32 @@ pub const Rotation = enum(u3) {
         return tags[@backingInt(self)];
     }
 
+    fn preview(root: dng.Ifd) !Rotation {
+        const field: u16 = if (root.find(513) != null) 513 else 273;
+        const jpeg = try dng.region(root.data, try root.scalar(field), try root.scalar(if (field == 513) 514 else 279));
+        const exif = try dng.jpegExif(jpeg) orelse return .none;
+        return fromRoot(exif);
+    }
+
     pub fn fromRoot(root: dng.Ifd) !Rotation {
-        return fromTag(dng.short(try root.read(274, 3, 1), root.order));
+        return fromTag(std.math.cast(u16, try root.scalar(274)) orelse return error.InvalidOrientation);
+    }
+
+    pub fn fromImage(root: dng.Ifd, raw: dng.Ifd) !Rotation {
+        if (root.find(274) != null) return fromRoot(root);
+        if (raw.find(274) != null) return fromRoot(raw);
+        return preview(root) catch .none;
+    }
+
+    pub fn canon(root: dng.Ifd, maker: dng.Ifd) !Rotation {
+        if (root.find(274) != null) return fromRoot(root);
+        // Canon ShotInfo.AutoRotate, measured in clockwise quarter turns.
+        const shot = maker.values(4, 3) catch &.{};
+        if (shot.len >= 56) {
+            const quarters = dng.short(shot[54..], maker.order);
+            if (quarters <= 3) return @fromBackingInt(@intCast(quarters));
+        }
+        return preview(root) catch .none;
     }
 
     // The embedded iPhone profile works on a clockwise grid.

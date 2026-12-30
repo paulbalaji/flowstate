@@ -50,10 +50,6 @@ fn readCrop(raw: Ifd) !Crop {
     return error.UnsupportedDng;
 }
 
-fn long(ifd: Ifd, tag: u16) !u32 {
-    return dng.word(try ifd.read(tag, 4, 1), ifd.order);
-}
-
 fn longs(ifd: Ifd, tag: u16, comptime expected: []const u32) !bool {
     const bytes = try ifd.read(tag, 4, expected.len);
     for (expected, 0..) |v, i| if (dng.word(bytes[i * 4 ..], ifd.order) != v) return false;
@@ -64,7 +60,7 @@ fn sensorLevels(raw: Ifd) ![2]u16 {
     const bytes = try raw.read(50714, 4, 4);
     const black = dng.word(bytes, raw.order);
     for (1..4) |i| if (dng.word(bytes[i * 4 ..], raw.order) != black) return error.UnsupportedDng;
-    const white = try long(raw, 50717);
+    const white = try raw.long(50717);
     // Uniform 14-bit RGGB. Digital gain raises the pedestal and
     // reserves roughly one to two pedestals at the bright end.
     if (black < 32 or black > 4096 or white > 16383 or white < black + 7680 or
@@ -107,11 +103,8 @@ pub fn importIso(data: []const u8) !u32 {
 
 pub fn parse(data: []const u8) !Input {
     const root = try Ifd.root(data);
-    const orientation = dng.short(try root.read(274, 3, 1), root.order);
-    if (try long(root, 254) != 1 or (orientation < 1 or orientation > 8) or
-        !std.mem.eql(u8, try root.read(271, 2, 30), "RICOH IMAGING COMPANY, LTD.  \x00") or
-        !std.mem.eql(u8, try root.read(272, 2, 20), "RICOH GR III       \x00") or
-        !std.mem.eql(u8, try root.read(50708, 2, 13), "RICOH GR III\x00") or
+    if (try root.scalar(254) != 1 or
+        !root.isCamera("RICOH GR III") or
         !std.mem.eql(u8, try root.read(50706, 1, 4), "\x01\x02\x00\x00"))
         return error.UnsupportedDng;
 
@@ -135,26 +128,26 @@ pub fn parse(data: []const u8) !Input {
     if (@abs(baseline) > 4) return error.UnsupportedDng;
 
     const raw = try Ifd.init(data, root.order, dng.word(try root.subIfds(), root.order));
-    if (try long(raw, 254) != 0) return error.UnsupportedDng;
+    if (try raw.scalar(254) != 0) return error.UnsupportedDng;
     // Reject tiles, reordering, linearisation, black deltas and required opcodes.
     for (raw.rows) |*row| switch (dng.short(row, raw.order)) {
-        254, 256...259, 262, 273, 277...279, 284, 33421, 33422 => {},
+        254, 256...259, 262, 273, 274, 277...279, 284, 33421, 33422 => {},
         50711, 50713, 50714, 50717...50720, 50733, 50738, 50829, 51041 => {},
         51022 => try raw.optionalOpcodes(51022),
         else => |tag| if (!dng.descriptive(tag)) return error.UnsupportedDng,
     };
-    if (try long(raw, 256) != sensor_width or try long(raw, 257) != sensor_height or
+    if (try raw.scalar(256) != sensor_width or try raw.scalar(257) != sensor_height or
         !try raw.matches(258, &.{14}) or !try raw.matches(259, &.{7}) or
         !try raw.matches(262, &.{32803}) or !try raw.matches(277, &.{1}) or
-        try long(raw, 278) != sensor_height or !try raw.matches(284, &.{1}) or
+        try raw.scalar(278) < sensor_height or !try raw.matches(284, &.{1}) or
         !try raw.matches(33421, &.{ 2, 2 }) or !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02") or
         !try raw.matches(50711, &.{1}) or !try raw.matches(50713, &.{ 2, 2 }) or
-        !try raw.unit(50718, &.{ 1, 1 }) or try long(raw, 50733) != 0 or
+        !try raw.unit(50718, &.{ 1, 1 }) or try raw.long(50733) != 0 or
         !try longs(raw, 50829, &.{ top, left, top + active_height, left + active_width }))
         return error.UnsupportedDng;
 
     const black, const white = try sensorLevels(raw);
-    const payload = dng.region(data, try long(raw, 273), try long(raw, 279)) catch return error.DamagedFile;
+    const payload = dng.region(data, try raw.scalar(273), try raw.scalar(279)) catch return error.DamagedFile;
     if (!std.mem.startsWith(u8, payload, "\xff\xd8") or !std.mem.endsWith(u8, payload, "\xff\xd9"))
         return error.DamagedFile;
     return .{
@@ -164,7 +157,7 @@ pub fn parse(data: []const u8) !Input {
         .baseline = baseline,
         .black = black,
         .white = white,
-        .orientation = orientation,
+        .orientation = (@import("raw_rotation.zig").Rotation.fromImage(root, raw) catch return error.UnsupportedDng).tag(),
         .crop = try readCrop(raw),
     };
 }
@@ -271,14 +264,18 @@ test "GR III rejects changed layout, calibration and strip bounds" {
     const original = fixture();
     var preview = original;
     preview[458] ^= 1;
+    for ([_]usize{ 480, 510, 530 }) |offset| {
+        preview[offset] ^= 1;
+        _ = try parse(&preview);
+        preview[offset] ^= 1;
+    }
     try std.testing.expectEqualSlices(u8, original[656..], (try parse(&preview)).payload);
     for ([_]usize{
         54,  78,  138, 150, 186, 198, 210, 222, 234, 246, 270, 282, 306,
-        318, 330, 342, 354, 414, 480, 510, 530, 552, 584, 608, 620, 624,
-        636, 640, 652,
+        318, 330, 342, 354, 414, 552, 584, 608, 620, 624, 636, 640, 652,
     }) |offset| {
         var data = original;
-        data[offset] ^= 1;
+        data[offset] ^= if (offset == 282) @as(u8, 32) else 1;
         try std.testing.expectError(error.UnsupportedDng, parse(&data));
     }
     for ([_]usize{ 576, 580, 604 }) |offset| {

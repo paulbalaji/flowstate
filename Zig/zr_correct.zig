@@ -266,7 +266,7 @@ fn older(data: []const u8) !Metadata {
     return .{
         .area = area,
         .size = size,
-        .rotation = try dng.cameraSetting(Rotation.fromRoot(root)) orelse try dng.cameraSetting(Rotation.fromRoot(raw)) orelse .none,
+        .rotation = Rotation.fromImage(root, raw) catch return error.DamagedFile,
         .root = root,
         .raw = raw,
         .records = maker,
@@ -375,7 +375,7 @@ pub fn checkHeader(input: Metadata) !void {
 fn strip(input: Metadata) ![]const u8 {
     const raw = input.raw;
     if (input.codec == .plain) {
-        const rows = dng.word(try raw.read(278, 4, 1), raw.order);
+        const rows = try raw.scalar(278);
         if (rows == 0) return error.InvalidStrip;
         const count: u32 = @intCast((input.area.h - 1) / rows + 1);
         const offsets = try raw.read(273, 4, count);
@@ -405,7 +405,7 @@ fn strip(input: Metadata) ![]const u8 {
         .info, .predictive => if (size < w * h / 4) return error.InvalidStrip, // At least two prefix bits per site.
         .plain => unreachable,
     }
-    if (raw.find(278) != null and dng.word(try raw.read(278, 4, 1), raw.order) < input.area.h) return error.InvalidStrip;
+    if (try raw.scalar(278) < input.area.h) return error.InvalidStrip;
     return dng.region(raw.data, offset, size);
 }
 
@@ -436,8 +436,8 @@ pub fn decodeStrip(input: Metadata, payload: []const u8, raw: []u16) !void {
         .packed14 => try frame.packedRows(14, true, payload, area.w, raw),
         .packed12 => try frame.packedRows(12, input.raw.find(0xc7d5) != null, payload, area.w, raw),
         .predictive => |record| {
-            const count = input.raw.read(278, 4, 1) catch null;
-            const rows = if (count) |v| dng.word(v, input.raw.order) else area.h;
+            const count = try input.raw.scalar(278);
+            const rows = if (count == 0xffffffff) area.h else count;
             try frame.predictOrdered(payload, record, area.w, raw, input.white, input.records.order, rows -| area.h);
         },
     }
