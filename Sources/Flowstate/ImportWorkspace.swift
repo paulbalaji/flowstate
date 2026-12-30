@@ -257,15 +257,19 @@ struct ImportWorkspace: View {
             Toggle("Create photographer subfolder", isOn: Binding(
                 get: { byPhotographer }, set: { draft.subfolderChoice = $0 }
             )).disabled(credit.isEmpty).padding(.horizontal, Style.edge).padding(.top, 10)
-            HStack {
-                Button("Second copy…") { chooseDestination($draft.second) }
-                    .help("Make another checked copy on a different drive")
-                if let second = draft.second {
-                    Text(second.folderLabel).font(.fileName(Style.small)).lineLimit(1).truncationMode(.head).help(second.path)
-                    Button { draft.second = nil } label: { Image(systemName: "xmark") }
-                        .help("Remove second copy").accessibilityLabel("Remove second copy")
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Button("Second copy…") { chooseDestination($draft.second) }
+                        .help("Make another checked copy on a different drive")
+                    if draft.second != nil {
+                        Button { draft.second = nil } label: { Image(systemName: "xmark") }
+                            .help("Remove second copy").accessibilityLabel("Remove second copy")
+                    }
                 }
-            }.padding(.horizontal, Style.edge).frame(height: 40)
+                if let second = draft.second {
+                    Text(second.folderLabel).font(.fileName(Style.small)).lineLimit(1).truncationMode(.middle).help(second.path)
+                }
+            }.padding(.horizontal, Style.edge).padding(.vertical, 8)
         }
         .background(appearance == .dark ? Color.panel : .clear)
         .task(id: destination) {
