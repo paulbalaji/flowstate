@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- In Grid, the filmstrip stays put until the next selection would be out of view.
 - Add leaves room for the full picture when it has to develop a DNG or ARW to find its size.
 
 ## [0.11.0] - 2026-12-30

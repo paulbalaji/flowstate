@@ -398,6 +398,10 @@ Full corrected RGB16 Wyhash values matched on L1000161, Nikon_ZR_FX_L, ddddavid_
 
 Keep the tap order and separate rounding of products and sums. See the Apple Silicon CPU Optimization Guide 5.0 §§3.5.4 and 3.5.7, the [Arm Neon reference](https://arm-software.github.io/acle/neon_intrinsics/advsimd.html) for FMLA and FRINTM, and [Zig 0.17.1](https://ziglang.org/documentation/0.17.1/#mulAdd) for fused rounding. The M1-targeted build emitted paired multiplies and adds separately.
 
+## Moving through Grid
+
+Grid scrolls the filmstrip just enough to show the current selection. SwiftUI already knows the visible range. Asking it to centre the photo on every arrow key moves the strip even when the selection is in view. Opening the strip and stepping through single photos still centre the selection.
+
 ## Sharing memory across photos (#140)
 
 Develop starts immediately. Grid and Try take the next places, then Add and export, then background previews.
