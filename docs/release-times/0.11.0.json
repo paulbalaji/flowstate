@@ -1,0 +1,478 @@
+{
+  "settings": [
+    "5%"
+  ],
+  "versions": [
+    "0.10.0",
+    "0.11.0"
+  ],
+  "preliminary": false,
+  "sources": {
+    "commits": [
+      "d2c6f23538a0fe1849a25e39571b70bf463539ea",
+      "a0cd1a63ea9d30171de5a2638ae2b0e02dd7bbe4"
+    ],
+    "method": "Three alternating pairs after one warm-up pair on an M5 Pro with 48 GB. Each run starts a fresh process. Elapsed time and processor time exclude setup. Peak footprint includes it.",
+    "nativeSteps": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16
+    ],
+    "copyOpened": [
+      92,
+      95
+    ],
+    "addSaved": [
+      100,
+      95
+    ],
+    "results": {
+      "release": {
+        "elapsedMs": [
+          390.92,
+          231.414
+        ],
+        "cpuMs": [
+          1396.515,
+          1144.642
+        ],
+        "peakMB": [
+          4285.354,
+          4296.905
+        ]
+      },
+      "zoom": {
+        "elapsedMs": [
+          8720.058,
+          9084.431
+        ],
+        "cpuMs": [
+          20427.858,
+          19664.905
+        ],
+        "peakMB": [
+          2540.375,
+          2001.784
+        ]
+      },
+      "copy": {
+        "elapsedMs": [
+          20896.133,
+          21606.255
+        ],
+        "cpuMs": [
+          70784.227,
+          74659.658
+        ],
+        "peakMB": [
+          1871.351,
+          1843.449
+        ]
+      },
+      "add": {
+        "elapsedMs": [
+          2512.486,
+          3006.57
+        ],
+        "cpuMs": [
+          6325.666,
+          7260.08
+        ],
+        "peakMB": [
+          1089.734,
+          2021.231
+        ]
+      },
+      "first": {
+        "elapsedMs": [
+          218.791,
+          219.839
+        ],
+        "cpuMs": [
+          694.281,
+          700.922
+        ],
+        "peakMB": [
+          717.752,
+          717.653
+        ]
+      },
+      "jpggrid": {
+        "elapsedMs": [
+          6791.589,
+          6803.329
+        ],
+        "cpuMs": [
+          8753.069,
+          8761.388
+        ],
+        "peakMB": [
+          194.102,
+          193.643
+        ]
+      },
+      "heicgrid": {
+        "elapsedMs": [
+          2434.852,
+          2468.42
+        ],
+        "cpuMs": [
+          4254.499,
+          4232.159
+        ],
+        "peakMB": [
+          99.075,
+          98.567
+        ]
+      },
+      "fit24": {
+        "elapsedMs": [
+          144.187,
+          144.98
+        ],
+        "cpuMs": [
+          191.702,
+          185.436
+        ],
+        "peakMB": [
+          279.463,
+          279.512
+        ]
+      },
+      "fit60": {
+        "elapsedMs": [
+          279.981,
+          277.44
+        ],
+        "cpuMs": [
+          235.646,
+          231.414
+        ],
+        "peakMB": [
+          523.159,
+          523.093
+        ]
+      },
+      "jpeg": {
+        "elapsedMs": [
+          140.783,
+          140.558
+        ],
+        "cpuMs": [
+          72.4,
+          72.64
+        ],
+        "peakMB": [
+          333.727,
+          333.809
+        ]
+      },
+      "brush": {
+        "elapsedMs": [
+          174.077,
+          165.338
+        ],
+        "cpuMs": [
+          411.241,
+          403.087
+        ],
+        "peakMB": [
+          1110.133,
+          1113.983
+        ]
+      },
+      "arrows": {
+        "elapsedMs": [
+          1982.169,
+          2000.242
+        ],
+        "cpuMs": [
+          2580.264,
+          2550.402
+        ],
+        "peakMB": [
+          1392.021,
+          1393.791
+        ]
+      },
+      "grid": {
+        "elapsedMs": [
+          911.623,
+          887.718
+        ],
+        "cpuMs": [
+          4516.721,
+          4543.532
+        ],
+        "peakMB": [
+          4391.081,
+          4361.279
+        ]
+      },
+      "singles": {
+        "elapsedMs": [
+          566.652,
+          538.238
+        ],
+        "cpuMs": [
+          1809.169,
+          1773.994
+        ],
+        "peakMB": [
+          1713.736,
+          1254.361
+        ]
+      },
+      "copies": {
+        "elapsedMs": [
+          1169.553,
+          1137.597
+        ],
+        "cpuMs": [
+          3702.775,
+          3458.805
+        ],
+        "peakMB": [
+          4006.793,
+          2508.95
+        ]
+      },
+      "add92": {
+        "elapsedMs": [
+          2390.221,
+          2393.562
+        ],
+        "cpuMs": [
+          5985.929,
+          5966.21
+        ],
+        "peakMB": [
+          1090.127,
+          1088.472
+        ]
+      }
+    }
+  },
+  "charts": {
+    "level": {
+      "rows": [
+        "copy",
+        "zoom",
+        "jpggrid",
+        "heicgrid",
+        "add92",
+        "arrows",
+        "copies",
+        "grid",
+        "fit60",
+        "first",
+        "fit24",
+        "jpeg"
+      ],
+      "unit": "ms",
+      "step": 10000,
+      "how": "Elapsed time in milliseconds. Median of three runs on an M5 Pro with 48 GB."
+    }
+  },
+  "work": {
+    "rows": [
+      {
+        "id": "release",
+        "name": "Release Exposure and move to the next photo",
+        "includes": "From letting go of the slider to seeing the next photo at Fit with the right arrow key.",
+        "cpu": [
+          1396.515,
+          1144.642
+        ]
+      },
+      {
+        "id": "zoom",
+        "name": "Edit at 100% during a 20-photo export",
+        "includes": "We adjusted Exposure and Colour noise reduction and painted a mask during the export.",
+        "memory": [
+          2540.375,
+          2001.784
+        ]
+      }
+    ],
+    "cpu": {
+      "unit": "ms",
+      "step": 500,
+      "how": "Time added across processor cores. Median of three runs on an M5 Pro with 48 GB."
+    },
+    "memory": {
+      "unit": "MB",
+      "step": 1000,
+      "how": "Highest memory footprint of the whole app, including setup, over three runs on an M5 Pro with 48 GB."
+    }
+  },
+  "table": [
+    {
+      "name": "In Develop",
+      "rows": [
+        {
+          "id": "release",
+          "name": "Release Exposure and move to the next photo",
+          "ms": [
+            390.92,
+            231.414
+          ],
+          "includes": "From letting go of the slider to seeing the next photo at Fit with the right arrow key."
+        },
+        {
+          "id": "zoom",
+          "name": "Edit at 100% during a 20-photo export",
+          "ms": [
+            8720.058,
+            9084.431
+          ],
+          "includes": "We adjusted Exposure and Colour noise reduction and painted a mask during the export."
+        },
+        {
+          "id": "brush",
+          "name": "Start a Brush stroke",
+          "ms": [
+            174.077,
+            165.338
+          ],
+          "includes": "From the photo at Fit to the first stroke, with Follow Edges off."
+        },
+        {
+          "id": "arrows",
+          "name": "16 right arrows at 100%",
+          "ms": [
+            1982.169,
+            2000.242
+          ],
+          "includes": "Both versions used full-size previews on 15 of 16 steps."
+        }
+      ]
+    },
+    {
+      "name": "Import",
+      "rows": [
+        {
+          "id": "copy",
+          "name": "Copy 100 RAWs to two folders",
+          "ms": [
+            20896.133,
+            21606.255
+          ],
+          "includes": "Both versions checked all 100 copies in each folder. Afterwards, 0.10.0 opened 92 photos and 0.11.0 opened 95."
+        },
+        {
+          "id": "add92",
+          "name": "Add the same 92 supported RAWs",
+          "ms": [
+            2390.221,
+            2393.562
+          ],
+          "includes": "Add ends after saving the photo details."
+        },
+        {
+          "id": "first",
+          "name": "First edit during Add (1,000 RAWs)",
+          "ms": [
+            218.791,
+            219.839
+          ],
+          "includes": "For the first edit we used 100 files at ten paths each."
+        }
+      ]
+    },
+    {
+      "name": "In Grid and at Fit",
+      "rows": [
+        {
+          "id": "jpggrid",
+          "name": "100 JPEGs in Grid",
+          "ms": [
+            6791.589,
+            6803.329
+          ],
+          "includes": "Grid ends at the last thumbnail."
+        },
+        {
+          "id": "heicgrid",
+          "name": "100 HEICs in Grid",
+          "ms": [
+            2434.852,
+            2468.42
+          ],
+          "includes": "The HEICs use one 24 MP photo in 100 distinct files."
+        },
+        {
+          "id": "grid",
+          "name": "Redraw six edited RAWs in Grid",
+          "ms": [
+            911.623,
+            887.718
+          ],
+          "includes": "Grid ends at the last thumbnail."
+        },
+        {
+          "id": "fit24",
+          "name": "24 MP JPEG at Fit",
+          "ms": [
+            144.187,
+            144.98
+          ],
+          "includes": ""
+        },
+        {
+          "id": "fit60",
+          "name": "60 MP JPEG at Fit",
+          "ms": [
+            279.981,
+            277.44
+          ],
+          "includes": ""
+        },
+        {
+          "id": "jpeg",
+          "name": "Golden Valley at Fit",
+          "ms": [
+            140.783,
+            140.558
+          ],
+          "includes": ""
+        }
+      ]
+    },
+    {
+      "name": "Export",
+      "rows": [
+        {
+          "id": "singles",
+          "name": "Export two RAWs as JPEGs",
+          "ms": [
+            566.652,
+            538.238
+          ],
+          "includes": "Includes preparing and writing two full-size JPEGs."
+        },
+        {
+          "id": "copies",
+          "name": "Export two RAWs and four virtual copies as JPEGs",
+          "ms": [
+            1169.553,
+            1137.597
+          ],
+          "includes": "Exports include preparation and writing full-size JPEGs."
+        }
+      ]
+    }
+  ]
+}

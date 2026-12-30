@@ -6,7 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-30
+
 **Back up each project before updating.** This update saves one dated **before v8** backup beside the project. Older versions can open a copy of that backup. It won’t include later edits.
+
+[See what changed in 0.11.0](https://flowstate.rocks/blog/0-11-0/)
 
 ### Added
 
@@ -26,7 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Ricoh GR III RAWs open faster in Develop.
 - Releasing a slider and moving to the next photo redraw less of the window.
 - Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
-- With Colour under Noise Reduction on, RAWs taken at very high ISO show fewer coloured patches on skin and cloth. Black hair and clothing look less purple.
+- With Colour under Noise Reduction on, RAWs taken at very high ISO show fewer coloured patches on skin and cloth. Black hair and clothing look less purple. At Fit, the preview takes longer to update as you drag the Colour noise reduction sliders because it also corrects colour casts in deep shadows.
 - iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different. Your adjustments and snapshots stay as you set them. Open a copy of the backup with your previous version of flowstate to see the old colours.
 - **After update** lists photos and virtual copies that may look different, even when their drive is away. For RAWs with Colour Noise on, it uses ISO 6,400 as a guide.
 - **Auto** white balance reads the whole photo, even after you crop or straighten it. Existing edits keep their Temp and Tint.
@@ -582,7 +586,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.10.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/paulbalaji/flowstate/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/paulbalaji/flowstate/compare/v0.8.0...v0.8.1

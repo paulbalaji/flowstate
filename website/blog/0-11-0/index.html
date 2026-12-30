@@ -40,7 +40,7 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when" data-gap="The release date. Set it here, in article:published_time, on the home page, the blog, Releases and Roadmap">30 December 2026</p>
+        <p class="when">30 December 2026</p>
         <h1 id="title">0.11.0 Release Notes</h1>
         <p class="line">Three new appearances. Limit a mask by brightness or colour. RAWs from more cameras.</p>
       </div>
@@ -93,7 +93,7 @@
         <picture>
           <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/glow-zoom-tall.avif">
           <source type="image/avif" srcset="/photos/glow-zoom-1320.avif 1320w, /photos/glow-zoom.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
-          <img src="/photos/glow-zoom.jpg" data-card="0% 0% 1.35" width="2640" height="1660" fetchpriority="high" alt="The same view in Glow. Blue from the sky and orange from the cliffs tint the panels beside the photo">
+          <img src="/photos/glow-zoom.jpg" data-card="0% 0% 1.35" width="2640" height="1624" fetchpriority="high" alt="The same view in Glow. Blue from the sky and orange from the cliffs tint the panels beside the photo">
         </picture>
       </a>
       <p class="under one">The panels meet edge to edge.</p>
@@ -273,7 +273,7 @@
       <div>
         <p>Your adjustments stay as you set them, but some photos will look different. <strong>After update</strong> collects them, even if their drive is away.</p>
         <p><strong>Darkened JPEG, HEIC, PNG and TIFF photos.</strong> Lowering Exposure in Basic or a mask deepens the mid-tones and keeps more colour in bright skies.</p>
-        <p><strong>RAWs at very high ISO.</strong> With Colour under Noise Reduction on, skin and cloth have fewer coloured patches and black hair looks less purple. The list starts at ISO 6,400 as a guide.</p>
+        <p><strong>RAWs at very high ISO.</strong> With Colour under Noise Reduction on, skin and cloth have fewer coloured patches and black hair looks less purple. At Fit, the preview takes longer to update as you drag the Colour noise reduction sliders because it also corrects colour casts in deep shadows. The list starts at ISO 6,400 as a guide.</p>
         <p><strong>iPhone ProRAW edited before 0.10.0.</strong> These now start from the same Colour profile as new photos.</p>
         <p><strong>Sony α7 IV RAWs.</strong> See the <a href="#skies">blue skies</a> above.</p>
         <p>To keep a version, export it before you update.</p>
@@ -305,24 +305,108 @@
       <div>
         <h2>Processor work</h2>
         <p>Several cores can work at once, so their total time can be longer than your wait. This leaves out the graphics chip.</p>
-          <div style="margin-top: 1.75rem; padding: 1.25rem; border: 1px dashed var(--red); color: var(--bright)" data-gap="Processor time from docs/release-times/0.11.0.json. Replace this box with the cpu chart, as in 0.10.0">
-            <p>TODO Processor time, 0.10.0 and 0.11.0</p>
-            <p>Let go of a slider: TODO ms</p>
-            <p>Next photo with an arrow key: TODO ms</p>
-            <p>Drag Limit to on a large photo: TODO ms, new in 0.11.0</p>
-            <p>Export a RAW at full size while you edit: TODO ms</p>
+          <!-- times: cpu -->
+        <figure class="times bars">
+          <div role="img" aria-label="Release Exposure and move to the next photo, 1,397 ms before and 1,145 ms now.">
+            <p>Release Exposure and move to the next photo <strong>18% less</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>1,397 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="81.964%"><rect width="100%" height="100%"/></svg><span>1,145 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="35.803%" x2="35.803%" y2="100%"/><text x="35.803%" y="100%" dy="1.4em">500 ms</text><line x1="71.607%" x2="71.607%" y2="100%"/><text x="71.607%" y="100%" dy="1.4em">1,000 ms</text></svg>
           </div>
+          <figcaption>Shorter is better. Time added across processor cores. Median of three runs on an M5 Pro with 48 GB. From letting go of the slider to seeing the next photo at Fit with the right arrow key.</figcaption>
+        </figure>
+          <!-- /times -->
       </div>
       <div>
         <h2>Peak memory</h2>
-        <p>The most memory flowstate used during each job.</p>
-          <div style="margin-top: 1.75rem; padding: 1.25rem; border: 1px dashed var(--red); color: var(--bright)" data-gap="Peak memory from docs/release-times/0.11.0.json. Replace this box with the memory chart, as in 0.10.0">
-            <p>TODO Peak memory, 0.10.0 and 0.11.0</p>
-            <p>Let go of a slider: TODO MB</p>
-            <p>Next photo with an arrow key: TODO MB</p>
-            <p>Drag Limit to on a large photo: TODO MB, new in 0.11.0</p>
-            <p>Export a RAW at full size while you edit: TODO MB</p>
+        <p>Both versions used the memory limits for an 8 GB Mac while we edited a photo during an export.</p>
+          <!-- times: memory -->
+        <figure class="times bars">
+          <div role="img" aria-label="Edit at 100% during a 20-photo export, 2,540 MB before and 2,002 MB now.">
+            <p>Edit at 100% during a 20-photo export <strong>21% less</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>2,540 MB</span></div>
+            <div><span>0.11.0</span><svg class="new" width="78.799%"><rect width="100%" height="100%"/></svg><span>2,002 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="39.364%" x2="39.364%" y2="100%"/><text x="39.364%" y="100%" dy="1.4em">1,000 MB</text><line x1="78.729%" x2="78.729%" y2="100%"/><text x="78.729%" y="100%" dy="1.4em">2,000 MB</text></svg>
           </div>
+          <figcaption>Shorter is better. Highest memory footprint of the whole app, including setup, over three runs on an M5 Pro with 48 GB. We adjusted Exposure and Colour noise reduction and painted a mask during the export.</figcaption>
+        </figure>
+          <!-- /times -->
+      </div>
+    </section>
+
+    <section class="measured" aria-labelledby="times-title">
+      <div>
+        <h2 id="times-title">How long each job took</h2>
+        <p>We ran each job once to warm up, then three times in each version, alternating the order. These are the middle times on an M5 Pro with 48 GB.</p>
+      </div>
+      <div>
+        <!-- times: table -->
+        <table>
+          <thead><tr><td></td><th scope="col">0.10.0</th><th scope="col">0.11.0</th><th scope="col">Change</th></tr></thead>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">In Develop</th></tr>
+            <tr><th scope="row">Release Exposure and move to the next photo<span>From letting go of the slider to seeing the next photo at Fit with the right arrow key.</span></th><td>391 ms</td><td>231 ms</td><td>1.6x faster</td></tr>
+            <tr><th scope="row">Start a Brush stroke<span>From the photo at Fit to the first stroke, with Follow Edges off.</span></th><td>174 ms</td><td>165 ms</td><td>5% less time</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Export</th></tr>
+            <tr><th scope="row">Export two RAWs as JPEGs<span>Includes preparing and writing two full-size JPEGs.</span></th><td>567 ms</td><td>538 ms</td><td>5% less time</td></tr>
+          </tbody>
+        </table>
+        <!-- /times -->
+      </div>
+    </section>
+
+    <section class="measured" aria-labelledby="level-title">
+      <div>
+        <h2 id="level-title">What stayed level</h2>
+        <p>We count differences under 5% as level. The bars share one scale, from copying a shoot down to opening one photo at Fit.</p>
+      </div>
+      <div>
+        <!-- times: level -->
+        <figure class="times bars">
+          <div role="img" aria-label="Copy 100 RAWs to two folders, 20,896 ms before and 21,606 ms now. Edit at 100% during a 20-photo export, 8,720 ms before and 9,084 ms now. 100 JPEGs in Grid, 6,792 ms before and 6,803 ms now. 100 HEICs in Grid, 2,435 ms before and 2,468 ms now. Add the same 92 supported RAWs, 2,390 ms before and 2,394 ms now. 16 right arrows at 100%, 1,982 ms before and 2,000 ms now. Export two RAWs and four virtual copies as JPEGs, 1,170 ms before and 1,138 ms now. Redraw six edited RAWs in Grid, 912 ms before and 888 ms now. 60 MP JPEG at Fit, 280 ms before and 277 ms now. First edit during Add (1,000 RAWs), 219 ms before and 220 ms now. 24 MP JPEG at Fit, 144 ms before and 145 ms now. Golden Valley at Fit, 141 ms before and 141 ms now.">
+            <p>Copy 100 RAWs to two folders <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="96.713%"><rect width="100%" height="100%"/></svg><span>20,896 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>21,606 ms</span></div>
+            <p>Edit at 100% during a 20-photo export <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="40.359%"><rect width="100%" height="100%"/></svg><span>8,720 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="42.045%"><rect width="100%" height="100%"/></svg><span>9,084 ms</span></div>
+            <p>100 JPEGs in Grid <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="31.433%"><rect width="100%" height="100%"/></svg><span>6,792 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="31.488%"><rect width="100%" height="100%"/></svg><span>6,803 ms</span></div>
+            <p>100 HEICs in Grid <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="11.269%"><rect width="100%" height="100%"/></svg><span>2,435 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="11.425%"><rect width="100%" height="100%"/></svg><span>2,468 ms</span></div>
+            <p>Add the same 92 supported RAWs <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="11.063%"><rect width="100%" height="100%"/></svg><span>2,390 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="11.078%"><rect width="100%" height="100%"/></svg><span>2,394 ms</span></div>
+            <p>16 right arrows at 100% <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="9.174%"><rect width="100%" height="100%"/></svg><span>1,982 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="9.258%"><rect width="100%" height="100%"/></svg><span>2,000 ms</span></div>
+            <p>Export two RAWs and four virtual copies as JPEGs <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="5.413%"><rect width="100%" height="100%"/></svg><span>1,170 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="5.265%"><rect width="100%" height="100%"/></svg><span>1,138 ms</span></div>
+            <p>Redraw six edited RAWs in Grid <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="4.219%"><rect width="100%" height="100%"/></svg><span>912 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="4.109%"><rect width="100%" height="100%"/></svg><span>888 ms</span></div>
+            <p>60 MP JPEG at Fit <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="1.296%"><rect width="100%" height="100%"/></svg><span>280 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="1.284%"><rect width="100%" height="100%"/></svg><span>277 ms</span></div>
+            <p>First edit during Add (1,000 RAWs) <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="1.013%"><rect width="100%" height="100%"/></svg><span>219 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="1.017%"><rect width="100%" height="100%"/></svg><span>220 ms</span></div>
+            <p>24 MP JPEG at Fit <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="0.667%"><rect width="100%" height="100%"/></svg><span>144 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="0.671%"><rect width="100%" height="100%"/></svg><span>145 ms</span></div>
+            <p>Golden Valley at Fit <strong>level</strong></p>
+            <div><span>0.10.0</span><svg class="old" width="0.652%"><rect width="100%" height="100%"/></svg><span>141 ms</span></div>
+            <div><span>0.11.0</span><svg class="new" width="0.651%"><rect width="100%" height="100%"/></svg><span>141 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="46.283%" x2="46.283%" y2="100%"/><text x="46.283%" y="100%" dy="1.4em">10,000 ms</text><line x1="92.566%" x2="92.566%" y2="100%"/><text x="92.566%" y="100%" dy="1.4em">20,000 ms</text></svg>
+          </div>
+          <figcaption>Shorter is better. Elapsed time in milliseconds. Median of three runs on an M5 Pro with 48 GB. Both versions checked all 100 copies in each folder. Afterwards, 0.10.0 opened 92 photos and 0.11.0 opened 95. We adjusted Exposure and Colour noise reduction and painted a mask during the export. Grid ends at the last thumbnail. The HEICs use one 24 MP photo in 100 distinct files. Add ends after saving the photo details. Both versions used full-size previews on 15 of 16 steps. Exports include preparation and writing full-size JPEGs. For the first edit we used 100 files at ten paths each.</figcaption>
+        </figure>
+        <!-- /times -->
       </div>
     </section>
 
