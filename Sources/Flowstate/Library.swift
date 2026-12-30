@@ -3013,7 +3013,7 @@ final class Library {
         let results = try await viewer.export(batch, journal: journal) { [self] finished, ids, report in
             guard generation == jobGeneration else { return }
             // Each proof represents one plan, which can have both a JPEG and a RAW.
-            if let proof = ids.first { exportOutcomes[proof] = ExportOutcome(report) }
+            if let proof = report.photo { exportOutcomes[proof] = ExportOutcome(report) }
             if !Task.isCancelled {
                 for id in ids { exporting[id] = report.missing.contains { $0.source.id == id } ? .unfinished : nil }
             }
@@ -3023,16 +3023,22 @@ final class Library {
         guard generation == jobGeneration else { return }
         let written = results.reduce(0) { $0 + $1.written.count }
         let skipped = results.flatMap(\.skipped)
+        let withoutRaw = results.compactMap(\.withoutRaw)
         let missing = results.flatMap(\.missing)
+        // Stop leaves photos that never reported. The results have those, too.
+        let outcomes = Dictionary(results.compactMap { report in report.photo.map { ($0, ExportOutcome(report)) } }) { first, _ in first }
         let stopped = missing.count { $0.reason == nil }
         let groups = Dictionary(grouping: missing) { $0.reason ?? "Cancelled before export finished." }
         let warnings = results.flatMap(\.warnings)
-        var details = warnings + skipped
-        let count = batch.options.format == .both ? (written == 1 ? "1 file" : "\(written) files") : photoCountLabel(written)
-        var counts = "\(count) exported"
+        var details = warnings + skipped + withoutRaw.map { $0.name + " · No RAW selected." }
+        // Only JPEG + RAW can write two files for one photo.
+        let paired = batch.options.format == .both
+        func count(_ files: Int) -> String { paired ? (files == 1 ? "1 file" : "\(files) files") : photoCountLabel(files) }
+        var counts = "\(count(written)) exported"
         if !skipped.isEmpty { counts += "  ·  \(skipped.count) skipped" }
         if missing.count > stopped { counts += "  ·  \(missing.count - stopped) failed" }
         if stopped > 0 { counts += "  ·  \(stopped) unfinished" }
+        if !withoutRaw.isEmpty { counts += "  ·  \(photoCountLabel(withoutRaw.count)) without RAW" }
         let rendered = results.compactMap(\.renderedFile)
         var handoffFailed = false
         let action = batch.options.action
@@ -3056,12 +3062,12 @@ final class Library {
                 else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
             }
         }
-        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
+        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, withoutRaw.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
             status = counts
             exportedFolder = batch.folder
             if sheet == .export {
-                viewedExport = ExportSummary(title: "Exported", batch: batch, counts: counts, groups: [], details: [], retry: nil, outcomes: exportOutcomes)
+                viewedExport = ExportSummary(title: "Exported", batch: batch, counts: counts, groups: [], details: [], retry: nil, outcomes: outcomes)
             }
             return
         }
@@ -3070,14 +3076,14 @@ final class Library {
         else if !missing.isEmpty || handoffFailed { title = "Export incomplete" }
         else if written == 0 {
             title = "Nothing exported"
-            counts = skipped.count == 1 ? "1 photo skipped" : "\(skipped.count) files skipped"
-        } else if !skipped.isEmpty { title = "Some files skipped" }
+            counts = (skipped.count == 1 ? "1 photo" : count(skipped.count)) + " skipped"
+        } else if !skipped.isEmpty { title = paired ? "Some files skipped" : "Some photos skipped" }
         else if !warnings.isEmpty { title = "Exported with warnings" }
         else { title = "Exported" }
         status = counts
         let summary = ExportSummary(title: title, batch: batch, counts: counts,
                                     groups: groups.sorted { $0.key < $1.key }.map { ($0.key, $0.value) },
-                                    details: details, retry: batch.retry(results), outcomes: exportOutcomes)
+                                    details: details, retry: batch.retry(results), outcomes: outcomes)
         if sheet == .export { viewedExport = summary } else { unreadExports.append(summary) }
     }
 

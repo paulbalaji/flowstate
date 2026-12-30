@@ -99,14 +99,15 @@ extension Checks {
         let sentinel = Data("reserved".utf8)
         try sentinel.write(to: reserved, options: .withoutOverwriting)
         var outputs = [String: Data]()
-        var skipped = [String]()
+        var skipped = [String](), withoutRaw = [String]()
         for item in plan {
             let report = try await engine.deliver(item, folder: folder, options: options)
             guard report.failed.isEmpty else { throw Failure("Shoot delivery failed: \(report.failed)") }
             skipped += report.skipped
+            withoutRaw += report.withoutRaw.map { [$0.name] } ?? []
             for url in report.written { outputs[url.lastPathComponent] = try Data(contentsOf: url) }
         }
-        try expect(try outputs.count == 5 && skipped.count == 3 && Data(contentsOf: reserved) == sentinel &&
+        try expect(try outputs.count == 5 && skipped.count == 1 && withoutRaw == ["IMG_0002.jpg", "Exit.jpg"] && Data(contentsOf: reserved) == sentinel &&
                    outputs["IMG_0001.dng"] == Data(contentsOf: selected[0].url) &&
                    outputs["IMG_0001-2.cr3"] == Data(contentsOf: selected[3].url),
                    "two unchanged RAW stand-ins, two absent RAWs and one reserved JPEG")

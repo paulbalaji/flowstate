@@ -46,7 +46,7 @@ struct ExportPicture: View {
                     }
                     Text(photo.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.quietInk)
                     Spacer(minLength: 0)
-                    if photos.count == 1, let result = outcome(photo) { ExportStatus(result: result) }
+                    if photos.count == 1, let result = outcome(photo) { ExportStatus(result: result, text: result.words) }
                     if let undo { Button("Undo", action: undo) }
                     if let remove, photos.count > 1 { Button("Remove from export", action: remove) }
                 }.padding(.horizontal, Style.edge).frame(height: 36 - appearance.frame.edge).modifier(PanelSurface(kind: .bar))
@@ -96,28 +96,41 @@ struct ExportPicture: View {
 }
 
 enum ExportOutcome: Equatable {
-    case waiting, done, failed(String), skipped(String), cancelled, unavailable(OriginalIssue)
+    case waiting, exported, failed(String), skipped(String), cancelled, unavailable(OriginalIssue)
+    /// One file of JPEG + RAW, what became of the other and why.
+    case partial(Delivery.Kind, String, why: String?)
 
     init(_ report: DeliveryReport) {
         if let failure = report.failed.first { self = .failed(failure) }
-        else if !report.missing.isEmpty { self = .cancelled }
-        else if let skip = report.skipped.first { self = .skipped(skip) }
-        else { self = report.written.isEmpty ? .cancelled : .done }
+        else if let kind = report.exported.first {
+            if let stopped = report.missing.first { self = .partial(kind, "\(stopped.kind.rawValue) cancelled", why: nil) }
+            else if let skip = report.skippedFiles.first { self = .partial(kind, "\(skip.kind.rawValue) skipped", why: skip.details) }
+            else { self = report.withoutRaw == nil ? .exported : .partial(kind, "no RAW", why: nil) }
+        } else if report.missing.isEmpty, let skip = report.skipped.first { self = .skipped(skip) }
+        else { self = .cancelled }
     }
 
+    /// Short enough for a thumbnail.
     var title: String {
         switch self {
         case .unavailable(let issue): issue.badgeTitle
         case .waiting: "Waiting"
-        case .done: "Done"
+        case .exported: "Exported"
+        case .partial(let kind, _, _): kind.rawValue + " only"
         case .failed: "Failed"
         case .skipped: "Skipped"
         case .cancelled: "Cancelled"
         }
     }
 
+    /// The whole state without the reason, where there is room for it.
+    var words: String {
+        if case .partial(let kind, let other, _) = self { "\(kind.rawValue) exported, \(other)" } else { title }
+    }
+
     var description: String {
         switch self {
+        case .partial(_, _, let why): [words, why].compactMap(\.self).joined(separator: " · ")
         case .unavailable(let issue): title + " · " + issue.badgeHelp
         case .failed(let why), .skipped(let why): title + " · " + why
         default: title
@@ -127,7 +140,8 @@ enum ExportOutcome: Equatable {
     var symbol: String {
         switch self {
         case .waiting: "clock"
-        case .done: "checkmark.circle"
+        case .exported: "checkmark.circle"
+        case .partial: "circle.lefthalf.filled"
         case .skipped: "forward.end.fill"
         default: "exclamationmark.triangle"
         }
@@ -136,17 +150,18 @@ enum ExportOutcome: Equatable {
 
 private struct ExportStatus: View {
     let result: ExportOutcome
+    let text: String
 
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: result.symbol).font(.system(size: 14)).frame(width: 16)
             if case .skipped = result {
-                Text(result.title).fontWeight(.semibold).foregroundStyle(Color.active)
+                Text(text).fontWeight(.semibold).foregroundStyle(Color.active)
             } else {
-                Text(result.title)
+                Text(text)
             }
         }
-        .font(.system(size: Style.body)).lineLimit(1)
+        .font(.system(size: Style.body)).lineLimit(1).minimumScaleFactor(0.85) // “JPEG only” has little room beside the eye.
         .accessibilityElement(children: .ignore).accessibilityLabel("Export status, " + result.description)
         .help(result.description)
     }
@@ -183,8 +198,8 @@ private struct ExportTile: View {
                         Image(systemName: result.symbol).font(.system(size: 23)).foregroundStyle(.white)
                     }
                 }
-                HStack(spacing: 3) {
-                    ExportStatus(result: result)
+                HStack(spacing: 1) {
+                    ExportStatus(result: result, text: result.title)
                     Spacer(minLength: 0)
                     if selected { Image(systemName: "eye").frame(width: 18) }
                 }

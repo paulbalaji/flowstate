@@ -318,7 +318,8 @@ import UniformTypeIdentifiers
         try expect(repeated.skipped.count == 2 && repeated.written.isEmpty && repeated.renderedFile == nil,
                    "existing pairs stay out of post-processing")
         let single = try await engine.deliver(plan[1], folder: folder, options: options)
-        try expect(single.written.count == 1 && single.skipped.count == 1, "JPEG-only capture in both mode")
+        try expect(single.written.count == 1 && single.skipped.isEmpty && single.exported == [.jpeg] && single.withoutRaw?.id == plain.id,
+                   "JPEG + RAW of a photo without a RAW skips no file")
         guard let rendered = single.renderedFile else { throw Failure("Missing rendered JPEG") }
         try Data([5]).write(to: single.written[0], options: .atomic)
         try await expectError("a replaced JPEG is never sent to a post-processor") { _ = try rendered.verifiedURL() }
