@@ -15,11 +15,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- **Masks** sit in a row above their sliders, leaving the photo clear. The smallest window shows five whole sliders. Point at a thumbnail to see the area it covers. At **Fit**, drag on the photo to draw your first linear gradient.
+- **Copy** opens RAW photos faster on the internal drive of Macs with at least 24 GB of memory, even when the card includes JPEGs. The first and last photos open faster in Develop too.
+- **Copy** uses less memory when making previews of high ISO RAWs.
+- **Import** and **Library** count a RAW and JPEG pair as one photo and two files. One tick selects both in Import. If the project already has one file, **Add** brings in the other.
+- Photos in **Import** and **Try** grow to fill each row, with more room for filenames.
+- **Import** shows **Choose files or folders…** once and names the drive you’re waiting for.
+- **Second copy** warns you if you choose the same drive as the source or the first copy.
+- **Export** suggests an **Exports** folder beside the project the first time. It creates the folder when you click **Export**.
+- **Export** counts existing files before you start. If a file fails, the report opens when you’re free and you can return to it after **Show in Library**.
+- The **Colour Noise** sliders are faster on RAW photos at **Fit** and **100%**.
+- Photos from the Q3 at very high ISO open faster.
+- Adjusting a painted mask on a RAW is faster with **Follow edges** on.
+- Zooming to **100%** is faster after dragging a slider in Develop while the original is opening.
+- Grid and the filmstrip select photos as soon as you press the mouse button. You can hold a ⌘-click or drag several selected photos into a collection.
+- **Fit**, **100%**, **200%**, **Heal** and **Clone** highlight the current choice.
+- When you update a project, you can see the backup date.
 - Fine patterns in Bayer RAW photos, such as woven cloth, wire mesh and branches against the sky, show fewer coloured specks.
 - Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections recorded in the file, reducing red and cyan fringes near the edges of some CR3s.
 
 ### Fixed
 
+- At **Fit**, the photo sharpens sooner after an edit, even if flowstate checks the original as you let go.
+- Switching on **Follow edges** after painting no longer crashes flowstate on the next stroke or when you reopen **Masks**.
+- The mask overlay and pins stay visible while the full preview loads.
+- In **Glow**, Develop headings have as much room as in **Dark**.
+- In a narrow Library window, **Before** and both panel buttons stay visible in Loupe, even with **Try** in the toolbar.
+- **Import** checks the space needed on each drive again when you connect or disconnect a drive.
+- **Import** recognises matching undated photos on both drives and reports a second copy only when both drives received photos.
+- A file over 128 MiB no longer slows down the rest of an **Add** from the internal drive.
+- **Add** reserves enough memory to open a DNG or ARW when it needs the full photo to find its size.
 - Reduce purple shadows when ISO is missing from a Leica Q3 file. Develop tells you when the ISO is missing.
 - Open RAWs with extra or moved metadata or omitted TIFF defaults. Canon files can use the camera name when the model number is missing. Fujifilm files keep their orientation and white balance when the preview has extra JPEG padding.
 - Develop warns under Profile when it skips an enabled lens correction. The photo still opens and the warning stays when you return to it.
@@ -27,6 +52,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Develop two-tile Canon C-RAWs that previously failed to open, including EOS 90D files.
 - Prevent bright colours from turning dark at extreme gains in reduced Canon CR2s.
 - A Develop failure no longer suggests the RAW is damaged unless a file check found a problem.
+
+## [0.11.2] - 2026-12-30
+
+[See what changed in 0.11.2](https://flowstate.rocks/blog/0-11-2/)
+
+### Fixed
+
+- Export, Try and Grid could get stuck on large photos with **Masks** open and **Limit to** set on an 8 GB Mac, or if another drive stopped responding on an 8 or 16 GB Mac.
+- Grid and the filmstrip no longer show the edited symbol on untouched RAW photos.
+- In **Islands** and **Shell**, the window buttons now have as much room on the left as above them, and **Islands** has a straight title bar.
+- On macOS 15 and 26, double-clicking the top bar could zoom the window and immediately put it back.
 
 ## [0.11.1] - 2026-12-30
 
@@ -617,7 +653,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.11.1...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/paulbalaji/flowstate/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/paulbalaji/flowstate/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/paulbalaji/flowstate/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...v0.10.0

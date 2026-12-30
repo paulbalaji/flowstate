@@ -61,6 +61,7 @@ package struct PhotoBudget {
         let limit: UInt64
         var cost: UInt64
         var holdsBytes = false
+        var paused = false
     }
 
     // For checks.
@@ -147,9 +148,10 @@ package struct PhotoBudget {
         var count = running.values.reduce(0, +)
         while count < slots, let index = nextRequest() {
             let next = waiting[index]
-            // Leave room for the canvas and caches. A large original can
-            // always run alone, subject to the decoder's own size check.
-            if reserved > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes > next.limit { break }
+            // A cache or a silent drive can hold bytes indefinitely. Always
+            // let one photo run alone, then charge only new reservations.
+            let extra = places[next.id] == nil ? next.bytes : 0
+            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit { break }
             take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
             count += 1
             ready.append(waiting.remove(at: index))
@@ -164,9 +166,11 @@ package struct PhotoBudget {
     private mutating func take(_ id: UUID, _ place: Place) {
         if place.work == .screen {
             screens.insert(id)
-            // A stalled screen read can return with its buffer still reserved.
-            if places[id] != nil { return }
         } else { running[place.work, default: 0] += 1 }
+        if places[id] != nil {
+            places[id]?.paused = false
+            return
+        }
         places[id] = place
         reserved += place.cost
     }
@@ -183,12 +187,15 @@ package struct PhotoBudget {
             return update {
                 guard let place = $0.places[id] else { return nil }
                 if place.work == .screen {
-                    // Stop holding up other drives, but keep charging for bytes already read.
                     $0.screens.remove(id)
-                    if !finishing, place.holdsBytes { return place }
-                } else {
-                    guard finishing || !place.holdsBytes else { return nil }
+                } else if !place.paused {
                     $0.running[place.work, default: 0] -= 1
+                }
+                // Lend the worker to another drive, keeping the buffer
+                // charged until the read resumes or is cancelled.
+                if !finishing, place.holdsBytes {
+                    $0.places[id]?.paused = true
+                    return place
                 }
                 $0.places[id] = nil
                 $0.reserved -= place.cost
@@ -333,19 +340,26 @@ extension Imaging {
         return try await release.hold(isolation: isolation, draw)
     }
 
+    static func headerPixels(_ url: URL) async -> Double? {
+        try? await PhotoBudget.reading(url, .header) { () -> Double? in
+            let header = Photo.properties(at: url)
+            let ext = url.pathExtension.lowercased(), raw = Self.raw.contains(ext)
+            if raw, !Self.needsDevelopedSize(ext, header) { return nil }
+            // At least Copy's allowance if ImageIO only saw a thumbnail.
+            let minimum = raw ? 64e6 : 0
+            guard let width = header?[kCGImagePropertyPixelWidth] as? Int,
+                  let height = header?[kCGImagePropertyPixelHeight] as? Int else { return minimum }
+            return max(minimum, Double(width) * Double(height))
+        }
+    }
+
     @concurrent package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,
                                         bytesPerPixel: Int = 32) async -> PhotoBudget.Turn {
-        // Pending photos have no dimensions. RAW Add reads the embedded
-        // picture, but a small PNG or JPEG can expand to a full frame.
+        // Pending RAWs normally use an embedded preview. DNG, ARW and RAF
+        // can need a full decode before Add knows the picture size.
         var pixels = Double(photo.width) * Double(photo.height)
-        if photo.needsDetails, !photo.isRaw, !Task.isCancelled,
-           let size = try? await PhotoBudget.reading(photo.url, .header, { () -> Double? in
-               guard let source = CGImageSourceCreateWithURL(photo.url as CFURL, nil),
-                     let header = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                     let width = header[kCGImagePropertyPixelWidth] as? Int,
-                     let height = header[kCGImagePropertyPixelHeight] as? Int else { return nil }
-               return Double(width) * Double(height)
-           }) { pixels = size }
+        if photo.needsDetails, !Task.isCancelled, !photo.isRaw || photo.format == "DNG" || photo.format == "ARW" || photo.format == "RAF",
+           let size = await Self.headerPixels(photo.url) { pixels = size }
         let bytes = max(64e6, pixels * Double(bytesPerPixel)) + Double(photo.pendingStamp?.size ?? 0)
         let cost = UInt64(min(12e9, max(0, bytes)))
         return await PhotoBudget.start(work, bytes: cost, memory: memory)

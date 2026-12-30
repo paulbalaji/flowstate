@@ -1,22 +1,26 @@
 import Grain
 import SwiftUI
 
-/// The right column while Masks is open: the selected mask's own sliders.
-/// The list of masks floats over the photo in `MaskListPanel`.
+/// The scrolling controls below the row of masks.
 struct MaskPanel: View {
     @Environment(\.workspaceAppearance) private var appearance
     let session: MaskSession
     let inset: CGFloat
+    let compact: Bool
     /// Keeps + and − on the sliders of this panel.
     static let group = "Masks"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(session.newBrush ? "Brush" : session.selected?.name ?? "Masks").font(.system(size: Style.heading, weight: .medium)).foregroundStyle(Color.ink)
-                .lineLimit(1).truncationMode(.middle).frame(height: Style.headerHeight).accessibilityAddTraits(.isHeader)
+            if session.items.isEmpty || session.newBrush {
+                SectionTitle(session.newBrush ? "Brush" : "Masks").frame(height: Style.headerHeight).accessibilityAddTraits(.isHeader)
+            } else if let item = session.selected, let index = session.selectedIndex, !item.locked {
+                parts(item, index)
+                overlay
+            }
             if session.newer { notice("Made in a newer version. These masks can’t be shown or changed here. Reset removes them.") }
             else if session.items.isEmpty { empty }
-            if session.brush.armed { brushControls }
+            if session.brush.armed && (session.newBrush || session.items.isEmpty) { brushControls }
             if let hint { notice(hint) }
             else if !session.newer, session.items.isEmpty { notice("Drag to draw a gradient, paint with Brush or select the subject.") }
             if let selected = session.selected, !session.newBrush {
@@ -30,6 +34,95 @@ struct MaskPanel: View {
         .buttonStyle(.plain).font(.system(size: Style.body)).foregroundStyle(Color.restInk)
         .environment(\.finishEdit, { session.finishSlider() })
         .task(id: session.photo?.id) { await session.learnFrame() }
+    }
+
+    private func parts(_ item: MaskItem, _ mask: Int) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if item.parts.count > 1 {
+                ScrollViewReader { reader in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(Array(item.parts.enumerated()), id: \.element.id) { index, part in
+                                partRow(item, part, mask, index)
+                            }
+                        }
+                    }
+                    .frame(height: Style.row * 2)
+                    .onChange(of: session.selectedPartIndex.flatMap { item.parts[safe: $0]?.id }, initial: true) { _, id in
+                        if let id { reader.scrollTo(id) }
+                    }
+                }
+            }
+            HStack(spacing: 2) {
+                ForEach(MaskCombine.allCases, id: \.self) { combine in
+                    Menu { MaskShapes(session: session, combine: combine) } label: {
+                        HStack(spacing: 4) { MaskIcon(.combine(combine)); Text(combine.name) }.padding(.horizontal, 5)
+                    }
+                    .menuStyle(.button).menuIndicator(.hidden)
+                    .buttonStyle(MaskKeyStyle(on: session.pending?.part == combine || session.brush.adding == combine, wide: true)).fixedSize()
+                    .help(combine.help)
+                    .accessibilityRepresentation { Menu(combine.selectionLabel) { MaskShapes(session: session, combine: combine) } }
+                }
+            }.font(.system(size: Style.small)).padding(.horizontal, 2).padding(.vertical, 3)
+        }.padding(.top, 3)
+    }
+
+    private func modes(_ part: MaskPart, _ mask: Int, _ index: Int) -> some View {
+        ForEach(MaskCombine.allCases, id: \.self) { combine in
+            Toggle(combine.name, isOn: Binding(get: { part.combine == combine }, set: { _ in
+                session.send(.combine(mask: mask, part: index, combine))
+            }))
+        }
+    }
+
+    private func partRow(_ item: MaskItem, _ part: MaskPart, _ mask: Int, _ index: Int) -> some View {
+        let on = session.selectedPartIndex == index
+        let title = part.name.isEmpty ? part.gradient.map { $0.radial ? "Radial Gradient" : "Linear Gradient" } ?? (part.brush ? "Brush" : part.subject ? "Subject" : "Group") : part.name
+        return HStack(spacing: 6) {
+            Group {
+                if index == 0 { Color.clear.frame(width: 20, height: 20) } else {
+                    Menu { modes(part, mask, index) } label: { MaskIcon(.combine(part.combine)) }
+                        .menuStyle(.button).menuIndicator(.hidden).buttonStyle(MaskKeyStyle(size: 20)).fixedSize()
+                        .help("\(part.combine.name). Click to change")
+                        .accessibilityRepresentation { Menu("\(part.combine.name), change how \(title) combines") { modes(part, mask, index) } }
+                }
+            }
+            if part.brush || part.subject { Image(systemName: part.brush ? "paintbrush" : "person.crop.rectangle").frame(width: 16) }
+            else { MaskIcon(part.gradient?.radial == true ? .radial : part.gradient == nil ? .group : .linear) }
+            Text(title).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+            Button { session.select(mask: item.id, part: part.id); session.send(.invertPart(mask: mask, part: index)) } label: {
+                MaskIcon(.invert(part.invert))
+            }.buttonStyle(MaskKeyStyle(on: part.invert, size: 22)).help("Invert this selection (’)")
+                .accessibilityLabel("Invert \(title)").accessibilityAddTraits(part.invert ? .isSelected : [])
+            Button { session.send(.deletePart(mask: mask, part: index)) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .medium)) }
+                .buttonStyle(MaskKeyStyle(size: 22)).help("Delete this selection (Delete)").accessibilityLabel("Delete \(title)")
+        }
+        .foregroundStyle(on ? Color.active : appearance.caption)
+        .padding(.leading, 22).frame(height: Style.row)
+        .background(on ? appearance.rowFill : .clear, in: RoundedRectangle(cornerRadius: Style.radius))
+        .contentShape(Rectangle()).onTapGesture { session.select(mask: item.id, part: part.id) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel((index == 0 ? "" : part.combine.name + ", ") + title + (part.invert ? ", inverted" : ""))
+        .accessibilityAddTraits(on ? .isSelected : []).accessibilityAction { session.select(mask: item.id, part: part.id) }
+    }
+
+    private var overlay: some View {
+        HStack(spacing: 4) {
+            Toggle("Show Overlay", isOn: Binding(get: { session.overlayShown }, set: { _ in session.toggleOverlay() }))
+                .toggleStyle(StudioToggleStyle()).fixedSize().help("Show what the mask covers (O)")
+            Spacer(minLength: 0)
+            // No colour beside the photo until it is needed.
+            ForEach(session.overlayShown ? MaskSession.OverlayColour.allCases : [], id: \.self) { colour in
+                let on = session.colour == colour
+                Button { session.colour = colour } label: {
+                    RoundedRectangle(cornerRadius: Style.radius).fill(colour.colour.opacity(on ? 1 : 0.55)).frame(width: 12, height: 12)
+                        .padding(3).overlay { if on { RoundedRectangle(cornerRadius: Style.radius + 3).strokeBorder(Color.ink, lineWidth: 1) } }
+                        .frame(height: 24).contentShape(Rectangle())
+                }.help("\(colour.name) overlay (⇧O for the next colour)").accessibilityLabel("\(colour.name) overlay")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }.frame(height: Style.row + 4)
     }
 
     private var hint: String? {
@@ -85,27 +178,38 @@ struct MaskPanel: View {
 
     private func settings(_ item: MaskItem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            DevelopSlider("Amount", value: Binding(get: { session.selected?.amount ?? 100 }, set: { session.setAmount($0) }),
+                          range: 0...200, neutral: 100)
+            if let exposure = MaskSlider.all.first(where: { $0.name == "Exposure" }) { control(exposure) }
+            if session.brush.armed { brushControls }
             if let part = session.selectedPartIndex, item.parts[part].gradient?.radial == true {
                 DevelopSlider("Feather", value: Binding(get: { session.selected?.parts[safe: part]?.gradient?.feather ?? 50 },
                                                         set: { session.soften($0) }), range: 0...100, neutral: 50)
             }
             limit(item)
-            DevelopSlider("Amount", value: Binding(get: { session.selected?.amount ?? 100 }, set: { session.setAmount($0) }),
-                          range: 0...200, neutral: 100)
             ForEach(Self.groups, id: \.name) { group in
-                Text(group.name).foregroundStyle(Color.restInk).padding(.leading, Style.axis).padding(.top, Style.groupGap).padding(.bottom, 2)
-                    .accessibilityAddTraits(.isHeader)
+                if compact {
+                    Spacer().frame(height: Style.edge / 2)
+                } else {
+                    Text(group.name).foregroundStyle(Color.restInk).padding(.leading, Style.axis)
+                        .padding(.bottom, 2).frame(height: Style.row, alignment: .bottom)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ForEach(group.sliders) { slider in
-                    DevelopSlider(slider.name, value: Binding(get: { session.selected?.values[safe: slider.id] ?? 0 },
-                                                              set: { session.slide(slider.id, $0) }),
-                                  range: slider.range, digits: slider.digits,
-                                  colors: Self.colours[slider.name] ?? [])
+                    control(slider)
                 }
             }
         }
         .adjustmentGroup(Self.group)
         // A typed value or a drag belongs to the mask it began on.
         .id(item.id)
+    }
+
+    private func control(_ slider: MaskSlider) -> some View {
+        DevelopSlider(slider.name, value: Binding(get: { session.selected?.values[safe: slider.id] ?? 0 },
+                                                  set: { session.slide(slider.id, $0) }),
+                      range: slider.range, digits: slider.digits,
+                      colors: Self.colours[slider.name] ?? [])
     }
 
     @ViewBuilder private func limit(_ item: MaskItem) -> some View {
@@ -151,7 +255,7 @@ struct MaskPanel: View {
     }
 
     private static let colours: [String: [Color]] = ["Temp": [.blue, .yellow], "Tint": [.green, .purple]]
-    private static let groups: [(name: String, sliders: [MaskSlider])] = MaskSlider.all.reduce(into: []) { groups, slider in
+    private static let groups: [(name: String, sliders: [MaskSlider])] = MaskSlider.all.filter { $0.name != "Exposure" }.reduce(into: []) { groups, slider in
         if groups.last?.name == slider.group { groups[groups.count - 1].sliders.append(slider) }
         else { groups.append((slider.group, [slider])) }
     }
@@ -257,5 +361,23 @@ struct MaskIcon: View {
             }
         }
         .frame(width: 16, height: 16).accessibilityHidden(true)
+    }
+}
+
+extension MaskCombine {
+    var name: String {
+        switch self {
+        case .add: "Add"
+        case .subtract: "Subtract"
+        case .intersect: "Intersect"
+        }
+    }
+    var selectionLabel: String { "\(name) a selection" }
+    fileprivate var help: String {
+        switch self {
+        case .add: "Extend the mask with another selection"
+        case .subtract: "Take a selection out of the mask"
+        case .intersect: "Keep only what the mask and a selection share"
+        }
     }
 }

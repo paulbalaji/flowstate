@@ -120,7 +120,7 @@ Only mask records with a limit use version 2. The project schema and rendering v
 
 [BrushTool](../Sources/Flowstate/BrushTool.swift) collects points while its actor draws. Lifting the brush saves the strokes and the photo in one transaction and one Undo step. The mask JSON holds only a hash. The strokes are nodes in `brush_nodes`, each named by the SHA-256 of its parent and its bytes, and nodes without a photo stay for Undo. A stroke can hold 1 MiB, a photo 64 MiB.
 
-Points use the upright original and a radius relative to the long edge. Plain strokes need no guide unless a saved stroke used Follow edges. Follow edges reads the same unedited guide while you paint and later, so a stroke always comes back the same. A guide from the edited picture would move the edge with every slider.
+Points use the upright original and a radius relative to the long edge. Plain strokes need no guide unless a saved stroke used Follow edges. Follow edges reads the same unedited guide while you paint and later, so a stroke always comes back the same. A guide from the edited picture would move the edge with every slider. While the original loads, mask thumbnails and overlays show the brush strokes without edge matching. Develop and export always require the guide for Follow edges.
 
 While dragging a slider at Fit, keep one verified RAW and its brush coverage until the drag ends. Check the file on each new render. A change to Colour Noise, repairs or saved masks invalidates the input. A neutral mask still appears in overlays but needs no coverage to render the photo. While painting, a single brush reads the live canvas directly. Rebuild coverage only if a combined mask stores weights from that stroke.
 
@@ -152,6 +152,10 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as in the [build instruction
 | `Scripts/real_files.py` | Before a release: one real photo per camera against [the last release](../Scripts/real_files.json) |
 
 Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a temporary folder, and delete the folder afterwards. It needs somebody logged in on the screen.
+
+Each test process uses its own preferences identifier. A path can make macOS treat the settings as managed and ignore later writes.
+A run with `FLOWSTATE_HOME` removes its own settings on normal exit. AppChecks verifies that the appearance is writable before showing a window and sweeps up after crashes.
+The window restoration check shares one identifier across its three starts so it can check the saved appearance too.
 
 - `controls` finds the sliders itself, so a new one is covered. Add a new drag on the photo to its list of tools. Keys go straight to the app's key handler. Check by hand that macOS delivers them during a drag.
 - Pixels sampled off screen don't prove that a control is visible. Look at the window after changing one.

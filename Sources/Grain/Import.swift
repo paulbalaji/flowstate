@@ -277,7 +277,7 @@ extension Imaging {
         }
         let details = try autoreleasepool { try readSource(url, bytes: bytes, photographer: credit, embedded: true) }
         guard try await FileStamp.requireOriginal(url) == stamp else { throw Failure("The original changed during import.") }
-        return details
+        return details.photo
     }
 
     package func finishAdding(_ abandoned: [Photo]? = nil) {
@@ -290,12 +290,14 @@ extension Imaging {
         if folder != nil {
             let hash = try await PhotoBudget.reading(input) { try Self.digest(input) }
             try await Self.copyVerified(input, to: url, expected: hash)
-            return try await read(url, digest: hash, photographer: photographer)
+            return try await read(url, digest: hash, photographer: photographer).photo
         }
-        return try await read(input, digest: nil, photographer: photographer)
+        return try await read(input, digest: nil, photographer: photographer).photo
     }
 
-    func read(_ input: URL, digest: String?, photographer: String) async throws -> Photo {
+    typealias Opened = (photo: Photo, reduced: EngineFrame?)
+
+    func read(_ input: URL, digest: String?, photographer: String) async throws -> Opened {
         let raw = Self.raw.contains(input.pathExtension.lowercased())
         let limit = raw ? Self.originalLimit : Int(memory / 4)
         let bytes = try await PhotoBudget.reading(input, .bytes(limit)) {
@@ -321,7 +323,20 @@ extension Imaging {
         return data.range(of: Data([0xff, 0xd9]), in: scan.upperBound..<data.endIndex) != nil
     }
 
-    private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil, embedded: Bool) throws -> Photo {
+    // ImageIO can report just a thumbnail for an unfamiliar DNG.
+    static func needsDevelopedSize(_ ext: String, _ metadata: [CFString: Any]?) -> Bool {
+        guard let metadata else { return true }
+        // A readable RAF need not have a usable camera JPEG.
+        if ext == "raf" {
+            return (metadata[kCGImagePropertyPixelWidth] as? Int ?? 0) == 0 ||
+                (metadata[kCGImagePropertyPixelHeight] as? Int ?? 0) == 0
+        }
+        guard ext == "dng" else { return false }
+        let model = (metadata[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
+        return !sg_camera_tuned(model, "DNG")
+    }
+
+    private func readSource(_ input: URL, bytes: Data, photographer: String, expected: String? = nil, embedded: Bool) throws -> Opened {
         try Task.checkCancellation()
         let digest = PreviewKey.hex(SHA256.hash(data: bytes))
         if let expected, digest != expected { throw Failure("Original changed during import.") }
@@ -333,15 +348,11 @@ extension Imaging {
             throw Failure("Invalid or unsupported image.")
         }
         var properties = metadata ?? [:]
-        // ImageIO may see only a thumbnail. Use the developed size for unfamiliar DNGs.
-        let model = (properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])?[kCGImagePropertyTIFFModel] as? String ?? ""
-        let readDNG = ext == "dng" && (metadata == nil || !sg_camera_tuned(model, "DNG"))
-        // A readable RAF need not have a usable camera JPEG.
-        let readRAF = ext == "raf" && ((properties[kCGImagePropertyPixelWidth] as? Int ?? 0) == 0 ||
-            (properties[kCGImagePropertyPixelHeight] as? Int ?? 0) == 0)
-        let useEmbedded = embedded && metadata != nil && !readDNG && !readRAF
+        let developedSize = Self.needsDevelopedSize(ext, metadata)
+        let useEmbedded = embedded && !developedSize
         var corrections: sg_lens_corrections?
         let image: CGImage
+        var reduced: EngineFrame?
         if useEmbedded, let source {
             if Self.raw.contains(ext) { try EngineFrame.checkHeader(bytes) }
             let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
@@ -366,8 +377,8 @@ extension Imaging {
             image = tile
             try Task.checkCancellation()
         } else if Self.raw.contains(ext) {
-            let frame = try EngineFrame(bytes)
-            if readDNG || ext == "raf" || metadata == nil {
+            let frame = try EngineFrame.forImport(bytes)
+            if developedSize || ext == "raf" {
                 // Store the sensor dimensions and the turn separately.
                 let turn = Int(sg_dng_orientation(frame.handle))
                 if turn != 0 { properties[kCGImagePropertyOrientation] = turn }
@@ -375,7 +386,11 @@ extension Imaging {
                 properties[kCGImagePropertyPixelWidth] = sideways ? frame.height : frame.width
                 properties[kCGImagePropertyPixelHeight] = sideways ? frame.width : frame.height
             }
-            image = try develop(frame.forLoupe(.rawDefaults), edits: .rawDefaults, edge: 2048)
+            let loupe = try frame.forLoupe(.rawDefaults)
+            image = try develop(loupe, edits: .rawDefaults, edge: 2048)
+            // High ISO Loupe can keep a full-size plane. Only pass on a
+            // self-contained reduction already made for the preview.
+            if !frame.needsFit, frame.nativeEdge > 2048 { reduced = loupe }
         } else {
             image = try savedPicture(reducedPicture(decodedPicture(input, data: bytes, readOrientation: false).image, edge: 2048))
         }
@@ -392,7 +407,7 @@ extension Imaging {
         // Ingest has already verified the original and any destination copy.
         photo.requiresLensWarp = corrections?.required ?? false
         if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
-        return photo
+        return (photo, reduced)
     }
 
     // Read the same fields as Add from the bytes being verified, never
@@ -870,17 +885,18 @@ package actor ImportBatch {
             let originals = group.map(\.pathExtension).filter { $0.lowercased() != "xmp" }
             for file in group {
                 let ext = "." + file.pathExtension
+                let photo = ext.lowercased() != ".xmp"
                 let stamp = try? FileStamp(file)
                 let size = stamp?.size ?? 0
                 if earlier.first == nil && !here.contains(file) {
-                    firstSpace.include(file, size: size)
+                    firstSpace.include(photo: photo, size: size)
                 }
                 if other != nil && !earlier.second && !there.contains(file) {
-                    secondSpace.include(file, size: size)
+                    secondSpace.include(photo: photo, size: size)
                 }
                 var item = File(url: file, name: restore[file] ?? primary[index] + ext,
                                 backupName: restoreSecond[file] ?? backup.map { $0[index] + ext }, exact: group.count > 1,
-                                companions: file.pathExtension.lowercased() == "xmp" ? originals : [], family: index)
+                                companions: photo ? [] : originals, family: index)
                 item.earlier = earlier.first
                 item.onSecond = earlier.second
                 if earlier.first != nil || earlier.second, let stamp { item.checked = try await digest(file, stamp: stamp) }
@@ -907,7 +923,7 @@ package actor ImportBatch {
         package let url: URL
         let digest: String
         let stamp: FileStamp
-        fileprivate var prepared: Result<Photo, Error>?
+        fileprivate var prepared: Result<Imaging.Opened, Error>?
     }
 
     // Hash the card once for both destinations. A bad drive must not stop
@@ -1066,10 +1082,13 @@ package actor ImportBatch {
     package func forOpening(_ items: [Original],
                             visit: @MainActor @Sendable (Int, Original) async throws -> Bool) async rethrows {
         guard let first = items.first, try await visit(0, first) else { return }
+        let remaining = items.dropFirst()
         guard destination != nil, engine.memory >= 24 << 30, items.count > 2,
-              items.dropFirst().allSatisfy({
-                  $0.stamp.identity.device == first.stamp.identity.device && $0.stamp.size <= 128 << 20 &&
-                  Imaging.raw.contains($0.url.pathExtension.lowercased())
+              remaining.contains(where: { Imaging.raw.contains($0.url.pathExtension.lowercased()) }),
+              remaining.allSatisfy({ item in
+                  let ext = item.url.pathExtension.lowercased()
+                  return item.stamp.identity.device == first.stamp.identity.device && item.stamp.size <= 128 << 20 &&
+                      (Imaging.raw.contains(ext) || ext == "jpg" || ext == "jpeg")
               }), Imaging.internalDrive(first.url) else {
             for i in items.indices.dropFirst() {
                 guard try await visit(i, items[i]) else { return }
@@ -1080,10 +1099,11 @@ package actor ImportBatch {
         // read race it. Grid and these readers share the same screen
         // reservation in PhotoBudget, even between frames.
         guard try await visit(1, prepare(items[1], using: engine)) else { return }
-        let readers = [engine, Imaging(sharingContextWith: engine)]
+        let width = min(4, items.count - 2)
+        let readers = [engine] + (1..<width).map { _ in Imaging(sharingContextWith: engine) }
         try await withThrowingTaskGroup(of: (Int, Original).self) { group in
-            // Refill a reader as soon as its photo is published. Never
-            // prepare more than one neighbour past a slow original.
+            // Refill each reader only after its result has been published.
+            // PhotoBudget can admit fewer readers than the window holds.
             var next = 2, ready = [Int: Original]()
             for i in 2..<items.count {
                 while next < min(i + readers.count, items.count) {
@@ -1101,9 +1121,11 @@ package actor ImportBatch {
     }
 
     private func prepare(_ item: Original, using reader: Imaging) async -> Original {
-        // No dimensions until the read. Allow a 64 MP frame at the
-        // same 32 bytes per pixel as Loupe, plus the original.
-        let release = await PhotoBudget.start(.importing, bytes: 64_000_000 * 32 + UInt64(item.stamp.size), memory: engine.memory)
+        // A JPEG beside a RAW can be larger than the 64 MP RAW allowance.
+        let raw = Imaging.raw.contains(item.url.pathExtension.lowercased())
+        let pixels = raw ? 64e6 : max(64e6, await Imaging.headerPixels(item.url) ?? 0)
+        let bytes = UInt64(min(12e9, pixels * 32 + Double(item.stamp.size)))
+        let release = await PhotoBudget.start(.importing, bytes: bytes, memory: engine.memory)
         defer { release() }
         var copy = item
         do {
@@ -1115,16 +1137,20 @@ package actor ImportBatch {
         return copy
     }
 
-    package func open(_ item: Original, publish: @MainActor @Sendable (Photo) async throws -> Bool) async throws -> Photo? {
+    package func open(_ item: Original, viewer: Imaging? = nil, publish: @MainActor @Sendable (Photo) async throws -> Bool) async throws -> Photo? {
         try Task.checkCancellation()
-        let photo = if let prepared = item.prepared { try prepared.get() }
+        let opened = if let prepared = item.prepared { try prepared.get() }
                     else { try await engine.read(item.url, digest: item.digest, photographer: photographer) }
         guard let current = try await item.stamp.recheckOriginal(item.url, digest: item.digest) else {
             throw Failure("The file changed during import.")
         }
         if destination != nil { receipts[item.url] = (current, item.digest) }
         try Task.checkCancellation()
+        let photo = opened.photo
         let added = try await publish(photo)
+        if added, let frame = opened.reduced {
+            viewer?.engine.reductions.offer(frame, for: photo, stamp: current)
+        }
         known[photo.id] = photo.digest
         return added ? photo : nil
     }

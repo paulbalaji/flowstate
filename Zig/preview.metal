@@ -2807,7 +2807,7 @@ struct Filter {
     packed_float3 weights, neutral, gain, shot, read, rate;
     uint shadowCols, shadowRows;
     float joint;
-    uint left, top;
+    uint stride, left, top;
 };
 
 inline float total(float3 v) { return (v.x + v.y) + v.z; }
@@ -2843,12 +2843,12 @@ inline float3 unclipped(float3 mean, device const float2 *table) {
 }
 
 kernel void cameraMeans(device const packed_ushort3 *source [[buffer(0)]], device RGB *cells [[buffer(1)]],
-                        constant uint2 &sensor [[buffer(5)]], uint2 p [[thread_position_in_grid]],
+                        constant uint4 &sensor [[buffer(5)]], uint2 p [[thread_position_in_grid]],
                         uint2 size [[threads_per_grid]]) {
-    uint2 end = min((p + 1) * 8, sensor);
+    uint2 end = min((p + 1) * 8, sensor.xy);
     uint3 sum = 0;
     for (uint y = p.y * 8; y < end.y; ++y)
-        for (uint x = p.x * 8; x < end.x; ++x) sum += uint3(source[y * sensor.x + x]);
+        for (uint x = p.x * 8; x < end.x; ++x) sum += uint3(source[sensor.w + y * sensor.z + x]);
     uint2 span = end - p * 8;
     cells[p.y * size.x + p.x] = float3(sum) / (span.x * span.y);
 }
@@ -2872,7 +2872,7 @@ kernel void cameraRatios(device const RGB *cells [[buffer(0)]], device RGB *rati
             float3 d = value - centre;
             float distance = total(d * d * scale);
             bool outer = abs(x-p.x) == uint(radius) || abs(y-p.y) == uint(radius);
-            float w = (outer ? edge : 1.f) / (1 + distance * distance);
+            float w = fast::divide(outer ? edge : 1.f, 1 + distance * distance);
             pooled += w * value;
             weight += w;
         }
@@ -2994,7 +2994,7 @@ kernel void cameraJoint(device const RGB *ratios [[buffer(0)]], device const RGB
             float num = dl * dl * vc + dot(diff, diff) * vl;
             float den = vl * vc;
             float den2 = den * den;
-            float w = (36.f * den2) / ((36 + x * x + y * y) * (den2 + num * num));
+            float w = fast::divide(36.f * den2, (36 + x * x + y * y) * (den2 + num * num));
             pooled += w * float3(detail[k]);
             total += w;
         }
@@ -3012,7 +3012,7 @@ inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cell
     float3 left = mix(float3(top[lo.x]), float3(bottom[lo.x]), t.y);
     float3 right = mix(float3(top[hi.x]), float3(bottom[hi.x]), t.y);
     float3 ratio = mix(left, right, t.x);
-    uint i = p.y * f.width + p.x;
+    uint i = (p.y + f.top) * f.stride + p.x + f.left;
     float3 value = float3(src[i]);
     float y = max(0.f, luminance(value, f));
     float3 noise = f.shot * value + float3(f.read);
@@ -3020,12 +3020,12 @@ inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cell
     if (highISO) {
         float3 weights = f.weights;
         float spread = total(weights * weights * noise);
-        float trust = clamp(2 * sum / max(1.f, total(ratio * ratio) * spread) - 1, 0.f, 1.f);
-        float estimate = total(value * f.rate) / max(1e-9f, total(ratio * f.rate));
+        float trust = clamp(fast::divide(2 * sum, max(1.f, total(ratio * ratio) * spread)) - 1, 0.f, 1.f);
+        float estimate = fast::divide(total(value * f.rate), max(1e-9f, total(ratio * f.rate)));
         y += (1 - trust) * (estimate - y);
     }
     float3 delta = ratio * y - value;
-    float amount = min(1.f, (1 + f.tolerance * sum) / max(1.f, total(delta * delta)));
+    float amount = min(1.f, fast::divide(1 + f.tolerance * sum, max(1.f, total(delta * delta))));
     float strength = f.strength * amount * amount;
     float3 colour = value + delta * strength;
     if (f.shadowCols) {
@@ -3037,12 +3037,15 @@ inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cell
         device const float4 *cellsStart = table + 3 * 64 / 2;
         device const float4 *upper = cellsStart + a.y * shape.x;
         device const float4 *lower = cellsStart + b.y * shape.x;
+        // A patch with no loss contributes neither colour nor weight.
+        if (all(float4(upper[a.x].w, upper[b.x].w, lower[a.x].w, lower[b.x].w) == 0))
+            return ushort3(clamp(colour + .5f, 0.f, 65535.f));
         float4 shadow = mix(mix(upper[a.x], upper[b.x], offset.x), mix(lower[a.x], lower[b.x], offset.x), offset.y);
         // Preserve the light of the same bounded pixel as the ordinary filter.
         // Keep bright points and lamps that fall inside a dark cell.
         colour = clamp(colour, 0.f, 65535.f);
         float light = total(colour * f.weights);
-        float3 power = value * value / (noise + 1.f);
+        float3 power = fast::divide(value * value, noise + 1.f);
         float fade = 1 - smoothstep(9.f, 25.f, max(max(power.x, power.y), power.z));
         float3 corrected = colour + strength * fade * (light * shadow.xyz - shadow.w * colour);
         if (light > 0 && all(corrected <= 65535.f)) colour = corrected;
@@ -3052,8 +3055,8 @@ inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cell
 
 kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device const RGB *cells [[buffer(1)]],
                           device packed_ushort3 *dst [[buffer(2)]], device const float4 *table [[buffer(4)]], constant cameraNoise::Filter &f [[buffer(5)]],
-                          uint2 p [[thread_position_in_grid]]) {
-    dst[p.y*f.width + p.x] = restored(src, cells, f, p, features, table);
+                          constant uint2 &origin [[buffer(7)]], uint2 p [[thread_position_in_grid]]) {
+    dst[p.y*f.width + p.x] = restored(src, cells, f, p + origin, features, table);
 }
 
 // Integer overlap on the native grid. Both moments use the rounded codes
@@ -3062,7 +3065,7 @@ kernel void cameraRestore(device const packed_ushort3 *src [[buffer(0)]], device
 struct CameraArea {
     uint width, height, turn;
     RGB shot, read;
-    cameraNoise::Filter filter;
+    uint rows;
 };
 struct CameraSpread {
     RGB diagonal, pairs;
@@ -3081,32 +3084,41 @@ inline void addSpread(device atomic_uint *words, float v) {
 
 kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
                          device RGB *out [[buffer(1)]], device atomic_uint *spread [[buffer(2)]],
-                         device const RGB *cells [[buffer(3)]], device const float4 *table [[buffer(4)]], constant CameraArea &a [[buffer(5)]], uint2 p [[thread_position_in_grid]],
-                         uint2 size [[threads_per_grid]]) {
+                         constant CameraArea &a [[buffer(5)]], constant uint2 &origin [[buffer(7)]],
+                         uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    // origin stores the first sensor row and first output row of this band.
+    p.y += origin.y;
+    size.y = a.rows;
     uint2 sensor(a.width, a.height);
     uint2 lo = p * sensor, hi = lo + sensor;
     uint2 first = lo / size, last = (hi - 1) / size;
-    int3 base = 0;
-    long3 sum = 0, squares = 0, pairs = 0;
+    uint3 base = 0;
+    ulong3 sum = 0, squares = 0, pairs = 0;
     for (uint y = first.y; y <= last.y; ++y) {
         uint dy = min(hi.y, (y+1)*size.y) - max(lo.y, y*size.y);
         for (uint x = first.x; x <= last.x; ++x) {
             uint dx = min(hi.x, (x+1)*size.x) - max(lo.x, x*size.x);
-            ushort3 code = features & 2 ? restored(src, cells, a.filter, uint2(x,y), features & 4, table)
-                                        : ushort3(src[y*sensor.x+x]);
-            // Centre on the same rounded sample as the already filtered path.
-            if (x == first.x && y == first.y) base = int3(code);
-            long3 delta = long3(int3(code) - base);
-            long3 weighted = delta * long(dx * dy);
-            sum += weighted;
+            ushort3 code = src[(y - origin.x) * sensor.x + x];
+            uint3 v = uint3(code);
+            if (x == first.x && y == first.y) base = v;
+            uint w = dx * dy;
+            sum += ulong3(v) * w;
             if (features & 1) {
-                squares += weighted * delta;
-                pairs += weighted.xxy * delta.yzz;
+                squares += ulong3(v * v) * w;
+                pairs += ulong3(v.xxy * v.yzz) * w;
             }
         }
     }
     float area = float(sensor.x * sensor.y);
-    float3 offset = float3(sum) / area;
+    // Two unsigned 16-bit codes multiply exactly in 32 bits. Centre once
+    // per footprint in unsigned arithmetic, interpreting the differences
+    // as signed only after the subtractions (including any wrap) are done.
+    ulong3 b = ulong3(base);
+    if (features & 1) {
+        squares -= b * (sum + sum - b * (sensor.x * sensor.y));
+        pairs -= b.xxy * (sum.yzz - b.yzz * (sensor.x * sensor.y)) + b.yzz * sum.xxy;
+    }
+    float3 offset = float3(as_type<long3>(sum - b * (sensor.x * sensor.y))) / area;
     float3 mean = clamp(float3(base) + offset, 0.f, 65535.f);
     // A half turn is applied by Develop, just as for the native frame.
     uint2 q = p;
@@ -3118,8 +3130,8 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
     uint index = q.y * stride + q.x;
     out[index] = mean;
     if (features & 1) {
-        float3 diagonal = float3(squares) / area - offset * offset;
-        float3 cross = float3(pairs) / area - offset.xxy * offset.yzz;
+        float3 diagonal = float3(as_type<long3>(squares)) / area - offset * offset;
+        float3 cross = float3(as_type<long3>(pairs)) / area - offset.xxy * offset.yzz;
         float expected = cameraNoise::total(a.shot * mean + float3(a.read));
         float observed = cameraNoise::total(diagonal);
         float scale = observed > expected ? expected / observed : 1.f;

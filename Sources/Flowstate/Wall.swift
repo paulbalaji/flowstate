@@ -263,6 +263,8 @@ struct OtherPhotos: View {
     @MainActor static var quiet = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled }
     /// The checks don't wait as long as people do, and count what still runs.
     @MainActor static var pace = 1.0
+    @MainActor static var elapsed = { (since: ContinuousClock.Instant) in since.duration(to: .now) }
+    @MainActor static var rest: Duration { .seconds(0.45 * pace) }
     @MainActor private(set) static var running = 0
     @MainActor private(set) static var turns = 0
 
@@ -298,9 +300,11 @@ struct OtherPhotos: View {
         if !shown.isEmpty { withAnimation(Self.back) { shown = [] } }
         guard window == .key, !menu, !Self.quiet() else { return }
         pointer.moved = .now
-        let rest = Duration.seconds(0.45 * Self.pace)
-        while pointer.moved.duration(to: .now) < rest {
-            guard (try? await Task.sleep(for: rest - pointer.moved.duration(to: .now))) != nil else { return }
+        let rest = Self.rest
+        while true {
+            let remaining = rest - Self.elapsed(pointer.moved)
+            if remaining <= .zero { break }
+            guard (try? await Task.sleep(for: remaining)) != nil else { return }
         }
         // A photo that was just rejected is still in the file until then.
         await projects.drawing?.value

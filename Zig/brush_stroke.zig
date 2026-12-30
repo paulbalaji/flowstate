@@ -26,11 +26,14 @@ pub fn digest(parent: ?Head, data: []const u8, subject: bool) Head {
     return hash.finalResult();
 }
 
-pub fn visit(data: []const u8, canvas: ?b.Canvas, id: u32) !Settings {
+const Replay = enum { exact, footprint };
+
+fn visit(data: []const u8, canvas: ?b.Canvas, id: u32, mode: Replay) !Settings {
     if (data.len < 32 or data.len > max_stroke) return invalid;
     var s: Settings = undefined;
     @memcpy(std.mem.asBytes(&s), data[0..16]);
     if (!s.valid()) return invalid;
+    if (mode == .footprint) s.follow = 0;
     var rest = data[16..];
     while (rest.len != 0) {
         if (rest.len < 4) return invalid;
@@ -66,7 +69,7 @@ pub const Node = struct {
     pub fn create(parent: ?*Node, bytes: []const u8) !*Node {
         const total = if (parent) |p| p.total else 0;
         if (bytes.len > max_stroke or bytes.len > max_edit - total) return error.BrushLimit;
-        const s = try visit(bytes, null, 0);
+        const s = try visit(bytes, null, 0, .exact);
         const node = try alloc.create(Node);
         errdefer alloc.destroy(node);
         const data = try alloc.dupe(u8, bytes);
@@ -89,7 +92,7 @@ pub const Node = struct {
         }
     }
 
-    pub fn replay(self: *Node, canvas: b.Canvas) !u32 {
+    fn replay(self: *Node, canvas: b.Canvas, mode: Replay) !u32 {
         var stack: std.ArrayList(*Node) = .empty;
         defer stack.deinit(alloc);
         var current: ?*Node = self;
@@ -97,7 +100,7 @@ pub const Node = struct {
         var serial: u32 = 0;
         while (stack.pop()) |node| {
             serial += 1;
-            _ = try visit(node.data, canvas, serial);
+            _ = try visit(node.data, canvas, serial, mode);
             if (serial % 128 == 0) try canvas.submit();
         }
         try canvas.submit();
@@ -377,7 +380,7 @@ pub export fn sg_brush_open(w: u32, h: u32, guide: ?[*]const [4]u8, parent: ?*No
         alloc.destroy(drag);
         return null;
     } };
-    if (parent) |node| drag.serial = node.replay(drag.canvas.?) catch {
+    if (parent) |node| drag.serial = node.replay(drag.canvas.?, .exact) catch {
         sg_brush_close(drag);
         return null;
     };
@@ -483,7 +486,12 @@ fn bind(set: *m.Set, book: ?*const Book, w: u32, h: u32, guide: ?[*]const [4]u8,
         };
         if (node.is_subject) {
             alpha.draw(node.data, plane.*) catch return false;
-        } else _ = node.replay(plane.*) catch return false;
+        } else {
+            // Only a thumbnail or overlay may show the stroke footprint
+            // while the original loads. Develop and export need the guide.
+            const mode: Replay = if (layer != null and guide == null) .footprint else .exact;
+            _ = node.replay(plane.*, mode) catch return false;
+        }
         set.brushes.put(a, node.key, plane) catch return false;
     }
     return true;

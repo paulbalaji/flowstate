@@ -655,7 +655,7 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const [3]u16, width: usize
     const stride = (width + 7) / 8;
     const lines = (source.len / width + 7) / 8;
     plan.sizes[7] = stride * lines * 12;
-    plan.add("cameraMeans", 0, stride, lines, .{ 0, 7, 0, 0 }, [2]u32{ @intCast(width), @intCast(source.len / width) });
+    plan.add("cameraMeans", 0, stride, lines, .{ 0, 7, 0, 0 }, [4]u32{ @intCast(width), @intCast(source.len / width), @intCast(width), 0 });
     plan.add("clearMeter", 0, bins, 1, .{ 3, 0, 0, 0 }, @as(u32, 0));
     plan.add("readMeter", 0, cols, rows, .{ 7, 3, 0, 0 }, @as(u32, @intCast(stride)));
     plan.add("sumMeter", 0, blocks, 1, .{ 3, 4, 0, 0 }, @as(u32, 0));
@@ -686,7 +686,7 @@ fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, hig
     const means: u32 = if (camera != null) 11 else 7;
     if (means == 7) {
         plan.sizes[7] = count * 12;
-        plan.add("cameraMeans", 0, cols, rows, .{ 0, 7, 0, 0 }, [2]u32{ w, h });
+        plan.add("cameraMeans", 0, cols, rows, .{ 0, 7, 0, 0 }, [4]u32{ w, h, settings.stride, settings.top * settings.stride + settings.left });
     }
     plan.add("cameraRatios", @intFromBool(high), cols, rows, .{ means, 4, 0, 0 }, settings);
     if (high) {
@@ -706,7 +706,7 @@ fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, hig
 }
 
 const Curve = @import("raw_preview.zig").Curve;
-const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32, filter: chroma.Filter };
+const CameraArea = extern struct { width: u32, height: u32, turn: u32, shot: [3]f32, read: [3]f32, rows: u32 };
 const CameraSpread = extern struct { cov: [6]f32, count: f32 };
 
 pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []const [3]u16, model: ?@import("raw_noise.zig").Model, filter: ?chroma.Filter) !void {
@@ -716,7 +716,7 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
         .width = @intCast(width),
         .height = @intCast(height),
         .turn = @backingInt(src.rotation),
-        .filter = filter orelse std.mem.zeroes(chroma.Filter),
+        .rows = @intCast(rows),
         .shot = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.a))) else @splat(0),
         .read = if (model) |m| @as(@Vector(3, f32), @floatCast(@as(@Vector(3, f64), m.b))) else @splat(0),
     };
@@ -724,12 +724,11 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
     var plan = Plan{};
     var table: chroma.Calibration.Table = undefined;
     var clips: []const u8 = &.{};
-    var flags: u32 = @intFromBool(model != null);
+    const flags: u32 = @intFromBool(model != null);
     var cells: u32 = 0;
     if (filter) |settings| {
         const cal = &src.chroma_calibration.?;
         cells = colourCells(&plan, src.colour.buffer, settings, cal.high);
-        flags |= if (cal.high) @as(u32, 6) else 2;
         clips = cal.table(&table);
     }
     if (model != null) {
@@ -738,7 +737,23 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
         plan.sizes[8] = words * @sizeOf(u32);
         plan.add("clearMeter", 0, words, 1, .{ 8, 0, 0, 0 }, @as(u32, 0));
     }
-    plan.add("cameraReduce", flags, cols, rows, .{ 0, 1, if (model != null) 8 else 0, cells }, area);
+    // Each native site can feed four neighbouring Fit pixels. Restore a band
+    // once, reusing the space that held the ratios. Only the boundary row
+    // can be shared by consecutive bands. At most 64 pairs of passes.
+    const step = if (filter == null) rows else (rows + 63) / 64;
+    var y: usize = 0;
+    while (y < rows) : (y += step) {
+        const end = @min(y + step, rows);
+        const top = y * height / rows;
+        if (filter) |settings| {
+            const span = (end * height + rows - 1) / rows - top;
+            plan.sizes[4] = @max(plan.sizes[4], span * width * @sizeOf([3]u16));
+            plan.add("cameraRestore", @intFromBool(src.chroma_calibration.?.high), width, span, .{ 0, cells, 4, 0 }, settings);
+            plan.passes[plan.count - 1].origin[1] = @intCast(top);
+        }
+        plan.add("cameraReduce", flags, cols, end - y, .{ if (filter == null) 0 else 4, 1, if (model != null) 8 else 0, 0 }, area);
+        plan.passes[plan.count - 1].origin = .{ @intCast(top), @intCast(y) };
+    }
     if (model != null) plan.add("cameraCurve", 0, 256, 1, .{ 8, 0, 0, 0 }, @as(u32, 0));
     const samples = std.mem.sliceAsBytes(pixels);
     var input: [*]f32 = undefined;
@@ -1396,33 +1411,59 @@ pub const Preview = struct {
         self.width = source.width;
         self.height = source.height;
         self.edge = @max(source.width, source.height);
-        if (self.noise) |noise| return self.loadColour(source, noise);
+        const current = self.frame.?;
+        const frame = if (self.noise != null) current.source orelse current else current;
+        const size = frame.rotation.size(frame.width, frame.height);
+        if (self.noise) |noise| {
+            if (frame.chroma_calibration) |*cal| {
+                const s = d.Settings{ .chroma = noise[0], .chroma_detail = noise[1], .smoothness = noise[2] };
+                if (cal.parameters(size[0], size[1], &s)) |filter| return self.loadColour(frame, source, filter, cal);
+            }
+        }
+        self.copyRows(frame, frame.colour.storage, size[0], 0, 0);
+    }
+
+    fn copyRows(self: *Preview, frame: *const raw.Prepared, samples: []const [3]u16, stride: usize, left: usize, top: usize) void {
         const Rows = struct {
             frame: *const raw.Prepared,
             source: region.Rect,
+            samples: []const [3]u16,
+            stride: usize,
+            left: usize,
+            top: usize,
             out: [*]f32,
             fn run(job: @This(), begin: usize, end: usize) void {
+                const rotation = job.frame.rotation.inverse();
                 for (begin..end) |y| {
                     for (0..job.source.width) |x| {
-                        const pixel = job.frame.colour.storage[job.frame.sensorIndex(x + job.source.x, y + job.source.y)];
+                        const col, const row = rotation.point(x + job.source.x, y + job.source.y, job.frame.width, job.frame.height);
+                        const pixel = job.samples[(row - job.top) * job.stride + col - job.left];
                         const dest = job.out[3 * (y * job.source.width + x) ..][0..3];
                         inline for (pixel, dest) |v, *c| c.* = @floatFromInt(v);
                     }
                 }
             }
         };
-        d.strips(Rows{ .frame = self.frame.?, .source = source, .out = self.input }, source.height, @min(8, source.height), Rows.run);
+        d.strips(Rows{
+            .frame = frame,
+            .source = self.source,
+            .samples = samples,
+            .stride = stride,
+            .left = left,
+            .top = top,
+            .out = self.input,
+        }, self.height, @min(8, self.height), Rows.run);
     }
 
     // Preserve the sensor's 8 x 8 grid even for rotated photos. Ratios
     // read up to five cells, detail one, wider filtering six, interpolation one.
-    fn loadColour(self: *Preview, source: region.Rect, noise: [3]f32) !void {
-        const frame = self.frame.?.source orelse self.frame.?;
+    fn loadColour(self: *Preview, frame: *const raw.Prepared, source: region.Rect, whole: chroma.Filter, cal: *const chroma.Calibration) !void {
         const size = frame.rotation.size(frame.width, frame.height);
-        const a = frame.sensorIndex(source.x, source.y);
-        const b = frame.sensorIndex(source.x + source.width - 1, source.y + source.height - 1);
-        const x = @min(a % size[0], b % size[0]);
-        const y = @min(a / size[0], b / size[0]);
+        const inverse = frame.rotation.inverse();
+        const ax, const ay = inverse.point(source.x, source.y, frame.width, frame.height);
+        const bx, const by = inverse.point(source.x + source.width - 1, source.y + source.height - 1, frame.width, frame.height);
+        const x = @min(ax, bx);
+        const y = @min(ay, by);
         const w, const h = frame.rotation.size(source.width, source.height);
         const margin = (5 + 1 + 6 + 1) * 8;
         const left = (x -| margin) / 8 * 8;
@@ -1430,37 +1471,18 @@ pub const Preview = struct {
         const cols = @min(size[0], x + w + margin) - left;
         const rows = @min(size[1], y + h + margin) - top;
         const pages = @import("pages.zig");
-        const input = try pages.buffer(allocator, [3]u16, cols * rows);
-        defer pages.discard(allocator, input);
-        for (0..rows) |j| {
-            const i = (top + j) * size[0] + left;
-            @memcpy(input[j * cols ..][0..cols], frame.colour.storage[i..][0..cols]);
-        }
-        var pixels = input;
-        if (frame.chroma_calibration) |*cal| {
-            const s = d.Settings{ .chroma = noise[0], .chroma_detail = noise[1], .smoothness = noise[2] };
-            if (cal.parameters(size[0], size[1], &s)) |whole| {
-                var filter = whole;
-                filter.width = @intCast(cols);
-                filter.height = @intCast(rows);
-                filter.left = @intCast(left);
-                filter.top = @intCast(top);
-                pixels = try pages.buffer(allocator, [3]u16, input.len);
-                errdefer pages.discard(allocator, pixels);
-                var buffer: ?*CameraBuffer = null;
-                try colourCamera(&buffer, input, pixels, filter, cal);
-                buffer.?.release();
-            }
-        }
-        defer if (pixels.ptr != input.ptr) pages.discard(allocator, pixels);
-        for (0..source.height) |j| {
-            for (0..source.width) |i| {
-                const index = frame.sensorIndex(source.x + i, source.y + j);
-                const pixel = pixels[(index / size[0] - top) * cols + index % size[0] - left];
-                const dest = self.input[3 * (j * source.width + i) ..][0..3];
-                inline for (pixel, dest) |v, *c| c.* = @floatFromInt(v);
-            }
-        }
+        // Read the original at its own stride. Only the result needs a tile.
+        var filter = whole;
+        filter.width = @intCast(cols);
+        filter.height = @intCast(rows);
+        filter.left = @intCast(left);
+        filter.top = @intCast(top);
+        const pixels = try pages.buffer(allocator, [3]u16, cols * rows);
+        defer pages.discard(allocator, pixels);
+        var buffer: ?*CameraBuffer = null;
+        try colourCamera(&buffer, frame.colour.storage, pixels, filter, cal);
+        buffer.?.release();
+        self.copyRows(frame, pixels, cols, left, top);
     }
 };
 

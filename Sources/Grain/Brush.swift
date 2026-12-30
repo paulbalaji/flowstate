@@ -18,7 +18,7 @@ final class BrushBook: @unchecked Sendable {
 }
 
 extension MaskRecord {
-    var needsGuide: Bool { limited || book?.guided == true }
+    package var needsGuide: Bool { limited || book?.guided == true }
     mutating func readBrushes(from data: Data) throws {
         let set = try MaskSet(self)
         guard !set.newer else { return }
@@ -110,7 +110,9 @@ package final class BrushGuide: @unchecked Sendable {
 
     func bind(_ set: OpaquePointer, book: BrushBook?, live: OpaquePointer? = nil, layer: Int? = nil) throws {
         defer { withExtendedLifetime(book) {} }
-        if sg_masks_limited(set) {
+        // A single overlay only reads its own limit. While the original
+        // loads, another mask's limit must not hide this one's strokes.
+        if sg_masks_limited(set), layer == nil || rgba != nil {
             let bound = lock.withLock {
                 let before = UInt64(sg_limits_bytes(limits))
                 let ok = withPixels { pixels in

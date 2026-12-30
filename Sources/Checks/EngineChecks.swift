@@ -592,10 +592,10 @@ extension Checks {
         let files = FileManager.default
         for url in [source, copies] { try files.createDirectory(at: url, withIntermediateDirectories: true) }
         defer { try? files.removeItem(at: copies) }
-        let engine = Imaging(previews: folder, memory: 24 << 30, alone: { true })
+        let engine = Imaging(previews: folder, memory: 48 << 30, alone: { true })
         let batch = try await ImportBatch(engine: engine, destination: copies, photographer: "", library: [])
         var items = [ImportBatch.Original]()
-        for i in 0..<4 {
+        for i in 0..<6 {
             let input = source.appending(path: "\(i).dng")
             try (raw + [UInt8(i)]).write(to: input)
             guard let item = try await batch.transfer(input) else { throw Failure("Missing copy") }
@@ -611,7 +611,7 @@ extension Checks {
             return true
         }
         let changed = await batch.recheck()
-        try expect(published == [items[0].url, items[1].url, items[3].url] && changed == [items[2].url],
+        try expect(published == items.map(\.url).filter { $0 != items[2].url } && changed == [items[2].url],
                    "Copy refuses a replaced destination before admission and preserves order without the card")
     }
 
@@ -774,7 +774,7 @@ extension Checks {
             let copy = try await engine.ingest(file)
             try expect(copy.capture == photo.displayCapture && copy.displayCapture == copy.capture && copy.digest != source.digest,
                        "Add reads the corrected RAW time without a second correction")
-            let known = try await ImportedPhotos.find([file], in: [source], audit: audit, onCard: { _ in false }) { _, _ in }
+            let known = try await ImportedPhotos.find([file], in: [source], audit: audit, onCard: { _ in false }) { _, _ in }.known
             try expect(known[file]?.url == source.url, "Already in recognises the corrected RAW and its numbered copy")
             let again = try await export([copy], .raw, .number)[0]
             try expect(try again.written.count == 1 && Data(contentsOf: again.written[0]) == Data(contentsOf: file),

@@ -13,7 +13,7 @@ import SwiftUI
 ///   edited     light value and handle, a fill from the default, and the handle has left its mark
 ///   selected   a lighter grey behind the row, key or photo
 ///   current    the lightest mount, only for the photo being worked on
-///   chosen     words turn light, symbols also get the lighter grey behind them
+///   chosen     words turn light, keys also get the lighter grey behind them
 ///   focused    a light ring with a dark gap around the control
 ///   hover      one step lighter behind, larger for a handle, never the light of an edit
 enum Style {
@@ -188,7 +188,7 @@ struct FlatButtonBody<Label: View>: View {
 }
 
 /// Symbols and short words in the toolbar and panels. A chosen word turns light.
-/// A chosen symbol also gets a lighter key, since its strokes are too thin to carry the change.
+/// Symbols and adjoining choices get a lighter key as well.
 struct ToolLook<Label: View>: View {
     @Environment(\.workspaceAppearance) private var appearance
     let look: ControlLook
@@ -245,6 +245,7 @@ struct BareButtonStyle: ButtonStyle {
 struct TabRow<T: Hashable>: View {
     let items: [T]
     @Binding var selection: T
+    var keyed = false
     let title: (T) -> String
 
     var body: some View {
@@ -254,7 +255,7 @@ struct TabRow<T: Hashable>: View {
             ForEach(items, id: \.self) { item in
                 if item != items.first, !short { Spacer(minLength: 0) }
                 Button { selection = item } label: { Text(title(item)).fixedSize().padding(.horizontal, 6) }
-                    .buttonStyle(ToolButtonStyle(active: selection == item, word: true, width: nil, height: 22))
+                    .buttonStyle(ToolButtonStyle(active: selection == item, word: !keyed, width: nil, height: 22))
             }
             if short { Spacer(minLength: 0) }
         }.padding(.leading, short ? Style.axis - 6 : -6).padding(.trailing, -6)

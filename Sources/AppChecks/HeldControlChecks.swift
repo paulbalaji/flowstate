@@ -251,6 +251,42 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
         }
         preconditionFailure("\(scene.name) is not in the list")
     }
+    // Use the rows Develop actually shows. Bring up the parent amounts first
+    // and double-click them last so that the detail sliders stay enabled.
+    guard let setup = lib.active?.edits else { throw Failure("No starting photo") }
+    lib.change([first.id]) { $0.edits = $0.initialEdits }
+    for scene in scenes where mine(scene) {
+        trail.place = "returning \(scene.name) to its start"
+        if scene.name == "Glow" { lib.change([first.id]) { $0.edits.glow = setup.glow } }
+        try scene.open()
+        var moved = [Control]()
+        for up in [false, true, true] {
+            for slider in try sliders() where slider.row?.enabled == true && !moved.contains(where: { $0.name == slider.name }) {
+                let start = slider.value()
+                slider.voice?(up)
+                try update()
+                if slider.value() != start { moved.append(slider) }
+            }
+        }
+        let missed = Set(try sliders().map(\.name)).subtracting(moved.map(\.name))
+        guard missed.isEmpty else { throw Failure("Never moved: \(missed)") }
+        guard moved.isEmpty || lib.active?.developed == true else { throw Failure("Missing Develop mark for \(scene.name)") }
+        for slider in moved.reversed() {
+            try window.click(slider.from)
+            try window.click(slider.from, count: 2)
+        }
+        if scene.name == "Glow" {
+            try spoken.press("Delete Motion")
+            try update()
+            try spoken.press("Delete Bloom")
+            try update()
+        }
+        guard lib.active?.developed == false else { throw Failure("Develop mark after resetting \(scene.name)") }
+    }
+    lib.change([first.id]) { $0.edits = setup }
+    lib.selectedGlow = 3
+    lib.panels.grading = "Three-way"
+    try update()
     for photo in [second, first] {
         lib.select(photo)
         for scene in scenes {

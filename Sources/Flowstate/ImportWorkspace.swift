@@ -118,7 +118,7 @@ struct ImportMode: Equatable {
         trackable = nil
         reviewing = false
         roots = []
-        message = "Drive disconnected. Choose another source."
+        message = "Drive disconnected."
     }
 }
 
@@ -136,6 +136,7 @@ struct ImportWorkspace: View {
     @ViewState private var overPeople = false
     @ViewState private var space = [URL: CardImport.Space]()
     @ViewState private var shortage: String?
+    @ViewState private var sameDrive: String?
     @ViewState private var dropping = false
 
     private var selection: ImportSelection { draft.selection }
@@ -203,34 +204,36 @@ struct ImportWorkspace: View {
     private func estimate(_ folder: URL, to target: URL) -> some View {
         let title = "To " + target.folderLabel
         let amount = space[folder].map { estimate in
-            var parts = [(estimate.upper ? "Up to " : "") + photoCountLabel(estimate.count), size(estimate.bytes)]
-            if let free = estimate.free { parts.append(size(free) + " free") }
-            return parts.joined(separator: ", ")
+            let count = photoCountLabel(estimate.count, files: estimate.count + estimate.pairs)
+            let copies = (estimate.upper ? "Up to " : "") + count + ", " + size(estimate.bytes)
+            guard let free = estimate.free else { return copies }
+            return copies + (estimate.pairs > 0 ? "\n" : ", ") + size(free) + " free"
         } ?? "Checking…"
         return Text(title + "\n" + amount).help(target.path + "\n" + amount)
     }
 
     @ViewBuilder private var summary: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Selected " + photoCountLabel(selection.selectedCount) + (selection.selectedBytes.map { ", " + size($0) } ?? ""))
-            if let destination, let target {
+            let selected = photoCountLabel(selection.selectedCount, files: selection.selectedCount + selection.selectedPairs)
+            Text("Selected " + selected + (selection.selectedBytes.map { ", " + size($0) } ?? ""))
+            if copy, let destination, let target {
                 Text("Estimated copies").foregroundStyle(appearance.caption)
                 estimate(destination, to: target)
-                if let second = draft.second, let folder = try? CardImport.destination(in: second, photographer: subfolder) {
+                if sameDrive == nil, let second = draft.second, let folder = try? CardImport.destination(in: second, photographer: subfolder) {
                     estimate(second, to: folder)
                 }
-            } else { Text("Choose a destination folder") }
+            } else if copy { Text("Choose a destination folder") }
         }
     }
 
     /// What decides whether the copies fit.
     private struct Room: Equatable {
-        let listing: ObjectIdentifier, count: Int, bytes: Int64?, folders: [URL], subfolder: String?
+        let listing: ObjectIdentifier, mounts: Int, count: Int, bytes: Int64?, folders: [URL], subfolder: String?
     }
     private struct Listed: Equatable { let listing: ObjectIdentifier, scanning: Bool }
 
     private var room: Room {
-        Room(listing: selection.listing, count: selection.selectedCount, bytes: selection.selectedBytes,
+        Room(listing: selection.listing, mounts: draft.mounts, count: selection.selectedCount, bytes: selection.selectedBytes,
              folders: [destination, draft.second].compactMap { $0 }, subfolder: subfolder)
     }
 
@@ -251,8 +254,26 @@ struct ImportWorkspace: View {
         .padding(Style.edge)
     }
 
+    // Check hardware off the main thread, once per choice. Import checks the actual
+    // set of selected files again before it creates either destination.
+    private struct Drives: Equatable, Sendable {
+        let first: URL?, second: URL?, source: URL?, mounts: Int
+
+        @concurrent func warning() async -> String? {
+            guard let second else { return nil }
+            if let first, (try? CardImport.checkDrives(second, nil, cards: [first])) == nil {
+                return "Second copy is on the first copy’s drive. Choose another drive."
+            }
+            if let source, (try? CardImport.checkDrives(second, nil, cards: [source])) == nil {
+                return "Second copy is on the originals’ drive. Choose another drive."
+            }
+            return nil
+        }
+    }
+
     private var copyPanel: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let drives = Drives(first: destination, second: draft.second, source: draft.roots.count == 1 ? draft.source : nil, mounts: draft.mounts)
+        return VStack(alignment: .leading, spacing: 0) {
             Hairline()
             SectionTitle("Destination").accessibilityAddTraits(.isHeader).padding(.horizontal, Style.edge).frame(height: 30)
             HStack {
@@ -288,13 +309,18 @@ struct ImportWorkspace: View {
             }.padding(.horizontal, Style.edge).padding(.vertical, 8)
         }
         .background(appearance == .dark ? Color.panel : .clear)
+        .task(id: drives) {
+            sameDrive = nil
+            let warning = await CardImport.$testDrives.withValue(draft.testDrives) { await drives.warning() }
+            if !Task.isCancelled { sameDrive = warning }
+        }
         .task(id: room) {
             shortage = nil
             space = [:]
             guard let destination else { return }
             let estimates = await CardImport.$testDrives.withValue(draft.testDrives) {
                 await selection.estimate.space(selection.files, selected: selection.selectedFiles, first: destination, second: draft.second,
-                                               photographer: subfolder, known: selection.known, library: lib.photos, engine: lib.worker)
+                                               photographer: subfolder, known: selection.known, library: lib.photos, engine: lib.worker, mounts: draft.mounts)
             }
             guard !Task.isCancelled else { return }
             space = estimates
@@ -305,7 +331,7 @@ struct ImportWorkspace: View {
     /// What is still in the way of the import.
     private var obstacle: String? {
         if let message = draft.message { return message }
-        if copy, let shortage { return shortage }
+        if copy, let problem = sameDrive ?? shortage { return problem }
         if copy, available == false, destination == nil { return "Saved folder unavailable. Choose a destination." }
         if !selection.scanning && selection.selectedCount == 0 { return "Select photos to import." }
         return copy && destination != nil && target == nil ? "Enter a valid photographer folder name" : nil
@@ -360,7 +386,7 @@ struct ImportWorkspace: View {
                     }
                 }
             }.scrollBounceBehavior(.basedOnSize)
-            if copy {
+            if copy || selection.selectedPairs > 0 {
                 Hairline()
                 summary.font(.figures(Style.body)).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -370,14 +396,14 @@ struct ImportWorkspace: View {
             }
             if let obstacle {
                 Text(obstacle).lineLimit(2).truncationMode(.middle).help(obstacle)
-                    .foregroundStyle(draft.message == nil && (shortage == nil || !copy) ? appearance.caption : Color.warning)
-                    .padding(.horizontal, Style.edge)
+                    .foregroundStyle(draft.message == nil && (!copy || sameDrive == nil && shortage == nil) ? appearance.caption : Color.warning)
+                    .padding(.horizontal, Style.edge).padding(.top, 5)
             }
             Button(action: submit) {
                 Text(photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)
             }
             .buttonStyle(StudioButtonStyle(primary: true, primaryFill: appearance.primaryFill))
-            .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil)))
+            .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil || sameDrive != nil)))
             .padding(Style.edge)
         }
     }
@@ -387,14 +413,14 @@ struct ImportWorkspace: View {
             HStack(spacing: appearance.frame.divider) {
                 VStack(spacing: 0) {
                     ImportBrowser(folder: Binding(get: { draft.source }, set: { select([$0]) }), title: "Source",
-                                  importKeyboard: lib.keyboard, selected: !draft.reviewing && !draft.roots.isEmpty, other: chooseFiles, foundCard: useCard,
+                                  importKeyboard: lib.keyboard, selected: !draft.reviewing && !draft.roots.isEmpty, other: sourcePicker, foundCard: useCard,
                                   recent: lib.recentSources, sources: lib.importCards)
                     Button("Lightroom catalogue…") { projects.chooseClassic() }
                         .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).padding(.bottom, Style.edge)
                         .accessibilityLabel("Import Lightroom Catalogue…")
                 }
                 .frame(width: min(220, max(176, area.size.width * 0.16))).modifier(PanelSurface(appearance: appearance))
-                if draft.roots.isEmpty && draft.message == nil {
+                if sourcePicker == nil {
                     empty(area.size.height - 2 * appearance.frame.edge).modifier(PanelSurface(appearance: appearance, dark: .clear))
                 } else {
                     ImportGrid(selection: selection, project: projects.title, checking: draft.checking)
@@ -500,6 +526,12 @@ struct ImportWorkspace: View {
         selection.scan(roots, folderCount: folderCount, in: lib)
     }
 
+    // The empty screen has its own chooser. Keep the sidebar one after a disconnect.
+    private var sourcePicker: (() -> Void)? {
+        if draft.roots.isEmpty && draft.message == nil { return nil }
+        return chooseFiles
+    }
+
     private func chooseFiles() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -520,9 +552,11 @@ struct ImportWorkspace: View {
 
     private func submit() {
         guard !selection.scanning, selection.selectedCount > 0, lib.job == nil else { return }
-        guard !copy || destination != nil && shortage == nil else { return }
+        guard !copy || destination != nil && shortage == nil && sameDrive == nil else { return }
         CardImport.$testDrives.withValue(draft.testDrives) {
-            lib.ingest(selection.selectedFiles, destination: copy ? destination : nil, second: copy ? draft.second : nil,
+            let selected = selection.selectedFiles, partial = selection.shots.partial
+            let files = copy || partial.isEmpty ? selected : selected.filter { !partial.contains($0) }
+            lib.ingest(files, destination: copy ? destination : nil, second: copy ? draft.second : nil,
                        subfolder: subfolder,
                        listed: selection.files, known: selection.known, others: selection.others,
                        photographer: credit, reviewing: draft.reviewing, saved: saved, tracking: draft.track && !copy ? draft.trackable : nil)

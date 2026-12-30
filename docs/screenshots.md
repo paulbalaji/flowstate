@@ -169,6 +169,12 @@ The four appearances come from full window captures at 2640 × 1660, with the tw
 
 `limit-demo-original` is Golden Valley at 1200 × 800 in sRGB and `limit-demo` shows the demo as it opens. `limit-original`, `limit-gradient` and `limit-brightness` are Many Glacier at 1500 × 1000, drawn by the same code at that size: a linear gradient from 10% to 80% down the picture, Exposure −1.6, then Brightness from 72 to 100.
 
+### 0.11.2
+
+For the new title bar, capture `islands-library` and `shell-library` as above. Use All photos in import order, with the first four selected. Use lines 1, 6, 7, 4, 2, 3, 11, 10, 8, 9, 5 and 12 of `Scripts/samples.tsv` in that order. Keep the window buttons in the 1100 × 1100 phone crop at (0, 0).
+
+For `blog/0-11-2/islands.jpg`, take 400 × 224 at (0, 0) from the full Islands Library picture in 0.11.1 and the new capture. Put them side by side in sRGB with 24 pixels of #0e0e0e between them.
+
 ### Pictures on the roadmap and releases pages
 
 Show one change per version at 12∶5, from a working build, at 1320 × 550. Leave the picture out while there is nothing real to show. Save the crop as a PNG outside the site and use `sips` as above. Keep both files below 120 KB and put their size in pixels on the image. Git ignores JPEGs so that private photos stay out. Add a new public one with `git add -f` and its full name.

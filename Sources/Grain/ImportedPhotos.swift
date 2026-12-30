@@ -7,6 +7,34 @@ package enum ImportedPhotos {
     /// camera, so Import only leaves it out once it has read both.
     private static let telling = Set(Imaging.raw + ["jpg", "jpeg", "heic"])
 
+    /// Only an unambiguous RAW and JPEG share a tick. Other files with that stem stay independent.
+    package static func pair(_ files: [URL]) -> (raw: URL, jpeg: URL)? {
+        guard files.count == 2,
+              let raw = files.first(where: { Imaging.raw.contains($0.pathExtension.lowercased()) }),
+              let jpeg = files.first(where: { ["jpg", "jpeg"].contains($0.pathExtension.lowercased()) }) else { return nil }
+        return (raw, jpeg)
+    }
+
+    package struct Listing: Sendable {
+        package fileprivate(set) var known = [URL: Copy]()
+        package fileprivate(set) var jpeg = [URL: URL]()
+        /// Add needs only the missing partner. Copy still checks both destinations.
+        package fileprivate(set) var partial = Set<URL>()
+
+        package init() {}
+
+        package func pairs(in files: Set<URL>) -> Int {
+            jpeg.count { files.contains($0.key) && files.contains($0.value) }
+        }
+
+        /// A tracked review is already a fixed list. Do not read the folders again.
+        package init(review files: [URL]) {
+            for group in Dictionary(grouping: files, by: { PathKey($0.deletingPathExtension().path) }).values {
+                if let pair = ImportedPhotos.pair(group) { jpeg[pair.raw] = pair.jpeg }
+            }
+        }
+    }
+
     /// Where the project already has a photo.
     package struct Copy: Sendable, Equatable {
         package let url: URL
@@ -50,7 +78,7 @@ package enum ImportedPhotos {
     /// file that was imported.
     @concurrent package static func find(_ files: [URL], in photos: [Photo], audit: OriginalAudit, estimate: ImportEstimate = ImportEstimate(),
                                          onCard: @Sendable (URL) -> Bool = { CardImport.removable(containing: $0) != nil },
-                                         progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> [URL: Copy] {
+                                         progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> Listing {
         var names = [String: [Photo]]()
         for photo in photos where photo.virtualCopy == nil && !photo.needsDetails {
             // Copy numbers a photo if its name is taken.
@@ -66,10 +94,17 @@ package enum ImportedPhotos {
             }
         }
         var failures = [String]()
+        var listing = Listing()
         let families = try ImportBatch.families(files, failures: &failures).map { family in
             (photos: family.filter { $0.pathExtension.lowercased() != "xmp" }, sidecars: family.filter { $0.pathExtension.lowercased() == "xmp" })
-        }.filter { $0.photos.allSatisfy { !named($0).isEmpty } }
-        guard failures.isEmpty, !families.isEmpty else { return [:] }
+        }.filter { family in
+            if let pair = pair(family.photos) {
+                listing.jpeg[pair.raw] = pair.jpeg
+                return family.photos.contains { !named($0).isEmpty }
+            }
+            return family.photos.allSatisfy { !named($0).isEmpty }
+        }
+        guard failures.isEmpty, !families.isEmpty else { return listing }
         let intact = await audit.intact(families.flatMap { $0.photos.flatMap(named) })
         var folders = [URL: Bool]()
         func leaves(_ file: URL) -> Bool {
@@ -96,18 +131,20 @@ package enum ImportedPhotos {
             }
             return try? stamp.matchingOriginal(file, among: candidates.filter(\.canRecogniseRewrite))
         }
-        var found = [URL: Copy]()
         for (i, family) in families.enumerated() {
             try Task.checkCancellation()
             if i % 10 == 0 { await progress(i, families.count) }
-            var originals = [Photo]()
+            var originals = [URL: Copy]()
             for file in family.photos {
-                guard let copy = await original(of: file) else { break }
-                originals.append(copy)
+                if let copy = await original(of: file) { originals[file] = Copy(copy, of: file) }
             }
-            guard originals.count == family.photos.count, sidecars(family.sidecars, beside: originals.map(\.url)) != nil else { continue }
-            for (file, original) in zip(family.photos, originals) { found[file] = Copy(original, of: file) }
+            if originals.count != family.photos.count {
+                if pair(family.photos) != nil { listing.partial.formUnion(originals.keys) }
+                continue
+            }
+            guard sidecars(family.sidecars, beside: originals.values.map(\.url)) != nil else { continue }
+            listing.known.merge(originals) { first, _ in first }
         }
-        return found
+        return listing
     }
 }

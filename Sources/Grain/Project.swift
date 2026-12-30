@@ -461,9 +461,13 @@ package final class Project {
         package let backup: URL
         package var count: Int { slots.count }
 
+        package let backupLabel: String
+
         fileprivate init(_ notice: UpdateNotice, photos: [UpdatePhoto]) {
             previous = notice.previous
             backup = notice.backup
+            let date = try? backup.resourceValues(forKeys: [.creationDateKey]).creationDate
+            backupLabel = "Backup before update" + (date.map { " · " + $0.formatted(date: .long, time: .shortened) } ?? "")
             for (slot, (id, photo)) in photos.enumerated() {
                 if notice.rawReview.contains(id) {
                     rawReview.insert(slot)

@@ -20,6 +20,7 @@ package actor ImportEstimate {
 
     private struct Shot {
         let files: [URL], sizes: [Int64], photos: Int
+        let paired: Bool
         var first = [Copy](), second = [Copy]()
 
         func count(_ indices: [Int], among copies: [Copy], into space: inout CardImport.Space) {
@@ -31,11 +32,17 @@ package actor ImportEstimate {
                 if copy.inside, indices.allSatisfy({ copy.matches[$0] == .same || copy.matches[$0] == .absent }),
                    indices.contains(where: { $0 < photos && copy.matches[$0] == .same }) { best = copy }
             }
-            for i in indices where best?.matches[i] != .same { space.include(files[i], size: sizes[i], uncertain: uncertain) }
+            let before = space.count
+            for i in indices where best?.matches[i] != .same {
+                let photo = i < photos && (!paired || space.count == before)
+                if i < photos && !photo { space.pairs += 1 }
+                space.include(photo: photo, size: sizes[i], uncertain: uncertain)
+            }
         }
     }
 
     private var headers = [URL: Header?]()
+    private var mounts = 0
     private var folders = [URL](), shots = [Shot]()
 
     func header(_ url: URL) -> Header? {
@@ -52,11 +59,19 @@ package actor ImportEstimate {
         }
     }
 
-    private func compare(_ source: URL, size: Int64, to target: URL) -> Match {
+    private func compare(_ source: URL, size: Int64, to target: URL, digests: inout [FileStamp: String]) async -> Match {
         guard let stamp = try? FileStamp(target) else { return .absent }
         guard !stamp.placeholder, stamp.size == size else { return .different }
         if source.pathExtension.lowercased() == "xmp" { return .same }
-        guard let a = header(source), !a.time.isEmpty, let b = header(target), !b.time.isEmpty else { return .undated }
+        guard let a = header(source), !a.time.isEmpty, let b = header(target), !b.time.isEmpty else {
+            // Size alone cannot distinguish undated photos. Read a matching candidate
+            // once while preparing the folders, never on a change of tick.
+            guard let original = try? FileStamp(source), !original.placeholder else { return .undated }
+            if digests[original] == nil { digests[original] = try? await original.originalDigest(source) }
+            if digests[stamp] == nil { digests[stamp] = try? await stamp.originalDigest(target) }
+            guard let left = digests[original], let right = digests[stamp] else { return .undated }
+            return left == right ? .same : .different
+        }
         return a == b ? .same : .different
     }
 
@@ -97,14 +112,18 @@ package actor ImportEstimate {
                 index(url, backup: false)
             }
         }
+        var digests = [FileStamp: String]()
         for files in groups {
             try Task.checkCancellation()
             let sizes = files.map { (try? FileStamp($0))?.size ?? 0 }
-            var shot = Shot(files: files, sizes: sizes, photos: files.count { $0.pathExtension.lowercased() != "xmp" })
+            let originals = files.filter { $0.pathExtension.lowercased() != "xmp" }
+            var shot = Shot(files: files, sizes: sizes, photos: originals.count, paired: ImportedPhotos.pair(originals) != nil)
             let stem = files[0].deletingPathExtension().lastPathComponent.lowercased()
             for (base, backup) in locations[stem] ?? [:] {
-                let matches = files.indices.map { i in
-                    compare(files[i], size: sizes[i], to: base.appendingPathExtension(files[i].pathExtension))
+                var matches = [Match]()
+                for (file, size) in zip(files, sizes) {
+                    let target = base.appendingPathExtension(file.pathExtension)
+                    matches.append(await compare(file, size: size, to: target, digests: &digests))
                 }
                 let copy = Copy(inside: base.deletingLastPathComponent().path == targets[backup ? 1 : 0].path, matches: matches)
                 if backup { shot.second.append(copy) } else { shot.first.append(copy) }
@@ -115,19 +134,25 @@ package actor ImportEstimate {
     }
 
     package func space(_ files: [URL], selected: [URL], first: URL, second: URL?, photographer: String?,
-                       known: [URL: ImportedPhotos.Copy], library: [Photo], engine: Imaging) async -> [URL: CardImport.Space] {
+                       known: [URL: ImportedPhotos.Copy], library: [Photo], engine: Imaging, mounts: Int = 0) async -> [URL: CardImport.Space] {
         guard !files.isEmpty else { return [:] }
         do {
             let targets = try [first, second].compactMap { $0 }.map { try CardImport.destination(in: $0, photographer: photographer) }
+            // A different drive can return at the same path, even with the same filenames.
+            if self.mounts != mounts {
+                self.mounts = mounts
+                folders = []
+                headers.removeAll()
+            }
             if targets != folders {
                 let ready = try await prepare(files, first: first, second: second, targets: targets, known: known, library: library, engine: engine)
                 try Task.checkCancellation()
                 (folders, shots) = (targets, ready)
             }
-            let included = Set(selected)
+            let included = selected == files ? nil : Set(selected)
             var a = CardImport.Space(), b = CardImport.Space()
             for shot in shots {
-                var indices = (0..<shot.photos).filter { included.contains(shot.files[$0]) }
+                var indices = (0..<shot.photos).filter { included?.contains(shot.files[$0]) ?? true }
                 guard !indices.isEmpty else { continue }
                 indices += shot.photos..<shot.files.count
                 shot.count(indices, among: shot.first, into: &a)

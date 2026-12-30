@@ -84,6 +84,7 @@ private let longerChecks = [
             CFPreferencesCopyMultiple(nil, "com.paulbalaji.flowstate" as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         }
         guard keepSettings(in: root) else { throw Failure("Cannot keep the settings of a test run apart") }
+        guard checkProcessSettings() else { return 1 }
         // Projects that a check opens belong on a list of their own.
         setenv("FLOWSTATE_HOME", root.appending(path: "Home").path, 1)
         let before = saved()
@@ -93,10 +94,10 @@ private let longerChecks = [
         UserDefaults.standard.set(5, forKey: "canvasShade")
         UserDefaults.standard.synchronize()
         guard AppStorage(wrappedValue: "", marker).wrappedValue == root.lastPathComponent,
-              NSDictionary(contentsOf: root.appending(path: "Settings.plist"))?["canvasShade"] as? Int == 5, saved() == before else {
+              CFPreferencesCopyAppValue("canvasShade" as CFString, checkIdentifier(getpid()) as CFString) as? Int == 5, saved() == before else {
             throw Failure("A test run saves its settings in the user's")
         }
-        print("PASS a test run keeps its settings in its own folder")
+        print("PASS a test run has its own writable settings")
         if controls {
             Watchdog.shared.begin("Held controls")
             print(try checkHeldControls(root))
@@ -390,7 +391,10 @@ private let longerChecks = [
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
         check("New drives leave the destination folder under the pointer") { try checkFolderUnderPointer(root, source: false) }
         check("New drives leave the source folder under the pointer") { try checkFolderUnderPointer(root, source: true) }
-        check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
+        check("Import and Library count both files of a RAW and JPEG as one photo") { try checkImportPairs(root) }
+        check("Copy keeps the chosen folder, photographer and ticks across windows") { try checkImportCopy(root) }
+        check("Import refuses a copy that does not fit") { try checkImportSpace(root) }
+        check("Import opens with unreadable saved destinations") { try checkDamagedDestinations(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
         for situation in SecondDrive.allCases {
@@ -475,6 +479,7 @@ private let longerChecks = [
     check("curve and colour wheel drags stay with their photo and give the keyboard back") { try checkPhotoDrags(root) }
     check("panel eyes that always change the photo, and none where nothing would") { try checkPanelPreview(); try checkImportMode(); return true }
     check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
+    check("only edits beyond the crop mark a photo as developed") { try checkDevelopedMark(root) }
     check("spoken labels for picks, rejects, crops and edits") { try checkMarkLabels() }
     check("every mark on a photo has its own corner and stays readable, whatever the photo and the size") { try checkMarkCorners(root) }
     check("Shell recovers after a failed thumbnail and stops for a missing photo") { try checkLightRecovery() }
@@ -781,6 +786,50 @@ private func checkImportMode() throws {
         guard lib.active?.edits.turns == 1 else { throw Failure("Redo while an eye is held") }
         undo.undo()
         try ends("Undo and release", release)
+    }
+    return true
+}
+
+/// Reopen the settings Add saves for each format. The crop has a mark of its own.
+@MainActor private func checkDevelopedMark(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Developed mark")
+    let formats = Imaging.raw + ["jpg", "dng"]
+    let photos = try formats.enumerated().map { i, ext in
+        var photo = try workspacePhoto(folder.appending(path: "\(i).\(ext)"), bytes: Data([UInt8(i)]),
+                                       camera: i == formats.count - 1 ? "iPhone 18 Pro" : "")
+        photo.edits = photo.initialEdits
+        return photo
+    }
+    try Project.fixture(at: folder).save(photos)
+    let saved = try Project.fixture(at: folder).loadUpdated()
+    guard saved.count == photos.count else { throw Failure("Lost a photo on reopening") }
+    for var photo in saved {
+        guard !photo.developed, !photo.frameDescription(issue: nil, export: nil).contains("Developed") else {
+            throw Failure("An untouched \(photo.format) is marked as developed")
+        }
+        photo.edits.crop = .square
+        guard !photo.developed else { throw Failure("A crop also gets the Develop mark") }
+        var copy = photo.copyVersion()
+        if copy.isRaw { copy.edits.finishing?.chroma = 0 }
+        else { copy.edits.exposure = 1 }
+        guard copy.developed, !photo.developed else { throw Failure("Missing edit on a virtual copy") }
+        copy.edits = copy.initialEdits
+        guard !copy.developed else { throw Failure("Reset leaves the Develop mark") }
+        copy.edits.tint = 0
+        copy.edits.vibrance = 0
+        copy.edits.basic = BasicEdits()
+        copy.edits.curves = CurveEdits()
+        copy.edits.colour = ColourEdits()
+        copy.edits.colour?.mixer["Blue"] = ColourControl()
+        copy.edits.colour?.primaries["Red"] = ColourControl()
+        copy.edits.colour?.grading["Global"] = ColourControl()
+        copy.edits.colour?.grayMixer = ["Green": 0]
+        if !copy.isRaw { copy.edits.finishing = FinishingEdits() }
+        copy.edits.glow = GlowList(sg_glow_list())
+        copy.edits.masks = MaskRecord(json: #"{"version":1,"masks":[]}"#)
+        guard !copy.developed else { throw Failure("Empty settings mark a \(copy.format) as developed") }
+        copy.edits.masks = MaskRecord(json: #"{"version":1,"masks":[{"id":"own","components":[]}]}"#)
+        guard copy.developed else { throw Failure("A mask alone has no Develop mark") }
     }
     return true
 }
@@ -2269,6 +2318,7 @@ func menuStep(_ name: String) {
 /// Runs in the app that `checkAppMenu` starts. The menu bar only stays up to date while the app's own event loop goes on.
 @MainActor func checkMenu(_ projects: Projects) {
     reportCrashesHere()
+    guard checkProcessSettings() else { exit(1) }
     menuStep("Open project")
     @MainActor func wait(_ failure: @autoclosure () -> String, _ ready: @MainActor () -> Bool) async throws {
         for _ in 0..<100 {
@@ -2975,7 +3025,7 @@ private struct LateField: View {
     try open()
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: shoot])
     try waitFor("Import keeps the photos of a lost drive") { spoken.contains("Import 0 photos") && !spoken.contains("Import 3 photos") }
-    guard spoken.texts.contains("Drive disconnected. Choose another source.") || spoken.contains("Drive disconnected. Choose another source.") else {
+    guard spoken.texts.contains("Drive disconnected.") || spoken.contains("Drive disconnected.") else {
         throw Failure("Import does not say that the drive is gone")
     }
     try click("Import 0 photos")
@@ -3308,15 +3358,53 @@ private struct LateField: View {
     return true
 }
 
-@MainActor private func checkImportCopy(_ root: URL) throws -> Bool {
-    guard hasSession else { return false }
-    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Import copy", directoryHint: .isDirectory)
-    let card = base.appending(path: "Card"), full = base.appending(path: "Full card")
-    let start = base.appending(path: "Start", directoryHint: .isDirectory), picked = start.appending(path: "Picked", directoryHint: .isDirectory)
-    for folder in [card.appending(path: "DCIM"), full.appending(path: "DCIM"), picked] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
-    let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
+@MainActor private func importCopyFixture(_ base: URL) throws -> (card: URL, first: URL) {
+    let card = base.appending(path: "Card"), first = base.appending(path: "first.jpg")
+    try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
+    let jpeg = try workspaceJPEG()
     try jpeg.write(to: first)
     for i in 1...3 { try (jpeg + Data([UInt8(i)])).write(to: card.appending(path: "DCIM/\(i).jpg")) }
+    return (card, first)
+}
+
+@MainActor private func checkImportPairs(_ root: URL) throws -> Bool {
+    let base = root.resolvingSymlinksInPath().appending(path: "Pairs")
+    let card = base.appending(path: "Card"), shots = card.appending(path: "DCIM"), folder = base.appending(path: "Copies")
+    for place in [shots, folder] { try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true) }
+    try greyDNG(6000).write(to: shots.appending(path: "one.dng"))
+    try plainPicture(768, 512, white: 0.6).write(to: shots.appending(path: "one.jpg"))
+    try plainPicture(768, 512, white: 0.4).write(to: shots.appending(path: "two.jpg"))
+    let first = try cardPhoto(base.appending(path: "first.jpg"), 1)
+    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib
+    defer { stage.close() }
+    try stage.open(card, "Import 2 photos")
+    try stage.click("Copy")
+    lib.importDraft?.testDrives = [card, folder]
+    lib.importDraft?.picked = folder
+    try waitFor("No estimate") { stage.spoken.texts.contains { $0.hasPrefix("To " + folder.folderLabel + "\n2 photos") } }
+    let counts = "2 photos, 3 files"
+    let lines = stage.spoken.texts.filter { $0.contains(counts) }
+    try stage.click("one.dng + JPG")
+    guard stage.spoken.contains("Import 1 photo"), !stage.spoken.texts.contains(where: { $0.hasPrefix("Selected 1 photo, 2 files") }) else {
+        throw Failure("Unticking a pair left a file behind")
+    }
+    try stage.click("one.dng + JPG")
+    try stage.click("Import 2 photos")
+    try waitFor("Copy did not finish") { lib.job == nil && !lib.checkingOriginals }
+    lib.scope = .folder(folder.path)
+    guard lines.count == 2, lib.status.contains(counts), lib.selectionSummary.contains(counts),
+          lib.visible.count == 3, lib.tally[.all] == 3, lib.photoCount(in: folder.path) == 2 else {
+        throw Failure("Copy summary \(lines), result \(lib.status), Library \(lib.selectionSummary)")
+    }
+    return true
+}
+
+@MainActor private func checkImportCopy(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: "Import copy", directoryHint: .isDirectory)
+    let (card, first) = try importCopyFixture(base)
+    let start = base.appending(path: "Start", directoryHint: .isDirectory), picked = start.appending(path: "Picked", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
     var stage = try Stage(base.appending(path: "Project"), photo: first)
     let lib = stage.lib
     defer { stage.close() }
@@ -3362,11 +3450,23 @@ private struct LateField: View {
     try stage.click("Import 2 photos")
     try waitFor("The copy did not finish") { lib.job == nil }
     // The project already has the first one.
-    guard try Set(manager.contentsOfDirectory(atPath: picked.path)) == ["2.jpg", "3.jpg"] else {
+    guard try Set(FileManager.default.contentsOfDirectory(atPath: picked.path)) == ["2.jpg", "3.jpg"] else {
         throw Failure("Correcting the photographer's name changes where the photos go")
     }
     guard lib.status.hasPrefix("1 already in "), lib.status.hasSuffix(" · 2 photos copied and checked.") else { throw Failure("Copy does not say what it left out: \(lib.status)") }
+    return true
+}
 
+@MainActor private func checkImportSpace(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: "Import space")
+    let full = base.appending(path: "Full card"), destination = base.appending(path: "Destination")
+    for folder in [full.appending(path: "DCIM"), destination] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let first = base.appending(path: "first.jpg"), jpeg = try workspaceJPEG()
+    try jpeg.write(to: first)
+    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib
+    defer { stage.close() }
+    try lib.project.afterSaves().remember(CardImport.Destination(destination, subfolder: false), for: "")
     // A petabyte that takes no room.
     let huge = full.appending(path: "DCIM/huge.jpg")
     try jpeg.write(to: huge)
@@ -3379,8 +3479,13 @@ private struct LateField: View {
     try waitFor("Import does not say that the photos don't fit") { stage.spoken.texts.contains { $0.hasPrefix("Not enough space") } }
     try stage.click("Import 1 photo")
     guard lib.job == nil, lib.sheet == .ingest, lib.photos.count == before else { throw Failure("Import starts a copy that doesn't fit") }
+    return true
+}
 
-    // Destinations that cannot be read are no reason to keep the photographer out.
+@MainActor private func checkDamagedDestinations(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let base = root.resolvingSymlinksInPath().appending(path: "Unreadable destinations")
+    let (card, first) = try importCopyFixture(base)
     let damaged = base.appending(path: "Damaged")
     do { _ = try Project.fixture(at: damaged) }
     var db: OpaquePointer?
@@ -3833,7 +3938,7 @@ private enum SecondDrive: String, CaseIterable {
         return url
     }
     func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
-    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, upper: Bool = false, submit: Bool = false) throws {
+    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, submit: Bool = false) throws {
         try stage.open(source.deletingLastPathComponent(), photoCountLabel(new, verb: "Import"))
         try stage.click("Copy")
         lib.importDraft?.testDrives = [source, main, spare]
@@ -3849,7 +3954,7 @@ private enum SecondDrive: String, CaseIterable {
         @MainActor func matches(_ folder: URL, _ count: Int) -> Bool {
             guard let text = line(folder) else { return false }
             let number = photoCountLabel(count) + ", "
-            return text.contains((upper ? "\nUp to " : "\n") + number)
+            return text.contains("\n" + number)
         }
         guard matches(first, a), matches(second, b) else {
             throw Failure("Expected \(a) and \(b) copies, got \(line(first) ?? "none") and \(line(second) ?? "none")")
@@ -3911,7 +4016,7 @@ private enum SecondDrive: String, CaseIterable {
         try estimates(shots, selected: 5, new: 0, first: drop4, 0, second: spare4, 5)
         let gap = try copy(to: drop4, second: spare4, photos: 5, "The gap")
         guard try names(drop4).isEmpty, try names(spare4) == family, lib.photos.count == count,
-              gap == "All 5 photos copied and checked on two drives." else {
+              gap == "All 5 photos copied and checked." else {
             throw Failure("The gap: \(try names(drop4)), \(try names(spare4)), \(gap)")
         }
         try estimates(shots, selected: 5, new: 0, first: drop4, 0, second: spare4, 0)
@@ -3983,8 +4088,9 @@ private enum SecondDrive: String, CaseIterable {
         try waitFor("The undated photo was not checked") { !grid.scanning }
         guard grid.known[file]?.url == drop3.appending(path: "V.jpg"), grid.selectedCount == 0 else { throw Failure("The undated JPEG is offered again") }
         try prior.write(to: another.appending(path: "V.jpg"))
+        try estimates(undated, selected: 1, new: 0, first: drop4, 0, second: another, 0)
         try fresh.write(to: file, options: .atomic)
-        try estimates(undated, selected: 1, new: 1, first: drop4, 1, second: another, 1, upper: true, submit: true)
+        try estimates(undated, selected: 1, new: 1, first: drop4, 1, second: another, 1, submit: true)
         guard try Data(contentsOf: drop4.appending(path: "V.jpg")) == fresh,
               try Data(contentsOf: another.appending(path: "V-2.jpg")) == fresh,
               try Data(contentsOf: another.appending(path: "V.jpg")) == prior else { throw Failure("A same-size JPEG was skipped or replaced") }
@@ -4763,10 +4869,14 @@ func checkMixedDeliveries(_ root: URL) throws {
     let photo = lib.photos[1]
     try waitFor("No photo in the grid") { spoken.frame(photo.name).width > 0 }
     let tile = window.convertFromScreen(spoken.frame(photo.name)), place = CGPoint(x: tile.midX, y: tile.midY)
-    try window.click(place, modifiers: .command)
+    try window.click(place, modifiers: .command) {
+        guard lib.selected.count == 2 else { throw Failure("Command-click in Grid waited for release") }
+    }
     guard lib.selected.count == 2 else { throw Failure("Command-click in Grid did not add the second photo") }
     window.passDoubleClickTime()
-    try window.click(place)
+    try window.click(place) {
+        guard lib.selected.count == 2 else { throw Failure("A press broke up the selection before a collection drag") }
+    }
     guard lib.current == photo.id, lib.selected == [photo.id], !lib.loupe else { throw Failure("A click at \(place) does not select just that photo at once") }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: NSEvent.doubleClickInterval + 0.1))
     guard !lib.loupe else { throw Failure("One click opened Loupe") }
@@ -4777,7 +4887,9 @@ func checkMixedDeliveries(_ root: URL) throws {
     let first = "Frame 1 · " + lib.photos[0].name
     try waitFor("No first photo in the filmstrip") { spoken.frame(first).width > 0 }
     let frame = window.convertFromScreen(spoken.frame(first))
-    try window.click(CGPoint(x: frame.midX, y: frame.midY), modifiers: .shift)
+    try window.click(CGPoint(x: frame.midX, y: frame.midY), modifiers: .shift) {
+        guard lib.selected.count == 2 else { throw Failure("Shift-click in the filmstrip waited for release") }
+    }
     guard lib.selected.count == 2 else { throw Failure("Shift-click in the filmstrip did not select both photos") }
 }
 
@@ -6718,10 +6830,14 @@ private func checkImportSafety() throws -> Bool {
     lib.export(batch)
     lib.confirmReplacement()
     try waitFor("First export did not end") { lib.job == nil }
-    guard lib.exportSummary?.retry != nil else { throw Failure("Missing retry for offline source") }
+    guard lib.sheet == .export, lib.exportSummary?.retry != nil else { throw Failure("Missing retry for offline source") }
+    // Undo belongs to Library. Keep the failed batch available while restoring the original.
+    lib.showMissingExports()
     try (jpeg + [1]).write(to: source.url)
     undo.undo()
     guard try db.savedPhotos().contains(where: { $0.id == camera.id }) else { throw Failure("Undo did not restore the original") }
+    lib.showExportReport()
+    guard lib.sheet == .export, lib.exportSummary?.retry != nil else { throw Failure("Undo lost the failed batch") }
     lib.retryExport()
     lib.confirmReplacement()
     try waitFor("Retry did not end") { lib.job == nil }
@@ -7583,7 +7699,7 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
 
     init(_ view: some View, in window: NSWindow) throws {
         _ = NSApplication.shared
-        let counted = CountedHost(rootView: view.modifier(CheckAppearance()))
+        let counted = CountedHost(rootView: view.modifier(ChosenAppearance()))
         (host, layouts) = (counted, { counted.layouts })
         self.window = window
         window.isReleasedWhenClosed = false

@@ -709,6 +709,37 @@ package struct DeliveryBatch: Sendable {
     fileprivate var originals: OriginalFiles?
     package var folder: URL { location.folder }
     package let options: ExportOptions
+    fileprivate var existing = 0
+
+    /// Keep the project folder open so a drive change cannot create Exports on a different disk.
+    package struct Suggestion: Sendable {
+        private let parent: DestinationDirectory
+        package let folder: URL
+        package let new: Bool
+
+        @concurrent package static func beside(_ project: URL) async -> Self? {
+            let base = project.deletingLastPathComponent().resolvingSymlinksInPath()
+            let folder = base.appending(path: "Exports", directoryHint: .isDirectory)
+            let files = FileManager.default
+            guard files.isWritableFile(atPath: base.path), let parent = try? DestinationDirectory(base, ejectable: true) else { return nil }
+            var info = stat()
+            let new = lstat(folder.path, &info) != 0
+            guard new ? errno == ENOENT : info.st_mode & S_IFMT == S_IFDIR && files.isWritableFile(atPath: folder.path) else { return nil }
+            return Suggestion(parent: parent, folder: folder, new: new)
+        }
+
+        @concurrent package func confirm() async throws {
+            try Task.checkCancellation()
+            try parent.checkDirectory(folder.deletingLastPathComponent(), during: "export")
+            if new && mkdirat(parent.fileDescriptor, folder.lastPathComponent, 0o755) != 0 && errno != EEXIST {
+                throw Failure("Couldn’t create Exports. Choose another folder.")
+            }
+            var info = stat()
+            guard lstat(folder.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else {
+                throw Failure("The export folder has changed. Choose another folder.")
+            }
+        }
+    }
 
     // Remember the destination and choices, never a selection or an authorisation to replace files.
     package struct Previous: Codable, Sendable {
@@ -786,11 +817,31 @@ package struct DeliveryBatch: Sendable {
 
     package var pictures: [Photo] { plans.compactMap(\.proof) }
 
+    package var existingFiles: String? {
+        existing > 1 ? "\(existing.formatted()) files already exist." : nil
+    }
+
     package var warning: String? {
+        // A conflict in the first photo must not hide a failure in a later one.
+        var skipped: String?
         for plan in plans {
-            if let missing = plan.missingRaw { return missing.name + " · No RAW selected." }
+            if let missing = plan.missingRaw, skipped == nil { skipped = missing.name + " · No RAW selected." }
             for file in plan.outputs {
-                if let problem = file.problem ?? file.skip { return file.name + " · " + problem }
+                if let problem = file.problem { return file.name + " · " + problem }
+                if let reason = file.skip, reason != ExportConflict.skipped, skipped == nil { skipped = file.name + " · " + reason }
+            }
+        }
+        if let skipped { return skipped }
+        if existing > 1 {
+            switch options.conflict {
+            case .skip: return "Choose Number to keep both."
+            case .number: return "New files will be numbered."
+            case .replace: return "Review before replacing."
+            }
+        }
+        for plan in plans {
+            for file in plan.outputs {
+                if let skip = file.skip { return file.name + " · " + skip }
                 if let from = file.numberedFrom { return "Saving " + from + " as " + file.name + " to keep both." }
                 if file.replacing != nil { return file.name + " exists. Replace asks before overwriting." }
             }
@@ -1019,7 +1070,7 @@ extension Imaging {
         let folder = originals.folder
         let parent = try DestinationDirectory(folder, ejectable: true)
         let location = WriteLocation(folder)
-        var plans = initial
+        var plans = initial, existing = 0
         var checks = [(Int, Int, FileStamp, Set<String>)]()
         var reserved = originals.names.union(plans.flatMap(\.filenames).map(OriginalFiles.fold))
         for i in plans.indices {
@@ -1029,16 +1080,17 @@ extension Imaging {
             let stem = (first.name as NSString).deletingPathExtension
             var suffix = 1
             // Keep both halves of a RAW + JPEG pair together when numbering.
-            retry: while true {
+            while true {
                 try PhotoBudget.progress()
                 let base = suffix == 1 ? stem : try numbered(stem, suffix)
-                var resolved = [Delivery.Output]()
+                var resolved = [Delivery.Output](), renumber = false
                 for var output in outputs {
                     let name = base + "." + (output.name as NSString).pathExtension
                     let url = folder.appending(path: name, directoryHint: .notDirectory)
                     var info = stat()
                     let exists = lstat(url.path, &info) == 0
                     let code = errno
+                    if exists && suffix == 1 { existing += 1 }
                     if name != output.name { output.numberedFrom = output.name }
                     output.name = name
                     let original = originals.names.contains(OriginalFiles.fold(name)) ||
@@ -1052,7 +1104,7 @@ extension Imaging {
                     let occupied = exists || (suffix > 1 && reserved.contains(OriginalFiles.fold(name)))
                     switch Int(sg_delivery_conflict(options.conflict == .number, replaces,
                                                     occupied, original, !linked)) {
-                    case SG_NUMBER: suffix += 1; continue retry
+                    case SG_NUMBER: renumber = true
                     case SG_ORIGINAL: output.skip = "Original photo protected."
                     case SG_SKIP: output.skip = ExportConflict.skipped
                     case SG_LINK: output.skip = "Cannot replace links or folders."
@@ -1068,12 +1120,14 @@ extension Imaging {
                     }
                     resolved.append(output)
                 }
+                // A collision renumbers both files. Count only the names actually taken.
+                if renumber { suffix += 1; continue }
                 plans[i].outputs = resolved
                 if suffix > 1 { for output in resolved { reserved.insert(OriginalFiles.fold(output.name)) } }
                 break
             }
         }
-        return (DeliveryBatch(plans: plans, location: location, parent: parent, originals: originals, options: options), checks)
+        return (DeliveryBatch(plans: plans, location: location, parent: parent, originals: originals, options: options, existing: existing), checks)
     }
 
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions,

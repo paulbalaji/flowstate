@@ -71,13 +71,16 @@ import Grain
     }
     try waitFor("The app does not open the last project") { ProjectList(home: home).records.first?.summary?.photos == 1 }
     guard NSWorkspace.shared.frontmostApplication?.processIdentifier != running.processIdentifier else { throw Failure("The app came to the front") }
+    let name = checkIdentifier(running.processIdentifier)
+    guard CFPreferencesCopyAppValue("testRun" as CFString, name as CFString) as? String == name else {
+        throw Failure("The app does not use its own settings")
+    }
     // Quit as in the menu, so that everything it does on the way out happens.
     guard let quitting = NSRunningApplication(processIdentifier: running.processIdentifier), quitting.terminate() else { throw Failure("The app cannot be asked to quit") }
     try waitFor("The app does not quit") { !running.isRunning }
     guard running.terminationReason == .exit, running.terminationStatus == 0, said().isEmpty else {
         throw Failure("The app ended with \(running.terminationStatus). \(said())")
     }
-    guard NSDictionary(contentsOf: home.appending(path: "Settings.plist"))?["testRun"] as? Bool == true else { throw Failure("The app does not keep its settings in its home") }
     guard saved() == before else { throw Failure("The app changed the user's settings") }
 }
 
@@ -136,11 +139,11 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
     return true
 }
 
-/// The app that `checkReopening` starts. Its settings are not in its home, as in other test runs: before macOS 27, windows
-/// are kept by the identifier that this would replace.
+/// The three starts share the same bundle identifier so macOS can restore the window and settings.
 @MainActor func runWindowCheck(_ step: String) {
     guard Bundle.main.bundleIdentifier == windowIdentifier else { exit(2) }
     reportCrashesHere()
+    guard checkAppearanceSetting() else { exit(1) }
     // The setting in macOS that keeps the windows of an app that quits.
     UserDefaults.standard.set(true, forKey: "NSQuitAlwaysKeepsWindows")
     let check = WindowCheck(step), order = Flowstate.goBehind
@@ -192,18 +195,18 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
         guard done() else { throw Failure(failure) }
     }
 
-    // The bar reaches the edges in Dark and Glow. Its inset identifies Shell even on the Projects screen.
+    // The Projects screen still has the appearance’s inset when the window is minimised.
     func expect(_ appearance: WorkspaceAppearance) async throws {
-        func grip(_ view: NSView) -> WindowGrip.Grip? {
-            if let found = view as? WindowGrip.Grip { return found }
-            for child in view.subviews { if let found = grip(child) { return found } }
+        func keys(_ view: NSView) -> WorkspaceKeys.KeyView? {
+            if let found = view as? WorkspaceKeys.KeyView { return found }
+            for child in view.subviews { if let found = keys(child) { return found } }
             return nil
         }
         try await wait("The window did not follow \(appearance.rawValue) on \(step)") {
             guard let content = window?.contentView else { return false }
             content.layoutSubtreeIfNeeded()
             return UserDefaults.standard.string(forKey: ChosenAppearance.setting) == appearance.rawValue
-                && grip(content)?.bounds.width == content.bounds.width - 2 * appearance.frame.edge
+                && keys(content)?.bounds.width == content.bounds.width - 2 * appearance.frame.edge
         }
     }
 
