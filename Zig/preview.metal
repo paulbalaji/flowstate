@@ -2800,6 +2800,8 @@ kernel void finishMeter(device const uint *bins [[buffer(0)]], device const Expo
 
 // Native camera colour noise. Pool chromaticity on the same 8 x 8 grid
 // as raw_chroma, then interpolate it without moving the measured grain.
+// Keep ordinary division throughout. Approximate reciprocals can change
+// the rounded 16-bit samples in a full-size export.
 namespace cameraNoise {
 struct Filter {
     uint width, height;
@@ -2872,7 +2874,7 @@ kernel void cameraRatios(device const RGB *cells [[buffer(0)]], device RGB *rati
             float3 d = value - centre;
             float distance = total(d * d * scale);
             bool outer = abs(x-p.x) == uint(radius) || abs(y-p.y) == uint(radius);
-            float w = fast::divide(outer ? edge : 1.f, 1 + distance * distance);
+            float w = (outer ? edge : 1.f) / (1 + distance * distance);
             pooled += w * value;
             weight += w;
         }
@@ -2994,7 +2996,7 @@ kernel void cameraJoint(device const RGB *ratios [[buffer(0)]], device const RGB
             float num = dl * dl * vc + dot(diff, diff) * vl;
             float den = vl * vc;
             float den2 = den * den;
-            float w = fast::divide(36.f * den2, (36 + x * x + y * y) * (den2 + num * num));
+            float w = (36.f * den2) / ((36 + x * x + y * y) * (den2 + num * num));
             pooled += w * float3(detail[k]);
             total += w;
         }
@@ -3020,12 +3022,12 @@ inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cell
     if (highISO) {
         float3 weights = f.weights;
         float spread = total(weights * weights * noise);
-        float trust = clamp(fast::divide(2 * sum, max(1.f, total(ratio * ratio) * spread)) - 1, 0.f, 1.f);
-        float estimate = fast::divide(total(value * f.rate), max(1e-9f, total(ratio * f.rate)));
+        float trust = clamp(2 * sum / max(1.f, total(ratio * ratio) * spread) - 1, 0.f, 1.f);
+        float estimate = total(value * f.rate) / max(1e-9f, total(ratio * f.rate));
         y += (1 - trust) * (estimate - y);
     }
     float3 delta = ratio * y - value;
-    float amount = min(1.f, fast::divide(1 + f.tolerance * sum, max(1.f, total(delta * delta))));
+    float amount = min(1.f, (1 + f.tolerance * sum) / max(1.f, total(delta * delta)));
     float strength = f.strength * amount * amount;
     float3 colour = value + delta * strength;
     if (f.shadowCols) {
@@ -3045,7 +3047,7 @@ inline ushort3 restored(device const packed_ushort3 *src, device const RGB *cell
         // Keep bright points and lamps that fall inside a dark cell.
         colour = clamp(colour, 0.f, 65535.f);
         float light = total(colour * f.weights);
-        float3 power = fast::divide(value * value, noise + 1.f);
+        float3 power = value * value / (noise + 1.f);
         float fade = 1 - smoothstep(9.f, 25.f, max(max(power.x, power.y), power.z));
         float3 corrected = colour + strength * fade * (light * shadow.xyz - shadow.w * colour);
         if (light > 0 && all(corrected <= 65535.f)) colour = corrected;
