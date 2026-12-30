@@ -240,8 +240,15 @@ fn convertRow(row: []Pixel, levels: Levels) void {
             luma + cb,
         };
         for (pixel, rgb, levels.gains) |*out, code, gain|
-            out.* = @intCast(std.math.clamp(((code - levels.black) * gain) >> 10, 0, 65535));
+            out.* = @intCast(std.math.clamp(((@as(i64, code) - levels.black) * gain) >> 10, 0, 65535));
     }
+}
+
+test "CR2 reduced quarter chroma at maximum gain saturates without overflow" {
+    var row: [2]Pixel = @splat(.{ 32767, 32767, 16384 });
+    const gains = try inverseGains(&.{ 0, 16, 0, 16, 0, 16, 0, 16 }, 0);
+    convertRow(&row, .{ .gains = gains, .quarter_chroma = true });
+    try std.testing.expectEqual(@as(u16, 65535), row[0][2]);
 }
 
 test "CR2 reduced black is removed before the channel gains" {
