@@ -51,17 +51,19 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 | Ricoh GR III | 100 to 51200 | Original DNG. Excludes the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | 20, 25 and 80 in ProRAW with lossless JPEG, 1250 in ProRAW with JPEG XL, 800 to 12500 in Bayer DNG | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
 
-The development version also opens 12-bit and 14-bit NEFs from other Nikon cameras, including uncompressed, lossless and compressed files with a supported tone curve. Older files can use any of the four Bayer patterns. Uncompressed strips must be contiguous. D1X compressed photos open with square pixels. RAW Size S files use an estimated tone curve. The starting exposure accounts for High and Extra High Active D-Lighting. If optional camera settings are missing, the picture can open with a wider crop or neutral starting values. Develop marks estimated colour and exposure under **Profile**. High Efficiency and High Efficiency★ are still unsupported.
+### In development for 0.12.0
 
-**Fujifilm X-Trans RAF.** Import checks the filter pattern and data bounds, including on cameras outside the table. Develop shows “Colour and exposure are estimated.” Check fine branches and high ISO shadows at 100%. Bayer RAF files are unsupported.
+More files can open with estimated colour and exposure. Check a few photos from your camera in Develop before you import a shoot. **Profile** also says when flowstate estimated white balance on a Canon photo.
+
+- **Nikon NEF.** More 12-bit and 14-bit files open, including lossless, uncompressed and some older compressed files. Bright blue skies look less violet, including on the ZR. For High Efficiency or High Efficiency★, choose lossless compression on the camera for future photos.
+- **Canon CR2 and CR3.** More full-size RAW and C-RAW photos open, including stills from the R5, R5 C, R5 Mark II, R6 and R6 Mark II, and some reduced mRAW and sRAW CR2s. For Dual Pixel RAW, flowstate uses the main image. For a RAW burst, extract a single photo on the camera first. Check wide-angle framing and dark corners. [How Canon corrections work](docs/raw-formats.md).
+- **Fujifilm X-Trans RAF.** Check fine lines and high ISO shadows at 100%. Bayer RAF files don’t open. [RAF formats and limits](docs/raf.md).
+
+On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This step skips X-Trans, linear and reduced files. When you open an older project, flowstate saves one **before v9** backup. **After update** includes RAWs that could have changed, even when the original is offline.
+
+### Other RAW notes
 
 RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet.
-
-**Other Canon CR2 files.** This development version opens more 12-bit and 14-bit full-size RAW files. On some PowerShot files it corrects the curved black corners using the lens data in the photo. Some reduced mRAW and sRAW files also open, including older files from the EOS 5D Mark II, 50D and 1D Mark IV. Where recorded, flowstate restores the stop reserved by Highlight Tone Priority. Otherwise, Standard Auto Lighting Optimizer adds an estimated third of a stop up to ISO 800. When peripheral illumination correction was on, flowstate uses the light falloff recorded in the file where available. Check the white balance and exposure in Develop when Profile says they’re estimated.
-
-**Other Canon CR3 files.** In this development version, flowstate can also read 14-bit RAW and C-RAW stills from the EOS R5, R5 C, R5 Mark II, R6 and R6 Mark II. It uses the main image in Dual Pixel RAW. It keeps the camera’s white balance even when it has to estimate black, and restores the stop reserved by Highlight Tone Priority. It uses the sensor’s recorded white levels for brightness and ignores Auto Lighting Optimizer. Check reds and greens in Develop when Profile says colour and exposure are estimated. When peripheral illumination correction was on, flowstate uses the light falloff recorded in the file where available. It also uses recorded lens data to straighten some wide-angle photos. If it detects a dark rim without usable distortion data, it crops inside the rim. For RAW bursts, extract a single photo on the camera first.
-
-If flowstate can’t read the white balance in a CR2 or CR3, it estimates it from the photo and says so under **Profile**.
 
 On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 

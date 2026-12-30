@@ -8,7 +8,11 @@ The X-Trans RAF estimate keeps the recorded white balance and the general matrix
 
 A missing Bayer colour transform can use the general pair. Develop says “Colour and exposure are estimated.” under Profile when the reader estimated a starting value.
 
+## Other Nikon stills
+
 An NEF can open without a camera profile. Read packed samples directly, reconstruct lossless differences or apply the compressed file’s curve after prediction. Reduce medium and small images after lens correction. The mosaic directory supplies precision, Bayer order and sensor dimensions. Nikon’s records supply the active crop, black level and white balance. Where the crop is absent, use measured margins for that raster, then the whole sensor. Without a white level, use the full code range. Measure noise on the mosaic. Estimate colour with equal weights for the D850 and Z f sensor measurements at both illuminants. With a recorded nonzero black level, lift the starting curve by 1/6 EV. Otherwise keep the original exposure. With a measured nonzero black level, Normal and Auto Active D-Lighting add another quarter stop at black, fading to zero by quarter scale to preserve the sky. High and Extra High Active D-Lighting use a one-stop lift instead to recover shadows while retaining white. The Nikon ZR retains its calibrated exposure.
+
+The Sony correction moves some Nikon blues further from the Lightroom reference, while the estimated Canon CR3 matrix needs less red. Keep the three corrections separate.
 
 Both Nikon matrices leave too little green in bright blues. Before tone mapping, restore up to 3/16 of the blue excess. Use the as-shot blue level and its lead over green so that Exposure and presets cannot change the weight. The estimated matrix leaves pale blues alone until blue exceeds green by an eighth. The ZR’s adapted matrix needs a later transition to keep mid-blue skies from turning cyan.
 

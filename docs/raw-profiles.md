@@ -8,7 +8,7 @@ Check samples first. A profile can hide a decoder fault.
 
 **Bayer mosaics** go through [bayer.zig](../Zig/bayer.zig), which starts from Malvar, He and Cutler's linear interpolation (ICASSP 2004). On the Q3, ZR and R6 Mark III, lens corrections run on the sensor grid with its full margins. Crop and rotation come after them.
 
-After lens alignment, [Bayer colour reconstruction](../Zig/bayer_colour.zig) estimates colour relative to light across both phases of the mosaic. Where light reverses sharply along a row or column, it looks two pixels away because the nearest samples can share the same false colour. The estimate preserves each pixel’s light and weakens near strong colours and in noise. It needs a noise calibration. Linear and reduced RAW files skip this step.
+After lens alignment, [Bayer colour reconstruction](../Zig/bayer_colour.zig) estimates colour relative to light across both phases of the mosaic. Where light reverses sharply along a row or column, it looks two pixels away because the nearest samples can share the same false colour. The estimate preserves each pixel’s light and weakens near strong colours and in noise. It needs a noise calibration. X-Trans, linear DNG and reduced colour files skip this step, including Nikon RAW Size S, Canon mRAW and sRAW and reduced Sony ARW.
 
 - **Leica Q3.** From ISO 100 to 500 neighbours share interpolation directions. An interpolation that knows about noise fades in from ISO 800 to 3200. A code of zero is a dead pixel only if the file lists the opcode for it. The repair looks further in the last eight columns, because some files have dense strips of zeros there.
 - **Ricoh GR III.** Green in smooth areas uses differences, green at edges uses ratios, because ratios amplify noise. The masked strip is read before the digital gain, so its black stops at 1024 even when the file says more.
@@ -157,7 +157,7 @@ Of 198 controlled 0 EV exports from 99 public photos (both Canons, α7 IV and ZR
 
 - High-ISO imports miss the colour target on the Q3 and α7 IV. Stronger smoothing hid real edges on all six Q3 files. Check black subtraction and clipping on neutral first.
 - All α7 IV tuning at ISO 12800 used one lossless photo. A discarded fit passed at 0 and +1 EV in Monochrome only.
-- Cropped CR3 files and multiple exposures don't open.
+- The controlled R6 Mark III comparison requires full-size frames. The app can also open some 1.6× crops. Extract single photos from a RAW burst first.
 - [raw_rescue.py](../Scripts/raw_rescue.py) writes diagnostic mosaics only. [ZR](../Zig/dng_warp.zig) rejects the DNG version tag. [5D Mark IV](../Zig/r6_mosaic.zig) needs a tiled subimage. The script writes strips in the main image.
 - Bayer files from the iPhone, JPEG XL files and the front camera have no colour comparison.
 

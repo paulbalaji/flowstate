@@ -67,7 +67,9 @@ Version 8 uses one Colour profile for ProRAW. The upgrade reads the version 7 ma
 
 Version 8 lists finished pictures with negative Exposure in Basic or across masks with the same selection. Matching masks that cancel out are skipped even when the drive is offline. Earlier versions darkened bright skies by the same factor as shadows.
 
-The review lists RAW photos with Colour Noise on and a saved ISO of 6,400 or higher. This was the lowest ISO in the sample where more than one pixel in 1,000 changed by more than 4 of 255 levels. The estimate can miss changes at lower or unknown ISO. Every preview and reduction therefore uses the new version when redrawn. The list and backup need no original.
+The version 8 review also lists RAW photos with Colour Noise on and a saved ISO of 6,400 or higher. This was the lowest ISO in the sample where more than one pixel in 1,000 changed by more than 4 of 255 levels. The estimate can miss changes at lower or unknown ISO. Every preview and reduction therefore uses the new version when redrawn. The list and backup need no original.
+
+Version 9 covers the Nikon, Canon and Fujifilm readers and Bayer colour reconstruction. Projects keep their schema. A project can’t always distinguish a mosaic from a linear or reduced photo offline, so **After update** includes all RAWs except RAFs even with Colour Noise off.
 
 ### Saved previews
 
