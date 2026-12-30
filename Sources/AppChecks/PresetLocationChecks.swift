@@ -4,8 +4,8 @@ import Grain
 
 /// Stop before scanning if a disposable project could open the Mac's real presets.
 @MainActor func checkPresetLocations(_ root: URL) throws {
-    guard ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] != nil, Preset.defaultLocations.isEmpty else {
-        throw Failure("A test home still searches the Mac’s Adobe folders")
+    guard ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] != nil else {
+        throw Failure("No disposable home for the preset check")
     }
     let files = FileManager.default
     let inside = Projects.home.appending(path: "Test presets")

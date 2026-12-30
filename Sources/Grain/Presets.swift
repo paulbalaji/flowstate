@@ -14,9 +14,7 @@ package struct PresetScan: Sendable {
 package struct Preset: Identifiable, Sendable {
     package static let adobeSettings = URL.applicationSupportDirectory.appending(path: "Adobe/CameraRaw/Settings")
     package static let legacySettings = URL.applicationSupportDirectory.appending(path: "Adobe/Lightroom/Develop Presets")
-    package static var defaultLocations: [URL] {
-        ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] == nil ? [adobeSettings, legacySettings] : []
-    }
+    package static let defaultLocations = [adobeSettings, legacySettings]
     package static let extensions = ["xmp", "lrtemplate"]
     package private(set) var saved: SavedSettings?
     package let id: URL
@@ -72,7 +70,7 @@ package struct Preset: Identifiable, Sendable {
         case blue = "ToneCurvePV2012Blue"
     }
 
-    package static func discover(in roots: [URL] = defaultLocations, within home: URL? = nil) -> PresetScan {
+    package static func discover(in roots: [URL], within home: URL? = nil) -> PresetScan {
         // A saved location or a link inside it can also lead out of a disposable home.
         let boundary = home?.resolvingSymlinksInPath().pathComponents
         func allowed(_ url: URL) -> Bool {
