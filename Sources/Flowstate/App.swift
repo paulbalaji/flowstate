@@ -28,15 +28,10 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
 private let checkPrefix = "com.paulbalaji.flowstate.checks."
 func checkIdentifier(_ pid: pid_t) -> String { checkPrefix + String(pid) }
 
-// macOS can treat a path used as a bundle identifier as managed preferences.
-// Give every test process its own ordinary domain, before anything reads a setting.
-@MainActor func keepSettings(in folder: URL) -> Bool {
-    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let bundle = CFBundleGetMainBundle(), name = checkIdentifier(getpid())
-    (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = name
-    // A crash skips the exit handler. Keep the domains of other checks still running.
+// A crash skips the exit handler. Only remove files whose owner has finished.
+@discardableResult func cleanCheckSettings() -> URL? {
     // CFFIXED_USER_HOME changes the path Foundation reports. cfprefsd still uses the account’s home.
-    guard let home = getpwuid(getuid())?.pointee.pw_dir else { return false }
+    guard let home = getpwuid(getuid())?.pointee.pw_dir else { return nil }
     let preferences = URL(fileURLWithPath: String(cString: home)).appending(path: "Library/Preferences")
     let files = (try? FileManager.default.contentsOfDirectory(atPath: preferences.path)) ?? []
     for file in files where file.hasPrefix(checkPrefix) && file.hasSuffix(".plist") {
@@ -44,6 +39,16 @@ func checkIdentifier(_ pid: pid_t) -> String { checkPrefix + String(pid) }
               file == checkIdentifier(pid) + ".plist", kill(pid, 0) < 0, errno == ESRCH else { continue }
         unlink(preferences.appending(path: file).path)
     }
+    return preferences
+}
+
+// macOS can treat a path used as a bundle identifier as managed preferences.
+// Give every test process its own ordinary domain, before anything reads a setting.
+@MainActor func keepSettings(in folder: URL) -> Bool {
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let bundle = CFBundleGetMainBundle(), name = checkIdentifier(getpid())
+    (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = name
+    guard let preferences = cleanCheckSettings() else { return false }
     atexit_b {
         // Removing the domain here can leave an empty plist. Flush pending writes before unlinking.
         UserDefaults.standard.synchronize()

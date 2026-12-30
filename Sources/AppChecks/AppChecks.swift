@@ -76,6 +76,8 @@ func part() throws -> (index: Int, count: Int) {
 /// Three at once, since each keeps about one core busy. Every one has a home of its own.
 private func sideBySide(_ macs: [[Piece]]) -> Int32 {
     setvbuf(stdout, nil, _IOLBF, 0)
+    // macOS can write a menu process’s plist again after its exit handler has run.
+    defer { cleanCheckSettings() }
     do {
         let mine = try part()
         guard [1, macs.count].contains(mine.count) else { throw Failure("These pieces are for \(macs.count) Macs, not \(mine.count)") }
