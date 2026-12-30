@@ -5,6 +5,7 @@ import SwiftUI
 
 /// Masking from the pointer to the catalogue: what each drag, key and copy saves.
 @MainActor func checkMasks(_ root: URL) throws {
+    try checkLimitGestures(root)
     let catalogue = try Catalogue.fixture(at: root.appending(path: "Masks"))
     var photos = try (0..<3).map { try workspacePhoto(root.appending(path: "mask-\($0).jpg"), bytes: Data([UInt8($0 + 40)]), width: 600, height: 400) }
     let exposure = MaskSlider.all.first { $0.name == "Exposure" }!.id, contrast = MaskSlider.all.first { $0.name == "Contrast" }!.id
@@ -21,7 +22,7 @@ import SwiftUI
     for photo in photos { session.learnFrame(of: photo, portrait: false) }
     lib.select(photos[0])
     func fail(_ step: String) -> Failure { Failure("Masks: \(step)") }
-    func masks(_ index: Int) throws -> MaskRecord? { try catalogue.load().first { $0.id == photos[index].id }?.edits.masks }
+    func masks(_ index: Int) throws -> MaskRecord? { try catalogue.savedPhotos().first { $0.id == photos[index].id }?.edits.masks }
     func items(_ index: Int) throws -> [MaskItem] { try masks(index).map { try MaskSet($0).items(width: 600, height: 400) } ?? [] }
     func key(_ input: String, _ modifiers: NSEvent.ModifierFlags = []) throws {
         guard let action = WorkspaceShortcut.resolve(input, modifiers: modifiers, develop: lib.develop, single: true,
@@ -189,12 +190,12 @@ import SwiftUI
     var mixed = try (0..<2).map { try workspacePhoto(root.appending(path: "mixed-\($0).jpg"), bytes: Data([UInt8($0 + 60)]), width: 600, height: 400) }
     let side = MaskRecord(json: #"{"version":1,"orientation":6,"masks":[{"id":"own","name":"Own","components":[{"id":"a","shape":{"linear":{"start":[0.1,0.5],"end":[0.4,0.5]}}}]}]}"#)
     mixed[1].edits.masks = side
-    try catalogue.save(mixed)
+    try catalogue.afterSaves().save(mixed)
     let pair = try Library(catalogue: catalogue)
     for photo in mixed { pair.masks.learnFrame(of: photo, portrait: false) }
     /// Where each mask's gradient starts and ends on the picture you see.
     func places(_ index: Int) throws -> [String: [CGPoint]] {
-        guard let photo = try catalogue.load().first(where: { $0.id == mixed[index].id }), let record = photo.edits.masks else { return [:] }
+        guard let photo = try catalogue.savedPhotos().first(where: { $0.id == mixed[index].id }), let record = photo.edits.masks else { return [:] }
         return Dictionary(uniqueKeysWithValues: try MaskSet(record).items(width: 600, height: 400).map { item in
             guard let gradient = item.parts.first?.gradient, let marks = MaskFrame(photo).marks(gradient, in: size) else { throw fail("reading a place") }
             return (item.name, marks.ends)
@@ -278,4 +279,72 @@ import SwiftUI
     lib.select(photos[1])
     group { lib.paste() }
     guard try masks(1) == unchanged else { throw fail("Paste replaced another photo’s selection with Subject") }
+}
+
+/// A zero-sample Colour is a pending pick. Until the first sample the
+/// catalogue still holds Off (or the previous Brightness), even on Escape.
+@MainActor private func checkLimitGestures(_ root: URL) throws {
+    let mask = MaskRecord(json: #"{"version":1,"masks":[{"id":"shared","components":[]}]}"#)
+    let red: [Float] = [207, 35, 21], blue: [Float] = [25, 19, 201]
+    func colour(_ picks: [[Float]], _ width: Double = 50) -> MaskLimit {
+        var value = MaskLimit()
+        value.picks = picks
+        value.width = width
+        return value
+    }
+    let one = colour([red]), pair = colour([red, blue]), own = colour([blue], 72)
+    let full = colour([blue, red, blue, red, blue], 72), fewer = colour([blue, blue, red, blue], 72)
+    var light = MaskLimit()
+    light.low = 24
+    let bright = MaskLimit(), added = colour([blue, red], 72)
+    // Off, Brightness, pending Colour (0), one, five, matching last, missing mask.
+    let initial: [MaskLimit?] = [nil, light, nil, own, full, one, nil]
+    let first: [MaskLimit?] = [one, one, one, added, full, colour([red, red]), nil]
+    let removed: [MaskLimit?] = [nil, light, nil, own, fewer, one, nil]
+    let steps: [(String, MaskLimit?, MaskLimit?, [MaskLimit?])] = [
+        ("Colour from Off", nil, one, first),
+        ("Colour from Brightness", light, one, first),
+        ("pick", colour([blue]), colour([blue, red]), [nil, light, nil, added, full, colour([red, red]), nil]),
+        ("remove", pair, colour([blue]), removed),
+        ("remove last", one, nil, removed),
+        ("Off", one, nil, Array(repeating: nil, count: initial.count)),
+        ("Brightness", one, bright, [bright, light, bright, bright, bright, bright, nil]),
+    ]
+    for (step, before, after, expected) in steps {
+        let db = try Catalogue.fixture(at: root.appending(path: step))
+        let photos = try ([before] + initial).enumerated().map { i, limit in
+            var p = try workspacePhoto(root.appending(path: "sample-\(i).jpg"), bytes: Data([UInt8(i)]))
+            if i < initial.count { p.edits.masks = try MaskSet.apply(.limit(mask: 0, limit), to: mask).record }
+            return p
+        }
+        try db.save(photos)
+        let library = try Library(catalogue: db), undo = UndoManager()
+        undo.groupsByEvent = false
+        library.undo = undo
+        library.select(photos[0])
+        library.send(.develop)
+        library.selected = Set(photos.map(\.id))
+        library.autoSync = true
+        func saved() throws -> [MaskRecord?] {
+            let rows = try db.savedPhotos()
+            return photos.map { p in rows.first { $0.id == p.id }?.edits.masks }
+        }
+        let prior = try saved()
+        var edit = photos[0].edits
+        edit.masks = try MaskSet.apply(.limit(mask: 0, after), to: mask).record
+        undo.beginUndoGrouping()
+        library.saveGesture(photos[0], edit, removingLastSample: step == "remove last")
+        undo.endUndoGrouping()
+        let result = try saved()
+        for (i, wanted) in ([after] + expected).enumerated() {
+            let items = try result[i].map { try MaskSet($0).items(width: 1, height: 1) } ?? []
+            guard items.map(\.limit) == (i == initial.count ? [] : [wanted]) else {
+                throw Failure("Auto Sync \(step), photo \(i) changed the wrong samples")
+            }
+        }
+        undo.undo()
+        guard try saved() == prior else { throw Failure("Undo Auto Sync \(step)") }
+        undo.redo()
+        guard try saved() == result else { throw Failure("Redo Auto Sync \(step)") }
+    }
 }

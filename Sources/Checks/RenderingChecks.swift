@@ -537,6 +537,10 @@ extension Checks {
             try expect(prior == "2" && updated.map(\.id) == photos.map(\.id) && reopened.map(\.edits) == photos.map(\.edits) &&
                        reopened.allSatisfy { $0.renderingVersion == Rendering.current && $0.rendering?.earlier?.version == version },
                        "v\(version) preserves the offline original and its virtual copy through backup, upgrade and reopen")
+            try run(file, "UPDATE catalogue_metadata SET record='{' WHERE key='update_notice'")
+            let damaged = try Catalogue.project(file, cache: folder)
+            try expect(try damaged.loadUpdated().map(\.edits) == updated.map(\.edits) && damaged.upgrade == nil,
+                       "A damaged update notice leaves the edited photos available")
         }
     }
 

@@ -50,16 +50,16 @@ import SwiftUI
     lib.confirmSettings([.heal, .masks])
     lib.select(photos[1])
     lib.paste()
-    guard try catalogue.load()[1].edits.repairs?.count == 2 else { throw Failure("Lost or duplicated repairs") }
+    guard try catalogue.savedPhotos()[1].edits.repairs?.count == 2 else { throw Failure("Lost or duplicated repairs") }
     lib.applyPrevious()
-    let reopened = try Library(catalogue: catalogue)
+    let reopened = try Library(catalogue: catalogue.afterSaves())
     reopened.select(photos[0])
     reopened.send(.develop)
     reopened.beginSettings(.copySettings)
     reopened.confirmSettings([.heal, .masks])
     reopened.select(photos[1])
     reopened.paste()
-    let edits = try catalogue.load()[1].edits
+    let edits = try catalogue.savedPhotos()[1].edits
     guard edits.repairs?.count == 2, edits == lib.photos[1].edits, try edits.masks.map(MaskSet.init)?.items(width: 480, height: 320).count == 2 else {
         throw Failure("Previous or Paste after reopening added a repair or mask again")
     }
@@ -91,7 +91,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
 @MainActor func paint(_ lib: Library, release: Bool = true) throws {
     if !lib.masking { lib.send(.mask) }
     let session = lib.masks
-    session.learnFrame(of: lib.photos[0], portrait: false)
+    guard let active = lib.active else { throw Failure("No photo to paint") }
+    session.learnFrame(of: active, portrait: false)
     session.armBrush()
     guard session.brush.begin(CGPoint(x: 80, y: 140), in: drawingSize, erase: false, session: session) else {
         throw Failure("Could not start painting")
@@ -141,8 +142,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let other = try localLibrary(root.appending(path: "Other"))
     guard let preset = presets.scan().presets.first else { throw Failure("Missing personal preset") }
     other.apply(preset)
-    guard try other.catalogue.load()[0].edits == saved, other.error == nil else { throw Failure("Incomplete personal preset") }
-    let reopened = try Library(catalogue: lib.catalogue)
+    guard try other.catalogue.savedPhotos()[0].edits == saved, other.error == nil else { throw Failure("Incomplete personal preset") }
+    let reopened = try Library(catalogue: lib.catalogue.afterSaves())
     reopened.select(reopened.photos[0])
     reopened.send(.develop)
     guard let snapshot = reopened.active?.snapshots?.first else { throw Failure("No snapshot") }
@@ -209,7 +210,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let before = lib.active?.edits
     try paint(lib)
     lib.step(1)
-    guard lib.current == lib.photos[1].id, try lib.catalogue.load()[0].edits != before else { throw Failure("Step lost the stroke") }
+    guard lib.current == lib.photos[1].id, try lib.catalogue.savedPhotos()[0].edits != before else { throw Failure("Step lost the stroke") }
 }
 
 @MainActor func checkLateChange(_ root: URL) throws {
@@ -382,7 +383,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         undo.undo()
         let held = lib.photos.map(\.edits)
         guard held[0] != before[0], held[0].exposure == before[0].exposure, held[1] == before[1], lib.draft == nil,
-              lib.keyboard.drag == nil, try lib.catalogue.load().map(\.edits) == held else { throw Failure("Lost \(name)") }
+              lib.keyboard.drag == nil, try lib.catalogue.savedPhotos().map(\.edits) == held else { throw Failure("Lost \(name)") }
         undo.undo()
         guard lib.photos.map(\.edits) == before, !undo.canUndo else { throw Failure("Wrong Undo boundary for \(name)") }
         undo.redo()
@@ -447,7 +448,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
             undo.beginUndoGrouping()
             lib.finishAdjustment(on: lib.photos[0].id)
             undo.endUndoGrouping()
-            guard try lib.catalogue.load().map(\.edits.glow) == after else { throw Failure("Auto Sync with \(name), step \(i + 1)") }
+            guard try lib.catalogue.savedPhotos().map(\.edits.glow) == after else { throw Failure("Auto Sync with \(name), step \(i + 1)") }
             states.append(after)
             lib.autoSync = false
             guard try exports(lib, "Synced \(name) \(i)") == exports(library("Wanted \(name) \(i)", after), "Wanted \(name) \(i)") else {
@@ -457,12 +458,12 @@ private let drawingSize = CGSize(width: 480, height: 320)
         }
         for state in states.dropLast().reversed() {
             undo.undo()
-            guard try lib.catalogue.load().map(\.edits.glow) == state else { throw Failure("One Undo did not restore all photos with \(name)") }
+            guard try lib.catalogue.savedPhotos().map(\.edits.glow) == state else { throw Failure("One Undo did not restore all photos with \(name)") }
         }
         guard !undo.canUndo else { throw Failure("Extra Undo step with \(name)") }
         for state in states.dropFirst() {
             undo.redo()
-            guard try lib.catalogue.load().map(\.edits.glow) == state else { throw Failure("Redo with \(name)") }
+            guard try lib.catalogue.savedPhotos().map(\.edits.glow) == state else { throw Failure("Redo with \(name)") }
         }
     }
 }
@@ -613,5 +614,131 @@ private let drawingSize = CGSize(width: 480, height: 320)
         guard let latest else { return false }
         let final = try pictures()
         return final.count == 2 && final.allSatisfy { $0 === latest.texture } && !initial.contains { $0 === latest.texture }
+    }
+}
+
+// A drag can end on exactly the edits it last drew. Check Fit before
+// navigating, against the saved photo opened by a separate viewer.
+@MainActor func checkReleasedFit(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    // A shallow panorama still has a 2048-pixel crop and a 1024-pixel drag preview.
+    let bytes = try plainPicture(4096, 512, white: 0.55)
+    let names = ["From", "To", "Width", "Exposure", "Linear", "Radial", "Colour", "Zoom", "Crop", "Brush"]
+    let photos = try names.map { name in
+        let file = root.appending(path: "Fit " + name + ".jpg")
+        try bytes.write(to: file)
+        var photo = try workspacePhoto(file, bytes: bytes, width: 4096, height: 512)
+        photo.edits.framing = CropFraming(rect: [0.25, 0.25, 0.75, 0.75], angle: 0)
+        let limit = name == "Width" ? #"{"width":32,"count":1,"picks":[[140,140,140],[0,0,0],[0,0,0],[0,0,0],[0,0,0]]}"# : #"{"low":20,"high":86}"#
+        photo.edits.masks = MaskRecord(json: """
+        {"version":2,"masks":[{"id":"sky","limit":\(limit),"edits":{"exposure":-2},"components":[{"id":"top","shape":{"linear":{"start":[0,0],"end":[0,1]}}}]}]}
+        """)
+        if name == "Brush" { photo.edits.masks = nil }
+        if name == "Colour" {
+            photo.edits.finishing = FinishingEdits()
+            photo.edits.finishing?.chroma = 25
+        }
+        return photo
+    }
+    let db = try Catalogue.fixture(at: root.appending(path: "Released Fit"))
+    try db.save(photos)
+    let lib = try Library(catalogue: db)
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    let window = stage.window
+    let context = CIContext()
+    func pixels(_ texture: MTLTexture) throws -> Data {
+        guard let image = CIImage(mtlTexture: texture) else { throw Failure("No Fit pixels") }
+        var data = Data(count: texture.width * texture.height * 4)
+        data.withUnsafeMutableBytes { buffer in
+            if let address = buffer.baseAddress {
+                context.render(image, toBitmap: address, rowBytes: texture.width * 4, bounds: image.extent,
+                               format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            }
+        }
+        return data
+    }
+    func release(_ name: String, _ photo: Photo) throws {
+        lib.endTools()
+        lib.select(photo)
+        try nextTurn("Selecting the photo for \(name)")
+        func surface(_ view: NSView) -> PhotoSurface? {
+            if let found = view as? PhotoSurface, found.bounds.width > 400 { return found }
+            for child in view.subviews {
+                if let found = surface(child) { return found }
+            }
+            return nil
+        }
+        func fit() throws -> MTLTexture? { try surface(stage.spoken.host)?.captureTexture() }
+        if name == "Colour" {
+            window.setContentSize(CGSize(width: 1320, height: 1120))
+            lib.panels.open = ["Basic": false, "Grain": false, "Detail": true]
+            try stage.key(2, "d")
+        } else {
+            try stage.key(13, "w", .shift)
+        }
+        try waitFor("No cropped Fit before \(name)") { try fit()?.width == 2048 }
+        guard let main = surface(stage.spoken.host) else { throw Failure("No main picture") }
+        let centre = main.convert(CGPoint(x: main.bounds.midX, y: main.bounds.midY), to: nil)
+        var from = centre, to = CGPoint(x: centre.x + 30, y: centre.y + 24)
+        switch name {
+        case "Brush":
+            try stage.click("Brush")
+            try waitFor("Brush not armed") { lib.masks.brush.armed }
+        case "Crop":
+            try stage.key(15, "r")
+            try waitFor("No crop frame") { lib.crop.frame != nil }
+        case "Linear", "Radial":
+            try stage.key(46, "m", name == "Radial" ? .shift : [])
+            // The shortcut arms the tool before the photo's orientation is known.
+            try waitFor("No gradient frame") { lib.masks.pending != nil && lib.masks.frame != nil }
+        default:
+            if name == "Zoom" {
+                try stage.key(6, "z")
+                try waitFor("No 100% picture") { try lib.workspace.zoom != 0 && fit() != nil }
+            }
+            let slider = name == "Colour" ? "Colour Noise Reduction, Colour" : "Masking, " + (name == "Zoom" ? "From" : name)
+            try waitFor("No \(slider)") { stage.spoken.frame(slider).width > 0 }
+            let box = window.convertFromScreen(stage.spoken.frame(slider))
+            from = CGPoint(x: box.midX, y: box.midY)
+            to = CGPoint(x: from.x + (name == "To" ? -14 : 18), y: from.y)
+        }
+        if from == centre {
+            try waitFor("No \(name) tool on the photo") {
+                let target = window.contentView?.hitTest(centre)
+                return name == "Crop" ? target is CropPointerView : target is MaskMarksView
+            }
+        }
+        try window.send(.leftMouseDown, at: from)
+        try window.send(.leftMouseDragged, at: to)
+        switch name {
+        case "Brush": try waitFor("Brush did not draw") { lib.masks.brush.overlay != nil }
+        case "Crop": try waitFor("Crop did not move") { lib.holdingDrag }
+        case "Zoom": try waitFor("No zoomed drag") { lib.drafting }
+        default:
+            try waitFor("No draft during \(name)") { lib.drafting }
+            try waitFor("No reduced Fit during \(name)") { try fit()?.width == 1024 }
+        }
+        let draft = lib.draft
+        try window.send(.leftMouseUp, at: to)
+        if name == "Zoom" { try stage.key(6, "z") }
+        if name == "Crop" { try stage.key(36, "\r") }
+        try waitFor("No committed \(name)") { !lib.holdingDrag && lib.active?.edits != photo.edits && lib.workspace.zoom == 0 }
+        guard let saved = try db.savedPhotos().first(where: { $0.id == photo.id }), saved.edits == lib.active?.edits, draft == nil || saved.edits == draft?.edits else {
+            throw Failure("\(name) did not save the last drag")
+        }
+        let reopened = try result("Reopening \(name)") {
+            let viewer = Imaging(previews: db.previews)
+            return try await viewer.canvas(saved, revision: 0)
+        }
+        try waitFor("Fit stayed reduced after \(name)") { try fit()?.width == reopened.width }
+        guard let shown = try fit(), shown.height == reopened.height, try pixels(shown) == pixels(reopened.texture) else {
+            throw Failure("Fit after \(name) differs from the reopened photo")
+        }
+    }
+    for (name, photo) in zip(names, photos) {
+        check("Fit after \(name) matches the reopened photo") {
+            try release(name, photo)
+            return true
+        }
     }
 }

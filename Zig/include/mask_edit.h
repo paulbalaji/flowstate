@@ -7,6 +7,20 @@
 extern "C" {
 #endif
 
+typedef struct {
+    float low, high, width;
+    uint32_t count;
+    float picks[5][3];
+} sg_mask_limit;
+
+typedef struct sg_limit_cache sg_limit_cache;
+bool sg_masks_limited(const struct sg_masks *set);
+bool sg_limits_bind(struct sg_masks *set, sg_limit_cache **cache, uint32_t width, uint32_t height, const uint8_t *rgba, bool dragging);
+void sg_limits_end_drag(sg_limit_cache *cache);
+size_t sg_limits_bytes(const sg_limit_cache *cache);
+void sg_limits_release(sg_limit_cache *cache);
+bool sg_mask_pick(const sg_mask_view *, const uint8_t *rgba, sg_mask_point start, sg_mask_point end, float rgb[3]);
+
 // Reading, changing and drawing masks for the interface. Text is UTF-8,
 // not terminated and borrowed from the handle.
 typedef struct { const uint8_t *bytes; size_t count; } sg_text;
@@ -17,6 +31,7 @@ typedef struct {
     bool locked, enabled, invert;
     double amount; // 0..200
     size_t parts;
+    const sg_mask_limit *limit;
 } sg_mask_item;
 enum { SG_MASK_ADD, SG_MASK_SUBTRACT, SG_MASK_INTERSECT };
 typedef struct {
@@ -61,6 +76,7 @@ typedef enum sg_mask_action : uint32_t {
     SG_MASK_AMOUNT,     // mask, value
     SG_MASK_SLIDE,      // mask, slider, value
     SG_MASK_RESET,      // mask. Sliders and Amount
+    SG_MASK_LIMIT,      // mask, limited, limit
 } sg_mask_action;
 typedef struct {
     sg_mask_action action;
@@ -69,7 +85,8 @@ typedef struct {
     double value;
     sg_text text;
     const sg_gradient *gradient;
-    bool subject;
+    bool subject, limited;
+    sg_mask_limit limit;
 } sg_mask_change;
 
 // A book retains only immutable heads and their shared parents. The drag
@@ -116,8 +133,10 @@ int32_t sg_masks_change(const struct sg_masks *set, const sg_mask_change *change
 // mask ID, and leave the target's other masks and settings alone. Any set may
 // be NULL for no masks. Shapes keep their place on the picture you see, whichever
 // way up the files are. Status 3 means that one is from a newer version.
+// Removing the last swatch and choosing Off have identical saved records.
+// skipped_limit reports an incompatible limit once per recipient.
 int32_t sg_masks_sync(const struct sg_masks *target, const struct sg_masks *before,
-                      const struct sg_masks *after, struct sg_masks **out);
+                      const struct sg_masks *after, bool removing_last, bool *skipped_limit, struct sg_masks **out);
 
 // Add a preset's masks after the target's own (NULL for none). One that is
 // already there unchanged is not added again. They keep their place on the

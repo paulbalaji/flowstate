@@ -32,7 +32,7 @@ struct Wall: View {
                 tools.focused($onButton).padding(.horizontal, 2 * Self.edge).frame(height: Self.footer - 2)
             }
             .background(Color.panel)
-            .background(WorkspaceKeys(focus: keyboard, presenting: false, suspendHover: {}) { press($0, layout) })
+            .background(WorkspaceKeys(focus: keyboard, suspendHover: {}) { press($0, layout) })
         }
         .font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
         .disabled(projects.opening)
@@ -83,7 +83,7 @@ struct Wall: View {
             }
             Spacer(minLength: 0)
             if let library = projects.library, library.job != nil {
-                Text(library.status).lineLimit(1)
+                Text(library.progressMessage).lineLimit(1)
                 Button("Stop") { library.stopJob() }
             } else if projects.backingUp != nil { Button("Stop") { projects.stopBackup() } }
         }.buttonStyle(StudioButtonStyle())

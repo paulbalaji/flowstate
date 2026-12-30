@@ -66,7 +66,7 @@ private final class TestDrive: Sendable {
         try action()
         undo.endUndoGrouping()
     }
-    func saved(_ lib: Library) throws -> [Double] { try lib.catalogue.load().sorted { $0.url.path < $1.url.path }.map(\.edits.exposure) }
+    func saved(_ lib: Library) throws -> [Double] { try lib.catalogue.savedPhotos().sorted { $0.url.path < $1.url.path }.map(\.edits.exposure) }
     func shown(_ lib: Library) -> [Double] { lib.photos.sorted { $0.url.path < $1.url.path }.map(\.edits.exposure) }
     func expect(_ lib: Library, _ exposures: [Double], _ name: String) throws {
         let kept = try saved(lib)
@@ -105,11 +105,11 @@ private final class TestDrive: Sendable {
         // The background audit checks the files independently of the edit.
         for url in lost { try FileManager.default.removeItem(at: url) }
         drive.speak(missing: lost)
-        try waitFor("No word about the missing originals") { lib.status == "2 originals are missing. Your edits are saved." }
+        try waitFor("No word about the missing originals") { lib.progressMessage == "2 originals are missing. Your edits are saved." }
         try expect(lib, bright, "Missing originals lost Auto Sync")
         undo.undo()
         try expect(lib, all, "Undo Auto Sync after a silent drive")
-        guard !lib.status.contains("Your edits are saved") else { throw Failure("Undo kept the missing originals message") }
+        guard !lib.progressMessage.contains("Your edits are saved") else { throw Failure("Undo kept the missing originals message") }
         undo.undo()
         try expect(lib, before, "Undo Paste after a silent drive")
         undo.redo()
@@ -207,7 +207,7 @@ private final class TestDrive: Sendable {
         try FileManager.default.moveItem(at: photo.url, to: away)
         drive.speak(missing: [photo.url])
         try waitFor("No missing original after the last preset") {
-            lib.status.contains("1 original is missing. Your edits are saved.") && lib.issue(for: photo) == .offline
+            lib.progressMessage.contains("1 original is missing. Your edits are saved.") && lib.issue(for: photo) == .offline
         }
         guard lib.status.contains(notice) else { throw Failure("The drive hid “\(notice)” with “\(lib.status)”") }
         drive.speak()
@@ -235,7 +235,7 @@ private final class TestDrive: Sendable {
         // A dialogue holds the audit until after the drive has returned.
         lib.beginSettings(.copySettings)
         drive.speak(missing: [photo.url])
-        try waitFor("No word about the missing original") { lib.status == "1 original is missing. Your edits are saved." }
+        try waitFor("No word about the missing original") { lib.progressMessage == "1 original is missing. Your edits are saved." }
         try expect(lib, [0.5, 0.5], "Creating a copy lost the original’s edit")
         drive.speak()
         lib.sheet = nil
@@ -247,14 +247,25 @@ private final class TestDrive: Sendable {
     do {
         let (lib, undo, drive) = try open("Close", 1)
         defer { drive.speak(); lib.stopMonitoring() }
+        let previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
+        guard setenv("FLOWSTATE_HOME", folder.path, 1) == 0 else { throw Failure("Cannot isolate project") }
+        defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
+        let projects = Projects(library: lib)
         let photo = lib.photos[0]
         lib.select(photo)
         drive.fallSilent()
+        // The preset must wait for the rating's acknowledgement, even on a fast disk.
+        step(undo) { lib.change { $0.rating = 4 } }
         step(undo) { lib.apply(preset, to: lib.selected) }
-        guard lib.close() else { throw Failure("Cannot close") }
+        projects.open(lib.catalogue.file)
+        guard lib.closed else { throw Failure("Cannot close") }
         try FileManager.default.removeItem(at: photo.url)
         drive.speak(missing: [photo.url])
-        let reopened = try Library(catalogue: Catalogue.fixture(at: folder.appending(path: "Close")))
+        try waitFor("Reopening after the last edit") { !projects.opening }
+        guard let reopened = projects.library, reopened !== lib, reopened.photos.first?.rating == 4 else {
+            throw Failure(lib.error ?? "Reopening lost the rating")
+        }
+        projects.shown()
         reopened.startMonitoring()
         defer { reopened.stopMonitoring() }
         try waitFor("Not offline") { reopened.issue(for: photo) == .offline }
@@ -281,16 +292,35 @@ private final class TestDrive: Sendable {
         lib.select(lib.photos[0])
         lib.selectAll()
         drive.fallSilent()
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        try catalogue.saves.submit("the project") { _ in
+            guard gate.wait(timeout: .now() + 30) == .success else { throw Failure("The project drive did not return") }
+        }
         step(undo) { lib.apply(preset, to: lib.selected) }
         var answered = false
         lib.presence.ask([first]) { _ in answered = true }
         try waitFor("No first drive") { answered && drive.asked > 0 }
-        guard !lib.status.contains("Your edits are saved") else { throw Failure("Announced a partial count") }
+        guard !lib.progressMessage.contains("Your edits are saved") else { throw Failure("Announced a partial count") }
         for url in [first, second] { try FileManager.default.removeItem(at: url) }
         drive.speak(missing: [second])
-        try waitFor("No combined notice") { lib.status == "2 originals are missing. Your edits are saved." }
+        try waitFor("No combined notice while saving") { lib.progressMessage.hasPrefix("2 originals are missing.") }
+        guard lib.progressMessage == "2 originals are missing. Saving…" else { throw Failure("Before commit: \(lib.progressMessage)") }
+        gate.signal()
+        try waitFor("No combined notice") { lib.progressMessage == "2 originals are missing. Your edits are saved." }
+        let reading = DispatchSemaphore(value: 0)
+        defer { reading.signal() }
+        let read = Task {
+            try await catalogue.saves.perform { _ in _ = reading.wait(timeout: .now() + 30) }
+        }
+        try waitFor("No project read") { catalogue.saves.running }
+        guard lib.progressMessage == "2 originals are missing. Your edits are saved." else {
+            throw Failure("During read: \(lib.progressMessage)")
+        }
+        reading.signal()
+        try result("Project read did not finish") { try await read.value }
         undo.undo()
-        guard !lib.status.contains("Your edits are saved") else { throw Failure("Undo kept the notice") }
+        guard !lib.progressMessage.contains("originals are missing") else { throw Failure("Undo kept the notice") }
         try expect(lib, [0, 0], "Undo across drives")
         print("PASS one notice across drives until Undo")
     }

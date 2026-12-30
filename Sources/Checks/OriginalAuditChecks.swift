@@ -1,6 +1,8 @@
 import CryptoKit
 import Foundation
 import Grain
+import ImageIO
+import os
 
 extension Checks {
     @MainActor static func originalAuditChecks(root: URL) async throws {
@@ -9,6 +11,7 @@ extension Checks {
         let cache = folder.appending(path: "AuditCache")
         try files.createDirectory(at: cache, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
+        try await clockRecognition(folder)
         let project = folder.appending(path: "Studio.flowstate")
         let catalogue = try Catalogue.project(project, cache: folder, create: true)
         let viewer = Imaging(previews: catalogue.previews)
@@ -92,6 +95,197 @@ extension Checks {
             try await cancelled.value
             throw Failure("Cancelled audit returned a result")
         } catch is CancellationError { print("PASS cancellation stops a warm original audit") }
+    }
+
+    @MainActor private static func clockRecognition(_ folder: URL) async throws {
+        let db = try Catalogue.fixture(at: folder.appending(path: "Clock"))
+        let audit = OriginalAudit(cache: db.previews)
+        let engine = Imaging(previews: db.previews)
+        let file = folder.appending(path: "Clock.dng")
+        let original = try noisyDNG
+        var bytes = original
+        try bytes.write(to: file)
+        let photo = try await engine.ingest(file)
+        try db.save([photo, photo.copyVersion()])
+        let saved = try db.load()
+        _ = try await audit.review(saved, verifyAll: true)
+        guard let field = bytes.range(of: Data(photo.capture.utf8)), field.count == 19 else { throw Failure("Missing fixture clock") }
+        bytes.replaceSubrange(field, with: "2026:05:01 11:00:00".utf8)
+        try bytes.write(to: file, options: .atomic)
+        let changed = try await audit.review(saved, verifyAll: true)
+        try expect(changed.issues.isEmpty && changed.updates.isEmpty && saved.allSatisfy { $0.digest == photo.digest },
+                   "a different camera clock preserves the original checksum and both versions")
+        let elsewhere = folder.appending(path: "Moved")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        let moved = elsewhere.appending(path: photo.name)
+        try bytes.write(to: moved)
+        let known = try await ImportedPhotos.find([moved], in: saved, audit: audit, onCard: { _ in false }) { _, _ in }
+        try expect(known[moved]?.url == file, "Already in recognises a corrected RAW by its original checksum")
+        try FileManager.default.removeItem(at: file)
+        let matches = try await FolderRecovery.scan([photo], candidates: [moved], catalogue: saved)
+        let moves = try await VerifiedMove.verify([(photo, moved)])
+        try expect(matches.first?.candidates == [moved] && matches.first?.canReconnect == true && moves.count == 1, "Locate finds the photo after a clock change")
+        let linked = try await db.relink(photo, to: moved)
+        let files = FileManager.default
+        let output = folder.appending(path: "Delivery")
+        try files.createDirectory(at: output, withIntermediateDirectories: true)
+        func send(_ source: Photo, _ format: ExportFormat) async throws -> DeliveryReport {
+            var options = ExportOptions()
+            options.format = format
+            options.conflict = .replace
+            options.longEdge = 1024
+            let batch = try await engine.prepareExport([source], catalogue: db.load(), folder: output, options: options) {
+                try FileManager.default.removeItem(at: $0)
+            }
+            return try await engine.export(batch, journal: Catalogue.Journal(db))[0]
+        }
+        var version = linked[0]
+        TimeCorrection.shift(seconds: 3600).apply(to: &version)
+        let repeated = try await send(version, .raw)
+        let target = output.appending(path: photo.name)
+        try expect(try repeated.warnings.isEmpty && Data(contentsOf: target) == bytes, "exporting the file’s own correction is exact and silent")
+        TimeCorrection.shift(seconds: 3600).apply(to: &version)
+        let pair = try await send(version, .both)
+        try expect(pair.written.count == 2 && pair.warnings.isEmpty, "a second correction exports both files without warnings")
+        for url in pair.written {
+            guard let image = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
+                  let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any] else { throw Failure("Missing export metadata") }
+            try expect(exif[kCGImagePropertyExifDateTimeOriginal] as? String == "2026:05:01 12:00:00" &&
+                       exif[kCGImagePropertyExifSubsecTimeOriginal] as? String == "071",
+                       "a second correction keeps noon and fractions in \(url.pathExtension)")
+        }
+        // One earlier pair and older records without picture checksums.
+        // Half share a second with no settings. The others differ in ISO.
+        func clockBytes(_ count: Int) async throws -> Int {
+            var catalogue = [version]
+            var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(version)) as? [String: Any] ?? [:]
+            for i in 1..<count {
+                record["url"] = elsewhere.appending(path: "Other-\(i).dng").absoluteString
+                record["digest"] = SHA256.hash(data: Data(String(i).utf8)).map { String(format: "%02x", $0) }.joined()
+                record["dngDigest"] = nil
+                record["capture"] = i <= 151 ? "2026:05:01 08:00:00" : String(format: "2026:05:01 09:%02d:%02d", i / 60, i % 60)
+                var other = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+                if i > 151 { other.exif?.iso = 200 } else { other.exif = nil }
+                catalogue.append(other)
+            }
+            var options = ExportOptions()
+            options.format = .both
+            options.conflict = .replace
+            let total = OSAllocatedUnfairLock(initialState: 0)
+            PhotoBudget.clockBytes = { n in total.withLock { $0 += n } }
+            defer { PhotoBudget.clockBytes = nil }
+            let plan = try await engine.prepareExport([version], catalogue: catalogue, folder: output, options: options)
+            try expect(plan.replacements.count == 2, "Replace offers both files in a project of \(count)")
+            return total.withLock { $0 }
+        }
+        let small = try await clockBytes(2)
+        let large = try await clockBytes(302)
+        try expect(small == original.count && large == small,
+                   "Replace hashes one restored clock in projects of 2 and 302 (\(small) and \(large) bytes)")
+        let prior = try Data(contentsOf: target)
+        var unrelated = prior + [0]
+        unrelated[prior.count - 16] ^= 1
+        try unrelated.write(to: target, options: .atomic)
+        let foreign = try await clockBytes(302)
+        try expect(foreign == unrelated.count * 2,
+                   "Replace keeps missing settings, skips different ISO values and hashes each date once (\(foreign) bytes)")
+        try prior.write(to: target, options: .atomic)
+        let imported = try await engine.ingest(moved)
+        try files.moveItem(at: moved, to: file)
+        let found = try await VerifiedMove.verify([(imported, target)])
+        try expect(found.count == 1, "Locate recognises a correction of an imported corrected file")
+        try files.moveItem(at: file, to: moved)
+        TimeCorrection.reset.apply(to: &version)
+        let reset = try await send(version, .raw)
+        try expect(try reset.warnings.isEmpty && Data(contentsOf: target) == original, "reset restores 10:00 and leaves the conversion date alone")
+        try files.removeItem(at: target)
+        try (bytes + [0, 0]).write(to: file)
+        let other = try await engine.ingest(file)
+        let virtual = other.copyVersion()
+        try db.save([other, virtual])
+        try files.moveItem(at: moved, to: target)
+        for candidate in [version, other, virtual] {
+            let protected = try await send(candidate, .raw)
+            try expect(try protected.written.isEmpty && protected.skipped == [photo.name + " · Original photo protected."] &&
+                       Data(contentsOf: target) == bytes, "Replace protects a corrected original moved after Locate, virtual copy \(candidate.virtualCopy != nil)")
+        }
+
+        try files.removeItem(at: elsewhere)
+        do {
+            _ = try await send(virtual, .raw)
+            throw Failure("Replace accepted an offline folder")
+        } catch let failure as Failure {
+            try expect(try failure.errorDescription == "Cannot replace files because the photos in “Moved” could not be checked." &&
+                       Data(contentsOf: target) == bytes, "Replace leaves the moved original alone with the drive offline")
+        }
+        // After a DNG rewrite the accepted digest describes 11:00, while
+        // Reset still means the imported 10:00. Both versions share the file.
+        try files.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try files.moveItem(at: target, to: moved)
+        let revised = bytes + [1, 0]
+        try revised.write(to: moved, options: .atomic)
+        let review = try await audit.review(linked, verifyAll: true)
+        try expect(review.issues.isEmpty && review.updates.count == 1, "Check Originals accepts a rewritten located DNG")
+        let family = try db.acceptDNGUpdates(review.updates, for: linked)
+        for var edit in family {
+            TimeCorrection.reset.apply(to: &edit)
+            let report = try await send(edit, .raw)
+            try expect(try report.written == [target] && report.warnings.isEmpty && Data(contentsOf: target) == original + [1, 0],
+                       "Reset writes the imported clock after a DNG metadata edit")
+        }
+        var noon = revised
+        noon.replaceSubrange(field, with: "2026:05:01 12:00:00".utf8)
+        try noon.write(to: moved, options: .atomic)
+        try files.removeItem(at: target)
+        try files.moveItem(at: moved, to: target)
+        for candidate in [family[0], virtual] {
+            let protected = try await send(candidate, .raw)
+            try expect(try protected.skipped == [photo.name + " · Original photo protected."] && Data(contentsOf: target) == noon,
+                       "Replace protects a moved DNG after both a metadata edit and a clock change")
+        }
+        let recovered = try await FolderRecovery.scan([family[0]], candidates: [target], catalogue: db.load())
+        try expect(recovered.first?.canReconnect == true, "Locate recognises a new time after a DNG metadata edit")
+        let rejoined = try await db.relink(family[0], to: target)
+        let reopened = try db.load().filter { $0.url == target }
+        let accepted = SHA256.hash(data: noon).map { String(format: "%02x", $0) }.joined()
+        try expect(rejoined.count == 2 && reopened.count == 2 && (rejoined + reopened).allSatisfy {
+            $0.digest == accepted && $0.capture == photo.capture
+        }, "Locate accepts the verified DNG rewrite for both versions without changing Reset")
+        bytes[field.lowerBound] = 0x20
+        try bytes.write(to: file, options: .atomic)
+        let interrupted = try await audit.review(saved, verifyAll: true)
+        try expect(interrupted.issues[file] == .changed && interrupted.updates.isEmpty, "Check Originals flags a garbled date")
+        let broken = folder.appending(path: "Already broken.dng")
+        try bytes.write(to: broken)
+        let baseline = try await engine.ingest(broken)
+        try (bytes + [0, 0]).write(to: broken)
+        let rewritten = try await audit.review([baseline], verifyAll: true)
+        try expect(baseline.dngDigest != nil && rewritten.issues.isEmpty && rewritten.updates[broken] != nil,
+                   "a malformed clock at import still lets Check Originals recognise a rewritten DNG")
+        // A malformed primary date cannot be rewritten, even with a valid
+        // project time. Export the unmodified bytes and name the file.
+        guard var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] else {
+            throw Failure("Expected a photo record")
+        }
+        record["digest"] = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        var malformed = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
+        var raw = ExportOptions()
+        raw.format = .raw
+        raw.prefix = "Plain"
+        let plain = try await engine.deliver(raw.plan([malformed])[0], folder: output, options: raw)
+        try expect(try plain.warnings.isEmpty && plain.written.count == 1 && Data(contentsOf: plain.written[0]) == bytes,
+                   "a plain RAW without a readable date needs no clock warning")
+        TimeCorrection.shift(seconds: 60).apply(to: &malformed)
+        raw.prefix = "Fallback"
+        let fallback = try await engine.deliver(raw.plan([malformed])[0], folder: output, options: raw)
+        try expect(try fallback.written.count == 1 && fallback.warnings == ["Fallback-0001.dng couldn’t take the corrected time. Exported an unchanged copy."] &&
+                   Data(contentsOf: fallback.written[0]) == bytes, "an unsafe date yields a named, unchanged copy")
+        bytes.replaceSubrange(field, with: "2026:05:01 11:00:00".utf8)
+        bytes[bytes.endIndex - 16] ^= 1
+        try bytes.write(to: file, options: .atomic)
+        let damaged = try await audit.review(saved, verifyAll: true)
+        try expect(damaged.issues[file] == .changed && damaged.updates.isEmpty, "a changed clock never hides a changed picture byte")
     }
 
     @MainActor private static func dngAuditChecks(_ template: Photo, folder: URL) async throws {

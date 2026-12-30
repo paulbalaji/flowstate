@@ -311,7 +311,7 @@ pub fn parse(bytes: []const u8) !Input {
     };
     const tiled = try raw.matches(259, &.{7});
     const reduced = tiled and try raw.matches(262, &.{6});
-    const bits = if (reduced) blk: {
+    var bits = if (reduced) blk: {
         if (!try raw.matches(258, &.{ 15, 15, 15 }) or !try raw.matches(277, &.{3}) or
             !std.mem.eql(u8, try raw.read(33422, 1, 4), "\xff\xff\xff\xff")) return error.UnsupportedArw;
         break :blk @as(u16, 15);
@@ -320,12 +320,20 @@ pub fn parse(bytes: []const u8) !Input {
             !std.mem.eql(u8, try raw.read(33422, 1, 4), "\x00\x01\x01\x02")) return error.UnsupportedArw;
         break :blk tiff.short(try raw.read(258, 3, 1), .little);
     };
-    if (!reduced and bits != 14 and bits != 12 and !(bits == 8 and try raw.matches(259, &.{32767}))) return error.UnsupportedArw;
     const w: u32 = tiff.short(try raw.read(256, 3, 1), .little);
     const h: u32 = tiff.short(try raw.read(257, 3, 1), .little);
     if (w < 32 or w % 2 != 0 or h < 16 or h % 2 != 0 or @as(usize, w) * h > 80_000_000 or
         try long(raw, 254) != 0 or tiff.short(try raw.read(278, 3, 1), .little) != h or
         !try raw.matches(284, &.{1}) or !try raw.matches(33421, &.{ 2, 2 })) return error.UnsupportedArw;
+
+    if (bits == 0xffff) {
+        // ARW2 packets store one byte per site at either capture depth.
+        // Require the full 14-bit white as well as the exact packet layout.
+        if (length != w * h or !try raw.matches(259, &.{32767}) or
+            !try raw.matches(0x7000, &.{2}) or !try raw.matches(50717, &.{white})) return error.UnsupportedArw;
+        bits = 14;
+        estimated = true;
+    } else if (!reduced and bits != 14 and bits != 12 and !(bits == 8 and try raw.matches(259, &.{32767}))) return error.UnsupportedArw;
 
     var scratch: [16384]u8 = undefined;
     const inline_levels = raw.find(0x7310) != null or raw.find(0x7313) != null or raw.find(50717) != null;
@@ -629,6 +637,27 @@ test "Sony pair strip must agree with its row width" {
 
 test "Sony packet strip must agree with its row width" {
     try checkStripWidth(2, 128);
+}
+
+test "Sony packet strip with unknown depth needs exact length and 14-bit white" {
+    var data: [416 + 128 * 96 + 1]u8 = @splat(0);
+    data[0..416].* = fixture();
+    tiff.field(&data, 142, .little, 256, 3, 1, 128);
+    tiff.field(&data, 154, .little, 257, 3, 1, 96);
+    tiff.field(&data, 274, .little, 278, 3, 1, 96);
+    tiff.field(&data, 286, .little, 279, 4, 1, 128 * 96);
+    std.mem.writeInt(u32, data[408..412], 80, .little);
+    std.mem.writeInt(u32, data[412..416], 80, .little);
+    try std.testing.expect(!(try parse(&data)).estimated);
+    tiff.field(&data, 358, .little, 258, 3, 1, 0xffff);
+    const input = try parse(&data);
+    try std.testing.expect(input.estimated and input.layout == .compressed);
+    try std.testing.expectEqual(white, input.white_level);
+    for ([_]usize{ 174, 246, 294, 354 }) |i| {
+        data[i] ^= 1;
+        try std.testing.expectError(error.UnsupportedArw, parse(&data));
+        data[i] ^= 1;
+    }
 }
 
 test "Sony readable strips survive missing optional metadata and complete trailing padding" {

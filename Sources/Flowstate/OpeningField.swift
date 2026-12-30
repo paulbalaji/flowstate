@@ -7,10 +7,10 @@ struct OpeningField: NSViewRepresentable {
     @Binding var editing: Bool
     var placeholder = ""
     var path = false
-    var requested = true
-    var ready: ((NSTextView) -> Void)?
+    let request: WorkspaceKeys.Typing?
     var submit: (() -> Void)?
     var cancel: (() -> Void)?
+    var endEditing: ((String) -> Void)?
 
     func makeNSView(context: Context) -> Field {
         let field = Field(string: text)
@@ -27,12 +27,12 @@ struct OpeningField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: Field, context: Context) {
-        let ask = requested && field.owner?.requested != true
+        let ask = request != nil && field.owner?.request !== request
         field.owner = self
         field.isEnabled = context.environment.isEnabled
         field.placeholderString = placeholder
         field.textColor = NSColor(path && !editing ? Color.clear : Color.ink)
-        if field.stringValue != text { field.stringValue = text }
+        if (field.currentEditor() as? NSTextView)?.hasMarkedText() != true, field.stringValue != text { field.stringValue = text }
         if ask { field.takeKeys() }
     }
 
@@ -41,18 +41,19 @@ struct OpeningField: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if owner?.requested == true { takeKeys() }
+            if owner?.request?.pending == true { takeKeys() }
         }
 
         func takeKeys() {
             guard window != nil else { return }
             DispatchQueue.main.async { [weak self] in
-                guard let self, let window, isEnabled, owner?.requested == true else { return }
+                guard let self, let window, let request = owner?.request, request.pending else { return }
+                defer { request.cancel() }
+                guard isEnabled else { return }
                 if currentEditor() == nil {
                     guard !(window.firstResponder is NSTextView), window.makeFirstResponder(self) else { return }
                 }
-                guard let editor = currentEditor() as? NSTextView, editor === window.firstResponder else { return }
-                owner?.ready?(editor)
+                request.deliver(to: self)
             }
         }
 
@@ -68,6 +69,7 @@ struct OpeningField: NSViewRepresentable {
 
         func controlTextDidEndEditing(_ notification: Notification) {
             owner?.editing = false
+            owner?.endEditing?(stringValue)
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {

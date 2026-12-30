@@ -25,13 +25,13 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 **Try a preset.** Rest the pointer on a Lightroom preset to preview it. Click the arrow to see which settings flowstate adapts or skips. Colour and Monochrome work without Lightroom, but colours and preset effects can differ.
 
-**Check the shortcuts.** ⇧⌘E opens Export in flowstate. Edits save automatically in the project. ⌘S won’t write them to a sidecar.
+**Check the shortcuts.** ⇧⌘E opens Export in flowstate. Edits save automatically in the background. Undo works while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If you’re naming a snapshot or collection, the name stays in the field until you can save it. If saving fails, reconnect the drive or make space and choose **Try Again**. **Quit Without Saving** loses unsaved edits. ⌘S won’t write them to a sidecar.
 
 ## Before you rely on it
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Project…** for your edits and collections.
 - **Export any versions you want to keep before updating.** A backup preserves your edits, but an update can change how they look. If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
-- **Check your camera and file type below.** Other Bayer and linear DNGs can also open. For Sony ARW, choose the original α7 or α7 IV.
+- **Check your camera and file type below.** Other Bayer and linear DNGs can also open. The next release adds more Sony ARWs.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
 - **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
 
@@ -82,15 +82,16 @@ The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 whe
 
 **Other DNGs (experimental, unreleased).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The original α7 calibration applies to ARW only. A DNG made from that camera uses the calibration in the file.
 
-**Other Sony ARWs (planned).** Import currently offers ARWs from the original α7 and α7 IV only. We’re checking colour on other models.
+**Other Sony ARWs (experimental, unreleased).** Add and Copy can open RAW files from more Sony cameras. Develop estimates their colour. Check exposure on a few photos before editing a whole shoot. A readable preview alone does not mean the RAW can be opened.
 
 ## Choose a profile in Develop
 
 In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos start in Colour. Press V to switch between the two. Older black and white edits open in Monochrome and other edits open in Colour.
 
 - A RAW photo can take a few seconds to open. If a saved preview matches your profile and RAW settings, you can see slider changes on it while you wait. At 100%, the preview stays enlarged until fine detail is ready. Temp and Tint wait unless you have already set them.
+- **Auto** white balance measures the whole photo, even after you crop, straighten or turn it.
 - The eyedropper (W) sets the Temp and Tint that make the area you click neutral. If none can, it says why and changes nothing.
-- **Auto** exposure aims for a mid-tone average and holds back when highlights would clip. It changes only Exposure, while Lightroom’s Auto also moves other sliders.
+- **Auto** exposure measures the area inside the crop. It aims for a mid-tone average and holds back when highlights would clip. It changes only Exposure, while Lightroom’s Auto also moves other sliders.
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
@@ -176,11 +177,15 @@ Press **C** in Library to compare up to six selected photos. With one selected, 
 - Z or Space switches between Fit and 100%. Wait for the loading label to clear before judging focus.
 - Drag or press Shift with an arrow key to pan together. Press K to move one photo, then K again to keep that offset as you pan together. G returns to Grid.
 
-If two cameras disagree on the time, right-click selected photos and choose **Adjust Capture Time…**. The correction stays in the project, and JPEG and TIFF exports include it. Original files keep the time the camera wrote.
+If two cameras disagree on the time, right-click selected photos and choose **Adjust Capture Time…**. The correction stays in the project and travels with exported JPEGs and TIFFs. From 0.11.0, RAW copies carry the time you corrected too. Your originals don’t change.
 
 ### Use the keyboard
 
-If an error interrupts your typing, press Esc to return to the same field and selection. You can keep typing straight away.
+Press Return to rename the selected mask and start typing straight away. Press Return again to save or Esc to cancel. Switching masks, changing photos and returning to Library also save the name.
+
+If an error interrupts your typing, press ⌘C to copy the message or Esc to close it. The field keeps your selection and any letter you’re composing. You can keep typing or use Backspace straight away.
+
+If a background save fails, finish the drag. Your change stays on screen, including on the other photos in Auto Sync. Reconnect the drive or make space, then press Return for **Try Again**. If you confirmed **Create** for a new project, it opens once the current project is saved. Esc leaves the message open. **Quit Without Saving** loses all unsaved changes.
 
 On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. Press again to bring them back. Click a slider’s name, then use Tab and Shift-Tab to move between sliders. Tab after the last slider returns to the photo. To reach every control without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. Tab then always moves between controls.
 
@@ -199,6 +204,10 @@ Return applies the crop and Escape cancels it. Moving to another photo or tool, 
 ### Heal, masks, Glow and Transform
 
 Press ⇧W for **Masking**. Press M and drag for a linear gradient or ⇧M for a radial one. Choose **Subject** to select the foreground on this Mac. Add, subtract or intersect selections under the mask, then set its sliders. On a RAW photo, Exposure in a mask adds to Exposure in Basic before highlights roll off. On JPEG, HEIC, PNG and TIFF photos, lowering Exposure in either place deepens mid-tones and keeps more colour in bright skies. Small changes leave white clouds bright. Pull the slider further to darken them too. O shows the overlay, ↑ and ↓ move through the list and Delete removes the selected part. Sync and Paste leave the destination’s masks alone if the source includes Subject.
+
+In the 0.11.0 build, **Limit to** narrows the selected mask. For bright clouds above trees, draw a gradient and choose **Brightness**. Raise **From** until the trees drop out. Lower **To** to leave the brightest spots alone.
+
+For **Colour**, click or drag across the photo to sample up to five colours. You can also move the sample point with the arrow keys and press Return. Shift takes bigger steps. Click a swatch to remove it. **Width** sets how close a match has to be. **Off** removes the limit and keeps the mask. Exposure and white balance leave the selection in place.
 
 Choose **Brush** to paint. Adjust Size with `[` and `]`, or hold Shift with those keys to change Feather. Flow sets how much a stroke adds. Turn on Follow edges for a clear boundary such as a skyline. On a RAW photo the brush follows the original edges, even after noise reduction or Heal. Hold Option to erase from the selected brush. Esc discards the current stroke and Undo removes one finished stroke at a time.
 
@@ -220,6 +229,8 @@ In Develop, **Previous** (⌥⌘V) applies the previous photo’s settings to th
 
 With Auto Sync on, each photo keeps its own mask parts. Adding a part puts it last on each matching mask. **Subtract** takes it out of that photo’s selection and **Intersect** keeps only the overlap. Moving or deleting a part affects just that part. Older imports numbered masks from the start of each preset, so they sync only while the masks still match.
 
+Auto Sync changes **From**, **To** or **Width** only on masks using the same kind of limit. The first colour you pick also switches matching masks to **Colour**. A mask already on **Colour** keeps its samples and **Width** and adds the new sample if there’s room. Removing one takes out the same colour, leaving at least one sample on the other photos. Choose **Off** to remove the limit on all matching masks. The status bar names photos that skipped a limit.
+
 **Match Total Exposures** (⌥⇧⌘M) evens out a sequence using shutter speed, aperture and ISO. It skips photos with missing data or whose Exposure would pass ±5, and cannot account for changing light. One Undo restores the whole batch.
 
 ### Choose grain
@@ -234,13 +245,13 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
-Export checks every folder in the project to protect your originals. It waits for a sleeping drive even if you haven’t selected any photos on it.
+A stalled read in Develop lets exports from other drives continue when memory allows. Export can write new files while another drive sleeps. A matching filename can still make it wait. Before replacing a file, flowstate checks every project folder to protect your originals.
 
 In 0.10.0, when you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies saved as new files can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
 
 From 0.8.0, export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.
 
-Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace skips a moved or linked original if its contents still match the project. For other files, Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
+Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace protects moved originals, including RAWs with a corrected clock and DNGs with supported metadata changes. It checks linked originals again even if the target folder moved after confirmation. For other files, Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
 
 Under Metadata, click Credit to set the photographer, copyright and keywords for a selection. JPEGs and TIFFs include them by default if a selected photo has a credit or copyright.
 
@@ -249,7 +260,8 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - Set a prefix and starting number, or keep the original names. By default, existing files are skipped.
 - Set the long edge. Smaller photos are not enlarged. With **Grain** on, a tight crop can grow to fit the requested size within the original frame. Full size keeps the crop’s own dimensions. Grain looks finer in smaller exports and stays the same size and strength when you crop at a fixed output size.
 - Set a size limit in KB. The app lowers quality to as little as 10% to fit. If that is not enough, the photo fails and its dimensions stay the same.
-- JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank. RAW copies keep any location or edits already in the file. With **Original RAW**, tick **Include corrected capture time** to save a correction inside a DNG copy or in an XMP file beside another RAW copy. The original stays untouched.
+- JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank.
+- From 0.11.0, **Original RAW** and **JPEG + RAW** put the time shown in Library in the RAW copy, even after you change or reset a correction. Each virtual copy carries its own time. Location and embedded edits stay in the file. If flowstate can’t verify the change, it exports an exact copy and names the photo in the summary. If the time already matches, the copy is identical to the original.
 - JPEGs put transparent areas on white and keep full colour resolution even with a file size limit. New exports start at 80%. Saved settings and presets keep their quality. Double-click the slider to reset it. Try 70% for smaller files or 92% for fine detail. At 100%, flowstate still uses the Mac’s highest JPEG quality.
 - For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
 - In **After export**, show the new JPEGs or TIFFs in Finder or open them together in an app you choose. Check its save settings first. It may change those files.
@@ -282,7 +294,7 @@ Before updating an older project, flowstate saves a dated backup beside it, such
 
 In the next release, projects from 0.9.0 and 0.10.0 will update in one step, with one **before v8** backup. **After update** lists darkened JPEG, HEIC, PNG and TIFF photos and RAW photos with Colour Noise on at ISO 6,400 or higher. This estimate can include photos that barely change and miss others, especially when ISO is unknown. The list is ready even if the drive is away. Each virtual copy counts separately.
 
-If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. The review follows moved originals and keeps the remaining photos if you remove one. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
+If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. If the notice itself is damaged, the project opens without it. The review follows moved originals and keeps the remaining photos if you remove one. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
 **After update** also lists iPhone ProRAW photos that used the previous Colour profile, including those with a snapshot that used it. Projects from before 0.10.0 can include Bayer DNGs in this list because they didn’t record the difference. To see the old colours, open a copy of the backup in your previous version of flowstate.
 
@@ -376,7 +388,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **Unreleased** · [Original Sony α7](https://github.com/paulbalaji/flowstate/issues/157). Check the colour on a few photos before editing a whole shoot.
+- **Unreleased** · [Original Sony α7](https://github.com/paulbalaji/flowstate/issues/157) and [more Sony ARWs](https://github.com/paulbalaji/flowstate/issues/127). Check the colour on a few photos before editing a whole shoot.
 - **[0.10.0](https://flowstate.rocks/blog/0-10-0/), latest** · 29 December 2026 · Start editing the first photo after Copy while the rest open. [Check fine detail](https://github.com/paulbalaji/flowstate/issues/140) at 100% as you drag Grain or Colour Noise on a RAW. [ProRAW photos from the iPhone 18 Pro](https://github.com/paulbalaji/flowstate/issues/149) start closer to the phone’s picture. Existing edits and snapshots keep their colours. Export shows which [drive](https://github.com/paulbalaji/flowstate/issues/144) it’s waiting for.
 - **[0.9.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.9.0)** · 29 December 2026 · [One bar](https://github.com/paulbalaji/flowstate/issues/152) for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. RAWs keep up while you drag Colour under Noise Reduction.
 - **[0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1)** · Scrolling or opening Projects while photos load no longer freezes flowstate.
@@ -394,7 +406,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142), **Limit to** for masks and [opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127), starting with DNG. Dark stays the default.
+- **0.11.0, planned** · An optional [Glass theme](https://github.com/paulbalaji/flowstate/issues/142), [Limit to for masks](https://github.com/paulbalaji/flowstate/issues/52) and [opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127), starting with DNG. Dark stays the default.
 - **0.12.0, planned** · More Canon, Nikon and Fujifilm RAWs and a Sky mask. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. A small neural network for noise reduction needs real photos to train on. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 

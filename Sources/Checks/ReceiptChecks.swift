@@ -77,10 +77,20 @@ extension Checks {
             let reports = try await engine.export(stale, journal: journal)
             let report = reports[0]
             try expect(try report.written == [file] && report.replaced[file] != nil && stale.retry(reports) == nil &&
-                       report.recordFailures.count == 1 && Data(contentsOf: file) != Data([5]) &&
+                       report.warnings.count == 1 && Data(contentsOf: file) != Data([5]) &&
                        !FileManager.default.fileExists(atPath: reserved.path),
                        "a failed receipt keeps the finished replacement and recovery location out of retry")
         }
+
+        // The failed receipt owns the head of the save queue. Retry it
+        // after the reader lets go, without replacing the delivered file.
+        try expect(catalogue.saves.failure != nil, "a failed receipt waits for retry")
+        let published = try FileStamp(file)
+        catalogue.saves.retry()
+        try await catalogue.saves.drain()
+        let retried = try await receipts(file, in: catalogue)
+        try expect(try FileStamp(file) == published && retried.first?.edits == delivered,
+                   "retry records the receipt without republishing the file")
 
         // A previously removed original returns after replacement was confirmed.
         try fixture(at: file, stripes: true)

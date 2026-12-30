@@ -21,3 +21,6 @@ export fn sg_brush_submit(_: *anyopaque) bool {
     return false;
 }
 export fn sg_metal_lend(_: *anyopaque, _: *const anyopaque) void {}
+export fn sg_limit_render(_: *anyopaque, _: *?*anyopaque, _: *const anyopaque, _: u32, _: *const anyopaque, _: usize, _: u32, _: u32) bool {
+    return false;
+}

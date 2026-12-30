@@ -46,7 +46,7 @@ import Grain
             if stays { try stage.key(36, "\r") }
         }
         try waitFor("The active turn was lost after \(way)") { lib.photos[1].edits.turns == 1 || lib.error != nil }
-        let screen = lib.photos.map(\.edits.turns), saved = try catalogue.load().map(\.edits.turns)
+        let screen = lib.photos.map(\.edits.turns), saved = try catalogue.savedPhotos().map(\.edits.turns)
         let expected = ["Auto Sync off", "One"].contains(way) ? [0, 1, 0] : way == "Select All" ? [1, 1, 1] : [1, 1, 0]
         guard screen == expected, saved == screen else {
             throw Failure("After \(way), expected \(expected), saw \(screen), saved \(saved)")

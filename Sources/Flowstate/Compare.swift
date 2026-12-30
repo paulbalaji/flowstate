@@ -153,6 +153,7 @@ extension Library {
             update = { $0.rating = Int(sg_next_rating(Int32(clamping: $0.rating), Int32(delta))) }
         default: return false
         }
+        guard !catalogue.saves.paused else { return true }
         if let comparison {
             mark(update, on: selected)
             if advance && error == nil {

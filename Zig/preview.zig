@@ -783,6 +783,7 @@ const Tables = extern struct {
     neutral: sdr.Linear,
     red: [2]f32,
     soften_green: u32,
+    estimated_arw: u32,
     warm_cast: f32,
     dng_shoulder: f32,
     dng_weight: f32,
@@ -900,6 +901,7 @@ pub const Preview = struct {
         }
         for (&t.red, job.red) |*v, c| v.* = @floatCast(c);
         t.soften_green = @intFromBool(job.soften_green);
+        t.estimated_arw = @intFromBool(job.estimated_arw);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,
@@ -1538,6 +1540,7 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
     var plan = Plan{};
     defer plan.masks.deinit();
     if (options.develop) |settings| try plan.masks.encode(settings.*, frame.width, frame.height, frame.meter);
+    if (plan.masks.list.items.len != 0) plan.masks.list.items[0].origin = .{ @intCast(rect.x), @intCast(rect.y) };
     const bytes = plan.masks.bytes();
     var y: usize = 0;
     while (y < h) : (y += 256) {
@@ -1893,6 +1896,7 @@ fn checkReducedColour(model: @FieldType(raw.Prepared, "model"), profile: @import
     const pixels = [_][3]f32{
         .{ 6500, 22000, 6400 },
         .{ 7000, 4063, 1638 },
+        .{ 3000, 1200, 600 },
         @splat(0),
         .{ 335, 690, 432 },
         .{ 5111.5, 12456.25, 16789.75 },
@@ -2432,6 +2436,13 @@ test "native profile keeps sensor order through the final short tile and stops b
         for (expected, output) |a, b| {
             for (a, b) |x, y| try std.testing.expectApproxEqAbs(x, y, 0.00002);
         }
+        // A crop still samples the gradient at its full-photo coordinates.
+        const crop = region.Rect{ .x = 1, .y = 238, .width = 5, .height = 19 };
+        try profileRect(&frame, options, output[0 .. crop.width * crop.height], crop, false);
+        for (0..crop.height) |y| for (0..crop.width) |x| {
+            const pixel = expected[(y + crop.y) * w + x + crop.x];
+            for (pixel, output[y * crop.width + x]) |a, b| try std.testing.expectApproxEqAbs(a, b, 0.00002);
+        };
     };
     const Stop = struct {
         var polls: usize = 0;

@@ -1,6 +1,5 @@
 import Foundation
 import GrainZig
-import ImageIO
 import os
 
 package struct Failure: LocalizedError {
@@ -330,12 +329,6 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     }
     package var format: String { url.pathExtension.uppercased() }
 
-    /// The camera's own time stays in `capture`, even where ImageIO prefers the one in the metadata.
-    mutating func takeCorrection(_ time: String, from data: Data) {
-        if let original = Self.rawTime(data)[kCGImagePropertyExifDateTimeOriginal] { capture = original }
-        if !capture.isEmpty, time != capture { correctedCapture = time }
-    }
-
     // Relinking can change the source URL between an edit and its undo or redo.
     package func restoringChanges(from snapshot: Photo) -> Photo {
         var restored = snapshot
@@ -354,8 +347,6 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
                 restored.photographer = artist
             }
             restored.correctable = correctable
-            // A time can only be corrected here once it is known, so this one came with the file.
-            if snapshot.capture.isEmpty { restored.correctedCapture = correctedCapture }
             restored.requiresLensWarp = requiresLensWarp
             restored.nefWarpChecked = nefWarpChecked
             restored.picture = picture
@@ -401,6 +392,32 @@ package struct RelinkIndex {
 package final class Catalogue {
     private let db: OpaquePointer
     private let location: WriteLocation
+    @MainActor package private(set) lazy var saves = Saves(self)
+
+    func saveBatch(_ changes: ArraySlice<Saves.Change>, token: String, retry: Bool) throws {
+        guard let first = changes.first else { return }
+        var name = first.name
+        do {
+            guard let openedIdentity, (try? FileStamp(file))?.identity == openedIdentity else {
+                throw Failure("The project was moved or disconnected.")
+            }
+            let result = sg_catalogue_begin_batch(db, retry ? token : nil)
+            guard result >= 0 else { throw failure() }
+            defer { sg_catalogue_cancel_batch(db) }
+            guard (try? FileStamp(file))?.identity == openedIdentity, atOriginalPath else {
+                throw Failure("The project was moved or disconnected.")
+            }
+            if result == 1 { return }
+            for change in changes {
+                name = change.name
+                try change.write(self)
+            }
+            try check(sg_catalogue_saved(db, token))
+        } catch {
+            throw Failure("Couldn’t save \(name). " + error.localizedDescription)
+        }
+    }
+
     private var closeInBackground = false
     var atOriginalPath: Bool { sg_catalogue_at_path(db) }
     package let previews: URL
@@ -464,9 +481,9 @@ package final class Catalogue {
     package private(set) var upgrade: Upgrade?
 
     package func dismissUpgrade() throws {
-        guard upgrade != nil else { return }
+        // The notice read at open cannot tell us whether a batch committed.
+        // Deleting it again after a rollback is safe.
         try check(sg_catalogue_dismiss_update(db))
-        upgrade = nil
     }
 
     /// A disposable project shared by checks and local tools.
@@ -660,8 +677,8 @@ package final class Catalogue {
         } else {
             guard let rows = sg_catalogue_update_notice(db) else { throw failure() }
             defer { sg_catalogue_rows_close(rows) }
-            if let data = try next(rows) {
-                upgrade = Upgrade(try JSONDecoder().decode(UpdateNotice.self, from: data), photos: photos)
+            if let data = try next(rows), let notice = try? JSONDecoder().decode(UpdateNotice.self, from: data) {
+                upgrade = Upgrade(notice, photos: photos)
             }
         }
         closeInBackground = true
@@ -703,7 +720,7 @@ package final class Catalogue {
         }
     }
 
-    // Undo and History store the same references as the photo JSON.
+    // Photo and export records store brush references in JSON.
     // Resolve their nodes from this project before displaying or saving.
     package func restoreMasks(in photo: inout Photo) {
         restoreMasks(in: &photo.edits)
@@ -840,12 +857,11 @@ package final class Catalogue {
         try save([photo], admission: "")
     }
 
-    package func saveMarks(_ marks: [Photo.Mark], in photos: [Photo], at slots: [Int]) throws {
-        precondition(marks.count == slots.count)
+    package func saveMarks(_ marks: [Photo.Mark], in photos: [Photo]) throws {
+        precondition(marks.count == photos.count)
         try check(sg_catalogue_begin_marks(db))
         defer { sg_catalogue_rollback(db) }
-        for (slot, mark) in zip(slots, marks) {
-            let photo = photos[slot]
+        for (photo, mark) in zip(photos, marks) {
             let key = try photo.checkedKey()
             try check(sg_catalogue_put_mark(db, key, Int64(mark.rating), mark.flag.rawValue))
         }
@@ -927,10 +943,12 @@ package final class Catalogue {
         // latest families and recheck, without keeping a transaction open.
         while true {
             try Task.checkCancellation()
+            try await saves.drain()
             let revision = sg_catalogue_changes(db)
             let records = try relinkRecords(moves, relocation: relocation)
             try await Self.checkFiles(moves, relocation: relocation)
             try Task.checkCancellation()
+            try await saves.drain()
             if revision == sg_catalogue_changes(db) {
                 return try writeRelinks(moves, records: records, relocation: relocation)
             }
@@ -1006,6 +1024,12 @@ package final class Catalogue {
                 if let details = move.details {
                     family[i] = details.restoringChanges(from: family[i])
                     completed = String(decoding: try JSONEncoder().encode(family[i]), as: UTF8.self)
+                } else if let digest = move.revisedDigest {
+                    // Accept the verified DNG rewrite with the move. Keep the
+                    // imported time and every edit, including concurrent ones.
+                    family[i].digest = digest
+                    let fields = ["url": move.destination.absoluteString, "digest": digest]
+                    completed = String(decoding: try JSONEncoder().encode(fields), as: UTF8.self)
                 }
                 try check(sg_catalogue_relink_photo(db, oldID, family[i].catalogueKey, move.destination.absoluteString, completed))
             }
@@ -1120,59 +1144,72 @@ extension Catalogue {
             try await originals.checking(keys.split(separator: 0).map { String(decoding: $0, as: UTF8.self) }, replacing: replacing)
         }
 
-        func isOriginal(_ url: URL, replacing: Bool = false) async throws -> Bool {
+        func isOriginal(_ url: URL, replacing: FileStamp.Identity? = nil) async throws -> Bool {
             let folder = url.deletingLastPathComponent()
             while true {
                 guard !closed else { throw CancellationError() }
-                let current = try catalogue.revision()
+                let current = try await catalogue.saves.perform { try $0.revision() }
+                guard !closed else { throw CancellationError() }
                 let cached = originals?.folder == folder
                 if cached, revision == current, let originals {
-                    if replacing {
-                        let refreshed = try await originals.refreshed()
-                        guard !closed else { throw CancellationError() }
-                        guard try catalogue.revision() == current else { continue }
-                        self.originals = refreshed
-                        return refreshed.names.contains(OriginalFiles.fold(url.lastPathComponent))
-                    }
-                    return originals.names.contains(OriginalFiles.fold(url.lastPathComponent))
+                    let name = url.lastPathComponent, key = OriginalFiles.fold(name)
+                    if replacing == nil, originals.deferred[key] == nil { return originals.names.contains(key) }
+                    let checked = if let replacing { try await originals.refreshed(protecting: replacing) }
+                    else { try await originals.reserving([name]) }
+                    guard !closed else { throw CancellationError() }
+                    guard try await catalogue.saves.perform({ try $0.revision() }) == current else { continue }
+                    self.originals = checked
+                    return checked.names.contains(key)
                 }
-                guard let rows = sg_catalogue_query_originals(catalogue.db) else { throw catalogue.failure() }
-                let snapshot: Data
-                do {
+                let snapshot = try await catalogue.saves.perform { db in
+                    guard let rows = sg_catalogue_query_originals(db.db) else { throw db.failure() }
                     defer { sg_catalogue_rows_close(rows) }
-                    guard let bytes = try catalogue.next(rows) else { throw catalogue.failure() }
-                    snapshot = bytes
+                    guard let bytes = try db.next(rows) else { throw db.failure() }
+                    return bytes
                 }
                 // Ratings and edits leave the paths unchanged. Only regroup
                 // originals when catalogue keys change.
                 if !cached || snapshot != keys {
                     let base = originals.flatMap { $0.folder == folder ? $0 : nil } ?? OriginalFiles(in: folder)
-                    originals = try await Self.inspect(snapshot, using: base, replacing: replacing)
+                    originals = try await Self.inspect(snapshot, using: base, replacing: replacing != nil)
                     keys = snapshot
                 }
                 revision = current
             }
         }
 
+        func exportSource(_ digest: String) async -> String? {
+            try? await catalogue.saves.perform { catalogue in
+                guard let record = try catalogue.records(digest: digest).first else { return nil }
+                return record.ownerDigest ?? record.photo.digest
+            }
+        }
+
         func record(_ source: Photo, options: ExportOptions, digest: Data,
-                    filename: String, bytes: Int, picture: Data?) throws {
+                    filename: String, bytes: Int, picture: Data?) async throws {
+            // A published file still needs its receipt if the edits queue filled.
+            while catalogue.saves.paused { try await catalogue.saves.drain() }
             guard !closed else { throw CancellationError() }
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            func json(_ value: some Encodable) throws -> String {
-                String(decoding: try encoder.encode(value), as: UTF8.self)
+            try catalogue.saves.submit("the record for " + filename) { catalogue in
+                try catalogue.recordExport(source, options: options, digest: digest, filename: filename, bytes: bytes, picture: picture)
             }
-            let photo = ExportRecord.Source(url: source.url, virtualCopy: source.virtualCopy, digest: source.digest,
-                                            filename: filename, bytes: bytes, picture: picture)
-            let db = catalogue.db
-            let current = sg_catalogue_changes(db)
-            defer { withExtendedLifetime(source.edits.masks?.book) {} }
-            try digest.withUnsafeBytes { raw in
-                try catalogue.check(sg_catalogue_record_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
-                                                             Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress, source.edits.masks?.book?.handle))
-            }
-            // Recording an export cannot change any original path.
-            if revision == current { revision = sg_catalogue_changes(db) }
+            try await catalogue.saves.drain()
+        }
+    }
+
+    private func recordExport(_ source: Photo, options: ExportOptions, digest: Data,
+                              filename: String, bytes: Int, picture: Data?) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        func json(_ value: some Encodable) throws -> String {
+            String(decoding: try encoder.encode(value), as: UTF8.self)
+        }
+        let photo = ExportRecord.Source(url: source.url, virtualCopy: source.virtualCopy, digest: source.digest,
+                                        filename: filename, bytes: bytes, picture: picture)
+        defer { withExtendedLifetime(source.edits.masks?.book) {} }
+        try digest.withUnsafeBytes { raw in
+            try check(sg_catalogue_record_export(db, source.catalogueKey, json(photo), json(source.edits), json(options),
+                                                         Int64(Rendering.current), raw.bindMemory(to: UInt8.self).baseAddress, source.edits.masks?.book?.handle))
         }
     }
 
@@ -1192,9 +1229,15 @@ extension Catalogue {
 }
 
 extension Catalogue {
-    package func acceptOrientation(_ update: OriginalAudit.Orientation, for family: [Photo]) throws -> [Photo] {
+    fileprivate func acceptOrientation(_ update: OriginalAudit.Orientation, for family: [Photo]) throws {
         let keys = try JSONEncoder().encode(family.map(\.catalogueKey))
         try check(sg_catalogue_orientation(db, String(decoding: keys, as: UTF8.self), update.digest, String(update.value)))
+    }
+}
+
+extension Catalogue.Saves {
+    package func orientation(_ update: OriginalAudit.Orientation, for family: [Photo]) throws -> [Photo] {
+        try submit(update.url.lastPathComponent) { try $0.acceptOrientation(update, for: family) }
         return family.map { photo in
             var result = photo
             result.exifOrientation = update.value
@@ -1202,30 +1245,62 @@ extension Catalogue {
             return result
         }
     }
+    // The audit may have finished while the writer was busy. Recheck the
+    // file before accepting its digest, then treat a disconnect like any
+    // other original going offline after an edit.
+    @concurrent package static func verifyDNG(_ updates: [URL: OriginalAudit.Update]) async throws {
+        try Catalogue.checkFiles(updates)
+    }
 
-    package func acceptDNGUpdates(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {
-        try check(sg_catalogue_begin_dng(db))
-        defer { sg_catalogue_rollback(db) }
-        var changes = family
-        for i in changes.indices {
-            let photo = changes[i]
-            guard let update = updates[photo.url], photo.digest == update.old, !photo.needsDetails,
-                  update.new == update.old || photo.dngDigest == update.picture else { throw Failure.changedOriginal }
-            try check(sg_catalogue_update_dng(db, photo.catalogueKey, update.old, update.new, update.picture))
-            changes[i].digest = update.new
-            changes[i].dngDigest = update.picture
-        }
+    package func dng(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {
+        guard let first = family.first else { return [] }
+        let changes = try Catalogue.updated(updates, family)
+        try submit(first.name) { try $0.writeDNG(updates, family) }
+        return changes
+    }
+}
+
+extension Catalogue {
+    fileprivate static func checkFiles(_ updates: [URL: OriginalAudit.Update]) throws {
         for update in updates.values {
             if let stamp = update.stamp, try FileStamp(update.url) != stamp { throw Failure.changedOriginal }
+        }
+    }
+
+    fileprivate static func updated(_ updates: [URL: OriginalAudit.Update], _ family: [Photo]) throws -> [Photo] {
+        try family.map { photo in
+            guard let update = updates[photo.url], photo.digest == update.old, !photo.needsDetails,
+                  update.new == update.old || photo.dngDigest == update.picture else { throw Failure.changedOriginal }
+            var result = photo
+            result.digest = update.new
+            result.dngDigest = update.picture
+            return result
+        }
+    }
+
+    package func acceptDNGUpdates(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {
+        let changes = try Self.updated(updates, family)
+        try Self.checkFiles(updates)
+        try writeDNG(updates, family)
+        return changes
+    }
+
+    fileprivate func writeDNG(_ updates: [URL: OriginalAudit.Update], _ family: [Photo]) throws {
+        try check(sg_catalogue_begin_dng(db))
+        defer { sg_catalogue_rollback(db) }
+        for photo in family {
+            guard let update = updates[photo.url] else { throw Failure.changedOriginal }
+            try check(sg_catalogue_update_dng(db, photo.catalogueKey, update.old, update.new, update.picture))
         }
         try check(sg_catalogue_commit(db))
         for update in updates.values where update.old != update.new {
             NSLog("DNG metadata %@ %@ -> %@", Date().description, update.old, update.new)
         }
-        return changes
     }
 
     @MainActor package func reviewClassic(_ file: URL, existing: [Photo]) async throws -> ClassicImport {
+        try await saves.beginExclusive()
+        defer { saves.endExclusive() }
         guard let rows = sg_catalogue_classic_ids(db) else { throw failure() }
         struct Entry: Decodable {
             let id: String
@@ -1260,6 +1335,8 @@ extension Catalogue {
 
     @MainActor package func importClassic(_ plan: ClassicImport, progress: (Int) -> Void) async throws {
         try Task.checkCancellation()
+        try await saves.beginExclusive()
+        defer { saves.endExclusive() }
         let count = Int64(plan.photos.count)
         guard plan.count > 0 else { return }
         try check(sg_catalogue_begin_classic(db, count))

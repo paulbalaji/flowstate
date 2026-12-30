@@ -50,7 +50,7 @@ package struct OriginalSearch {
 extension Catalogue.Journal {
     package func findOriginal(_ url: URL, in photos: [Photo], engine: Imaging) async throws -> OriginalSearch {
         let (stamp, digest) = try await engine.identify(url)
-        var records = try catalogue.records(digest: digest)
+        var records = try await catalogue.saves.perform { try $0.records(digest: digest) }
         let exact = !records.isEmpty
         var candidates = [Photo]()
         var image: CGImage?
@@ -59,7 +59,7 @@ extension Catalogue.Journal {
             guard let picture = Picture(thumbnail) else { throw Failure("Could not compare this picture.") }
             image = thumbnail
             candidates = try await engine.similarPhotos(picture, in: photos)
-            records = try catalogue.records(picture: picture)
+            records = try await catalogue.saves.perform { try $0.records(picture: picture) }
         }
         try Task.checkCancellation()
         let owners = Set(records.map { PathKey($0.owner) })

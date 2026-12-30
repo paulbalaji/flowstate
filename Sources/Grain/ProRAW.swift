@@ -8,10 +8,16 @@ import ImageIO
 extension Imaging {
     static let originalLimit = 256 << 20
 
-    package static func dngDigest(_ url: URL, _ data: Data) -> String? {
+    package static func dngDigest(_ url: URL, _ data: Data, checking photo: Photo? = nil) -> String? {
         guard url.pathExtension.lowercased() == "dng", data.count <= originalLimit else { return nil }
+        // ImageIO can turn a blank digit into zero at import. A date that
+        // still reads exactly as it did then need not have been well formed.
+        var checkClock = false
+        if let photo, photo.hasRawClock {
+            checkClock = Photo.rawCapture(data) != nil || details(url, bytes: data)?.capture != photo.capture
+        }
         var result = [UInt8](repeating: 0, count: 32)
-        guard data.withUnsafeBytes({ sg_dng_digest($0.baseAddress?.assumingMemoryBound(to: UInt8.self), data.count, &result) })
+        guard data.withUnsafeBytes({ sg_dng_digest($0.baseAddress?.assumingMemoryBound(to: UInt8.self), data.count, checkClock, &result) })
         else { return nil }
         return result.map { String(format: "%02x", $0) }.joined()
     }
@@ -31,7 +37,7 @@ extension Imaging {
 
     static func verifyOriginal(_ photo: Photo, _ raw: Data) throws {
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-        guard digest == photo.digest else { throw Failure.changedOriginal }
+        guard photo.matchesAcceptedBytes(raw, hash: digest) else { throw Failure.changedOriginal }
         try Task.checkCancellation()
         if photo.isRaw { recordBaseline(photo, raw) }
     }
@@ -41,7 +47,8 @@ extension Imaging {
             photo.verifiedOrientation(Photo.orientation(source))?.publish()
         }
         if photo.dngDigest == nil, let baseline = dngDigest(photo.url, raw) {
-            NotificationCenter.default.post(name: OriginalAudit.baseline, object: OriginalAudit.Update(photo, photo.digest, baseline, nil))
+            let update = OriginalAudit.Update(photo, photo.digest, baseline, nil)
+            NotificationCenter.default.post(name: OriginalAudit.baseline, object: update)
         }
     }
 

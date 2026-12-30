@@ -100,7 +100,7 @@ struct Dialog: View {
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button(sheet == .removePhoto ? "Remove" : "Save") {
                 submit(plan)
-            }.buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction).disabled(!valid(plan))
+            }.buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction).disabled(lib.catalogue.saves.paused || !valid(plan))
         }
     }
 
@@ -137,7 +137,7 @@ struct Dialog: View {
             switch sheet {
             case .ingest, .classicImport, .perspective, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: EmptyView()
             case .snapshot:
-                StudioField("Snapshot name", text: $name).onAppear { name = lib.snapshotName }
+                StudioField("Snapshot name", text: $name, request: lib.sheetField).onAppear { name = lib.snapshotName }
             case .removePhoto:
                 if lib.sheetSource?.virtualCopy != nil {
                     Text("This removes only this copy, its snapshots and its export history.")
@@ -147,10 +147,10 @@ struct Dialog: View {
                     Text("This removes the photo, \(detail)snapshots and export history from the project but keeps the original file on disk.")
                 }
             case .album, .rename:
-                StudioField("Collection name", text: $name)
+                StudioField("Collection name", text: $name, request: lib.sheetField)
                     .onAppear { if sheet == .rename { collection = lib.scope.title; name = collection } }
             case .smart:
-                StudioField("Collection name", text: $name)
+                StudioField("Collection name", text: $name, request: lib.sheetField)
                 Text(smartNameTaken ? "This name is already in use." : "Keeps the current search and filters, and always looks through all photos.")
                     .foregroundStyle(smartNameTaken ? Color.ink : .quietInk)
             case .time:
@@ -198,18 +198,19 @@ struct Dialog: View {
     }
 
     private func submit(_ plan: TimePlan?) {
-        defer { lib.sheet = nil }
+        guard !lib.catalogue.saves.paused, lib.error == nil else { return }
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         switch sheet {
         case .ingest, .classicImport, .perspective, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: break
         case .smart: lib.saveFilter(named: value)
-        case .snapshot: lib.saveSnapshot(value)
-        case .removePhoto: lib.confirmRemoval()
+        case .snapshot: return lib.saveSnapshot(value)
+        case .removePhoto: return lib.confirmRemoval()
         case .album: lib.change(lib.sheetTargets) { $0.albums.insert(value) }
         case .time:
             if let plan { lib.change(plan.targets) { plan.correction.apply(to: &$0) } }
         case .rename: lib.replaceCollection(collection, with: value)
         case .credit: lib.change(lib.sheetTargets, credit.apply)
         }
+        if lib.error == nil { lib.sheet = nil }
     }
 }

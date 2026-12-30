@@ -233,6 +233,7 @@ enum OrderStep: CaseIterable {
                 return ($0.id.value, try encoder.encode(plain) + Data($0.albums.sorted().joined().utf8))
             }) { first, _ in first }
         }
+        _ = try lib.catalogue.afterSaves()
         let shown = try rows(lib.photos), saved = try rows(Catalogue.fixture(at: project).load())
         guard shown == saved else {
             let odd = Set(shown.keys).union(saved.keys).filter { shown[$0] != saved[$0] }

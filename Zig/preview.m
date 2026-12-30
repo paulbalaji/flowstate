@@ -453,3 +453,75 @@ bool sg_brush_submit(void *handle) {
 }
 
 static id<MTLBuffer> coverage(void *handle) { return ((__bridge SGBrush *)handle)->mask; }
+
+// The guide lock serialises draws. Only these private buffers can be
+// reused. A published coverage plane may still be on screen or exporting.
+@interface SGRangeWork : NSObject {
+@public
+    id<MTLBuffer> guide, weights, fits;
+}
+@end
+@implementation SGRangeWork
+@end
+
+bool sg_limit_render(uint32_t w, uint32_t h, void **cached, const void *rgba, uint32_t threshold,
+                     const void *settings, size_t bytes, uint32_t columns, uint32_t rows,
+                     void **handle, const uint8_t **pixels, uint64_t *address) {
+    @autoreleasepool {
+        if (!sg_metal_library()) return false;
+        size_t area = (size_t)w * h;
+        SGRangeWork *work = (__bridge SGRangeWork *)*cached;
+        if (!work) {
+            work = [SGRangeWork new];
+            work->guide = [library.device newBufferWithLength:4 * area options:MTLResourceStorageModePrivate];
+            work->weights = [library.device newBufferWithLength:2 * area options:MTLResourceStorageModePrivate];
+            work->fits = [library.device newBufferWithLength:16ull * columns * rows options:MTLResourceStorageModePrivate];
+            if (!work->guide || !work->weights || !work->fits) return false;
+        }
+        SGBrush *b = [SGBrush new];
+        b->mask = [library.device newBufferWithLength:area options:MTLResourceStorageModeShared];
+        if (!b->mask) return false;
+        id<MTLCommandBuffer> command = [nativeQueue commandBuffer];
+        id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
+        if (!encoder) return false;
+        uint32_t size[] = {w,h}, grid[] = {columns,rows};
+        const char *names[] = {"rangeGuide", "rangeWeights", "rangeFit", "rangeRefine"};
+        for (int i = *cached ? 1 : 0; i < 4; i++) {
+            id<MTLComputePipelineState> state = pipeline(&(Pass){.name = names[i]});
+            if (!state) { [encoder endEncoding]; return false; }
+            [encoder setComputePipelineState:state];
+            MTLSize count = MTLSizeMake(w, h, 1), group = MTLSizeMake(16, 16, 1);
+            if (!i) {
+                // The guide lends its pages until waitUntilCompleted below.
+                id<MTLBuffer> source = borrowed((void *)rgba, 4 * area);
+                if (!source) source = [library.device newBufferWithBytes:rgba length:4 * area options:MTLResourceStorageModeShared];
+                if (!source) { [encoder endEncoding]; return false; }
+                [encoder setBuffer:source offset:0 atIndex:0];
+                [encoder setBuffer:work->guide offset:0 atIndex:1];
+                [encoder setBytes:&threshold length:sizeof(threshold) atIndex:2];
+            } else {
+                [encoder setBuffer:work->guide offset:0 atIndex:0];
+                [encoder setBuffer:i == 3 ? b->mask : work->weights offset:0 atIndex:1];
+                if (i == 1) {
+                    count = MTLSizeMake(area, 1, 1);
+                    group = MTLSizeMake(256, 1, 1);
+                    [encoder setBytes:settings length:bytes atIndex:2];
+                } else {
+                    if (i == 2) count = MTLSizeMake(columns, rows, 1);
+                    [encoder setBuffer:work->fits offset:0 atIndex:2];
+                    [encoder setBytes:i == 2 ? size : grid length:sizeof(grid) atIndex:3];
+                }
+            }
+            [encoder dispatchThreads:count threadsPerThreadgroup:group];
+        }
+        [encoder endEncoding];
+        [command commit];
+        [command waitUntilCompleted];
+        if (command.status != MTLCommandBufferStatusCompleted) return false;
+        if (!*cached) *cached = (__bridge_retained void *)work;
+        *pixels = b->mask.contents;
+        *address = b->mask.gpuAddress;
+        *handle = (__bridge_retained void *)b;
+        return true;
+    }
+}

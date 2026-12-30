@@ -104,6 +104,9 @@ struct Fields {
 
 package final class PhotoModel {
     private let model = sg_model_create()!
+    // Keep the immutable brush books with the twenty history snapshots.
+    // Their JSON alone would require reading nodes from a possibly stalled writer.
+    private var recent = [UInt64: [Edits]]()
     package private(set) var count = 0
     package init() {}
     deinit { sg_model_destroy(model) }
@@ -133,6 +136,7 @@ package final class PhotoModel {
 
     package func remove(_ slots: [Int]) {
         for slot in slots.reversed() {
+            recent.removeValue(forKey: sg_model_identity(model, slot))
             updated.remove(slot)
             updated.shift(startingAt: slot + 1, by: -1)
             rawReview.remove(slot)
@@ -264,16 +268,14 @@ extension PhotoModel {
     }
 
     package func remember(_ edits: Edits, at slot: Int) {
-        guard let data = try? JSONEncoder().encode(edits) else { return }
-        sg_history_push(model, slot, Array(data), data.count)
+        let id = sg_model_identity(model, slot)
+        recent[id, default: []].insert(edits, at: 0)
+        if recent[id]?.count == 21 { recent[id]?.removeLast() }
     }
 
     package func history(_ key: Photo.ID) -> [Edits]? {
         guard let slot = find(key) else { return nil }
-        var length = 0
-        guard let bytes = sg_history(model, slot, &length) else { return nil }
-        defer { sg_bytes_free(bytes, length) }
-        return try? JSONDecoder().decode([Edits].self, from: Data(bytesNoCopy: bytes, count: length, deallocator: .none))
+        return recent[sg_model_identity(model, slot)]
     }
 }
 
