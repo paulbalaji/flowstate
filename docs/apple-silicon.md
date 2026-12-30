@@ -480,7 +480,7 @@ When wider filters allow, run Texture on just the section with a 21 px margin.
 Keep up to one quarter of a developed picture, including gradients, at 16 GiB, or a whole frame from 24 GiB when a filter already needed it.
 A thumbnail can borrow the open RAW but cannot replace it. The native frame owns its section, guides and light. A different decode, noise setting or repair gets a fresh set. Keep the photo, file digest and rendering version with developed frames so virtual copies can share camera samples safely.
 
-For a saved brush at Fit, reuse an open RAW only if its digest, colour noise settings and repairs match. Verify the file again before drawing. The brush holds no additional cache. Skip replay when every mask is inactive and mask data is complete.
+For a saved brush at Fit, reuse an open RAW only if its digest, colour noise settings and repairs match. Verify the file again before drawing. During a mask slider drag, prepare changed masks on the same frame only if they need no guide or the matching original guide is still open. Release it when the drag ends. Skip replay when every mask is inactive and mask data is complete.
 Brush and Subject need the whole finished image. From 24 GiB, reuse that image after verifying the original again.
 Limit this to 65 MP, charge the saved region to the shared budget and release it under memory pressure.
 

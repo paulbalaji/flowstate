@@ -1260,10 +1260,16 @@ package actor Imaging {
     private func brushPreview(_ photo: Photo, record: MaskRecord, painted: EngineFrame?) async throws -> CGImage {
         let edits = photo.edits
         if let reason = record.brushFailure { throw Failure(reason) }
-        if let input = brushInput, input.frame.suits(edits),
-           input.record.book === record.book, input.record == record {
-            _ = try await Self.verifiedOriginal(photo)
-            return try develop(input.frame, edits: edits, edge: 2048, prepared: input.masks)
+        let guide = activeGuide.flatMap { $0.matches(photo) ? $0 : nil }
+        var painted = painted
+        if let input = brushInput, input.frame.suits(edits) {
+            if input.record.book === record.book, input.record == record {
+                _ = try await Self.verifiedOriginal(photo)
+                return try develop(input.frame, edits: edits, edge: 2048, prepared: input.masks)
+            }
+            // A mask slider changes the masks, not the prepared RAW.
+            // Never rebuild a guide from filtered or repaired pixels.
+            if !record.needsGuide || guide != nil { painted = input.frame }
         }
         brushInput = nil
         let frame: EngineFrame
@@ -1272,8 +1278,8 @@ package actor Imaging {
             _ = try await Self.verifiedOriginal(photo)
             try checkMemory(painted.width, painted.height)
             frame = painted
-            if record.limited, let activeGuide, activeGuide.matches(photo) {
-                masks = try activeGuide.prepared(record)
+            if record.needsGuide, let guide {
+                masks = try guide.prepared(record)
             } else { masks = try brushMasks(edits, on: painted) }
         } else {
             let input = try EngineFrame.forExport(await Self.verifiedOriginal(photo), edits: edits, imaging: self)
@@ -1281,7 +1287,7 @@ package actor Imaging {
             masks = input.1
         }
         let image = try develop(frame, edits: edits, edge: 2048, prepared: masks)
-        if let masks, frame.width * frame.height <= 65_000_000 {
+        if let masks, brushDrag == photo.digest, frame.width * frame.height <= 65_000_000 {
             brushInput = (frame, record, masks)
         }
         return image
