@@ -10,56 +10,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Open compressed RAW photos from the original Sony α7, including APS-C crops. Colour is provisional.
-- Open ARW photos from more Sony cameras. Develop estimates their colour.
-- Open more Bayer and linear DNGs. Metadata shows which cameras we haven’t checked.
-- Develop tells you when it estimated colour or exposure, including when a DNG correction was unreadable.
+- Three new appearances in **View → Appearance** and **Settings**. **Islands** keeps the panels apart. **Shell** puts the controls on one continuous frame. **Glow** lights the edges of the panels with the photo’s colours. **Dark** stays the default. Photos and exports don’t change.
 - **Limit to** narrows a Brush, linear gradient, radial gradient or Subject mask by brightness or colour. Set two brightness limits or sample up to five colours on the photo. Choose **Off** to keep the mask without the limit.
+- Open Bayer and linear DNGs from more cameras. Metadata says when we haven’t checked the camera.
+- Open compressed RAWs from the original Sony α7, including APS-C crops. Its colour is provisional. ARWs from more Sony cameras open with estimated colour.
+- Develop tells you when it estimated colour or exposure.
 
 ### Changed
 
-- **Auto** white balance reads the whole photo, even after you crop or straighten it. Existing edits keep their Temp and Tint.
-- When importing presets or catalogue edits, flowstate skips Transform settings that would move the wrong edge or leave empty corners. Presets check the photo after rotation and name up to three photos for each setting left out, with a count of any others. Existing edits keep their framing.
-- With Colour Noise on, skin and cloth have fewer coloured patches in RAW photos taken at very high ISO. Black hair and clothing look less purple. Faint colours no longer change abruptly just above ISO 1600. At 100%, the colour stays in place as you drag the slider.
+- The Navigator outlines the part you see when you zoom in to develop a photo. In Grid, Compare, Export and the filmstrip, the current photo has a rim that matches the appearance.
+- Import shows larger ticks and a stack for photos already in the project. Export marks the current proof with an eye, shows each result and puts a skip symbol over skipped photos.
+- Drag the Masks panel near a corner of the photo area to snap it into place.
+- You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If a save fails, **Try Again** saves the changes in order.
+- Releasing a slider and moving to the next photo redraw less of the window.
 - Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
-- **After update** immediately lists photos and virtual copies that may look slightly different, even when their drive is away. For RAW photos with Colour Noise on, it uses ISO 6,400 as a guide.
+- With Colour under Noise Reduction on, RAWs taken at very high ISO show fewer coloured patches on skin and cloth. Black hair and clothing look less purple.
 - iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different. Your adjustments and snapshots stay as you set them. Open a copy of the backup with your previous version of flowstate to see the old colours.
-- RAW copies carry the time you corrected in **Adjust Capture Time…**. Your originals don’t change. If flowstate can’t change the time, Export names the copies it left unchanged.
-- **From**, **To** and **Width** respond faster while you drag a mask limit on a large photo.
-- You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If you’re naming a snapshot or collection, the name stays in the field until you can save it. If saving fails during a drag, finish the drag. **Try Again** saves the changes in order, including the last drag on every photo you edited. It also keeps a new project name confirmed with **Create**.
-- Full-size RAW exports can use less memory while you edit at Fit. At 100% on a 60 MP photo, exporting can use more memory on Macs with 8 GB.
+- **After update** lists photos and virtual copies that may look different, even when their drive is away. For RAWs with Colour Noise on, it uses ISO 6,400 as a guide.
+- **Auto** white balance reads the whole photo, even after you crop or straighten it. Existing edits keep their Temp and Tint.
+- RAW copies carry the time you corrected in **Adjust Capture Time…**. Your originals don’t change. Export names any copies it left unchanged because the time was missing or couldn’t be updated.
+- Export can save new files while another drive in the same project sleeps. You can cancel while flowstate checks the destination.
+- Full-size RAW exports can use less memory while you edit at Fit.
+- Lightroom presets and catalogues can hold Transform settings that would move the wrong edge or leave empty corners in flowstate. These are now named and left out. Existing edits keep their framing.
 
 ### Removed
 
-- **Include edits for Lightroom** in Export. 0.10.0 is the last version that writes these edits. Copies you exported earlier stay as they are. To take a finished photo into any editor, export a 16-bit TIFF.
+- **Include edits for Lightroom** in Export. 0.10.0 is the last version that writes these edits. Copies you exported earlier stay as they are. To take a finished photo into any editor, export a 16-bit TIFF. You can still import a Lightroom Classic catalogue.
 
 ### Fixed
 
-- If a save fails while you’re drawing, quitting and choosing **Keep Open** finishes the stroke so the next one starts separately.
-- **Replace** protects moved RAW originals after a clock correction or a supported DNG metadata edit. Checking an earlier export usually takes the same number of file reads in a large project as in a small one.
-- Bright white signs and lamps in RAW photos show fewer pink specks.
-- **Replace** protects a linked original if its target folder moves after you confirm the export.
-- Projects with a damaged **After update** notice open without the notice.
-- A stalled read in Develop no longer holds up an export from another drive when there is enough memory for both.
-- Lightroom catalogue imports now follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available and crops that reach the edge of the photo.
-- Saved presets, Lightroom presets and copied settings now keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Scale below 100 now works when all four corners of the crop fit.
-- **Try** keeps the existing crop when it skips a turn. With **Auto Sync**, turning a selection inside or outside Crop turns each photo by the same amount or tells you which settings were left out. A missing original no longer hides that notice.
-- Export can save new files while another drive in the same project sleeps. You can cancel while flowstate checks the destination or waits to protect an original before replacing a file.
-- Mirrored RAW photos keep their orientation in Develop and export. DNGs that need a different pixel scale are refused.
-- Apply supported DNG lens corrections even when the file marks them as optional. A missing white level alone no longer triggers a colour warning.
-- Add checks for incomplete RAW files and unsupported sensor patterns even when a preview still opens. Sony previews no longer need a second decode.
-- Files with interleaved DNG columns or an ambiguous Sony row width are refused before they can show a scrambled picture.
-- Keep black corners out of Sony photos with shorter lens correction tables and retain DNG lens corrections that need a little more room at the edges.
+- Bright blue skies in Sony α7 IV RAWs no longer turn violet in Develop and export. **After update** lists all RAWs from this camera.
+- Bright white signs and lamps in RAWs show fewer pink specks.
+- Lightroom catalogue imports follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available.
+- Saved presets and copied settings keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Scale below 100 works when all four corners of the crop fit.
+- With **Auto Sync**, turning a selection turns each photo by the same amount or tells you which settings were left out.
+- **Replace** protects moved originals even if you stopped Add after rating a photo, and linked originals if their folder moves after you confirm the export. If flowstate can’t identify a RAW, it leaves the file in place and suggests **Number**.
+- You can type as soon as a name or folder field opens. The name of a mask stays with its photo when you switch photos or masks. A quick Backspace after Return edits the name instead of deleting the mask.
+- An error keeps your selection and any letter you’re composing. Tab moves between its buttons, Space presses one and ⌘C copies the message.
 - A damaged or incomplete RAW no longer makes a supported camera appear unsupported.
-- RAW thumbnails stay the same when you reopen a project after changing Colour Noise.
-- At Fit, a cropped photo sharpens again when you let go of a slider or gradient with **Limit to** on.
-- Auto Sync keeps each photo’s other colour samples, even after you remove the last one and pick again. It names photos that skipped a mask limit.
-- When an original goes missing, flowstate waits for the project to finish saving before saying your edits are saved.
-- Export reports keep their photo counts if a drive replies while flowstate sends the files to another app.
-- You can type as soon as a name or folder field opens. A quick Backspace after Return edits the mask name instead of deleting the mask.
-- An error keeps your selection and any letter you’re composing. Even if you click the message, Backspace edits the text after you dismiss it.
-- Switching photos or masks, returning to Library and opening Save Preset keep the mask name you typed on the original photo.
-- Tab and Shift-Tab move between the buttons on an error message. Space presses the highlighted button. ⌘C copies the whole error message.
 
 ## [0.10.0] - 2026-12-29
 
@@ -69,7 +57,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Bright leaves look less fluorescent in RAW photos with estimated colour.
 - ProRAW photos from the iPhone 18 Pro start closer to the phone’s picture. Bright areas keep more detail when you raise Exposure. Edited photos and snapshots keep their colours. Auto tone, Auto white balance and the eyedropper use those colours too. If Profile says **(earlier)**, choose **Colour** for the new starting point with your edits, or **Reset** to start again.
 - After **Copy** checks the files, Grid selects the first new photo as it opens. Start editing while the rest open. Import keeps multiple selections, selections you make during import and the photos shown in Export.
 - With **Second copy**, flowstate can write to the second drive while checking the first. It still reads back every file on both drives.
