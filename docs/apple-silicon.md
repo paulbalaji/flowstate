@@ -403,10 +403,6 @@ Keep the tap order and separate rounding of products and sums. See the Apple Sil
 At Fit, Develop can keep opening the same original through a drag. Changing colour noise reduction or repairs invalidates the prepared frame. Moving to a different photo or revision cancels the work.
 On release, an unmasked render with the same edits already has the final pixels for that size. Mask limits can change quality on release, so masked photos still get a fresh render.
 
-## Moving through Grid
-
-Grid scrolls the filmstrip just enough to show the current selection. SwiftUI already knows the visible range. Asking it to centre the photo on every arrow key moves the strip even when the selection is in view. Opening the strip and stepping through single photos still centre the selection.
-
 ## Sharing memory across photos (#140)
 
 Develop starts immediately. Grid and Try take the next places, then Add and export, then background previews.

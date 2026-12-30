@@ -908,10 +908,8 @@ struct Workspace: View {
             .frame(height: layout.stripCell.height)
             .padding(.top, layout.stripGap)
             .padding(.bottom, layout.stripInset - appearance.frame.edge)
-            .onChange(of: lib.current, initial: true) { old, id in
-                if let index = lib.visibleIndex(id) {
-                    proxy.scrollTo(index, anchor: single || old == id ? .center : nil)
-                }
+            .onChange(of: lib.current, initial: true) { _, id in
+                if let index = lib.visibleIndex(id) { proxy.scrollTo(index, anchor: .center) }
             }
         }
     }
