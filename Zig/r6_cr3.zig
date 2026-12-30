@@ -99,10 +99,10 @@ fn fileOptics(boxes: container.Container) !Geometry {
     if (a.left < correction_margin or a.top < correction_margin or
         a.left + a.width + correction_margin > a.sensor_width or
         a.top + a.height + correction_margin > a.sensor_height) return error.InvalidTable;
-    if (lens.len == 667 and lens[0] == 0x3040) {
+    if ((lens.len == 667 and lens[0] == 0x3040) or (lens.len == 750 and lens[0] == 0x3060)) {
         // Item 9 alone carries this table. The compact layout has a
         // different distortion grid and must only be resampled once.
-        if (copy.len != 0 or lens[1] != 1334 or lens[3] != 0 or lens[4] != 1 or lens[10] != 100 or
+        if (copy.len != 0 or lens[1] != 2 * lens.len or lens[3] != 0 or lens[4] != 1 or lens[10] != 100 or
             lens[16] == 0 or lens[17] != a.width or lens[18] != a.height or lens[64] > 23)
             return error.InvalidTable;
         const data = try Lateral.read(lens[65], lens[297..366]) orelse return geometry.uncorrected;
@@ -110,7 +110,16 @@ fn fileOptics(boxes: container.Container) !Geometry {
         const radius = extent * 5312.5 / float(lens[16]);
         const corner = std.math.hypot(float(a.width), float(a.height)) / 2;
         if (radius < corner or radius > 1.25 * corner) return error.InvalidTable;
-        return .{ .planes = try fitLateral(data, .relative), .wide = false, .radius = radius };
+        const planes = try fitLateral(data, if (lens[0] == 0x3060) .extended else .relative);
+        // On the extended table, subpixel shifts at the corner can add
+        // false colour to an already aligned edge.
+        if (lens[0] == 0x3060) {
+            const scale = @import("radial.zig").value;
+            const t = (corner / radius) * (corner / radius);
+            if (corner * @max(@abs(scale(planes[0], t) - 1), @abs(scale(planes[2], t) - 1)) < 0.5)
+                return geometry.uncorrected;
+        }
+        return .{ .planes = planes, .wide = false, .radius = radius };
     }
     // The newer layout carries a second copy in item 14.
     if (lens.len != 750 or lens[0] != 0x5002 or lens[1] != 1148 or lens[2] != 352 or
@@ -149,7 +158,7 @@ fn optics(prime: ?u16, lens: []align(1) const u16, corrections: []align(1) const
     };
 }
 
-fn fitLateral(data: Lateral, units: enum { rf, relative }) ![3][4]f64 {
+fn fitLateral(data: Lateral, units: enum { rf, relative, extended }) ![3][4]f64 {
     const n = data.count;
     const radii = data.samples[46..];
 
@@ -176,6 +185,9 @@ fn fitLateral(data: Lateral, units: enum { rf, relative }) ![3][4]f64 {
             basis[j] = switch (units) {
                 .rf => x * @min(delta, 450) / (16383 * 500),
                 .relative => x * delta / (16384 * 100),
+                // In the longer item 9 the blue knots overcorrect at
+                // the red scale. Use the smaller observed blue shift.
+                .extended => x * delta / (16384 * @as(f64, if (offset == 0) 100 else 200)),
             };
         }
         for (&rows, basis[0..4]) |*row, weight| {
@@ -313,6 +325,14 @@ test "CR3 lens aligns the colour planes from a full 0x3040 lateral table" {
     try std.testing.expect(g.corrected);
     try std.testing.expect(@reduce(.Add, @as(@Vector(4, f64), g.planes[0])) > 1.0002);
     try std.testing.expect(@reduce(.Add, @as(@Vector(4, f64), g.planes[2])) < 0.9999);
+    var extended: [750]u16 = @splat(0);
+    @memcpy(extended[0..lens.len], &lens);
+    extended[0..2].* = .{ 0x3060, 1500 };
+    box.lens = std.mem.asBytes(&extended);
+    try std.testing.expect((try fileOptics(box)).corrected);
+    extended[1] -= 2;
+    try std.testing.expectError(error.InvalidTable, fileOptics(box));
+    box.lens = std.mem.asBytes(&lens);
     lens[357] = 1900;
     try std.testing.expectError(error.InvalidTable, fileOptics(box));
 }

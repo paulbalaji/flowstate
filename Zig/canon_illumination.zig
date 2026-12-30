@@ -133,6 +133,40 @@ fn distortion(table: []const u8, width: usize, height: usize, radius: f64) ?[4]f
     return .{ 1 + a, b, c, d };
 }
 
+// The dense colour grid uses sensor radii. Sample it at the radius
+// reached by distortion, then fit a single projection for each plane.
+fn compactPlanes(table: []const u8, green: [4]f64) ?[3][4]f64 {
+    if (table.len != 1334) return null;
+    const t = std.mem.bytesAsSlice(u16, table);
+    if (t[0] != 0x3040 or t[1] != table.len or t[4] != 1 or t[10] != 100 or
+        t[64] != 61 or t[65] != 17 or !std.mem.eql(u8, std.mem.asBytes(t[343..360]), std.mem.asBytes(t[389..406]))) return null;
+    const radial = @import("radial.zig");
+    const rows = comptime radial.weights(16);
+    var planes: [3][4]f64 = @splat(green);
+    // In this layout the knots track displacement, not a percentage
+    // of radius. Empirical scales in nm from colour edges on the sensor.
+    const extent = float(t[359]) * 5312.5;
+    for ([_]usize{ 0, 2 }, [_]usize{ 297, 320 }, [_]f64{ 125000, 25000 }) |plane, offset, unit| {
+        const samples = t[offset..][0..17];
+        if (samples[0] != 16384) return null;
+        for (samples) |v| if (v < 15360 or v > 17408) return null;
+        for (rows, 1..) |row, i| {
+            const r = float(i) / 16;
+            const g = radial.value(green, r * r);
+            const x = float(i) * g;
+            if (x < 0 or x >= 16) return null;
+            const j: usize = @intFromFloat(x);
+            const a: f64 = float(samples[j]);
+            const b: f64 = float(samples[j + 1]);
+            const displacement = (std.math.lerp(a, b, x - @floor(x)) - 16384) * unit / 16384;
+            for (&planes[plane], row) |*term, weight| term.* += weight * displacement / (extent * r);
+        }
+        if (!radial.increasing(planes[plane]) or radial.maximum(planes[plane], 0, 1) > 1.01 or
+            radial.value(planes[plane], 1) > 1) return null;
+    }
+    return planes;
+}
+
 // Without usable lens data, look for a common image circle in the
 // unamplified green plane. Require a fivefold rise in three dark
 // corners at the same radius. Leave another 1/16 radius for falloff
@@ -165,10 +199,8 @@ pub fn correct(allocator: std.mem.Allocator, table: []const u8, pixels: [][3]u16
     const cx = @as(f64, @floatFromInt(width)) / 2;
     const cy = @as(f64, @floatFromInt(height)) / 2;
     const radius = std.math.hypot(cx, cy);
-    const curve = compact(table, width, height) orelse if (format == .cr3)
-        distortion(table, width, height, radius) orelse imageCircle(pixels, width, height)
-    else
-        null;
+    const common = if (format == .cr3) distortion(table, width, height, radius) else null;
+    const curve = common orelse compact(table, width, height) orelse if (format == .cr3) imageCircle(pixels, width, height) else null;
     apply(table, pixels, width);
     const projection = warp.Projection{
         .width = width,
@@ -179,7 +211,7 @@ pub fn correct(allocator: std.mem.Allocator, table: []const u8, pixels: [][3]u16
         .cx = cx,
         .cy = cy,
         .radius = radius,
-        .planes = @splat(curve orelse return),
+        .planes = if (common) |g| compactPlanes(table, g) orelse @splat(g) else @splat(curve orelse return),
     };
     const source = try allocator.dupe([3]u16, pixels);
     defer allocator.free(source);
@@ -311,6 +343,22 @@ test "Canon compact CR3 lens scales keep the image circle outside the corners" {
     try correct(std.testing.allocator, bytes, pixels, 256, null, .cr3);
     try std.testing.expectEqual(16, pixels[0][1]);
     try std.testing.expectEqual(128, pixels[96 * 256 + 128][1]);
+    table[4] = 1;
+    table[10] = 100;
+    table[65] = 17;
+    for (0..17) |i| {
+        const delta: u16 = if (i == 16) 0 else @intCast(60 * i);
+        table[297 + i] = 16384 + delta;
+        table[320 + i] = 16384 - delta;
+        table[343 + i] = table[389 + i];
+    }
+    for (pixels, 0..) |*p, i| p.* = @splat(@intCast((i % 256) * 128));
+    try correct(std.testing.allocator, bytes, pixels, 256, null, .cr3);
+    const edge = pixels[96 * 256 + 12];
+    try std.testing.expect(edge[0] < edge[1] and edge[1] < edge[2]);
+    table[64] = 81;
+    try std.testing.expect(compactPlanes(bytes, distortion(bytes, 256, 192, 160).?) == null);
+    table[64] = 61;
     table[392] = 45;
     try std.testing.expect(distortion(bytes, 256, 192, 160) == null);
     table[392] = 30;

@@ -20,7 +20,7 @@ Some compact cameras store 17 pairs of radii and inward displacements in version
 
 Without a usable warp, a steep rise in green at the same radius in three dark CR3 corners suggests the lens does not cover the sensor. Crop inside that rim. This removes the edge but cannot straighten lines.
 
-For CR3 files with separate red and blue corrections, [r6_cr3.zig](../Zig/r6_cr3.zig) checks the dimensions, sampling margin and radial coverage. The non-compact 0x3040 table uses relative shifts in CTMD item 9. The newer 0x5002 layout requires matching samples in items 9 and 14.
+For CR3 files with separate red and blue corrections, [r6_cr3.zig](../Zig/r6_cr3.zig) checks the dimensions, sampling margin and radial coverage. The non-compact 0x3040 and 0x3060 tables use relative shifts in CTMD item 9. The longer table needs a smaller blue shift. Leave small shifts alone there to avoid adding colour to aligned edges. On dense 0x3040 with 61 light samples, interpolate the 17 lateral samples at the distorted sensor radii and combine the shifts in one resampling. The channel scales are empirical. The newer 0x5002 layout requires matching samples in items 9 and 14.
 
 For earlier CR2 files, read as-shot gains from ColorData or compact [WBInfo](https://exiftool.org/TagNames/Canon.html#WBInfo). Compact ColorData -3 repeats the black level, avoiding a border sample that includes the photo. Reduced ColorData 6 and 7 store quarter-scale [JFIF chroma differences](https://www.w3.org/Graphics/JPEG/jfif.pdf#page=4) before channel gains.
 

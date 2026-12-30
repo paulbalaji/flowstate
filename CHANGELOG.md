@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Fine patterns in Bayer RAW photos, such as woven cloth, wire mesh and branches against the sky, show fewer coloured specks.
-- Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections recorded in the file.
+- Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections recorded in the file, reducing red and cyan fringes near the edges of some CR3s.
 
 ### Fixed
 
