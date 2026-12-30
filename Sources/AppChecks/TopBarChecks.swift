@@ -91,6 +91,20 @@ private final class BarWindow: PointerWindow {
 
     try shows(.library, "Opening")
     window.title = "Another title"
+    try row("Opening", .dark)
+
+    // The name and its symbol, as they are drawn. A message hides their frame.
+    let named = try place(forward)
+    func look() throws -> Data {
+        view.host.layoutSubtreeIfNeeded()
+        let area = view.host.convert(named, from: nil)
+        guard let bitmap = view.host.bitmapImageRepForCachingDisplay(in: area) else { throw Failure("No picture of the bar") }
+        view.host.cacheDisplay(in: area, to: bitmap)
+        guard let bytes = bitmap.bitmapData else { throw Failure("No picture of the bar") }
+        return Data(bytes: bytes, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
+    }
+    let usual = try look()
+
     let large = CGSize(width: 1900, height: 900)
     try inEveryAppearance { appearance in
         try row("Changing appearance", appearance)
@@ -107,18 +121,8 @@ private final class BarWindow: PointerWindow {
         try row("Restoring the title bar", appearance)
     }
     try row("Back to Dark", .dark)
-
-    // The name and its symbol, as they are drawn. A message hides their frame.
-    let named = try place(forward)
-    func look() throws -> Data {
-        view.host.layoutSubtreeIfNeeded()
-        let area = view.host.convert(named, from: nil)
-        guard let bitmap = view.host.bitmapImageRepForCachingDisplay(in: area) else { throw Failure("No picture of the bar") }
-        view.host.cacheDisplay(in: area, to: bitmap)
-        guard let bytes = bitmap.bitmapData else { throw Failure("No picture of the bar") }
-        return Data(bytes: bytes, count: bitmap.bytesPerRow * bitmap.pixelsHigh)
-    }
-    let usual = try look()
+    // Glow and Dark have the same margins. The row can fit before SwiftUI has drawn Dark again.
+    try waitFor("The project’s name did not return to Dark") { try look() == usual }
 
     // Clicks, down to the corners. Above and beside them macOS resizes the window.
     try click("Develop")
