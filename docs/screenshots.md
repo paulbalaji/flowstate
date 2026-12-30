@@ -176,6 +176,8 @@ For `blog/0-11-2/islands.jpg`, take 400 × 224 at (0, 0) from the full Islands L
 
 ### 0.12.0
 
+For both versions and the Subject and Limit to pictures, capture the window frame with its own buttons, as in [Screenshots.swift](../Sources/Screenshots/Screenshots.swift). Check the top left of each full window before making the crops.
+
 For `blog/0-12-0/before` and `after`, open Golden Valley at Fit in Dark, 1100 × 700 pt, in 0.11.2 and 0.12.0. Keep the filmstrip open. Draw four linear gradients from the top, bottom, left and lower left, with a radial gradient on the right before the fourth and another in the middle last. Keep the sixth mask selected. Use the full 2200 × 1400 capture and a 1300 × 1300 phone crop at (900, 66). For `masks-row`, take 1320 × 550 at (880, 240) from `after`.
 
 For `limit-panel`, use Golden Valley in Dark at 2640 × 1660. Draw a linear gradient down from the sky, set Exposure to −0.62 and turn on Show Overlay. Set Limit to Brightness, From 63, To 100. Take 1240 × 840 at (1400, 188).
