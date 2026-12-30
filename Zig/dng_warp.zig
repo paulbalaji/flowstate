@@ -232,7 +232,12 @@ pub const Ifd = struct {
             if (tag == 0 and kind != .gps) {
                 // Some Canon MakerNotes leave an unused row between real tags.
                 if (kind == .canon and std.mem.allEqual(u8, row, 0)) continue;
-                return error.InvalidDirectory;
+                // Some compact cameras also use tag zero for a SHORT[20] record.
+                if (kind != .canon or short(row[2..], order) != 3 or word(row[4..], order) != 20)
+                    return error.InvalidDirectory;
+                const start = word(row[8..], order);
+                if (start < offset + 6 + rows.len * 12) return error.InvalidOffset;
+                _ = try region(data, start, 40);
             }
             if (tag <= highest) {
                 for (rows[0..i]) |*prior| if (short(prior, order) == tag) return error.InvalidDirectory;

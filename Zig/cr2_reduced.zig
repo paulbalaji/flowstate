@@ -29,6 +29,7 @@ pub const Size = enum {
 pub const Levels = struct {
     gains: [3]u16 = @splat(1024),
     black: i32 = 0,
+    quarter_chroma: bool = false,
 };
 
 pub const Reduced = struct {
@@ -227,8 +228,18 @@ fn convertRow(row: []Pixel, levels: Levels) void {
         // Cb = B - Y and Cr = R - Y. Green removes 0.19 Cb and
         // 0.5 Cr in Q12. The stored channel gain has unity at 1024.
         // Cross-checked against LibRaw canon_sraw_load_raw and decoded RGB.
-        const green = @divFloor(4096 * luma - 778 * cb - 2048 * cr, 4096);
-        for (pixel, [3]i32{ luma + cr, green, luma + cb }, levels.gains) |*out, code, gain|
+        // ColorData 6 and 7 instead carry quarter-scale JFIF chroma
+        // differences (JFIF 1.02, p. 4). Combine the factor of four here.
+        const rgb: [3]i32 = if (levels.quarter_chroma) .{
+            luma + @divFloor(5608 * cr, 1000),
+            luma - @divFloor(1377 * cb + 2857 * cr, 1000),
+            luma + @divFloor(7088 * cb, 1000),
+        } else .{
+            luma + cr,
+            @divFloor(4096 * luma - 778 * cb - 2048 * cr, 4096),
+            luma + cb,
+        };
+        for (pixel, rgb, levels.gains) |*out, code, gain|
             out.* = @intCast(std.math.clamp(((code - levels.black) * gain) >> 10, 0, 65535));
     }
 }
@@ -269,4 +280,10 @@ test "5D IV reduced RAW decodes two vertical slices and interpolates before conv
             if (unpack(v, 4, 4, 2, 1, &invalid, &pixels)) |_| return error.ExpectedRejection else |_| {}
         }
     }
+}
+
+test "Canon quarter-scale reduced chroma restores both colour differences" {
+    var row = [_]Pixel{ .{ 4096, 16384 + 250, 16384 - 250 }, .{ 4096, 0, 0 } };
+    convertRow(&row, .{ .quarter_chroma = true });
+    try std.testing.expectEqual(Pixel{ 2694, 4466, 5868 }, row[0]);
 }

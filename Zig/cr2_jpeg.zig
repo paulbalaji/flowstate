@@ -58,7 +58,7 @@ pub const Mosaic = struct {
     pub fn decodeScan(self: Mosaic, pixels: []u16) !void {
         switch (self.bits) {
             inline 12, 14 => |bits| switch (self.components) {
-                inline 2, 4 => |n| return jpeg.decodeScan(10, bits, n, 1, .ones, .{self.dc}, self.entropy, self.stride, self.rows, pixels),
+                inline 2, 4 => |n| return jpeg.decodeScan(if (n == 2) 11 else 10, bits, n, 1, .ones, .{self.dc}, self.entropy, self.stride, self.rows, pixels),
                 else => unreachable,
             },
             else => unreachable,

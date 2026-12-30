@@ -278,6 +278,7 @@ pub const General = struct {
     mosaic: ?Mosaic,
     illumination: []const u8 = &.{},
     row_margin: usize,
+    black: ?u16 = null,
     reduced: reduced_raw.Levels,
     neutral: ?[3]f64,
     rotation: Rotation,
@@ -307,13 +308,48 @@ fn colorData(maker: Ifd) ![]const u8 {
     return maker.read(0x4001, 3, n);
 }
 
+// Compact ColorData -3 repeats the sensor pedestal twice. A narrow
+// masked border can put live pixels inside the usual 20-column sample.
+fn compactBlack(colour: []const u8) ?u16 {
+    if (colour.len != 5120 or tiff.short(colour, .little) != 0xfffd) return null;
+    const words = std.mem.bytesAsSlice(u16, colour);
+    const black = words[264];
+    if (black == 0 or black > 2048) return null;
+    for ([_]usize{ 264, 703 }) |start| {
+        for (words[start..][0..4]) |v| if (v != black) return null;
+    }
+    return black;
+}
+
+// Older compacts store GRBG as 32-bit words in WBInfo, with one
+// eight-word record per white balance setting.
+fn compactBalance(maker: Ifd) ![3]f64 {
+    const info = try maker.read(0x29, 1, 2048);
+    const shot = try maker.read(4, 3, 34);
+    const start = maker.offset + 6 + 12 * maker.rows.len;
+    if (tiff.short(shot, .little) != shot.len) return error.InvalidNeutral;
+    for ([_]u16{ 4, 0x29 }) |tag| {
+        if (tiff.word(maker.find(tag).?[8..], .little) < start) return error.InvalidOffset;
+    }
+    const index: usize = switch (tiff.short(shot[14..], .little)) {
+        0...5 => |n| n,
+        15 => 8,
+        16 => 9,
+        else => return error.InvalidNeutral,
+    };
+    const g = std.mem.bytesAsSlice(u32, info)[2 + index * 8 ..][0..4];
+    for (g) |v| if (v == 0 or v > 65535) return error.InvalidNeutral;
+    const rggb = [_]u16{ @intCast(g[1]), @intCast(g[0]), @intCast(g[3]), @intCast(g[2]) };
+    return balance(std.mem.asBytes(&rggb), 0);
+}
+
 fn asShotGains(colour: []const u8) ![3]f64 {
     if (colour.len < 2) return error.MissingTag;
     const offset: usize = switch (tiff.short(colour, .little)) {
         // Early records lead with their byte length, later ones with a version.
         1164 => 25,
-        0xfffc => 71,
-        3...15 => 63,
+        0xfffc, 0xfffd => 71,
+        1...15 => 63,
         else => return error.InvalidNeutral,
     };
     return balance(colour, offset);
@@ -430,13 +466,14 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
             if (stride % 2 != 0 or rows % 2 != 0 or colour.len < 2) return error.ReducedColour;
             const version = tiff.short(colour, .little);
             const index: usize = switch (version) {
-                3, 9 => 78,
+                3, 6, 7, 9 => 78,
                 10, 11 => 123,
                 13 => 128,
                 else => return error.ReducedColour,
             };
             reduced = .{
                 .gains = reduced_raw.inverseGains(colour, index) catch return error.ReducedColour,
+                .quarter_chroma = version == 6 or version == 7,
                 // Early sRAW retains a common pedestal before channel gains.
                 .black = if (version == 3) 512 else 0,
             };
@@ -461,7 +498,8 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
         .illumination = illumination(maker),
         .row_margin = row_margin,
         .reduced = reduced,
-        .neutral = asShotGains(colour) catch null,
+        .neutral = if (colour.len == 0) compactBalance(maker) catch null else asShotGains(colour) catch null,
+        .black = compactBlack(colour),
         .iso = tiff.exifSensitivity(exif) catch 0,
         .rotation = Rotation.fromRoot(root) catch .none,
         .stride = stride,
@@ -729,4 +767,45 @@ test "5D IV follows the primary when a writer reverses the strips or moves IFD0"
     try std.testing.expectError(error.InvalidOffset, parse(moved[0 .. moved.len - 1]));
     std.mem.writeInt(u32, moved[moved.len - 4 ..], source.len, .little);
     try std.testing.expectError(error.InvalidOffset, parse(&moved));
+}
+
+test "Canon CR2 reads early EOS and compact as-shot gains" {
+    var words: [2560]u16 = @splat(0);
+    for ([_]u16{ 1, 2, 0xfffd }, [_]usize{ 63, 63, 71 }) |version, offset| {
+        words[0] = version;
+        @memcpy(words[offset..][0..4], &[_]u16{ 1800, 900, 900, 1200 });
+        try std.testing.expectEqual([3]f64{ 0.5, 1, 0.75 }, try asShotGains(std.mem.asBytes(&words)));
+    }
+}
+
+test "Canon CR2 reads a MakerNote with a populated tag zero record" {
+    var data: [128]u8 = @splat(0);
+    data[8] = 2;
+    tiff.field(&data, 22, .little, 0, 3, 20, 44);
+    tiff.field(&data, 10, .little, 0xe0, 3, 17, 84);
+    const m = try Ifd.canonMakerNote(&data, .little, 8);
+    try std.testing.expectEqual(34, (try m.read(0xe0, 3, 17)).len);
+    try std.testing.expectError(error.InvalidDirectory, Ifd.init(&data, .little, 8));
+    data[26] = 19;
+    try std.testing.expectError(error.InvalidDirectory, Ifd.canonMakerNote(&data, .little, 8));
+}
+
+test "Canon CR2 reads eleven-bit Huffman prefixes in two-component full RAW" {
+    var dc: [17]u8 = @splat(0);
+    dc[10] = 1; // category zero after eleven zero bits
+    const m = Mosaic{ .stride = 2, .rows = 1, .bits = 14, .components = 2, .dc = &dc, .entropy = &.{ 0, 0, 3 } };
+    var pixels: [2]u16 = undefined;
+    try m.decodeScan(&pixels);
+    try std.testing.expectEqual([2]u16{ 8192, 8192 }, pixels);
+}
+
+test "Canon compact black rejects mismatched pedestal copies" {
+    var words: [2560]u16 = @splat(0);
+    words[0] = 0xfffd;
+    @memset(words[264..268], 128);
+    @memset(words[703..707], 128);
+    const colour = std.mem.asBytes(&words);
+    try std.testing.expectEqual(128, compactBlack(colour).?);
+    words[706] = 130;
+    try std.testing.expectEqual(null, compactBlack(colour));
 }

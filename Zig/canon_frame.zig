@@ -170,7 +170,7 @@ pub fn general(allocator: std.mem.Allocator, input: cr2.General, neutral: [3]f64
     const raw = try primary(allocator, input);
     defer allocator.free(raw);
     const white: u16 = if (mosaic.bits == 12) 4095 else 16383;
-    const black = @import("r6_mosaic.zig").estimateBlack(raw, input.stride, input.y, input.x);
+    const black = input.black orelse @import("r6_mosaic.zig").estimateBlack(raw, input.stride, input.y, input.x);
     if (black >= white) return error.InvalidBlack;
     // SensorInfo may begin on the second row of an RGGB pair. Keep an
     // even origin for interpolation and remove the margin afterwards.
