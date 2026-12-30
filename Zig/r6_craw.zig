@@ -143,10 +143,11 @@ const Plan = struct {
             const scale = ([_]usize{ 8, 4, 2 })[(i -| 1) / 3];
             const low = (i == 0 or i % 3 == 2);
             const n = (width + scale - 1) / scale;
+            const high = (width + scale / 2 - 1) / scale;
             const w = switch (side) {
-                .whole => if (low) n else (width + scale / 2 - 1) / scale,
+                .whole => if (low) n else high,
                 .left => n + 1 + @as(usize, @intFromBool(low and scale != 8 and n % 2 != 0)),
-                .right => if (low) n else width / scale + 1,
+                .right => if (low) n else high + 1,
             };
             const h = if (i == 0 or i % 3 == 1) (height + scale - 1) / scale else (height + scale / 2 - 1) / scale;
             band.* = .{ .start = plan.length, .width = w, .height = h };
@@ -371,6 +372,19 @@ test "C-RAW vertical lifting keeps adjacent columns independent through odd and 
             var column: [5]i32 = undefined;
             lift(&.{ low[x], low[2 + x], low[4 + x] }, &.{ high[x], high[2 + x] }, &column, n, 1);
             for (0..n) |y| try std.testing.expectEqual(column[y], out[2 * y + x]);
+        }
+    }
+}
+
+test "C-RAW right tile includes the preceding high sample after rounding the parent width" {
+    for (8..25) |width| {
+        const plan = Plan.init(width, 16, .right);
+        var parent = width;
+        for ([_]usize{ 7, 4, 1 }) |i| {
+            try std.testing.expectEqual(parent / 2 + 1, plan.bands[i].width);
+            try std.testing.expectEqual(parent / 2 + 1, plan.bands[i + 2].width);
+            parent = (parent + 1) / 2;
+            try std.testing.expectEqual(parent, plan.bands[i + 1].width);
         }
     }
 }

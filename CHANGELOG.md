@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Import catches damaged RAW colour and crop records that could leave a photo green, washed out or incorrectly framed.
+- Develop two-tile Canon C-RAWs that previously failed to open, including EOS 90D files.
 
 ## [0.11.1] - 2026-12-30
 
