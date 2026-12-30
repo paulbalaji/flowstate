@@ -10,7 +10,18 @@ final class ImportSelection {
     private(set) var error: String?
     private(set) var folderCount = 0
     /// Photos that the project already has. They are marked and start without a tick.
-    private(set) var known = [URL: ImportedPhotos.Copy]()
+    private(set) var shots = ImportedPhotos.Listing()
+    var known: [URL: ImportedPhotos.Copy] { shots.known }
+    private(set) var tiles = [URL]()
+    private(set) var knownCount = 0
+
+    private func show(_ originals: [URL], _ listing: ImportedPhotos.Listing) {
+        files = originals
+        shots = listing
+        let partners = Set(shots.jpeg.values)
+        tiles = partners.isEmpty ? files : files.filter { !partners.contains($0) }
+        knownCount = known.count - partners.count { known[$0] != nil }
+    }
     private(set) var knownSelected = false
     private(set) var places = ""
     /// What else is in the folder, such as 12 videos and 1 other file.
@@ -54,8 +65,9 @@ final class ImportSelection {
     func measure() async {
         guard totalBytes == nil, !files.isEmpty, let bytes = await Self.measure(files), !Task.isCancelled else { return }
         sizes = bytes
+        for (raw, jpeg) in shots.jpeg { sizes[raw, default: 0] += bytes[jpeg, default: 0] }
         totalBytes = bytes.values.reduce(0, +)
-        exceptionBytes = exceptions.reduce(0) { $0 + bytes[$1, default: 0] }
+        exceptionBytes = exceptions.reduce(0) { $0 + sizes[$1, default: 0] }
     }
 
     @concurrent private static func measure(_ files: [URL]) async -> [URL: Int64]? {
@@ -69,28 +81,31 @@ final class ImportSelection {
     private var exceptions = Set<URL>()
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    var selectedCount: Int { included ? files.count - exceptions.count : exceptions.count }
+    var selectedCount: Int { included ? tiles.count - exceptions.count : exceptions.count }
     var selectedFiles: [URL] {
+        let exceptions = exceptions, included = included
         if exceptions.isEmpty { return included ? files : [] }
-        return files.filter { isSelected($0) }
+        let selected = tiles.filter { included != exceptions.contains($0) }
+        if shots.jpeg.isEmpty { return selected }
+        return selected.flatMap { file in shots.jpeg[file].map { [file, $0] } ?? [file] }
     }
 
     func firstSelected(_ count: Int) -> [URL] {
-        selectedCount == 0 ? [] : Array(files.lazy.filter { self.isSelected($0) }.prefix(count))
+        selectedCount == 0 ? [] : Array(tiles.lazy.filter { self.isSelected($0) }.prefix(count))
     }
 
     func isSelected(_ url: URL) -> Bool { included != exceptions.contains(url) }
 
     /// The photo clicked last. With Shift, everything from there to the next click gets the same tick.
     private var anchor: URL?
-    var current: URL? { anchor ?? files.first }
+    var current: URL? { anchor ?? tiles.first }
     private(set) var interval: ClosedRange<Int>?
 
     func click(_ url: URL, range: Bool) {
-        if range, let anchor, let from = files.firstIndex(of: anchor), let to = files.firstIndex(of: url) {
+        if range, let anchor, let from = tiles.firstIndex(of: anchor), let to = tiles.firstIndex(of: url) {
             let span = min(from, to)...max(from, to)
             interval = span
-            select(files[span], isSelected(anchor))
+            select(tiles[span], isSelected(anchor))
         } else {
             interval = nil
             select([url], !isSelected(url))
@@ -109,7 +124,8 @@ final class ImportSelection {
 
     func selectKnown(_ enabled: Bool) {
         interval = nil
-        select(known.keys, enabled)
+        if shots.jpeg.isEmpty { select(known.keys, enabled) }
+        else { select(tiles.filter { known[$0] != nil }, enabled) }
         knownSelected = enabled
     }
 
@@ -133,8 +149,7 @@ final class ImportSelection {
 
     func reset(folderCount: Int = 0) {
         cancel()
-        files = []
-        known = [:]
+        show([], .init())
         others = nil
         progress = nil
         found = 0
@@ -153,7 +168,8 @@ final class ImportSelection {
     func review(_ additions: [URL], folderCount: Int) {
         reset(folderCount: folderCount)
         var seen = Set<URL>()
-        files = additions.filter { seen.insert($0).inserted }
+        let originals = additions.filter { seen.insert($0).inserted }
+        show(originals, .init(review: originals))
     }
 
     func scan(_ roots: [URL], folderCount: Int, in lib: Library) {
@@ -172,15 +188,14 @@ final class ImportSelection {
                 let (found, others) = try await Self.discover(roots) { count in
                     Task { @MainActor in if let self, self.listing == listing { self.found = count } }
                 }
-                let known = try await ImportedPhotos.find(found, in: photos, audit: audit, estimate: estimate) { checked, total in
+                let shots = try await ImportedPhotos.find(found, in: photos, audit: audit, estimate: estimate) { checked, total in
                     guard !Task.isCancelled else { return }
                     self?.progress = "Comparing \(checked.formatted()) of \(total.formatted()) with the project…"
                 }
                 try Task.checkCancellation()
-                self?.files = found
+                self?.show(found, shots)
                 self?.others = Self.label(others)
-                self?.known = known
-                self?.places = ImportedPhotos.places(known.values)
+                self?.places = ImportedPhotos.places(shots.known.values)
                 if let self { selectKnown(secondCopy) }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -208,6 +223,17 @@ final class ImportSelection {
     }
 }
 
+extension WorkspaceAppearance {
+    var importInset: CGFloat { self == .shell ? 9 : 0 }
+
+    @MainActor func reviewGrid(_ size: CGSize, photos: Int, style: UInt8, importing: Bool) -> WorkspaceLayout.Grid {
+        // Import has a panel on either side. Try only has the presets on the left.
+        let border = 2 * (frame.edge + (importing ? importInset : 0))
+        let width = border + frame.divider * (importing ? 2 : 1)
+        return WorkspaceLayout.Grid(reviewing: photos, size: size, style: style, frame: CGSize(width: width, height: border))
+    }
+}
+
 struct ImportGrid: View {
     @Environment(\.workspaceAppearance) private var appearance
     let selection: ImportSelection
@@ -217,9 +243,9 @@ struct ImportGrid: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !selection.files.isEmpty {
+            if !selection.tiles.isEmpty {
                 HStack(spacing: 6) {
-                    Text("\(selection.selectedCount.formatted()) of \(selection.files.count.formatted()) selected")
+                    Text("\(selection.selectedCount.formatted()) of \(selection.tiles.count.formatted()) selected")
                         .font(.figures(Style.body)).lineLimit(1)
                     if selection.folderCount > 1 {
                         ViewThatFits {
@@ -228,7 +254,7 @@ struct ImportGrid: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    let all = selection.selectedCount == selection.files.count
+                    let all = selection.selectedCount == selection.tiles.count
                     Button(all ? "Select none" : "Select all") { selection.selectAll(!all) }
                         .accessibilityLabel(all ? "Deselect all photos" : "Select all photos")
                         .help(all ? "Deselect all photos" : "Select all photos")
@@ -236,7 +262,7 @@ struct ImportGrid: View {
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).modifier(PanelSurface(kind: .bar))
             }
             if !selection.known.isEmpty {
-                let count = selection.known.count, selected = selection.knownSelected
+                let count = selection.knownCount, selected = selection.knownSelected
                 let text: String = "\(count.formatted()) \(count == 1 ? "photo is" : "photos are") already in \(selection.places)"
                     + (selection.secondCopy ? ". Import only adds the copies that are missing." : "")
                 HStack(spacing: 6) {
@@ -261,12 +287,12 @@ struct ImportGrid: View {
                     }
                 } else if let error = selection.error {
                     Text(error).lineLimit(4).help(error).padding()
-                } else if selection.files.isEmpty {
+                } else if selection.tiles.isEmpty {
                     Text(selection.folderCount == 0 ? "Choose a folder on the left or drop one here" : "No photos in this folder")
                         .captionInk().padding()
                 } else {
                     ImportPhotos(selection: selection, project: project).id(selection.listing)
-                        .padding(appearance == .shell ? 9 : 0)
+                        .padding(appearance.importInset)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -293,7 +319,7 @@ private struct ImportPhotos: NSViewRepresentable {
 
     func updateNSView(_ scroll: Scroll, context: Context) {
         // Observe ticks even on the first update, before AppKit has sized the clip.
-        scroll.setAccessibilityValue("\(selection.selectedCount.formatted()) of \(selection.files.count.formatted()) selected")
+        scroll.setAccessibilityValue("\(selection.selectedCount.formatted()) of \(selection.tiles.count.formatted()) selected")
         if scroll.symbols.increased != Contrast.shared.increased || scroll.symbols.appearance != appearance {
             scroll.symbols = Symbols(appearance: appearance)
         }
@@ -332,6 +358,7 @@ private struct ImportPhotos: NSViewRepresentable {
         var reading: Task<Void, Never>?
         private var tiles = [Int: Tile]()
         private var range = 0..<0
+        private var enlarged = false
 
         override func reflectScrolledClipView(_ clip: NSClipView) {
             super.reflectScrolledClipView(clip)
@@ -346,12 +373,11 @@ private struct ImportPhotos: NSViewRepresentable {
                 range = 0..<0
                 return
             }
-            let gap: CGFloat = 4, inset: CGFloat = 5
-            let span = max(1, rect.width - 2 * inset + gap)
-            let columns = max(1, Int(span / (120 + gap)))
-            let width = span / CGFloat(columns) - gap
-            let height = ceil(max(1, width - 12) / 1.5) + 41
-            let files = selection.files, rows = (files.count + columns - 1) / columns
+            let files = selection.tiles
+            let grid = symbols.appearance.reviewGrid(rect.size, photos: files.count, style: 2, importing: true)
+            let gap = grid.gap, inset = grid.inset, columns = grid.columns
+            let width = grid.cell, height = grid.height + 41
+            let rows = (files.count + columns - 1) / columns
             let size = CGSize(width: rect.width, height: CGFloat(rows) * (height + gap) + 2 * inset - gap)
             if documentView.frame.size != size {
                 documentView.setFrameSize(size)
@@ -376,15 +402,18 @@ private struct ImportPhotos: NSViewRepresentable {
                 tile.update(symbols, current: tile.url == selection.current, checked: selection.isSelected(tile.url),
                             inRange: selection.interval?.contains(index) == true)
             }
-            guard range != visible else { return }
+            let large = width > 320
+            guard range != visible || enlarged != large else { return }
+            let grew = large && !enlarged
             range = visible
+            enlarged = large
             reading?.cancel()
-            let pending = visible.compactMap { tiles[$0] }.filter { $0.image == nil && !$0.failed }
+            let pending = visible.compactMap { tiles[$0] }.filter { (grew || $0.image == nil) && !$0.failed }
             let previews = selection.previews
             reading = Task {
                 for tile in pending {
                     guard !Task.isCancelled else { return }
-                    let image = await previews.thumbnail(tile.url, leading: tile.url == files.first)
+                    let image = await previews.thumbnail(tile.url, leading: tile.url == files.first, enlarged: large)
                     guard !Task.isCancelled else { return }
                     tile.show(image)
                 }
@@ -415,11 +444,16 @@ private struct ImportPhotos: NSViewRepresentable {
             needsDisplay = true
         }
 
+        private var name: String {
+            guard let jpeg = selection.shots.jpeg[url] else { return url.lastPathComponent }
+            return url.lastPathComponent + " + " + jpeg.pathExtension.uppercased()
+        }
+
         private func describe() {
             let value = [current ? "Current" : nil, checked ? "Selected" : "Left out", inRange ? "In range" : nil, already, failed ? "Preview unavailable" : nil]
             setAccessibilityValue(value.compactMap { $0 }.joined(separator: ", "))
             let path = selection.known[url].map { "\nAlready in " + $0.url.path } ?? ""
-            toolTip = (checked ? "Leave out" : "Select") + (failed ? " · Preview unavailable" : "") + "\n" + url.path + path
+            toolTip = (checked ? "Leave out" : "Select") + (failed ? " · Preview unavailable" : "") + "\n" + url.path + (selection.shots.jpeg[url].map { "\n" + $0.path } ?? "") + path
         }
 
         init(url: URL, selection: ImportSelection, project: String, symbols: Symbols) {
@@ -431,7 +465,7 @@ private struct ImportPhotos: NSViewRepresentable {
             wantsLayer = true
             setAccessibilityElement(true)
             setAccessibilityRole(.button)
-            setAccessibilityLabel(url.lastPathComponent)
+            setAccessibilityLabel(name)
             describe()
         }
 
@@ -467,7 +501,7 @@ private struct ImportPhotos: NSViewRepresentable {
             return true
         }
 
-        private static let nameFont = NSFont.fileName(Style.body)
+        private static let nameFont = NSFont.fileName(Style.small)
 
         override func draw(_ dirtyRect: NSRect) {
             let radius = symbols.appearance.mountRadius
@@ -501,6 +535,7 @@ private struct ImportPhotos: NSViewRepresentable {
                 let bounds = CGRect(x: photo.midX - w / 2, y: photo.midY - h / 2, width: w, height: h)
                 NSGraphicsContext.saveGraphicsState()
                 if symbols.appearance != .dark { path(bounds, symbols.appearance.thumbnailRadius).addClip() }
+                NSGraphicsContext.current?.imageInterpolation = .high
                 image.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: checked || symbols.increased ? 1 : 0.55)
                 NSGraphicsContext.restoreGraphicsState()
             } else {
@@ -525,15 +560,34 @@ private struct ImportPhotos: NSViewRepresentable {
                 box.lineWidth = 1.5
                 box.stroke()
             }
-            if already != nil { symbol(symbols.stack, at: CGPoint(x: bounds.width - 17, y: 18)) }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingMiddle
-            func line(_ text: String, y: CGFloat, font: NSFont, colour: NSColor) {
-                (text as NSString).draw(in: CGRect(x: 32, y: y, width: bounds.width - (already == nil ? 38 : 64), height: 16),
-                                        withAttributes: [.font: font, .foregroundColor: colour, .paragraphStyle: paragraph])
+            let width = bounds.width - 38, y: CGFloat = already == nil ? 10 : 17
+            if let already {
+                symbol(symbols.stack, at: CGPoint(x: bounds.width - 17, y: 11))
+                (already as NSString).draw(in: CGRect(x: 32, y: 3, width: width - 26, height: 16),
+                    withAttributes: [.font: NSFont.systemFont(ofSize: Style.small), .foregroundColor: NSColor(checked ? Color.ink : .quietInk), .paragraphStyle: paragraph])
             }
-            line(url.lastPathComponent, y: already == nil ? 10 : 17, font: Self.nameFont, colour: ink)
-            if let already { line(already, y: 3, font: .systemFont(ofSize: Style.small), colour: NSColor(checked ? Color.ink : .quietInk)) }
+            // Middle truncation can turn both 0001 and 0101 into “…01.jpg”.
+            // Keep the frame number and extension together when shortening the stem.
+            let title = name as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: Self.nameFont, .foregroundColor: ink, .paragraphStyle: paragraph]
+            let rect = CGRect(x: 32, y: y, width: width, height: 16)
+            if title.size(withAttributes: attributes).width > width {
+                let stem = url.deletingPathExtension().lastPathComponent
+                let digits = stem.reversed().prefix { $0.isNumber }.count
+                let prefix = String(stem.dropLast(digits))
+                let suffix = String(name.dropFirst(prefix.count)) as NSString
+                let space = ceil(suffix.size(withAttributes: attributes).width)
+                if digits > 0, space + 20 < width {
+                    let (end, start) = rect.divided(atDistance: space, from: .maxXEdge)
+                    paragraph.lineBreakMode = .byTruncatingTail
+                    (prefix as NSString).draw(in: start, withAttributes: attributes)
+                    suffix.draw(in: end, withAttributes: attributes)
+                    return
+                }
+            }
+            title.draw(in: rect, withAttributes: attributes)
         }
     }
 }

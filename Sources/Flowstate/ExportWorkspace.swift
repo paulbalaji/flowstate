@@ -25,6 +25,7 @@ struct ExportWorkspace: View {
     @ViewState private var sample: Result<ExportOptions.Example, Error>?
     @ViewState private var includeCredit = false
     @ViewState private var restoring = true
+    @ViewState private var suggestion: DeliveryBatch.Suggestion?
     @ViewState private var pendingReturn = false
     @ViewState private var warning: String?
     @ViewState private var names = [Photo.ID: String]()
@@ -33,7 +34,7 @@ struct ExportWorkspace: View {
 
     private var photos: [Photo] { lib.selection }
     private var options: ExportOptions { draft.options }
-    private var destination: URL? { draft.destination }
+    private var destination: URL? { draft.destination ?? suggestion?.folder }
     private var defaults: ExportOptions {
         var settings = ExportOptions()
         settings.includeCredit = includeCredit
@@ -135,6 +136,9 @@ struct ExportWorkspace: View {
         else if let previous = lib.previousExport, destination == nil || destination == previous.folder {
             let folder = await previous.availableFolder()
             if !Task.isCancelled, destination == nil || destination == previous.folder { draft.destination = folder }
+        } else if lib.previousExport == nil, draft.destination == nil {
+            let choice = await DeliveryBatch.Suggestion.beside(lib.project.file)
+            if !Task.isCancelled, draft.destination == nil { suggestion = choice }
         }
         restoring = false
     }
@@ -153,7 +157,7 @@ struct ExportWorkspace: View {
         names = [:]
         paired = [:]
         warning = nil
-        guard let destination, let settings = preview.options else { return }
+        guard suggestion?.new != true, let destination, let settings = preview.options else { return }
         do {
             try await Task.sleep(for: .milliseconds(140))
             let batch = try await lib.worker.prepareExport(photos, project: lib.photos, folder: destination, options: settings,
@@ -244,9 +248,9 @@ struct ExportWorkspace: View {
                     panel.canChooseFiles = false
                     panel.canChooseDirectories = true
                     panel.canCreateDirectories = true
-                    panel.directoryURL = destination
+                    panel.directoryURL = suggestion?.new == true ? destination?.deletingLastPathComponent() : destination
                     panel.prompt = "Choose"
-                    if panel.runModal() == .OK { draft.destination = panel.url }
+                    if panel.runModal() == .OK { suggestion = nil; draft.destination = panel.url }
                 }.accessibilityLabel("Choose export folder")
             }
             row("If it exists") {
@@ -272,7 +276,7 @@ struct ExportWorkspace: View {
             || draft.kilobytes != String((saved.maxJPEGBytes ?? 1_000_000) / 1000)
             || draft.edgePreset == nil && draft.customEdge != String(saved.longEdge)
             || draft.edgePreset.map { $0 != saved.longEdge } == true
-            || destination != nil && destination != lib.previousExport?.folder
+            || draft.destination != nil && draft.destination != lib.previousExport?.folder
     }
 
     @ViewBuilder private var appAdvice: some View {
@@ -300,7 +304,10 @@ struct ExportWorkspace: View {
                     if let missing = photos.first(where: { lib.issue(for: $0) != nil }) {
                         Text(missing.name + "  ·  Original unavailable").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.warning)
                     } else { Text(preview.text).lineLimit(1).truncationMode(.middle) }
-                    if let warning { Text(warning).foregroundStyle(Color.warning).lineLimit(2).help(warning) }
+                    if let warning { Text(warning).foregroundStyle(Color.warning).lineLimit(1).help(warning) }
+                    else if let suggestion {
+                        Text("Exports beside your project").lineLimit(1).help(suggestion.folder.path)
+                    }
                 }
                 appAdvice
             }
@@ -320,14 +327,18 @@ struct ExportWorkspace: View {
         guard checking == nil, lib.job == nil, lib.error == nil, lib.replacement == nil, !managingPresets else { return }
         if restoring || sample == nil { pendingReturn = true; return }
         guard let destination, let export = preview.options, !photos.isEmpty else { return }
-        let targets = photos
+        let targets = photos, suggestion = suggestion
         checking = Task {
             defer { checking = nil }
             do {
+                try await suggestion?.confirm()
                 let batch = try await lib.worker.prepareExport(targets, project: lib.photos, folder: destination, options: export,
                                                                journal: Project.Journal(lib.project))
                 try Task.checkCancellation()
                 guard lib.page == .export, lib.exportDraft === draft, targets.map(\.id) == photos.map(\.id) else { return }
+                if let suggestion, batch.folder.path != suggestion.folder.path {
+                    throw Failure("The export folder has changed. Choose another folder.")
+                }
                 lib.export(batch)
             } catch {
                 if !Task.isCancelled, lib.page == .export { lib.error = error.localizedDescription }

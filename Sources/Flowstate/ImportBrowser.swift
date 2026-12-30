@@ -104,10 +104,12 @@ struct ImportBrowser: View {
                 }.padding(.horizontal, Style.edge).padding(.bottom, 6)
             }.id(displayed)
 
-            Hairline()
-            Button(other != nil ? "Choose files or folders…" : importing ? "Choose folder…" : "Choose other folder…", action: other ?? choose)
-                .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).frame(height: 41)
-                .help(other == nil ? "Choose or create a folder" : "Choose files or folders. Press ⇧⌘G in the chooser to type a path.")
+            if foundCard == nil || other != nil {
+                Hairline()
+                Button(other != nil ? "Choose files or folders…" : importing ? "Choose folder…" : "Choose other folder…", action: other ?? choose)
+                    .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).frame(height: 41)
+                    .help(other == nil ? "Choose or create a folder" : "Choose files or folders. Press ⇧⌘G in the chooser to type a path.")
+            }
         }
         .frame(idealWidth: 220, maxHeight: .infinity).background(appearance == .dark ? Color.panel : .clear)
         .task(id: revision) {

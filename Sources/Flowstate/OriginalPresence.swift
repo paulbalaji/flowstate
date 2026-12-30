@@ -9,8 +9,8 @@ import os
     var message: String? {
         guard let drive = drives.values.first else { return nil }
         let path = drive.split(separator: "/")
-        let name = path.first == "Volumes" && path.count > 1 ? String(path[1]) : "this Mac"
-        return "Waiting for \(name)"
+        guard path.first == "Volumes", path.count > 1 else { return "Waiting for this Mac" }
+        return "Waiting for drive \(path[1])"
     }
 
     func update(_ id: UUID, _ drive: String?) { drives[id] = drive }

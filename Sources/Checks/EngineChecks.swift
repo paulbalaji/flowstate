@@ -774,7 +774,7 @@ extension Checks {
             let copy = try await engine.ingest(file)
             try expect(copy.capture == photo.displayCapture && copy.displayCapture == copy.capture && copy.digest != source.digest,
                        "Add reads the corrected RAW time without a second correction")
-            let known = try await ImportedPhotos.find([file], in: [source], audit: audit, onCard: { _ in false }) { _, _ in }
+            let known = try await ImportedPhotos.find([file], in: [source], audit: audit, onCard: { _ in false }) { _, _ in }.known
             try expect(known[file]?.url == source.url, "Already in recognises the corrected RAW and its numbered copy")
             let again = try await export([copy], .raw, .number)[0]
             try expect(try again.written.count == 1 && Data(contentsOf: again.written[0]) == Data(contentsOf: file),

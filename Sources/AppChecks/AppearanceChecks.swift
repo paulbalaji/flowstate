@@ -368,15 +368,33 @@ private extension Drawing {
     defer { seen.close() }
     seen.lib.exportSelection()
     try seen.inEach("Export") { try seen.read("Export") }
-    // Shell takes its light from the first, Glow from all three.
+    // Shell takes its light from the first, Glow from the selection.
     let card = seen.folder.appending(path: "DCIM"), orange = NSColor(red: 1, green: 0.45, blue: 0, alpha: 1)
     let pictures = try [.white, orange, orange].map { try plainPicture(600, 400, colour: $0) }
     try FileManager.default.createDirectory(at: card, withIntermediateDirectories: false)
-    for (i, picture) in pictures.enumerated() { try (picture + Data(repeating: 0, count: i)).write(to: card.appending(path: "\(i).jpg")) }
-    try stage.open(seen.folder, "Import 3 photos")
+    let names = (0..<8).map { "Long filename with a frame number 000\($0).jpg" }
+    for (i, name) in names.enumerated() {
+        let picture = pictures[i % pictures.count] + Data(repeating: 0, count: i)
+        try picture.write(to: card.appending(path: name))
+    }
+    try stage.open(seen.folder, "Import 8 photos")
     try seen.inEach("Import") {
         try seen.read("Import", on: [seen.photos[0]])
         try seen.coloured("Import")
+    }
+    for size in [CGSize(width: 1100, height: 700), CGSize(width: 1280, height: 800), CGSize(width: 1440, height: 900), CGSize(width: 1900, height: 1080)] {
+        stage.window.setContentSize(size)
+        var columns: Int? = size.width == 1100 ? 3 : nil
+        try seen.inEach("Import at \(Int(size.width))") {
+            stage.window.contentView?.layoutSubtreeIfNeeded()
+            let tiles = stage.spoken.all().filter { names.contains(stage.spoken.label($0)) }.map { stage.spoken.frame(of: $0) }
+            guard tiles.count == names.count else { throw Failure("Missing full filenames in Import") }
+            let count = tiles.count { !$0.isEmpty && $0.minY == tiles[0].minY }
+            guard count > 0, columns == nil || count == columns else {
+                throw Failure("Found \(count) Import columns, expected \(columns ?? 3)")
+            }
+            columns = count
+        }
     }
     return try seen.passed()
 }
