@@ -195,37 +195,29 @@ struct FrontWall: View {
         try pause(0.3)
     }
     try top()
-    // The steps of the wheel have to follow each other faster than a rest.
-    OtherPhotos.pace = 0.5
     try starts("before scrolling")
-    guard try pixels() != usual else { throw Failure("Nothing fades in before scrolling") }
-    try wheel(-6)
-    try waitFor("Another photo stays while the projects scroll") { try pixels() == usual }
-    for attempt in 1...3 {
-        try top()
-        try starts("again before scrolling")
+    try waitFor("Nothing fades in before scrolling") { try pixels() != usual }
+    do {
+        // Keep the wheel end to end. The wall sees tile movement from any kind of scroll.
+        let elapsed = OtherPhotos.elapsed
+        defer { OtherPhotos.elapsed = elapsed }
+        var moved: ContinuousClock.Instant?, age = OtherPhotos.rest - .milliseconds(1)
+        OtherPhotos.elapsed = { moved = $0; return age }
+        try wheel(-6)
+        try waitFor("Another photo stays while the projects scroll") { try pixels() == usual }
         let scrolled = OtherPhotos.turns
-        var previous = ContinuousClock.now, longest = Duration.zero
-        for i in 0..<40 {
-            try wheel(i % 2 == 0 ? -6 : 6)
-            try pause(0.01)
-            let now = ContinuousClock.now
-            longest = max(longest, previous.duration(to: now))
-            previous = now
-            // One turn can already be on its way. After a rest the app may start again.
-            if longest < OtherPhotos.rest, OtherPhotos.turns > scrolled + 1 {
-                throw Failure("\(OtherPhotos.turns - scrolled) turns while scrolling, longest gap \(longest)")
-            }
+        // Each step must restart the rest. Let the task wake just short of it, even if the Mac slept.
+        for step in 1...40 {
+            let previous = moved
+            var origin = scroll.contentView.bounds.origin
+            origin.y += 1
+            scroll.contentView.scroll(to: origin)
+            try waitFor("The wall didn’t restart its rest at step \(step)") { moved != previous || OtherPhotos.turns != scrolled }
+            guard OtherPhotos.turns == scrolled else { throw Failure("Photos take turns while scrolling at step \(step)") }
         }
-        if longest < OtherPhotos.rest {
-            try waitFor("Nothing takes turns after scrolling") { OtherPhotos.turns > scrolled + 3 }
-            break
-        }
-        print("Wheel attempt \(attempt), longest gap \(longest), rest \(OtherPhotos.rest)")
-        guard attempt < 3 else { throw Failure("this Mac is too slow to keep scrolling for 40 steps") }
-        try window.point(away)
+        age = OtherPhotos.rest
+        try waitFor("Nothing takes turns after scrolling") { OtherPhotos.turns > scrolled + 3 }
     }
-    OtherPhotos.pace = 0.05
     // Lake scrolls away under a pointer that stays where it is and sends nothing.
     try top()
     try starts("before it scrolls away")
