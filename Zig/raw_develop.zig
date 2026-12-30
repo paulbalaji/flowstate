@@ -269,7 +269,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .width = w,
             .height = h,
             .neutral = input.neutral orelse (canon.daylight(measured.all_sensors) catch return 4),
-            .baseline = 0,
+            .baseline = input.baseline,
         };
         frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
         frame.noise = canon.general(allocator, input, frame.neutral, frame.colour.storage) catch |err| {
@@ -1116,7 +1116,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     // Keep comparison profiles' exposure assumptions out of our calibration.
     // Highlight Tone Priority is a capture adjustment, like an exposure edit.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
-    const exposure = if (frame.model == .cr3) frame.baseline else baseline;
+    const exposure = if (frame.model == .cr2 or frame.model == .cr3) frame.baseline else baseline;
     var job = sdr.Render{
         .camera = frame.colour.storage,
         .averages = frame.colour.averages,
@@ -3378,14 +3378,16 @@ test "estimated Sony shadows keep red away from orange without changing bright r
 
 test "Canon Highlight Tone Priority restores one stop before the exposure edit" {
     var samples = [_]Camera{.{ 3000, 6000, 3750 }};
-    var frame = testFrame(.cr3, &samples, samples.len);
-    frame.neutral = .{ 0.5, 1, 0.625 };
-    frame.camera_profile = measured.cr3;
-    var tables: ProfileTables = undefined;
-    const original = try (try profileJob(&frame, .{}, &tables, &.{}, null)).linearPixel(0);
-    frame.baseline = 1;
-    const lifted = try (try profileJob(&frame, .{}, &tables, &.{}, null)).linearPixel(0);
-    for (original, lifted) |a, b| try std.testing.expectApproxEqAbs(2 * a, b, 1e-10);
-    const undone = try (try profileJob(&frame, .{ .exposure_ev = -1 }, &tables, &.{}, null)).linearPixel(0);
-    try std.testing.expectEqual(original, undone);
+    for ([_]Model{ .cr2, .cr3 }) |model| {
+        var frame = testFrame(model, &samples, samples.len);
+        frame.neutral = .{ 0.5, 1, 0.625 };
+        frame.camera_profile = measured.cameras.get(model).matrices;
+        var tables: ProfileTables = undefined;
+        const original = try (try profileJob(&frame, .{}, &tables, &.{}, null)).linearPixel(0);
+        frame.baseline = 1;
+        const lifted = try (try profileJob(&frame, .{}, &tables, &.{}, null)).linearPixel(0);
+        for (original, lifted) |a, b| try std.testing.expectApproxEqAbs(2 * a, b, 1e-10);
+        const undone = try (try profileJob(&frame, .{ .exposure_ev = -1 }, &tables, &.{}, null)).linearPixel(0);
+        try std.testing.expectEqual(original, undone);
+    }
 }

@@ -1,5 +1,21 @@
-//! Peripheral illumination in Canon MakerNote 0x4015.
+//! Canon peripheral illumination (0x4015) and lighting settings (0x4018).
 const std = @import("std");
+
+// LightingOpt starts with its size in bytes. Early CR2 records end
+// after Auto Lighting Optimizer. On and Enhanced Highlight Tone Priority
+// both reserve one stop of sensor headroom. The mode is not an EV count.
+pub fn exposure(lighting: []const u8, iso: u32) f64 {
+    if (lighting.len < 12 or lighting.len % 4 != 0) return 0;
+    const words = std.mem.bytesAsSlice(u32, lighting);
+    if (words[0] != lighting.len) return 0;
+    return switch (if (words.len == 3) 0 else words[3]) {
+        // Low-ISO previews with Standard Auto Lighting Optimizer show
+        // a median one-third stop lift in input exposure.
+        0 => if (words[2] == 0 and iso > 0 and iso <= 800) 1.0 / 3.0 else 0,
+        1, 2 => 1,
+        else => 0,
+    };
+}
 
 // The settings, pixel pitch and dimensions move together. The older
 // six-point tables have no counts. Later ones reserve 23 or 115 slots.

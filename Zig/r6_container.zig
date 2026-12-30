@@ -83,18 +83,10 @@ pub fn shorts(tiff: Bytes, tag: u16) !Bytes {
     return variable(tiff, tag, 3);
 }
 
-// LightingOpt starts with its size in bytes. On and Enhanced both
-// reserve one stop of sensor headroom. The mode is not an EV count.
 pub fn exposure(maker: Bytes, iso: u32) f64 {
     const lighting = variable(maker, 0x4018, 4) catch return 0;
-    if (lighting.len < 16 or le32(lighting) != lighting.len) return 0;
-    return switch (le32(lighting[12..])) {
-        // Low-ISO previews with Standard Auto Lighting Optimizer show
-        // a median one-third stop lift in input exposure.
-        0 => if (le32(lighting[8..]) == 0 and iso > 0 and iso <= 800) 1.0 / 3.0 else 0,
-        1, 2 => 1,
-        else => 0,
-    };
+    if (lighting.len < 16) return 0;
+    return @import("canon_illumination.zig").exposure(lighting, iso);
 }
 
 test "CR3 lighting checks sensitivity and gives Highlight Tone Priority precedence" {

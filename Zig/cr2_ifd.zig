@@ -276,6 +276,7 @@ const Rotation = @import("raw_rotation.zig").Rotation;
 pub const General = struct {
     payload: []const u8,
     mosaic: ?Mosaic,
+    baseline: f64 = 0,
     illumination: []const u8 = &.{},
     row_margin: usize,
     black: ?u16 = null,
@@ -292,6 +293,14 @@ pub const General = struct {
     regular: usize,
     count: usize,
 };
+
+fn exposure(maker: Ifd, iso: u32) f64 {
+    const row = maker.find(0x4018) orelse return 0;
+    const n = tiff.word(row[4..], .little);
+    if (n < 3 or n > 16 or tiff.word(row[8..], .little) < maker.offset + 6 + 12 * maker.rows.len) return 0;
+    const lighting = maker.read(0x4018, 4, n) catch return 0;
+    return @import("canon_illumination.zig").exposure(lighting, iso);
+}
 
 fn illumination(maker: Ifd) []const u8 {
     const row = maker.find(0x4015) orelse return &.{};
@@ -492,6 +501,7 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
         if (mode == 4 and regular % 2 != 0) return error.ReducedColour;
     }
     if (mosaic) |m| try checkMosaic(m, stride, rows, regular);
+    const iso = tiff.exifSensitivity(exif) catch 0;
     return .{
         .payload = payload,
         .mosaic = mosaic,
@@ -500,7 +510,8 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
         .reduced = reduced,
         .neutral = if (colour.len == 0) compactBalance(maker) catch null else asShotGains(colour) catch null,
         .black = compactBlack(colour),
-        .iso = tiff.exifSensitivity(exif) catch 0,
+        .iso = iso,
+        .baseline = exposure(maker, iso),
         .rotation = Rotation.fromRoot(root) catch .none,
         .stride = stride,
         .rows = rows,
@@ -808,4 +819,19 @@ test "Canon compact black rejects mismatched pedestal copies" {
     try std.testing.expectEqual(128, compactBlack(colour).?);
     words[706] = 130;
     try std.testing.expectEqual(null, compactBlack(colour));
+}
+
+test "Canon CR2 LightingOpt accepts the short ALO record and restores priority headroom" {
+    var data: [72]u8 = @splat(0);
+    data[8] = 1;
+    tiff.field(&data, 10, .little, 0x4018, 4, 3, 32);
+    const maker = try Ifd.canonMakerNote(&data, .little, 8);
+    data[32] = 12;
+    try std.testing.expectEqual(1.0 / 3.0, exposure(maker, 400));
+    try std.testing.expectEqual(0.0, exposure(maker, 2000));
+    data[14] = 7;
+    data[44] = 1;
+    try std.testing.expectEqual(0.0, exposure(maker, 400));
+    data[32] = 28;
+    try std.testing.expectEqual(1.0, exposure(maker, 400));
 }
