@@ -233,3 +233,19 @@ test "Metal retains Bayer colour across strip boundaries and the last odd row" {
         }
     }
 }
+
+test "Metal keeps the light range of bright Bayer neighbours above sensor white" {
+    if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
+    var sensor = test_sensor;
+    sensor.weights = .{ 0.5, 0.75, 0.5 };
+    sensor.red = 1;
+    sensor.blue = 1;
+    const allocator = std.heap.page_allocator;
+    const pixels = try allocator.alloc(Pixel, 25);
+    defer allocator.free(pixels);
+    @memset(pixels, .{ 50000, 50000, 50000 });
+    pixels[12] = .{ 44000, 47000, 44000 };
+    const expected = estimate(pixels, 12, 5, sensor);
+    try @import("preview.zig").bayerColour(pixels, 5, sensor);
+    for (expected, pixels[12]) |a, b| try testing.expect(@abs(@as(i32, a) - b) <= 1);
+}

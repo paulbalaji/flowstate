@@ -2380,9 +2380,10 @@ inline int scaled(int value, constant Sensor &s) {
     int span = 16 * (s.white - s.black);
     int a = clamp(value - 16 * s.black, 0, span);
     // Round the rational value exactly, even for a full 16-bit sensor.
-    long numerator = long(a) * 65535 + span / 2;
-    int q = int(float(numerator) / float(span));
-    long r = numerator - long(q) * span;
+    // The estimate is at most one code out. Only the difference needs
+    // to fit in a signed word, so the products can wrap together.
+    int q = int(float(a) * (65535.f / float(span)) + 0.5f);
+    int r = int(uint(a) * 65535u + uint(span / 2) - uint(q) * uint(span));
     return q + int(r >= span) - int(r < 0);
 }
 
@@ -2447,8 +2448,12 @@ kernel void bayerGreen(device const ushort *raw [[buffer(0)]], device ushort *gr
                        device const float *votes [[buffer(3)]], constant bayer::Sensor &s [[buffer(4)]],
                        uint2 pos [[thread_position_in_grid]]) {
     using namespace bayer;
-    int x = pos.x, y = pos.y, i = y * s.width + x, c = raw[i], measured = scaled(16 * c, s);
-    if ((x ^ y) & 1) { green[i] = measured; return; }
+    // Each thread fills a measured green and its red or blue neighbour.
+    int y = pos.y, x = 2 * pos.x + (y & 1);
+    int i = y * s.width + x, adjacent = y * s.width + (x ^ 1);
+    if ((x ^ 1) < s.width) green[adjacent] = scaled(16 * raw[adjacent], s);
+    if (x >= s.width) return;
+    int c = raw[i], measured = scaled(16 * c, s);
     int4 h, v;
     for (int j = 0; j < 4; ++j) {
         int offset = (j & 1 ? 1 : -1) * (1 + j / 2);
@@ -2635,57 +2640,49 @@ kernel void cameraCrop(device const ushort *source [[buffer(0)]], device packed_
 
 // Keep in step with bayer_colour.zig.
 struct BayerRatios { packed_float3 weights; float shot, read, red, blue; };
-kernel void bayerRatios(device const packed_ushort3 *src [[buffer(0)]], device packed_ushort3 *out [[buffer(1)]],
-                        constant BayerRatios &s [[buffer(5)]], constant uint2 &rows [[buffer(7)]],
-                        uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
-    int j = p.y * size.x + p.x;
-    p.y += rows.x;
-    size.y = rows.y;
-    int i = p.y * size.x + p.x;
-    if (any(p == 0) || any(p + 1 == size)) { out[j] = src[i]; return; }
-    float3 value = float3(src[i]), mean = 0;
-    float3 luma = s.weights;
-    float light = dot(value, luma), lo = 65535, hi = 0;
-    for (int dy = -1; dy <= 1; dy++) {
-        for (int dx = -1; dx <= 1; dx++) {
-            if (dx == 0 && dy == 0) continue;
-            float3 neighbour = float3(src[i + dy * int(size.x) + dx]);
-            float y = dot(neighbour, luma);
-            lo = min(y, lo);
-            hi = max(y, hi);
-            mean += neighbour;
-        }
-    }
-    mean = (mean + value) / 9;
+
+// A 5×5 window moves down one row at a time. The two sums are exact
+// in float, even for a full row of white samples.
+struct BayerRow {
+    float3 centre, inner, wide;
+    float left, middle, right, farLeft, farRight;
+};
+
+inline BayerRow bayerRow(device const packed_ushort3 *src, int i, int x, int w, float3 luma) {
+    float3 a = float3(src[i - min(2, x)]);
+    float3 b = float3(src[i - 1]);
+    float3 c = float3(src[i]);
+    float3 d = float3(src[i + 1]);
+    float3 e = float3(src[i + min(2, w - x - 1)]);
+    float3 sum = b + c + d;
+    return { c, sum, (a + e) + 2 * sum, dot(b, luma), dot(c, luma), dot(d, luma), dot(a, luma), dot(e, luma) };
+}
+
+inline float reversal(float a, float b, float y, float c, float e) {
+    return max((b - y) * (c - y), max((a - b) * (y - b), (e - c) * (y - c)));
+}
+
+inline ushort3 bayerEstimate(BayerRow a, BayerRow b, BayerRow c, BayerRow d, BayerRow e,
+                             bool full, constant BayerRatios &s) {
+    float3 value = c.centre, luma = s.weights;
+    float light = c.middle;
+    float3 low = min(float3(b.left, b.middle, b.right), float3(d.left, d.middle, d.right));
+    float3 high = max(float3(b.left, b.middle, b.right), float3(d.left, d.middle, d.right));
+    // Profile weights can put every neighbour above white or below zero.
+    float lo = min(65535.f, min(min(c.left, c.right), min(low.x, min(low.y, low.z))));
+    float hi = max(0.f, max(max(c.left, c.right), max(high.x, max(high.y, high.z))));
+    float3 mean = (b.inner + c.inner + d.inner) / 9;
     float m = dot(mean, luma);
-    if (light < 1 || m < 1) { out[j] = src[i]; return; }
+    if (light < 1 || m < 1) return ushort3(value);
     float3 target = mean * (light / m);
     float variance = s.read + s.shot * m;
-    if (all(p >= 2) && all(p + 2 < size)) {
-        float fine = 0;
-        for (int axis = 0; axis < 2; axis++) {
-            int d = axis ? int(size.x) : 1;
-            float a = dot(float3(src[i - 2 * d]), luma);
-            float b = dot(float3(src[i - d]), luma);
-            float c = dot(float3(src[i + d]), luma);
-            float e = dot(float3(src[i + 2 * d]), luma);
-            fine = max(fine, (b - light) * (c - light));
-            fine = max(fine, max((a - b) * (light - b), (e - c) * (light - c)));
-        }
+    float fine = max(reversal(c.farLeft, c.left, light, c.right, c.farRight),
+                     reversal(a.middle, b.middle, light, d.middle, e.middle));
+    if (full && fine > 0) {
         float scale = fine / (fine + 6 * variance + 1);
-        if (scale > 0) {
-            float3 wide = 0;
-            for (int dy = -2; dy <= 2; dy++) {
-                float3 row = 0;
-                for (int dx = -2; dx <= 2; dx++) {
-                    float3 v = float3(src[i + dy * int(size.x) + dx]);
-                    row += abs(dx) == 2 ? v : v + v;
-                }
-                wide += abs(dy) == 2 ? row : row + row;
-            }
-            float wy = dot(wide, luma);
-            if (wy > 64) target += (wide * (light / wy) - target) * scale;
-        }
+        float3 wide = (a.wide + e.wide) + 2 * (b.wide + c.wide + d.wide);
+        float wy = dot(wide, luma);
+        if (wy > 64) target += (wide * (light / wy) - target) * scale;
     }
     float3 delta = target - value;
     float spread = (hi - lo) * (hi - lo);
@@ -2694,8 +2691,35 @@ kernel void bayerRatios(device const packed_ushort3 *src [[buffer(0)]], device p
     float keep = saturate(8 * min(min(value.x, value.y), value.z) / light - 1);
     float peak = max(mean.x / s.red, mean.z / s.blue);
     float colour = saturate(4 - 2 * peak / max(1.f, mean.y));
-    if (any(target > 65535)) { out[j] = src[i]; return; }
-    out[j] = ushort3(round(value + delta * (weight * support * keep * colour)));
+    if (any(target > 65535)) return ushort3(value);
+    return ushort3(round(value + delta * (weight * support * keep * colour)));
+}
+
+kernel void bayerRatios(device const packed_ushort3 *src [[buffer(0)]], device packed_ushort3 *out [[buffer(1)]],
+                        constant BayerRatios &s [[buffer(5)]], constant uint2 &rows [[buffer(7)]],
+                        uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    int w = size.x, h = rows.y, x = p.x;
+    int y = rows.x + p.y * 4;
+    int j = (y - int(rows.x)) * w + x;
+    if (x == 0 || x == w - 1) {
+        for (int k = 0; k < 4 && y + k < h; k++) out[j + k * w] = src[(y + k) * w + x];
+        return;
+    }
+    BayerRow a = bayerRow(src, max(y - 2, 0) * w + x, x, w, s.weights);
+    BayerRow b = bayerRow(src, max(y - 1, 0) * w + x, x, w, s.weights);
+    BayerRow c = bayerRow(src, y * w + x, x, w, s.weights);
+    BayerRow d = bayerRow(src, min(y + 1, h - 1) * w + x, x, w, s.weights);
+    #pragma unroll
+    for (int k = 0; k < 4; k++, y++, j += w) {
+        if (y >= h) break;
+        BayerRow e = bayerRow(src, min(y + 2, h - 1) * w + x, x, w, s.weights);
+        bool full = min(x, y) >= 2 && x + 2 < w && y + 2 < h;
+        out[j] = y == 0 || y == h - 1 ? ushort3(c.centre) : bayerEstimate(a, b, c, d, e, full, s);
+        a = b;
+        b = c;
+        c = d;
+        d = e;
+    }
 }
 
 kernel void copyBayer(device const packed_ushort3 *src [[buffer(0)]], device packed_ushort3 *out [[buffer(1)]],

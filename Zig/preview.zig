@@ -621,14 +621,15 @@ pub export fn sg_export_rgb(source: [*]const u8, count: usize, tiff: bool, displ
 pub fn bayerColour(pixels: [][3]u16, w: usize, sensor: @import("bayer_colour.zig").Sensor) !void {
     var plan = Plan{ .overwrites_source = true };
     const h = pixels.len / w;
-    const rows = @max(2, (h + 31) / 32);
+    // Each thread writes four rows. Only the last of the 32 strips may end early.
+    const rows = 4 * ((h + 127) / 128);
     plan.sizes[8] = w * rows * @sizeOf([3]u16);
     plan.sizes[9] = plan.sizes[8];
     var y: usize = 0;
     var slot: u32 = 8;
     while (y < h + rows) : (y += rows) {
         if (y < h) {
-            plan.add("bayerRatios", 0, w, @min(rows, h - y), .{ 0, slot, 0, 0 }, sensor);
+            plan.add("bayerRatios", 0, w, (@min(rows, h - y) + 3) / 4, .{ 0, slot, 0, 0 }, sensor);
             plan.passes[plan.count - 1].origin = .{ @intCast(y), @intCast(h) };
         }
         slot = if (slot == 8) 9 else 8;
