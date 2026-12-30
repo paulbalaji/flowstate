@@ -2769,57 +2769,78 @@ final class Library {
                     }
                 }
             }
-            // Finish the entire transfer before opening even the first copy.
-            // A tracked Add also needs fully opened originals before any row
-            // can be rated. Publish a review together as one undoable change.
             var reviewed = [Photo]()
-            var ready = [ImportBatch.Original]()
-            for planned in plan.items {
-                if Task.isCancelled { break }
-                let file = planned.url
+            var ready = [ImportBatch.Original](), opened = 0, left = 0
+            var openingFailures = [String]()
+            var transferred = false
+            // The reader takes everything available each time it catches up.
+            let (copies, arrivals) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            @MainActor func opening() {
+                guard generation == jobGeneration else { return }
+                if !reviewing { unfinished?.left = (transferred ? ready.count : files.count) - opened }
+                guard transferred, opened < ready.count else { return }
+                let file = ready[opened].source
                 workingFile = file.lastPathComponent
-                let verb = folder == nil ? "Checking" : "Copying"
-                status = "\(verb) \((completed + 1).formatted()) of \(plan.items.count.formatted())  ·  \(file.lastPathComponent)"
-                do {
-                    try Task.checkCancellation()
-                    if !planned.sidecar { try await discovery?.validateAddition(file) }
-                    if folder == nil {
-                        if let item = try await batch.transfer(file) { ready.append(item) }
-                    } else {
-                        let result = try await batch.copy(planned, second: backup)
-                        if let item = result.item, !planned.sidecar { ready.append(item) }
-                        if result.failures.isEmpty { done.insert(file) }
-                        failures.append(contentsOf: result.failures)
+                status = "Opening \((opened + 1).formatted()) of \(ready.count.formatted())  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left == 0 ? "" : ", \(photoCountLabel(left)) failed"))
+            }
+            // Keep the card moving while verified destinations open. The
+            // transfer owns progress and disconnection until the last copy.
+            let transfer: @MainActor @Sendable () async -> Void = { [self] in
+                defer { arrivals.finish() }
+                // A shot can span several entries, with its XMP last. Do not
+                // expose an incomplete shot if a write fails or the card goes.
+                var remaining = [Int: Int]()
+                for file in plan.items { remaining[file.family, default: 0] += 1 }
+                var pending = [(family: Int, item: ImportBatch.Original)]()
+                var failed = Set<Int>()
+                var head = 0
+                for planned in plan.items {
+                    if Task.isCancelled { break }
+                    let file = planned.url
+                    workingFile = file.lastPathComponent
+                    let verb = folder == nil ? "Checking" : "Copying"
+                    status = "\(verb) \((completed + 1).formatted()) of \(plan.items.count.formatted())  ·  \(file.lastPathComponent)"
+                    do {
+                        try Task.checkCancellation()
+                        if !planned.sidecar { try await discovery?.validateAddition(file) }
+                        if folder == nil {
+                            if let item = try await batch.transfer(file) { ready.append(item) }
+                        } else {
+                            let result = try await batch.copy(planned, second: backup)
+                            if let item = result.item, !planned.sidecar { pending.append((planned.family, item)) }
+                            if result.failures.isEmpty { done.insert(file) }
+                            failures.append(contentsOf: result.failures)
+                        }
+                    } catch is CancellationError { break }
+                    catch { failures.append("\(file.path) · \(error.localizedDescription)") }
+                    completed += 1
+                    guard folder != nil else { continue }
+                    if !done.contains(file) { failed.insert(planned.family) }
+                    remaining[planned.family, default: 0] -= 1
+                    let before = ready.count
+                    while head < pending.count, remaining[pending[head].family] == 0 {
+                        if !failed.contains(pending[head].family) { ready.append(pending[head].item) }
+                        head += 1
                     }
-                } catch is CancellationError { break }
-                catch { failures.append("\(file.path) · \(error.localizedDescription)") }
-                completed += 1
+                    if !reviewing, ready.count > before { arrivals.yield() }
+                }
+                if folder != nil, generation == jobGeneration, !done.isEmpty || failures.isEmpty && !Task.isCancelled {
+                    accepted()
+                    importCards.removeAll()
+                }
+                transferred = true
+                left = plan.missing(done)
+                opening()
+                if reviewing { arrivals.yield() }
             }
-            let transferFailures = failures.count
-            // From here on only the copies are read, so the import goes on if the card disconnects.
-            if folder != nil, generation == jobGeneration, !done.isEmpty || failures.isEmpty && !Task.isCancelled {
-                accepted()
-                importCards.removeAll()
-            }
-            let left = plan.missing(done)
-            // Move progress before waiting for the next pair to get memory or finish reading.
-            @MainActor func opening(_ i: Int) {
-                guard i < ready.count, generation == jobGeneration else { return }
-                let file = ready[i].source
-                // A review only counts once the whole batch is in the project.
-                if !reviewing { unfinished?.left = ready.count - i }
-                workingFile = file.lastPathComponent
-                status = "Opening \((i + 1).formatted()) of \(ready.count.formatted())  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left == 0 ? "" : ", \(photoCountLabel(left)) failed"))
-            }
-            opening(0)
-            await batch.forOpening(ready) { [self] i, item in
-                if Task.isCancelled { waiting = ready.count - i; return false }
-                defer { opening(i + 1) }
+            async let copying: Void = transfer()
+            let admit: @MainActor @Sendable (Int, ImportBatch.Original) async -> Bool = { [self] i, item in
+                if Task.isCancelled { return false }
                 let file = item.source
                 do {
                     // Keep the first selection ready to edit while Copy runs.
                     // The final admission can then use the same place.
-                    let keep = (!reviewing && first == nil) || i + 1 == ready.count
+                    let keep = (!reviewing && first == nil) || transferred && i + 1 == ready.count
                     let photo = try await batch.open(item, viewer: keep ? viewer : nil) { [self] photo in
                         if folder == nil { try await discovery?.validateAddition(file) }
                         try Task.checkCancellation()
@@ -2839,6 +2860,8 @@ final class Library {
                         return true
                     }
                     guard generation == jobGeneration else { return false }
+                    opened += 1
+                    opening()
                     // Two reviewed sources can recover the same checked copy
                     // before the batch has reached the project.
                     guard let photo, added.insert(photo.url).inserted else { return true }
@@ -2850,10 +2873,22 @@ final class Library {
                         index()
                         showFirst(photo)
                     } else if added.count % 25 == 0 { index() }
-                } catch is CancellationError { waiting = ready.count - i; return false }
-                catch { failures.append("\(file.path) · \(error.localizedDescription)") }
+                } catch is CancellationError { return false }
+                catch {
+                    opened += 1
+                    opening()
+                    openingFailures.append("\(file.path) · \(error.localizedDescription)")
+                }
                 return true
             }
+            for await _ in copies {
+                guard !Task.isCancelled, generation == jobGeneration else { break }
+                await batch.forOpening(ready[opened...], visit: admit)
+            }
+            await copying
+            waiting = ready.count - opened
+            let transferFailures = failures.count
+            failures += openingFailures
             guard generation == jobGeneration else { return }
             if !reviewing { unfinished = nil }
             let notAdded = failures.count - transferFailures

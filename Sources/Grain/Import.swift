@@ -673,7 +673,7 @@ package actor ImportBatch {
         let exact: Bool
         let companions: [String]
         /// A photo, the other formats of the same shot and their XMP files.
-        let family: Int
+        package let family: Int
         fileprivate var earlier: ImportedPhotos.Copy?
         fileprivate var onSecond = false
         fileprivate var checked: String?
@@ -897,7 +897,10 @@ package actor ImportBatch {
                 var item = File(url: file, name: restore[file] ?? primary[index] + ext,
                                 backupName: restoreSecond[file] ?? backup.map { $0[index] + ext }, exact: group.count > 1,
                                 companions: photo ? [] : originals, family: index)
-                item.earlier = earlier.first
+                // Stop can leave the RAW rated and its checked JPEG still
+                // outside the project. Recover that exact copy on retry.
+                let recover = inPlace && photo && known[PathKey(firstFolder.appending(component: item.name).path)] == nil
+                item.earlier = recover ? nil : earlier.first
                 item.onSecond = earlier.second
                 if earlier.first != nil || earlier.second, let stamp { item.checked = try await digest(file, stamp: stamp) }
                 if item.sidecar { sidecars[index, default: []].append(item) }
@@ -1077,37 +1080,45 @@ package actor ImportBatch {
         return Original(source: url, url: target, digest: digest, stamp: stamp)
     }
 
-    // Only after transfer. Leave the first photo alone, then read ahead
-    // without letting a faster read publish ahead of its neighbour.
-    package func forOpening(_ items: [Original],
+    // Open the copies already checked. A slow card must not delay a ready
+    // photo, nor a faster reader publish ahead of its neighbour.
+    package func forOpening(_ items: ArraySlice<Original>,
                             visit: @MainActor @Sendable (Int, Original) async throws -> Bool) async rethrows {
-        guard let first = items.first, try await visit(0, first) else { return }
-        let remaining = items.dropFirst()
-        guard destination != nil, engine.memory >= 24 << 30, items.count > 2,
+        guard let first = items.first else { return }
+        var start = items.startIndex
+        if start == 0 {
+            guard try await visit(0, first) else { return }
+            start += 1
+        }
+        guard start < items.endIndex else { return }
+        let remaining = items[start...]
+        guard destination != nil, engine.memory >= 24 << 30,
               remaining.contains(where: { Imaging.raw.contains($0.url.pathExtension.lowercased()) }),
               remaining.allSatisfy({ item in
                   let ext = item.url.pathExtension.lowercased()
                   return item.stamp.identity.device == first.stamp.identity.device && item.stamp.size <= 128 << 20 &&
                       (Imaging.raw.contains(ext) || ext == "jpg" || ext == "jpeg")
               }), Imaging.internalDrive(first.url) else {
-            for i in items.indices.dropFirst() {
+            for i in remaining.indices {
                 guard try await visit(i, items[i]) else { return }
             }
             return
         }
-        // The first edit can start just after publication. Let only one
-        // read race it. Grid and these readers share the same screen
-        // reservation in PhotoBudget, even between frames.
-        guard try await visit(1, prepare(items[1], using: engine)) else { return }
-        let width = min(4, items.count - 2)
+        // Only one read may race the first edit. All subsequent reads
+        // still wait for a place in the same photo budget as Grid.
+        if start == 1 {
+            guard try await visit(1, prepare(items[1], using: engine)) else { return }
+            start += 1
+        }
+        guard start < items.endIndex else { return }
+        let width = min(4, items.endIndex - start)
         let readers = [engine] + (1..<width).map { _ in Imaging(sharingContextWith: engine) }
         try await withThrowingTaskGroup(of: (Int, Original).self) { group in
             // Refill each reader only after its result has been published.
-            // PhotoBudget can admit fewer readers than the window holds.
-            var next = 2, ready = [Int: Original]()
-            for i in 2..<items.count {
-                while next < min(i + readers.count, items.count) {
-                    let slot = next, reader = readers[slot % readers.count]
+            var next = start, ready = [Int: Original]()
+            for i in start..<items.endIndex {
+                while next < min(i + width, items.endIndex) {
+                    let slot = next, reader = readers[slot % width]
                     group.addTask { (slot, await self.prepare(items[slot], using: reader)) }
                     next += 1
                 }
@@ -1120,7 +1131,7 @@ package actor ImportBatch {
         }
     }
 
-    private func prepare(_ item: Original, using reader: Imaging) async -> Original {
+    private nonisolated func prepare(_ item: Original, using reader: Imaging) async -> Original {
         // A JPEG beside a RAW can be larger than the 64 MP RAW allowance.
         let raw = Imaging.raw.contains(item.url.pathExtension.lowercased())
         let pixels = raw ? 64e6 : max(64e6, await Imaging.headerPixels(item.url) ?? 0)

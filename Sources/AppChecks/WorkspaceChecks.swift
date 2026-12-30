@@ -185,6 +185,7 @@ private let longerChecks = [
             try checkTrackedImport(root)
             return true
         }
+        check("Copy keeps a rating across card removal and retry") { try checkEarlyCopy(root) }
         check("Stop in the middle of a copy says what it leaves, and the next one uses it") {
             try checkStoppedCopy(root)
             return true
@@ -1627,7 +1628,7 @@ private enum Interruption { case cancel, abandon, move }
     defer { release?() }
     lib.importDraft?.testDrives = [input, out]
     try stage.click("Import 3 photos")
-    try waitFor("Import did not pause: \(stage.state)") { lib.visible.count == (copy ? 2 : 4) && stage.spoken.contains("Stop") || lib.job == nil }
+    try waitFor("Import did not pause: \(stage.state)") { lib.visible.count == (copy ? 2 : 4) && stage.spoken.contains("Stop") && (!copy || lib.status.hasPrefix("Opening")) || lib.job == nil }
     if !copy {
         try stage.sendKey(0, "a", .command)
         try stage.sendKey(23, "5")
@@ -3511,6 +3512,55 @@ private struct LateField: View {
     }
 }
 
+@MainActor private func checkEarlyCopy(_ root: URL) throws -> Bool {
+    let base = root.resolvingSymlinksInPath().appending(path: "Early Copy")
+    let card = base.appending(path: "Card"), primary = base.appending(path: "Primary"), backup = base.appending(path: "Backup")
+    for url in [card, primary, backup] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+    let raw = card.appending(path: "one.dng"), jpeg = try cardPhoto(card.appending(path: "one.jpg"), 1, xmp: true)
+    try greyDNG(6000).write(to: raw)
+    let next = try cardPhoto(card.appending(path: "two.jpg"), 2)
+    let stage = try Stage(base.appending(path: "Project"), photo: cardPhoto(base.appending(path: "existing.jpg"), 0))
+    let lib = stage.lib
+    defer { stage.close() }
+    func copy() {
+        CardImport.$testDrives.withValue([card, primary, backup]) {
+            lib.ingest([raw, jpeg, next], destination: primary, second: backup, photographer: "")
+        }
+    }
+
+    // Stall the next source. Only a complete, checked family can be rated.
+    let resume = DispatchSemaphore(value: 0)
+    let waiting = OSAllocatedUnfairLock(initialState: false)
+    let sidecar = backup.appending(path: "one.xmp")
+    PhotoBudget.asking = { file in
+        if file == next, FileManager.default.fileExists(atPath: sidecar.path) {
+            waiting.withLock { $0 = true }
+            resume.wait()
+        }
+    }
+    defer { PhotoBudget.asking = { _ in }; resume.signal() }
+    copy()
+    try waitFor("Copy never reached the second shot") { waiting.withLock { $0 } || lib.job == nil }
+    lib.importCards = [card]
+    try waitFor("Cannot rate the first checked shot while the card is still copying") { lib.visible.count > 1 || lib.job == nil }
+    let id = PathKey(primary.appending(path: "one.dng").path)
+    guard lib.job != nil, lib.current == id, lib.status.hasPrefix("Copying") else { throw Failure("No selection during Copy") }
+    try stage.sendKey(23, "5")
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: card])
+    try waitFor("Unplugging the card did not stop Copy") { lib.job == nil }
+    PhotoBudget.asking = { _ in }
+    resume.signal()
+    guard try lib.project.savedPhotos().first(where: { $0.id == id })?.rating == 5 else { throw Failure("Card removal lost the rating") }
+    lib.cancelPresentation()
+    copy()
+    try waitFor("Copy retry did not finish") { lib.job == nil }
+    let saved = try lib.project.savedPhotos()
+    guard lib.error == nil, saved.count == 4, saved.filter({ $0.id == id }).map(\.rating) == [5] else {
+        throw Failure("Retry lost or duplicated a rated photo: \(lib.error ?? lib.status)")
+    }
+    return true
+}
+
 /// Stop in the middle of a copy.
 @MainActor private func checkStoppedCopy(_ root: URL) throws {
     let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Stopped copy", directoryHint: .isDirectory)
@@ -3535,8 +3585,11 @@ private struct LateField: View {
     lib.job?.cancel()
     try waitFor("Copy did not stop") { lib.job == nil }
     let copied = try manager.contentsOfDirectory(atPath: out.path)
-    guard (3..<60).contains(copied.count), copied.allSatisfy({ $0.hasSuffix(".jpg") }), lib.photos.isEmpty else { throw Failure("Copy stopped with \(copied.count) files") }
-    guard lib.error?.contains("\(copied.count) photos copied but not added") == true else {
+    let waiting = copied.count - lib.photos.count
+    guard (3..<60).contains(copied.count), copied.allSatisfy({ $0.hasSuffix(".jpg") }),
+          lib.photos.allSatisfy({ copied.contains($0.url.lastPathComponent) }),
+          try lib.project.savedPhotos().map(\.id) == lib.photos.map(\.id) else { throw Failure("Copy stopped with \(copied.count) files") }
+    guard waiting == 0 ? !lib.status.contains("copied but not added") : lib.status.contains("\(photoCountLabel(waiting)) copied but not added") else {
         throw Failure("Stop does not mention the copies it leaves: \(lib.status)")
     }
     guard lib.error == lib.status, lib.status.hasPrefix("Cancelled. \(60 - copied.count) photos not copied yet.") else {

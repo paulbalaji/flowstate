@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Rate and edit the first checked photo while **Copy** continues with the rest of the card.
 - **Masks** sit in a row above their sliders, leaving the photo clear. The smallest window shows five whole sliders. Point at a thumbnail to see the area it covers. At **Fit**, drag on the photo to draw your first linear gradient.
 - **Copy** opens RAW photos faster on the internal drive of Macs with at least 24 GB of memory, even when the card includes JPEGs. The first and last photos open faster in Develop too.
 - **Copy** uses less memory when making previews of high ISO RAWs.
