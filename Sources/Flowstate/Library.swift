@@ -2895,7 +2895,6 @@ final class Library {
             }
             guard generation == jobGeneration else { return }
             if !reviewing { unfinished = nil }
-            let notAdded = failures.count - transferFailures
             workingFile = nil
             var changed = await batch.recheck()
             if let discovery {
@@ -2960,7 +2959,7 @@ final class Library {
             } else {
                 let there = shots.count(ticked).photos - copied.photos - (backup == nil ? shots.count(Set(out.keys)).photos : 0)
                 if there > 0 { omitted.insert("\(there) already" + (backup == nil ? " there" : drives), at: 0) }
-                if notAdded > 0 { omitted.append("\(notAdded) could not be added") }
+                if !failedFiles.isEmpty { omitted.append("\(shots.count(failedFiles).label) could not be added") }
                 // What was not copied comes first, because the offer to stack a burst can cut off the end.
                 status = omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · "
                 if !new.isEmpty {
@@ -3280,7 +3279,7 @@ struct ImportReceipt {
         return parts.joined(separator: " ")
     }
 
-    /// One line for each reason, however many photos it stopped.
+    /// One line per reason, counting the files it names, including sidecars.
     static func reasons(_ failures: [String]) -> [String] {
         var order = [String](), groups = [String: [String]]()
         for failure in failures {

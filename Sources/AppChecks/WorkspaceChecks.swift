@@ -4327,7 +4327,8 @@ private enum SecondDrive: String, CaseIterable {
         let names = try FileManager.default.contentsOfDirectory(atPath: out.path).filter { $0.hasPrefix("IMG_") }
         let count = selection == Array(files.prefix(2)) ? 1 : 2
         guard lib.job == nil, names.count == count * 3,
-              lib.error?.contains("\n\(selection.count) photos · Invalid or unsupported image. (IMG_0001.CR3, IMG_0001.jpg") == true else {
+              lib.status.contains(PhotoCount(urls: selection).label + " could not be added"),
+              lib.error?.contains("\n\(selection.count) files · Invalid or unsupported image. (IMG_0001.CR3, IMG_0001.jpg") == true else {
             throw Failure("Missing or repeated camera family: \(names), \(lib.error ?? lib.status)")
         }
         for n in 1...count {
@@ -4547,7 +4548,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let failures = files.map { "\($0.path) · Destination \(folder.path) · Another photo in this project already uses this destination." }
     try runImport()
     guard lib.status.contains("7 failed"),
-          lib.error?.components(separatedBy: "\n") == [lib.status, "7 photos · Destination \(folder.path) · " +
+          lib.error?.components(separatedBy: "\n") == [lib.status, "7 files · Destination \(folder.path) · " +
             "Another photo in this project already uses this destination. (conflict-1.jpg, conflict-2.jpg, conflict-3.jpg and 4 more)"],
           zip(originals, files).allSatisfy({ FileManager.default.contentsEqual(atPath: $0.url.path, andPath: $1.path) }),
           try project.savedPhotos().map(\.digest) == originals.map(\.digest) else {
