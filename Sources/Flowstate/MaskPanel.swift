@@ -61,7 +61,9 @@ struct MaskPanel: View {
                     .menuStyle(.button).menuIndicator(.hidden)
                     .buttonStyle(MaskKeyStyle(on: session.pending?.part == combine || session.brush.adding == combine, wide: true)).fixedSize()
                     .help(combine.help)
-                    .accessibilityRepresentation { Menu(combine.selectionLabel) { MaskShapes(session: session, combine: combine) } }
+                    .accessibilityRepresentation {
+                        Menu { MaskShapes(session: session, combine: combine) } label: { Text(combine.selectionLabel).accessibilityIdentifier("maskMenuTitle") }
+                    }
                 }
             }.font(.system(size: Style.small)).padding(.horizontal, 2).padding(.vertical, 3)
         }.padding(.top, 3)
@@ -84,7 +86,9 @@ struct MaskPanel: View {
                     Menu { modes(part, mask, index) } label: { MaskIcon(.combine(part.combine)) }
                         .menuStyle(.button).menuIndicator(.hidden).buttonStyle(MaskKeyStyle(size: 20)).fixedSize()
                         .help("\(part.combine.name). Click to change")
-                        .accessibilityRepresentation { Menu("\(part.combine.name), change how \(title) combines") { modes(part, mask, index) } }
+                        .accessibilityRepresentation {
+                            Menu { modes(part, mask, index) } label: { Text("\(part.combine.name), change how \(title) combines").accessibilityIdentifier("maskMenuTitle") }
+                        }
                 }
             }
             if part.brush || part.subject { Image(systemName: part.brush ? "paintbrush" : "person.crop.rectangle").frame(width: 16) }

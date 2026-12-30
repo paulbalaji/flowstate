@@ -51,13 +51,9 @@ import SwiftUI
             guard role == "AXStaticText", let text = view.read(item, "accessibilityValue") as? String else { continue }
             // SwiftUI can expose a menu as its spoken title and all its actions
             // superimposed in one group. Only the menu itself is on screen.
-            if let parent = view.read(item, "accessibilityParent") as? NSObject,
-               view.read(parent, "accessibilityRole") as? String == "AXGroup",
-               let children = view.read(parent, "accessibilityChildren") as? [NSObject],
-               children.contains(where: {
-                   view.read($0, "accessibilityRole") as? String == "AXButton" &&
-                   view.frame(of: $0).contains(CGPoint(x: frame.midX, y: frame.midY))
-               }) {
+            if view.read(item, "accessibilityIdentifier") as? String == "maskMenuTitle",
+               let parent = view.read(item, "accessibilityParent") as? NSObject,
+               view.read(parent, "accessibilityRole") as? String == "AXGroup" {
                 menus[text] = view.frame(of: parent)
                 continue
             }
