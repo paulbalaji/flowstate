@@ -1152,7 +1152,7 @@ enum TransformRun: String {
         }
         if turning {
             let missed = zip(states, targets).filter { $0.0.tilted }.map { $0.1.name }
-            if !lib.status.contains("2 of 6 photos") || !missed.allSatisfy(lib.status.contains) {
+            if !lib.status.contains("2 of 6 files") || !missed.allSatisfy(lib.status.contains) {
                 problems.append("\(route) recipients: \(lib.status)")
             }
         }
