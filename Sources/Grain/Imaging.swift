@@ -783,8 +783,12 @@ package actor Imaging {
     // A separate embedded thumbnail can survive a truncated main scan.
     // Validate that scan at one eighth size. Develop keeps full pixels.
     static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -> CGImage {
-        let options = [kCGImageSourceShouldCacheImmediately: true, kCGImageSourceSubsampleFactor: subsample] as CFDictionary
+        // Request the small scan lazily. Reading its pixels here lets
+        // several Grid readers decode at once. Check status only afterwards.
+        let options = [kCGImageSourceShouldCacheImmediately: subsample == 1,
+                       kCGImageSourceSubsampleFactor: subsample] as CFDictionary
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
+              subsample == 1 || image.dataProvider?.data != nil,
               CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
             throw Failure("The JPEG is damaged or incomplete.")
         }

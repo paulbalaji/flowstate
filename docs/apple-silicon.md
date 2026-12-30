@@ -444,6 +444,7 @@ External and removable drives keep one reader. Add opens a file on another devic
 Read the original capture time with the file stamp before making a row editable. The first saved rating then has the evidence Locate needs even if Add stops before verification. A changed stamp or unreadable header supplies no evidence.
 Check the first original while reading the next three dates. Once the four readers have work, publish dates in groups of 32 to limit Grid updates. Request the first camera thumbnail alongside its date. Grid can reuse the picture already shown in Import if the path and stamp match. A pending edit still needs the verified original.
 In capture order, keep new identities at the end until another sort or a change of scope. Check with earlier captures arriving later and rate the next photo with the keyboard.
+For JPEGs in Grid, request the main scan at one eighth size and read its pixels before checking its status. This lets ImageIO check several files at once. An embedded thumbnail can survive a truncated scan.
 Keep ImageIO's thumbnail choice because a smaller embedded JPEG can be a mask.
 
 Loupe and the editable RAW preview share one decode after Add. The preview stores the reduced camera frame before repairs, checked against the original and its timestamps.
