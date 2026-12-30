@@ -3,14 +3,29 @@ const std = @import("std");
 const dng = @import("gr3_dng.zig");
 const jpeg = @import("gr3_jpeg.zig");
 const bayer = @import("bayer.zig");
+const develop = @import("develop.zig");
 const Camera = [3]u16;
 pub const Interpolation = enum { directional, edge_green, profile };
 
-fn reconstruct(active: []u16, width: usize, height: usize, out: []Camera, neutral: [3]f64, black: u16, white: u16, interpolation: Interpolation) !void {
-    for (active) |*code| {
-        if (code.* > 16383) return error.InvalidSample;
-        code.* = @min(code.*, white);
+// On every core. The shadow cells were just read that way, after which
+// a pass over the samples on a single core takes 2 ms longer.
+const Limit = struct {
+    codes: []u16,
+    white: u16,
+    beyond: std.atomic.Value(bool) = .init(false),
+
+    fn run(self: *Limit, first: usize, end: usize) void {
+        for (self.codes[first..end]) |*code| {
+            if (code.* > 16383) return self.beyond.store(true, .monotonic);
+            code.* = @min(code.*, self.white);
+        }
     }
+};
+
+fn reconstruct(active: []u16, width: usize, height: usize, out: []Camera, neutral: [3]f64, black: u16, white: u16, interpolation: Interpolation) !void {
+    var limit = Limit{ .codes = active, .white = white };
+    develop.strips(&limit, active.len, develop.stripCount(width, height), Limit.run);
+    if (limit.beyond.load(.monotonic)) return error.InvalidSample;
     switch (interpolation) {
         .directional => try bayer.rggb(active, width, height, out, neutral, black, white),
         inline else => |mode| try bayer.gr3EdgeGreen(active, width, height, out, neutral, black, white, mode == .profile),

@@ -7,6 +7,8 @@ const Calibration = @import("raw_chroma.zig").Calibration;
 const RGB = @Vector(3, f32);
 pub const Cell = @Vector(4, f32);
 const side = 16;
+// The share of sites below black that a cell may have and stay as it is.
+const loss = 0.05;
 
 pub fn extent(n: usize) usize {
     return (n + side - 1) / side;
@@ -38,6 +40,11 @@ pub const Grid = struct {
         self.* = .{ .cells = try allocator.alloc(Cell, cols * rows), .cols = cols, .rotated = rotate };
         const job = Read{ .grid = self.*, .raw = raw, .w = w, .h = h, .stride = stride, .black = black, .scale = 65535 / float(white - black) };
         strips(&job, rows, @min(48, rows), Read.rows);
+        // Most photos lose nothing at black. Without a cell to correct,
+        // spare them the lens map and the table.
+        for (self.cells) |cell| if (cell[3] > loss) return;
+        allocator.free(self.cells);
+        self.cells = &.{};
     }
 
     // Resample the signed means through the same lens map as the pixels.
@@ -79,6 +86,15 @@ pub const Grid = struct {
         return p + dy * ((b[i] + dx * (b[k] - b[i])) - p);
     }
 };
+const Samples = @Vector(side, u16);
+const Row = @Vector(side, u32);
+
+fn columns(row: Row, comptime phase: i32) u32 {
+    comptime var lanes: [side / 2]i32 = undefined;
+    inline for (&lanes, 0..) |*lane, i| lane.* = 2 * i + phase;
+    return @reduce(.Add, @shuffle(u32, row, undefined, lanes));
+}
+
 const Read = struct {
     grid: Grid,
     raw: []const u16,
@@ -91,20 +107,32 @@ const Read = struct {
         for (first..end) |y| for (0..s.grid.cols) |x| {
             const x0 = @min(x * side, (s.w - side) & ~@as(usize, 1));
             const y0 = @min(y * side, (s.h - side) & ~@as(usize, 1));
-            var sum: @Vector(4, u32) = @splat(0);
-            var below: @Vector(4, u32) = @splat(0);
+            // One lane per column. Eight samples cannot overflow it.
+            var even: Row = @splat(0);
+            var odd: Row = @splat(0);
+            var below: Samples = @splat(0);
+            const black: Samples = @splat(s.black);
             for (0..side / 2) |j| {
                 const pos = (y0 + 2 * j) * s.stride + x0;
-                const a = s.raw[pos..][0..side];
-                const b = s.raw[pos + s.stride ..][0..side];
-                inline for (0..side / 2) |i| {
-                    const p = @Vector(4, u16){ a[2 * i], a[2 * i + 1], b[2 * i], b[2 * i + 1] };
-                    sum += p;
-                    below += @intFromBool(p < @as(@Vector(4, u16), @splat(s.black)));
-                }
+                const a: Samples = s.raw[pos..][0..side].*;
+                const b: Samples = s.raw[pos + s.stride ..][0..side].*;
+                even +%= a;
+                odd +%= b;
+                below +%= @as(Samples, @intFromBool(a < black)) +% @intFromBool(b < black);
             }
+            const sum = @Vector(4, u32){ columns(even, 0), columns(even, 1), columns(odd, 0), columns(odd, 1) };
             const mean = (@as(Cell, @floatFromInt(sum)) / @as(Cell, @splat(64)) - @as(Cell, @splat(float(s.black)))) * @as(Cell, @splat(s.scale));
             s.grid.cells[y * s.grid.cols + x] = .{ mean[0], (mean[1] + mean[2]) * 0.5, mean[3], float(@reduce(.Add, below)) / 256 };
+        };
+    }
+};
+const Project = struct {
+    grid: Grid,
+    dest: []Cell,
+    cols: usize,
+    fn rows(s: *const Project, first: usize, end: usize) void {
+        for (first..end) |y| for (s.dest[y * s.cols ..][0..s.cols], 0..) |*cell, x| {
+            cell.* = s.grid.sample(x, y);
         };
     }
 };
@@ -125,7 +153,7 @@ const Pool = struct {
             const snr = @sqrt(@reduce(.Max, m * m / noise));
             // Require actual losses as well as modelled uncertainty. Stop
             // once any channel clears two standard deviations.
-            const amount = s.strength * smooth((centre[3] - 0.05) / 0.2) * smooth((2 - snr) / 1.25);
+            const amount = s.strength * smooth((centre[3] - loss) / 0.2) * smooth((2 - snr) / 1.25);
             s.dest[i] = @splat(0);
             if (amount == 0) continue;
             // Independent sites per colour. Weight similar neighbours
@@ -174,7 +202,8 @@ pub fn finish(allocator: std.mem.Allocator, grid: Grid, cal: *Calibration, w: us
     var projected = grid;
     if (grid.rotated or grid.map != null) {
         projected = .{ .cells = try allocator.alloc(Cell, cols * rows), .cols = cols };
-        for (projected.cells, 0..) |*cell, i| cell.* = grid.sample(i % cols, i / cols);
+        const job = Project{ .grid = grid, .dest = projected.cells, .cols = cols };
+        strips(&job, rows, @min(48, rows), Project.rows);
     }
     defer if (projected.cells.ptr != grid.cells.ptr) allocator.free(projected.cells);
     const result = try allocator.alloc(Cell, header + cols * rows);
@@ -187,4 +216,45 @@ pub fn finish(allocator: std.mem.Allocator, grid: Grid, cal: *Calibration, w: us
     const pool = Pool{ .grid = projected, .dest = result[header..], .cols = cols, .cal = cal, .strength = cal.read_strength };
     strips(&pool, rows, @min(48, rows), Pool.rows);
     cal.shadows = result;
+}
+
+test "a shadow cell averages every site of its colour, at white and at a partial edge" {
+    const w = 39;
+    const h = 21;
+    const stride = 41;
+    const black = 512;
+    var raw: [stride * h]u16 = undefined;
+    for (&raw, 0..) |*v, i| v.* = if (i % 3 == 0) 65535 else @intCast(i * 7919 % 1500);
+    var grid = Grid{};
+    try grid.capture(std.testing.allocator, &raw, stride, w, h, black, 65535, false);
+    defer std.testing.allocator.free(grid.cells);
+    try std.testing.expectEqual(3 * 2, grid.cells.len);
+    for (grid.cells, 0..) |cell, i| {
+        // The last cells start at the last even site with 16 left.
+        const x = ([_]usize{ 0, 16, 22 })[i % 3];
+        const y = ([_]usize{ 0, 4 })[i / 3];
+        var sums: [3]f64 = @splat(0);
+        var below: f64 = 0;
+        for (y..y + side) |row| for (x..x + side) |col| {
+            const v = raw[row * stride + col];
+            sums[row % 2 + col % 2] += @floatFromInt(v);
+            if (v < black) below += 1;
+        };
+        const got: [4]f32 = cell;
+        for (sums, [_]f64{ 64, 128, 64 }, got[0..3]) |sum, sites, v|
+            try std.testing.expectApproxEqAbs((sum / sites - black) * 65535 / (65535 - black), v, 0.02);
+        try std.testing.expectEqual(below / 256, got[3]);
+    }
+}
+
+test "cells are kept only if one of them lost enough at black to be corrected" {
+    var raw: [32 * 16]u16 = @splat(600);
+    for (0..12) |i| raw[i * 33] = 0;
+    for ([_]usize{ 0, 2 }) |cells| {
+        var grid = Grid{};
+        try grid.capture(std.testing.allocator, &raw, 32, 32, 16, 512, 16383, false);
+        defer std.testing.allocator.free(grid.cells);
+        try std.testing.expectEqual(cells, grid.cells.len);
+        raw[1] = 511;
+    }
 }
