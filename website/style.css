@@ -443,6 +443,11 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .panel i { transition: --at .7s cubic-bezier(.4, 0, .1, 1) }
 }
 
+@media (max-width: 75rem) {
+  .tour .head { flex-wrap: wrap }
+  .tour nav { order: 1; flex-basis: 100%; flex-wrap: wrap; gap: 0 1.5rem }
+}
+
 /* Below this width the photograph moves under the version number. */
 @media (max-width: 60rem) {
   .intro, .topic, .facts, .prose, .measured, .costs, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
@@ -451,8 +456,6 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 }
   .panel { padding: 1.75rem var(--side) 0 }
   .controls { max-width: 32rem }
-  .tour .head { flex-wrap: wrap }
-  .tour nav { order: 1; flex-basis: 100%; flex-wrap: wrap; gap: 0 1.5rem }
   .slide { grid-template-columns: minmax(0, 1fr) }
   .slide img { max-height: none }
   .slide .panel { padding: 1.25rem 0 0 }
