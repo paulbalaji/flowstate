@@ -208,7 +208,7 @@ pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel, sha
         const raw = try crx.decodeSensor(allocator, file.planes.?, area.sensor_width, area.sensor_height);
         defer allocator.free(raw);
         try prepareGeneral(allocator, file, area, raw, pixels, shadows);
-        try @import("canon_illumination.zig").correct(allocator, file.illumination, pixels, area.width, shadows);
+        try @import("canon_illumination.zig").correct(allocator, file.illumination, pixels, area.width, shadows, .cr3);
         return 0;
     }
     const correction = if (lens) try correctionLens(try cr3.read(data)) else null;

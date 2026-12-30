@@ -14,9 +14,11 @@
 | ARW, original α7 | SR2 levels | File gains, measured α7 III donor with red correction | File Bayer | EXIF dimensions, TIFF rotation | Estimated from the image | File correction packets where present |
 | ARW, α7 IV | File 0x7310 and WhiteLevel checked against 12/14-bit table | File balance, measured spectral table | File Bayer checked | File rectangle checked against sensor bounds, TIFF rotation | Measured ISO curve | File correction packets and measured lens scaling |
 
-For other Canon stills, [canon_illumination.zig](../Zig/canon_illumination.zig) reads [PeripheralLighting](https://exiftool.org/TagNames/Canon.html#VignettingCorr) and the radial light samples in MakerNote 0x4015. It scales the radii by recorded pixel pitch and frame size and lifts all three channels together before colour rendering. An off switch, unknown layout or incomplete radial coverage leaves the frame alone. The measured R6 Mark III and 5D Mark IV paths keep their own calibration.
+For other Canon stills, [canon_illumination.zig](../Zig/canon_illumination.zig) reads [PeripheralLighting](https://exiftool.org/TagNames/Canon.html#VignettingCorr) and the radial light samples in MakerNote 0x4015. It scales the radii by recorded pixel pitch and frame size and lifts all three channels together before colour rendering. An off switch, unknown layout or incomplete radial coverage disables the light correction. The measured R6 Mark III and 5D Mark IV paths keep their own calibration.
 
-Some compact cameras store 17 pairs of radii and inward displacements in version 0x8004 of the same lens record. The dense 0x3040 layout instead gives a relative change in radius at 17 points. Check the frame size and spacing, then correct illumination before moving the pixels. Check the radial warp against every pair before resampling. A rectangular crop alone leaves straight lines curved.
+Some compact cameras store 17 pairs of radii and inward displacements in version 0x8004 of the same lens record. CR3 records such as 0x3060 and 0x3100 give relative changes at uneven radii. The dense 0x3040 grid ends at the corner. Fit displacement with the [R6 model](../Zig/r6_lens.zig) and require an inward, increasing map within one pixel at every knot. Apply illumination before resampling.
+
+Without a usable warp, a steep rise in green at the same radius in three dark CR3 corners suggests the lens does not cover the sensor. Crop inside that rim. This removes the edge but cannot straighten lines.
 
 For CR3 files with separate red and blue corrections, [r6_cr3.zig](../Zig/r6_cr3.zig) checks the dimensions, sampling margin and radial coverage. The non-compact 0x3040 table uses relative shifts in CTMD item 9. The newer 0x5002 layout requires matching samples in items 9 and 14.
 

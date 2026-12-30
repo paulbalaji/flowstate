@@ -39,7 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Keep more detail in yellow petals and blue stage lights, and reduce the violet cast in pale skies on Canon CR3 photos with estimated colour.
 - Reduce red and blue fringes near the edges of more Canon CR3 photos.
-- Correct lens distortion and remove curved bright or dark corners in some PowerShot CR2 and CR3 photos.
+- Correct lens distortion and remove curved bright or dark corners in more Canon CR3 and PowerShot CR2 photos.
 - Fix green shadows in some PowerShot CR2 photos and keep the camera white balance on more early Canon files.
 - Restore exposure in more Canon CR2 photos taken with Highlight Tone Priority. Brighten more CR2 photos shot at ISO 800 or below with Auto Lighting Optimizer set to Standard.
 - Set brightness from the recorded sensor levels on more Canon CR3 photos. Auto Lighting Optimizer no longer brightens these photos.

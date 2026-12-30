@@ -53,38 +53,21 @@ const warp = @import("warp_probe.zig");
 // Compact 0x8004 records store 17 evenly spaced (radius, inward
 // displacement) pairs. The divisors precede the first pair. Fit the
 // shared radial warp to displacement, keeping the centre at unit scale.
-fn compact(table: []const u8, width: usize, height: usize) ?warp.Projection {
+fn compact(table: []const u8, width: usize, height: usize) ?[4]f64 {
+    if (table.len != 1012) return null;
     const cx = @as(f64, @floatFromInt(width)) / 2;
     const cy = @as(f64, @floatFromInt(height)) / 2;
     const radius = std.math.hypot(cx, cy);
     var samples: [16][2]f64 = undefined;
-    if (table.len == 1012) {
-        const t = std.mem.bytesAsSlice(u32, table);
-        if (t[0] != 0x8004 or t[1] != table.len or t[3] != 2 or t[4] != 1 or
-            t[11] != width or t[12] != height or t[19] != 17 or t[20] != 0 or
-            t[21] != 16 or t[22] != 256 or t[23] != 0 or t[24] != 0 or t[56] == 0) return null;
-        for (&samples, 1..) |*pair, i| {
-            const r = @as(f64, @floatFromInt(t[23 + i * 2])) / 16;
-            if (@abs(r * 16 - radius * @as(f64, @floatFromInt(i))) > 1) return null;
-            pair.* = .{ r, @as(f64, @floatFromInt(t[24 + i * 2])) / 256 };
-        }
-    } else if (table.len == 1334) {
-        // The dense 0x3040 record stores a relative change in radius,
-        // in the same units as the R6 distortion table. Only the compact
-        // layout spans the picture diagonal in 16 equal steps.
-        const t = std.mem.bytesAsSlice(u16, table);
-        if (t[0] != 0x3040 or t[1] != table.len or t[3] != 1 or t[9] != 100 or
-            t[17] != width or t[18] != height or t[64] != 61 or t[66] != 17 or
-            t[366] != 16384 or t[382] >= 16384 or t[389] != 0) return null;
-        const corner: f64 = @floatFromInt(t[405]);
-        if (corner < 16 or corner > 4600 or @abs(corner - radius * float(t[16]) / 5312.5) > corner / 100) return null;
-        for (&samples, 1..) |*pair, i| {
-            const fraction = @as(f64, @floatFromInt(i)) / 16;
-            if (@abs(float(t[389 + i]) - corner * fraction) > 1 or t[366 + i] > t[365 + i]) return null;
-            const r = radius * fraction;
-            pair.* = .{ r, r * (16384 - float(t[366 + i])) / 20480 };
-        }
-    } else return null;
+    const t = std.mem.bytesAsSlice(u32, table);
+    if (t[0] != 0x8004 or t[1] != table.len or t[3] != 2 or t[4] != 1 or
+        t[11] != width or t[12] != height or t[19] != 17 or t[20] != 0 or
+        t[21] != 16 or t[22] != 256 or t[23] != 0 or t[24] != 0 or t[56] == 0) return null;
+    for (&samples, 1..) |*pair, i| {
+        const r = @as(f64, @floatFromInt(t[23 + i * 2])) / 16;
+        if (@abs(r * 16 - radius * @as(f64, @floatFromInt(i))) > 1) return null;
+        pair.* = .{ r, @as(f64, @floatFromInt(t[24 + i * 2])) / 256 };
+    }
     var matrix: [9]f64 = @splat(0);
     var rhs: [3]f64 = @splat(0);
     for (samples) |pair| {
@@ -108,7 +91,86 @@ fn compact(table: []const u8, width: usize, height: usize) ?warp.Projection {
         const x = r * r / (radius * radius);
         if (@abs(r * x * (a + x * (b + x * c)) - d) >= 1) return null;
     }
-    return .{
+    return .{ 1, -a, -b, -c };
+}
+
+// The distortion grid follows the light and lateral colour grids. Its
+// nonuniform radii extend beyond the image corner. Fit in corner units.
+fn distortion(table: []const u8, width: usize, height: usize, radius: f64) ?[4]f64 {
+    if (table.len != 1500 and table.len != 1334) return null;
+    const t = std.mem.bytesAsSlice(u16, table);
+    const l = layout(t) orelse return null;
+    if (l.header != 0 or l.gap != 115 or t[3] != 1 or t[l.strength + 1] != 100 or
+        t[l.pitch + 1] != width or t[l.pitch + 2] != height or t[l.light - 3] > l.gap) return null;
+    const n = t[l.light - 1];
+    if (n < 5 or n > 23) return null;
+    const start = l.light + 2 * l.gap + 3 * 23;
+    const scales = t[start..][0..n];
+    const radii = t[start + 23 ..][0..n];
+    var corner = radius * float(t[l.pitch]) / 5312.5;
+    const extent = float(radii[n - 1]);
+    if (corner < 16 or scales[n - 1] >= 16384) return null;
+    // On compact cameras the distortion grid stops exactly at the
+    // corner. Pixel pitch is rounded, so use the measured endpoint.
+    if (t[l.light - 3] > 23) {
+        if (t[0] != 0x3040 or n != 17 or @abs(extent - corner) > extent / 100) return null;
+        for (radii, 0..) |r, i| {
+            if (@abs(float(r) - extent * float(i) / 16) > 1) return null;
+        }
+        corner = extent;
+    } else if (extent < corner or extent > 1.25 * corner) return null;
+    const centre, const b, const c, const d = @import("r6_lens.zig").displacement(radii, scales, corner) catch return null;
+    // Require an inward map and positive radial derivative throughout.
+    const a = @min(0, centre);
+    if (b + @max(0, c, c + d) > 0 or
+        1 + a + 3 * b + @min(0, 5 * c, 5 * c + 7 * d) <= 0) return null;
+    for (radii, scales) |r, s| {
+        const x = @as(f64, @floatFromInt(r)) / corner;
+        const t2 = x * x;
+        const shift = a + t2 * (b + t2 * (c + t2 * d));
+        if (@abs(x * radius * (shift - (float(s) - 16384) / (16383 * 1.25))) >= 1) return null;
+    }
+    return .{ 1 + a, b, c, d };
+}
+
+// Without usable lens data, look for a common image circle in the
+// unamplified green plane. Require a fivefold rise in three dark
+// corners at the same radius. Leave another 1/16 radius for falloff
+// inside the rim, never cropping more than a quarter of the radius.
+fn imageCircle(pixels: []const [3]u16, width: usize, height: usize) ?[4]f64 {
+    if (width < 128 or height < 128) return null;
+    var edge: [4]u32 = @splat(0);
+    for (0..25) |step| {
+        const x = step * width / 256;
+        const y = step * height / 256;
+        var count: usize = 0;
+        for ([_]usize{ y, height - 4 - y }, 0..) |top, j| {
+            for ([_]usize{ x, width - 4 - x }, 0..) |left, i| {
+                var green: u32 = 0;
+                for (top..top + 4) |row| {
+                    for (pixels[row * width + left ..][0..4]) |p| green += p[1];
+                }
+                const outer = &edge[j * 2 + i];
+                if (step == 0) outer.* = green;
+                if (outer.* < 16 * 2048 and green > 5 * @max(outer.*, 16 * 16)) count += 1;
+            }
+        }
+        if (count >= 3) return .{ 1 - float(step + 8) / 128.0, 0, 0, 0 };
+    }
+    return null;
+}
+
+pub fn correct(allocator: std.mem.Allocator, table: []const u8, pixels: [][3]u16, width: usize, shadows: ?*@import("raw_shadows.zig").Grid, format: enum { cr2, cr3 }) !void {
+    const height = pixels.len / width;
+    const cx = @as(f64, @floatFromInt(width)) / 2;
+    const cy = @as(f64, @floatFromInt(height)) / 2;
+    const radius = std.math.hypot(cx, cy);
+    const curve = compact(table, width, height) orelse if (format == .cr3)
+        distortion(table, width, height, radius) orelse imageCircle(pixels, width, height)
+    else
+        null;
+    apply(table, pixels, width);
+    const projection = warp.Projection{
         .width = width,
         .height = height,
         .stride = width,
@@ -117,13 +179,8 @@ fn compact(table: []const u8, width: usize, height: usize) ?warp.Projection {
         .cx = cx,
         .cy = cy,
         .radius = radius,
-        .planes = @splat(.{ 1, -a, -b, -c }),
+        .planes = @splat(curve orelse return),
     };
-}
-
-pub fn correct(allocator: std.mem.Allocator, table: []const u8, pixels: [][3]u16, width: usize, shadows: ?*@import("raw_shadows.zig").Grid) !void {
-    const projection = compact(table, width, pixels.len / width) orelse return apply(table, pixels, width);
-    apply(table, pixels, width);
     const source = try allocator.dupe([3]u16, pixels);
     defer allocator.free(source);
     try warp.cameraCrop(allocator, source, pixels, width, projection);
@@ -226,7 +283,7 @@ test "Canon compact lens pulls the corners inside the image circle" {
     defer std.testing.allocator.free(pixels);
     for (pixels, 0..) |*p, i| p.* = @splat(@intCast(i % 256));
     const bytes = std.mem.asBytes(&table);
-    try correct(std.testing.allocator, bytes, pixels, 256, null);
+    try correct(std.testing.allocator, bytes, pixels, 256, null, .cr2);
     try std.testing.expectEqual(26, pixels[0][1]);
     try std.testing.expectEqual(128, pixels[96 * 256 + 128][1]);
     try std.testing.expect(compact(bytes, 192, 256) == null);
@@ -251,12 +308,53 @@ test "Canon compact CR3 lens scales keep the image circle outside the corners" {
     defer std.testing.allocator.free(pixels);
     for (pixels, 0..) |*p, i| p.* = @splat(@intCast(i % 256));
     const bytes = std.mem.asBytes(&table);
-    try correct(std.testing.allocator, bytes, pixels, 256, null);
+    try correct(std.testing.allocator, bytes, pixels, 256, null, .cr3);
     try std.testing.expectEqual(16, pixels[0][1]);
     try std.testing.expectEqual(128, pixels[96 * 256 + 128][1]);
     table[392] = 45;
-    try std.testing.expect(compact(bytes, 256, 192) == null);
+    try std.testing.expect(distortion(bytes, 256, 192, 160) == null);
     table[392] = 30;
     table[3] = 0;
-    try std.testing.expect(compact(bytes, 256, 192) == null);
+    try std.testing.expect(distortion(bytes, 256, 192, 160) == null);
+}
+
+test "CR3 lens maps nonuniform distortion knots to the sensor corner" {
+    var table: [750]u16 = @splat(0);
+    table[0..4].* = .{ 0x3060, 1500, 1, 1 };
+    table[9] = 100;
+    table[16..19].* = .{ 5312, 256, 192 };
+    table[66] = 8;
+    for ([_]u16{ 0, 20, 60, 90, 120, 150, 160, 170 }, 0..) |r, i| {
+        table[366 + i] = @intCast(16384 - @as(u32, r) * r / 10);
+        table[389 + i] = r;
+    }
+    const pixels = try std.testing.allocator.alloc([3]u16, 256 * 192);
+    defer std.testing.allocator.free(pixels);
+    for (pixels, 0..) |*p, i| p.* = @splat(@intCast(i % 256));
+    try correct(std.testing.allocator, std.mem.asBytes(&table), pixels, 256, null, .cr3);
+    try std.testing.expectEqual(16, pixels[0][1]);
+    try std.testing.expectEqual(128, pixels[96 * 256 + 128][1]);
+    table[3] = 0;
+    try std.testing.expect(distortion(std.mem.asBytes(&table), 256, 192, 160) == null);
+    table[3] = 1;
+    table[396] = 155;
+    try std.testing.expect(distortion(std.mem.asBytes(&table), 256, 192, 160) == null);
+}
+
+test "CR3 lens without a recognised record keeps the corners inside the image circle" {
+    var table: [750]u16 = @splat(0);
+    table[0] = 0xffff;
+    const pixels = try std.testing.allocator.alloc([3]u16, 256 * 192);
+    defer std.testing.allocator.free(pixels);
+    for (pixels, 0..) |*p, i| {
+        const x = @as(i32, @intCast(i % 256)) - 128;
+        const y = @as(i32, @intCast(i / 256)) - 96;
+        p.* = @splat(if (x * x + y * y > 148 * 148) 10 else 2048);
+    }
+    try correct(std.testing.allocator, std.mem.asBytes(&table), pixels, 256, null, .cr3);
+    try std.testing.expectEqual(2048, pixels[0][1]);
+    try std.testing.expectEqual(2048, pixels[pixels.len - 1][1]);
+    // Two dark corners on one edge can just be the foreground.
+    @memset(pixels[0 .. 256 * 8], @splat(0));
+    try std.testing.expect(imageCircle(pixels, 256, 192) == null);
 }
