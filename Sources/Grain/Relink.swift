@@ -67,32 +67,41 @@ package struct FileStamp: Hashable, Codable {
         }
     }
 
-    // A card backup and the last check before a move still require exact
-    // bytes. Only use the restored clock to identify a photograph.
-    func matchingOriginals(_ url: URL, among photos: [Photo], actual: String? = nil) throws -> [Photo] {
-        guard !placeholder, size <= Imaging.originalLimit, photos.contains(where: { $0.hasRawClock && $0.digest != actual }) else {
-            return photos.filter { $0.digest == actual }
-        }
+    func originalFile(_ url: URL) throws -> OriginalFile {
         let file = try FolderDiscovery.openLocal(url)
         defer { try? file.close() }
         guard try FileStamp(descriptor: file.fileDescriptor) == self else { throw Failure.changedOriginal }
         let data = try Imaging.readFile(file, limit: Int(size))
         let hash = PreviewKey.hex(SHA256.hash(data: data))
-        guard actual == nil || actual == hash, try FileStamp(url) == self else { throw Failure.changedOriginal }
-        return try photos.filter { photo in
+        guard try FileStamp(url) == self else { throw Failure.changedOriginal }
+        return OriginalFile(url: url, data: data, hash: hash)
+    }
+
+    // Locate must reject ambiguous matches. A card backup and the last
+    // check before a move still require exact bytes.
+    func matchingOriginal(_ url: URL, among photos: [Photo], actual: String? = nil) throws -> Photo? {
+        var found = photos.first { $0.digest == actual }
+        guard !placeholder, size <= Imaging.originalLimit,
+              photos.contains(where: { $0.digest != actual && $0.canRecogniseRewrite }) else { return found }
+        var file = try originalFile(url)
+        guard actual == nil || actual == file.hash else { throw Failure.changedOriginal }
+        for photo in photos {
             try Task.checkCancellation()
-            return photo.matchesOriginal(data, hash: hash)
+            guard file.match(photo).verified else { continue }
+            if let found, found.digest != photo.digest { return nil }
+            found = photo
         }
+        return found
     }
 
-    func matchingClock(_ url: URL, among photos: [Photo], actual: String? = nil) throws -> Photo? {
-        let matches = try matchingOriginals(url, among: photos, actual: actual)
-        guard let first = matches.first, matches.allSatisfy({ $0.digest == first.digest }) else { return nil }
-        return first
-    }
-
-    func recognises(_ url: URL, as photo: Photo, digest: String) async throws -> Bool {
-        try await PhotoBudget.reading(url) { try !matchingOriginals(url, among: [photo], actual: digest).isEmpty }
+    func identity(_ url: URL, of photo: Photo, digest: String) async throws -> OriginalFile.Match {
+        if digest == photo.digest { return .same }
+        guard !placeholder, size <= Imaging.originalLimit, photo.canRecogniseRewrite else { return .different }
+        return try await PhotoBudget.reading(url) {
+            var file = try originalFile(url)
+            guard file.hash == digest else { throw Failure.changedOriginal }
+            return file.match(photo)
+        }
     }
 
     func originalDigest(_ url: URL) async throws -> String {
@@ -102,11 +111,11 @@ package struct FileStamp: Hashable, Codable {
     // A network share mounted twice has two device numbers for one file, so compare the file number alone.
     func isCopy(of original: Photo, redelivering: Bool) async throws -> Bool {
         do {
-            guard let there = try await FileStamp.read(original.url), there.size == size,
+            guard let there = try await FileStamp.read(original.url), there.size == size || original.dngDigest != nil,
                   there.identity.inode != identity.inode else { return false }
             if redelivering { return true } // Export verifies this source before publication.
             let hash = try await there.originalDigest(original.url)
-            return try await there.recognises(original.url, as: original, digest: hash)
+            return try await there.identity(original.url, of: original, digest: hash).verified
         } catch {
             try Task.checkCancellation()
             return false
@@ -186,6 +195,7 @@ package struct VerifiedMove: Sendable {
     private let before: (stamp: FileStamp, digest: String)?
     private let after: FileStamp
     private let destinationHash: String
+    let revisedDigest: String?
 
     package static func verify(_ requests: [(Photo, URL)], requireDirect: Bool = false) async throws -> [VerifiedMove] {
         guard !requests.isEmpty else { throw Failure("Select an original to reconnect.") }
@@ -213,9 +223,8 @@ package struct VerifiedMove: Sendable {
                 details.resolveLensWarp()
                 return details
             } : nil
-            if details == nil, try await after.recognises(url, as: photo, digest: hash) == false {
-                throw Failure("The chosen file does not match the original.")
-            }
+            let match = try await details == nil ? after.identity(url, of: photo, digest: hash) : .same
+            guard match.verified else { throw Failure("The chosen file does not match the original.") }
             guard sources.insert(photo.url).inserted, destinations.insert(after.identity).inserted else {
                 throw Failure("Each original needs a different file.")
             }
@@ -224,10 +233,11 @@ package struct VerifiedMove: Sendable {
                 let available = Failure("The original is already available.")
                 if stamp == photo.pendingStamp { throw available }
                 let actual = try await stamp.originalDigest(photo.url)
-                if try await stamp.recognises(photo.url, as: photo, digest: actual) { throw available }
+                if try await stamp.identity(photo.url, of: photo, digest: actual).verified { throw available }
                 before = (stamp, actual)
             }
-            moves.append(VerifiedMove(details: details, photo: photo, destination: url, before: before, after: after, destinationHash: hash))
+            moves.append(VerifiedMove(details: details, photo: photo, destination: url, before: before, after: after,
+                                      destinationHash: hash, revisedDigest: match == .same ? nil : hash))
         }
         return moves
     }

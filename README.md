@@ -25,13 +25,13 @@ Photos from Glacier National Park, National Park Service. [Credits](docs/screens
 
 **Try a preset.** Rest the pointer on a Lightroom preset to preview it. Click the arrow to see which settings flowstate adapts or skips. Colour and Monochrome work without Lightroom, but colours and preset effects can differ.
 
-**Check the shortcuts.** ⇧⌘E opens Export in flowstate. Edits save automatically in the background. Undo works while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If saving fails, reconnect the drive or make space and choose **Try Again**. **Quit Without Saving** loses unsaved edits. ⌘S won’t write them to a sidecar.
+**Check the shortcuts.** ⇧⌘E opens Export in flowstate. Edits save automatically in the background. Undo works while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If you’re naming a snapshot or collection, the name stays in the field until you can save it. If saving fails, reconnect the drive or make space and choose **Try Again**. **Quit Without Saving** loses unsaved edits. ⌘S won’t write them to a sidecar.
 
 ## Before you rely on it
 
 - **Back up your originals separately.** This is an early preview. Use **File → Back Up Project…** for your edits and collections.
 - **Export any versions you want to keep before updating.** A backup preserves your edits, but an update can change how they look. If you update from 0.4.0 or earlier, some photos can also crop differently. [What to check](CHANGELOG.md#050---2026-12-27)
-- **Check your camera and file type below.** Other Bayer and linear DNGs can also open. For Sony ARW, choose the original α7 or α7 IV.
+- **Check your camera and file type below.** Other Bayer and linear DNGs can also open. The next release adds more Sony ARWs.
 - **Check Glow at rest.** At 100%, brightness can change slightly when you let go of a slider.
 - **Use short Heal strokes on stars.** A long stroke can be visible in a dense starry sky.
 
@@ -50,6 +50,8 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 | Sony α7 IV | 100 to 2500 in 14-bit, 100 to 6400 in 12-bit | Full-size compressed ARW | Landscape or portrait |
 | Ricoh GR III | 100 to 51200 | Original DNG. Excludes the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | 20, 25 and 80 in ProRAW with lossless JPEG, 1250 in ProRAW with JPEG XL, 800 to 12500 in Bayer DNG | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
+
+RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet.
 
 On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 
@@ -78,7 +80,7 @@ The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 whe
 
 **Other DNGs (experimental, unreleased).** Add and Copy can open [Bayer and linear RGB DNGs](docs/raw-formats.md#dng-admission-and-evidence) even when a crop, correction or colour setting is missing or damaged. Metadata says when we haven’t checked the camera. Bright skies, colour and shadow detail can differ from the camera preview. Develop says when it had to estimate the starting image. Monochrome cameras and some compression types are still unsupported. The original α7 calibration applies to ARW only. A DNG made from that camera uses the calibration in the file.
 
-**Other Sony ARWs (planned).** Import currently offers ARWs from the original α7 and α7 IV only. We’re checking colour on other models.
+**Other Sony ARWs (experimental, unreleased).** Add and Copy can open RAW files from more Sony cameras. Develop estimates their colour. Check exposure on a few photos before editing a whole shoot. A readable preview alone does not mean the RAW can be opened.
 
 ## Choose a profile in Develop
 
@@ -181,7 +183,7 @@ Press Return to rename the selected mask and start typing straight away. Press R
 
 If an error interrupts your typing, press ⌘C to copy the message or Esc to close it. The field keeps your selection and any letter you’re composing. You can keep typing or use Backspace straight away.
 
-If a change couldn’t be saved, Return tries again. Esc leaves the message open to protect your edit. Use Tab or Shift-Tab to move between **Discard Change** and **Try Again**, then Space to press the highlighted button.
+If a background save fails, finish the drag. Your change stays on screen, including on the other photos in Auto Sync. Reconnect the drive or make space, then press Return for **Try Again**. If you confirmed **Create** for a new project, it opens once the current project is saved. Esc leaves the message open. **Quit Without Saving** loses all unsaved changes.
 
 On the photo or in the grid, Tab hides the side panels and Shift-Tab hides all panels, as in Lightroom Classic. Press again to bring them back. Click a slider’s name, then use Tab and Shift-Tab to move between sliders. Tab after the last slider returns to the photo. To reach every control without a mouse, press Control-F7 to turn on **Keyboard navigation** in macOS. Tab then always moves between controls.
 
@@ -249,7 +251,7 @@ In 0.10.0, when you export a RAW and its virtual copies together as JPEGs or TIF
 
 From 0.8.0, export can work on up to three photos at once, depending on the size of the originals and available memory. Replacements run one at a time.
 
-Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace checks linked originals again before replacing a file, even if the target folder moved after confirmation. For other files, Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
+Export reuses your last settings and folder if available. Save export settings as a preset. If a name is taken, skip the file, add a number or confirm replacement. Replace protects moved originals, including RAWs with a corrected clock and DNGs with supported metadata changes. It checks linked originals again even if the target folder moved after confirmation. For other files, Replace moves the previous file to the Trash or keeps a numbered copy beside the new file. A completed export offers **Show in Finder** on the status line. Open Export to check progress or stop the job. Click a failure on the status line to see the report and retry failed files. The report is available in full view too. Leaving the report dismisses it.
 
 Under Metadata, click Credit to set the photographer, copyright and keywords for a selection. JPEGs and TIFFs include them by default if a selected photo has a credit or copyright.
 
@@ -386,7 +388,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **Unreleased** · [Original Sony α7](https://github.com/paulbalaji/flowstate/issues/157). Check the colour on a few photos before editing a whole shoot.
+- **Unreleased** · [Original Sony α7](https://github.com/paulbalaji/flowstate/issues/157) and [more Sony ARWs](https://github.com/paulbalaji/flowstate/issues/127). Check the colour on a few photos before editing a whole shoot.
 - **[0.10.0](https://flowstate.rocks/blog/0-10-0/), latest** · 29 December 2026 · Start editing the first photo after Copy while the rest open. [Check fine detail](https://github.com/paulbalaji/flowstate/issues/140) at 100% as you drag Grain or Colour Noise on a RAW. [ProRAW photos from the iPhone 18 Pro](https://github.com/paulbalaji/flowstate/issues/149) start closer to the phone’s picture. Existing edits and snapshots keep their colours. Export shows which [drive](https://github.com/paulbalaji/flowstate/issues/144) it’s waiting for.
 - **[0.9.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.9.0)** · 29 December 2026 · [One bar](https://github.com/paulbalaji/flowstate/issues/152) for the project, Import, Library, Develop and Export. A project of your choice from the first start. JPEGs keep full colour resolution at every quality. RAWs keep up while you drag Colour under Noise Reduction.
 - **[0.8.1](https://github.com/paulbalaji/flowstate/releases/tag/v0.8.1)** · Scrolling or opening Projects while photos load no longer freezes flowstate.

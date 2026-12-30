@@ -865,7 +865,11 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
     return data as Data
 }
 
-@MainActor func checkTransformTransfers(_ projects: Projects) throws {
+enum TransformRun: String {
+    case settings = "Transform settings", versions = "Transform versions"
+}
+
+@MainActor func checkTransformTransfers(_ projects: Projects, _ run: TransformRun) throws {
     try waitFor("No workspace") { !projects.busy && projects.library?.keyboard.view?.window != nil }
     let window = projects.library?.keyboard.view?.window
     window?.close()
@@ -891,10 +895,13 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
     let crop = try store.save(name: "Portrait crop", folder: full.group, edits: portrait, groups: [.crop],
                               cropSize: CGSize(width: 1200, height: 1800))
     let own = try store.save(name: "Saved tilt", folder: full.group, edits: tilt, groups: [.rotation, .transform, .exposure])
-    func menu(_ name: String) throws {
+    func menuItems() -> [NSMenuItem] {
         let menus = NSApp.mainMenu?.items.compactMap(\.submenu) ?? []
         for menu in menus { menu.delegate?.menuNeedsUpdate?(menu) }
-        guard let item = menus.flatMap(\.items).first(where: { $0.title == name }), let owner = item.menu, item.isEnabled else {
+        return menus.flatMap(\.items)
+    }
+    func menu(_ name: String) throws {
+        guard let item = menuItems().first(where: { $0.title == name }), let owner = item.menu, item.isEnabled else {
             throw Failure("No \(name) command")
         }
         owner.performActionForItem(at: owner.index(of: item))
@@ -904,8 +911,7 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
         let event = try stage.keyEvent(6, "z", .command)
         if try stage.window.handles(event, in: lib) { return }
         // Behind other apps the Edit menu has no key window to target.
-        let items = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items) ?? []
-        guard let item = items.first(where: { $0.action == Selector(("undo:")) }), let menu = item.menu else {
+        guard let item = menuItems().first(where: { $0.action == Selector(("undo:")) }), let menu = item.menu else {
             throw Failure("No Undo command")
         }
         let target = item.target
@@ -921,6 +927,10 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
         return edits.cropFrame(photo: size)
     }
     lib.select(source)
+    // These transfers use the left sidebar and the Sync controls. Leave the
+    // strip and unrelated sliders out of each change of selection.
+    if lib.workspace.strip { lib.send(.strip) }
+    for name in ["Basic", "Grain"] { lib.panels.open[name] = false }
     if !lib.develop { try stage.click("Develop") }
     menuStep("Open Presets")
     lib.presets = [full, partial, own, crop]
@@ -931,6 +941,13 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
         // Exercise the menu before Try temporarily takes over ⌘Z.
         case saved, scale, xmp, paste, sync, menu, previous, crop, savedTrial, trial, cropTrial, turn, turnInCrop
         case snapshot, copy, autoSync, catalogue
+
+        var run: TransformRun {
+            switch self {
+            case .saved, .scale, .xmp, .paste, .sync, .menu, .crop, .savedTrial, .trial, .cropTrial: .settings
+            case .previous, .turn, .turnInCrop, .snapshot, .copy, .autoSync, .catalogue: .versions
+            }
+        }
     }
     let states = TransformCase.allCases
     var compared = [Route: [Edits]]()
@@ -941,7 +958,7 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
         if state.cropped { value.framing = CropFraming(rect: [0.2, 0.25, 0.8, 0.75], angle: 0) }
         return value
     }
-    for route in Route.allCases {
+    for route in Route.allCases where route.run == run {
         menuStep("Transform · \(route)")
         lib.autoSync = false
         lib.status = "Ready"
@@ -1056,7 +1073,6 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
             // Reset just Scale on the active photo. Only one recipient
             // needs its existing Scale to keep its rotation and offset.
             try stage.click("Auto Sync")
-            for name in ["Basic", "Grain"] { lib.panels.open[name] = false }
             lib.panels.open["Transform"] = true
             try waitFor("Transform did not open") { stage.spoken.contains("Guides…") }
             // Reset in the footer would reset every edit. Click the
@@ -1143,7 +1159,7 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
             if try edits(lib) != before { problems.append("One Undo did not restore \(route)") }
         }
     }
-    for (direct, other) in [(Route.saved, Route.savedTrial), (.xmp, .trial), (.crop, .cropTrial), (.turn, .turnInCrop)] {
+    for (direct, other) in [(Route.saved, Route.savedTrial), (.xmp, .trial), (.crop, .cropTrial), (.turn, .turnInCrop)] where direct.run == run {
         if compared[direct] != compared[other] { problems.append("\(direct) and \(other) disagree") }
     }
     if !problems.isEmpty { throw Failure(problems.joined(separator: "\n")) }

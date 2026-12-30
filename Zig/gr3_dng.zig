@@ -37,11 +37,7 @@ pub const Input = struct {
     }
 
     pub fn portrait(self: Input) bool {
-        return self.orientation == 6 or self.orientation == 8;
-    }
-
-    pub fn reverse(self: Input) bool {
-        return self.orientation == 3 or self.orientation == 6;
+        return self.orientation >= 5;
     }
 };
 
@@ -112,7 +108,7 @@ pub fn importIso(data: []const u8) !u32 {
 pub fn parse(data: []const u8) !Input {
     const root = try Ifd.root(data);
     const orientation = dng.short(try root.read(274, 3, 1), root.order);
-    if (try long(root, 254) != 1 or (orientation != 1 and orientation != 3 and orientation != 6 and orientation != 8) or
+    if (try long(root, 254) != 1 or (orientation < 1 or orientation > 8) or
         !std.mem.eql(u8, try root.read(271, 2, 30), "RICOH IMAGING COMPANY, LTD.  \x00") or
         !std.mem.eql(u8, try root.read(272, 2, 20), "RICOH GR III       \x00") or
         !std.mem.eql(u8, try root.read(50708, 2, 13), "RICOH GR III\x00") or
@@ -241,17 +237,15 @@ test "GR III reads the first SubIFD strip, signed baseline and probe camera neut
     }
 }
 
-test "GR III accepts unmirrored rotations and rejects other orientations" {
+test "GR III accepts EXIF rotations and reflections and rejects other orientations" {
     var data = fixture();
-    for ([_]u8{ 6, 8 }) |orientation| {
+    for ([_]u8{ 5, 6, 7, 8 }) |orientation| {
         data[54] = orientation;
         const input = try parse(&data);
         try std.testing.expectEqual(orientation, input.orientation);
         try std.testing.expectEqual([2]usize{ 4000, 6000 }, input.dimensions());
     }
-    data[54] = 3;
-    try std.testing.expect((try parse(&data)).reverse());
-    for ([_]u8{ 0, 2, 4, 5, 7, 9 }) |unsupported| {
+    for ([_]u8{ 0, 9 }) |unsupported| {
         data[54] = unsupported;
         try std.testing.expectError(error.UnsupportedDng, parse(&data));
     }

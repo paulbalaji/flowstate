@@ -26,26 +26,15 @@ extension Imaging {
     package static let extensions = raw + ["jpg", "jpeg", "heic", "png", "tif", "tiff"]
 
     package func files(in roots: [URL], found: (@Sendable (Int) -> Void)? = nil) throws -> [URL] {
-        try contents(of: roots, importing: false, found: found).photos
-    }
-
-    static func offeredForImport(_ url: URL) -> Bool {
-        let ext = url.pathExtension
-        if sg_raw_import(ext, nil, 0) { return true }
-        // The Model field is in the first TIFF directory, before the preview.
-        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-              let file = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? file.close() }
-        guard let header = try? file.read(upToCount: 64 << 10) else { return false }
-        return header.withUnsafeBytes { sg_raw_import(ext, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+        try contents(of: roots, found: found).photos
     }
 
     /// The photos, and the files that Import leaves alone, such as videos.
-    package func contents(of roots: [URL], importing: Bool = true, found: (@Sendable (Int) -> Void)? = nil) throws -> (photos: [URL], others: [URL]) {
+    package func contents(of roots: [URL], found: (@Sendable (Int) -> Void)? = nil) throws -> (photos: [URL], others: [URL]) {
         var paths = Set<URL>(), others = Set<URL>()
         let manager = FileManager.default
         func insert(_ url: URL) {
-            if Self.extensions.contains(url.pathExtension.lowercased()), !importing || Self.offeredForImport(url) {
+            if Self.extensions.contains(url.pathExtension.lowercased()) {
                 paths.insert(url.standardizedFileURL.resolvingSymlinksInPath())
                 if paths.count.isMultiple(of: 250) { found?(paths.count) }
             } else { others.insert(url.standardizedFileURL.resolvingSymlinksInPath()) }
@@ -351,8 +340,7 @@ extension Imaging {
         var corrections: sg_lens_corrections?
         let image: CGImage
         if useEmbedded, let source {
-            // Keep the camera thumbnail, but verify the ARW behind it before Add succeeds.
-            if ext == "arw" { _ = try EngineFrame(bytes) }
+            if Self.raw.contains(ext) { try EngineFrame.checkHeader(bytes) }
             let jpeg = CGImageSourceGetType(source) == UTType.jpeg.identifier as CFString
             let damaged = Failure("The JPEG is damaged or incomplete.")
             if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }
@@ -402,6 +390,16 @@ extension Imaging {
         photo.requiresLensWarp = corrections?.required ?? false
         if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
         return photo
+    }
+
+    // Read the same fields as Add from the bytes being verified, never
+    // from a path that may have changed since the read.
+    static func details(_ input: URL, bytes: Data) -> Photo? {
+        autoreleasepool {
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, referenceOptions(input)),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+            return details(input, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
+        }
     }
 
     static func details(_ input: URL, properties: [CFString: Any], digest: String,
@@ -944,7 +942,7 @@ package actor ImportBatch {
         if let expected = known[PathKey(url.path)] {
             if digest != expected {
                 guard let photo = originals[expected]?.first(where: { $0.id == PathKey(url.path) }),
-                      try await source.recognises(url, as: photo, digest: digest) else {
+                      try await source.identity(url, of: photo, digest: digest).verified else {
                     throw Failure("The original at this path has changed. Existing edits were preserved.")
                 }
             }

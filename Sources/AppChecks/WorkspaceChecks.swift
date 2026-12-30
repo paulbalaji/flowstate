@@ -60,6 +60,15 @@ extension Catalogue {
     try waitFor(failure) { reached }
 }
 
+// CI limits each workspace check to 30 seconds. These journeys need the
+// same running window or the same import history from start to finish.
+private let longerChecks = [
+    "Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows": "Repeated visits test which page still owns the shortcuts.",
+    "more photos take turns under the pointer, never a rejected one, and nothing moves or goes on when it shouldn’t": "Each hover must reach the next photo and stop at the right time.",
+    "Bursts from Add, Copy, a later import and one after Stop become a stack only on request": "Each import must see the stacks left by the last one.",
+    "One click or key says who took the photos, and nobody is chosen without one": "The next import must retain only a confirmed credit.",
+]
+
 // Exercise the app and its native bridges without opening
 // the user's projects, restoring windows or starting the import observers.
 @MainActor func checkMacHost(controls: Bool, packaged: URL? = nil) -> Int32 {
@@ -94,14 +103,14 @@ extension Catalogue {
         func check(_ name: String, _ body: () throws -> Bool) {
             Watchdog.shared.begin(name)
             let start = ContinuousClock.now
-            defer {
-                // A check that waits for time and not for a thing stands out on the day it is added.
-                let took = start.duration(to: .now)
-                if took > .seconds(10) { print("SLOW \(took.components.seconds) s · \(name)") }
-            }
             do {
                 // These checks drive the run loop themselves. Drain each one's closed windows before the next.
                 guard try autoreleasepool(invoking: body) else { throw Failure("This Mac cannot run it") }
+                let took = start.duration(to: .now)
+                if took > .seconds(30), ProcessInfo.processInfo.environment["CI"] != nil, longerChecks[name] == nil {
+                    throw Failure("Took \(took.components.seconds) s, over the 30 s limit")
+                }
+                if took > .seconds(10) { print("SLOW \(took.components.seconds) s · \(name)") }
                 print("PASS " + name)
             } catch { failures += 1; print("FAIL \(name) · \(error.localizedDescription)") }
         }
@@ -273,11 +282,6 @@ extension Catalogue {
             try checkBrushRepair(root)
             return true
         }
-        check("Fit and Navigator keep the photo during a mask drag and show the last edit") {
-            try checkCanvasDuringDrag(root)
-            try checkReleasedFit(root)
-            return true
-        }
         check("Holding a brush stroke still never starts the settled picture") {
             try checkPausedStroke(root)
             return true
@@ -337,7 +341,9 @@ extension Catalogue {
             try checkProjectStart(root)
             return true
         }
-        check("Quit keeps a crop, a held slider, a mask and a typed number through a failed project save") { try checkQuitSave(root) }
+        check("A stalled project keeps queued ratings, held edits and names") { try checkQueuedSaves(root) }
+        check("Auto Sync keeps a typed number through a failed save and a change of collection") { try checkRetryNumbers(root) }
+        try checkQuitSave(root, check)
         check("closing the window while the earlier project moves keeps it on the list, beside one that opens next") {
             try checkEarlierProject(root)
             return true
@@ -370,18 +376,14 @@ extension Catalogue {
         check("A mask name takes the very next key") { try checkMaskTyping(root) }
         check("Changing photos or leaving Develop saves the mask name") { try checkLeavingName(root) }
         check("An error preserves an unfinished letter in a mask name") { try checkMarkedName(root) }
-        check("What opens takes the keyboard without a click, and not from someone who types") { try checkOpeningKeys(root) }
         check("Import copies from cards and sticks and says where the photos are") { try checkImportSafety() }
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
-        check("Transform checks the exported crop for each recipient and command") { try checkAppMenu(root, transform: true) }
-        check("Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows") {
-            try checkAppMenu(root, export: true)
-        }
         check("New drives leave the destination folder under the pointer") { try checkFolderUnderPointer(root, source: false) }
         check("New drives leave the source folder under the pointer") { try checkFolderUnderPointer(root, source: true) }
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
+        check("A second drive gets just the missing copies and both formats") { try checkSecondDrive(root); return true }
         if third.count == 1 {
             try checkSecondPart(root, check)
             try checkThirdPart(root, check)
@@ -395,6 +397,9 @@ extension Catalogue {
 
 /// Takes as long on GitHub as what comes before it. No check needs what another one leaves behind.
 @MainActor private func checkSecondPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    check("Transform keeps each recipient’s crop through presets, Try, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
+    check("Transform keeps each recipient’s crop through versions, turns, Auto Sync and import") { try checkAppMenu(root, transform: .versions) }
+    check("Tab and the next key reach Import and Save Preset on first and later visits") { try checkOpeningKeys(root) }
     check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
     check("Import never credits someone whose name isn't ticked") { try checkCredit(root) }
     check("The Lens panel never describes another photo") { try checkLensText(root) }
@@ -423,6 +428,12 @@ extension Catalogue {
 }
 
 @MainActor private func checkThirdPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    check("Export after Projects, Done, Library, Escape, Close and Develop with ⇧⌘E, ⌥⇧⌘E, Return and arrows") {
+        try checkAppMenu(root, export: true)
+    }
+    check("Mask names survive alerts and a late field never steals the keyboard") { try checkMaskFocus(root) }
+    check("Fit and Navigator keep the photo during a mask drag") { try checkCanvasDuringDrag(root); return true }
+    try checkReleasedFit(root, check)
     check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
     check("small targets reach into the empty space around them") { try checkTargets() }
     // The figures belong to the normal greys, whatever this Mac has switched on.
@@ -1006,8 +1017,16 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     _ = try Catalogue.project(file, cache: root).remove([first])
     let reopened = try open()
     guard reopened.upgrade?.slots == [0] else { throw Failure("Review points to the wrong photo") }
-    reopened.showUpdated()
+    let stage = try Stage(reopened)
+    defer { stage.close() }
+    let away = root.appending(path: "Moved.flowstate")
+    try FileManager.default.moveItem(at: file, to: away)
+    try stage.click("Show photos")
     guard reopened.visible.map(\.id) == [second.id] else { throw Failure("Lost After update") }
+    try waitFor("The dismissal missed the save queue") { stage.spoken.contains("Try Again") }
+    try FileManager.default.moveItem(at: away, to: file)
+    try stage.click("Try Again")
+    _ = try reopened.catalogue.afterSaves()
     let restarted = try open()
     guard restarted.upgrade == nil, restarted.current == second.id, restarted.targetCollection == "Print" else {
         throw Failure("Interrupted dismissal lost the previous selection or target, or restored the notice")
@@ -1687,15 +1706,17 @@ private enum Interruption { case cancel, abandon, move }
 /// Starts the app in a process of its own to check its menu bar, which does not exist outside the running app.
 let menuCheck = "--check-menu"
 
-@MainActor private func checkAppMenu(_ root: URL, export: Bool = false, transform: Bool = false) throws -> Bool {
+@MainActor private func checkAppMenu(_ root: URL, export: Bool = false, transform: TransformRun? = nil) throws -> Bool {
     guard hasSession else { return false }
-    let root = root.appending(path: transform ? "Transform" : export ? "Export visits" : "Menus")
+    let root = root.appending(path: transform?.rawValue ?? (export ? "Export visits" : "Menus"))
     let app = Process(), output = root.appending(path: "Menu.txt"), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     // Keep colour for the before/after Monochrome check, at a fraction of the export work.
     let jpeg: Data, width: Int, height: Int
-    if export || transform {
+    if transform != nil {
+        (jpeg, width, height) = (try workspaceJPEG(), 24, 16)
+    } else if export {
         guard let source = CGImageSourceCreateWithURL(sample as CFURL, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 96
@@ -1703,8 +1724,8 @@ let menuCheck = "--check-menu"
               let small = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:]) else { throw Failure("No menu photo") }
         (jpeg, width, height) = (small, image.width, image.height)
     } else { (jpeg, width, height) = (try Data(contentsOf: sample), 1600, 1067) }
-    let photos = try (0..<(transform ? TransformCase.allCases.count + 1 : 3)).map { i in
-        let mirrored = transform && i == TransformCase.mirrored.rawValue + 1
+    let photos = try (0..<(transform != nil ? TransformCase.allCases.count + 1 : 3)).map { i in
+        let mirrored = transform != nil && i == TransformCase.mirrored.rawValue + 1
         let data = try (mirrored ? mirroredJPEG(jpeg) : jpeg) + Data([UInt8(i)])
         let url = shoot.appending(path: "\(i).jpg")
         try data.write(to: url)
@@ -1721,7 +1742,7 @@ let menuCheck = "--check-menu"
     _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
     _ = listed.opened(shootProject.file, identity: ProjectIdentity(at: shootProject.file), bookmark: nil)
     app.executableURL = Bundle.main.executableURL
-    app.arguments = transform ? [menuCheck, "Transform"] : export ? [menuCheck, "Export"] : [menuCheck]
+    app.arguments = [menuCheck] + (transform.map { [$0.rawValue] } ?? (export ? ["Export"] : []))
     app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
     try Data().write(to: output)
     let log = try FileHandle(forWritingTo: output)
@@ -1737,7 +1758,7 @@ let menuCheck = "--check-menu"
     guard app.terminationStatus == 0 else {
         throw Failure(trace())
     }
-    if export || transform { return true }
+    if export || transform != nil { return true }
     // It ended like a force quit, long after the project had opened.
     var list = ProjectList(home: home)
     guard list.records.map(\.name) == ["Shoot", "Menu Other"], list.takeUnfinished() == nil else {
@@ -2224,8 +2245,8 @@ func menuStep(_ name: String) {
         }
         throw Failure("Timed out after 10 s: \(failure())")
     }
-    let transform = CommandLine.arguments.last == "Transform"
-    if transform || CommandLine.arguments.last == "Export" {
+    let transform = CommandLine.arguments.last.flatMap(TransformRun.init(rawValue:))
+    if transform != nil || CommandLine.arguments.last == "Export" {
         // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
         let order = Flowstate.goBehind
         Flowstate.goBehind = {
@@ -2234,7 +2255,7 @@ func menuStep(_ name: String) {
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
                     do {
-                        if transform { try checkTransformTransfers(projects) } else { try checkExportVisits(projects) }
+                        if let transform { try checkTransformTransfers(projects, transform) } else { try checkExportVisits(projects) }
                         exit(0)
                     }
                     catch { print(error.localizedDescription); exit(1) }
@@ -2522,11 +2543,11 @@ func menuStep(_ name: String) {
     guard hasSession else { return false }
     let keys: [(UInt16, String)] = [(51, "\u{7f}"), (7, "x"), (35, "p"), (29, "0"), (18, "1"), (19, "2"), (20, "3"),
                                     (21, "4"), (23, "5"), (1, "s"), (48, "\t"), (53, "\u{1b}")]
+    let lib = try localLibrary(root.appending(path: "Rename"), count: 1)
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    try paint(lib)
     for (code, text) in keys {
-        let stage = try Stage(localLibrary(root.appending(path: "Rename-\(code)"), count: 1))
-        defer { stage.close() }
-        let lib = stage.lib
-        try paint(lib)
         // Try one name with the panel that contains it hidden.
         if text == "s" { try queued([stage.keyEvent(48, "\t", .option)]) }
         let before = lib.photos[0], armed = lib.masks.brush.armed, sidebar = lib.workspace.sidebar
@@ -2557,6 +2578,8 @@ func menuStep(_ name: String) {
         try stage.write("ab")
         try typeAfterError(lib, in: stage.window, keys: [(8, "c")])
         guard stage.typed == "abc" else { throw Failure("Lost text before clicking \(destination)") }
+        // Escape and the next letter land together, before the workspace is visible again.
+        try waitFor("The error still covers \(destination)") { !stage.spoken.contains("OK") }
         try stage.click(destination)
         try waitFor("Did not reach \(destination)") { destination == "Library" ? !lib.develop : lib.current == lib.photos[1].id }
         let saved = try lib.catalogue.savedPhotos()
@@ -2604,45 +2627,47 @@ func menuStep(_ name: String) {
             return photo
         })
     }
-    let named = try stage(["Ann Lee", "Cy Moss"])
-    defer { named.close() }
-    named.lib.keyboard.reachesAll = { false }
-    for turn in ["first", "second"] {
-        if turn == "first" {
-            try named.open(card, "Import 2 photos")
+    do {
+        let named = try stage(["Ann Lee", "Cy Moss"])
+        defer { named.close() }
+        named.lib.keyboard.reachesAll = { false }
+        for turn in ["first", "second"] {
+            if turn == "first" {
+                try named.open(card, "Import 2 photos")
+                try named.key(125, "\u{F701}")
+                guard named.spoken.isSelected("From the photo") else { throw Failure("↓ in the grid assigns a photographer") }
+            } else {
+                // No turn for SwiftUI to give Import the keyboard before Tab.
+                named.lib.offeredCard = card
+                try named.sendKey(34, "i", [.command, .shift])
+                guard named.lib.sheet == .ingest else { throw Failure("⇧⌘I did not open Import") }
+            }
+            let before = named.spoken.layouts()
+            try queued([named.keyEvent(48, "\t"), named.keyEvent(125, "\u{F701}")])
+            guard named.lib.importDraft?.name == "Cy Moss" else {
+                throw Failure("↓ after Tab, \(turn) time: name “\(named.lib.importDraft?.name ?? "no draft")”, layouts \(before) → \(named.spoken.layouts()), \(named.state)")
+            }
+            try waitFor("Cy Moss is chosen but not ticked, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
+            try named.sendKey(48, "\t", .shift)
             try named.key(125, "\u{F701}")
-            guard named.spoken.isSelected("From the photo") else { throw Failure("↓ in the grid assigns a photographer") }
-        } else {
-            // No turn for SwiftUI to give Import the keyboard before Tab.
-            named.lib.offeredCard = card
-            try named.sendKey(34, "i", [.command, .shift])
-            guard named.lib.sheet == .ingest else { throw Failure("⇧⌘I did not open Import") }
-        }
-        let before = named.spoken.layouts()
-        try queued([named.keyEvent(48, "\t"), named.keyEvent(125, "\u{F701}")])
-        guard named.lib.importDraft?.name == "Cy Moss" else {
-            throw Failure("↓ after Tab, \(turn) time: name “\(named.lib.importDraft?.name ?? "no draft")”, layouts \(before) → \(named.spoken.layouts()), \(named.state)")
-        }
-        try waitFor("Cy Moss is chosen but not ticked, \(turn) time: \(named.state)") { named.spoken.isSelected("Cy Moss") }
-        try named.sendKey(48, "\t", .shift)
-        try named.key(125, "\u{F701}")
-        guard named.lib.importDraft?.name == "Cy Moss" else { throw Failure("⇧Tab leaves arrows with the names") }
-        try named.click("From the photo")
-        try named.key(125, "\u{F701}")
-        try named.key(0, "a")
-        guard named.lib.importDraft?.name == "Cy Moss", named.typed == nil else { throw Failure("Click, ↓ and a change the credit") }
-        if turn == "first" {
-            try named.click("Library")
-        } else {
-            try named.key(48, "\t", .shift)
-            named.lib.keyboard.reachesAll = { true }
-            try named.sendKey(48, "\t")
+            guard named.lib.importDraft?.name == "Cy Moss" else { throw Failure("⇧Tab leaves arrows with the names") }
+            try named.click("From the photo")
             try named.key(125, "\u{F701}")
-            guard named.lib.importDraft?.name == "Cy Moss" else { throw Failure("Import takes Tab from Keyboard navigation") }
-            try named.key(53, "\u{1b}")
-            guard named.lib.sheet == nil else { throw Failure("Escape left Import open") }
+            try named.key(0, "a")
+            guard named.lib.importDraft?.name == "Cy Moss", named.typed == nil else { throw Failure("Click, ↓ and a change the credit") }
+            if turn == "first" {
+                try named.click("Library")
+            } else {
+                try named.key(48, "\t", .shift)
+                named.lib.keyboard.reachesAll = { true }
+                try named.sendKey(48, "\t")
+                try named.key(125, "\u{F701}")
+                guard named.lib.importDraft?.name == "Cy Moss" else { throw Failure("Import takes Tab from Keyboard navigation") }
+                try named.key(53, "\u{1b}")
+                guard named.lib.sheet == nil else { throw Failure("Escape left Import open") }
+            }
+            try named.photoHasKeys(after: "Import")
         }
-        try named.photoHasKeys(after: "Import")
     }
     let empty = try stage([])
     defer { empty.close() }
@@ -2657,7 +2682,7 @@ func menuStep(_ name: String) {
         // Another panel shows the field then. It must not take the keyboard by itself.
         try empty.click("Add")
         try empty.click("Copy")
-        for _ in 0..<10 { try nextTurn("Copy did not open") }
+        try waitFor("Copy did not open") { empty.lib.importDraft?.importing.copy == true && empty.typed == nil }
         guard empty.window.firstResponder === empty.window else { throw Failure("Add and Copy move the keyboard: \(empty.state)") }
         try empty.click("Library")
         try empty.photoHasKeys(after: "Import")
@@ -2703,6 +2728,11 @@ func menuStep(_ name: String) {
         try empty.photoHasKeys(after: field)
     }
 
+    return true
+}
+
+@MainActor private func checkMaskFocus(_ root: URL) throws -> Bool {
+    let base = root.appending(path: "Mask focus")
     let masks = try Stage(localLibrary(base.appending(path: "Mask"), count: 1))
     defer { masks.close() }
     try paint(masks.lib)
@@ -2771,7 +2801,7 @@ func menuStep(_ name: String) {
         }, in: window)
         defer { shown.close() }
         try waitFor("The field did not appear") { shown.contains("Late") }
-        for _ in 0..<10 { try nextTurn("The keyboard did not move") }
+        try waitFor("The late field never finished opening") { keyboard.opening == nil && window.firstResponder is NSTextView }
         guard window.firstResponder is NSTextView, (other.currentEditor() != nil) == clicks else {
             throw Failure("A field that appears \(clicks ? "takes the keyboard from someone" : "does not take the keyboard")")
         }
@@ -3393,7 +3423,7 @@ private struct LateField: View {
         guard lib.error == nil else { throw Failure("\(what): \(lib.error ?? "")") }
     }
     // One has an XMP file. Another gets a number, because its name is taken.
-    var early = try (1...5).map { try cardPhoto(dcim.appending(path: "\($0).jpg"), $0, xmp: $0 == 1) }
+    var early = try (1...2).map { try cardPhoto(dcim.appending(path: "\($0).jpg"), $0, xmp: $0 == 1) }
     try Data([1]).write(to: drop1.appending(path: "2.jpg"))
     // A public RAW file can stand in for the first, to check a real RAW and XMP pair.
     if let raw = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_RAW"].map({ URL(fileURLWithPath: $0) }) {
@@ -3404,16 +3434,16 @@ private struct LateField: View {
     let pair = early[0].lastPathComponent
     lib.ingest(early, destination: drop1, photographer: "")
     try done("DROP 1")
-    guard try names(drop1) == [pair, "1.xmp", "2.jpg", "2-2.jpg", "3.jpg", "4.jpg", "5.jpg"] else { throw Failure("DROP 1 has \(try names(drop1))") }
+    guard try names(drop1) == [pair, "1.xmp", "2.jpg", "2-2.jpg"] else { throw Failure("DROP 1 has \(try names(drop1))") }
     // Import then starts in the folder of the day.
     lib.ingest([try cardPhoto(base.appending(path: "other.jpg"), 99)], destination: day, photographer: "")
     try done("The day")
 
-    for i in 6...10 { _ = try cardPhoto(dcim.appending(path: "\(i).jpg"), i, xmp: i == 6) }
+    for i in 6...7 { _ = try cardPhoto(dcim.appending(path: "\(i).jpg"), i, xmp: i == 6) }
     for name in ["clip.mov", "voice.wav", "6.txt"] { try Data([1]).write(to: dcim.appending(path: name)) }
-    let late: Set = ["6.jpg", "6.xmp", "7.jpg", "8.jpg", "9.jpg", "10.jpg"], count = lib.photos.count
-    try stage.open(card, "Import 5 photos")
-    guard spoken.texts.contains("5 photos are already in DROP 1"), !spoken.isSelected(pair), !spoken.isSelected("2.jpg"), spoken.isSelected("6.jpg") else {
+    let late: Set = ["6.jpg", "6.xmp", "7.jpg"], count = lib.photos.count
+    try stage.open(card, "Import 2 photos")
+    guard spoken.texts.contains("2 photos are already in DROP 1"), !spoken.isSelected(pair), !spoken.isSelected("2.jpg"), spoken.isSelected("6.jpg") else {
         throw Failure("Import does not say what is in DROP 1: \(spoken.texts)")
     }
     guard spoken.texts.contains("Import leaves out 1 video and 2 other files") else { throw Failure("Import does not say what it leaves out: \(spoken.texts)") }
@@ -3421,25 +3451,25 @@ private struct LateField: View {
     try stage.click("Change destination")
     try waitFor("DROP 2 is not offered") { spoken.contains("DROP 2") }
     try stage.click("DROP 2")
-    try waitFor("DROP 2 was not chosen: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n5 photos") } }
-    try stage.click("Import 5 photos")
+    try waitFor("DROP 2 was not chosen: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n2 photos") } }
+    try stage.click("Import 2 photos")
     try done("DROP 2")
-    guard try names(drop2) == late, lib.photos.count == count + 5 else { throw Failure("DROP 2 has \(try names(drop2)), project \(lib.photos.count)") }
+    guard try names(drop2) == late, lib.photos.count == count + 2 else { throw Failure("DROP 2 has \(try names(drop2)), project \(lib.photos.count)") }
 
-    guard lib.status == "5 already in DROP 1, 1 video and 2 other files not copied · 5 photos copied and checked." else { throw Failure("DROP 2: \(lib.status)") }
+    guard lib.status == "2 already in DROP 1, 1 video and 2 other files not copied · 2 photos copied and checked." else { throw Failure("DROP 2: \(lib.status)") }
 
     // Even without the marks, contents tell that DROP 1 has them.
     lib.ingest(early, destination: drop2, photographer: "")
     try done("DROP 2 again")
-    guard try names(drop2) == late, lib.photos.count == count + 5, lib.status == "5 already in DROP 1 · Checked again, nothing new to copy." else {
+    guard try names(drop2) == late, lib.photos.count == count + 2, lib.status == "2 already in DROP 1 · Checked again, nothing new to copy." else {
         throw Failure("DROP 1 was copied again: \(try names(drop2)), \(lib.status)")
     }
 
     // The drive with DROP 1 goes away and comes back.
     let away = base.appending(path: "Away")
     try manager.moveItem(at: drop1, to: away)
-    try stage.open(card, "Import 5 photos")
-    guard spoken.texts.contains("5 photos are already in DROP 2"), spoken.isSelected(pair), !spoken.isSelected("6.jpg") else {
+    try stage.open(card, "Import 2 photos")
+    guard spoken.texts.contains("2 photos are already in DROP 2"), spoken.isSelected(pair), !spoken.isSelected("6.jpg") else {
         throw Failure("Import trusts a drive that is away: \(spoken.texts)")
     }
     try stage.click("Library")
@@ -3450,16 +3480,15 @@ private struct LateField: View {
     // Someone who ticks them wants them in DROP 2.
     lib.offeredCard = card
     try stage.click(Page.importing.rawValue)
-    try waitFor("Import does not name both folders") { spoken.texts.contains("10 photos are already in DROP 1 and DROP 2") }
+    try waitFor("Import does not name both folders") { spoken.texts.contains("4 photos are already in DROP 1 and DROP 2") }
     try stage.click("Select photos already in the project")
     try stage.click("Copy")
-    try waitFor("DROP 2 was not kept: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n10 photos") } }
-    try stage.click("Import 10 photos")
+    try waitFor("DROP 2 was not kept: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n4 photos") } }
+    try stage.click("Import 4 photos")
     try done("Select them")
-    guard try names(drop2) == late.union([pair, "1.xmp", "2.jpg", "3.jpg", "4.jpg", "5.jpg"]), lib.photos.count == count + 10 else {
+    guard try names(drop2) == late.union([pair, "1.xmp", "2.jpg"]), lib.photos.count == count + 4 else {
         throw Failure("Select them left DROP 2 with \(try names(drop2)), \(lib.status)")
     }
-    try checkSecondDrive(base, lib: lib, finish: done)
     return true
 }
 
@@ -3672,7 +3701,16 @@ private struct LateField: View {
 }
 
 /// DROP 3 has photos already. Then someone asks for a second copy, for DROP 4. The open panel is left out.
-@MainActor private func checkSecondDrive(_ base: URL, lib: Library, finish: (String) throws -> Void) throws {
+@MainActor private func checkSecondDrive(_ root: URL) throws {
+    let base = root.resolvingSymlinksInPath().appending(path: "Second drive", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    let first = try cardPhoto(base.appending(path: "first.jpg"), 0)
+    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib
+    defer { stage.close() }
+    func finish(_ what: String) throws {
+        try waitFor("\(what) did not finish") { lib.job == nil && !lib.checkingOriginals }
+        guard lib.error == nil else { throw Failure("\(what): \(lib.error ?? "")") }
+    }
     let manager = FileManager.default, main = base.appending(path: "Main"), spare = base.appending(path: "Spare")
     func folder(_ parent: URL, _ name: String) throws -> URL {
         let url = parent.appending(path: name, directoryHint: .isDirectory)

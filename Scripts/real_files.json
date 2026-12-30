@@ -125,7 +125,10 @@
    "As Shot iPhone 18 Pro at 0.8, 0.5": [ 81.345, 123.031, 181.516 ],
    "Eyedropper iPhone 18 Pro at 0.8, 0.5": [ 15010.0, 9.0, 97.38, 97.146, 97.242 ],
    "As Shot iPhone 18 Pro at 0.8, 0.8": [ 86.09, 92.864, 91.679 ],
-   "Eyedropper iPhone 18 Pro at 0.8, 0.8": [ 18664.0, 10.0, 93.666, 93.887, 93.781 ],
+   "Eyedropper iPhone 18 Pro at 0.8, 0.8": {
+    "fresh": [ 18664.0, 10.0, 93.666, 93.887, 93.781 ],
+    "saved": [ 18652.0, 11.0, 94.141, 93.81, 93.917 ]
+   },
    "Auto iPhone 18 Pro exposure": [ 0.118 ],
    "Auto iPhone 18 Pro white": [ 5518.0, 12.0 ],
    "Export against preview iPhone 18 Pro Colour at 0.0 EV, As Shot, no other control": [ 0.59, -0.378 ],

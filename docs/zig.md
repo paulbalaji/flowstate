@@ -13,7 +13,8 @@
 ## Data
 
 - Originals stay ordinary files at absolute paths. The project holds paths, metadata and edits as JSON records. Projects share the `Previews` folder in `~/Library/Application Support/flowstate`. Previews can be rebuilt while the originals are there.
-- Background edits save in order. Each batch writes a unique token in the same transaction. If the drive disappears during commit, **Try Again** checks the returning file and token before repeating any edits. If the whole folder returns, a later change from another writer blocks the save.
+- Background edits save in order. A pause stops new edits but leaves room to finish the gesture in progress. Its Auto Sync changes enter the queue together behind any failed batch, with one Undo step. Closing the update notice also goes through this queue so only the writer uses the project connection.
+- Each batch writes a unique token in the same transaction. If the drive disappears during commit, **Try Again** checks the returning file and token before repeating any edits. If the whole folder returns, a later change from another writer blocks the save.
 - **Known risk of losing edits.** Moving only the project file during a save can leave its rollback journal behind. If you edit the file elsewhere and put it back beside that journal, either **Try Again** or opening the project can roll back the newer edits. Keep the file and its journal together.
 - If the drive stalls and you force quit in the first half second, you can lose unsaved edits before **Saving…** appears.
 - `FLOWSTATE_HOME` isolates the project list, previews, settings and suggested project folder for checks.
@@ -153,13 +154,15 @@ Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a tempor
 - `controls` finds the sliders itself, so a new one is covered. Add a new drag on the photo to its list of tools. Keys go straight to the app's key handler. Check by hand that macOS delivers them during a drag.
 - Pixels sampled off screen don't prove that a control is visible. Look at the window after changing one.
 - `real_files.py` prints `WORSE` if an export is further from Develop and `CHANGED` for a different colour, brightness or white balance. If you meant it, run it again with `--save` and the version, and commit the numbers with the reason.
-- The iPhone comparison uses the new 0.10.0 Colour response alongside the seven 0.9.0 records. At (0.8, 0.8) the eyedropper rounds to tint 10 on a fresh frame and 11 after the saved 13-bit reduction. Either complete reading must match within the usual tolerances.
+- On the iPhone control at (0.8, 0.8), the eyedropper rounds to tint 10 on a fresh frame and 11 after the saved 13-bit reduction. Either complete reading must match within the usual tolerances.
 
 ### CI
 
 [ci_jobs.py](../Scripts/ci_jobs.py) decides which jobs a push needs by comparing it with earlier commits that passed. A file without a rule runs everything. A tag needs one run with every job in it, for the same app code.
 
 `AppChecks` and `Checks` run in pieces of similar length, split by `FLOWSTATE_PART`. No check may need what another one leaves behind. In CI the first half of `Checks` must end about when `package` does, since the jobs after it need its Mac. If a piece gets much longer than the others, move the start of `checkSecondPart` or `checkThirdPart`, or correct the seconds in [HeldControlChecks.swift](../Sources/AppChecks/HeldControlChecks.swift).
+
+CI fails a workspace check that takes more than 30 seconds. [WorkspaceChecks.swift](../Sources/AppChecks/WorkspaceChecks.swift) lists the exceptions and why each needs longer. Local runs still report slow checks so that a suspended run on a shared Mac can finish.
 
 To save time, CI compiles Swift once for each job, in groups of files and beside the engine, and then only links. [host.sh](../Scripts/host.sh) lists what each job needs. `Scripts/release.sh` builds the app as one module, runs the workspace and controls checks on it and refuses a tag that CI hasn't passed.
 

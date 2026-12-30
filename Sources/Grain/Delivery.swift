@@ -263,7 +263,7 @@ struct OriginalFiles: Sendable {
 
 // XMP sidecars stay in place. A DNG can carry edits inside the file being replaced.
 private func hasDevelopEdits(_ url: URL) -> Bool {
-    guard url.pathExtension.lowercased() == "dng", let data = try? Data(contentsOf: url) else { return false }
+    guard let data = try? Data(contentsOf: url) else { return false }
     return data.withUnsafeBytes { bytes in
         var size = 0
         guard let packet = sg_dng_packet(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &size), size > 0 else { return false }
@@ -397,12 +397,14 @@ package struct DeliveryReport: Sendable {
         var expected = PreviewKey.hex(digest)
         var correcting = false
         if output.kind == .original {
-            guard output.source.matchesOriginal(data, hash: expected) else { throw Failure.changedOriginal }
+            guard output.source.matchesAcceptedBytes(data, hash: expected) else { throw Failure.changedOriginal }
             Imaging.recordBaseline(output.source, data)
             // Locate may have reconnected a previously corrected copy. Reset
             // then needs a write too, but repeating the same correction doesn’t.
-            if output.source.correctedCapture != nil || expected != output.source.digest {
-                correcting = Photo.rawCapture(data) != output.source.displayCapture
+            if let time = Photo.rawCapture(data) {
+                correcting = output.source.hasRawClock && time != output.source.displayCapture
+            } else {
+                correcting = output.source.correctedCapture != nil
             }
         }
         try Task.checkCancellation()
@@ -765,16 +767,142 @@ private func numbered(_ stem: String, _ number: Int) throws -> String {
     return String(decoding: bytes.prefix(count), as: UTF8.self)
 }
 
+private extension Photo.RawClock {
+    // Use the same interpretation as Add. Only a disagreement between two
+    // recorded fields can exclude a candidate. The old path can now contain
+    // an entirely different file, so its length cannot rule anything out.
+    func possibleDates(_ photos: [Photo], at url: URL, excluding tried: Set<String>) throws -> Set<String> {
+        let details = Imaging.details(url, bytes: data)
+        func differs<T: Equatable>(_ a: T?, _ b: T?) -> Bool {
+            guard let a, let b else { return false }
+            return a != b
+        }
+        var dates = Set<String>()
+        for photo in photos where photo.hasRawClock && !tried.contains(photo.capture) {
+            try Task.checkCancellation()
+            if let details {
+                if !photo.camera.isEmpty && !details.camera.isEmpty && photo.camera != details.camera { continue }
+                let a = photo.exif, b = details.exif
+                if differs(a?.serial, b?.serial) || differs(a?.iso, b?.iso) || differs(a?.shutter, b?.shutter)
+                    || differs(a?.aperture, b?.aperture) || differs(a?.focalLength, b?.focalLength) { continue }
+                // An accepted DNG metadata rewrite can change the fraction.
+                if photo.dngDigest == nil && differs(a?.subsecond, b?.subsecond) { continue }
+            }
+            dates.insert(photo.capture)
+        }
+        return dates
+    }
+
+    func search(_ dates: Set<String>, known: [String: [Photo]], memory: UInt64) async throws -> String? {
+        try await withThrowingTaskGroup(of: String?.self) { group in
+            var remaining = dates.makeIterator()
+            func enqueue(_ date: String) {
+                group.addTask {
+                    let release = await PhotoBudget.start(.export, bytes: UInt64(data.count), memory: memory)
+                    defer { release() }
+                    try Task.checkCancellation()
+                    guard let key = restoring(date), known[key] != nil else { return nil }
+                    return key
+                }
+            }
+            for _ in 0..<max(1, ProcessInfo.processInfo.activeProcessorCount / 2) {
+                guard let date = remaining.next() else { break }
+                enqueue(date)
+            }
+            while let result = try await group.next() {
+                try Task.checkCancellation()
+                if let result { group.cancelAll(); return result }
+                if let date = remaining.next() { enqueue(date) }
+            }
+            return nil
+        }
+    }
+}
+
+// Every path that could own the same DNG picture must still be intact.
+// A metadata rewrite can change both its length and its full checksum.
+private struct ProjectOriginals {
+    var exact = [String: [Photo]]()
+    var pictures = [String: [Photo]]()
+    var rewrites = [String: [Photo]]()
+
+    init(_ photos: [Photo]) {
+        for photo in photos {
+            if exact[photo.digest] == nil, photo.canRecogniseRewrite {
+                rewrites[photo.format, default: []].append(photo)
+            }
+            exact[photo.digest, default: []].append(photo)
+            if let picture = photo.dngDigest { pictures[picture, default: []].append(photo) }
+        }
+    }
+
+    func owners(_ digest: String) -> [Photo] {
+        guard let photos = exact[digest] else { return [] }
+        if let picture = photos.first?.dngDigest, let all = pictures[picture] { return all }
+        return photos
+    }
+}
+
+private extension FileStamp {
+    // A receipt and a filename only decide which date to try next. Nil
+    // means the picture matches but the date cannot be verified. Protect it.
+    func replacement(_ url: URL, source: Photo, project: ProjectOriginals,
+                     journal: Catalogue.Journal?, memory: UInt64) async throws -> (String, [Photo]?) {
+        guard let candidates = project.rewrites[url.pathExtension.uppercased()], size <= Imaging.originalLimit else {
+            let hash = try await originalDigest(url)
+            return (hash, project.owners(hash))
+        }
+        let turn = await PhotoBudget.start(.export, bytes: UInt64(size), memory: memory)
+        let clock: Photo.RawClock, hash: String, dates: Set<String>
+        do {
+            defer { turn() }
+            try Task.checkCancellation()
+            var file = try await turn.hold {
+                try await PhotoBudget.reading(url) { try originalFile(url) }
+            }
+            hash = file.hash
+            if project.exact[hash] != nil { return (hash, project.owners(hash)) }
+            let first = file.match(source)
+            if first == .uncertain { return (hash, nil) }
+            if first.verified { return (hash, project.owners(source.digest)) }
+            if let receipt = await journal?.exportSource(hash), let owner = project.exact[receipt]?.first {
+                let match = file.match(owner)
+                if match == .uncertain { return (hash, nil) }
+                if match.verified { return (hash, project.owners(receipt)) }
+            }
+            // The DNG picture check already includes the sensor data and
+            // ignores clock edits. Only unrecognised layouts need more dates.
+            let picture = file.picture
+            if let picture, let owners = project.pictures[picture], let owner = owners.first {
+                return (hash, file.match(owner).verified ? owners : nil)
+            }
+            guard let fields = file.clock else { return (hash, []) }
+            clock = fields
+            let remaining = picture == nil ? candidates : candidates.filter { $0.dngDigest == nil }
+            for photo in remaining where photo.name.caseInsensitiveCompare(url.lastPathComponent) == .orderedSame {
+                try Task.checkCancellation()
+                if file.match(photo).verified { return (hash, project.owners(photo.digest)) }
+            }
+            dates = try clock.possibleDates(remaining, at: url, excluding: Set(file.restored.keys))
+        }
+        // Release the reader's place before asking for workers. Under
+        // pressure the budget can have just one place for the whole batch.
+        let match = try await clock.search(dates, known: project.exact, memory: memory)
+        return (hash, match.map(project.owners) ?? [])
+    }
+}
+
 extension Imaging {
     @concurrent package nonisolated func prepareExport(_ selection: [Photo], catalogue: [Photo],
-                               repeating previous: DeliveryBatch.Previous) async throws -> DeliveryBatch? {
+                               repeating previous: DeliveryBatch.Previous, journal: Catalogue.Journal? = nil) async throws -> DeliveryBatch? {
         guard let folder = await previous.availableFolder() else { return nil }
-        return try await prepareExport(selection, catalogue: catalogue, folder: folder, options: previous.options)
+        return try await prepareExport(selection, catalogue: catalogue, folder: folder, options: previous.options, journal: journal)
     }
 
     // Snapshot existing files before the single confirmation. Never extend
     // permission to another file which appears while a batch is running.
     @concurrent package nonisolated func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions,
+                               journal: Catalogue.Journal? = nil,
                                trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) async throws -> DeliveryBatch {
         let folder = try await PhotoBudget.reading(folder) { folder.standardizedFileURL.resolvingSymlinksInPath() }
         let replaces = options.conflict == .replace
@@ -783,42 +911,50 @@ extension Imaging {
         // Numbering must choose a free name for both members of a pair.
         let originals = options.conflict == .number ? try await snapshot.reserving(plans.flatMap(\.filenames)) : snapshot
         var (batch, checks) = try await PhotoBudget.reading(folder) {
-            try Self.planExport(plans, originals: originals, options: options, replaces: replaces, trash: trash)
+            try Self.planExport(plans, originals: originals, options: options, replaces: replaces)
         }
         guard !checks.isEmpty else { return batch }
-        // A moved original can have the destination's name and a corrected clock.
-        // Check its source on its own drive before offering Replace.
-        let known = Dictionary(grouping: catalogue + selection, by: \.digest)
-        let clocks = Dictionary(grouping: known.values.compactMap { $0.first }.filter(\.hasRawClock), by: \.format)
-        for (i, j, stamp, digest) in checks {
+        let project = ProjectOriginals(catalogue + selection)
+        for (i, j, stamp, reserved) in checks {
             let output = batch.plans[i].outputs[j]
             let url = folder.appending(path: output.name, directoryHint: .notDirectory)
-            let candidates = (known[digest] ?? []) + (clocks[url.pathExtension.uppercased()] ?? [])
-            let matches = try await PhotoBudget.reading(url) {
-                try stamp.matchingOriginals(url, among: candidates, actual: digest)
+            // Capture the baseline before confirmation. A moved original may
+            // have a corrected clock or new DNG metadata.
+            guard let (digest, owners) = try? await stamp.replacement(url, source: output.source, project: project,
+                                                                      journal: journal, memory: memory) else {
+                try Task.checkCancellation()
+                batch.plans[i].outputs[j].problem = "Cannot verify the previous file."
+                continue
             }
-            var copy = true
-            for key in Set(matches.map(\.digest)) {
-                for original in known[key] ?? [] where copy {
-                    let same = output.kind == .original && output.source.url == original.url && output.source.digest == key
-                    copy = try await stamp.isCopy(of: original, redelivering: same)
-                }
+            // Only a copy if every matching original still exists on its own drive.
+            var copy = owners != nil
+            var checked = Set<URL>()
+            for original in owners ?? [] where copy && checked.insert(original.url).inserted {
+                let same = output.kind == .original && output.source.url == original.url && output.source.digest == original.digest
+                copy = try await stamp.isCopy(of: original, redelivering: same)
             }
-            if !copy {
-                batch.plans[i].outputs[j].replacing = nil
+            guard copy else {
                 batch.plans[i].outputs[j].skip = "Original photo protected."
+                continue
+            }
+            if url.pathExtension.lowercased() == "dng" {
+                batch.plans[i].outputs[j].replacesEdits = try await PhotoBudget.reading(url) { hasDevelopEdits(url) }
+            }
+            batch.plans[i].outputs[j].replacing = { temporary, finished, file, expected, parent, journal in
+                try await replace(url, confirmed: stamp, previousDigest: digest, with: temporary,
+                                  stamp: finished, file: file, digest: expected, parent: parent, reserved: reserved, originals: originals, journal: journal, trash: trash)
             }
         }
         return batch
     }
 
-    private static func planExport(_ initial: [Delivery], originals: OriginalFiles, options: ExportOptions, replaces: Bool,
-                                   trash: @escaping @Sendable (URL) throws -> Void) throws -> (DeliveryBatch, [(Int, Int, FileStamp, String)]) {
+    private static func planExport(_ initial: [Delivery], originals: OriginalFiles, options: ExportOptions,
+                                   replaces: Bool) throws -> (DeliveryBatch, [(Int, Int, FileStamp, Set<String>)]) {
         let folder = originals.folder
         let parent = try DestinationDirectory(folder, ejectable: true)
         let location = WriteLocation(folder)
         var plans = initial
-        var checks = [(Int, Int, FileStamp, String)]()
+        var checks = [(Int, Int, FileStamp, Set<String>)]()
         var reserved = originals.names.union(plans.flatMap(\.filenames).map(OriginalFiles.fold))
         for i in plans.indices {
             try PhotoBudget.progress()
@@ -861,20 +997,7 @@ extension Imaging {
                             resolved.append(output)
                             continue
                         }
-                        // Even a precise time can be rounded later. Capture the
-                        // baseline now, before the user confirms replacement.
-                        guard let digest = try? stamp.verifiedDigest(url) else {
-                            try PhotoBudget.progress()
-                            output.problem = "Cannot verify the previous file."
-                            resolved.append(output)
-                            continue
-                        }
-                        checks.append((i, resolved.count, stamp, digest))
-                        output.replacesEdits = hasDevelopEdits(url)
-                        output.replacing = { [reserved] temporary, finished, file, expected, parent, journal in
-                            try await replace(url, confirmed: stamp, previousDigest: digest, with: temporary,
-                                        stamp: finished, file: file, digest: expected, parent: parent, reserved: reserved, originals: originals, journal: journal, trash: trash)
-                        }
+                        checks.append((i, resolved.count, stamp, reserved))
                     default: break
                     }
                     resolved.append(output)

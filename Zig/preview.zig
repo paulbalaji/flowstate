@@ -783,6 +783,7 @@ const Tables = extern struct {
     neutral: sdr.Linear,
     red: [2]f32,
     soften_green: u32,
+    estimated_arw: u32,
     warm_cast: f32,
     dng_shoulder: f32,
     dng_weight: f32,
@@ -900,6 +901,7 @@ pub const Preview = struct {
         }
         for (&t.red, job.red) |*v, c| v.* = @floatCast(c);
         t.soften_green = @intFromBool(job.soften_green);
+        t.estimated_arw = @intFromBool(job.estimated_arw);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,
@@ -1894,6 +1896,7 @@ fn checkReducedColour(model: @FieldType(raw.Prepared, "model"), profile: @import
     const pixels = [_][3]f32{
         .{ 6500, 22000, 6400 },
         .{ 7000, 4063, 1638 },
+        .{ 3000, 1200, 600 },
         @splat(0),
         .{ 335, 690, 432 },
         .{ 5111.5, 12456.25, 16789.75 },

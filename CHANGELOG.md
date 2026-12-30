@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Open compressed RAW photos from the original Sony α7, including APS-C crops. Colour is provisional.
+- Open ARW photos from more Sony cameras. Develop estimates their colour.
 - Open more Bayer and linear DNGs. Metadata shows which cameras we haven’t checked.
 - Develop tells you when it estimated colour or exposure, including when a DNG correction was unreadable.
 - **Limit to** narrows a Brush, linear gradient, radial gradient or Subject mask by brightness or colour. Set two brightness limits or sample up to five colours on the photo. Choose **Off** to keep the mask without the limit.
@@ -26,7 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different. Your adjustments and snapshots stay as you set them. Open a copy of the backup with your previous version of flowstate to see the old colours.
 - RAW copies carry the time you corrected in **Adjust Capture Time…**. Your originals don’t change. If flowstate can’t change the time, Export names the copies it left unchanged.
 - **From**, **To** and **Width** respond faster while you drag a mask limit on a large photo.
-- You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If saving fails, your changes stay on screen. Choose **Try Again** after reconnecting the drive or making space.
+- You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If you’re naming a snapshot or collection, the name stays in the field until you can save it. If saving fails during a drag, finish the drag. **Try Again** saves the changes in order, including the last drag on every photo you edited. It also keeps a new project name confirmed with **Create**.
 - Full-size RAW exports can use less memory while you edit at Fit. At 100% on a 60 MP photo, exporting can use more memory on Macs with 8 GB.
 - Dialogues, popovers and the Masks panel follow the workspace appearance. Drag the Masks panel near any corner of the photo area to snap it into place.
 - In Grid, Compare, Export and the filmstrip, the current photo has a light grey rim in Dark and Islands, a frosted rim in Shell and a rim tinted by the photo in Glow. Import shows larger ticks and a stack for photos already in the project. The current photo has a thin grey outline when left out and a white outline when ticked. Export marks the current proof with an eye, shows each result and puts a skip symbol over skipped photos.
@@ -37,6 +38,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- If a save fails while you’re drawing, quitting and choosing **Keep Open** finishes the stroke so the next one starts separately.
+- **Replace** protects moved RAW originals after a clock correction or a supported DNG metadata edit. Checking an earlier export usually takes the same number of file reads in a large project as in a small one.
+- Bright white signs and lamps in RAW photos show fewer pink specks.
 - **Replace** protects a linked original if its target folder moves after you confirm the export.
 - Projects with a damaged **After update** notice open without the notice.
 - A stalled read in Develop no longer holds up an export from another drive when there is enough memory for both.
@@ -44,7 +48,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Saved presets, Lightroom presets and copied settings now keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Scale below 100 now works when all four corners of the crop fit.
 - **Try** keeps the existing crop when it skips a turn. With **Auto Sync**, turning a selection inside or outside Crop turns each photo by the same amount or tells you which settings were left out. A missing original no longer hides that notice.
 - Export can save new files while another drive in the same project sleeps. You can cancel while flowstate checks the destination or waits to protect an original before replacing a file.
-- Add checks the Sony RAW itself before counting a photo with a readable preview.
+- Mirrored RAW photos keep their orientation in Develop and export. DNGs that need a different pixel scale are refused.
+- Apply supported DNG lens corrections even when the file marks them as optional. A missing white level alone no longer triggers a colour warning.
+- Add checks for incomplete RAW files and unsupported sensor patterns even when a preview still opens. Sony previews no longer need a second decode.
 - Files with interleaved DNG columns or an ambiguous Sony row width are refused before they can show a scrambled picture.
 - Keep black corners out of Sony photos with shorter lens correction tables and retain DNG lens corrections that need a little more room at the edges.
 - A damaged or incomplete RAW no longer makes a supported camera appear unsupported.

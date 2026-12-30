@@ -402,8 +402,9 @@ struct Workspace: View {
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidBeginEditingNotification)) { _ in lib.editingText = true }
         .onReceive(NotificationCenter.default.publisher(for: NSControl.textDidEndEditingNotification)) { _ in lib.editingText = false }
         .onChange(of: lib.presenting) {
-            lib.cancelSlider()
-            if lib.presenting { lib.endPreview() }
+            guard lib.presenting else { return }
+            if lib.saveFailure == nil { lib.cancelSlider() }
+            lib.endPreview()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in lib.endPreview() }
         .task(id: nativeView) {
@@ -1239,11 +1240,10 @@ struct Workspace: View {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        // The question before quitting can take the release and then keep the app open. Any other release can get
-        // lost too, and the next key finds the button up. Nothing here keeps ⌘Q from the menu.
+        // Finish the gesture before handing Quit to the menu. Other keys can find a lost slider release.
         let quits = event.modifierFlags.contains(.command) && event.characters(byApplyingModifiers: .command) == "q"
-        if lib.keyboard.drag != nil, quits || !lib.keyboard.buttonDown() { lib.releaseSlider() }
-        if quits { lib.masks.stopPicking(); return false }
+        if quits || (lib.keyboard.drag != nil && !lib.keyboard.buttonDown()) { lib.releaseDrag() }
+        if quits { return false }
         if let trial = lib.presetTrial, lib.error == nil, [36, 76].contains(event.keyCode) {
             let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
             if modifiers == .command {

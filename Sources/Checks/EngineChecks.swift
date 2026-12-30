@@ -17,7 +17,7 @@ extension Checks {
 
         let input = folder.appending(path: "ricoh.dng")
         let calibrated = folder.appending(path: "calibrated.dng")
-        try syntheticDNG(model: "Synthetic", at: calibrated, orientation: 6)
+        try syntheticDNG(model: "Synthetic", at: calibrated, orientation: 7)
         let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: [])
         guard let listed = try await add.list([calibrated]).first else { throw Failure("Missing DNG") }
         var added = try await engine.reference(listed)
@@ -28,6 +28,19 @@ extension Checks {
         let upright = CGSize(width: 512, height: 768)
         try expect(added.uprightSize == upright && opened.uprightSize == upright,
                    "Add and Copy apply DNG orientation once for a portrait crop")
+        // The fixture brightens to the right. Tag 7 puts that edge at the top.
+        func checkMirror(_ image: CGImage) throws {
+            let ends = try light(image, 1, 2)
+            try expect(image.height > image.width && ends[0] > ends[1],
+                       "a mirrored DNG shows the bright end at the top")
+        }
+        try await checkMirror(engine.thumbnail(added).image)
+        try await checkMirror(engine.preview(added, edge: 512))
+        try await checkMirror(engine.preview(added, edge: 2048))
+        guard let native = try await engine.nativeImage(added, rect: CGRect(origin: .zero, size: upright)) else {
+            throw Failure("Missing full-size DNG")
+        }
+        try checkMirror(native)
         try await checkRawCanvas(added, viewer: engine)
         var unfiltered = opened
         unfiltered.edits = Edits()
@@ -39,6 +52,9 @@ extension Checks {
         try expect(added.uncheckedDNG && opened.width == 768 && opened.height == 512 &&
                    opened.edits.exposure == 0.5 && output.written.count == 1,
                    "Add, Copy, preset, Sync and TIFF export use the DNG’s own calibration")
+        guard let file = output.written.first, let tiff = CGImageSourceCreateWithURL(file as CFURL, nil),
+              let exported = CGImageSourceCreateImageAtIndex(tiff, 0, nil) else { throw Failure("Missing TIFF") }
+        try checkMirror(exported)
         let estimated = folder.appending(path: "estimated.dng")
         try syntheticDNG(model: "Synthetic", at: estimated, omitting: 50721)
         let recovered = try await engine.ingest(estimated)

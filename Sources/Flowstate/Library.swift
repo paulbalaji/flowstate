@@ -306,8 +306,8 @@ final class Library {
 
     /// Saves what the open tool did so far. Only Escape and Cancel throw a crop away. False if it could not be saved.
     @discardableResult
-    func keepTool() -> Bool {
-        let slider = keyboard.drag != nil && !presenting
+    func keepTool(commitCrop: Bool = true) -> Bool {
+        let slider = keyboard.drag != nil && (!presenting || saveFailure != nil)
         guard slider || toolOpen || masking && (masks.dragging || masks.sliding || masks.renaming != nil) else { return true }
         // A command such as Paste can finish a gesture in the same event.
         // Register its edit separately before the command gets its turn.
@@ -329,16 +329,16 @@ final class Library {
         }
         guard cropTool else { return error == nil }
         // Undo of single drags ends here, so the last one needs no step.
-        leaving = true
+        leaving = commitCrop
         crop.release()
         crop.finish()
         leaving = false
-        guard let pending = pendingCrop, let active else { return true }
+        guard commitCrop, let pending = pendingCrop, let active else { return true }
         // The steps go before the saved crop takes their place in Undo.
         pendingCrop = nil
         guard let updated = cropped(active, with: pending.edits) else { return true }
         saveCrop(active, updated, to: pending.selection, queue: false)
-        if error == nil { return true }
+        if message == nil { return true }
         pendingCrop = pending
         return false
     }
@@ -359,6 +359,8 @@ final class Library {
     }
 
     private func saveCrop(_ photo: Photo, _ edits: Edits, to targets: Set<Photo.ID>, queue: Bool) {
+        savingGesture = true
+        defer { savingGesture = false }
         // Like a slider release, use Auto Sync when the gesture is committed. Retries keep the resulting edits.
         if targets.count > 1 && sg_sync_selection(workspace, targets.contains(photo.id)) && issue(for: photo) != .offline {
             apply(edits, raw: photo.isRaw, to: targets, from: photo, queue: queue)
@@ -393,8 +395,10 @@ final class Library {
     var canRetryGesture: Bool { !waitingEdits.isEmpty }
 
     private func supersedeWaitingEdit(on id: Photo.ID) {
-        guard !waitingEdits.isEmpty, waitingEdits.removeValue(forKey: id) != nil else { return }
-        if waitingEdits.isEmpty { error = nil }
+        guard waitingEdits[id] != nil else { return }
+        // Auto Sync owns one gesture. Never replay just its other photos.
+        waitingEdits.removeAll()
+        error = nil
     }
 
     func retryGesture() {
@@ -408,6 +412,8 @@ final class Library {
         let changed = updated(slots) { photo in
             if let edits = waitingEdits[photo.id] { photo.edits = edits }
         }
+        savingGesture = true
+        defer { savingGesture = false }
         saveChanges(at: slots, changed, editsOnly: true)
     }
 
@@ -613,7 +619,7 @@ final class Library {
     var draft: Photo? {
         didSet {
             if oldValue?.digest != draft?.digest, draft == nil || draft?.edits.masks != nil {
-                Task { await viewer.trackBrushDrag(job == nil && !conserveMemory ? draft?.digest : nil) }
+                viewer.trackBrushDrag(job == nil && !conserveMemory ? draft?.digest : nil)
             }
             if (oldValue == nil) != (draft == nil) { drafting = draft != nil }
             if draft == nil { heal.staged = nil }
@@ -640,11 +646,12 @@ final class Library {
     }
 
     /// Whatever the same event does next is an Undo step of its own.
-    func releaseSlider() {
+    func releaseDrag() {
         let previous = ownUndoStep
         ownUndoStep = true
         defer { ownUndoStep = previous }
-        keyboard.drag?.release()
+        if let drag = keyboard.drag { drag.release() }
+        else if holdingDrag { keepTool(commitCrop: false) }
     }
 
     /// A number typed into a slider belongs to the photo, or with Auto Sync the photos, it was typed for.
@@ -884,7 +891,7 @@ final class Library {
     private var driveWait = DriveWait()
     var progressMessage: String {
         if job != nil, let message = driveWait.message { return message }
-        guard !reportedMissing.isEmpty, catalogue.saves.failure == nil else { return status }
+        guard !reportedMissing.isEmpty, saveFailure == nil, !canRetryGesture else { return status }
         return status + (catalogue.saves.hasPendingChanges ? " Saving…" : " Your edits are saved.")
     }
 
@@ -922,7 +929,7 @@ final class Library {
         do {
             // The previous version’s position is reachable only through this notice.
             savePosition()
-            try catalogue.dismissUpgrade()
+            try catalogue.saves.submit("the project update") { try $0.dismissUpgrade() }
             upgrade = nil
         } catch { self.error = error.localizedDescription }
     }
@@ -959,21 +966,28 @@ final class Library {
     enum ErrorButton { case discard, confirm }
     var errorButton: ErrorButton?
     private var message: String?
-    private(set) var saveFailure: String? { didSet { errorButton = nil } }
+    var saveFailure: String? { catalogue.saves.failure }
+    private var finishingPress = false
     var error: String? {
-        get { saveFailure ?? message }
+        get { finishingPress ? message : saveFailure ?? message }
         set { message = newValue; errorButton = nil }
     }
 
+    @ObservationIgnored var createAfterRetry: (() -> Void)?
+
     func retrySave() {
-        saveFailure = nil
-        message = nil
+        error = nil
+        retryGesture()
         catalogue.saves.retry()
+        if let createAfterRetry, error == nil {
+            self.createAfterRetry = nil
+            createAfterRetry()
+        }
     }
 
     private func save(_ changes: [Photo]) throws {
         guard let first = changes.first else { return }
-        try catalogue.saves.submit(first.name) { try $0.save(changes) }
+        try catalogue.saves.submit(first.name, finishingGesture: savingGesture || finishingPress) { try $0.save(changes) }
     }
     @ObservationIgnored var monitor: OriginalMonitor?
     private(set) var originalIssues = [URL: OriginalIssue]()
@@ -1251,9 +1265,17 @@ final class Library {
             filter = position.filter
         }
         photos = loaded
-        catalogue.saves.refused = { [weak self] failure in
+        catalogue.saves.refused = { [weak self] in
             guard let self else { return }
-            saveFailure = failure
+            errorButton = nil
+            // A modal message between mouse down and mouse up steals a button
+            // press. Quit and close still see the failed save immediately.
+            guard keyboard.buttonDown() else { return }
+            finishingPress = true
+            Task {
+                while keyboard.buttonDown() { try? await Task.sleep(for: .milliseconds(16)) }
+                finishingPress = false
+            }
         }
         pressure.setEventHandler { [weak self] in
             MainActor.assumeIsolated { self?.memoryChanged() }
@@ -2919,7 +2941,7 @@ final class Library {
         let targets = selection
         run(wait: Self.exportWait, work: UnfinishedWork(left: targets.count, total: targets.count)) { [self] in
             status = "Checking export folder…"
-            let prepared = try await worker.prepareExport(targets, catalogue: photos, repeating: previous)
+            let prepared = try await worker.prepareExport(targets, catalogue: photos, repeating: previous, journal: Catalogue.Journal(catalogue))
             try Task.checkCancellation()
             status = "Ready"
             guard let batch = prepared else {
@@ -3289,7 +3311,6 @@ extension Library {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = trimmed.isEmpty ? snapshotName : trimmed
         let editing = editingSnapshot
-        sheet = nil
         change([source.id]) { photo in
             if let editing {
                 guard let i = photo.snapshots?.firstIndex(where: { $0.id == editing.id }) else { return }
@@ -3300,6 +3321,7 @@ extension Library {
                 photo.snapshots = saved
             }
         }
+        if error == nil { sheet = nil }
     }
 
     func deleteSnapshot(_ snapshot: Photo.Snapshot) {

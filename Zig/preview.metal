@@ -18,7 +18,7 @@ struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
     float red[2];
-    uint softenGreen;
+    uint softenGreen, estimatedArw;
     float warmCast, dngShoulder, dngWeight, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
@@ -370,8 +370,10 @@ float3 mappedColour(float3 rgb, device const Tables &t, float gain, uint index) 
     device const GainMap &m = t.map;
     float2 xy = float2(index % m.stride + m.left, index / m.stride + m.top) + .5f;
     xy /= float2(m.width, m.height);
-    if (m.turn == 1) xy = float2(xy.y, 1-xy.x);
-    if (m.turn == 3) xy = float2(1-xy.y, xy.x);
+    if (m.turn & 4) xy.x = 1-xy.x;
+    if ((m.turn & 3) == 1) xy = float2(xy.y, 1-xy.x);
+    if ((m.turn & 3) == 2) xy = 1-xy;
+    if ((m.turn & 3) == 3) xy = float2(1-xy.y, xy.x);
     float l = dot(rgb, float3(m.weights[0],m.weights[1],m.weights[2])) + m.weights[4]*high(rgb);
     float3 pos = float3((1-xy.x-m.position[2])/m.position[0], (xy.y-m.position[3])/m.position[1], l*256);
     uint3 last = uint3(m.rows-1,m.columns-1,256);
@@ -408,9 +410,14 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         float angle = (scene.g - scene.b) / (scene.r - min(scene.g, scene.b));
         float w = saturate(min(1 + 3 * angle, 2 - 5 * angle));
         float amount = (scene.r - scene.g) * w * w * (3 - 2 * w);
+        if (t.estimatedArw) amount *= 0.5f + 0.5f * smoothstep(0.0625f, 0.125f, codes.r / (65535.f * t.neutral[0]));
         scene.gb += float2(t.red[0], t.red[1]) * amount;
     }
     float3 src = codes / 65535.f;
+    if (t.estimatedArw && scene.b > max(scene.r, scene.g)) {
+        float excess = scene.b - max(scene.r, scene.g);
+        scene.g += (3.f / 16) * excess * smoothstep(0.f, 0.5f, src.b / t.neutral[2]);
+    }
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
     float level = mix(middle, high(src), t.dngWeight);
     if (level > 15.f / 16) {
@@ -2135,6 +2142,7 @@ kernel void bayerGreen(device const ushort *raw [[buffer(0)]], device ushort *gr
         h[j] = raw[y * s.width + mirror(x + offset, s.width)];
         v[j] = raw[mirror(y + offset, s.height) * s.width + x];
     }
+    if (h.x + h.y + v.x + v.y == 4 * s.white) { green[i] = 65535; return; }
     int edge = margin(x, y, s);
     float n = y & 1 ? s.blue : s.red;
     if (features == 0 || edge < 2 || c == s.white) {
@@ -2694,8 +2702,13 @@ kernel void cameraReduce(device const packed_ushort3 *src [[buffer(0)]],
     float3 offset = float3(sum) / area;
     float3 mean = clamp(float3(base) + offset, 0.f, 65535.f);
     // A half turn is applied by Develop, just as for the native frame.
-    uint index = a.turn == 1 ? p.x * size.y + size.y - 1 - p.y :
-                 a.turn == 3 ? (size.x - 1 - p.x) * size.y + p.y : p.y * size.x + p.x;
+    uint2 q = p;
+    if (a.turn == 1 || a.turn == 5) q = uint2(size.y - 1 - p.y, p.x);
+    if (a.turn == 3 || a.turn == 7) q = uint2(p.y, size.x - 1 - p.x);
+    if (a.turn == 6) q = size - 1 - p;
+    uint stride = (a.turn & 1) ? size.y : size.x;
+    if (a.turn & 4) q.x = stride - 1 - q.x;
+    uint index = q.y * stride + q.x;
     out[index] = mean;
     if (features & 1) {
         float3 diagonal = float3(squares) / area - offset * offset;
