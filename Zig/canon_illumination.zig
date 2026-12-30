@@ -44,6 +44,11 @@ fn layout(words: []align(1) const u16) ?Layout {
     };
 }
 
+pub fn geometryOff(words: []align(1) const u16) bool {
+    const l = layout(words) orelse return false;
+    return l.header == 0 and words.len >= l.light + 2 * l.gap and words[3] == 0 and words[4] == 0;
+}
+
 fn float(n: usize) f32 {
     return @floatFromInt(n);
 }

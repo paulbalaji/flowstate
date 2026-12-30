@@ -99,6 +99,8 @@ pub const correction_margin = 8;
 fn fileOptics(boxes: container.Container) !Geometry {
     const lens = std.mem.bytesAsSlice(u16, boxes.lens);
     const copy = std.mem.bytesAsSlice(u16, boxes.corrections);
+    // Old records can reserve the entire grid with both corrections off.
+    if (copy.len == 0 and @import("canon_illumination.zig").geometryOff(lens)) return geometry.uncorrected;
     const a = boxes.layout;
     if (a.left < correction_margin or a.top < correction_margin or
         a.left + a.width + correction_margin > a.sensor_width or
@@ -314,6 +316,12 @@ test "R6 missing lateral data uses an identity map but a partial table is invali
 test "CR3 lens aligns the colour planes from a full 0x3040 lateral table" {
     var box = std.mem.zeroes(container.Container);
     box.layout = .{ .sensor_width = 3232, .sensor_height = 2432, .left = 16, .top = 16, .width = 3200, .height = 2400, .masked = 0 };
+    var off: [550]u16 = @splat(0);
+    off[0..2].* = .{ 0x3030, 1100 };
+    box.lens = std.mem.asBytes(&off);
+    try std.testing.expect(!(try fileOptics(box)).corrected);
+    off[4] = 1;
+    try std.testing.expectError(error.InvalidTable, fileOptics(box));
     var lens: [667]u16 = @splat(0);
     lens[0..5].* = .{ 0x3040, 1334, 1, 0, 1 };
     lens[10] = 100;
