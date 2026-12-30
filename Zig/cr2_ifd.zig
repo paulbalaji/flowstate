@@ -194,6 +194,7 @@ fn directories(data: []const u8) !Directories {
     if (offset > sensor or offset < link + 6 + 12 * preview.rows.len) return error.UnsupportedCr2;
     // Moving the directory must not let indirect fields read sensor bytes.
     root.data = data[0..offset];
+    try root.checkCameraNames();
     return .{ .root = root, .thumb = thumb, .preview = preview, .offset = offset, .sensor = sensor };
 }
 

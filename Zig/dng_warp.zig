@@ -262,10 +262,24 @@ pub const Ifd = struct {
     }
 
     pub fn cameraName(self: Ifd) ![]const u8 {
-        const name = self.find(272) orelse return error.MissingTag;
-        const model = try self.read(272, 2, word(name[4..], self.order));
+        return self.cameraText(272);
+    }
+
+    fn cameraText(self: Ifd, tag: u16) ![]const u8 {
+        const entry = self.find(tag) orelse return error.MissingTag;
+        const model = try self.read(tag, 2, word(entry[4..], self.order));
         if (model.len < 2 or model[model.len - 1] != 0) return error.InvalidDirectory;
         return model[0 .. model.len - 1];
+    }
+
+    // A name selects a measured profile. A broken pointer into another
+    // directory must not turn a calibrated photo into an estimated one.
+    pub fn checkCameraNames(self: Ifd) !void {
+        for ([_]u16{ 271, 272 }) |tag| {
+            const text = try cameraSetting(self.cameraText(tag)) orelse continue;
+            if (text[0] == 0) return error.DamagedFile;
+            for (text) |c| if (c != 0 and !std.ascii.isPrint(c)) return error.DamagedFile;
+        }
     }
 
     pub fn find(self: Ifd, tag: u16) ?*const [12]u8 {
@@ -691,6 +705,7 @@ pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayou
     const main = try Ifd.root(data);
     const raw = try nefRaw(main);
     const records = try nefInfo(raw);
+    try main.checkCameraNames();
     const orientation = try cameraSetting(Rotation.fromRoot(main));
     const rotation = orientation orelse try cameraSetting(Rotation.fromRoot(raw)) orelse .none;
     const w = word(raw.read(256, 4, 1) catch return error.DamagedFile, main.order);
@@ -1495,6 +1510,16 @@ test "TIFF roots reject truncated and self-referencing camera directories" {
     try std.testing.expectError(error.InvalidOffset, q3Geometry(q3[0..85]));
     put(&q3, 298, 8, .little);
     try std.testing.expectError(error.InvalidOffset, q3Geometry(&q3));
+}
+
+test "NEF can omit the model but a broken name cannot silently switch profiles" {
+    var data = zrFixture();
+    field(&data, 22, .little, 273, 4, 1, 0);
+    _ = try zrLayout(&data, .profile);
+    for ([_]u32{ 0, 32, 128, 0xffffffff }) |offset| {
+        field(&data, 22, .little, 272, 2, 9, offset);
+        try std.testing.expectError(error.DamagedFile, zrLayout(&data, .profile));
+    }
 }
 
 test "NEF rejects a broken crop or orientation before reading the strip" {
