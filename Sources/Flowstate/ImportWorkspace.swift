@@ -293,8 +293,8 @@ struct ImportWorkspace: View {
             space = [:]
             guard let destination else { return }
             let estimates = await CardImport.$testDrives.withValue(draft.testDrives) {
-                await ImportBatch.space(selection.selectedFiles, first: destination, second: draft.second,
-                                       photographer: subfolder, known: selection.known, library: lib.photos, engine: lib.worker)
+                await selection.estimate.space(selection.files, selected: selection.selectedFiles, first: destination, second: draft.second,
+                                               photographer: subfolder, known: selection.known, library: lib.photos, engine: lib.worker)
             }
             guard !Task.isCancelled else { return }
             space = estimates

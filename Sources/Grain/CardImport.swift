@@ -123,7 +123,7 @@ package enum CardImport {
     package struct Space: Sendable {
         package var count = 0, bytes: Int64 = 0, upper = false
         package var free: Int64?
-        mutating func include(_ file: URL, size: Int64, uncertain: Bool) {
+        mutating func include(_ file: URL, size: Int64, uncertain: Bool = false) {
             if file.pathExtension.lowercased() != "xmp" { count += 1 }
             bytes += size
             upper = upper || uncertain

@@ -48,7 +48,7 @@ package enum ImportedPhotos {
     /// The photos on a card that the project already has, together with everything that belongs to them, in whichever
     /// folder. Names, sizes and file headers tell which photo is which, and the audit whether the original is still the
     /// file that was imported.
-    @concurrent package static func find(_ files: [URL], in photos: [Photo], audit: OriginalAudit,
+    @concurrent package static func find(_ files: [URL], in photos: [Photo], audit: OriginalAudit, estimate: ImportEstimate = ImportEstimate(),
                                          onCard: @Sendable (URL) -> Bool = { CardImport.removable(containing: $0) != nil },
                                          progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> [URL: Copy] {
         var names = [String: [Photo]]()
@@ -87,11 +87,10 @@ package enum ImportedPhotos {
             let same = candidates.filter { intact[$0.url]?.size == stamp.size }
             if ["jpg", "jpeg"].contains(file.pathExtension.lowercased()), same.contains(where: { $0.capture.isEmpty }),
                let hash = try? await stamp.originalDigest(file), let known = same.first(where: { $0.digest == hash }) { return known }
-            if same.contains(where: { !$0.capture.isEmpty }), let properties = autoreleasepool(invoking: { Photo.properties(at: file) }) {
-                let shot = Imaging.details(file, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
+            if same.contains(where: { !$0.capture.isEmpty }), let shot = await estimate.header(file) {
                 let named = names[file.lastPathComponent.lowercased()] ?? []
                 if let known = same.first(where: {
-                    !$0.capture.isEmpty && $0.capture == shot.capture && $0.camera == shot.camera && ($0.exif == nil || $0.exif?.serial == shot.exif?.serial)
+                    !$0.capture.isEmpty && $0.capture == shot.time && $0.camera == shot.camera && ($0.exif == nil || $0.exif?.serial == shot.serial)
                         && named.contains($0)
                 }) { return known }
             }

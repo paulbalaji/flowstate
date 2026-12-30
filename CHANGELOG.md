@@ -44,7 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Labels in Library and Develop fit even in the smallest window.
 - Import and Export no longer say a missing original has changed.
 - When you save an export preset, you can type its name straight away. Escape cancels just the name.
-- Import shows the selection separately from the copies each drive needs. **Up to** means checking the files may save space.
+- Import estimates copies for each drive from file names, sizes and camera details. **Up to** marks photos without a capture time. Copy checks the files and available space before writing.
 - **Copy** can restore a missing original from the card to its old folder and keep your edits. It also recognises undated JPEGs and tells you when it restores an XMP file.
 - VoiceOver gives slider values to the same precision as the number beside each slider.
 - Import shows the destination folder below **Second copy…**.

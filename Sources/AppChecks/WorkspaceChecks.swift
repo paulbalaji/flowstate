@@ -3828,7 +3828,7 @@ private enum SecondDrive: String, CaseIterable {
         return url
     }
     func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
-    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, upper: Bool? = false, submit: Bool = false) throws {
+    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, upper: Bool = false, submit: Bool = false) throws {
         try stage.open(source.deletingLastPathComponent(), photoCountLabel(new, verb: "Import"))
         try stage.click("Copy")
         lib.importDraft?.testDrives = [source, main, spare]
@@ -3844,7 +3844,7 @@ private enum SecondDrive: String, CaseIterable {
         @MainActor func matches(_ folder: URL, _ count: Int) -> Bool {
             guard let text = line(folder) else { return false }
             let number = photoCountLabel(count) + ", "
-            return (upper != false && text.contains("\nUp to " + number)) || (upper != true && text.contains("\n" + number))
+            return text.contains((upper ? "\nUp to " : "\n") + number)
         }
         guard matches(first, a), matches(second, b) else {
             throw Failure("Expected \(a) and \(b) copies, got \(line(first) ?? "none") and \(line(second) ?? "none")")
@@ -3925,8 +3925,7 @@ private enum SecondDrive: String, CaseIterable {
         for i in 6...7 { _ = try cardPhoto(shots.appending(path: "s\(i).jpg"), 200 + i) }
         try manager.removeItem(at: spare4.appending(path: "s2.jpg"))
         // Two new photos for the first drive, and the lost copy as well for the second.
-        // A new JPEG can be the same size as an earlier one, depending on the macOS encoder.
-        try estimates(shots, selected: 7, new: 2, first: drop4, 2, second: spare4, 3, upper: nil)
+        try estimates(shots, selected: 7, new: 2, first: drop4, 2, second: spare4, 3)
         let mixed = try copy(to: drop4, second: spare4, photos: 7, "Mixed")
         guard try names(drop4) == ["s6.jpg", "s7.jpg"], try names(spare4) == family.union(["s6.jpg", "s7.jpg"]), lib.photos.count == count + 2 else {
             throw Failure("Mixed: \(try names(drop4)), \(try names(spare4)), \(mixed)")

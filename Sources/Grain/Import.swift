@@ -595,7 +595,7 @@ package actor ImportBatch {
     var candidates = [Int: [URL]]()
     var verified = [String: [(url: URL, stamp: FileStamp)]]()
 
-    package init(engine: Imaging, destination: URL?, photographer: String, library: [Photo], estimating: Bool = false) async throws {
+    package init(engine: Imaging, destination: URL?, photographer: String, library: [Photo]) async throws {
         self.engine = engine
         self.destination = destination
         self.photographer = photographer
@@ -605,11 +605,9 @@ package actor ImportBatch {
         }
         if let destination {
             do {
-                if !estimating {
-                    let parent = try DestinationDirectory(destination)
-                    directory = parent
-                    try Imaging.clearPartials(in: destination, directory: parent.fileDescriptor)
-                }
+                let parent = try DestinationDirectory(destination)
+                directory = parent
+                try Imaging.clearPartials(in: destination, directory: parent.fileDescriptor)
                 for url in try await engine.files(in: [destination]) {
                     let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
                     candidates[size, default: []].append(url)
@@ -730,7 +728,7 @@ package actor ImportBatch {
         return hash
     }
 
-    private func names(_ groups: [[URL]], checking: Set<URL>?, in folder: URL, reused: inout Set<URL>, restoring: inout [URL: String], progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> [String] {
+    private func names(_ groups: [[URL]], in folder: URL, reused: inout Set<URL>, restoring: inout [URL: String], progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> [String] {
         let sensitive = (try? folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) == true
         // The helpers below use their isolated batch. Capturing self as well gives Swift 6.2 two isolated parameters.
         @Sendable func key(_ name: String) -> String { sensitive ? name : name.folding(options: .caseInsensitive, locale: nil) }
@@ -816,7 +814,6 @@ package actor ImportBatch {
         var checked = 0
         for i in groups.indices {
             try Task.checkCancellation()
-            if let checking, !checking.contains(groups[i][0]) { continue }
             if earlier[key(stems[i])] != nil {
                 checked += 1
                 await progress(checked, total)
@@ -833,26 +830,8 @@ package actor ImportBatch {
         return stems
     }
 
-    /// Choosing folders never creates or cleans them. Only the confirmed plan can write.
-    @concurrent package static func space(_ files: [URL], first: URL, second: URL?, photographer: String?,
-                                          known: [URL: ImportedPhotos.Copy], library: [Photo], engine: Imaging) async -> [URL: CardImport.Space] {
-        func preview(_ folder: URL) async throws -> ImportBatch {
-            let target = try CardImport.destination(in: folder, photographer: photographer)
-            return try await ImportBatch(engine: engine, destination: target, photographer: "", library: library, estimating: true)
-        }
-        do {
-            let primary = try await preview(first)
-            var spare: ImportBatch?
-            if let second { spare = try await preview(second) }
-            let plan = try await primary.plan(files, second: spare, wanted: second == nil ? Set(known.keys) : [], estimating: Set(known.keys))
-            var amounts = [first: plan.first.checking(first)]
-            if let second { amounts[second] = plan.second.checking(second) }
-            return amounts
-        } catch { return [:] }
-    }
-
     /// `wanted` are copied even if the project has them in another folder.
-    package func plan(_ files: [URL], second: ImportBatch? = nil, wanted: Set<URL> = [], estimating: Set<URL>? = nil,
+    package func plan(_ files: [URL], second: ImportBatch? = nil, wanted: Set<URL> = [],
                       progress: @MainActor @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> Plan {
         var failures = [String]()
         // A reviewed Add opens just the selected originals in place. Only
@@ -866,39 +845,24 @@ package actor ImportBatch {
         var firstSpace = CardImport.Space(), secondSpace = CardImport.Space()
         let other = second?.destination
         var here = Set<URL>(), there = Set<URL>(), restore = [URL: String](), restoreSecond = [URL: String]()
-        // A photographer's subfolder may not exist until confirmation. Identify the drive by its parent.
-        func location(_ folder: URL) -> URL {
-            estimating != nil && !FileManager.default.fileExists(atPath: folder.path) ? folder.deletingLastPathComponent() : folder
-        }
-        let firstDrive = location(firstFolder), secondDrive = other.map(location)
-        let dates = estimating == nil ? [] : Set(originals.values.joined().map(\.capture))
-        let primary = try await names(groups, checking: estimating, in: firstFolder, reused: &here, restoring: &restore, progress: progress)
+        let primary = try await names(groups, in: firstFolder, reused: &here, restoring: &restore, progress: progress)
         var backup: [String]?
-        if let other { backup = try await names(groups, checking: estimating, in: other, reused: &there, restoring: &restoreSecond, progress: progress) }
-        let sizes = Set(candidates.keys), backups = await second?.candidates
+        if let other { backup = try await names(groups, in: other, reused: &there, restoring: &restoreSecond, progress: progress) }
         var items = [URL: File](), sidecars = [Int: [File]](), waiting = [Int: Int]()
         for (index, group) in groups.enumerated() {
             try Task.checkCancellation()
-            let compare = estimating?.contains(group[0]) ?? true
             var earlier = Earlier()
-            if compare {
-                let inPlace = group.allSatisfy(here.contains)
-                // A retry in place still flushes and admits an interrupted first copy.
-                // With two drives that same copy also tells us where to look for its mirror.
-                if (!inPlace || other != nil) && wanted.isDisjoint(with: group) {
-                    earlier = await earlierCopies(group, first: firstDrive, second: secondDrive)
-                }
-                if !inPlace, earlier.first == nil, let url = await unlisted(group) {
-                    earlier.first = ImportedPhotos.Copy(at: url)
-                }
-                if !earlier.second, !group.allSatisfy(there.contains), let second {
-                    earlier.second = await second.unlisted(group) != nil
-                }
+            let inPlace = group.allSatisfy(here.contains)
+            // A retry in place still flushes and admits an interrupted first copy.
+            // With two drives that same copy also tells us where to look for its mirror.
+            if (!inPlace || other != nil) && wanted.isDisjoint(with: group) {
+                earlier = await earlierCopies(group, first: firstFolder, second: other)
             }
-            // A renamed photo can match by contents alone. A different capture date rules it out.
-            let uncertain = !compare && !dates.isEmpty && autoreleasepool {
-                guard let date = Photo.captureTime(at: group[0]), !date.isEmpty else { return true }
-                return dates.contains(date)
+            if !inPlace, earlier.first == nil, let url = await unlisted(group) {
+                earlier.first = ImportedPhotos.Copy(at: url)
+            }
+            if !earlier.second, !group.allSatisfy(there.contains), let second {
+                earlier.second = await second.unlisted(group) != nil
             }
             let originals = group.map(\.pathExtension).filter { $0.lowercased() != "xmp" }
             for file in group {
@@ -906,12 +870,11 @@ package actor ImportBatch {
                 let stamp = try? FileStamp(file)
                 let size = stamp?.size ?? 0
                 if earlier.first == nil && !here.contains(file) {
-                    firstSpace.include(file, size: size, uncertain: (uncertain && size <= Imaging.originalLimit) || (!compare && sizes.contains(Int(size))))
+                    firstSpace.include(file, size: size)
                 }
                 if other != nil && !earlier.second && !there.contains(file) {
-                    secondSpace.include(file, size: size, uncertain: (uncertain && size <= Imaging.originalLimit) || (!compare && backups?[Int(size)] != nil))
+                    secondSpace.include(file, size: size)
                 }
-                guard compare else { continue }
                 var item = File(url: file, name: restore[file] ?? primary[index] + ext,
                                 backupName: restoreSecond[file] ?? backup.map { $0[index] + ext }, exact: group.count > 1,
                                 companions: file.pathExtension.lowercased() == "xmp" ? originals : [], family: index)
@@ -922,7 +885,6 @@ package actor ImportBatch {
                 else { items[file] = item; waiting[index, default: 0] += 1 }
             }
         }
-        if estimating != nil { return Plan(items: [], failures: failures, first: firstSpace, second: secondSpace) }
         // An XMP file follows its photo, so that Stop leaves whole families behind.
         var ordered = [File]()
         // If two names on the card have identical bytes, restore the edited photo before deduplicating.
