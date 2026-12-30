@@ -422,7 +422,7 @@ Below 16 GiB, a rendered export releases cached native samples. The canvas and v
 At 100% on these Macs, preparation for the next slider drag takes a background preview place. It can build a full linear picture even for a small visible tile. This keeps a large export and that preparation from starting together. Drawing the current view still takes priority.
 
 Develop keeps the original camera samples for changes to colour noise reduction. A single rendered export releases them and the file bytes before rendering.
-Copy and Grid can also release the original samples before rendering a full-size preview from a private decode. Keep them for masks that follow the original, and for any frame shared with Develop.
+Copy releases the original samples after applying Colour Noise to a private high ISO RAW. Grid keeps them because releasing them slowed down the first draw.
 Consecutive JPEG or TIFF exports of the same RAW with matching Colour Noise and no brush strokes can share the filtered frame.
 Copies that verify the same digest can render together as soon as the first decode finishes. Reusing the file bytes also requires an unchanged, precise file stamp.
 Releasing the RAW only at sRGB conversion still peaked at 2,662 MB with the 8 GB budget. Lowering Core Image’s memory target reached 2,518 MB. Converting in strips changed 14 of 20 JPEGs.

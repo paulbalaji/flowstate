@@ -137,13 +137,11 @@ package final class EngineFrame: @unchecked Sendable {
         return (frame, masks)
     }
 
-    // Only a fresh decode can give up its original samples. Noisy photos
-    // develop at full size before reduction, just as they do on export.
-    static func forPreview(_ raw: Data, edits: Edits) throws -> EngineFrame {
+    // A high ISO import develops at full size before reduction. Its private
+    // frame can give up the original samples once Colour Noise is applied.
+    static func forImport(_ raw: Data) throws -> EngineFrame {
         let frame = try EngineFrame(raw)
-        if frame.needsFit, edits.masks?.needsGuide != true {
-            try frame.filterInPlace(edits.rawColour)
-        }
+        if frame.needsFit { try frame.filterInPlace(Edits.rawDefaults.rawColour) }
         return frame
     }
 
@@ -587,17 +585,16 @@ package actor EngineQueue {
     package func prepareZoom(_ photo: Photo) async {
         guard !underPressure, original == nil, !Task.isCancelled,
               let size = frame(photo.digest)?.originalSize, size.width * size.height <= 65_000_000,
-              let frame = try? await Self.openOriginal(photo, data: Self.read(photo), for: .zoom),
+              let frame = try? await Self.openOriginal(photo, data: Self.read(photo), applyingEdits: true),
               !Task.isCancelled, !underPressure, original == nil else { return }
         original = Original(digest: photo.digest, frame: frame)
     }
 
-    private enum OriginalUse { case zoom, tile, refinement }
-
-    @concurrent private static func openOriginal(_ photo: Photo, data: Data, for use: OriginalUse) async throws -> EngineFrame {
-        let frame = try use == .refinement ? EngineFrame.forPreview(data, edits: photo.edits) : EngineFrame(data)
+    @concurrent private static func openOriginal(_ photo: Photo, data: Data, applyingEdits: Bool) async throws -> EngineFrame {
         try Task.checkCancellation()
-        return use == .tile ? frame : try frame.applying(photo.edits)
+        let frame = try EngineFrame(data)
+        try Task.checkCancellation()
+        return applyingEdits ? try frame.applying(photo.edits) : frame
     }
 
     private func decoded(_ digest: String) -> EngineFrame? {
@@ -756,7 +753,7 @@ package actor EngineQueue {
         }
         unpacking += 1
         defer { unpacking -= 1 }
-        return try await Self.openOriginal(photo, data: data, for: refine ? .refinement : .tile)
+        return try await Self.openOriginal(photo, data: data, applyingEdits: refine)
     }
 
     // An immediate thumbnail and Fit both skip refinement. Only Fit may

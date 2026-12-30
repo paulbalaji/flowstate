@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - When a drive stops responding partway through a file, background reads on that drive wait before opening more files.
-- Copy and Grid use less memory when making previews of high ISO RAWs.
+- **Copy** uses less memory when making previews of high ISO RAWs.
 - Editing a masked photo during export uses less memory on an 8 GB Mac.
 - **Masks** sit in a row above their sliders, leaving the photo clear. Point at a thumbnail to see the area it covers. At **Fit**, drag on the photo to draw your first linear gradient.
 - **Copy** opens RAW photos faster on the internal drive of Macs with at least 24 GB of memory, even when the card includes JPEGs. The first and last photos open faster in Develop too.
