@@ -187,12 +187,15 @@ fn falloff(distance: f32, reach: f32) f32 {
     return 1 - t * t * (3 - 2 * t);
 }
 
-fn tintGain(r: f32, g: f32, b: f32, strength: f32) f32 {
+fn chroma(r: f32, g: f32, b: f32) f32 {
     // First derivatives of D65 Lab a* and b* at sRGB grey 35.
-    // Limit the local chroma without amplifying near-grey noise.
     const a = 0.461 * (r - g) + 0.246 * (b - g);
     const v = 0.163 * (r - g) - 0.668 * (b - g);
-    return strength * 9.4 / @max(6, @sqrt(a * a + v * v));
+    return @sqrt(a * a + v * v);
+}
+
+fn luma(r: f32, g: f32, b: f32) f32 {
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 export fn sg_photo_rim(rgba: [*]u8, count: usize, shell: bool) void {
@@ -201,48 +204,99 @@ export fn sg_photo_rim(rgba: [*]u8, count: usize, shell: bool) void {
         const r: f32 = @floatFromInt(pixel[0]);
         const g: f32 = @floatFromInt(pixel[1]);
         const b: f32 = @floatFromInt(pixel[2]);
-        const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const grey = luma(r, g, b);
         // Frost keeps most of the photo's light variation. The coloured rim
         // needs more chroma than panel light against the lighter mount.
         const base = if (shell) 148 + grey * (92.0 / 255.0) else 166 + grey * (46.0 / 255.0);
-        const gain = if (shell) 0.20 else tintGain(r, g, b, 2.35);
+        // Limit the local chroma without amplifying near-grey noise.
+        const gain = if (shell) 0.20 else 2.35 * 9.4 / @max(6, chroma(r, g, b));
         inline for (.{ r, g, b }, 0..) |channel, c| {
             pixel[c] = @intFromFloat(std.math.clamp(base + gain * (channel - grey), 0, 255));
         }
     }
 }
 
-/// The input is the blurred thumbnail, before edits. Quantise only once, after
-/// the two falloffs. A shared rounding offset keeps neutral pixels neutral.
-export fn sg_panel_light(rgba: [*]u8, width: usize, height: usize, shell: bool, left: f32, top: f32, right: f32, bottom: f32) void {
-    var seed: u32 = 1;
+/// The input is the blurred thumbnail, before edits. Quantise only once, at the end.
+export fn sg_shell_light(rgba: [*]u8, count: usize) void {
+    var noise = Noise{};
+    for (0..count) |i| {
+        const pixel = rgba[i * 4 ..][0..4];
+        const grey = luma(@floatFromInt(pixel[0]), @floatFromInt(pixel[1]), @floatFromInt(pixel[2]));
+        // Six sRGB levels at this grey span less than three L*.
+        @memset(pixel[0..3], @intFromFloat(39 + grey * (6.0 / 255.0) + noise.next()));
+    }
+}
+
+/// Added before rounding. One offset for all three channels keeps neutral pixels neutral.
+const Noise = struct {
+    seed: u32 = 1,
+    fn next(noise: *Noise) f32 {
+        noise.seed = noise.seed *% 1664525 +% 1013904223;
+        return @as(f32, @floatFromInt(noise.seed >> 16)) / 65536;
+    }
+};
+
+// The light and its colour reach far into the panels, and every colour comes out about as strong. Only
+// a cast too faint to see in the photo stays as faint here. Where a photo would leave text less than
+// 4.5 to 1 or slider labels less than 7 to 1, `most` holds the light back, there and nowhere else.
+const glow = .{ .base = 17, .light = 33, .reach = 320, .least = 0.3, .chroma = 33, .chroma_reach = 120, .knee = 6, .most = 0.035 };
+
+/// `picture` is the blurred thumbnail, before edits, in sRGB from 0 to 1. It covers the window and the
+/// photo lies in it where Fit shows it. In 8 bits its faint colours would come out in steps.
+export fn sg_glow_light(rgba: [*]u8, width: usize, height: usize, picture: [*]const [4]f32, columns: usize, rows: usize, left: f32, top: f32, right: f32, bottom: f32) void {
+    const across = @as(f32, @floatFromInt(width)) / @as(f32, @floatFromInt(columns));
+    const down = @as(f32, @floatFromInt(height)) / @as(f32, @floatFromInt(rows));
+    // The brightest light that reaches a panel.
+    var high: f32 = 96;
+    for (0..rows) |row| for (0..columns) |col| {
+        const x = (@as(f32, @floatFromInt(col)) + 0.5) * across;
+        const y = (@as(f32, @floatFromInt(row)) + 0.5) * down;
+        if (x > left and x < right and y > top and y < bottom) continue;
+        const p = picture[row * columns + col];
+        high = @max(high, 255 * luma(p[0], p[1], p[2]));
+    };
+    var noise = Noise{};
     for (0..height) |row| {
         const y = @as(f32, @floatFromInt(row)) + 0.5;
-        const dy = @max(top - y, y - bottom);
+        const dy = @max(0, @max(top - y, y - bottom));
+        const v = std.math.clamp(y / down - 0.5, 0, @as(f32, @floatFromInt(rows - 1)));
+        const above: usize = @intFromFloat(v);
+        const upper = picture[above * columns ..];
+        const lower = picture[@min(above + 1, rows - 1) * columns ..];
         for (0..width) |col| {
-            const pixel = rgba[(row * width + col) * 4 ..][0..4];
-            const r: f32 = @floatFromInt(pixel[0]);
-            const g: f32 = @floatFromInt(pixel[1]);
-            const b: f32 = @floatFromInt(pixel[2]);
-            const grey = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            seed = seed *% 1664525 +% 1013904223;
-            const noise = @as(f32, @floatFromInt(seed >> 16)) / 65536;
-            if (shell) {
-                // Six sRGB levels at this grey span less than three L*.
-                @memset(pixel[0..3], @intFromFloat(39 + grey * (6.0 / 255.0) + noise));
-                continue;
-            }
             const x = @as(f32, @floatFromInt(col)) + 0.5;
-            const dx = @max(left - x, x - right);
-            const light = falloff(dx, 150) * falloff(dy, 150);
-            const base = 17 + light * (17 + grey * (4.0 / 255.0)) + noise;
-            const tint = falloff(dx, 32) * falloff(dy, 32);
-            const gain = if (tint > 0) tintGain(r, g, b, tint) else 0;
-            pixel[0] = @intFromFloat(base + gain * (r - grey));
-            pixel[1] = @intFromFloat(base + gain * (g - grey));
-            pixel[2] = @intFromFloat(base + gain * (b - grey) + 2 * (1 - light));
+            const dx = @max(0, @max(left - x, x - right));
+            const u = std.math.clamp(x / across - 0.5, 0, @as(f32, @floatFromInt(columns - 1)));
+            const i: usize = @intFromFloat(u);
+            const j = @min(i + 1, columns - 1);
+            const p = mix(mix(upper[i], upper[j], u - @floor(u)), mix(lower[i], lower[j], u - @floor(u)), v - @floor(v)) * @as(@Vector(4, f32), @splat(255));
+            const grey = luma(p[0], p[1], p[2]);
+            const distance = @sqrt(dx * dx + dy * dy);
+            const near = @max(0, 1 - distance / glow.reach);
+            const light = near * near;
+            const level = glow.least + (1 - glow.least) * @min(1, grey / high);
+            const base = glow.base + light * level * glow.light + noise.next();
+            const c = chroma(p[0], p[1], p[2]);
+            const beside = @max(0, 1 - distance / glow.chroma_reach);
+            const gain = glow.chroma * beside * beside * c / (c * c + glow.knee * glow.knee);
+            const lit = held(.{ base + gain * (p[0] - grey), base + gain * (p[1] - grey), base + gain * (p[2] - grey) + 2 * (1 - light) });
+            rgba[(row * width + col) * 4 ..][0..4].* = .{ @intFromFloat(lit[0]), @intFromFloat(lit[1]), @intFromFloat(lit[2]), 255 };
         }
     }
+}
+
+/// Darkens a colour to the luminance `glow.most`, in its own hue. Grey reaches it at 53, so only strong
+/// colours do. It runs for every pixel, so a cubic stands in for the sRGB curve.
+fn held(colour: @Vector(3, f32)) @Vector(3, f32) {
+    const lit = @max(colour, @as(@Vector(3, f32), @splat(0)));
+    const v = lit / @as(@Vector(3, f32), @splat(255));
+    const linear = v * (v * (v * @as(@Vector(3, f32), @splat(0.3053)) + @as(@Vector(3, f32), @splat(0.6822))) + @as(@Vector(3, f32), @splat(0.0125)));
+    const sum = luma(linear[0], linear[1], linear[2]);
+    return lit * @as(@Vector(3, f32), @splat(@sqrt(glow.most / @max(glow.most, sum))));
+}
+
+fn mix(a: @Vector(4, f32), b: @Vector(4, f32), t: f32) @Vector(4, f32) {
+    return a + (b - a) * @as(@Vector(4, f32), @splat(t));
 }
 
 export fn sg_next_rating(rating: i32, step: i32) i32 {
@@ -259,17 +313,51 @@ export fn sg_neighbor(index: isize, count: isize, delta: isize) isize {
     return if (next < 0 or next >= count) -1 else next;
 }
 
-test "panel light keeps amber at the edge and clear of the sliders" {
-    var row: [180][4]u8 = undefined;
-    @memset(&row, .{ 225, 145, 52, 255 });
-    sg_panel_light(std.mem.asBytes(&row), row.len, 1, false, 0, 0, 0, 1);
-    try std.testing.expect(row[0][0] > row[0][2] + 12);
-    for (row[32..]) |pixel| {
-        try std.testing.expectEqual(pixel[0], pixel[1]);
-        try std.testing.expect(pixel[2] >= pixel[0] and pixel[2] <= pixel[0] + 2);
-        try std.testing.expectEqual(255, pixel[3]);
+/// A row of the window beside a stage that ends where the row begins, beside one colour.
+fn besideStage(colour: [3]f32, brightest: f32, row: *[360][4]u8) void {
+    // The brightest part of the photo is lower down, out of the row.
+    const picture = [_][4]f32{ .{ colour[0], colour[1], colour[2], 1 }, .{ colour[0], colour[1], colour[2], 1 }, .{ brightest, brightest, brightest, 1 } };
+    var rows: [6][360][4]u8 = undefined;
+    sg_glow_light(std.mem.asBytes(&rows), 360, rows.len, &picture, 1, picture.len, -100, -100, 0, 100);
+    row.* = rows[0];
+}
+
+test "Glow lets the photo colour the panels, dark photos too" {
+    // Left of the stage lies as much panel. Mean of the strongest channel less the weakest.
+    for ([_][3]f32{ .{ 0.88, 0.57, 0.2 }, .{ 0.2, 0.26, 0.36 }, .{ 0.16, 0.2, 0.1 } }) |colour| {
+        var row: [360][4]u8 = undefined;
+        besideStage(colour, 0.9, &row);
+        var sum: u32 = 0;
+        for (row[0..225]) |p| sum += @max(p[0], p[1], p[2]) - @min(p[0], p[1], p[2]);
+        try std.testing.expect(sum > 225 * 7);
+        try std.testing.expect(row[0][1] > row[160][1] and row[160][1] > row[330][1]);
     }
-    try std.testing.expect(row[80][0] > row[151][0]);
+}
+
+test "a cast too faint to see in the photo stays faint in Glow" {
+    var row: [360][4]u8 = undefined;
+    besideStage(.{ 0.95, 0.94, 0.93 }, 0, &row);
+    try std.testing.expect(row[0][0] <= row[0][2] + 10);
+}
+
+test "text stays readable on panels that any photo lights in Glow" {
+    const relative = struct {
+        fn of(pixel: [4]u8) f64 {
+            var sum: f64 = 0.05;
+            for (pixel[0..3], [_]f64{ 0.2126, 0.7152, 0.0722 }) |value, weight| {
+                sum += weight * std.math.pow(f64, (@as(f64, @floatFromInt(value)) / 255 + 0.055) / 1.055, 2.4);
+            }
+            return sum;
+        }
+    }.of;
+    for (0..27) |i| {
+        const levels = [_]f32{ 0, 0.5, 1 };
+        var row: [360][4]u8 = undefined;
+        besideStage(.{ levels[i % 3], levels[i / 3 % 3], levels[i / 9] }, 0, &row);
+        // Color.restInk on words, 8 pt from the stage. WorkspaceAppearance.sliderLabel, 10 pt from it.
+        for (row[8..]) |pixel| try std.testing.expect(relative(@splat(160)) / relative(pixel) >= 4.5);
+        for (row[10..]) |pixel| try std.testing.expect(relative(@splat(196)) / relative(pixel) >= 7);
+    }
 }
 
 test "one reducer handles button and keyboard module changes" {

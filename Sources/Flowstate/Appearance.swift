@@ -35,7 +35,7 @@ enum WorkspaceAppearance: String, CaseIterable {
 
     @MainActor var sliderLabel: Color {
         if self == .dark { return .restInk }
-        if self == .shell && !Contrast.shared.increased { return Color(white: 196 / 255) }
+        if (self == .shell || self == .glow) && !Contrast.shared.increased { return Color(white: 196 / 255) }
         return .ink
     }
 
@@ -142,7 +142,7 @@ struct WorkspaceLight: View {
     }
 
     private enum Picture: Equatable {
-        case card(URL, ObjectIdentifier)
+        case card([URL], ObjectIdentifier)
         case library(Photo.ID)
     }
 
@@ -153,8 +153,10 @@ struct WorkspaceLight: View {
                 let shell = appearance == .shell
                 let card = lib?.page == .importing ? lib?.importDraft?.selection : nil
                 let proof = source.proof ?? (lib?.page == .export || lib?.page == .importing ? nil : lib?.active)
+                // In Import, Glow mixes the light of the first photos that are selected. No photo is large there.
                 let picture = card.flatMap { selection in
-                    selection.current.map { Picture.card($0, selection.listing) }
+                    let photos = shell ? selection.current.map { [$0] } ?? [] : selection.firstSelected(8)
+                    return photos.isEmpty ? nil : Picture.card(photos, selection.listing)
                 } ?? proof.map { Picture.library($0.id) }
                 GeometryReader { area in
                     let window = CGRect(origin: .zero, size: area.size)
@@ -173,15 +175,18 @@ struct WorkspaceLight: View {
                     }
                     .task(id: sample) {
                         if picture == nil { light = nil; still.sample = nil; return }
-                        let image: CGImage?
-                        if case .card(let url, _) = picture, let card {
-                            image = await card.previews.thumbnail(url, leading: url == card.files.first)
+                        var images = [CGImage]()
+                        if case .card(let urls, _) = picture, let card {
+                            for url in urls {
+                                if let image = await card.previews.thumbnail(url, leading: url == card.files.first) { images.append(image) }
+                                guard !Task.isCancelled else { return }
+                            }
                         } else if let lib, let proof {
-                            if let cached = lib.viewer.cachedThumbnail(proof) { image = cached.image }
-                            else { image = try? await lib.viewer.thumbnail(proof).image }
-                        } else { image = nil }
+                            if let cached = lib.viewer.cachedThumbnail(proof) { images = [cached.image] }
+                            else if let preview = try? await lib.viewer.thumbnail(proof) { images = [preview.image] }
+                        }
                         guard !Task.isCancelled else { return }
-                        let result = await Self.sample(image, size: sample.size, stage: stage, shell: shell)
+                        let result = await Self.sample(images, size: sample.size, stage: stage, shell: shell)
                         guard !Task.isCancelled else { return }
                         light = result?.panel
                         still.sample = result.map { (proof?.id, appearance, $0.edge, $0.floating) }
@@ -197,13 +202,16 @@ struct WorkspaceLight: View {
 
     /// Pan by moving the finished still. Neither the zoom origin nor the current
     /// adjustment is part of its key.
-    @concurrent private static func sample(_ image: CGImage?, size: CGSize, stage: CGRect, shell: Bool) async -> (panel: CGImage, edge: CGImage, floating: CGImage)? {
+    @concurrent private static func sample(_ images: [CGImage], size: CGSize, stage: CGRect, shell: Bool) async -> (panel: CGImage, edge: CGImage, floating: CGImage)? {
         let width = Int(size.width.rounded()), height = Int(size.height.rounded())
-        guard let image, width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
+        guard let first = images.first, width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         context.interpolationQuality = .high
-        context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
+        for (i, image) in images.enumerated() {
+            context.setAlpha(1 / CGFloat(i + 1))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
+        }
         guard let small = context.makeImage() else { return nil }
         let light = CIImage(cgImage: small).transformed(by: CGAffineTransform(scaleX: 10, y: 10))
         let soft = light.clampedToExtent().applyingGaussianBlur(sigma: shell ? 29 : 6)
@@ -211,12 +219,30 @@ struct WorkspaceLight: View {
               let output = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                      space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
               let data = output.data else { return nil }
-        output.interpolationQuality = .high
-        output.draw(blurred, in: CGRect(x: 0, y: 0, width: width, height: height))
-        sg_panel_light(data.assumingMemoryBound(to: UInt8.self), UInt(width), UInt(height), shell,
-                       Float(stage.minX), Float(stage.minY), Float(stage.maxX), Float(stage.maxY))
+        let still = data.assumingMemoryBound(to: UInt8.self)
+        if shell {
+            output.interpolationQuality = .high
+            output.draw(blurred, in: CGRect(x: 0, y: 0, width: width, height: height))
+            sg_shell_light(still, UInt(width * height))
+        } else {
+            // Each panel is lit by the part of the photo nearest to it, so the photo lies where Fit shows it. Several fill the stage.
+            let grid = CGRect(x: 0, y: 0, width: 160, height: 100), room = stage.insetBy(dx: Style.margin, dy: Style.margin)
+            let photo = images.count > 1 ? room.size : CGSize(width: first.width, height: first.height)
+            let fit = min(room.width / photo.width, room.height / photo.height)
+            let shown = CGRect(x: stage.midX, y: size.height - stage.midY, width: 0, height: 0)
+                .insetBy(dx: -photo.width * fit / 2, dy: -photo.height * fit / 2)
+                .applying(CGAffineTransform(scaleX: grid.width / size.width, y: grid.height / size.height))
+            // Its edge runs on outwards before it is placed. Between two cells the edge would be half transparent, and so the panel.
+            let cast = CIImage(cgImage: small).clampedToExtent().transformed(by: CGAffineTransform(translationX: shown.minX, y: shown.minY)
+                .scaledBy(x: shown.width / CGFloat(small.width), y: shown.height / CGFloat(small.height))).applyingGaussianBlur(sigma: 10.9)
+            var picture = [Float](repeating: 0, count: 160 * 100 * 4)
+            renderer.render(cast, toBitmap: &picture, rowBytes: 160 * 16, bounds: grid, format: .RGBAf, colorSpace: space)
+            sg_glow_light(still, UInt(width), UInt(height), picture, 160, 100,
+                          Float(stage.minX), Float(stage.minY), Float(stage.maxX), Float(stage.maxY))
+        }
         // The current mount borrows the same soft picture. A scroll only moves it.
         guard let panel = output.makeImage(), let pixels = context.data else { return nil }
+        context.setAlpha(1)
         context.draw(blurred, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
         sg_photo_rim(pixels.assumingMemoryBound(to: UInt8.self), UInt(context.width * context.height), shell)
         guard let edge = context.makeImage() else { return nil }
@@ -276,14 +302,11 @@ struct PanelSurface: ViewModifier {
             .clipShape(shape)
             .contentShape(shape)
             .overlay {
-                if appearance != .dark && (strong || (neutral || floating) && appearance == .shell) {
+                if appearance != .dark && (strong || neutral && appearance == .shell || floating && appearance != .islands) {
                     FrameLip(shape: shape)
                 } else if appearance == .islands && floating {
                     shape.strokeBorder(.white.opacity(0.22), lineWidth: 1 / scale)
                         .mask(alignment: .top) { Rectangle().frame(height: 1 / scale) }.allowsHitTesting(false)
-                } else if appearance == .glow && floating && !solid {
-                    FloatingLight(appearance: appearance, rim: true)
-                        .mask(shape.strokeBorder(lineWidth: 1 / scale)).allowsHitTesting(false)
                 } else if appearance == .dark && floating {
                     shape.strokeBorder(Color.controlEdge).allowsHitTesting(false)
                 }
@@ -294,15 +317,14 @@ struct PanelSurface: ViewModifier {
 /// Always opaque over the photo. The window's finished still moves with the panel.
 private struct FloatingLight: View {
     let appearance: WorkspaceAppearance
-    var rim = false
     @Environment(WorkspaceStill.self) private var still: WorkspaceStill?
 
     var body: some View {
         let shell = appearance == .shell
-        (shell ? Color(white: 42 / 255) : rim ? Color(white: 90 / 255) : appearance.frame.background).overlay {
+        (shell ? Color(white: 42 / 255) : appearance.frame.background).overlay {
             if let sample = still?.sample, sample.appearance == appearance {
                 let panel = Image(decorative: sample.panel, scale: 1).resizable()
-                panel.interpolation(.high).opacity(shell ? 1 : rim ? 0.72 : 0.08)
+                panel.interpolation(.high).opacity(shell ? 1 : 0.16)
             }
         }
     }

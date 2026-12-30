@@ -26,9 +26,11 @@ bool sg_sync_selection(sg_workspace workspace, bool active_selected);
 // White through black (0...5). Invalid preferences use medium grey (2).
 int32_t sg_canvas_shade(int32_t preference);
 double sg_canvas_white(sg_workspace state, int32_t preference);
-// One RGBA8 sRGB still, one pixel per point. Stage bounds are in the same coordinates.
-void sg_panel_light(uint8_t *rgba, uintptr_t width, uintptr_t height, bool shell,
-                    float left, float top, float right, float bottom);
+// The light on the panels as one RGBA8 sRGB still, one pixel per point. Shell turns the photo into its own.
+void sg_shell_light(uint8_t *rgba, uintptr_t count);
+// `picture` is RGBA float in sRGB, top row first, and covers the window. The stage's bounds are in points.
+void sg_glow_light(uint8_t *rgba, uintptr_t width, uintptr_t height, const float *picture, uintptr_t columns, uintptr_t rows,
+                   float left, float top, float right, float bottom);
 void sg_photo_rim(uint8_t *rgba, uintptr_t count, bool shell);
 int32_t sg_next_rating(int32_t rating, int32_t step);
 int32_t sg_rotate(int32_t turns, int32_t step);

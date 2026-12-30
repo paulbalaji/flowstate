@@ -78,6 +78,8 @@ private extension Drawing {
 /// the labels of sliders 7 to 1 and symbols 3 to 1.
 @MainActor private final class Pictured {
     let stage: Stage, lib: Library, photos: [Photo], folder: URL, around = Surroundings()
+    /// Muted, with a bright middle. It's the first to lose its colour when Glow gets weaker.
+    let dusk: Photo
     var host: NSView { stage.spoken.host }
     private(set) var failures = [String](), current = WorkspaceAppearance.dark
     /// The slider that + and − move has its label on a plate.
@@ -93,8 +95,11 @@ private extension Drawing {
             photo.rating = 3
             return photo
         }
+        let muted = try plainPicture(600, 400, colour: NSColor(red: 0.2, green: 0.26, blue: 0.36, alpha: 1), middle: .white), last = folder.appending(path: "dusk.jpg")
+        try muted.write(to: last)
+        dusk = try workspacePhoto(last, bytes: muted, width: 600, height: 400)
         let catalogue = try Catalogue.fixture(at: root.appending(path: "Project"))
-        try catalogue.save(photos)
+        try catalogue.save(photos + [dusk])
         lib = try Library(catalogue: catalogue)
         around.option = .none
         let projects = Projects(library: lib)
@@ -196,6 +201,13 @@ private extension Drawing {
         if lib.current != self.photos[0].id { lib.select(self.photos[0]) }
     }
 
+    /// Glow is there for the colours of the photo. The panel on the left has the most room for them.
+    func coloured(_ page: String) throws {
+        guard current == .glow else { return }
+        let found = try draw().colour(in: CGRect(x: 0, y: 300, width: 220, height: 500))
+        if found < 5 { failures.append(String(format: "The panel has a colour of only %.1f in Glow, \(page)", found)) }
+    }
+
     /// The keyboard goes somewhere. A ring has to come around it, whole on all four sides.
     func focus(_ name: String, ring: Bool = true, _ move: () throws -> Void) throws {
         let before = try draw(), frame = place(stage.spoken.frame(name))
@@ -254,6 +266,9 @@ private extension Drawing {
     try seen.inEach("Develop") {
         try seen.sameLayout("Develop")
         try seen.read("Develop")
+        lib.select(seen.dusk)
+        try seen.coloured("Develop")
+        lib.select(seen.photos[0])
     }
     for photo in seen.photos.reversed() {
         lib.select(photo)
@@ -298,11 +313,16 @@ private extension Drawing {
     }
     lib.exportSelection()
     try seen.inEach("Export") { try seen.read("Export") }
-    let card = seen.folder.appending(path: "DCIM"), picture = try plainPicture(600, 400, white: 1)
+    // Shell takes its light from the first, Glow from all three.
+    let card = seen.folder.appending(path: "DCIM"), orange = NSColor(red: 1, green: 0.45, blue: 0, alpha: 1)
+    let pictures = try [.white, orange, orange].map { try plainPicture(600, 400, colour: $0) }
     try FileManager.default.createDirectory(at: card, withIntermediateDirectories: false)
-    for i in 0...2 { try (picture + Data(repeating: 0, count: i)).write(to: card.appending(path: "\(i).jpg")) }
+    for (i, picture) in pictures.enumerated() { try (picture + Data(repeating: 0, count: i)).write(to: card.appending(path: "\(i).jpg")) }
     try stage.open(seen.folder, "Import 3 photos")
-    try seen.inEach("Import") { try seen.read("Import", on: white) }
+    try seen.inEach("Import") {
+        try seen.read("Import", on: white)
+        try seen.coloured("Import")
+    }
     return try seen.passed()
 }
 
