@@ -207,8 +207,7 @@ fn makers(t: Track) ![3]Bytes {
             if (size < 30 or le32(item[12..]) != size - 12 or le32(item[16..]) != 0x927c) return invalid;
             if (out[id - 8].len != 0) return invalid;
             out[id - 8] = item[20..];
-        } else if (id == 14) {
-            if (size != 12 and (size != 340 or le32(item[8..]) != 0xffff0100)) return invalid;
+        } else if (size == 340 and le32(item[8..]) == 0xffff0100) {
             out[2] = item[12..];
         }
     }

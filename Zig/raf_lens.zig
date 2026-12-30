@@ -30,17 +30,10 @@ fn table(raw: tiff.Ifd, comptime tag: u16, comptime channels: usize) ![channels]
 }
 
 pub fn checkHeader(raw: tiff.Ifd) !void {
-    inline for (.{ 0xf00b, 0xf00f, 0xf010 }, .{ 1, 2, 1 }) |tag, channels| {
-        if (raw.find(tag)) |row| {
-            // Earlier cameras store ten or eleven knots. Check their
-            // storage without interpreting them as a nine-knot grid.
-            const count = tiff.word(row[4..], .little);
-            if (count == (if (channels == 2) 31 else 23)) {
-                _ = try raw.read(tag, 10, count);
-            } else {
-                _ = try table(raw, tag, channels);
-            }
-        }
+    // Correction tables are optional. Check their storage here and
+    // interpret supported grids only when applying each correction.
+    for ([_]u16{ 0xf00b, 0xf00f, 0xf010 }) |tag| {
+        if (raw.find(tag)) |row| _ = try raw.read(tag, 10, tiff.word(row[4..], .little));
     }
 }
 
