@@ -123,7 +123,7 @@ extension Library {
               library.canUpdateOriginals else { return }
         pendingDiscovery = false
         library.scanningFolders = true
-        folderTask = Task(priority: .utility) { [weak self, roots = library.trackedFolders, photos = library.photos, discovery] in
+        folderTask = Task(priority: .utility) { [weak self, roots = library.trackedFolders, photos = library.photos, discovery, watch] in
             defer {
                 if !Task.isCancelled, let self {
                     folderTask = nil
@@ -132,6 +132,10 @@ extension Library {
                 }
             }
             do {
+                // FSEvents starts at the current event. A file arriving after the first
+                // scan but before the watch starts would be missed by both.
+                await watch?.value
+                try Task.checkCancellation()
                 let removed = try await library.catalogue.saves.perform { try $0.removedOriginals() }
                 while !Task.isCancelled {
                     let changes = try await discovery.scan(roots: roots, photos: photos, removed: removed)

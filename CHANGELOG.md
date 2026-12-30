@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import and Export no longer say a missing original has changed.
 - When you save an export preset, you can type its name straight away. Escape cancels just the name.
 - Import shows the second drive’s name below **Second copy…**.
+- **Track Folder** picks up photos added just as tracking starts.
 - The export report opens on the first click when you come back to flowstate.
 - Bright blue skies in Sony α7 IV RAWs no longer turn violet in Develop and export. **After update** lists all RAWs from this camera.
 - Bright white signs and lamps in RAWs show fewer pink specks.
