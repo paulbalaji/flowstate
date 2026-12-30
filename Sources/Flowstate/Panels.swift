@@ -93,32 +93,33 @@ struct Inspector: View {
             }
             .padding(.bottom, lib.develop && (appearance == .islands || appearance == .glow || lib.masking && appearance == .dark) ? Style.headerHeight / 2 : 0)
             if lib.develop {
-                HStack(spacing: 5) {
-                    if lib.selected.count > 1 {
+                let several = lib.selected.count > 1
+                HStack(spacing: several ? 3 : 5) {
+                    if several {
                         Button {
                             if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
                                 lib.autoSync.toggle()
                             } else {
                                 lib.beginSettings(.syncSettings)
                             }
-                        } label: { Text("Sync…").frame(maxWidth: .infinity) }
+                        } label: { Text("Sync…").fixedSize().padding(.horizontal, 8).frame(maxWidth: .infinity) }
                         .help("Sync selected settings (⇧⌘S). Command-click to toggle Auto Sync.")
-                        Toggle("Auto Sync", isOn: $lib.autoSync)
-                            .fixedSize().padding(.horizontal, 6).frame(height: 26)
+                        Toggle(isOn: $lib.autoSync) { Text("Auto Sync").font(.system(size: Style.small)) }
+                            .fixedSize().frame(height: 26)
                             .help("Apply each adjustment to all selected photos (⌥⇧⌘A to enable)")
                     }
                     let previous = lib.previousPhoto
-                    Button { lib.applyPrevious() } label: { Text("Previous").fixedSize().frame(maxWidth: .infinity) }
+                    Button { lib.applyPrevious() } label: { Text("Previous").fixedSize().padding(.horizontal, 8).frame(maxWidth: .infinity) }
                         .disabled(previous == nil)
                         .help(previous.map { "Apply all settings from \($0.name), including crop (⌥⌘V)" } ?? "View another photo in Develop first")
                     DraftContent {
                         Button { lib.commit(photo, Edits(), reset: true) } label: {
-                            Text("Reset").frame(maxWidth: .infinity)
+                            Text("Reset").fixedSize().padding(.horizontal, 8).frame(maxWidth: .infinity)
                         }.disabled(edits == photo.initialEdits)
                     }
                 }
                 .disabled(lib.originalOffline)
-                .buttonStyle(PanelActionStyle()).padding(.horizontal, 10).frame(height: layout.footer)
+                .buttonStyle(PanelActionStyle()).padding(.horizontal, several ? 4 : Style.edge).frame(height: layout.footer)
             }
         }
         .font(.system(size: Style.body)).controlSize(.small).buttonStyle(BareButtonStyle())

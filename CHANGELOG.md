@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The buttons below the Develop controls leave room on both sides of each label, even with Auto Sync visible.
 - The export report shows a second filename only when it differs from the original. Long names keep both ends.
 - Import and Export show **Choose…** until you choose a folder, then **Change…**. Click the empty destination row in Import to browse folders.
 - The plus buttons in the sidebar line up, including in empty sections.
