@@ -198,6 +198,79 @@ fn luma(r: f32, g: f32, b: f32) f32 {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+const transfer = @import("dcp_map.zig");
+const LightPixel = @Vector(4, f32);
+
+// A separable Gaussian. Copy one row or column so both passes can use the same storage.
+fn soften(pixels: [*][4]f32, comptime width: usize, comptime height: usize, comptime sigma: f32) void {
+    @setFloatMode(.optimized);
+    const radius = comptime @as(usize, @intFromFloat(@ceil(3.5 * sigma)));
+    const kernel = comptime blk: {
+        var weights: [radius + 1]f32 = undefined;
+        var sum: f32 = 0;
+        for (&weights, 0..) |*v, i| {
+            const x = @as(f32, @floatFromInt(i)) / sigma;
+            v.* = @exp(-0.5 * x * x);
+            sum += if (i == 0) v.* else 2 * v.*;
+        }
+        for (&weights) |*v| v.* /= sum;
+        break :blk weights;
+    };
+    inline for (.{ width, height }, .{ 1, width }) |length, stride| {
+        var line: [length + 2 * radius]LightPixel = undefined;
+        for (0..width * height / length) |i| {
+            const start = if (stride == 1) i * width else i;
+            for (0..length) |j| line[radius + j] = pixels[start + j * stride];
+            @memset(line[0..radius], line[radius]);
+            @memset(line[radius + length ..], line[radius + length - 1]);
+            for (0..length) |j| {
+                const centre = j + radius;
+                var total = line[centre] * @as(LightPixel, @splat(kernel[0]));
+                for (1..radius + 1) |k| total += (line[centre - k] + line[centre + k]) * @as(LightPixel, @splat(kernel[k]));
+                pixels[start + j * stride] = total;
+            }
+        }
+    }
+}
+
+/// Stretch the thumbnail in sRGB as the window does, then spread the light in linear RGB.
+/// Outside the photo the last pixel runs all the way to the edge of the window.
+fn blurLight(source: *const [40][64]LightPixel, comptime width: usize, comptime height: usize, comptime sigma: f32, x: f32, y: f32, w: f32, h: f32, result: [*][4]f32) void {
+    for (0..height) |row| {
+        const v = std.math.clamp((@as(f32, @floatFromInt(row)) + 0.5 - y) * 40 / h - 0.5, 0, 39);
+        const top: usize = @intFromFloat(v);
+        const upper = &source[top];
+        const lower = &source[@min(top + 1, 39)];
+        for (0..width) |col| {
+            const u = std.math.clamp((@as(f32, @floatFromInt(col)) + 0.5 - x) * 64 / w - 0.5, 0, 63);
+            const i: usize = @intFromFloat(u);
+            const j = @min(i + 1, 63);
+            const p = mix(mix(upper[i], upper[j], u - @floor(u)), mix(lower[i], lower[j], u - @floor(u)), v - @floor(v));
+            const pixel = &result[row * width + col];
+            inline for (0..3) |c| pixel[c] = @floatCast(transfer.decode(p[c]));
+            pixel[3] = 1;
+        }
+    }
+    soften(result, width, height, sigma);
+    for (result[0 .. width * height]) |*pixel| {
+        inline for (0..3) |c| pixel[c] = @floatCast(transfer.encode(std.math.clamp(pixel[c], 0, 1)));
+    }
+}
+
+/// The mount and Shell stretch one soft thumbnail. Glow also needs a softer copy placed at Fit.
+export fn sg_blur_light(rgba: [*][4]u8, shell: bool, picture: ?[*][4]f32, x: f32, y: f32, w: f32, h: f32) void {
+    var source: [40][64]LightPixel = undefined;
+    for (&source, 0..) |*row, i| for (row, rgba[i * 64 ..][0..64]) |*pixel, p| {
+        pixel.* = @as(LightPixel, @floatFromInt(@as(@Vector(4, u8), p))) / @as(LightPixel, @splat(255));
+    };
+    if (picture) |grid| blurLight(&source, 160, 100, 10.9, x, y, w, h, grid);
+    var soft: [64 * 40][4]f32 = undefined;
+    if (shell) blurLight(&source, 64, 40, 2.9, 0, 0, 64, 40, &soft) else blurLight(&source, 64, 40, 0.6, 0, 0, 64, 40, &soft);
+    for (rgba[0..soft.len], soft) |*pixel, colour| {
+        inline for (0..3) |i| pixel[i] = @intFromFloat(@round(255 * colour[i]));
+    }
+}
+
 export fn sg_photo_rim(rgba: [*]u8, count: usize, shell: bool) void {
     for (0..count) |i| {
         const pixel = rgba[i * 4 ..][0..4];
@@ -244,6 +317,7 @@ const glow = .{ .base = 17, .light = 33, .reach = 320, .least = 0.3, .chroma = 3
 /// `picture` is the blurred thumbnail, before edits, in sRGB from 0 to 1. It covers the window and the
 /// photo lies in it where Fit shows it. In 8 bits its faint colours would come out in steps.
 export fn sg_glow_light(rgba: [*]u8, width: usize, height: usize, picture: [*]const [4]f32, columns: usize, rows: usize, left: f32, top: f32, right: f32, bottom: f32) void {
+    @setFloatMode(.optimized);
     const across = @as(f32, @floatFromInt(width)) / @as(f32, @floatFromInt(columns));
     const down = @as(f32, @floatFromInt(height)) / @as(f32, @floatFromInt(rows));
     // The brightest light that reaches a panel.
@@ -276,6 +350,11 @@ export fn sg_glow_light(rgba: [*]u8, width: usize, height: usize, picture: [*]co
             const light = near * near;
             const level = glow.least + (1 - glow.least) * @min(1, grey / high);
             const base = glow.base + light * level * glow.light + noise.next();
+            if (distance >= glow.chroma_reach) {
+                const shade: u8 = @intFromFloat(base);
+                rgba[(row * width + col) * 4 ..][0..4].* = .{ shade, shade, @intFromFloat(base + 2 * (1 - light)), 255 };
+                continue;
+            }
             const c = chroma(p[0], p[1], p[2]);
             const beside = @max(0, 1 - distance / glow.chroma_reach);
             const gain = glow.chroma * beside * beside * c / (c * c + glow.knee * glow.knee);
@@ -320,6 +399,25 @@ fn besideStage(colour: [3]f32, brightest: f32, row: *[360][4]u8) void {
     var rows: [6][360][4]u8 = undefined;
     sg_glow_light(std.mem.asBytes(&rows), 360, rows.len, &picture, 1, picture.len, -100, -100, 0, 100);
     row.* = rows[0];
+}
+
+test "Shell and Glow light a window without a graphics device" {
+    // A white top and a black bottom. Blur in linear light, with no dark border from outside the picture.
+    var thumbnail: [64 * 40][4]u8 = undefined;
+    var picture: [160 * 100][4]f32 = undefined;
+    for ([_]bool{ true, false }) |shell| {
+        @memset(thumbnail[0 .. 64 * 20], .{ 255, 255, 255, 255 });
+        @memset(thumbnail[64 * 20 ..], .{ 0, 0, 0, 255 });
+        sg_blur_light(&thumbnail, shell, if (shell) null else &picture, 30, 10, 100, 60);
+        try std.testing.expectEqual(255, thumbnail[0][0]);
+        try std.testing.expectEqual(0, thumbnail[thumbnail.len - 1][0]);
+        try std.testing.expect(thumbnail[64 * 20][0] > 0 and thumbnail[64 * 19][0] < 255);
+    }
+    // The horizon at 40 stays there after placing the picture above the middle of the window.
+    try std.testing.expectApproxEqAbs(1, picture[0][0], 0.001);
+    try std.testing.expectApproxEqAbs(0, picture[picture.len - 1][0], 0.001);
+    try std.testing.expectApproxEqAbs(0.735, picture[40 * 160][0], 0.03);
+    try std.testing.expectEqual(picture[40 * 160], picture[41 * 160 - 1]);
 }
 
 test "Glow lets the photo colour the panels, dark photos too" {

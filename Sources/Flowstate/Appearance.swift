@@ -1,4 +1,3 @@
-import CoreImage
 import Grain
 import GrainZig
 import SwiftUI
@@ -214,8 +213,6 @@ struct WorkspaceLight: View {
         return nil
     }
 
-    private nonisolated static let renderer = CIContext(options: [.cacheIntermediates: false])
-
     /// Pan by moving the finished still. Neither the zoom origin nor the current
     /// adjustment is part of its key.
     @concurrent private static func sample(_ images: [CGImage], size: CGSize, stage: CGRect, shell: Bool) async -> Light? {
@@ -228,39 +225,34 @@ struct WorkspaceLight: View {
             context.setAlpha(1 / CGFloat(i + 1))
             context.draw(image, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
         }
-        guard let small = context.makeImage() else { return nil }
-        let light = CIImage(cgImage: small).transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-        let soft = light.clampedToExtent().applyingGaussianBlur(sigma: shell ? 29 : 6)
-        guard let blurred = renderer.createCGImage(soft, from: light.extent),
+        guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self),
               let output = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                                      space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
               let data = output.data else { return nil }
         let still = data.assumingMemoryBound(to: UInt8.self)
         if shell {
+            sg_blur_light(pixels, true, nil, 0, 0, 0, 0)
+            guard let blurred = context.makeImage() else { return nil }
             output.interpolationQuality = .high
             output.draw(blurred, in: CGRect(x: 0, y: 0, width: width, height: height))
             sg_shell_light(still, UInt(width * height))
         } else {
             // Each panel is lit by the part of the photo nearest to it, so the photo lies where Fit shows it. Several fill the stage.
             let grid = CGRect(x: 0, y: 0, width: 160, height: 100), room = stage.insetBy(dx: Style.margin, dy: Style.margin)
+            guard !room.isEmpty else { return nil }
             let photo = images.count > 1 ? room.size : CGSize(width: first.width, height: first.height)
             let fit = min(room.width / photo.width, room.height / photo.height)
-            let shown = CGRect(x: stage.midX, y: size.height - stage.midY, width: 0, height: 0)
+            let shown = CGRect(x: stage.midX, y: stage.midY, width: 0, height: 0)
                 .insetBy(dx: -photo.width * fit / 2, dy: -photo.height * fit / 2)
                 .applying(CGAffineTransform(scaleX: grid.width / size.width, y: grid.height / size.height))
-            // Its edge runs on outwards before it is placed. Between two cells the edge would be half transparent, and so the panel.
-            let cast = CIImage(cgImage: small).clampedToExtent().transformed(by: CGAffineTransform(translationX: shown.minX, y: shown.minY)
-                .scaledBy(x: shown.width / CGFloat(small.width), y: shown.height / CGFloat(small.height))).applyingGaussianBlur(sigma: 10.9)
             var picture = [Float](repeating: 0, count: 160 * 100 * 4)
-            renderer.render(cast, toBitmap: &picture, rowBytes: 160 * 16, bounds: grid, format: .RGBAf, colorSpace: space)
+            sg_blur_light(pixels, false, &picture, Float(shown.minX), Float(shown.minY), Float(shown.width), Float(shown.height))
             sg_glow_light(still, UInt(width), UInt(height), picture, 160, 100,
                           Float(stage.minX), Float(stage.minY), Float(stage.maxX), Float(stage.maxY))
         }
         // The current mount borrows the same soft picture. A scroll only moves it.
-        guard let panel = output.makeImage(), let pixels = context.data else { return nil }
-        context.setAlpha(1)
-        context.draw(blurred, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
-        sg_photo_rim(pixels.assumingMemoryBound(to: UInt8.self), UInt(context.width * context.height), shell)
+        guard let panel = output.makeImage() else { return nil }
+        sg_photo_rim(pixels, UInt(context.width * context.height), shell)
         guard let edge = context.makeImage() else { return nil }
         if shell { return (panel, edge, panel) }
         // One continuous gradient, even on the smallest folded panel.

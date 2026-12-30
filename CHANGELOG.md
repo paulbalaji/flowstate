@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- In **Shell** and **Glow**, flowstate no longer quits if macOS can’t prepare the light around the photo.
+- If the preview fails to load once, the panels try again without waiting for you to select another photo.
+
 ## [0.11.0] - 2026-12-30
 
 **Back up each project before updating.** This update saves one dated **before v8** backup beside the project. Older versions can open a copy of that backup. It won’t include later edits.

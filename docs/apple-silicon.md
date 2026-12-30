@@ -455,6 +455,12 @@ On smaller Macs and under memory pressure, Grid prepares one original at a time.
 Develop holds new background starts until 200 ms after the last slider or brush draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job gets a turn once a second between draws, subject to memory and worker limits. Grid, import, export and previews each qualify only while idle. A second worker on the same batch can delay the next draw. Grid and Add share one check per pending original.
 When a RAW is open and there is no memory pressure, one cold thumbnail can decode and reduce away from the queue serving zoomed drags.
 
+### Light around the photo
+
+Shell and Glow soften a 64 × 40 thumbnail on the CPU. Glow also spreads its edges across a 160 × 100 grid at Fit.
+Both blur in linear RGB and draw one still. This keeps shader compilation out of a decoration that could otherwise quit the app.
+If a preview fails, the window tries once more after 150 ms. A missing photo leaves the background in place.
+
 ### Releasing a slider
 
 The canvas owns its focus and the key monitor reads the focused slider or preset. Moving focus no longer needs to update the whole workspace. Changing photo closes the Profile, White balance, Grain type and Add a glow menus without rebuilding their buttons or the Grain and Glow panels.
