@@ -1,5 +1,6 @@
 //! Canon lens corrections (0x4015) and lighting settings (0x4018).
 const std = @import("std");
+const Set = @import("lens_corrections.zig").Set;
 
 // LightingOpt starts with its size in bytes. Early CR2 records end
 // after Auto Lighting Optimizer. On and Enhanced Highlight Tone Priority
@@ -44,9 +45,30 @@ fn layout(words: []align(1) const u16) ?Layout {
     };
 }
 
+// The switches precede the grids. Older bodies can leave the entire
+// grid blank when a correction is off, including its size and counts.
+fn enabled(table: []const u8) ?Set {
+    if (table.len == 0) return .{};
+    if (table.len < 10 or table.len % 2 != 0) return null;
+    const words = std.mem.bytesAsSlice(u16, table);
+    const start: usize = switch (words[0]) {
+        0x1000...0x3fff => 2,
+        0x5002...0x5004 => 178,
+        // Compact records have no three-switch header. Only the 32-bit
+        // distortion grid decoded by compact() has a known enable field.
+        0x8004 => return .{ .distortion = words.len > 8 and words[8] == 1 },
+        0x8000...0x8003, 0x8005...0x80ff => return .{},
+        else => return null,
+    };
+    if (words.len < start + 3) return null;
+    const flags = words[start..][0..3];
+    return .{ .vignetting = flags[0] == 1, .distortion = flags[1] == 1, .chromatic = flags[2] == 1 };
+}
+
 pub fn geometryOff(words: []align(1) const u16) bool {
-    const l = layout(words) orelse return false;
-    return l.header == 0 and words.len >= l.light + 2 * l.gap and words[3] == 0 and words[4] == 0;
+    if (words.len == 0 or words[0] >= 0x5000) return false;
+    const switches = enabled(std.mem.sliceAsBytes(words)) orelse return false;
+    return !switches.distortion and !switches.chromatic;
 }
 
 fn float(n: usize) f32 {
@@ -199,7 +221,7 @@ fn imageCircle(pixels: []const [3]u16, width: usize, height: usize) ?[4]f64 {
     return null;
 }
 
-pub fn correct(allocator: std.mem.Allocator, table: []const u8, pixels: [][3]u16, width: usize, shadows: ?*@import("raw_shadows.zig").Grid, format: enum { cr2, cr3 }) !bool {
+pub fn correct(allocator: std.mem.Allocator, table: []const u8, pixels: [][3]u16, width: usize, shadows: ?*@import("raw_shadows.zig").Grid, format: union(enum) { cr2, cr3: bool }) !bool {
     const height = pixels.len / width;
     const cx = @as(f64, @floatFromInt(width)) / 2;
     const cy = @as(f64, @floatFromInt(height)) / 2;
@@ -207,23 +229,31 @@ pub fn correct(allocator: std.mem.Allocator, table: []const u8, pixels: [][3]u16
     const common = if (format == .cr3) distortion(table, width, height, radius) else null;
     const small = compact(table, width, height);
     const curve = common orelse small orelse if (format == .cr3) imageCircle(pixels, width, height) else null;
-    const valid = small != null or apply(table, pixels, width);
-    const projection = warp.Projection{
-        .width = width,
-        .height = height,
-        .stride = width,
-        .left = 0,
-        .top = 0,
-        .cx = cx,
-        .cy = cy,
-        .radius = radius,
-        .planes = if (common) |g| compactPlanes(table, g) orelse @splat(g) else @splat(curve orelse return valid),
+    const colour = if (common) |g| compactPlanes(table, g) else null;
+    const applied = Set{
+        .vignetting = small != null or apply(table, pixels, width),
+        .chromatic = colour != null or (format == .cr3 and format.cr3),
+        .distortion = common != null or small != null,
     };
-    const source = try allocator.dupe([3]u16, pixels);
-    defer allocator.free(source);
-    try warp.cameraCrop(allocator, source, pixels, width, projection);
-    if (shadows) |grid| grid.map = projection;
-    return valid;
+    if (curve) |green| {
+        const projection = warp.Projection{
+            .width = width,
+            .height = height,
+            .stride = width,
+            .left = 0,
+            .top = 0,
+            .cx = cx,
+            .cy = cy,
+            .radius = radius,
+            .planes = colour orelse @splat(green),
+        };
+        const source = try allocator.dupe([3]u16, pixels);
+        defer allocator.free(source);
+        try warp.cameraCrop(allocator, source, pixels, width, projection);
+        if (shadows) |grid| grid.map = projection;
+    }
+    const requested = enabled(table) orelse return false;
+    return !requested.missingFrom(applied);
 }
 
 fn apply(table: []const u8, pixels: [][3]u16, width: usize) bool {
@@ -280,6 +310,17 @@ fn apply(table: []const u8, pixels: [][3]u16, width: usize) bool {
         }
     }
     return true;
+}
+
+test "Canon disabled corrections do not require readable samples" {
+    var pixels: [4][3]u16 = @splat(@splat(1000));
+    var words: [58]u16 = @splat(0);
+    words[0..2].* = .{ 0x1000, 116 };
+    const table = std.mem.asBytes(&words);
+    try std.testing.expect(try correct(std.testing.allocator, table, &pixels, 2, null, .cr2));
+    words[2] = 1;
+    words[6] = 70;
+    try std.testing.expect(!try correct(std.testing.allocator, table, &pixels, 2, null, .cr2));
 }
 
 test "Canon corrects the corners only with enabled, complete light samples" {
@@ -350,7 +391,7 @@ test "Canon compact CR3 lens scales keep the image circle outside the corners" {
     defer std.testing.allocator.free(pixels);
     for (pixels, 0..) |*p, i| p.* = @splat(@intCast(i % 256));
     const bytes = std.mem.asBytes(&table);
-    _ = try correct(std.testing.allocator, bytes, pixels, 256, null, .cr3);
+    _ = try correct(std.testing.allocator, bytes, pixels, 256, null, .{ .cr3 = false });
     try std.testing.expectEqual(16, pixels[0][1]);
     try std.testing.expectEqual(128, pixels[96 * 256 + 128][1]);
     table[4] = 1;
@@ -363,11 +404,13 @@ test "Canon compact CR3 lens scales keep the image circle outside the corners" {
         table[343 + i] = table[389 + i];
     }
     for (pixels, 0..) |*p, i| p.* = @splat(@intCast((i % 256) * 128));
-    _ = try correct(std.testing.allocator, bytes, pixels, 256, null, .cr3);
+    table[2] = 0;
+    try std.testing.expect(try correct(std.testing.allocator, bytes, pixels, 256, null, .{ .cr3 = false }));
     const edge = pixels[96 * 256 + 12];
     try std.testing.expect(edge[0] < edge[1] and edge[1] < edge[2]);
     table[64] = 81;
     try std.testing.expect(compactPlanes(bytes, distortion(bytes, 256, 192, 160).?) == null);
+    try std.testing.expect(!try correct(std.testing.allocator, bytes, pixels, 256, null, .{ .cr3 = false }));
     table[64] = 61;
     table[392] = 45;
     try std.testing.expect(distortion(bytes, 256, 192, 160) == null);
@@ -389,7 +432,7 @@ test "CR3 lens maps nonuniform distortion knots to the sensor corner" {
     const pixels = try std.testing.allocator.alloc([3]u16, 256 * 192);
     defer std.testing.allocator.free(pixels);
     for (pixels, 0..) |*p, i| p.* = @splat(@intCast(i % 256));
-    _ = try correct(std.testing.allocator, std.mem.asBytes(&table), pixels, 256, null, .cr3);
+    _ = try correct(std.testing.allocator, std.mem.asBytes(&table), pixels, 256, null, .{ .cr3 = false });
     try std.testing.expectEqual(16, pixels[0][1]);
     try std.testing.expectEqual(128, pixels[96 * 256 + 128][1]);
     table[3] = 0;
@@ -409,7 +452,7 @@ test "CR3 lens without a recognised record keeps the corners inside the image ci
         const y = @as(i32, @intCast(i / 256)) - 96;
         p.* = @splat(if (x * x + y * y > 148 * 148) 10 else 2048);
     }
-    _ = try correct(std.testing.allocator, std.mem.asBytes(&table), pixels, 256, null, .cr3);
+    _ = try correct(std.testing.allocator, std.mem.asBytes(&table), pixels, 256, null, .{ .cr3 = false });
     try std.testing.expectEqual(2048, pixels[0][1]);
     try std.testing.expectEqual(2048, pixels[pixels.len - 1][1]);
     // Two dark corners on one edge can just be the foreground.

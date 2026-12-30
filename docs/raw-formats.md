@@ -83,7 +83,7 @@ Use sensor coordinates until lens corrections and the crop are complete. The sam
 | OpcodeList2 | Honour gain maps and supported linear corrections in the active area. |
 | OpcodeList3 | Honour gain, radial vignette and supported rectilinear warps after demosaicing, including optional lens corrections. |
 
-TrimBounds still requires a different crop. Skip unreadable lens corrections, including unsupported warps, and warn under Profile. An absent correction needs no warning.
+TrimBounds still requires a different crop. Skip unreadable lens corrections, including unsupported warps, and warn under Profile. Check the file’s switches after applying the available corrections. An absent or disabled correction needs no warning. Rebuild a preview with a notice from the original so that reopening it keeps the notice.
 
 ## DNG admission and evidence
 

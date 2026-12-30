@@ -280,7 +280,7 @@ struct Inspector: View {
             }
             if rawPhoto, let loaded, loaded.estimatedColour || loaded.lensWarning {
                 VStack(alignment: .leading, spacing: 2) {
-                    if loaded.lensWarning { Text("Lens corrections couldn't be read.") }
+                    if loaded.lensWarning { Text("Some lens corrections weren't applied.") }
                     if loaded.estimatedColour {
                         Text(loaded.estimatedWhiteBalance ? "White balance, colour and exposure are estimated." : "Colour and exposure are estimated.")
                     }

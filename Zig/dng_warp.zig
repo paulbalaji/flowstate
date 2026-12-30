@@ -732,6 +732,8 @@ const LensPolicy = enum { mandatory, zr_profile, capture };
 
 pub fn zrOptics(records: Ifd, policy: LensPolicy) !zr_lens.Lens {
     const d = try records.read(5, 7, 84);
+    // No lens attached. The following tables are placeholders.
+    if (std.mem.startsWith(u8, d, "0100\x00\x01")) return error.MissingTag;
     const ca = try records.read(7, 7, 104);
     const shift = try records.read(8, 7, 24);
     // In the optional mode Lightroom keeps the lateral CA map and
@@ -868,6 +870,9 @@ test "NEF selects the mosaic by tags and validates its own active area" {
     const info = data[258..];
     put(info, 296, 0x00080008, .little);
     put(info, 300, 5504 * 65536 + 8256, .little);
+    info[84] = 0; // No lens attached, with placeholder tables.
+    const absent = try zrLayout(&data, .profile);
+    try std.testing.expect(absent.skipped_lens and !absent.lens_warning);
     info[84] = 1;
     const optional = try zrLayout(&data, .profile);
     try std.testing.expect(!optional.skipped_lens);

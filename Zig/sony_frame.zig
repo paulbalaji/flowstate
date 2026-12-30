@@ -38,22 +38,32 @@ pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: re
     return intermediate;
 }
 
+// The low byte is the camera switch. The upper byte of 0x7031
+// describes the table. 0xff means there are no lens parameters.
+fn enabled(raw: @import("dng_warp.zig").Ifd, tag: u16) bool {
+    if (raw.find(tag + 1) == null) return false;
+    return switch ((raw.scalar(tag) catch return true) & 0xff) {
+        0, 0xff => false,
+        else => true,
+    };
+}
+
 fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, border: usize, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid, warning: *bool) ![][3]u16 {
     const area = input.defaultCrop();
     const w = area[2] + 2 * border;
     const h = area[3] + 2 * border;
-    // A disabled or unknown correction leaves the sensor crop intact.
-    const skip = @import("dng_warp.zig").skipLens;
-    _ = input.curve(0x7032) catch |err| skip(err, warning);
-    const tables = input.lateralCA() catch |err| blk: {
-        if (input.raw.find(0x7035) != null and (input.raw.scalar(0x7034) catch 1) != 0) _ = skip(err, warning);
-        break :blk @as([2][16]i16, @splat(@splat(0)));
+    const Set = @import("lens_corrections.zig").Set;
+    const requested = Set{
+        .vignetting = enabled(input.raw, 0x7031),
+        .chromatic = enabled(input.raw, 0x7034),
+        .distortion = enabled(input.raw, 0x7036),
     };
+    const light = input.curve(0x7032);
+    const ca = input.lateralCA();
+    const tables = ca catch @as([2][16]i16, @splat(@splat(0)));
     var planes = [3]radial.Polynomial{ lateral(tables[0]), .{ 1, 0, 0, 0 }, lateral(tables[1]) };
-    const curve = distortion.embedded(input) catch |err| blk: {
-        if (input.raw.find(0x7037) != null and (input.raw.scalar(0x7036) catch 1) != 0) _ = skip(err, warning);
-        break :blk null;
-    };
+    const shape = distortion.embedded(input);
+    const curve = shape catch null;
     if (curve) |common| {
         planes = .{ distortion.compose(common, planes[0]), common, distortion.compose(common, planes[2]) };
     }
@@ -75,6 +85,11 @@ fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: rend
     };
     try warp.cameraCrop(allocator, frame, camera, w, projection);
     if (shadows) |grid| grid.map = projection;
+    warning.* = requested.missingFrom(.{
+        .vignetting = !std.meta.isError(light),
+        .distortion = !std.meta.isError(shape),
+        .chromatic = !std.meta.isError(ca),
+    });
     return camera;
 }
 
@@ -116,5 +131,19 @@ test "Sony threaded lateral crop matches serial strips with uneven tails and imp
         try std.testing.expectEqualSlices([3]u16, &expected, &actual);
         job.planes[0][0] = 3;
         try std.testing.expectError(error.InvalidWarp, warp.cameraCrop(std.testing.allocator, &source, &actual, w, job));
+    }
+}
+
+test "Sony correction tables require a switch and available parameters" {
+    const tiff = @import("dng_warp.zig");
+    var data: [38]u8 = @splat(0);
+    data[8] = 2;
+    for ([_]u16{ 0x7031, 0x7034, 0x7036 }) |tag| {
+        tiff.field(&data, 22, .little, tag + 1, 8, 1, 0);
+        const base: u16 = if (tag == 0x7031) 256 else 0;
+        for ([_]u16{ 0, 1, 255 }) |setting| {
+            tiff.field(&data, 10, .little, tag, 3, 1, base + setting);
+            try std.testing.expectEqual(setting == 1, enabled(try tiff.Ifd.init(&data, .little, 8), tag));
+        }
     }
 }

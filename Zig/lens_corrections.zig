@@ -9,6 +9,13 @@ pub const Set = extern struct {
     distortion: bool = false,
     vignetting: bool = false,
     chromatic: bool = false,
+
+    // Decide once, after all ways of applying the recorded corrections.
+    pub fn missingFrom(enabled: Set, applied: Set) bool {
+        return (enabled.distortion and !applied.distortion) or
+            (enabled.vignetting and !applied.vignetting) or
+            (enabled.chromatic and !applied.chromatic);
+    }
 };
 
 // Keep in sync with include/lens.h.

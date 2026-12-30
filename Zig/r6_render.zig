@@ -162,6 +162,7 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     };
     @import("warp_probe.zig").cameraCrop(allocator, rgb, pixels, area.width, projection) catch |err| {
         if (err != error.InvalidWarp) return err;
+        file.geometry = geometry.uncorrected;
         projection.planes = geometry.uncorrected.planes;
         // A bad optional displacement must not discard a complete image.
         for (0..area.height) |y| {
@@ -210,7 +211,7 @@ pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel, sha
         const raw = try crx.decodeSensor(allocator, file.planes.?, area.sensor_width, area.sensor_height);
         defer allocator.free(raw);
         try prepareGeneral(allocator, file, area, raw, pixels, shadows);
-        if (!try @import("canon_illumination.zig").correct(allocator, file.illumination, pixels, area.width, shadows, .cr3)) file.cal.lens_warning = true;
+        if (!try @import("canon_illumination.zig").correct(allocator, file.illumination, pixels, area.width, shadows, .{ .cr3 = file.geometry.corrected })) file.cal.lens_warning = true;
         return 0;
     }
     const correction = if (lens) try correctionLens(try cr3.read(data)) else null;

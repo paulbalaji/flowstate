@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Open RAWs with extra or moved metadata or omitted TIFF defaults. Canon files can use the camera name when the model number is missing. Fujifilm files keep their orientation and white balance when the preview has extra JPEG padding.
-- Develop warns under Profile when it cannot read a lens correction. The photo still opens and the warning stays when you return to it.
+- Develop warns under Profile when it skips an enabled lens correction. The photo still opens and the warning stays when you return to it.
 - Import catches damaged RAW colour and crop records that could leave a photo green, washed out or incorrectly framed.
 - Develop two-tile Canon C-RAWs that previously failed to open, including EOS 90D files.
 - Prevent bright colours from turning dark at extreme gains in reduced Canon CR2s.

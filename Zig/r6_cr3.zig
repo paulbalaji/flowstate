@@ -32,14 +32,13 @@ pub fn fromContainer(boxes: container.Container) !Frame {
     const measured = if (camera.calibrated) calibration(camera.levels, neutral, std.mem.bytesAsSlice(u16, boxes.color)) catch return error.DamagedFile else null;
     const lens = std.mem.bytesAsSlice(u16, boxes.lens);
     const map = if (measured == null) fileOptics(boxes) else optics(camera.prime, lens, std.mem.bytesAsSlice(u16, boxes.corrections));
-    const warning = boxes.lens_warning or (std.meta.isError(map) and (lens.len != 0 or boxes.corrections.len != 0));
     var cal = measured orelse return .{
         .general = boxes.layout,
         .illumination = boxes.lens,
         .cal = .{
             .neutral = neutral,
             .estimated_white = camera.neutral == null,
-            .lens_warning = warning,
+            .lens_warning = boxes.lens_warning,
             .levels = camera.levels,
             .rotation = camera.rotation,
             .baseline = try container.exposure(boxes.cmt3),
@@ -51,7 +50,7 @@ pub fn fromContainer(boxes: container.Container) !Frame {
         .calibrated_lens = &.{},
     };
     cal.rotation = camera.rotation;
-    cal.lens_warning = warning;
+    cal.lens_warning = boxes.lens_warning or (std.meta.isError(map) and (lens.len != 0 or boxes.corrections.len != 0));
     return .{
         .cal = cal,
         .geometry = map catch geometry.uncorrected,
