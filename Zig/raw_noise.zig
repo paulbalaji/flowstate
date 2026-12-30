@@ -58,6 +58,33 @@ pub fn measured(body: Body, iso: u32) ?Model {
     return atGain(current.model(), iso);
 }
 
+// Invert the Q3 shot-noise curve for interpolation only. A textured
+// channel can bias the fit, so use the median and require agreement.
+pub fn q3Iso(model: ?Model) u32 {
+    const fit = model orelse return 0;
+    const transition = @import("camera_profiles.zig").cameras.get(.q3).gains[1].iso;
+    const lower = measured(.q3, transition / 2).?.a;
+    const upper = measured(.q3, transition).?.a;
+    var estimates: [3]f64 = undefined;
+    for (&estimates, fit.a, lower, upper) |*iso, a, lo, hi| {
+        const scale: f64 = @floatFromInt(transition);
+        iso.* = scale * if (a <= lo) 0.5 * a / lo else if (a >= hi) a / hi else 0.5 + 0.5 * (a - lo) / (hi - lo);
+        if (!(iso.* > 0) or !std.math.isFinite(iso.*)) return 0;
+    }
+    std.mem.sortUnstable(f64, &estimates, {}, std.sort.asc(f64));
+    if (estimates[2] > 2 * estimates[0]) return 0;
+    return @intFromFloat(@round(std.math.clamp(estimates[1], 100, 100000)));
+}
+
+test "Q3 infers gain from the mosaic on both sides of the gain transition" {
+    for ([_]u32{ 1600, 6400, 12500, 20000, 25000, 50000 }) |iso|
+        try std.testing.expectEqual(iso, q3Iso(measured(.q3, iso)));
+    var disputed = measured(.q3, 25000).?;
+    disputed.a[0] = 0;
+    try std.testing.expectEqual(0, q3Iso(disputed));
+    try std.testing.expectEqual(0, q3Iso(null));
+}
+
 fn atGain(reference: Model, iso: u32) Model {
     return reference.scaled(@splat(@as(f64, @floatFromInt(iso)) / 3200), 1);
 }
@@ -295,6 +322,11 @@ const Patch = struct {
 /// that the frame has lost, so the two means tell.
 pub fn measure(raw: []const u16, frame: []const [3]u16, w: usize, black: u16, white: u16) ?Model {
     var model = estimateMosaic(raw, w, black, white) orelse return null;
+    measureLift(&model, raw, frame, w, black, white);
+    return model;
+}
+
+pub fn measureLift(model: *Model, raw: []const u16, frame: []const [3]u16, w: usize, black: u16, white: u16) void {
     const grid = 32;
     const side = 32;
     const h = raw.len / w;
@@ -329,7 +361,6 @@ pub fn measure(raw: []const u16, frame: []const [3]u16, w: usize, black: u16, wh
     for (&model.lift, cut, left) |*v, c, l| {
         if (c > 0) v.* = std.math.clamp(l / c, 0, 1.5);
     }
-    return model;
 }
 
 /// Measure an RGGB mosaic before anything interpolates it. Flat patches

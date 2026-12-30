@@ -4,6 +4,7 @@ const std = @import("std");
 const pages = @import("pages.zig");
 const mosaic = @import("q3_mosaic.zig");
 const bayer = @import("bayer.zig");
+const raw_noise = @import("raw_noise.zig");
 const dng = @import("dng_warp.zig");
 const warp = @import("warp_probe.zig");
 const wb = @import("dcp_neutral.zig");
@@ -43,7 +44,7 @@ pub fn cameraFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool
     return decodeFrame(allocator, data, rotated, neutral, false, .{}, null, null);
 }
 
-pub fn relativeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, neutral: [3]f64, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
+pub fn relativeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, neutral: [3]f64, noise: bayer.Q3Noise, model: ?*?raw_noise.Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
     return decodeFrame(allocator, data, rotated, neutral, true, noise, model, shadows);
 }
 
@@ -118,7 +119,7 @@ pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, red:
     for (patches.items) |patch| raw[patch.index] = patch.value;
 }
 
-fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, neutral: [3]f64, comptime relative: bool, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
+fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, neutral: [3]f64, comptime relative: bool, noise: bayer.Q3Noise, model: ?*?raw_noise.Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
     const frame = try pages.buffer(allocator, Camera, width * height);
     errdefer pages.discard(allocator, frame);
     {
@@ -130,11 +131,19 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
             _ = try dng.q3Calibration(data);
             try repairDefects(allocator, raw, width);
         }
+        var settings = noise;
+        if (model) |m| {
+            m.* = raw_noise.estimateMosaic(raw, width, 512, 16383);
+            if (noise.iso == 0 and noise.colour) {
+                settings.iso = raw_noise.q3Iso(m.*);
+                settings.low_iso_colour = settings.iso >= 100 and settings.iso <= 500;
+            }
+        }
         if (relative)
-            try bayer.q3Relative(raw, width, height, frame, neutral, noise)
+            try bayer.q3Relative(raw, width, height, frame, neutral, settings)
         else
             try bayer.demosaic(raw, width, height, frame, neutral);
-        if (model) |m| m.* = @import("raw_noise.zig").measure(raw, frame, width, 512, 16383);
+        if (model) |m| if (m.*) |*sample| raw_noise.measureLift(sample, raw, frame, width, 512, 16383);
     }
     if (!rotated) return frame;
 

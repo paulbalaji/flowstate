@@ -106,6 +106,7 @@ int32_t sg_raw_reference_reduce(const sg_raw_frame *source, size_t width, size_t
 int32_t sg_raw_meter_area(const sg_raw_frame *source, const sg_develop_settings *settings,
                           const double sides[4], sg_raw_frame **out, size_t size[2]);
 bool sg_raw_lens_warning(const sg_raw_frame *frame);
+bool sg_raw_missing_iso(const sg_raw_frame *frame);
 bool sg_raw_estimated(const sg_raw_frame *frame);
 bool sg_raw_estimated_white(const sg_raw_frame *frame);
 const char *sg_raw_camera(const sg_raw_frame *frame);

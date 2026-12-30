@@ -85,6 +85,9 @@ Use sensor coordinates until lens corrections and the crop are complete. The sam
 
 TrimBounds still requires a different crop. Skip unreadable lens corrections, including unsupported warps, and warn under Profile. Check the file’s switches after applying the available corrections. An absent or disabled correction needs no warning. Rebuild a preview with a notice from the original so that reopening it keeps the notice.
 
+Ignore unused TIFF fields without following their pointers. Compression defaults to uncompressed (TIFF 6.0, pp. 30 to 31). A compressed stream still needs its compression tag.
+For a Q3 without ISO, invert the measured shot-noise curve before interpolation. Prefer the file’s noise profile to a fit from the mosaic. Use the median across channels if the estimates agree within one stop. Otherwise keep the unknown sensitivity. Develop flags the missing ISO in either case.
+
 ## DNG admission and evidence
 
 The existing checked readers take precedence. If none recognises a layout, `sg_raw_prepare` can use `Zig/dng_reader.zig` for a DNG with one full-size image. The seven earlier camera models cannot retry through this reader. The original α7 calibration applies only to ARW, so a DNG naming the ILCE-7 uses the general reader. The saved preview header lacks the full calibration, so generic DNGs bypass that cache. The returned handle owns its samples and calibration. Develop and export share the built-in profile stages. No external camera profile, sensitivity-based exposure correction or substitute preview is used.

@@ -73,6 +73,7 @@ pub const Prepared = struct {
     camera_profile: ?Profile = null,
     // File exposure may be explicitly zero. Only the reader knows.
     lens_warning: bool = false,
+    missing_iso: bool = false,
     estimated_start: bool = false,
     estimated_white: bool = false,
     estimated_profile: bool = false,
@@ -533,6 +534,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         frame.* = .{
             .model = .q3,
             .lens_warning = grid.lens_warning,
+            .missing_iso = iso == 0,
             .camera_profile = cal.profile,
             .noise = cal.noise,
             .rotation = rotation,
@@ -540,12 +542,19 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .height = h,
             .neutral = cal.neutral,
             .baseline = 0,
-            .iso = iso,
+            .iso = if (iso == 0) raw_noise.q3Iso(cal.noise) else iso,
         };
-        const colour = sdr.q3Noise(if (options.srgb) .srgb else if (options.imported) .imported else .prophoto, !options.srgb, if (options.srgb) 0 else iso, true);
-        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour, frame.unmeasured(), sensor) catch |err| return cameraFailure(err, 5);
+        const infer = frame.missing_iso and cal.noise == null;
+        const model = if (infer) &frame.noise else frame.unmeasured();
+        const colour = sdr.q3Noise(if (options.srgb) .srgb else if (options.imported) .imported else .prophoto, !options.srgb, if (options.srgb) 0 else frame.iso, true);
+        frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour, model, sensor) catch |err| return cameraFailure(err, 5);
+        if (infer) {
+            frame.iso = raw_noise.q3Iso(frame.noise);
+            // Use the same low-gain noise treatment as a tagged picture.
+            if (frame.iso < raw_noise.minimum_measured_iso) frame.noise = null;
+        }
         if (options.imported or options.srgb) return 0;
-        if (!colour.low_iso_colour and bayer.isoStrength(iso) == 0) return 0;
+        if (!(frame.iso >= 100 and frame.iso <= 500) and bayer.isoStrength(frame.iso) == 0) return 0;
     }
     // Only reference profiles can request another interpolation.
     if (!options.built_in) destination.?.raw = allocator.dupe(u8, data) catch return 5;
@@ -705,6 +714,10 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
 
 pub export fn sg_raw_lens_warning(frame: *const Prepared) bool {
     return frame.lens_warning;
+}
+
+pub export fn sg_raw_missing_iso(frame: *const Prepared) bool {
+    return frame.missing_iso;
 }
 
 pub export fn sg_raw_estimated(frame: *const Prepared) bool {
@@ -2394,6 +2407,7 @@ test "GR III and Q3 with unknown sensitivity still decode the sensor pattern" {
         var h: usize = 0;
         try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, null, &slot, &w, &h));
         defer sg_raw_release(slot);
+        try std.testing.expectEqual(q3, sg_raw_missing_iso(slot.?));
         try std.testing.expectEqual(0, slot.?.iso);
         const pixels = slot.?.pixels(slot.?.colour);
         for (pixels) |pixel| {

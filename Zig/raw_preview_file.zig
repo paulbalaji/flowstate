@@ -131,7 +131,7 @@ const Codec = struct {
 
 pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_height: usize, buffer: ?[*]u8, size: usize) usize {
     // A restored frame must carry every notice shown under Profile.
-    if (raw.sg_raw_estimated(f) or f.lens_warning) return 0;
+    if (raw.sg_raw_estimated(f) or f.lens_warning or f.missing_iso) return 0;
     // This header cannot represent arbitrary illuminants or camera calibration.
     if (f.model == .dng) return 0;
     if (!f.reduced or !f.input.built_in or f.source != null or native_width > 65535 or native_height > 65535) return 0;
@@ -282,7 +282,7 @@ test "a stored reduction preserves alternating saturated colours and half-turn o
         .baseline = 0,
         .colour = .{ .averages = &pixels },
     };
-    inline for (.{ "estimated_white", "estimated_start", "estimated_profile", "lens_warning" }) |notice| {
+    inline for (.{ "estimated_white", "estimated_start", "estimated_profile", "lens_warning", "missing_iso" }) |notice| {
         var flagged = frame;
         @field(flagged, notice) = true;
         try t.expectEqual(0, sg_raw_store(&flagged, 4096, 4, null, 0));
