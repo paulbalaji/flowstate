@@ -686,26 +686,30 @@ struct Workspace: View {
     }
 
     func toolbar(_ layout: WorkspaceLayout) -> some View {
-        let spacing: CGFloat = layout.compactToolbar ? 2 : 4
+        let compact = !single && layout.compactToolbar
+        let spacing: CGFloat = compact ? 0 : layout.compactToolbar ? 2 : 4
+        let icon: CGFloat = compact ? 24 : 28
+        let inset: CGFloat = compact ? 1 : 6
+        let edge: CGFloat = compact ? 0 : appearance.frame.edge
         return HStack(spacing: spacing) {
             HStack(spacing: spacing) {
                 Button { lib.send(.grid) } label: { Glyph(.grid) }
-                    .buttonStyle(ToolButtonStyle(active: !single)).help("Grid (G)").accessibilityLabel("Grid")
+                    .buttonStyle(ToolButtonStyle(active: !single, width: icon)).help("Grid (G)").accessibilityLabel("Grid")
                 Button {
                     if lib.compare { lib.send(.compare) }
                     else if !lib.develop { lib.send(.loupe) }
                     else if lib.before { lib.send(.before) }
                     else if state.zoom != 0 { lib.zoom(0) }
                 } label: { Glyph(.photo) }
-                    .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe").disabled(lib.current == nil)
+                    .buttonStyle(ToolButtonStyle(active: single && !lib.compare, width: icon)).help("Loupe").accessibilityLabel("Loupe").disabled(lib.current == nil)
                 if !lib.develop {
                     if !lib.personal.presets.isEmpty || !lib.presets.isEmpty {
                         Button("Try") { lib.tryPreset() }
-                            .buttonStyle(ToolButtonStyle(word: true, width: 35))
+                            .buttonStyle(ToolButtonStyle(word: true, width: compact ? 26 : 35))
                             .help("Try a preset on the selection").disabled(!lib.canTryPreset)
                     }
                     Button("Compare") { lib.send(.comparePhotos) }
-                        .buttonStyle(ToolButtonStyle(word: true, width: 62))
+                        .buttonStyle(ToolButtonStyle(word: true, width: compact ? 58 : 62))
                         .help(lib.incoming?.copied == false && !lib.canComparePhotos
                               ? "Available when these photos have been added." : "Compare photos (C)")
                         .disabled(!lib.canComparePhotos)
@@ -719,16 +723,17 @@ struct Workspace: View {
                             .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil)).help("Show the photo without your edits" + (lib.develop ? " (\\)" : ""))
                     }
                 } else {
-                    if !layout.compactToolbar { Text("Sort").foregroundStyle(appearance.caption).padding(.leading, 6) }
+                    Text("Sort").foregroundStyle(appearance.caption).fixedSize()
+                        .padding(compact ? .trailing : .leading, compact ? 3 : 6)
                     StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
-                        .frame(width: 122)
+                        .frame(width: compact ? 108 : 122)
                     if !layout.compactToolbar {
                         Button { lib.sheet = .statistics } label: { Image(systemName: "chart.bar.xaxis").font(.system(size: 13)) }
                             .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting statistics")
                     }
                 }
             }
-            .padding(.leading, 6).padding(.trailing, appearance.frame.edge)
+            .padding(.leading, inset).padding(.trailing, edge)
             .frame(height: layout.toolbarHeight)
             .modifier(PanelSurface(appearance: appearance))
             Spacer(minLength: single ? nil : 0)
@@ -745,16 +750,17 @@ struct Workspace: View {
                 } else {
                     DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
                                 neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true, unit: "points")
-                        .frame(minWidth: 40, maxWidth: layout.thumbnailRail).help("Thumbnail size")
+                        .frame(minWidth: 30, maxWidth: layout.thumbnailRail)
+                        .padding(.leading, compact ? 3 : 0).help("Thumbnail size")
                 }
                 Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel").accessibilityValue(state.sidebar ? "Shown" : "Hidden")
                 Button { lib.send(.inspector) } label: { Glyph(.rightPanel) }.help("Right panel (F8)").accessibilityLabel("Right panel").accessibilityValue(state.inspector ? "Shown" : "Hidden")
             }
-            .padding(.leading, appearance.frame.edge).padding(.trailing, 6)
+            .padding(.leading, edge).padding(.trailing, inset)
             .frame(height: layout.toolbarHeight)
             .modifier(PanelSurface(appearance: appearance))
         }
-        .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small)
+        .buttonStyle(ToolButtonStyle(width: icon)).font(.system(size: Style.body)).controlSize(.small)
         .background {
             if appearance == .dark { Color.panel }
         }
