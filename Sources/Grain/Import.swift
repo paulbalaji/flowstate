@@ -372,7 +372,7 @@ extension Imaging {
             image = tile
             try Task.checkCancellation()
         } else if Self.raw.contains(ext) {
-            let frame = try EngineFrame(bytes)
+            let frame = try EngineFrame.forImport(bytes)
             if developedSize {
                 // Store the sensor dimensions and the turn separately.
                 let turn = Int(sg_dng_orientation(frame.handle))

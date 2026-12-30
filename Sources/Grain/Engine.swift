@@ -133,15 +133,25 @@ package final class EngineFrame: @unchecked Sendable {
         let frame = try EngineFrame(raw)
         try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
         let masks = try prepared ?? imaging.brushMasks(edits, on: frame)
-        let colour = edits.rawColour
-        if colour.amount > 0 {
-            try Task.checkCancellation()
-            let result = sg_raw_export_colour(frame.handle, colour.amount, colour.detail, colour.smoothness)
-            if result == SG_RAW_GRAPHICS_FAILURE { throw graphicsFailure() }
-            guard result == 0 else { throw Failure("Could not reduce colour noise in this RAW photo.") }
-            frame.colour = colour
-        }
+        try frame.filterInPlace(edits.rawColour)
         return (frame, masks)
+    }
+
+    // A high ISO import develops at full size before reduction. Its private
+    // frame can give up the original samples once Colour Noise is applied.
+    static func forImport(_ raw: Data) throws -> EngineFrame {
+        let frame = try EngineFrame(raw)
+        if frame.needsFit { try frame.filterInPlace(Edits.rawDefaults.rawColour) }
+        return frame
+    }
+
+    private func filterInPlace(_ next: RawColour) throws {
+        guard next.amount > 0 else { return }
+        try Task.checkCancellation()
+        let result = sg_raw_export_colour(handle, next.amount, next.detail, next.smoothness)
+        if result == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
+        guard result == 0 else { throw Failure("Could not reduce colour noise in this RAW photo.") }
+        colour = next
     }
 
     private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int, filtered: RawColour? = nil,
