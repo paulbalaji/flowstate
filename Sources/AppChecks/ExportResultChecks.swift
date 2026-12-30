@@ -15,10 +15,12 @@ private func greyDNG(_ level: UInt16) throws -> Data {
     return file
 }
 
+enum ExportResultRun: String { case formats, conflicts }
+
 /// The mark on a photo, the summary and VoiceOver say what a look into the folder shows.
-@MainActor func checkExportResults(_ root: URL) throws -> Bool {
+@MainActor func checkExportResults(_ root: URL, _ run: ExportResultRun) throws -> Bool {
     guard hasSession else { return false }
-    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "ExportResults", directoryHint: .isDirectory)
+    let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "ExportResults " + run.rawValue, directoryHint: .isDirectory)
     try manager.createDirectory(at: base, withIntermediateDirectories: true)
     func finished<T: Sendable>(_ failure: String, _ work: @escaping @MainActor () async throws -> T) throws -> T {
         var result: Result<T, Error>?
@@ -117,11 +119,18 @@ private func greyDNG(_ level: UInt16) throws -> Data {
 
     let items: [(String, Item)] = [("JPEG only", ([only], "only")), ("RAW and JPEG", ([jpeg, raw], "pair")),
                                    ("RAW only", ([solo], "solo")), ("virtual copy", ([copy], "solo"))]
-    for format in [ExportFormat.jpeg, .raw, .both] {
-        for (name, item) in items { try check(name, [item], format, to: folder("\(name) \(format.rawValue)")) }
-        // Again into the same folder. Every file there is an earlier export and makes way.
-        try check("RAW and JPEG again", [items[1].1], format, to: folder("RAW and JPEG \(format.rawValue)"))
-        try check("a mixed shoot", items.map { $0.0 == "virtual copy" ? ([copy], "solo-2") : $0.1 }, format, to: folder("Mixed \(format.rawValue)"))
+    func result() throws -> Bool {
+        if !problems.isEmpty { throw Failure("\(problems.count) wrong\n" + problems.joined(separator: "\n")) }
+        return true
+    }
+    if run == .formats {
+        for format in [ExportFormat.jpeg, .raw, .both] {
+            for (name, item) in items { try check(name, [item], format, to: folder("\(name) \(format.rawValue)")) }
+            // Again into the same folder. Every file there is an earlier export and makes way.
+            try check("RAW and JPEG again", [items[1].1], format, to: folder("RAW and JPEG \(format.rawValue)"))
+            try check("a mixed shoot", items.map { $0.0 == "virtual copy" ? ([copy], "solo-2") : $0.1 }, format, to: folder("Mixed \(format.rawValue)"))
+        }
+        return try result()
     }
 
     // Replace with one of the two files protected, then with both.
@@ -169,6 +178,5 @@ private func greyDNG(_ level: UInt16) throws -> Data {
     if try files(stopped).keys.sorted() != ["pair.jpg"] || outcome.description != "JPEG exported, RAW cancelled" {
         problems.append("Stop after \(try files(stopped).keys.sorted()): the mark says \(outcome.description)")
     }
-    if !problems.isEmpty { throw Failure("\(problems.count) wrong\n" + problems.joined(separator: "\n")) }
-    return true
+    return try result()
 }

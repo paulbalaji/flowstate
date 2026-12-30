@@ -869,7 +869,7 @@ func mirroredJPEG(_ jpeg: Data) throws -> Data {
 }
 
 enum TransformRun: String {
-    case settings = "Transform settings", versions = "Transform versions"
+    case settings = "Transform settings", presets = "Transform presets", versions = "Transform versions"
 }
 
 @MainActor func checkTransformTransfers(_ projects: Projects, _ run: TransformRun) throws {
@@ -941,13 +941,13 @@ enum TransformRun: String {
     if !stage.spoken.contains(full.name) { try stage.click("Presets") }
     try waitFor("No tilt preset") { stage.spoken.contains(full.name) }
     enum Route: CaseIterable {
-        // Exercise the menu before Try temporarily takes over ⌘Z.
         case saved, scale, xmp, paste, sync, menu, previous, crop, savedTrial, trial, cropTrial, turn, turnInCrop
         case snapshot, copy, autoSync, catalogue
 
         var run: TransformRun {
             switch self {
-            case .saved, .scale, .xmp, .paste, .sync, .menu, .crop, .savedTrial, .trial, .cropTrial: .settings
+            case .scale, .paste, .sync, .menu: .settings
+            case .saved, .xmp, .crop, .savedTrial, .trial, .cropTrial: .presets
             case .previous, .turn, .turnInCrop, .snapshot, .copy, .autoSync, .catalogue: .versions
             }
         }

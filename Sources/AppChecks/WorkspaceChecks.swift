@@ -403,7 +403,8 @@ private let longerChecks = [
 
 /// Takes as long on GitHub as what comes before it. No check needs what another one leaves behind.
 @MainActor private func checkSecondPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
-    check("Transform keeps each recipient’s crop through presets, Try, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
+    check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
+    check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
     check("Transform keeps each recipient’s crop through versions, turns, Auto Sync and import") { try checkAppMenu(root, transform: .versions) }
     check("Tab and the next key reach Import and Save Preset on first and later visits") { try checkOpeningKeys(root) }
     check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
@@ -429,7 +430,8 @@ private let longerChecks = [
         return true
     }
     check("marks for photos an export did not write") { try checkExportMarks(root) }
-    check("export marks, the summary and VoiceOver say what is in the folder") { try checkExportResults(root) }
+    check("export marks, the summary and VoiceOver match each format") { try checkExportResults(root, .formats) }
+    check("export marks match the folder after Replace, Try Again and Stop") { try checkExportResults(root, .conflicts) }
     check("After export keeps the chosen app in settings and presets") { try checkAfterExport() }
     check("Return exports from Develop with the name on screen and keeps zoom") { try checkQuickExport(root) }
     check("Original RAW keeps both copies unchanged, Escape saves nothing and Replace keeps the previous file without a Trash") { try checkRawExport(root) }
