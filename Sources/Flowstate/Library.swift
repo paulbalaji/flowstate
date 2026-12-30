@@ -534,8 +534,12 @@ final class Library {
         }
         let unread = session.items.indices.filter { session.plan[$0].skip == .unread && !session.excluded.contains(session.items[$0].id) }
         if !unread.isEmpty { readOrientation(of: unread.map { session.items[$0] }) }
+        let applied = session.excluded.isEmpty
+            ? session.transformNotice ?? "Applied \(preset.name) to \(photoCountLabel(changes.count))."
+            : "Applied to \(changes.count.formatted()) of \(session.items.count.formatted()) · \(session.excluded.count.formatted()) left out"
+                + (session.transformNotice.map { " · " + $0 } ?? "")
         reportSkipped(session.count(.offline, .unreadable), unread: unread.count,
-                      after: session.transformNotice ?? "Applied \(preset.name) to \(photoCountLabel(changes.count)).")
+                      after: applied)
         appliedTrial = session
         endTrial()
         Task { [weak self] in

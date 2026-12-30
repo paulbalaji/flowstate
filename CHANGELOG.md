@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- After **Try**, the status bar says how many photos you left out.
 - Import highlights the selected mode, **Add** or **Copy**.
 - **Discard and close** in Export makes it clear that leaving this way discards the draft settings.
 - The name field in **New Smart Collection from Filters** shows its full focus ring.
