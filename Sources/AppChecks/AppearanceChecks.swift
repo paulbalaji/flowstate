@@ -188,7 +188,7 @@ private extension Drawing {
             for (name, place, least, everywhere) in places {
                 let found = drawing.contrast(in: place, everywhere: everywhere)
                 // Some buttons only show under the pointer.
-                if found < least, found > 1.2 {
+                if found < least, everywhere || found > 1.2 {
                     failures.append(String(format: "%.2f to 1 in \(current.rawValue) on \(photo.name), \(around.option.rawValue), \(page): \(name)", found))
                 }
             }
