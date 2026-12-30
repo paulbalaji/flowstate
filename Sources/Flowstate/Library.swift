@@ -1487,7 +1487,7 @@ final class Library {
     func refresh() {
         // Never expose the previous grid to Select All while text is pending.
         visible = searchPending ? model.hideAll() : VisiblePhotos(photos, slots: query().slots)
-        visiblePairs = visible.count == photos.count ? folders.pairs.count : folders.pairs.count {
+        visiblePairs = visible.count == photos.count ? folders.pairs.count : folders.pairs.values.count {
             model.find($0.raw, visible: true) != nil && model.find($0.jpeg, visible: true) != nil
         }
         // Compare can keep judging a photo after a mark filters it out, but not after Undo puts it into a closed stack.

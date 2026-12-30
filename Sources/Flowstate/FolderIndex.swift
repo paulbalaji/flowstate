@@ -27,7 +27,10 @@ struct FolderIndex {
     private var positions = [PathKey: Int]()
     private var expanded = Set<PathKey>()
 
-    private(set) var pairs = [(raw: Photo.ID, jpeg: Photo.ID)]()
+    // Copy appends to the index in batches. Only revisit a stem when another file joins it.
+    private enum Stem { case single(Int), multiple }
+    private var stems = [PathKey: Stem]()
+    private(set) var pairs = [PathKey: (raw: Photo.ID, jpeg: Photo.ID)]()
 
     var indexedCount: Int { slotGroups.count }
 
@@ -48,8 +51,11 @@ struct FolderIndex {
             slotGroups.removeAll(keepingCapacity: true)
             groups.removeAll(keepingCapacity: true)
             counts.removeAll(keepingCapacity: true)
+            stems.removeAll(keepingCapacity: true)
+            pairs.removeAll(keepingCapacity: true)
         }
-        for photo in photos.dropFirst(indexedCount) {
+        for slot in photos.indices.dropFirst(indexedCount) {
+            let photo = photos[slot]
             let bytes = photo.url.path.utf8
             let slash = bytes.lastIndex(of: 47) ?? bytes.startIndex
             let path = PathKey(slash == bytes.startIndex ? "/" : String(decoding: bytes[..<slash], as: UTF8.self))
@@ -60,17 +66,19 @@ struct FolderIndex {
             }
             slotGroups.append(group)
             counts[group] += 1
-        }
-
-        // Count the same originals as Import, without opening any files on a sleeping drive.
-        // Virtual copies keep their own place, even when their master has a partner.
-        var shots = counts
-        pairs.removeAll(keepingCapacity: true)
-        if photos.contains(where: { $0.isRaw }), photos.contains(where: { ["JPG", "JPEG"].contains($0.format) }) {
-            let listing = ImportedPhotos.Listing(review: photos.compactMap { $0.virtualCopy == nil ? $0.url : nil })
-            for (raw, jpeg) in listing.jpeg {
-                pairs.append((PathKey(raw.path), PathKey(jpeg.path)))
-                if let group = groups[PathKey(raw.deletingLastPathComponent().path)] { shots[group] -= 1 }
+            guard photo.virtualCopy == nil else { continue }
+            let stem = PathKey(photo.url.deletingPathExtension().path)
+            switch stems[stem] {
+            case nil: stems[stem] = .single(slot)
+            case .single(let other):
+                stems[stem] = .multiple
+                if let pair = ImportedPhotos.pair([photos[other].url, photo.url]) {
+                    pairs[stem] = (PathKey(pair.raw.path), PathKey(pair.jpeg.path))
+                    counts[group] -= 1
+                }
+            case .multiple:
+                // Three files with the same stem are ambiguous, just as in Import.
+                if pairs.removeValue(forKey: stem) != nil { counts[group] += 1 }
             }
         }
 
@@ -88,7 +96,7 @@ struct FolderIndex {
             guard path.first == UInt8(ascii: "/"), !path.contains(0) else { continue }
             if path.count > 1 && path.dropFirst().split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
                 .contains(where: { $0.isEmpty || $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8) }) { continue }
-            inputs.append(sg_folder_input(offset: bytes.count, length: item.path.count, direct: shots[item.group]))
+            inputs.append(sg_folder_input(offset: bytes.count, length: item.path.count, direct: counts[item.group]))
             bytes.append(contentsOf: item.path)
         }
         let size = sg_folder_tree(bytes, bytes.count, inputs, inputs.count, nil, 0)
