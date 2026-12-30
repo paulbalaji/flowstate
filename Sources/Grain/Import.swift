@@ -1077,10 +1077,13 @@ package actor ImportBatch {
     package func forOpening(_ items: [Original],
                             visit: @MainActor @Sendable (Int, Original) async throws -> Bool) async rethrows {
         guard let first = items.first, try await visit(0, first) else { return }
+        let remaining = items.dropFirst()
         guard destination != nil, engine.memory >= 24 << 30, items.count > 2,
-              items.dropFirst().allSatisfy({
-                  $0.stamp.identity.device == first.stamp.identity.device && $0.stamp.size <= 128 << 20 &&
-                  Imaging.raw.contains($0.url.pathExtension.lowercased())
+              remaining.contains(where: { Imaging.raw.contains($0.url.pathExtension.lowercased()) }),
+              remaining.allSatisfy({ item in
+                  let ext = item.url.pathExtension.lowercased()
+                  return item.stamp.identity.device == first.stamp.identity.device && item.stamp.size <= 128 << 20 &&
+                      (Imaging.raw.contains(ext) || ext == "jpg" || ext == "jpeg")
               }), Imaging.internalDrive(first.url) else {
             for i in items.indices.dropFirst() {
                 guard try await visit(i, items[i]) else { return }
@@ -1113,9 +1116,11 @@ package actor ImportBatch {
     }
 
     private func prepare(_ item: Original, using reader: Imaging) async -> Original {
-        // No dimensions until the read. Allow a 64 MP frame at the
-        // same 32 bytes per pixel as Loupe, plus the original.
-        let release = await PhotoBudget.start(.importing, bytes: 64_000_000 * 32 + UInt64(item.stamp.size), memory: engine.memory)
+        // A JPEG beside a RAW can be larger than the 64 MP RAW allowance.
+        let raw = Imaging.raw.contains(item.url.pathExtension.lowercased())
+        let pixels = raw ? 64e6 : max(64e6, await Imaging.headerPixels(item.url) ?? 0)
+        let bytes = UInt64(min(12e9, pixels * 32 + Double(item.stamp.size)))
+        let release = await PhotoBudget.start(.importing, bytes: bytes, memory: engine.memory)
         defer { release() }
         var copy = item
         do {

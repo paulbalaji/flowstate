@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - **Masks** sit in a row above their sliders, leaving the photo clear. Point at a thumbnail to see the area it covers. At **Fit**, drag on the photo to draw your first linear gradient.
-- **Copy** opens a card’s RAW photos faster on the internal drive of Macs with at least 24 GB of memory. The first and last photos open faster in Develop too.
+- **Copy** opens RAW photos faster on the internal drive of Macs with at least 24 GB of memory, even when the card includes JPEGs. The first and last photos open faster in Develop too.
 - **Import** shows a RAW and JPEG pair as one photo with one tick. If the project already has one file, **Add** brings in the other.
 - Photos in **Import** and **Try** grow to fill each row, with more room for filenames.
 - **Import** shows **Choose files or folders…** once and names the drive you’re waiting for.
