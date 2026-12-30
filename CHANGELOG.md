@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Grid and the filmstrip select photos on mouse down. Holding a ⌘-click works, and you can still drag several selected photos into a collection.
+
 ## [0.11.1] - 2026-12-30
 
 [See what changed in 0.11.1](https://flowstate.rocks/blog/0-11-1/)

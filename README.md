@@ -152,6 +152,8 @@ Switching back to a folder restores **Add** unless you chose Copy for folders. F
 
 ### Check focus and compare photos
 
+In Grid and the filmstrip, press to select a photo, ⌘-click to add or remove one and ⇧-click to select a range. Press on one of several selected photos to drag them together into a collection. Release without dragging to select just that photo.
+
 Sort by import order, capture time or highest rating. Filter by rating, camera, lens, exposure or time. Press ⌘N in Library to make a collection from the selection, or save the search as a smart collection.
 
 In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after dragging to see the detail in a tight crop. From 0.8.0, uncropped high ISO RAWs can appear sooner in Develop while finer detail fades in. With clipping warnings or Reduce Motion on, the opening preview stays until the finer detail is ready. At 100%, one photo pixel fills one screen pixel, including on Retina. Click to zoom in on a detail, then drag to pan. From 0.8.0, on Macs with at least 16 GB of memory, nearby detail appears faster as you pan at 100% after an edit, including a gradient. With 24 GB or more, this can extend across the photo and work with Brush and Subject masks too. Z or Space switches between the last two sizes. The same area stays in view when you step through photos or switch between Loupe and Develop. Reconnect offline originals to check focus.

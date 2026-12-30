@@ -310,6 +310,7 @@ struct Workspace: View {
     @Environment(\.undoManager) private var undo
     @AccessibilityFocusState private var readingError: Bool
     @ViewState private var tabbing = false
+    @ViewState private var collapseOnRelease: Photo.ID?
     @ViewState private var undoCancels = false
     @ViewState private var stageSize = CGSize.zero
     @Environment(\.workspaceAppearance) private var choice
@@ -1196,12 +1197,20 @@ struct Workspace: View {
     func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View, @ViewBuilder count: () -> some View) -> some View {
         let opens = lib.canStack && lib.stack(item.id)?.partial == false
         return content().overlay(alignment: .topLeading) { if !opens { count() } }.contentShape(Rectangle())
-        // By the time SwiftUI handles a queued click, Command or Shift may have changed.
-        .onTapGesture {
-            let same = lib.current == item.id, event = NSApp.currentEvent
-            lib.select(item, modifiers: event?.modifierFlags ?? [])
-            if same, !lib.develop, lib.current == item.id, let event,
-               event.type == .leftMouseUp, event.clickCount == 2 { lib.send(.loupe) }
+        // Let the collection drag take the whole selection. A plain click on one of those
+        // photos narrows it only at release. Take the modifiers from the press either way.
+        // Observe the press without recognising a gesture ahead of the system drag.
+        .onLongPressGesture(minimumDuration: .infinity, perform: {}) { down in
+            guard let event = NSApp.currentEvent else { return }
+            if down, event.type == .leftMouseDown {
+                let modifiers = event.modifierFlags
+                let waits = modifiers.isDisjoint(with: [.command, .shift]) && lib.selected.count > 1 && lib.selected.contains(item.id)
+                collapseOnRelease = waits ? item.id : nil
+                if !waits { lib.select(item, modifiers: modifiers) }
+            } else if !down, event.type == .leftMouseUp {
+                if collapseOnRelease == item.id { lib.select(item) }
+                if !lib.develop, lib.current == item.id, event.clickCount == 2 { lib.send(.loupe) }
+            }
         }
         .overlay(alignment: .topLeading) { if opens { count() } }
         .draggable(CollectionItem(id: item.id, url: item.url))
