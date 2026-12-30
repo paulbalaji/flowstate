@@ -86,6 +86,7 @@ pub const Prepared = struct {
     source: ?*const Prepared = null,
     meter: tone.Meter = .{},
     he_iso: u16 = 0,
+    reduced_raw: bool = false,
     sony_detail: bool = false,
     sony_mono: bool = true,
     full_long_edge: usize = 0,
@@ -237,6 +238,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .width = w,
             .height = h,
             .neutral = input.neutral,
+            .reduced_raw = input.reduced != null,
             .baseline = if (input.reduced != null) 0.20 else 0.35,
             .rotation = (Rotation.fromTag(input.orientation) catch unreachable).afterPortrait(),
             .iso = input.iso,
@@ -365,6 +367,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .height = input.rotation.size(input.area[2], input.area[3])[1],
             .neutral = input.neutral,
             .baseline = if (input.profile) |p| p.baseline(input.iso) else sdr.sony_baseline,
+            .reduced_raw = input.layout == .reduced,
             .sony_detail = input.supportsDetail(),
             .sony_mono = input.controlled() and mode == .directional,
             .iso = input.iso,
@@ -543,6 +546,22 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
         };
         if (frame.chroma_calibration) |*cal| {
             const width, const height = frame.rotation.size(frame.width, frame.height);
+            // Finish the Bayer colour estimate once the lens has aligned
+            // the channels. No profile, metering or colour edits yet.
+            if (!frame.reduced_raw and !frame.linearPhone() and !(frame.model == .dng and frame.model.dng == .linear)) {
+                const ratios = @import("bayer_colour.zig");
+                const params = ratios.Sensor{
+                    .weights = cal.weights,
+                    .shot = cal.shot[1],
+                    .read = cal.read[1],
+                    .red = @floatCast(frame.neutral[0]),
+                    .blue = @floatCast(frame.neutral[2]),
+                };
+                ratios.finish(frame.pixels(frame.colour), width, params) catch |err| {
+                    sg_raw_release(frame);
+                    return cameraFailure(err, 5);
+                };
+            }
             signed.finish(allocator, grid, cal, width, height) catch {
                 sg_raw_release(frame);
                 return 5;
