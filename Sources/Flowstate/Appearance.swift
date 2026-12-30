@@ -133,7 +133,7 @@ struct WorkspaceLight: View {
     let still: WorkspaceStill
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
-    @ViewState private var light: CGImage?
+    @ViewState private var light: (picture: Picture, image: CGImage)?
 
     private struct Sample: Equatable {
         let picture: Picture?
@@ -163,9 +163,9 @@ struct WorkspaceLight: View {
                     let stage = shell ? window : source.stage.map { area[$0] } ?? window
                     let sample = Sample(picture: picture, size: area.size, stage: stage)
                     ZStack(alignment: .topLeading) {
-                        if let light {
+                        if let light, light.picture == picture {
                             let rect = source.zoom.map { area[$0] } ?? window
-                            Image(decorative: light, scale: 1).resizable()
+                            Image(decorative: light.image, scale: 1).resizable()
                                 .frame(width: rect.width, height: rect.height)
                                 .offset(x: rect.minX, y: rect.minY)
                         } else {
@@ -174,21 +174,24 @@ struct WorkspaceLight: View {
                         }
                     }
                     .task(id: sample) {
-                        if picture == nil { light = nil; still.sample = nil; return }
-                        var images = [CGImage]()
-                        if case .card(let urls, _) = picture, let card {
-                            for url in urls {
-                                if let image = await card.previews.thumbnail(url, leading: url == card.files.first) { images.append(image) }
-                                guard !Task.isCancelled else { return }
+                        guard !Task.isCancelled else { return }
+                        if light?.picture != picture || picture == nil { light = nil; still.sample = nil }
+                        guard let picture else { return }
+                        let result = await Self.load(size: sample.size, stage: stage, shell: shell) {
+                            if case .card(let urls, _) = picture, let card {
+                                var images = [CGImage]()
+                                for url in urls {
+                                    if let image = await card.previews.thumbnail(url, leading: url == card.files.first) { images.append(image) }
+                                    try Task.checkCancellation()
+                                }
+                                return images
                             }
-                        } else if let lib, let proof {
-                            if let cached = lib.viewer.cachedThumbnail(proof) { images = [cached.image] }
-                            else if let preview = try? await lib.viewer.thumbnail(proof) { images = [preview.image] }
+                            guard let lib, let proof else { return [] }
+                            if let cached = lib.viewer.cachedThumbnail(proof) { return [cached.image] }
+                            return [try await lib.viewer.thumbnail(proof).image]
                         }
                         guard !Task.isCancelled else { return }
-                        let result = await Self.sample(images, size: sample.size, stage: stage, shell: shell)
-                        guard !Task.isCancelled else { return }
-                        light = result?.panel
+                        light = result.map { (picture, $0.panel) }
                         still.sample = result.map { (proof?.id, appearance, $0.edge, $0.floating) }
                     }
                 }
@@ -198,11 +201,24 @@ struct WorkspaceLight: View {
         .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
     }
 
+    typealias Light = (panel: CGImage, edge: CGImage, floating: CGImage)
+
+    // A failed preview does not change the task's key. Give it one more chance, then leave the gradient.
+    static func load(size: CGSize, stage: CGRect, shell: Bool, thumbnails: () async throws -> [CGImage]) async -> Light? {
+        for attempt in 0..<2 {
+            if attempt > 0 { try? await Task.sleep(for: .milliseconds(150)) }
+            guard !Task.isCancelled else { return nil }
+            if let images = try? await thumbnails(), !images.isEmpty, !Task.isCancelled,
+               let light = await sample(images, size: size, stage: stage, shell: shell) { return light }
+        }
+        return nil
+    }
+
     private nonisolated static let renderer = CIContext(options: [.cacheIntermediates: false])
 
     /// Pan by moving the finished still. Neither the zoom origin nor the current
     /// adjustment is part of its key.
-    @concurrent private static func sample(_ images: [CGImage], size: CGSize, stage: CGRect, shell: Bool) async -> (panel: CGImage, edge: CGImage, floating: CGImage)? {
+    @concurrent private static func sample(_ images: [CGImage], size: CGSize, stage: CGRect, shell: Bool) async -> Light? {
         let width = Int(size.width.rounded()), height = Int(size.height.rounded())
         guard let first = images.first, width > 0, height > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: 64, height: 40, bitsPerComponent: 8, bytesPerRow: 0,

@@ -416,7 +416,7 @@ private let longerChecks = [
     check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
     check("Import never credits someone whose name isn't ticked") { try checkCredit(root) }
     check("The Lens panel never describes another photo") { try checkLensText(root) }
-    check("a closed window opens at the next start and a minimised one stays minimised, with macOS set to keep windows") { try checkReopening(root) }
+    check("a closed window reopens, a minimised one stays minimised and the appearance chosen in Settings survives restart") { try checkReopening(root) }
     check("Import waits for its button, Escape leaves nothing behind, and a review outlives its window") { try checkImportScreen(root) }
     check("Bursts from Add, Copy, a later import and one after Stop become a stack only on request") { try checkBurstImport(root) }
     check("No key reaches a photo that a closed stack hides, however it was selected") { try checkHiddenPhotos(root) }
@@ -477,6 +477,7 @@ private let longerChecks = [
     check("held panel eyes through edits, Undo, view changes, other photos, windows and release") { try checkHeldPanel(root) }
     check("spoken labels for picks, rejects, crops and edits") { try checkMarkLabels() }
     check("every mark on a photo has its own corner and stays readable, whatever the photo and the size") { try checkMarkCorners(root) }
+    check("Shell recovers after a failed thumbnail and stops for a missing photo") { try checkLightRecovery() }
     check("Import and Export stay readable in every appearance") { try checkImportExportAppearance(root) }
     check("dialogues stay readable in every appearance, and fields show the keyboard") { try checkAppearanceDialogues(root) }
     check("another appearance keeps a held slider and half a name") { try checkAppearanceSwitch(root) }
@@ -7582,7 +7583,7 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
 
     init(_ view: some View, in window: NSWindow) throws {
         _ = NSApplication.shared
-        let counted = CountedHost(rootView: view.modifier(ChosenAppearance()))
+        let counted = CountedHost(rootView: view.modifier(CheckAppearance()))
         (host, layouts) = (counted, { counted.layouts })
         self.window = window
         window.isReleasedWhenClosed = false
