@@ -16,6 +16,8 @@
 
 For other Canon stills, [canon_illumination.zig](../Zig/canon_illumination.zig) reads [PeripheralLighting](https://exiftool.org/TagNames/Canon.html#VignettingCorr) and the radial light samples in MakerNote 0x4015. It scales the radii by recorded pixel pitch and frame size and lifts all three channels together before colour rendering. An off switch, unknown layout or incomplete radial coverage leaves the frame alone. The measured R6 Mark III and 5D Mark IV paths keep their own calibration.
 
+On general CR3 stills, [LightingOpt](https://exiftool.org/TagNames/Canon.html#LightingOpt) identifies Highlight Tone Priority and Auto Lighting Optimizer. The former restores a full stop and takes priority. For Standard Auto Lighting Optimizer up to ISO 800 the camera preview supports a third of a stop. Other settings retain their previous exposure.
+
 Read Zig/raw_develop.zig alongside camera_profiles.zig and raw_noise.zig for precedence. The readers are dng_warp, gr3_dng, iphone_dng, iphone_mosaic, r6_mosaic, r6_identity, r6_container, cr2_ifd, zr_correct and arw2_input. Exposure offsets and lens fits are separate from sensor colour. ISO alone supplies neither.
 
 ## Order for experiments

@@ -85,27 +85,35 @@ pub fn shorts(tiff: Bytes, tag: u16) !Bytes {
 
 // LightingOpt starts with its size in bytes. On and Enhanced both
 // reserve one stop of sensor headroom. The mode is not an EV count.
-pub fn highlightPriority(maker: Bytes) bool {
-    const lighting = variable(maker, 0x4018, 4) catch return false;
-    if (lighting.len < 16 or le32(lighting) != lighting.len) return false;
+pub fn exposure(maker: Bytes, iso: u32) f64 {
+    const lighting = variable(maker, 0x4018, 4) catch return 0;
+    if (lighting.len < 16 or le32(lighting) != lighting.len) return 0;
     return switch (le32(lighting[12..])) {
-        1, 2 => true,
-        else => false,
+        // Low-ISO previews with Standard Auto Lighting Optimizer show
+        // a median one-third stop lift in input exposure.
+        0 => if (le32(lighting[8..]) == 0 and iso > 0 and iso <= 800) 1.0 / 3.0 else 0,
+        1, 2 => 1,
+        else => 0,
     };
 }
 
-test "CR3 Highlight Tone Priority checks the mode and the declared lighting record" {
+test "CR3 lighting checks sensitivity and gives Highlight Tone Priority precedence" {
     var maker: [24 + 56]u8 = @splat(0);
     @memcpy(maker[0..22], "II*\x00\x08\x00\x00\x00\x01\x00\x18\x40\x04\x00\x0e\x00\x00\x00\x18\x00\x00\x00");
     maker[24] = 56;
     for (0..4) |mode| {
         maker[36] = @intCast(mode);
-        try std.testing.expectEqual(mode == 1 or mode == 2, highlightPriority(&maker));
+        try std.testing.expectEqual(@as(f64, if (mode == 1 or mode == 2) 1 else 0), exposure(&maker, 3200));
     }
+    maker[36] = 0;
+    try std.testing.expectEqual(1.0 / 3.0, exposure(&maker, 100));
+    try std.testing.expectEqual(0.0, exposure(&maker, 6400));
+    maker[32] = 3;
+    try std.testing.expectEqual(0.0, exposure(&maker, 100));
     maker[36] = 1;
-    try std.testing.expect(!highlightPriority(maker[0 .. maker.len - 1]));
+    try std.testing.expect(exposure(maker[0 .. maker.len - 1], 100) == 0);
     maker[24] = 12;
-    try std.testing.expect(!highlightPriority(&maker));
+    try std.testing.expect(exposure(&maker, 100) == 0);
 }
 
 fn variable(tiff: Bytes, tag: u16, kind: u16) !Bytes {

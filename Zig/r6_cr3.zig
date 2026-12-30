@@ -38,7 +38,7 @@ pub fn fromContainer(boxes: container.Container) !Frame {
             .estimated_white = camera.neutral == null,
             .levels = camera.levels,
             .rotation = camera.rotation,
-            .baseline = if (container.highlightPriority(boxes.cmt3)) 1 else 0,
+            .baseline = container.exposure(boxes.cmt3, camera.levels.iso),
             .diagonal = @splat(1),
             .signature = "",
         },
