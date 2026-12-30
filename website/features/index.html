@@ -42,6 +42,7 @@
         <h1>Features</h1>
         <nav aria-label="Features">
           <a href="#views">Views</a>
+          <a href="#appearance">Appearance</a>
           <a href="#projects">Projects</a>
           <a href="#culling">Culling</a>
           <a href="#masks">Masks</a>
@@ -65,6 +66,18 @@
             <h2 id="views-title">Four views in one bar</h2>
             <p>Import a shoot, choose photos in Library, edit them in Develop and check them once more in Export. Import and Export keep your choices while you look at something else.</p>
             <p><a href="/features/export/">Export photos</a></p>
+          </div>
+        </section>
+        <section class="slide" id="appearance" aria-labelledby="appearance-title">
+          <picture>
+            <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/glow-library-tall.avif">
+            <source type="image/avif" srcset="/photos/glow-library.avif">
+            <img src="/photos/glow-library.jpg" loading="lazy" width="2640" height="1660" alt="Twelve photos in Library in Glow. Blue light from the selected photo of ice falls on the panels">
+          </picture>
+          <div class="panel">
+            <h2 id="appearance-title">Four looks for the window</h2>
+            <p>Dark is the default. Islands separates the panels, Shell puts them on one frame and Glow lights them with the photo.</p>
+            <p><a href="/features/appearance/">Compare all four</a></p>
           </div>
         </section>
         <section class="slide" id="projects" aria-labelledby="projects-title">
@@ -100,7 +113,7 @@
           </div>
           <div class="panel">
             <h2 id="masks-title">Edit part of a photo</h2>
-            <p>Two gradients let you darken the sky and lighten the hills independently.</p>
+            <p>Two gradients let you darken the sky and lighten the hills independently. <a href="/features/masks/#limit">Limit to</a> keeps a mask to one brightness or colour.</p>
             <p class="bar">
               <label for="masks-before">Before</label>
               <label for="masks-after">After</label>
@@ -191,7 +204,7 @@
         <li><strong><a href="/features/profiles/">Colour and Monochrome</a></strong> Press V to switch profiles.</li>
         <li><strong><a href="/features/find-exported-edit/">Find the edit behind an export</a></strong> Drop a JPEG you exported from this project on the window.</li>
         <li><strong><a href="/features/projects/">Projects and backups</a></strong> Keep each shoot’s edits in a separate file.</li>
-        <li><strong><a href="/features/raw/">RAW files from seven cameras</a></strong> Check whether yours is one of them.</li>
+        <li><strong><a href="/features/raw/">RAW files</a></strong> See which cameras we’ve checked and which other files can open.</li>
         <li><strong><a href="/shortcuts/">Shortcuts</a></strong> See which keys differ from Lightroom Classic.</li>
       </ul>
     </section>

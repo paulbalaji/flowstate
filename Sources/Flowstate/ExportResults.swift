@@ -56,7 +56,7 @@ struct ExportResults: View {
                 .foregroundStyle(appearance.caption).help(summary.folder.path)
             if !summary.groups.isEmpty || !summary.details.isEmpty {
                 Hairline()
-                if !summary.groups.isEmpty {
+                if summary.groups.contains(where: { $0.items.contains { $0.source.name != $0.filename } }) {
                     HStack {
                         Text("Original")
                         Spacer()
@@ -68,16 +68,18 @@ struct ExportResults: View {
                     VStack(alignment: .leading, spacing: Style.margin) {
                         ForEach(summary.groups, id: \.reason) { group in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(group.items.count == 1 ? group.reason : "\(group.items.count) files  ·  \(group.reason)")
+                                Text(group.items.count == 1 ? group.reason : "\(group.items.count.formatted()) files  ·  \(group.reason)")
                                     .fontWeight(.medium).foregroundStyle(Color.active)
                                 ForEach(group.items.indices, id: \.self) { i in
                                     let item = group.items[i]
                                     HStack(alignment: .firstTextBaseline) {
                                         Text(item.source.name).help(item.source.url.path)
-                                        Spacer()
-                                        Text(item.filename).foregroundStyle(appearance.caption)
+                                        Spacer(minLength: 0)
+                                        if item.filename != item.source.name {
+                                            Text(item.filename).foregroundStyle(appearance.caption).help(item.filename)
+                                        }
                                     }
-                                    .font(.fileName(Style.body))
+                                    .font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
                                 }
                             }
                         }

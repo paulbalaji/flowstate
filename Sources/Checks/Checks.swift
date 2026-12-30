@@ -205,7 +205,9 @@ import UniformTypeIdentifiers
         let cached = try await engine.preview(photo, edge: 300)
         try expect(cached.height == 300, "cached preview survives disconnected source")
         options.prefix = "offline"
-        try expect(try await deliver(photo, options).failed.count == 1, "missing original")
+        let missing = try await deliver(photo, options)
+        try expect(missing.failed.count == 1 && missing.failed[0].hasSuffix("Can’t read the original. Reconnect the drive or locate the original in Library."),
+                   "missing original: \(missing.failed)")
     }
 
     // Use opaque bytes under RAW extensions to exercise copying without claiming a RAW decode.

@@ -9,12 +9,15 @@ struct StatisticsSheet: View {
     @ViewState private var report: ShootingStats?
 
     var body: some View {
-        StudioPresentation { space in
+        GeometryReader { geometry in
+            let space = geometry.size
             let width = min(space.width, min(920, max(500, space.width * 0.72)))
             let height = min(space.height, min(820, max(360, space.height * 0.82)))
             statistics(width: width, compact: height < 400 || width < 540)
                 .frame(width: width, height: height).dialogueSurface()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .padding(12)
         .task(id: Request(field: field, total: photos.count)) {
             let selected = field
             let result = await Task.detached(priority: .userInitiated) { [photos] in
@@ -27,7 +30,7 @@ struct StatisticsSheet: View {
     private func statistics(width: CGFloat, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: compact ? 7 : 12) {
             HStack {
-                Text("Shooting statistics").font(.system(size: Style.title, weight: .medium))
+                Text("Shooting Statistics").font(.system(size: Style.title, weight: .medium))
                 Spacer()
                 Text(scope + "  ·  " + photoCountLabel(photos.count)).font(.figures(Style.body)).captionInk().lineLimit(1)
             }
@@ -37,9 +40,9 @@ struct StatisticsSheet: View {
                 if let report {
                     HStack(spacing: compact ? 10 : 30) {
                         metric("Keepers", percent(report.overall.keeperRate))
-                        metric("Picked", "\(report.overall.picks)")
-                        metric("Rejected", "\(report.rejected)")
-                        metric("Unflagged", "\(report.unflagged)")
+                        metric("Picked", "\(report.overall.picks.formatted())")
+                        metric("Rejected", "\(report.rejected.formatted())")
+                        metric("Unflagged", "\(report.unflagged.formatted())")
                     }
                 }
                 HStack {
@@ -106,7 +109,7 @@ struct StatisticsSheet: View {
                                 Rectangle().fill(Color.quietInk)
                                     .frame(width: geo.size.width * CGFloat(count.picks) / CGFloat(peak))
                             }.frame(height: 7)
-                            columns("\(count.total)", "\(count.picks)", percent(count.keeperRate))
+                            columns("\(count.total.formatted())", "\(count.picks.formatted())", percent(count.keeperRate))
                         }.frame(height: Style.row)
                     }
                 }

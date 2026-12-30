@@ -55,13 +55,13 @@ struct Dialog: View {
     var title: String {
         switch sheet {
         case .ingest, .classicImport, .perspective, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: ""
-        case .smart: "New smart collection"
-        case .snapshot: lib.editingSnapshot == nil ? "New snapshot" : "Rename snapshot"
-        case .removePhoto: lib.sheetSource?.virtualCopy == nil ? "Remove photo from project?" : "Remove virtual copy?"
-        case .album: "New collection"
-        case .credit: "Credit and keywords"
-        case .time: "Adjust capture time"
-        case .rename: "Rename collection"
+        case .smart: "New Smart Collection from Filters"
+        case .snapshot: lib.editingSnapshot == nil ? "New Snapshot" : "Rename Snapshot"
+        case .removePhoto: lib.sheetSource?.virtualCopy == nil ? "Remove Photo from Project" : "Remove Virtual Copy"
+        case .album: "New Collection from Selection"
+        case .credit: "Credit and Keywords"
+        case .time: "Adjust Capture Time"
+        case .rename: "Rename Collection"
         }
     }
 
@@ -74,7 +74,8 @@ struct Dialog: View {
             let width = min(space.width, sheet == .time && mode == .events ? 580 : normal)
             VStack(alignment: .leading, spacing: 16) {
                 Text(title).font(.system(size: Style.title, weight: .medium))
-                StudioForm { fields }
+                // The name field’s focus ring extends past the scroll view on three sides.
+                StudioForm { fields }.scrollClipDisabled(sheet == .smart)
                 if sheet == .time { timeSummary(plan) }
                 actions(plan)
             }
@@ -108,7 +109,7 @@ struct Dialog: View {
     /// Photos without a time are left out, so say how many of the selection that leaves.
     private func affected(_ plan: TimePlan?) -> String {
         let count = plan?.targets.count ?? 0, all = lib.sheetSelection.count
-        return count == all ? photoCountLabel(count) : "\(count) of \(photoCountLabel(all))"
+        return count == all ? photoCountLabel(count) : "\(count.formatted()) of \(photoCountLabel(all))"
     }
 
     private func timeSummary(_ plan: TimePlan?) -> some View {

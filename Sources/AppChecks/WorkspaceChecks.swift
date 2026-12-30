@@ -120,6 +120,8 @@ private let longerChecks = [
             try (third.index == 1 ? checkSecondPart : checkThirdPart)(root, check)
             return failures == 0 ? 0 : 1
         }
+        try checkPresetLocations(root)
+        print("PASS a test home reads only its own presets")
         try checkPhotoMemory(root)
         let library = try Library(catalogue: Catalogue.fixture(at: root))
         func key(_ input: String) throws {
@@ -291,7 +293,7 @@ private let longerChecks = [
             return true
         }
         try checkMasks(root)
-        print("PASS Masking drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
+        print("PASS Masks drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
         let walks = CropWalks(root: root)
         check("Undo after a mark leaves Crop") { try checkUndoAfterCrop(root) }
         check("Leaving Crop with Auto Sync") { try checkCropSelection(root) }
@@ -358,6 +360,10 @@ private let longerChecks = [
             print("FAIL Projects hover · pointer hidden by typing")
         } else {
             print("NOT RUN: pointer hidden by typing")
+        }
+        check("Export takes the first letters and Escape cancels just the name") { try checkExportName(root) }
+        for appearance in WorkspaceAppearance.allCases {
+            check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
         }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
@@ -879,11 +885,12 @@ class PointerWindow: NSWindow {
         if type == .leftMouseDown { (buttonDown, dropsKeys) = (true, Self.appKitDropsKeys()) } else if type == .leftMouseUp { loseRelease() }
     }
 
-    func click(_ point: CGPoint, count: Int = 1, modifiers: NSEvent.ModifierFlags = []) throws {
+    func click(_ point: CGPoint, count: Int = 1, modifiers: NSEvent.ModifierFlags = [], held: () throws -> Void = {}) throws {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             try send(type, at: point, count: count, modifiers: modifiers)
             try nextTurn("The window did not process the click")
             contentView?.layoutSubtreeIfNeeded()
+            if type == .leftMouseDown { try held() }
         }
     }
 
@@ -1348,7 +1355,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
               saved.dropLast().map(\.url) == Array(files.prefix(count)),
               saved.dropLast().allSatisfy({ $0.digest == hash && !$0.needsDetails }),
               saved.last?.id == last.id, saved.last?.needsDetails == true, saved.last?.rating == 4,
-              lib.unfinished == nil, cancel ? lib.error == nil : lib.error?.contains("The original changed during import.") == true else {
+              lib.unfinished == nil, cancel ? lib.error == nil : lib.error?.contains("Can’t read the original.") == true else {
             throw Failure(cancel ? "Stop lost an edit or admitted an outstanding read" : "Add accepted a disconnected photo or lost an edit")
         }
     }
@@ -1946,7 +1953,7 @@ let menuCheck = "--check-menu"
 
     func photo() -> Photo { first.photos[0] }
     let later: [(String, () throws -> Void)] = [
-        ("Subject in Masking", {
+        ("Subject in Masks", {
             first.current = photo().id
             first.stage(masks: MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.1,0.2],"end":[0.5,0.8]}}}]}]}"#))
             first.saveStagedMasks()
@@ -2388,10 +2395,26 @@ func menuStep(_ name: String) {
 
     func close() { lib.stopMonitoring(); spoken.close() }
 
-    func click(_ name: String, modifiers: NSEvent.ModifierFlags = []) throws {
-        let frame = window.convertFromScreen(spoken.frame(name))
-        guard frame.width > 0 else { throw Failure("Nothing on screen is called \(name)") }
-        try window.click(CGPoint(x: frame.midX, y: frame.midY), modifiers: modifiers)
+    private func frame(_ name: String) -> CGRect { window.convertFromScreen(spoken.frame(name)) }
+
+    /// A new dialogue moves its buttons once more when it knows its height. Nobody clicks that fast, so this waits
+    /// until the place stays the same. If it moves under the mouse, the app would lose the click for a person, too.
+    /// `held` runs while the button is down.
+    func click(_ name: String, modifiers: NSEvent.ModifierFlags = [], held: () throws -> Void = {}) throws {
+        var place = frame(name), turns = 0
+        guard place.width > 0 else { throw Failure("Nothing on screen is called \(name)") }
+        try waitFor("\(name) keeps moving, now to \(place)") {
+            let now = frame(name)
+            (place, turns) = (now, now == place ? turns + 1 : 0)
+            return turns > 2
+        }
+        let point = CGPoint(x: place.midX, y: place.midY)
+        var moved = CGRect.zero
+        try window.click(point, modifiers: modifiers) {
+            try held()
+            moved = frame(name)
+        }
+        guard moved.isEmpty || moved.contains(point) else { throw Failure("\(name) moved from \(place) to \(moved) under the mouse") }
     }
 
     /// Before macOS 26 a text field follows the mouse in a loop of its own, which ends only with a release that is already waiting.
@@ -2532,7 +2555,7 @@ func menuStep(_ name: String) {
             lib.sheet = name == "Collection name" ? .album : .savePreset
             try queued(keys)
         default:
-            let control = name == "Snapshot name" ? "New snapshot" : name
+            let control = name == "Snapshot name" ? "New Snapshot" : name
             if name == "Go to folder" {
                 let card = root.appending(path: "Source")
                 try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
@@ -3136,17 +3159,14 @@ private struct LateField: View {
         try stage.click(Page.export.rawValue)
         try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.folderLabel) }
     }
-    // Offscreen windows on macOS 26 can lose mouse clicks after Replace.
-    // Use the same buttons through VoiceOver there.
-    func press(_ name: String) throws {
+    func press(_ name: String, held: () throws -> Void = {}) throws {
         try waitFor("\(name) is not ready: \(stage.spoken.texts)") {
             stage.spoken.all().contains { stage.spoken.label($0) == name && $0.value(forKey: "accessibilityEnabled") as? Bool == true }
         }
-        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 { try stage.spoken.press(name) }
-        else { try stage.click(name) }
+        try stage.click(name, held: held)
     }
-    func review(_ title: String) throws {
-        try press(title)
+    func review(_ title: String, held: () throws -> Void = {}) throws {
+        try press(title, held: held)
         try waitFor("\(title) did not open") { lib.sheet == .export && lib.exportSummary?.title == title && stage.spoken.frame("Done").width > 0 }
         try press("Done")
         try waitFor("\(title) did not close") { lib.sheet == nil }
@@ -3201,7 +3221,12 @@ private struct LateField: View {
           try manager.contentsOfDirectory(atPath: plain.path).sorted() == ["raw-2.CR3", "raw.CR3"] else {
         throw Failure("A plain RAW reads \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
-    try review("Exported")
+    // A click that brings flowstate to the front starts a look through the originals before the button comes up.
+    lib.stopMonitoring()
+    try review("Exported") {
+        lib.checkingOriginals = true
+        try waitFor("Nothing says that flowstate checks the originals") { stage.spoken.contains("Stop checking originals") }
+    }
     return true
 }
 
@@ -7391,6 +7416,9 @@ private struct PanelHost: View {
 /// Counts how often its content is laid out.
 private final class CountedHost<Content: View>: NSHostingView<Content> {
     var layouts = 0
+    /// The checks stay in the background, where macOS asks this before a click counts. SwiftUI says no for a destructive
+    /// button such as Replace, and macOS 26 then drops the click. In the app in front, nobody asks.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func layout() {
         layouts += 1
         super.layout()

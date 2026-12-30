@@ -556,7 +556,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         lib.stage(masks: late)
         lib.saveStagedMasks()
         if sheet == .savePreset {
-            try waitFor("Save Preset does not name the late subject: \(picker.texts)") { picker.texts.contains("Exposure, Masking changed but not included") }
+            try waitFor("Save Preset does not name the late subject: \(picker.texts)") { picker.texts.contains("Exposure, Masks changed but not included") }
             try picker.press("Include changes")
             try waitFor("Include changes left something out: \(picker.texts)") { picker.texts.contains("All changes included") }
         } else { _ = picker.labels }
@@ -617,7 +617,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     func pictures() throws -> [MTLTexture] {
         try views(PhotoSurface.self, in: ui.host).compactMap { try $0.captureTexture() }
     }
-    let label = "Masking, Exposure"
+    let label = "Masks, Exposure"
     try waitFor("No mask slider or initial picture") { try ui.frame(label).width > 0 && pictures().count == 2 }
     let initial = try pictures()
     let rail = ui.frame(label)
@@ -724,7 +724,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
                 try stage.key(6, "z")
                 try waitFor("No 100% picture") { try lib.workspace.zoom != 0 && fit() != nil }
             }
-            let slider = name == "Colour" ? "Colour Noise Reduction, Colour" : "Masking, " + (name == "Zoom" ? "From" : name)
+            let slider = name == "Colour" ? "Colour Noise Reduction, Colour" : "Masks, " + (name == "Zoom" ? "From" : name)
             try waitFor("No \(slider)") { stage.spoken.frame(slider).width > 0 }
             let box = window.convertFromScreen(stage.spoken.frame(slider))
             from = CGPoint(x: box.midX, y: box.midY)

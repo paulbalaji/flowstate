@@ -1,14 +1,14 @@
 import Grain
 import SwiftUI
 
-/// The right column while Masking is open: the selected mask's own sliders.
+/// The right column while Masks is open: the selected mask's own sliders.
 /// The list of masks floats over the photo in `MaskListPanel`.
 struct MaskPanel: View {
     @Environment(\.workspaceAppearance) private var appearance
     let session: MaskSession
     let inset: CGFloat
     /// Keeps + and − on the sliders of this panel.
-    static let group = "Masking"
+    static let group = "Masks"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {

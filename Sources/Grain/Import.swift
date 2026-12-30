@@ -235,7 +235,7 @@ extension Imaging {
             do { try await prepareReference(photo, priority: priority) }
             catch { readError = error }
             try Task.checkCancellation()
-            guard !stamp.placeholder, try await FileStamp.read(photo.url) == stamp else {
+            guard try await FileStamp.requireOriginal(photo.url) == stamp else {
                 throw Failure("The original changed during import.")
             }
             if let readError { throw readError }
@@ -248,8 +248,8 @@ extension Imaging {
 
     package func reference(_ photo: Photo) async throws -> Photo {
         guard let pending = photo.pending else { return photo }
-        guard let stamp = try await FileStamp.read(photo.url), !stamp.placeholder,
-              stamp == pending.stamp || (pending.stamp == nil && photo.pendingMatch(photo.url, stamp)) else {
+        let stamp = try await FileStamp.requireOriginal(photo.url)
+        guard stamp == pending.stamp || (pending.stamp == nil && photo.pendingMatch(photo.url, stamp)) else {
             throw Failure("The original changed during import.")
         }
         if pending.stamp != nil, let result = additions[photo.digest] {
@@ -272,11 +272,11 @@ extension Imaging {
             }
             return try Self.readFile(handle, limit: Int(stamp.size))
         }
-        guard bytes.count == stamp.size, try await FileStamp.read(url) == stamp else {
+        guard bytes.count == stamp.size, try await FileStamp.requireOriginal(url) == stamp else {
             throw Failure("The original changed during import.")
         }
         let details = try autoreleasepool { try readSource(url, bytes: bytes, photographer: credit, embedded: true) }
-        guard try await FileStamp.read(url) == stamp else { throw Failure("The original changed during import.") }
+        guard try await FileStamp.requireOriginal(url) == stamp else { throw Failure("The original changed during import.") }
         return details
     }
 

@@ -14,7 +14,9 @@ package struct PresetScan: Sendable {
 package struct Preset: Identifiable, Sendable {
     package static let adobeSettings = URL.applicationSupportDirectory.appending(path: "Adobe/CameraRaw/Settings")
     package static let legacySettings = URL.applicationSupportDirectory.appending(path: "Adobe/Lightroom/Develop Presets")
-    package static let defaultLocations = [adobeSettings, legacySettings]
+    package static var defaultLocations: [URL] {
+        ProcessInfo.processInfo.environment["FLOWSTATE_HOME"] == nil ? [adobeSettings, legacySettings] : []
+    }
     package static let extensions = ["xmp", "lrtemplate"]
     package private(set) var saved: SavedSettings?
     package let id: URL
@@ -70,7 +72,13 @@ package struct Preset: Identifiable, Sendable {
         case blue = "ToneCurvePV2012Blue"
     }
 
-    package static func discover(in roots: [URL] = defaultLocations) -> PresetScan {
+    package static func discover(in roots: [URL] = defaultLocations, within home: URL? = nil) -> PresetScan {
+        // A saved location or a link inside it can also lead out of a disposable home.
+        let boundary = home?.resolvingSymlinksInPath().pathComponents
+        func allowed(_ url: URL) -> Bool {
+            guard let boundary else { return true }
+            return url.resolvingSymlinksInPath().pathComponents.starts(with: boundary)
+        }
         let files = FileManager.default
         var result = PresetScan()
         var paths = Set<URL>()
@@ -79,6 +87,7 @@ package struct Preset: Identifiable, Sendable {
                 result.failures.append("Choose local files or folders.")
                 continue
             }
+            guard allowed(root) else { continue }
             if defaultLocations.contains(root) && !files.fileExists(atPath: root.path) { continue }
             do {
                 if try root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
@@ -97,7 +106,7 @@ package struct Preset: Identifiable, Sendable {
                 }
             } catch { result.failures.append("Cannot read \(root.lastPathComponent).") }
         }
-        for path in paths.sorted(by: { $0.path < $1.path }) {
+        for path in paths.sorted(by: { $0.path < $1.path }) where allowed(path) {
             do { result.presets.append(try Preset(url: path)) }
             catch { result.failures.append("Cannot load \(path.lastPathComponent).") }
         }

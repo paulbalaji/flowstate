@@ -91,8 +91,8 @@ struct FindOriginal: View {
     private var title: String {
         guard let hit = current else { return "No match in this project" }
         if opened, let date = hit.date { return "Exported from this photo on \(date)" }
-        if hit.exact { return opened ? "Matching export" : "\(results.count) matching exports" }
-        return results.count == 1 ? "Possible match" : "\(results.count) possible matches"
+        if hit.exact { return opened ? "Matching export" : "\(results.count.formatted()) matching exports" }
+        return results.count == 1 ? "Possible match" : "\(results.count.formatted()) possible matches"
     }
 
     var body: some View {

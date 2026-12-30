@@ -3,7 +3,7 @@ import Grain
 import GrainZig
 
 func photoCountLabel(_ count: Int) -> String {
-    count == 1 ? "1 photo" : "\(count) photos"
+    count == 1 ? "1 photo" : "\(count.formatted()) photos"
 }
 
 func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoCountLabel(count) }
@@ -182,7 +182,7 @@ struct Flowstate: App {
                 Button("Export…") { library?.exportSelection() }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
                 let count = library?.selected.count ?? 0
-                Button(count > 1 ? "Export \(count) Photos Again" : "Export Again") { library?.exportAgain() }
+                Button(count > 1 ? "Export \(count.formatted()) Photos Again" : "Export Again") { library?.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.option, .shift, .command])
                     .disabled(projects.busy || library?.current == nil)
             }
@@ -494,7 +494,7 @@ struct Workspace: View {
                 VStack(alignment: .leading, spacing: Style.margin) {
                     Text("Replace existing files?").font(.system(size: Style.title, weight: .medium))
                     StudioForm {
-                        Text("\(names.count) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
+                        Text("\(names.count.formatted()) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
                              (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
                         if batch.replacedEdits > 0 {
                             Text("\(photoCountLabel(batch.replacedEdits)) with edits for Lightroom inside. The edits are replaced too.")
@@ -682,26 +682,30 @@ struct Workspace: View {
     }
 
     func toolbar(_ layout: WorkspaceLayout) -> some View {
-        let spacing: CGFloat = layout.compactToolbar ? 2 : 4
+        let compact = !single && layout.compactToolbar
+        let spacing: CGFloat = compact ? 0 : layout.compactToolbar ? 2 : 4
+        let icon: CGFloat = compact ? 24 : 28
+        let inset: CGFloat = compact ? 1 : 6
+        let edge: CGFloat = compact ? 0 : appearance.frame.edge
         return HStack(spacing: spacing) {
             HStack(spacing: spacing) {
                 Button { lib.send(.grid) } label: { Glyph(.grid) }
-                    .buttonStyle(ToolButtonStyle(active: !single)).help("Grid (G)").accessibilityLabel("Grid")
+                    .buttonStyle(ToolButtonStyle(active: !single, width: icon)).help("Grid (G)").accessibilityLabel("Grid")
                 Button {
                     if lib.compare { lib.send(.compare) }
                     else if !lib.develop { lib.send(.loupe) }
                     else if lib.before { lib.send(.before) }
                     else if state.zoom != 0 { lib.zoom(0) }
                 } label: { Glyph(.photo) }
-                    .buttonStyle(ToolButtonStyle(active: single && !lib.compare)).help("Loupe").accessibilityLabel("Loupe").disabled(lib.current == nil)
+                    .buttonStyle(ToolButtonStyle(active: single && !lib.compare, width: icon)).help("Loupe").accessibilityLabel("Loupe").disabled(lib.current == nil)
                 if !lib.develop {
                     if !lib.personal.presets.isEmpty || !lib.presets.isEmpty {
                         Button("Try") { lib.tryPreset() }
-                            .buttonStyle(ToolButtonStyle(word: true, width: 35))
+                            .buttonStyle(ToolButtonStyle(word: true, width: compact ? 26 : 35))
                             .help("Try a preset on the selection").disabled(!lib.canTryPreset)
                     }
                     Button("Compare") { lib.send(.comparePhotos) }
-                        .buttonStyle(ToolButtonStyle(word: true, width: 62))
+                        .buttonStyle(ToolButtonStyle(word: true, width: compact ? 58 : 62))
                         .help(lib.incoming?.copied == false && !lib.canComparePhotos
                               ? "Available when these photos have been added." : "Compare photos (C)")
                         .disabled(!lib.canComparePhotos)
@@ -715,16 +719,17 @@ struct Workspace: View {
                             .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil)).help("Show the photo without your edits" + (lib.develop ? " (\\)" : ""))
                     }
                 } else {
-                    if !layout.compactToolbar { Text("Sort").foregroundStyle(appearance.caption).padding(.leading, 6) }
+                    Text("Sort").foregroundStyle(appearance.caption).fixedSize()
+                        .padding(compact ? .trailing : .leading, compact ? 3 : 6)
                     StudioPicker("Sort", selection: $lib.ordering, options: Ordering.allCases) { $0.rawValue }
-                        .frame(width: 122)
+                        .frame(width: compact ? 108 : 122)
                     if !layout.compactToolbar {
                         Button { lib.sheet = .statistics } label: { Image(systemName: "chart.bar.xaxis").font(.system(size: 13)) }
-                            .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting statistics")
+                            .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting Statistics")
                     }
                 }
             }
-            .padding(.leading, 6).padding(.trailing, appearance.frame.edge)
+            .padding(.leading, inset).padding(.trailing, edge)
             .frame(height: layout.toolbarHeight)
             .modifier(PanelSurface(appearance: appearance))
             Spacer(minLength: single ? nil : 0)
@@ -741,16 +746,17 @@ struct Workspace: View {
                 } else {
                     DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
                                 neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true, unit: "points")
-                        .frame(minWidth: 40, maxWidth: layout.thumbnailRail).help("Thumbnail size")
+                        .frame(minWidth: 30, maxWidth: layout.thumbnailRail)
+                        .padding(.leading, compact ? 3 : 0).help("Thumbnail size")
                 }
                 Button { lib.send(.sidebar) } label: { Glyph(.leftPanel) }.help("Left panel (F7)").accessibilityLabel("Left panel").accessibilityValue(state.sidebar ? "Shown" : "Hidden")
                 Button { lib.send(.inspector) } label: { Glyph(.rightPanel) }.help("Right panel (F8)").accessibilityLabel("Right panel").accessibilityValue(state.inspector ? "Shown" : "Hidden")
             }
-            .padding(.leading, appearance.frame.edge).padding(.trailing, 6)
+            .padding(.leading, edge).padding(.trailing, inset)
             .frame(height: layout.toolbarHeight)
             .modifier(PanelSurface(appearance: appearance))
         }
-        .buttonStyle(ToolButtonStyle()).font(.system(size: Style.body)).controlSize(.small)
+        .buttonStyle(ToolButtonStyle(width: icon)).font(.system(size: Style.body)).controlSize(.small)
         .background {
             if appearance == .dark { Color.panel }
         }
@@ -762,13 +768,6 @@ struct Workspace: View {
     private var stacked: Bool {
         guard let photo = lib.active else { return false }
         return WorkspaceLayout.Comparison(size: stageSize, width: photo.width, height: photo.height, turns: photo.edits.turns).stacked
-    }
-
-    @ViewBuilder private var reportButton: some View {
-        if let summary = lib.exportSummary {
-            Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil)
-                .buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
-        }
     }
 
     var status: some View {
@@ -802,7 +801,6 @@ struct Workspace: View {
                 }
             }
             Spacer(minLength: 2)
-            if appearance == .dark { reportButton }
             if lib.job != nil {
                 if lib.exportProgress != nil {
                     Button(lib.progressMessage) { lib.show(.export) }.fixedSize()
@@ -844,7 +842,12 @@ struct Workspace: View {
                 Button("Auto Sync") { lib.autoSync = false }
                     .fixedSize().foregroundStyle(Color.ink).help("Turn off Auto Sync")
             }
-            if appearance != .dark { reportButton }
+            // Beside the fixed controls, where nothing else on this line can move it. Coming back to flowstate starts
+            // a look through the originals, so its button can come and go during the very click on the report.
+            if let summary = lib.exportSummary {
+                Button(summary.title, action: lib.showExportReport).disabled(lib.exportProgress != nil)
+                    .buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
+            }
             HStack(spacing: 2) {
                 Button { lib.send(.full) } label: { Glyph(.fullView, size: 14) }
                     .help("Photo only (F)").accessibilityLabel("Photo only").disabled(lib.current == nil)
@@ -1094,7 +1097,7 @@ struct Workspace: View {
 
     @ViewBuilder private func stackBadge(_ photo: Photo, _ style: StackCount = .full) -> some View {
         if photo.stack != nil, let info = lib.stack(photo.id) {
-            let label = info.expanded ? "\(info.number)/\(info.shots)" : "\(info.shots)"
+            let label = info.expanded ? "\(info.number.formatted())/\(info.shots.formatted())" : "\(info.shots.formatted())"
             let action = info.partial ? "Some shots are filtered out" : info.expanded ? "Collapse stack" : "Expand stack"
             let badge = HStack(spacing: 3) {
                 if style == .full { Image(systemName: "square.stack") }
@@ -1111,7 +1114,7 @@ struct Workspace: View {
                 Button { lib.toggleStack(photo.id) } label: { badge }
                     .buttonStyle(.plain).disabled(info.partial || !lib.canStack)
                     .help("\(action) · \(info.size)")
-                    .accessibilityLabel("\(action), shot \(info.number) of \(info.shots)")
+                    .accessibilityLabel("\(action), shot \(info.number.formatted()) of \(info.shots.formatted())")
             }
         }
     }
@@ -1150,7 +1153,7 @@ struct Workspace: View {
                 }
             if state.grid_style != 0 {
                 HStack(spacing: 5) {
-                    if trial == nil && current { Image(systemName: "eye").frame(width: 20) }
+                    if trial == nil && current && lib.selected.count > 1 { Image(systemName: "eye").frame(width: 20) }
                     Text(item.name).font(.fileName(Style.small)).truncationMode(.middle).lineLimit(1).help(trial == nil ? details : item.name)
                         .foregroundStyle(current || selected ? Color.ink : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1183,7 +1186,7 @@ struct Workspace: View {
         }
         .accessibilityActions {
             if trial == nil, let info = lib.stack(item.id), !info.partial {
-                Button(info.expanded ? "Collapse stack of \(info.shots)" : "Expand stack of \(info.shots)") { lib.toggleStack(item.id) }
+                Button(info.expanded ? "Collapse stack of \(info.shots.formatted())" : "Expand stack of \(info.shots.formatted())") { lib.toggleStack(item.id) }
             }
         }
     }

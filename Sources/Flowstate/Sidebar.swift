@@ -47,7 +47,7 @@ struct Sidebar: View {
             if lib.unavailableCount > 0 || lib.scope == .unavailable {
                 SidebarRow(title: Scope.unavailable.title, count: lib.unavailableCount, checking: lib.checkingOriginals,
                            symbol: "exclamationmark.triangle", tint: .warning, selected: lib.scope == .unavailable) { lib.scope = .unavailable }
-                    .help("Offline, changed or unreadable originals, including virtual copies. Select photos and use File → Find Originals…")
+                    .help("Offline means the original is missing. Unavailable also includes changed or unreadable originals and unfinished imports. Select photos and use File → Find Originals…")
             }
         }.padding(.horizontal, Style.edge)
     }
@@ -99,7 +99,9 @@ struct SidebarGroup<Actions: View, Content: View>: View {
                 }
                 .buttonStyle(BareButtonStyle()).allowsHitTesting(!empty).focusable(!empty)
                 .accessibilityLabel(title).accessibilityAddTraits(.isHeader).accessibilityValue(empty ? "Empty" : open ? "Open" : "Closed")
+                // An empty section still reserves the chevron’s place beside its plus.
                 actions(hovering || empty)
+                    .padding(.trailing, empty ? DisclosureMark.width : 0)
                 if !empty && Actions.self != EmptyView.self {
                     Button { open.toggle() } label: { DisclosureMark(open: open).frame(height: Style.headerHeight) }
                         .buttonStyle(BareButtonStyle()).focusable(false).accessibilityHidden(true)
