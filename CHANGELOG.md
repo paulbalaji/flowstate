@@ -62,6 +62,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - At Fit, a cropped photo sharpens again when you let go of a slider or gradient with **Limit to** on.
 - Auto Sync keeps each photo’s other colour samples, even after you remove the last one and pick again. It names photos that skipped a mask limit.
 - When an original goes missing, flowstate waits for the project to finish saving before saying your edits are saved.
+- The export report on the status line stays in place in Dark while flowstate checks the originals, so the click that brings you back from another app opens it.
 - Export reports keep their photo counts if a drive replies while flowstate sends the files to another app.
 - You can type as soon as a name or folder field opens. A quick Backspace after Return edits the mask name instead of deleting the mask.
 - An error keeps your selection and any letter you’re composing. Even if you click the message, Backspace edits the text after you dismiss it.
