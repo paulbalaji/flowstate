@@ -21,7 +21,7 @@ struct ExportWorkspace: View {
     @Bindable var draft: ExportDraft
     @ViewState private var apps = ExportApp.recent
     @ViewState private var checking: Task<Void, Never>?
-    @ViewState private var managingPresets = false
+    private var managingPresets: Bool { lib.exportPresetAction != nil }
     @ViewState private var sample: Result<ExportOptions.Example, Error>?
     @ViewState private var includeCredit = false
     @ViewState private var restoring = true
@@ -73,7 +73,7 @@ struct ExportWorkspace: View {
         do {
             guard let example = try sample?.get(), example.format == export.format else { return ("Preparing filenames…", nil) }
             guard try !example.filenames(export).isEmpty else { return ("Nothing to export in this format", nil) }
-            return (example.count == 1 ? "1 file" : "\(example.count) files", export)
+            return (example.count == 1 ? "1 file" : "\(example.count.formatted()) files", export)
         } catch {
             return (error.localizedDescription, nil)
         }
@@ -176,7 +176,7 @@ struct ExportWorkspace: View {
     private var settings: some View {
         ScrollView {
             VStack(spacing: 0) {
-                ExportPresets(settings: preview.options, defaults: defaults, managing: $managingPresets, selected: $draft.preset, apply: apply)
+                ExportPresets(lib: lib, settings: preview.options, defaults: defaults, selected: $draft.preset, apply: apply)
                 fileSettings
                 naming
                 location
@@ -236,10 +236,10 @@ struct ExportWorkspace: View {
     private var location: some View {
         section("Destination") {
             row("Folder") {
-                Text(destination?.folderLabel ?? "None selected")
+                Text(destination?.folderLabel ?? "No folder")
                     .font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(destination?.path ?? "Choose a folder")
                 Spacer(minLength: 0)
-                Button("Change…") {
+                Button(destination == nil ? "Choose…" : "Change…") {
                     let panel = NSOpenPanel()
                     panel.canChooseFiles = false
                     panel.canChooseDirectories = true
@@ -261,7 +261,7 @@ struct ExportWorkspace: View {
         if lib.job != nil { return "Finish the current job before exporting." }
         if managingPresets { return "Finish editing the preset." }
         if restoring { return "Checking export folder…" }
-        if destination == nil { return lib.exportNotice ?? "Choose a folder." }
+        if destination == nil { return lib.exportNotice ?? "Choose an export folder." }
         return preview.options == nil ? preview.text : nil
     }
 
@@ -293,6 +293,7 @@ struct ExportWorkspace: View {
 
     private var footer: some View {
         HStack {
+            if reason != nil { Spacer(minLength: 4) }
             VStack(alignment: .leading, spacing: 3) {
                 if let reason { Text(reason) }
                 else {
@@ -303,9 +304,9 @@ struct ExportWorkspace: View {
                 }
                 appAdvice
             }
-            Spacer(minLength: 4)
+            if reason == nil { Spacer(minLength: 4) }
             if changed {
-                Button("Clear") { checking?.cancel(); lib.exportDraft = nil; lib.sheet = nil }
+                Button("Discard and close") { checking?.cancel(); lib.exportDraft = nil; lib.sheet = nil }
                     .help("Discard these export settings and go back")
             }
             Button(checking == nil ? photoCountLabel(photos.count, verb: "Export") : "Checking…", action: submit)

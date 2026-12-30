@@ -174,7 +174,7 @@ extension Library {
                     if changed {
                         library.status = "Metadata changed outside flowstate. Your edits are unchanged."
                     } else if verifyAll {
-                        library.status = "Last check · " + (issues.isEmpty ? "All originals verified" : "\(issues.count) unavailable")
+                        library.status = "Last check · " + (issues.isEmpty ? "All originals verified" : "\(issues.count.formatted()) unavailable")
                     }
                 } else {
                     pending = true

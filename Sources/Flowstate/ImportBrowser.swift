@@ -78,7 +78,9 @@ struct ImportBrowser: View {
                     // A late mount must not move a folder out from under the pointer.
                     let destination = importing && foundCard == nil
                     let folders = destination && !selected ? BrowserPlace.places : children
-                    if importing, !folders.isEmpty { group("Folders", folders) }
+                    if destination {
+                        ForEach(folders) { row($0) }
+                    } else if importing, !folders.isEmpty { group("Folders", folders) }
                     if foundCard != nil {
                         ForEach(cards) { card in
                             HStack(spacing: 4) {
@@ -103,9 +105,8 @@ struct ImportBrowser: View {
             }.id(displayed)
 
             Hairline()
-            Button(importing ? "Other…" : "Choose other folder…", action: other ?? choose)
+            Button(other != nil ? "Choose files or folders…" : importing ? "Choose folder…" : "Choose other folder…", action: other ?? choose)
                 .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).frame(height: 41)
-                .accessibilityLabel(other == nil ? "Choose other folder…" : "Choose files…")
                 .help(other == nil ? "Choose or create a folder" : "Choose files or folders. Press ⇧⌘G in the chooser to type a path.")
         }
         .frame(idealWidth: 220, maxHeight: .infinity).background(appearance == .dark ? Color.panel : .clear)

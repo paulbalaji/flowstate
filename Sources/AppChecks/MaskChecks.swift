@@ -3,7 +3,7 @@ import Foundation
 import Grain
 import SwiftUI
 
-/// Masking from the pointer to the catalogue: what each drag, key and copy saves.
+/// Masks from the pointer to the catalogue: what each drag, key and copy saves.
 @MainActor func checkMasks(_ root: URL) throws {
     try checkMaskCorners()
     try checkLimitGestures(root)
@@ -48,7 +48,7 @@ import SwiftUI
 
     // Straight from the Library, as with R and W.
     try key("m")
-    guard lib.develop, lib.masking, session.pending?.radial == false else { throw fail("M opens Masking") }
+    guard lib.develop, lib.masking, session.pending?.radial == false else { throw fail("M opens Masks") }
     guard session.press(at: CGPoint(x: 9, y: 9), in: size) else { throw fail("press") }
     session.release()
     guard try masks(0) == nil, session.pending != nil else { throw fail("a click drew a gradient") }
@@ -90,7 +90,7 @@ import SwiftUI
 
     // + and − move the mask's slider, never one of the hidden panels.
     let hidden = AdjustmentTarget(name: "Basic/Exposure", value: .constant(0), scale: SliderScale(-5...5, digits: 2))
-    let shown = AdjustmentTarget(name: "Masking/Contrast", value: Binding(get: { session.selected?.values[contrast] ?? 0 }, set: { session.slide(contrast, $0) }),
+    let shown = AdjustmentTarget(name: "Masks/Contrast", value: Binding(get: { session.selected?.values[contrast] ?? 0 }, set: { session.slide(contrast, $0) }),
                                  scale: SliderScale(-100...100, digits: 0))
     guard hidden.available(in: lib) == nil, let shown = shown.available(in: lib) else { throw fail("+ and − reach a hidden slider") }
     group { shown.step(1, coarse: false, fine: false, in: lib) }

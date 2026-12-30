@@ -82,7 +82,7 @@ struct ExportPicture: View {
                             LazyHStack(spacing: 0) {
                                 ForEach(photos) { item in
                                     ExportTile(photo: item, viewer: lib.viewer, selected: item.id == photo.id,
-                                               result: outcome(item) ?? .waiting) { current = item.id }
+                                               result: outcome(item)) { current = item.id }
                                 }
                             }
                         }
@@ -172,12 +172,12 @@ private struct ExportTile: View {
     let photo: Photo
     let viewer: Imaging
     let selected: Bool
-    let result: ExportOutcome
+    let result: ExportOutcome?
     let choose: () -> Void
     @ViewState private var problem: String?
 
     private var description: String {
-        [selected ? "On screen" : nil, result.description, problem].compactMap { $0 }.joined(separator: ", ")
+        [selected ? "On screen" : nil, result?.description, problem].compactMap { $0 }.joined(separator: ", ")
     }
 
     @ViewState private var image: CGImage?
@@ -193,13 +193,13 @@ private struct ExportTile: View {
         Button(action: choose) {
             VStack(spacing: 0) {
                 picture.overlay {
-                    if case .skipped = result {
+                    if let result, case .skipped = result {
                         Color.black.opacity(0.5)
                         Image(systemName: result.symbol).font(.system(size: 23)).foregroundStyle(.white)
                     }
                 }
                 HStack(spacing: 1) {
-                    ExportStatus(result: result, text: result.title)
+                    if let result { ExportStatus(result: result, text: result.title) }
                     Spacer(minLength: 0)
                     if selected { Image(systemName: "eye").frame(width: 18) }
                 }
@@ -209,7 +209,7 @@ private struct ExportTile: View {
         }
         .buttonStyle(BareButtonStyle()).accessibilityLabel(photo.name)
         .accessibilityValue(description)
-        .help(photo.name + "\n" + description)
+        .help(description.isEmpty ? photo.name : photo.name + "\n" + description)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .padding(4) // Leave room for the keyboard focus ring inside the scroll view.
         .task(id: photo.edits, priority: .utility) {

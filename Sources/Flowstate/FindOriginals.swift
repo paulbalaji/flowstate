@@ -33,11 +33,11 @@ struct FindOriginals: View {
             let width = min(max(1, area.size.width - 24), 1080)
             VStack(spacing: 1) {
                 HStack(spacing: 10) {
-                    Text(locating ? "Locate folder" : "Find originals").font(.system(size: Style.title, weight: .medium))
+                    Text(locating ? "Locate Folder" : "Find Originals").font(.system(size: Style.title, weight: .medium))
                     Spacer()
                     if locating {
                         if let relocation {
-                            Text("Originals  \(results.count)  ·  Folders  \(relocation.folderCount)").font(.figures(Style.body))
+                            Text("Originals  \(results.count.formatted())  ·  Folders  \(relocation.folderCount.formatted())").font(.figures(Style.body))
                                 .help("Folders with photos from your project, nested ones included")
                         }
                     } else if lib.reviewingMoves {
@@ -59,10 +59,10 @@ struct FindOriginals: View {
                         if !results.isEmpty {
                             HStack {
                                 if locating || lib.reviewingMoves {
-                                    Text("Matches  \(eligible.count)  ·  Checked  \(checked.count)  ·  Keeping old paths  \(results.count - checked.count)")
+                                    Text("Matches  \(eligible.count.formatted())  ·  Checked  \(checked.count.formatted())  ·  Keeping old paths  \((results.count - checked.count).formatted())")
                                         .lineLimit(1)
                                 } else {
-                                    Text("Matches  \(eligible.count)  ·  Originals  \(results.count)")
+                                    Text("Matches  \(eligible.count.formatted())  ·  Originals  \(results.count.formatted())")
                                 }
                                 Spacer()
                                 Button("All") { checked = eligible }.disabled(checked.count == eligible.count)

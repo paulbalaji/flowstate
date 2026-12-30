@@ -246,9 +246,12 @@ struct ImportWorkspace: View {
                 Label(destination?.folderLabel ?? "Choose a folder", systemImage: "folder")
                     .lineLimit(1).truncationMode(.middle).help(destination?.path ?? "Choose a folder")
                 Spacer(minLength: 0)
-                Button(draft.changing ? "Done" : "Change…") { draft.changing.toggle() }
+                Button(draft.changing ? "Done" : destination == nil ? "Choose…" : "Change…") { draft.changing.toggle() }
                     .accessibilityLabel(draft.changing ? "Close destination folders" : "Change destination")
-            }.padding(.horizontal, Style.edge)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { if destination == nil { draft.changing = true } }
+            .padding(.horizontal, Style.edge)
             if draft.changing {
                 ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { draft.picked = $0 }),
                               title: "Folders", importKeyboard: lib.keyboard, selected: destination != nil)
@@ -257,15 +260,19 @@ struct ImportWorkspace: View {
             Toggle("Create photographer subfolder", isOn: Binding(
                 get: { byPhotographer }, set: { draft.subfolderChoice = $0 }
             )).disabled(credit.isEmpty).padding(.horizontal, Style.edge).padding(.top, 10)
-            HStack {
-                Button("Second copy…") { chooseDestination($draft.second) }
-                    .help("Make another checked copy on a different drive")
-                if let second = draft.second {
-                    Text(second.folderLabel).font(.fileName(Style.small)).lineLimit(1).truncationMode(.head).help(second.path)
-                    Button { draft.second = nil } label: { Image(systemName: "xmark") }
-                        .help("Remove second copy").accessibilityLabel("Remove second copy")
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    Button("Second copy…") { chooseDestination($draft.second) }
+                        .help("Make another checked copy on a different drive")
+                    if draft.second != nil {
+                        Button { draft.second = nil } label: { Image(systemName: "xmark") }
+                            .help("Remove second copy").accessibilityLabel("Remove second copy")
+                    }
                 }
-            }.padding(.horizontal, Style.edge).frame(height: 40)
+                if let second = draft.second {
+                    Text(second.folderLabel).font(.fileName(Style.small)).lineLimit(1).truncationMode(.middle).help(second.path)
+                }
+            }.padding(.horizontal, Style.edge).padding(.vertical, 8)
         }
         .background(appearance == .dark ? Color.panel : .clear)
         .task(id: destination) {
@@ -291,7 +298,8 @@ struct ImportWorkspace: View {
     private var obstacle: String? {
         if let message = draft.message { return message }
         if copy, let shortage { return shortage }
-        if available == false { return "Saved folder unavailable. Choose a destination." }
+        if copy, available == false, destination == nil { return "Saved folder unavailable. Choose a destination." }
+        if !selection.scanning && selection.selectedCount == 0 { return "Select photos to import." }
         return copy && destination != nil && target == nil ? "Enter a valid photographer folder name" : nil
     }
 
@@ -425,7 +433,7 @@ struct ImportWorkspace: View {
 
     private func mode(_ title: String, enabled: Bool) -> some View {
         Button(title) { draft.importing.choose(copy: enabled); draft.track = false; draft.message = nil }
-            .buttonStyle(ToolButtonStyle(active: copy == enabled, word: true, width: 48)).font(.system(size: Style.heading, weight: .medium))
+            .buttonStyle(ToolButtonStyle(active: copy == enabled, width: 48)).font(.system(size: Style.heading, weight: .medium))
             .help(enabled ? "Copy the photos into a folder and check each copy" : "Use the files where they are, without a second file")
     }
 

@@ -41,7 +41,7 @@ package enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .grain: "Grain"
         case .crop: "Crop & Rotation"
         case .heal: "Heal"
-        case .masks: "Masking"
+        case .masks: "Masks"
         }
     }
 }

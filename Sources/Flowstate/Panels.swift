@@ -68,7 +68,7 @@ struct Inspector: View {
                     tool(.adjust, !lib.toolOpen && !lib.masking, "Edit", "Edit") { lib.send(.finishTool) }
                     tool(.crop, lib.cropTool, "Crop", "Crop and rotate (R)") { lib.send(.crop) }
                     tool(.heal, lib.healing, "Heal", "Remove spots (Q)") { lib.send(.heal) }
-                    tool(.mask, lib.masking, "Masking", "Masking (⇧W)") { lib.send(.mask) }
+                    tool(.mask, lib.masking, "Masks", "Masks (⇧W)") { lib.send(.mask) }
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)
@@ -93,32 +93,33 @@ struct Inspector: View {
             }
             .padding(.bottom, lib.develop && (appearance == .islands || appearance == .glow || lib.masking && appearance == .dark) ? Style.headerHeight / 2 : 0)
             if lib.develop {
-                HStack(spacing: 5) {
-                    if lib.selected.count > 1 {
+                let several = lib.selected.count > 1
+                HStack(spacing: several ? 3 : 5) {
+                    if several {
                         Button {
                             if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
                                 lib.autoSync.toggle()
                             } else {
                                 lib.beginSettings(.syncSettings)
                             }
-                        } label: { Text("Sync…").frame(maxWidth: .infinity) }
+                        } label: { Text("Sync…").fixedSize().padding(.horizontal, 8).frame(maxWidth: .infinity) }
                         .help("Sync selected settings (⇧⌘S). Command-click to toggle Auto Sync.")
-                        Toggle("Auto Sync", isOn: $lib.autoSync)
-                            .fixedSize().padding(.horizontal, 6).frame(height: 26)
+                        Toggle(isOn: $lib.autoSync) { Text("Auto Sync").font(.system(size: Style.small)) }
+                            .fixedSize().frame(height: 26)
                             .help("Apply each adjustment to all selected photos (⌥⇧⌘A to enable)")
                     }
                     let previous = lib.previousPhoto
-                    Button { lib.applyPrevious() } label: { Text("Previous").fixedSize().frame(maxWidth: .infinity) }
+                    Button { lib.applyPrevious() } label: { Text("Previous").fixedSize().padding(.horizontal, 8).frame(maxWidth: .infinity) }
                         .disabled(previous == nil)
                         .help(previous.map { "Apply all settings from \($0.name), including crop (⌥⌘V)" } ?? "View another photo in Develop first")
                     DraftContent {
                         Button { lib.commit(photo, Edits(), reset: true) } label: {
-                            Text("Reset").frame(maxWidth: .infinity)
+                            Text("Reset").fixedSize().padding(.horizontal, 8).frame(maxWidth: .infinity)
                         }.disabled(edits == photo.initialEdits)
                     }
                 }
                 .disabled(lib.originalOffline)
-                .buttonStyle(PanelActionStyle()).padding(.horizontal, 10).frame(height: layout.footer)
+                .buttonStyle(PanelActionStyle()).padding(.horizontal, several ? 4 : Style.edge).frame(height: layout.footer)
             }
         }
         .font(.system(size: Style.body)).controlSize(.small).buttonStyle(BareButtonStyle())
@@ -220,10 +221,10 @@ struct Inspector: View {
             Spacer()
             Button { lib.mark { $0.flag = photo.flag == .pick ? .none : .pick } } label: {
                 Glyph(.pick, size: 15).foregroundStyle(photo.flag == .pick ? Color.active : .restInk).contentShape(Rectangle())
-            }.help("Pick (P)").accessibilityLabel("Pick").accessibilityAddTraits(photo.flag == .pick ? .isSelected : [])
+            }.help("Pick (P). Shift-P picks and moves to the next photo.").accessibilityLabel("Pick").accessibilityAddTraits(photo.flag == .pick ? .isSelected : [])
             Button { lib.mark { $0.flag = photo.flag == .reject ? .none : .reject } } label: {
                 Glyph(.reject, size: 13).foregroundStyle(photo.flag == .reject ? Color.danger : .restInk).contentShape(Rectangle())
-            }.help("Reject (X)").accessibilityLabel("Reject").accessibilityAddTraits(photo.flag == .reject ? .isSelected : [])
+            }.help("Reject (X). Shift-X rejects and moves to the next photo.").accessibilityLabel("Reject").accessibilityAddTraits(photo.flag == .reject ? .isSelected : [])
         }.font(.system(size: 13)).frame(height: 19)
     }
 
@@ -502,10 +503,11 @@ struct PanelTitle: View {
 
 /// Folds a panel. It sits at the right end of the heading. Folders in the tree have theirs before the name.
 struct DisclosureMark: View {
+    static let width: CGFloat = 12
     let open: Bool
     var body: some View {
         Image(systemName: open ? "chevron.down" : "chevron.left")
-            .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quietInk).frame(width: 12, alignment: .trailing)
+            .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quietInk).frame(width: Self.width, alignment: .trailing)
     }
 }
 

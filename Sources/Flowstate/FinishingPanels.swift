@@ -37,7 +37,7 @@ struct DetailPanel: View {
                     .available(when: value.sharpen > 0)
                 DevelopSlider("Detail", value: $value.detail, range: 0...100, neutral: 25)
                     .available(when: value.sharpen > 0)
-                DevelopSlider("Masking", value: $value.masking, range: 0...100)
+                DevelopSlider("Edge mask", value: $value.masking, range: 0...100)
                     .available(when: value.sharpen > 0)
             }.adjustmentGroup("Sharpening")
             group("Noise Reduction", open: $noise) {

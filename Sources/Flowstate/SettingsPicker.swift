@@ -58,7 +58,6 @@ struct SettingsPicker: View {
         .font(.system(size: 12)).buttonStyle(StudioButtonStyle())
         .toggleStyle(StudioToggleStyle()).frame(width: renaming ? 540 : 676)
         .dialogueSurface()
-        .offset(y: syncing && appearance == .islands ? -8 : 0)
         // Ticks nobody has changed yet follow an edit that lands behind the dialogue.
         .onChange(of: lib.startingGroups) { old, new in if groups == old { groups = new } }
     }
@@ -72,7 +71,7 @@ struct SettingsPicker: View {
                         .clipShape(RoundedRectangle(cornerRadius: appearance.thumbnailRadius))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(saving ? "\(action) Preset" : syncing ? "Sync settings" : "Copy settings")
+                        Text(saving ? "\(action) Preset" : syncing ? "Sync Settings" : "Copy Settings")
                             .font(.system(size: Style.title, weight: .medium))
                         Text(source.name).font(.fileName(Style.body)).truncationMode(.middle).foregroundStyle(appearance.caption)
                     }
@@ -80,7 +79,7 @@ struct SettingsPicker: View {
                 Spacer(minLength: 8)
                 if syncing {
                     let count = lib.sheetSelection.count - 1
-                    Text(count == 1 ? "To 1 other photo" : "To \(count) other photos")
+                    Text(count == 1 ? "To 1 other photo" : "To \(count.formatted()) other photos")
                         .fixedSize().foregroundStyle(Color.ink)
                 }
                 if !saving { subsetMenu.disabled(lib.subsetAction != nil) }
@@ -144,8 +143,7 @@ struct SettingsPicker: View {
                 if groups.contains(.masks) || groups.contains(.heal) { Text("Adds to existing masks and repairs").foregroundStyle(.secondary) }
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, saving ? 7 : 14)
+        .padding(.vertical, saving ? 5 : 14)
     }
 
     private var footer: some View {
@@ -181,17 +179,18 @@ struct SettingsPicker: View {
                                folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 }
             }
-        }.padding(Style.margin)
+        }
+        .padding(.horizontal, Style.margin).padding(.vertical, saving && !renaming ? 7 : Style.margin)
     }
 
     @ViewBuilder private var selectionButtons: some View {
         Button("Check all") { groups = Set(EditGroup.allCases).subtracting(saving ? [.heal] : []) }
         Button("Check none") { groups.removeAll() }
         Button("Modified") { groups = lib.sheetSource?.copyGroups ?? [] }
-            .help("Select changed settings except Crop & Rotation, Heal and Masking")
+            .help("Select changed settings except Crop & Rotation, Heal and Masks")
         if saving {
             Button("Default") { groups = lib.sheetSource?.presetGroups ?? [] }
-                .help("Changed settings except White Balance, Exposure, rotation, crop, Heal and Masking")
+                .help("Changed settings except White Balance, Exposure, rotation, crop, Heal and Masks")
         }
     }
 
@@ -252,7 +251,7 @@ struct SettingsPicker: View {
     }
 
     private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 7, content: content)
+        VStack(alignment: .leading, spacing: saving ? 5 : 7, content: content)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.margin)
     }
 
@@ -262,7 +261,8 @@ struct SettingsPicker: View {
             Toggle(isOn: Binding(get: { all }, set: { on in
                 if on { groups.formUnion(fields) } else { groups.subtract(fields) }
             })) {
-                Text(title).fontWeight(.medium).frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+                Text(title).fontWeight(.medium)
+                    .frame(maxWidth: .infinity, minHeight: 17, idealHeight: 20, maxHeight: 20, alignment: .leading)
             }
             .toggleStyle(StudioToggleStyle(mixed: !all && !groups.isDisjoint(with: fields)))
             ForEach(fields, id: \.self) { group in
@@ -276,7 +276,7 @@ struct SettingsPicker: View {
             if on { groups.insert(group) } else { groups.remove(group) }
         })) {
             Text(group.title).lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 17, idealHeight: 20, maxHeight: 20, alignment: .leading)
         }
     }
 }

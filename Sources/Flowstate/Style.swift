@@ -165,6 +165,7 @@ struct ControlLook: Equatable {
 
 /// Push buttons. One button in a dialogue may be primary.
 struct FlatButtonBody<Label: View>: View {
+    @Environment(\.workspaceAppearance) private var appearance
     let look: ControlLook
     var primary = false
     var primaryFill: Color = .activeFill
@@ -173,9 +174,11 @@ struct FlatButtonBody<Label: View>: View {
 
     var body: some View {
         // The box stays when the button cannot be used, so a pair keeps its balance.
-        let fill: Color = !look.enabled ? .controlPressed
-            : primary ? (look.pressed ? .quietInk : look.hovering ? .active : primaryFill)
-            : look.pressed ? .controlPressed : look.hovering ? .controlHover : look.active ? .selected : .control
+        let fill: Color = if !look.enabled { .controlPressed }
+            else if primary { look.pressed ? .quietInk : look.hovering ? .active : primaryFill }
+            else if look.pressed { .controlPressed }
+            else if appearance == .shell { look.hovering || look.active ? .mount : .selected }
+            else { look.hovering ? .controlHover : look.active ? .selected : .control }
         label
             .foregroundStyle(!look.enabled ? Color.disabledInk : primary ? .well : look.active ? .active : .ink)
             .frame(height: height).chip(fill)

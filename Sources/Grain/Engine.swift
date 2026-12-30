@@ -603,7 +603,7 @@ package actor EngineQueue {
             if keep { endPan() }
             frame = try source.applying(photo.edits)
         } else {
-            guard let data else { throw Failure.changedOriginal }
+            guard let data else { throw Failure.unreadableOriginal }
             frame = try EngineFrame(data).applying(photo.edits)
         }
         try Task.checkCancellation()
@@ -641,7 +641,7 @@ package actor EngineQueue {
             let crop: CGImage
             if let picture {
                 crop = try imaging.develop(picture, edits: photo.edits, edge: 2048, nativeEdge: 0, format: .RGBA16, outputSpace: space)
-                guard try await photo.askStamp() == stamp else { throw Failure.changedOriginal }
+                guard try await FileStamp.requireOriginal(photo.url) == stamp else { throw Failure.changedOriginal }
             } else {
                 crop = try await imaging.exportFrame(photo, edge: 2048, format: .RGBA16, outputSpace: space).image
             }
@@ -1152,8 +1152,8 @@ extension EngineQueue {
                 do {
                     let digest = try await PhotoBudget.reading(photo.url) { try Imaging.digest(photo.url) }
                     if digest != photo.digest {
-                        guard let stamp = try await photo.askStamp(),
-                              try await stamp.identity(photo.url, of: photo, digest: digest) == .same else { throw Failure.changedOriginal }
+                        let stamp = try await FileStamp.requireOriginal(photo.url)
+                        guard try await stamp.identity(photo.url, of: photo, digest: digest) == .same else { throw Failure.changedOriginal }
                     }
                 } catch {
                     endPan()
@@ -1191,7 +1191,7 @@ extension EngineQueue {
                 let samples = try PictureSamples(width: Int(dimensions.width), height: Int(dimensions.height))
                 try imaging.renderProPhoto(decoded, Int(dimensions.width), samples.pixels)
                 try Task.checkCancellation()
-                guard try await stamp.recheckOriginal(photo.url, digest: photo.digest) != nil else { throw Failure("Original changed since import.") }
+                guard try await stamp.recheckOriginal(photo.url, digest: photo.digest) != nil else { throw Failure.changedOriginal }
                 retainOnly(photo.digest)
                 if pan?.edits != photo.edits { endPan() }
                 finished = Finished(digest: photo.digest, size: dimensions, samples: samples)

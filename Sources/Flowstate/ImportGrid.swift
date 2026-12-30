@@ -213,7 +213,7 @@ struct ImportGrid: View {
         VStack(spacing: 0) {
             if !selection.files.isEmpty {
                 HStack(spacing: 6) {
-                    Text("\(selection.selectedCount) of \(selection.files.count) selected")
+                    Text("\(selection.selectedCount.formatted()) of \(selection.files.count.formatted()) selected")
                         .font(.figures(Style.body)).lineLimit(1)
                     if selection.folderCount > 1 {
                         ViewThatFits {
@@ -231,7 +231,7 @@ struct ImportGrid: View {
             }
             if !selection.known.isEmpty {
                 let count = selection.known.count, selected = selection.knownSelected
-                let text: String = "\(count) \(count == 1 ? "photo is" : "photos are") already in \(selection.places)"
+                let text: String = "\(count.formatted()) \(count == 1 ? "photo is" : "photos are") already in \(selection.places)"
                     + (selection.secondCopy ? ". Import only adds the copies that are missing." : "")
                 HStack(spacing: 6) {
                     Text(text).font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1).help(text)
@@ -287,7 +287,7 @@ private struct ImportPhotos: NSViewRepresentable {
 
     func updateNSView(_ scroll: Scroll, context: Context) {
         // Observe ticks even on the first update, before AppKit has sized the clip.
-        scroll.setAccessibilityValue("\(selection.selectedCount) of \(selection.files.count) selected")
+        scroll.setAccessibilityValue("\(selection.selectedCount.formatted()) of \(selection.files.count.formatted()) selected")
         if scroll.symbols.increased != Contrast.shared.increased || scroll.symbols.appearance != appearance {
             scroll.symbols = Symbols(appearance: appearance)
         }

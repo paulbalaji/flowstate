@@ -9,7 +9,7 @@ struct UnfinishedWork {
     @MainActor var question: NSAlert {
         let alert = NSAlert()
         alert.messageText = importing ? "Quit while importing?" : "Quit while exporting?"
-        let photos = left == total ? photoCountLabel(total) : "\(left) of \(photoCountLabel(total))"
+        let photos = left == total ? photoCountLabel(total) : "\(left.formatted()) of \(photoCountLabel(total))"
         alert.informativeText = photos + (left == 1 ? " hasn’t been " : " haven’t been ") + (importing ? "imported yet." : "exported yet.")
         alert.addButton(withTitle: importing ? "Keep Importing" : "Keep Exporting")
         alert.addButton(withTitle: "Quit")

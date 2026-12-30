@@ -120,6 +120,8 @@ private let longerChecks = [
             try (third.index == 1 ? checkSecondPart : checkThirdPart)(root, check)
             return failures == 0 ? 0 : 1
         }
+        try checkPresetLocations(root)
+        print("PASS a test home reads only its own presets")
         try checkPhotoMemory(root)
         let library = try Library(catalogue: Catalogue.fixture(at: root))
         func key(_ input: String) throws {
@@ -291,7 +293,7 @@ private let longerChecks = [
             return true
         }
         try checkMasks(root)
-        print("PASS Masking drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
+        print("PASS Masks drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
         let walks = CropWalks(root: root)
         check("Undo after a mark leaves Crop") { try checkUndoAfterCrop(root) }
         check("Leaving Crop with Auto Sync") { try checkCropSelection(root) }
@@ -358,6 +360,10 @@ private let longerChecks = [
             print("FAIL Projects hover · pointer hidden by typing")
         } else {
             print("NOT RUN: pointer hidden by typing")
+        }
+        check("Export takes the first letters and Escape cancels just the name") { try checkExportName(root) }
+        for appearance in WorkspaceAppearance.allCases {
+            check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
         }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
@@ -1345,7 +1351,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
               saved.dropLast().map(\.url) == Array(files.prefix(count)),
               saved.dropLast().allSatisfy({ $0.digest == hash && !$0.needsDetails }),
               saved.last?.id == last.id, saved.last?.needsDetails == true, saved.last?.rating == 4,
-              lib.unfinished == nil, cancel ? lib.error == nil : lib.error?.contains("The original changed during import.") == true else {
+              lib.unfinished == nil, cancel ? lib.error == nil : lib.error?.contains("Can’t read the original.") == true else {
             throw Failure(cancel ? "Stop lost an edit or admitted an outstanding read" : "Add accepted a disconnected photo or lost an edit")
         }
     }
@@ -1943,7 +1949,7 @@ let menuCheck = "--check-menu"
 
     func photo() -> Photo { first.photos[0] }
     let later: [(String, () throws -> Void)] = [
-        ("Subject in Masking", {
+        ("Subject in Masks", {
             first.current = photo().id
             first.stage(masks: MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.1,0.2],"end":[0.5,0.8]}}}]}]}"#))
             first.saveStagedMasks()
@@ -2535,7 +2541,7 @@ func menuStep(_ name: String) {
             lib.sheet = name == "Collection name" ? .album : .savePreset
             try queued(keys)
         default:
-            let control = name == "Snapshot name" ? "New snapshot" : name
+            let control = name == "Snapshot name" ? "New Snapshot" : name
             if name == "Go to folder" {
                 let card = root.appending(path: "Source")
                 try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
