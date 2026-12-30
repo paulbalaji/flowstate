@@ -68,7 +68,7 @@ struct ExportResults: View {
                     VStack(alignment: .leading, spacing: Style.margin) {
                         ForEach(summary.groups, id: \.reason) { group in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(group.items.count == 1 ? group.reason : "\(group.items.count) files  ·  \(group.reason)")
+                                Text(group.items.count == 1 ? group.reason : "\(group.items.count.formatted()) files  ·  \(group.reason)")
                                     .fontWeight(.medium).foregroundStyle(Color.active)
                                 ForEach(group.items.indices, id: \.self) { i in
                                     let item = group.items[i]

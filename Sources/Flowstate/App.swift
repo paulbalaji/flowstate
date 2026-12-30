@@ -3,7 +3,7 @@ import Grain
 import GrainZig
 
 func photoCountLabel(_ count: Int) -> String {
-    count == 1 ? "1 photo" : "\(count) photos"
+    count == 1 ? "1 photo" : "\(count.formatted()) photos"
 }
 
 func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoCountLabel(count) }
@@ -182,7 +182,7 @@ struct Flowstate: App {
                 Button("Export…") { library?.exportSelection() }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
                 let count = library?.selected.count ?? 0
-                Button(count > 1 ? "Export \(count) Photos Again" : "Export Again") { library?.exportAgain() }
+                Button(count > 1 ? "Export \(count.formatted()) Photos Again" : "Export Again") { library?.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.option, .shift, .command])
                     .disabled(projects.busy || library?.current == nil)
             }
@@ -494,7 +494,7 @@ struct Workspace: View {
                 VStack(alignment: .leading, spacing: Style.margin) {
                     Text("Replace existing files?").font(.system(size: Style.title, weight: .medium))
                     StudioForm {
-                        Text("\(names.count) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
+                        Text("\(names.count.formatted()) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
                              (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
                         if batch.replacedEdits > 0 {
                             Text("\(photoCountLabel(batch.replacedEdits)) with edits for Lightroom inside. The edits are replaced too.")
@@ -1101,7 +1101,7 @@ struct Workspace: View {
 
     @ViewBuilder private func stackBadge(_ photo: Photo, _ style: StackCount = .full) -> some View {
         if photo.stack != nil, let info = lib.stack(photo.id) {
-            let label = info.expanded ? "\(info.number)/\(info.shots)" : "\(info.shots)"
+            let label = info.expanded ? "\(info.number.formatted())/\(info.shots.formatted())" : "\(info.shots.formatted())"
             let action = info.partial ? "Some shots are filtered out" : info.expanded ? "Collapse stack" : "Expand stack"
             let badge = HStack(spacing: 3) {
                 if style == .full { Image(systemName: "square.stack") }
@@ -1118,7 +1118,7 @@ struct Workspace: View {
                 Button { lib.toggleStack(photo.id) } label: { badge }
                     .buttonStyle(.plain).disabled(info.partial || !lib.canStack)
                     .help("\(action) · \(info.size)")
-                    .accessibilityLabel("\(action), shot \(info.number) of \(info.shots)")
+                    .accessibilityLabel("\(action), shot \(info.number.formatted()) of \(info.shots.formatted())")
             }
         }
     }
@@ -1190,7 +1190,7 @@ struct Workspace: View {
         }
         .accessibilityActions {
             if trial == nil, let info = lib.stack(item.id), !info.partial {
-                Button(info.expanded ? "Collapse stack of \(info.shots)" : "Expand stack of \(info.shots)") { lib.toggleStack(item.id) }
+                Button(info.expanded ? "Collapse stack of \(info.shots.formatted())" : "Expand stack of \(info.shots.formatted())") { lib.toggleStack(item.id) }
             }
         }
     }

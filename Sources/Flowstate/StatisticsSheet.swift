@@ -37,9 +37,9 @@ struct StatisticsSheet: View {
                 if let report {
                     HStack(spacing: compact ? 10 : 30) {
                         metric("Keepers", percent(report.overall.keeperRate))
-                        metric("Picked", "\(report.overall.picks)")
-                        metric("Rejected", "\(report.rejected)")
-                        metric("Unflagged", "\(report.unflagged)")
+                        metric("Picked", "\(report.overall.picks.formatted())")
+                        metric("Rejected", "\(report.rejected.formatted())")
+                        metric("Unflagged", "\(report.unflagged.formatted())")
                     }
                 }
                 HStack {
@@ -106,7 +106,7 @@ struct StatisticsSheet: View {
                                 Rectangle().fill(Color.quietInk)
                                     .frame(width: geo.size.width * CGFloat(count.picks) / CGFloat(peak))
                             }.frame(height: 7)
-                            columns("\(count.total)", "\(count.picks)", percent(count.keeperRate))
+                            columns("\(count.total.formatted())", "\(count.picks.formatted())", percent(count.keeperRate))
                         }.frame(height: Style.row)
                     }
                 }

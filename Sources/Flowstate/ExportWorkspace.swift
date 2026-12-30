@@ -73,7 +73,7 @@ struct ExportWorkspace: View {
         do {
             guard let example = try sample?.get(), example.format == export.format else { return ("Preparing filenames…", nil) }
             guard try !example.filenames(export).isEmpty else { return ("Nothing to export in this format", nil) }
-            return (example.count == 1 ? "1 file" : "\(example.count) files", export)
+            return (example.count == 1 ? "1 file" : "\(example.count.formatted()) files", export)
         } catch {
             return (error.localizedDescription, nil)
         }
