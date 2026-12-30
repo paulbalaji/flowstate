@@ -145,7 +145,12 @@ package final class PhotoSurface: NSView {
                     do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                     await self?.refining?.value
                     guard !Task.isCancelled else { return }
-                    await request.engine.engine.prepareGuides(request.picture, rect: request.viewport, scene: request.zoom == 1)
+                    // At 100% the slider guides build a whole linear photo.
+                    // On smaller Macs share the queue with full-size exports.
+                    let scene = request.zoom == 1
+                    let turn = scene && request.engine.memory < 16 << 30 ? await request.engine.startPhoto(request.picture, .preview) : nil
+                    defer { turn?() }
+                    await request.engine.engine.prepareGuides(request.picture, rect: request.viewport, scene: scene)
                 }
             }
         }

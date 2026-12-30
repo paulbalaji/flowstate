@@ -1,4 +1,5 @@
 import SwiftUI
+import Grain
 
 extension View {
     /// Takes the keyboard once, one turn after this is on screen, unless someone types by then. In the turn before, the photo
@@ -193,6 +194,7 @@ struct StudioPicker<T: Hashable>: View {
     let label: String
     @Binding var selection: T
     let options: [T]
+    let photo: Photo.ID?
     let inline: Alignment?
     /// Whether the choice differs from the default, where that matters.
     let edited: Bool?
@@ -205,11 +207,12 @@ struct StudioPicker<T: Hashable>: View {
     @ViewState private var controlWidth: CGFloat = 0
     @FocusState private var navigating: Bool
 
-    init(_ label: String, selection: Binding<T>, options: [T], inline: Alignment? = nil, edited: Bool? = nil,
+    init(_ label: String, selection: Binding<T>, options: [T], photo: Photo.ID? = nil, inline: Alignment? = nil, edited: Bool? = nil,
          hover: ((T, Bool) -> Void)? = nil, title: @escaping (T) -> String) {
         self.label = label
         _selection = selection
         self.options = options
+        self.photo = photo
         self.inline = inline
         self.edited = edited
         self.hover = hover
@@ -246,6 +249,7 @@ struct StudioPicker<T: Hashable>: View {
         .help(label + " · " + title(selection))
         .onKeyPress(keys: [.upArrow, .downArrow]) { _ in open(); return .handled }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { controlWidth = $0 }
+        .onChange(of: photo) { if showing { showing = false } }
         .popover(isPresented: $showing, arrowEdge: .bottom) {
             StudioPresentation { space in
                 choices

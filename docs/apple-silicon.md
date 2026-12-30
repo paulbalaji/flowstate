@@ -412,6 +412,7 @@ Stop detaches the caller. Waiting alone never fails a read. The slow drive check
 Export uses the drive prefix to defer checks of other folders. New files claim their names exclusively. When a replacement might need another drive, new files go first.
 Before replacing a file, flowstate checks the live project, including deferred folders. A file or folder can become a link after confirmation.
 Below 16 GiB, a rendered export releases cached native samples. The canvas and visible tile stay on screen. A later pan can read the original again.
+At 100% on these Macs, preparation for the next slider drag takes a background preview place. It can build a full linear picture even for a small visible tile. This keeps a large export and that preparation from starting together. Drawing the current view still takes priority.
 
 Only Develop needs the unfiltered camera pixels to change colour noise reduction again. A single rendered export releases them and the file bytes before rendering.
 Consecutive JPEG or TIFF exports of the same RAW with matching Colour Noise and no brush strokes can share the filtered frame.
@@ -453,6 +454,11 @@ From 24 GiB, a RAW that queued behind the first group can use the three JPEG rea
 On smaller Macs and under memory pressure, Grid prepares one original at a time. No Grid decode on this queue runs on the canvas actor.
 Develop holds new background starts until 200 ms after the last slider or brush draw, or until you return to Grid. Running jobs continue. During a long drag, the oldest eligible job gets a turn once a second between draws, subject to memory and worker limits. Grid, import, export and previews each qualify only while idle. A second worker on the same batch can delay the next draw. Grid and Add share one check per pending original.
 When a RAW is open and there is no memory pressure, one cold thumbnail can decode and reduce away from the queue serving zoomed drags.
+
+### Releasing a slider
+
+The canvas owns its focus and the key monitor reads the focused slider or preset. Moving focus no longer needs to update the whole workspace. Changing photo closes the Profile, White balance, Grain type and Add a glow menus without rebuilding their buttons or the Grain and Glow panels.
+Check by dragging Exposure, releasing and pressing Right Arrow immediately. The next photo should open. Click the thumb without moving it and the arrow should adjust Exposure instead. Escape while dragging discards the edit.
 
 ### Editing and moving at 100%
 

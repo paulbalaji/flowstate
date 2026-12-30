@@ -308,10 +308,7 @@ struct Workspace: View {
     let projects: Projects
     @Binding var canvasShade: Int
     @Environment(\.undoManager) private var undo
-    @FocusState private var browsing: Bool
     @AccessibilityFocusState private var readingError: Bool
-    @FocusedValue(\.slider) private var sliderFocused
-    @FocusedValue(\.presetRow) private var presetFocused
     @ViewState private var tabbing = false
     @ViewState private var undoCancels = false
     @ViewState private var stageSize = CGSize.zero
@@ -538,19 +535,19 @@ struct Workspace: View {
             lib.masks.stopPicking()
             guard lib.keyboard.drag != nil else { return }
             lib.cancelSlider()
-            if sliderFocused == true, !lib.presenting { photoTakesKeys() }
+            if lib.keyboard.view?.sliderFocused == true, !lib.presenting { lib.keyboard.focusPhoto() }
         }
-        .onChange(of: lib.keyboard.photoAsked) { photoTakesKeys() }
+        .onChange(of: lib.keyboard.photoAsked) { lib.keyboard.focusPhoto() }
         // An error leaves the keyboard where it was. Only closing a panel
         // returns it to the photo, even when the error closes at the same time.
         .onChange(of: lib.question || lib.sheet != nil) { _, presented in
-            if presented { browsing = false; return }
-            photoTakesKeys()
+            if presented { lib.keyboard.canvasFocus?.wrappedValue = false; return }
+            lib.keyboard.focusPhoto()
             // The dialogue still disables the photo here. macOS 15 then ignores it and gives Search the keyboard for good.
             DispatchQueue.main.async {
                 guard !lib.presenting, let window = lib.keyboard.view?.window, window.firstResponder is NSTextView else { return }
                 window.makeFirstResponder(nil)
-                photoTakesKeys()
+                lib.keyboard.focusPhoto()
             }
         }
         .onChange(of: lib.current) {
@@ -559,19 +556,13 @@ struct Workspace: View {
     }
 
     private var keyOwner: WorkspaceKeys.Focus.Owner {
-        lib.keyboard.owner(slider: sliderFocused == true, browsing: browsing)
+        lib.keyboard.owner(slider: lib.keyboard.view?.sliderFocused == true, browsing: lib.keyboard.canvasFocus?.wrappedValue == true)
     }
 
     private func focusPhoto() {
         guard !lib.presenting, keyOwner != .external else { return }
         tabbing = false
-        photoTakesKeys()
-    }
-
-    /// From the next key on, although SwiftUI moves its focus later.
-    private func photoTakesKeys() {
-        if browsing { lib.keyboard.arrived() } else { lib.keyboard.ask(nil) }
-        browsing = true
+        lib.keyboard.focusPhoto()
     }
 
     private func workspace(_ layout: WorkspaceLayout) -> some View {
@@ -613,19 +604,11 @@ struct Workspace: View {
                             }
                         }
                         .onGeometryChange(for: CGSize.self) { $0.size } action: { stageSize = $0 }
-                        .contentShape(Rectangle()).focusable().focusEffectDisabled().focused($browsing)
-                        .overlay {
-                            if tabbing && browsing {
-                                Rectangle().strokeBorder(Color.well, lineWidth: 3).allowsHitTesting(false)
-                                Rectangle().strokeBorder(Color.active, lineWidth: 1.5).allowsHitTesting(false)
-                            }
-                        }
+                        .contentShape(Rectangle()).modifier(CanvasFocus(keyboard: lib.keyboard, tabbing: tabbing))
                         // A tool on the photo does this itself. As long as a tap is possible, macOS 27 drops every key.
                         .simultaneousGesture(TapGesture().onEnded { focusPhoto() }, including: lib.toolOpen || lib.masking ? .subviews : .all)
-                        .onAppear { photoTakesKeys() }
-                        .onChange(of: browsing) { if browsing { lib.keyboard.arrived() } }
                         .onChange(of: lib.develop) { focusPhoto() }
-                        .onChange(of: lib.scope) { browsing = true }
+                        .onChange(of: lib.scope) { lib.keyboard.canvasFocus?.wrappedValue = true }
                         .overlay {
                             // It goes with the sidebar that holds the sliders of its masks.
                             if lib.masking, state.inspector, !state.full, !lib.masks.items.isEmpty {
@@ -1295,7 +1278,7 @@ struct Workspace: View {
             }
             return true
         }
-        if presetFocused == true, [125, 126, 36, 53].contains(event.keyCode),
+        if lib.keyboard.view?.presetFocused == true, [125, 126, 36, 53].contains(event.keyCode),
            event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) { return false }
         // On the photo Tab hides panels, as in Lightroom Classic. From a control, or with Keyboard navigation on, it moves focus.
         if event.keyCode == 48, event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
@@ -1317,7 +1300,7 @@ struct Workspace: View {
                     lib.keyboard.ask(rows[next])
                     rows[next].focus()
                 } else {
-                    photoTakesKeys()
+                    lib.keyboard.focusPhoto()
                 }
                 return true
             }
