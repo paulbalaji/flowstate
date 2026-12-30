@@ -154,7 +154,12 @@ package final class PhotoSurface: NSView {
                 }
             }
         }
-        if refresh || !request.developing || request.zoom == 0 && (changed || edits != request.picture.edits) {
+        // A Fit drag can still use the original being prepared for zoom.
+        // Match the edits baked into EngineFrame before keeping that work.
+        if opening != nil, refresh || !request.developing || request.zoom == 0 && (
+            view?.zoom != 0 || request.hidden || view?.picture.renderID != request.picture.renderID ||
+            edits?.rawColour != request.picture.edits.rawColour || edits?.repairs != request.picture.edits.repairs
+        ) {
             opening?.cancel()
             opening = nil
         }

@@ -335,16 +335,18 @@ extension Imaging {
 
     @concurrent package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,
                                         bytesPerPixel: Int = 32) async -> PhotoBudget.Turn {
-        // Pending photos have no dimensions. RAW Add reads the embedded
-        // picture, but a small PNG or JPEG can expand to a full frame.
+        // Pending RAWs normally use an embedded preview. DNG and ARW
+        // can need a full decode before Add knows the picture size.
         var pixels = Double(photo.width) * Double(photo.height)
-        if photo.needsDetails, !photo.isRaw, !Task.isCancelled,
+        if photo.needsDetails, !Task.isCancelled, !photo.isRaw || photo.format == "DNG" || photo.format == "ARW",
            let size = try? await PhotoBudget.reading(photo.url, .header, { () -> Double? in
-               guard let source = CGImageSourceCreateWithURL(photo.url as CFURL, nil),
-                     let header = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
-                     let width = header[kCGImagePropertyPixelWidth] as? Int,
-                     let height = header[kCGImagePropertyPixelHeight] as? Int else { return nil }
-               return Double(width) * Double(height)
+               let header = Photo.properties(at: photo.url)
+               if photo.isRaw, !Self.needsDevelopedSize(photo.url.pathExtension.lowercased(), header) { return nil }
+               // At least Copy's allowance if ImageIO only saw a thumbnail.
+               let minimum = photo.isRaw ? 64e6 : 0
+               guard let width = header?[kCGImagePropertyPixelWidth] as? Int,
+                     let height = header?[kCGImagePropertyPixelHeight] as? Int else { return minimum }
+               return max(minimum, Double(width) * Double(height))
            }) { pixels = size }
         let bytes = max(64e6, pixels * Double(bytesPerPixel)) + Double(photo.pendingStamp?.size ?? 0)
         let cost = UInt64(min(12e9, max(0, bytes)))
