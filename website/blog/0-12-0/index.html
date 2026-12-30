@@ -52,6 +52,7 @@
 
     <section class="pick app looks" id="masks" role="radiogroup" aria-labelledby="masks-title">
       <h2 id="masks-title">Six masks in a small window</h2>
+      <p>Six thumbnails stay in view as you scroll through the sliders. Add a seventh mask and the row moves along by one.</p>
       <p>Point at a thumbnail to see what it covers. Click to edit that mask. The eye switches its effect off and on. Click <strong>+</strong> for another. <a href="/features/masks/#row">Using the row</a></p>
       <input id="before" name="masks" type="radio">
       <input id="after" name="masks" type="radio" checked>
@@ -82,7 +83,7 @@
       <div>
         <p>You can start editing sooner when you <a href="/features/import/">copy RAWs from a card</a> to the internal drive of a Mac with at least 24 GB of memory. Open the first photo in Develop while the rest appear in Library.</p>
         <!-- Chart: 92 RAWs, first and last editable photo -->
-        <p>If you shoot RAW and JPEG together, one tick selects both files. If you’ve already added the JPEG, <strong>Add</strong> brings in just the RAW, and vice versa. Press S in Library to see both.</p>
+        <p>If you shoot RAW and JPEG together, one tick selects both files. Import and Library count them as one photo. If you’ve already added the JPEG, <strong>Add</strong> brings in just the RAW, and vice versa. Press S in Library to see both.</p>
         <p>For <strong>Second copy…</strong>, choose a separate drive. Import warns you if you pick the one with the originals or the first copy.</p>
       </div>
     </section>
@@ -94,9 +95,17 @@
       <h2 id="more-title">While you work</h2>
       <ul>
         <li><strong>Develop</strong> Press ⇧W at Fit and drag to draw your first linear gradient. Pins and the overlay stay visible while the preview loads.</li>
+        <li><strong>Leica Q3</strong> Photos taken at very high ISO open faster.</li>
         <li><strong>Library</strong> Grid and the filmstrip select a photo as you press the mouse button. Drag a selection into a collection.</li>
         <li><strong><a href="/features/export/">Export</a></strong> For your first export, flowstate suggests an Exports folder beside your project if it can write there. You can see how many files already exist. If a file fails, click <strong>Export incomplete</strong> to reopen the report after Show in Library.</li>
       </ul>
+    </section>
+
+    <section class="prose" id="fixed" aria-labelledby="fixed-title">
+      <h2 id="fixed-title">Fixed</h2>
+      <div>
+        <p>In 0.11.2, switching on <strong>Follow edges</strong> between Brush strokes could crash flowstate on the next stroke or when you reopened Masks. You can now carry on painting.</p>
+      </div>
     </section>
 
     <section class="prose" id="update" aria-labelledby="update-title">
