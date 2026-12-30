@@ -55,13 +55,13 @@ struct Dialog: View {
     var title: String {
         switch sheet {
         case .ingest, .classicImport, .perspective, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: ""
-        case .smart: "New smart collection"
-        case .snapshot: lib.editingSnapshot == nil ? "New snapshot" : "Rename snapshot"
-        case .removePhoto: lib.sheetSource?.virtualCopy == nil ? "Remove photo from project?" : "Remove virtual copy?"
-        case .album: "New collection"
-        case .credit: "Credit and keywords"
-        case .time: "Adjust capture time"
-        case .rename: "Rename collection"
+        case .smart: "New Smart Collection from Filters"
+        case .snapshot: lib.editingSnapshot == nil ? "New Snapshot" : "Rename Snapshot"
+        case .removePhoto: lib.sheetSource?.virtualCopy == nil ? "Remove Photo from Project" : "Remove Virtual Copy"
+        case .album: "New Collection from Selection"
+        case .credit: "Credit and Keywords"
+        case .time: "Adjust Capture Time"
+        case .rename: "Rename Collection"
         }
     }
 

@@ -291,7 +291,7 @@ private let longerChecks = [
             return true
         }
         try checkMasks(root)
-        print("PASS Masking drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
+        print("PASS Masks drags, sliders, keys, Copy, Previous, Auto Sync, newer records and Undo")
         let walks = CropWalks(root: root)
         check("Undo after a mark leaves Crop") { try checkUndoAfterCrop(root) }
         check("Leaving Crop with Auto Sync") { try checkCropSelection(root) }
@@ -1943,7 +1943,7 @@ let menuCheck = "--check-menu"
 
     func photo() -> Photo { first.photos[0] }
     let later: [(String, () throws -> Void)] = [
-        ("Subject in Masking", {
+        ("Subject in Masks", {
             first.current = photo().id
             first.stage(masks: MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.1,0.2],"end":[0.5,0.8]}}}]}]}"#))
             first.saveStagedMasks()
@@ -2535,7 +2535,7 @@ func menuStep(_ name: String) {
             lib.sheet = name == "Collection name" ? .album : .savePreset
             try queued(keys)
         default:
-            let control = name == "Snapshot name" ? "New snapshot" : name
+            let control = name == "Snapshot name" ? "New Snapshot" : name
             if name == "Go to folder" {
                 let card = root.appending(path: "Source")
                 try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)

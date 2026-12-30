@@ -68,7 +68,7 @@ struct Inspector: View {
                     tool(.adjust, !lib.toolOpen && !lib.masking, "Edit", "Edit") { lib.send(.finishTool) }
                     tool(.crop, lib.cropTool, "Crop", "Crop and rotate (R)") { lib.send(.crop) }
                     tool(.heal, lib.healing, "Heal", "Remove spots (Q)") { lib.send(.heal) }
-                    tool(.mask, lib.masking, "Masking", "Masking (⇧W)") { lib.send(.mask) }
+                    tool(.mask, lib.masking, "Masks", "Masks (⇧W)") { lib.send(.mask) }
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, layout.panelInset + Style.axis - 7).frame(height: layout.toolbox)

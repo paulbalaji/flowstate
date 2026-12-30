@@ -33,7 +33,7 @@ struct FindOriginals: View {
             let width = min(max(1, area.size.width - 24), 1080)
             VStack(spacing: 1) {
                 HStack(spacing: 10) {
-                    Text(locating ? "Locate folder" : "Find originals").font(.system(size: Style.title, weight: .medium))
+                    Text(locating ? "Locate Folder" : "Find Originals").font(.system(size: Style.title, weight: .medium))
                     Spacer()
                     if locating {
                         if let relocation {

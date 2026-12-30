@@ -71,7 +71,7 @@ struct SettingsPicker: View {
                         .clipShape(RoundedRectangle(cornerRadius: appearance.thumbnailRadius))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(saving ? "\(action) Preset" : syncing ? "Sync settings" : "Copy settings")
+                        Text(saving ? "\(action) Preset" : syncing ? "Sync Settings" : "Copy Settings")
                             .font(.system(size: Style.title, weight: .medium))
                         Text(source.name).font(.fileName(Style.body)).truncationMode(.middle).foregroundStyle(appearance.caption)
                     }
@@ -187,10 +187,10 @@ struct SettingsPicker: View {
         Button("Check all") { groups = Set(EditGroup.allCases).subtracting(saving ? [.heal] : []) }
         Button("Check none") { groups.removeAll() }
         Button("Modified") { groups = lib.sheetSource?.copyGroups ?? [] }
-            .help("Select changed settings except Crop & Rotation, Heal and Masking")
+            .help("Select changed settings except Crop & Rotation, Heal and Masks")
         if saving {
             Button("Default") { groups = lib.sheetSource?.presetGroups ?? [] }
-                .help("Changed settings except White Balance, Exposure, rotation, crop, Heal and Masking")
+                .help("Changed settings except White Balance, Exposure, rotation, crop, Heal and Masks")
         }
     }
 

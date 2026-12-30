@@ -27,7 +27,7 @@ struct StatisticsSheet: View {
     private func statistics(width: CGFloat, compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: compact ? 7 : 12) {
             HStack {
-                Text("Shooting statistics").font(.system(size: Style.title, weight: .medium))
+                Text("Shooting Statistics").font(.system(size: Style.title, weight: .medium))
                 Spacer()
                 Text(scope + "  ·  " + photoCountLabel(photos.count)).font(.figures(Style.body)).foregroundStyle(Color.quietInk).lineLimit(1)
             }

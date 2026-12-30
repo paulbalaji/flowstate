@@ -729,7 +729,7 @@ struct Workspace: View {
                         .frame(width: compact ? 108 : 122)
                     if !layout.compactToolbar {
                         Button { lib.sheet = .statistics } label: { Image(systemName: "chart.bar.xaxis").font(.system(size: 13)) }
-                            .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting statistics")
+                            .disabled(lib.visible.isEmpty).help("Shooting statistics for the photos in view").accessibilityLabel("Shooting Statistics")
                     }
                 }
             }
