@@ -198,6 +198,37 @@ extension Checks {
             print("PASS Export finishes during a partial \(work) read on another drive")
         }
 
+        // Two file replies can wake the same export. Pressure leaves
+        // just one worker, which the first reply has already reclaimed.
+        do {
+            let gate = DispatchSemaphore(value: 0)
+            let opened = OSAllocatedUnfairLock(initialState: 0)
+            @Sendable func read(_ url: URL) async throws {
+                try await PhotoBudget.reading(url) {
+                    try PhotoBudget.readingFile(bytes: 1024)
+                    opened.withLock { $0 += 1 }
+                    gate.wait()
+                }
+            }
+            let batch = Task {
+                try await source.withPhoto(photo, .export) {
+                    async let first: Void = read(jpg)
+                    async let second: Void = read(dng)
+                    _ = try await (first, second)
+                }
+            }
+            defer { gate.signal(); gate.signal(); batch.cancel() }
+            try await finishes("opening both files for one export") {
+                while opened.withLock({ $0 }) != 2 { try await Task.sleep(for: .milliseconds(1)) }
+            }
+            await PhotoBudget.simulateSilence(.seconds(8))
+            gate.signal()
+            gate.signal()
+            try await finishes("resuming two reads under one export") { try await batch.value }
+            guard PhotoBudget.counts == (0, 0, 0, 0) else { throw Failure("Two replies kept an export worker") }
+            print("PASS two paused reads return to one export under pressure")
+        }
+
         // A nested card and its destination can share a queue. Taking the
         // card out must leave a verified copy free to finish opening.
         let card = drive.appending(path: "Card"), original = card.appending(path: "1.jpg")

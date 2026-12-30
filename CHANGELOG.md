@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- When a drive stops responding partway through a file, background reads on that drive wait before opening more files.
 - Copy and Grid use less memory when making previews of high ISO RAWs.
 - Editing a masked photo during export uses less memory on an 8 GB Mac.
 - Adjusting a painted mask on a RAW is faster with Follow edges on.

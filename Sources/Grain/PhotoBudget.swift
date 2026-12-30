@@ -36,6 +36,7 @@ package struct PhotoBudget {
 
     private struct Request {
         let id: UUID
+        let ticket: UUID
         let work: Work
         let bytes, limit: UInt64
         let turn: CheckedContinuation<Bool, Never>
@@ -62,6 +63,7 @@ package struct PhotoBudget {
         var cost: UInt64
         var holdsBytes = false
         var paused = false
+        var charge: UInt64 { paused && !holdsBytes ? 0 : cost }
     }
 
     // For checks.
@@ -154,7 +156,7 @@ package struct PhotoBudget {
             let next = waiting[index]
             // A cache or silent drive can hold bytes indefinitely. Let
             // one photo run alone even when its reservation won't fit.
-            let extra = places[next.id] == nil ? next.bytes : 0
+            let extra = places[next.id]?.holdsBytes == true ? 0 : next.bytes
             if max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit {
                 if count > 0 { break }
                 // The filmstrip may develop the whole original again.
@@ -165,7 +167,13 @@ package struct PhotoBudget {
             if pause == nil { nextStart = nil }
             take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
             count += 1
-            ready.append(waiting.remove(at: index))
+            // Sibling reads can finish together. Reacquire their one
+            // photo place once, even when pressure permits only one.
+            waiting.removeAll { request in
+                guard request.id == next.id else { return false }
+                ready.append(request)
+                return true
+            }
             if pause != nil {
                 waitForNextStart()
                 break
@@ -178,12 +186,11 @@ package struct PhotoBudget {
         if place.work == .screen {
             screens.insert(id)
         } else { running[place.work, default: 0] += 1 }
-        if places[id] != nil {
-            places[id]?.paused = false
-            return
-        }
-        places[id] = place
-        reserved += place.cost
+        reserved -= places[id]?.charge ?? 0
+        var active = places[id] ?? place
+        active.paused = false
+        places[id] = active
+        reserved += active.cost
     }
 
     /// A photo's place in the queue. Whoever gets one defers its release immediately, including on cancellation.
@@ -192,6 +199,11 @@ package struct PhotoBudget {
         @TaskLocal fileprivate static var current: UUID?
 
         package func callAsFunction() { _ = pause(finishing: true) }
+
+        fileprivate var background: Bool {
+            guard let id else { return false }
+            return shared.withLock { $0.places[id]?.work != .screen }
+        }
 
         fileprivate func pause(finishing: Bool = false) -> Place? {
             guard let id else { return nil }
@@ -202,14 +214,15 @@ package struct PhotoBudget {
                 } else if !place.paused {
                     $0.running[place.work, default: 0] -= 1
                 }
-                // Lend the worker to another drive, keeping the buffer
-                // charged until the read resumes or is cancelled.
-                if !finishing, place.holdsBytes {
+                // Keep the identity for sibling reads even if none
+                // has opened the file yet. Charge only partial buffers.
+                $0.reserved -= place.charge
+                if finishing {
+                    $0.places[id] = nil
+                } else {
                     $0.places[id]?.paused = true
-                    return place
+                    $0.reserved += $0.places[id]?.charge ?? 0
                 }
-                $0.places[id] = nil
-                $0.reserved -= place.cost
                 return place
             }
         }
@@ -226,7 +239,9 @@ package struct PhotoBudget {
         guard let id = Turn.current else { return }
         try shared.withLock { queue in
             // An open can wake up long after we lent its slot to another drive.
-            guard let place = queue.places[id] else { throw NeedsReservation(bytes: bytes) }
+            guard let place = queue.places[id], !place.paused || place.holdsBytes else {
+                throw NeedsReservation(bytes: bytes)
+            }
             queue.places[id]?.holdsBytes = true
             guard bytes > place.cost else { return }
             queue.reserved += bytes - place.cost
@@ -310,10 +325,12 @@ package struct PhotoBudget {
 
     static func start(_ work: Work, bytes: UInt64, memory: UInt64) async -> Turn {
         let limit = limit(memory)
-        return await start(work, cost: min(bytes, limit), limit: limit, id: UUID())
+        return await start(work, cost: min(bytes, limit), limit: limit)
     }
 
-    private static func start(_ work: Work, cost: UInt64, limit: UInt64, id: UUID) async -> Turn {
+    private static func start(_ work: Work, cost: UInt64, limit: UInt64, id original: UUID? = nil) async -> Turn {
+        let ticket = UUID()
+        let id = original ?? ticket
         if work == .screen {
             shared.withLock {
                 $0.take(id, Place(work: work, limit: limit, cost: cost))
@@ -321,16 +338,17 @@ package struct PhotoBudget {
         } else {
             let admitted = await withTaskCancellationHandler {
                 await withCheckedContinuation { turn in
-                    let queued = update { queue in
+                    let immediate = update { queue -> Bool? in
                         guard !Task.isCancelled else { return false }
-                        queue.waiting.append(Request(id: id, work: work, bytes: cost, limit: limit, turn: turn))
-                        return true
+                        if queue.places[id]?.paused == false { return true }
+                        queue.waiting.append(Request(id: id, ticket: ticket, work: work, bytes: cost, limit: limit, turn: turn))
+                        return nil
                     }
-                    if !queued { turn.resume(returning: false) }
+                    if let immediate { turn.resume(returning: immediate) }
                 }
             } onCancel: {
                 let cancelled = update { queue -> Request? in
-                    guard let i = queue.waiting.firstIndex(where: { $0.id == id }) else { return nil }
+                    guard let i = queue.waiting.firstIndex(where: { $0.ticket == ticket }) else { return nil }
                     return queue.waiting.remove(at: i)
                 }
                 cancelled?.turn.resume(returning: false)
@@ -473,6 +491,7 @@ private actor OriginalReads {
         if request.listeners.isEmpty {
             request.activity.withLock { $0 = nil }
             if !request.running { remove(request, drive) }
+            else { admit(drive) }
         }
     }
 
@@ -508,9 +527,15 @@ private actor OriginalReads {
                 timer = nil
             }
         }
+        // Once a partial file has stalled, leave further background
+        // reads on this drive queued without allocating more buffers.
+        let stalled = pending.contains { request in
+            request.running && request.listeners.values.contains { $0.paused?.holdsBytes == true }
+        }
         var busy = Set(pending.filter(\.running).map(\.url))
         for request in pending where !request.running {
             if busy.count == 10 { break }
+            if stalled && request.listeners.values.allSatisfy({ $0.turn.background }) { continue }
             guard busy.insert(request.url).inserted else { continue }
             request.running = true
             request.activity.withLock { $0 = .now }
