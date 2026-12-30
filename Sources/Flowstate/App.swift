@@ -1149,9 +1149,10 @@ struct Workspace: View {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        // Let the menu take Quit. Any other key can find a lost slider release.
-        if event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) == "q" { return false }
-        if lib.keyboard.drag != nil, !lib.keyboard.buttonDown() { lib.releaseDrag() }
+        // Finish the gesture before handing Quit to the menu. Other keys can find a lost slider release.
+        let quits = event.modifierFlags.contains(.command) && event.characters(byApplyingModifiers: .command) == "q"
+        if quits || (lib.keyboard.drag != nil && !lib.keyboard.buttonDown()) { lib.releaseDrag() }
+        if quits { return false }
         if let trial = lib.presetTrial, lib.error == nil, [36, 76].contains(event.keyCode) {
             let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
             if modifiers == .command {

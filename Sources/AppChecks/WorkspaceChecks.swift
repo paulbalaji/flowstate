@@ -383,6 +383,7 @@ private let longerChecks = [
         check("A copy goes where the photographer chose, and only if it fits") { try checkImportCopy(root) }
         check("A photo without its XMP file or with a changed copy counts as new") { try checkKnownPhotos(root) }
         check("A card that comes back for another folder brings only its new photos") { try checkCardTwice(root) }
+        check("A second drive gets just the missing copies and both formats") { try checkSecondDrive(root); return true }
         if third.count == 1 {
             try checkSecondPart(root, check)
             try checkThirdPart(root, check)
@@ -396,7 +397,8 @@ private let longerChecks = [
 
 /// Takes as long on GitHub as what comes before it. No check needs what another one leaves behind.
 @MainActor private func checkSecondPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
-    check("Transform checks the exported crop for each recipient and command") { try checkAppMenu(root, transform: true) }
+    check("Transform keeps each recipient’s crop through presets, Try, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
+    check("Transform keeps each recipient’s crop through versions, turns, Auto Sync and import") { try checkAppMenu(root, transform: .versions) }
     check("Tab and the next key reach Import and Save Preset on first and later visits") { try checkOpeningKeys(root) }
     check("One click or key says who took the photos, and nobody is chosen without one") { try checkPhotographers(root) }
     check("Import never credits someone whose name isn't ticked") { try checkCredit(root) }
@@ -1704,15 +1706,17 @@ private enum Interruption { case cancel, abandon, move }
 /// Starts the app in a process of its own to check its menu bar, which does not exist outside the running app.
 let menuCheck = "--check-menu"
 
-@MainActor private func checkAppMenu(_ root: URL, export: Bool = false, transform: Bool = false) throws -> Bool {
+@MainActor private func checkAppMenu(_ root: URL, export: Bool = false, transform: TransformRun? = nil) throws -> Bool {
     guard hasSession else { return false }
-    let root = root.appending(path: transform ? "Transform" : export ? "Export visits" : "Menus")
+    let root = root.appending(path: transform?.rawValue ?? (export ? "Export visits" : "Menus"))
     let app = Process(), output = root.appending(path: "Menu.txt"), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     // Keep colour for the before/after Monochrome check, at a fraction of the export work.
     let jpeg: Data, width: Int, height: Int
-    if export || transform {
+    if transform != nil {
+        (jpeg, width, height) = (try workspaceJPEG(), 24, 16)
+    } else if export {
         guard let source = CGImageSourceCreateWithURL(sample as CFURL, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 96
@@ -1720,8 +1724,8 @@ let menuCheck = "--check-menu"
               let small = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [:]) else { throw Failure("No menu photo") }
         (jpeg, width, height) = (small, image.width, image.height)
     } else { (jpeg, width, height) = (try Data(contentsOf: sample), 1600, 1067) }
-    let photos = try (0..<(transform ? TransformCase.allCases.count + 1 : 3)).map { i in
-        let mirrored = transform && i == TransformCase.mirrored.rawValue + 1
+    let photos = try (0..<(transform != nil ? TransformCase.allCases.count + 1 : 3)).map { i in
+        let mirrored = transform != nil && i == TransformCase.mirrored.rawValue + 1
         let data = try (mirrored ? mirroredJPEG(jpeg) : jpeg) + Data([UInt8(i)])
         let url = shoot.appending(path: "\(i).jpg")
         try data.write(to: url)
@@ -1738,7 +1742,7 @@ let menuCheck = "--check-menu"
     _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
     _ = listed.opened(shootProject.file, identity: ProjectIdentity(at: shootProject.file), bookmark: nil)
     app.executableURL = Bundle.main.executableURL
-    app.arguments = transform ? [menuCheck, "Transform"] : export ? [menuCheck, "Export"] : [menuCheck]
+    app.arguments = [menuCheck] + (transform.map { [$0.rawValue] } ?? (export ? ["Export"] : []))
     app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
     try Data().write(to: output)
     let log = try FileHandle(forWritingTo: output)
@@ -1754,7 +1758,7 @@ let menuCheck = "--check-menu"
     guard app.terminationStatus == 0 else {
         throw Failure(trace())
     }
-    if export || transform { return true }
+    if export || transform != nil { return true }
     // It ended like a force quit, long after the project had opened.
     var list = ProjectList(home: home)
     guard list.records.map(\.name) == ["Shoot", "Menu Other"], list.takeUnfinished() == nil else {
@@ -2241,8 +2245,8 @@ func menuStep(_ name: String) {
         }
         throw Failure("Timed out after 10 s: \(failure())")
     }
-    let transform = CommandLine.arguments.last == "Transform"
-    if transform || CommandLine.arguments.last == "Export" {
+    let transform = CommandLine.arguments.last.flatMap(TransformRun.init(rawValue:))
+    if transform != nil || CommandLine.arguments.last == "Export" {
         // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
         let order = Flowstate.goBehind
         Flowstate.goBehind = {
@@ -2251,7 +2255,7 @@ func menuStep(_ name: String) {
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
                     do {
-                        if transform { try checkTransformTransfers(projects) } else { try checkExportVisits(projects) }
+                        if let transform { try checkTransformTransfers(projects, transform) } else { try checkExportVisits(projects) }
                         exit(0)
                     }
                     catch { print(error.localizedDescription); exit(1) }
@@ -3416,7 +3420,7 @@ private struct LateField: View {
         guard lib.error == nil else { throw Failure("\(what): \(lib.error ?? "")") }
     }
     // One has an XMP file. Another gets a number, because its name is taken.
-    var early = try (1...5).map { try cardPhoto(dcim.appending(path: "\($0).jpg"), $0, xmp: $0 == 1) }
+    var early = try (1...2).map { try cardPhoto(dcim.appending(path: "\($0).jpg"), $0, xmp: $0 == 1) }
     try Data([1]).write(to: drop1.appending(path: "2.jpg"))
     // A public RAW file can stand in for the first, to check a real RAW and XMP pair.
     if let raw = ProcessInfo.processInfo.environment["FLOWSTATE_TEST_RAW"].map({ URL(fileURLWithPath: $0) }) {
@@ -3427,16 +3431,16 @@ private struct LateField: View {
     let pair = early[0].lastPathComponent
     lib.ingest(early, destination: drop1, photographer: "")
     try done("DROP 1")
-    guard try names(drop1) == [pair, "1.xmp", "2.jpg", "2-2.jpg", "3.jpg", "4.jpg", "5.jpg"] else { throw Failure("DROP 1 has \(try names(drop1))") }
+    guard try names(drop1) == [pair, "1.xmp", "2.jpg", "2-2.jpg"] else { throw Failure("DROP 1 has \(try names(drop1))") }
     // Import then starts in the folder of the day.
     lib.ingest([try cardPhoto(base.appending(path: "other.jpg"), 99)], destination: day, photographer: "")
     try done("The day")
 
-    for i in 6...10 { _ = try cardPhoto(dcim.appending(path: "\(i).jpg"), i, xmp: i == 6) }
+    for i in 6...7 { _ = try cardPhoto(dcim.appending(path: "\(i).jpg"), i, xmp: i == 6) }
     for name in ["clip.mov", "voice.wav", "6.txt"] { try Data([1]).write(to: dcim.appending(path: name)) }
-    let late: Set = ["6.jpg", "6.xmp", "7.jpg", "8.jpg", "9.jpg", "10.jpg"], count = lib.photos.count
-    try stage.open(card, "Import 5 photos")
-    guard spoken.texts.contains("5 photos are already in DROP 1"), !spoken.isSelected(pair), !spoken.isSelected("2.jpg"), spoken.isSelected("6.jpg") else {
+    let late: Set = ["6.jpg", "6.xmp", "7.jpg"], count = lib.photos.count
+    try stage.open(card, "Import 2 photos")
+    guard spoken.texts.contains("2 photos are already in DROP 1"), !spoken.isSelected(pair), !spoken.isSelected("2.jpg"), spoken.isSelected("6.jpg") else {
         throw Failure("Import does not say what is in DROP 1: \(spoken.texts)")
     }
     guard spoken.texts.contains("Import leaves out 1 video and 2 other files") else { throw Failure("Import does not say what it leaves out: \(spoken.texts)") }
@@ -3444,25 +3448,25 @@ private struct LateField: View {
     try stage.click("Change destination")
     try waitFor("DROP 2 is not offered") { spoken.contains("DROP 2") }
     try stage.click("DROP 2")
-    try waitFor("DROP 2 was not chosen: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n5 photos") } }
-    try stage.click("Import 5 photos")
+    try waitFor("DROP 2 was not chosen: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n2 photos") } }
+    try stage.click("Import 2 photos")
     try done("DROP 2")
-    guard try names(drop2) == late, lib.photos.count == count + 5 else { throw Failure("DROP 2 has \(try names(drop2)), project \(lib.photos.count)") }
+    guard try names(drop2) == late, lib.photos.count == count + 2 else { throw Failure("DROP 2 has \(try names(drop2)), project \(lib.photos.count)") }
 
-    guard lib.status == "5 already in DROP 1, 1 video and 2 other files not copied · 5 photos copied and checked." else { throw Failure("DROP 2: \(lib.status)") }
+    guard lib.status == "2 already in DROP 1, 1 video and 2 other files not copied · 2 photos copied and checked." else { throw Failure("DROP 2: \(lib.status)") }
 
     // Even without the marks, contents tell that DROP 1 has them.
     lib.ingest(early, destination: drop2, photographer: "")
     try done("DROP 2 again")
-    guard try names(drop2) == late, lib.photos.count == count + 5, lib.status == "5 already in DROP 1 · Checked again, nothing new to copy." else {
+    guard try names(drop2) == late, lib.photos.count == count + 2, lib.status == "2 already in DROP 1 · Checked again, nothing new to copy." else {
         throw Failure("DROP 1 was copied again: \(try names(drop2)), \(lib.status)")
     }
 
     // The drive with DROP 1 goes away and comes back.
     let away = base.appending(path: "Away")
     try manager.moveItem(at: drop1, to: away)
-    try stage.open(card, "Import 5 photos")
-    guard spoken.texts.contains("5 photos are already in DROP 2"), spoken.isSelected(pair), !spoken.isSelected("6.jpg") else {
+    try stage.open(card, "Import 2 photos")
+    guard spoken.texts.contains("2 photos are already in DROP 2"), spoken.isSelected(pair), !spoken.isSelected("6.jpg") else {
         throw Failure("Import trusts a drive that is away: \(spoken.texts)")
     }
     try stage.click("Library")
@@ -3473,16 +3477,15 @@ private struct LateField: View {
     // Someone who ticks them wants them in DROP 2.
     lib.offeredCard = card
     try stage.click(Page.importing.rawValue)
-    try waitFor("Import does not name both folders") { spoken.texts.contains("10 photos are already in DROP 1 and DROP 2") }
+    try waitFor("Import does not name both folders") { spoken.texts.contains("4 photos are already in DROP 1 and DROP 2") }
     try stage.click("Select photos already in the project")
     try stage.click("Copy")
-    try waitFor("DROP 2 was not kept: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n10 photos") } }
-    try stage.click("Import 10 photos")
+    try waitFor("DROP 2 was not kept: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n4 photos") } }
+    try stage.click("Import 4 photos")
     try done("Select them")
-    guard try names(drop2) == late.union([pair, "1.xmp", "2.jpg", "3.jpg", "4.jpg", "5.jpg"]), lib.photos.count == count + 10 else {
+    guard try names(drop2) == late.union([pair, "1.xmp", "2.jpg"]), lib.photos.count == count + 4 else {
         throw Failure("Select them left DROP 2 with \(try names(drop2)), \(lib.status)")
     }
-    try checkSecondDrive(base, lib: lib, finish: done)
     return true
 }
 
@@ -3695,7 +3698,16 @@ private struct LateField: View {
 }
 
 /// DROP 3 has photos already. Then someone asks for a second copy, for DROP 4. The open panel is left out.
-@MainActor private func checkSecondDrive(_ base: URL, lib: Library, finish: (String) throws -> Void) throws {
+@MainActor private func checkSecondDrive(_ root: URL) throws {
+    let base = root.resolvingSymlinksInPath().appending(path: "Second drive", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+    let first = try cardPhoto(base.appending(path: "first.jpg"), 0)
+    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib
+    defer { stage.close() }
+    func finish(_ what: String) throws {
+        try waitFor("\(what) did not finish") { lib.job == nil && !lib.checkingOriginals }
+        guard lib.error == nil else { throw Failure("\(what): \(lib.error ?? "")") }
+    }
     let manager = FileManager.default, main = base.appending(path: "Main"), spare = base.appending(path: "Spare")
     func folder(_ parent: URL, _ name: String) throws -> URL {
         let url = parent.appending(path: name, directoryHint: .isDirectory)
