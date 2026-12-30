@@ -8,8 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- When a drive stops responding partway through a file, background reads on that drive wait before opening more files.
 - Editing a masked photo during export uses less memory on an 8 GB Mac.
+
+### Fixed
+
+- **Export** can continue with other photos while a file in the same folder is still downloading.
 
 ## [0.12.0] - 2026-12-30
 

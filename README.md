@@ -253,7 +253,7 @@ If Amount is zero, choosing any type except Standard sets it to 25. One Undo tak
 
 An eye marks the current proof and each photo shows its export result. A skip symbol covers a photo if all its files were skipped. **JPEG only** or **RAW only** means that **JPEG + RAW** exported one of the two files. Point at the photo to see why. In Export, use ← and → to check the photos and Tab to reach the settings. **Remove from export** deselects the photo in Library too. Press ⌘Z to bring it back before leaving Export. In a text field, ⌘Z and ⇧⌘Z only undo and redo typing.
 
-A stalled read in Develop lets exports from other drives continue when memory allows. Export can write new files while another drive sleeps. A matching filename can still make it wait. Before replacing a file, flowstate checks every project folder to protect your originals.
+When a photo stops loading in Develop or Try, Export can keep reading other photos, even in the same folder. Export can write new files while another drive sleeps. A matching filename can still make it wait. Before replacing a file, flowstate checks every project folder to protect your originals.
 
 In 0.10.0, when you export a RAW and its virtual copies together as JPEGs or TIFFs, consecutive copies saved as new files can share one read of the RAW if Colour under Noise Reduction matches and none has brush strokes.
 
