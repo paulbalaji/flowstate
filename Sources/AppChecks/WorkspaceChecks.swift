@@ -2513,7 +2513,7 @@ func menuStep(_ name: String) {
         lib.offeredCard = card
         try click(Page.importing.rawValue)
         if spoken.texts.contains(where: { $0.hasPrefix("Choose a folder on the left") }) { throw Failure("Import asks for a folder that is already chosen") }
-        try waitFor("The folder was not listed") { self.spoken.contains(button) }
+        try waitFor("Missing \(button) for \(card.lastPathComponent)") { self.spoken.contains(button) }
     }
 }
 
@@ -3316,7 +3316,10 @@ private struct LateField: View {
     try waitFor("The first copy did not finish") { lib.job == nil }
 
     // Correcting the name keeps the folder and the subfolder choice.
-    try stage.open(card, "Import 3 photos")
+    try stage.open(card, "Import 2 photos")
+    guard !stage.spoken.isSelected("1.jpg"), stage.spoken.isSelected("2.jpg"), stage.spoken.isSelected("3.jpg") else {
+        throw Failure("Import does not select just the two new JPEGs")
+    }
     try stage.click("Copy")
     try stage.click("Change destination")
     try waitFor("Copy does not start in the last folder") { stage.spoken.contains("Picked") }
@@ -3332,7 +3335,7 @@ private struct LateField: View {
     try stage.click("Import")
     func kept(_ step: String) throws {
         try waitFor("\(step) lost the folder, photographer or ticks") {
-            stage.spoken.contains("Import 2 photos") && !stage.spoken.isSelected("2.jpg") &&
+            stage.spoken.contains("Import 1 photo") && !stage.spoken.isSelected("1.jpg") && !stage.spoken.isSelected("2.jpg") &&
                 stage.spoken.texts.contains { $0.hasPrefix("To Picked / Bob\n") }
         }
     }
@@ -3340,7 +3343,7 @@ private struct LateField: View {
     guard let title = stage.spoken.labels.first(where: { $0.hasSuffix(", show projects") }) else { throw Failure("Import has no project name") }
     try stage.click(title)
     let back = "Back to " + title.replacingOccurrences(of: ", show projects", with: "")
-    try waitFor("The project’s name on Import does not show the others") { stage.spoken.contains(back) && !stage.spoken.contains("Import 2 photos") }
+    try waitFor("The project’s name on Import does not show the others") { stage.spoken.contains(back) && !stage.spoken.contains("Import 1 photo") }
     try stage.click(back)
     try kept("A look at the projects")
     try stage.click("2.jpg")
@@ -3348,7 +3351,7 @@ private struct LateField: View {
     try stage.clickField("Photographer")
     for (code, text) in [(UInt16(49), " "), (1, "S")] { try stage.key(code, text) }
     guard (stage.window.firstResponder as? NSTextView)?.string == "Bob S" else { throw Failure("The photographer's name lost a key") }
-    try stage.click("Import 3 photos")
+    try stage.click("Import 2 photos")
     try waitFor("The copy did not finish") { lib.job == nil }
     // The project already has the first one.
     guard try Set(manager.contentsOfDirectory(atPath: picked.path)) == ["2.jpg", "3.jpg"] else {
