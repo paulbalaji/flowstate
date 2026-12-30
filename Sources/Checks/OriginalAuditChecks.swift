@@ -294,7 +294,7 @@ extension Checks {
         pairOptions.format = .both
         pairOptions.longEdge = 1024
         let result = try await engine.deliver(pairOptions.plan([acceptedDateRemoval[0]])[0], folder: elsewhere, options: pairOptions)
-        try expect(try result.written.count == 2 && result.warnings == [photo.name + " has no capture time. Exported an unchanged copy."] &&
+        try expect(try result.written.count == 2 && result.warnings == [.init(photo.name, "No capture time. Copied unchanged.")] &&
                    Data(contentsOf: moved) == undated, "Export names a RAW copy missing the project's date after Check Originals")
         bytes[field.lowerBound] = 0x20
         try bytes.write(to: file, options: .atomic)
@@ -323,7 +323,7 @@ extension Checks {
         TimeCorrection.shift(seconds: 60).apply(to: &malformed)
         raw.prefix = "Fallback"
         let fallback = try await engine.deliver(raw.plan([malformed])[0], folder: output, options: raw)
-        try expect(try fallback.written.count == 1 && fallback.warnings == ["Fallback-0001.dng couldn’t take the corrected time. Exported an unchanged copy."] &&
+        try expect(try fallback.written.count == 1 && fallback.warnings == [.init("Fallback-0001.dng", "Couldn’t update the capture time. Copied unchanged.")] &&
                    Data(contentsOf: fallback.written[0]) == bytes, "an unsafe date yields a named, unchanged copy")
         bytes.replaceSubrange(field, with: "2026:05:01 11:00:00".utf8)
         bytes[bytes.endIndex - 16] ^= 1

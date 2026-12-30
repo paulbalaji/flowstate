@@ -430,6 +430,7 @@ private let longerChecks = [
         return true
     }
     check("marks for photos an export did not write") { try checkExportMarks(root) }
+    check("export reports name collisions and reveals the failed photo") { try checkExportCollisions(root) }
     check("export marks, the summary and VoiceOver match each format") { try checkExportResults(root, .formats) }
     check("export marks match the folder after Replace, Try Again and Stop") { try checkExportResults(root, .conflicts) }
     check("After export keeps the chosen app in settings and presets") { try checkAfterExport() }
@@ -3199,7 +3200,7 @@ private struct LateField: View {
         throw Failure("Escape changed the unknown RAW")
     }
     try send("Export 1 photo")
-    guard lib.exportSummary?.details == ["raw.CR3 · Unrecognised RAW left in place. Choose Number to keep both."],
+    guard lib.exportSummary?.details == ["Unrecognised RAW left in place. Choose Number to keep both.\nraw.CR3"],
           try names() == ["raw.CR3"], try Data(contentsOf: unknown) == Data([2]) else {
         throw Failure("Replace did not protect and explain the unknown RAW: \(lib.exportSummary?.details ?? [])")
     }
@@ -7298,7 +7299,7 @@ private func checkImportSafety() throws -> Bool {
     reopened.select(photos[0])
     reopened.exportAgain()
     try waitFor("Export Again did not end") { reopened.job == nil }
-    guard reopened.exportSummary?.details == ["one.tif · Original photo protected."],
+    guard reopened.exportSummary?.details == ["Original photo protected.\none.tif"],
           try Data(contentsOf: first) == Data([42]) else { throw Failure("Export Again targeted a catalogue original") }
 
     repeatOptions.conflict = .skip

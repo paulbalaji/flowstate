@@ -79,11 +79,11 @@ struct ExportResults: View {
                                             Text(item.filename).foregroundStyle(appearance.caption).help(item.filename)
                                         }
                                     }
-                                    .font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
+                                    .font(.fileName(Style.body)).fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }
-                        if !summary.details.isEmpty { Text(summary.details.joined(separator: "\n")) }
+                        ForEach(summary.details.indices, id: \.self) { Text(summary.details[$0]) }
                     }
                     .textSelection(.enabled)
                 }

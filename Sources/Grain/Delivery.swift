@@ -7,7 +7,7 @@ import ImageIO
 package enum ExportConflict: String, CaseIterable, Codable, Sendable {
     case skip = "Skip", number = "Add a number", replace = "Replace after asking"
 
-    package static let skipped = "Already exported. To keep both, choose Number in Export."
+    package static let skipped = "A file with this name already exists. Choose Number in Export to keep both."
 }
 
 package enum ExportFormat: String, CaseIterable, Codable, Sendable {
@@ -385,11 +385,15 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var replaced = [URL: String]()
     package fileprivate(set) var retainedPrevious = false
-    package fileprivate(set) var warnings = [String]()
+    package struct Notice: Equatable, Sendable {
+        package let filename, reason: String
+        package init(_ filename: String, _ reason: String) { self.filename = filename; self.reason = reason }
+    }
+    package fileprivate(set) var warnings = [Notice]()
     package struct Skipped: Sendable {
         fileprivate let output: Delivery.Output? // nil for a RAW that isn’t there
         package let kind: Delivery.Kind
-        fileprivate let filename, reason: String
+        package let filename, reason: String
         package var details: String { "\(filename) · \(reason)" }
     }
 
@@ -521,14 +525,14 @@ package struct DeliveryReport: Sendable {
                 try await journal.record(output.source, options: options, digest: Data(digest),
                                          filename: url.lastPathComponent, bytes: bytes, picture: picture)
             } catch {
-                warnings.append("\(url.lastPathComponent) · File exported, but its record could not be saved. \(error.localizedDescription)")
+                warnings.append(Notice(url.lastPathComponent, "Export record could not be saved. \(error.localizedDescription)"))
             }
         }
         if case .kept = previous { retainedPrevious = true }
         replaced[url] = previous?.note
         if output.kind != .original { renderedFile = RenderedFile(url, stamp: published, digest: expected) }
-        if missingTime { warnings.append("\(output.name) has no capture time. Exported an unchanged copy.") }
-        if correcting && !corrected { warnings.append("\(output.name) couldn’t take the corrected time. Exported an unchanged copy.") }
+        if missingTime { warnings.append(Notice(output.name, "No capture time. Copied unchanged.")) }
+        if correcting && !corrected { warnings.append(Notice(output.name, "Couldn’t update the capture time. Copied unchanged.")) }
         written.append(url)
         exported.append(output.kind)
     }
@@ -786,7 +790,7 @@ package struct DeliveryBatch: Sendable {
             if let missing = plan.missingRaw { return missing.name + " · No RAW selected." }
             for file in plan.outputs {
                 if let problem = file.problem ?? file.skip { return file.name + " · " + problem }
-                if let from = file.numberedFrom { return from + " exists. Saving as " + file.name + "." }
+                if let from = file.numberedFrom { return "Saving " + from + " as " + file.name + " to keep both." }
                 if file.replacing != nil { return file.name + " exists. Replace asks before overwriting." }
             }
         }
