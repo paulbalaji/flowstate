@@ -18,7 +18,7 @@ struct Tables {
     float delivery[4097];
     RGB destination[3], cameraMatrix[3], neutral;
     float red[2];
-    uint softenGreen, estimatedArw;
+    uint softenGreen, estimatedArw, estimatedCr3;
     float warmCast, dngShoulder, dngWeight, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
@@ -417,6 +417,14 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
     if (t.estimatedArw && scene.b > max(scene.r, scene.g)) {
         float excess = scene.b - max(scene.r, scene.g);
         scene.g += (3.f / 16) * excess * smoothstep(0.f, 0.5f, src.b / t.neutral[2]);
+    }
+    if (t.estimatedCr3) {
+        float r = scene.r, g = scene.g, b = scene.b;
+        float sky = max(0.f, min((b - g) / 8, g - r));
+        scene.r -= sky * smoothstep(0.f, 0.5f, src.g / t.neutral[1]);
+        float blue = max(0.f, b - 2 * max(r, g)) / 8 * smoothstep(0.f, 0.25f, src.b / t.neutral[2]);
+        scene.rg += float2(1.5f, 1.f) * blue;
+        scene.b += max(0.f, min(r, g) - b - abs(r - g)) / 8;
     }
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
     float level = mix(middle, high(src), t.dngWeight);

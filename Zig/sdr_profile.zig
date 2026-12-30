@@ -255,6 +255,7 @@ pub const Render = struct {
     red: [2]f64 = @splat(0),
     soften_green: bool = false,
     estimated_arw: bool = false,
+    estimated_cr3: bool = false,
     response: *const profile.Response,
 
     treatment: Treatment = .srgb,
@@ -328,6 +329,19 @@ pub const Render = struct {
                     const excess = rgb[2] - @max(rgb[0], rgb[1]);
                     const strength = @import("colour.zig").smooth(2 * src[2] / self.transform.neutral[2]);
                     rgb[1] += (3.0 / 16.0) * excess * strength;
+                }
+                if (self.estimated_cr3) {
+                    // In pale skies the estimate leaves too much red. Weight
+                    // the shift by capture green and stop at the violet side.
+                    const r, const g, const b = rgb;
+                    const sky = @max(0, @min((b - g) / 8, g - r));
+                    rgb[0] -= sky * @import("colour.zig").smooth(2 * src[1] / self.transform.neutral[1]);
+                    // Ease the opposite ends of the blue axis before the
+                    // gamut limit flattens lights or yellow texture.
+                    const blue = @max(0, b - 2 * @max(r, g)) / 8 * @import("colour.zig").smooth(4 * src[2] / self.transform.neutral[2]);
+                    rgb[0] += 1.5 * blue;
+                    rgb[1] += blue;
+                    rgb[2] += @max(0, @min(r, g) - b - @abs(r - g)) / 8;
                 }
                 recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
                     .dng => |d| d.weight,

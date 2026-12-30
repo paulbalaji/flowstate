@@ -1146,6 +1146,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .response = response,
         .soften_green = estimated,
         .estimated_arw = estimated_arw,
+        .estimated_cr3 = estimated and frame.model == .cr3,
     };
     if (frame.model == .arw) {
         // Only the original α7 needs a weaker correction in daylight.
@@ -3403,5 +3404,29 @@ test "Canon Highlight Tone Priority restores one stop before the exposure edit" 
         for (original, lifted) |a, b| try std.testing.expectApproxEqAbs(2 * a, b, 1e-10);
         const undone = try (try profileJob(&frame, .{ .exposure_ev = -1 }, &tables, &.{}, null)).linearPixel(0);
         try std.testing.expectEqual(original, undone);
+    }
+}
+
+test "CR3 estimated colour keeps detail in yellow and violet at capture exposure" {
+    var samples = [_]Camera{
+        .{ 7000, 10000, 2000 }, .{ 1000, 2600, 6500 }, .{ 3000, 6000, 3750 },
+    };
+    var frame = testFrame(.{ .cr3 = .{ .headroom_ev = 0 } }, &samples, samples.len);
+    frame.camera_profile = measured.cr3;
+    frame.neutral = .{ 0.5, 1, 0.625 };
+    var tables: ProfileTables = undefined;
+    const plain = try profileJob(&frame, .{}, &tables, &.{}, null);
+    frame.estimated_profile = true;
+    const job = try profileJob(&frame, .{}, &tables, &.{}, null);
+    const yellow = try job.linearPixel(0);
+    const violet = try job.linearPixel(1);
+    try std.testing.expect(yellow[2] > (try plain.linearPixel(0))[2]);
+    try std.testing.expect(violet[0] > (try plain.linearPixel(1))[0]);
+    try std.testing.expect(violet[2] > violet[0] and violet[0] > violet[1]);
+    try std.testing.expectEqual(try plain.linearPixel(2), try job.linearPixel(2));
+    var darker = job;
+    darker.ramp *= 0.5;
+    for (0..samples.len) |i| {
+        for (try job.linearPixel(i), try darker.linearPixel(i)) |a, b| try std.testing.expectApproxEqAbs(a, 2 * b, 1e-10);
     }
 }

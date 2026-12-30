@@ -784,6 +784,7 @@ const Tables = extern struct {
     red: [2]f32,
     soften_green: u32,
     estimated_arw: u32,
+    estimated_cr3: u32,
     warm_cast: f32,
     dng_shoulder: f32,
     dng_weight: f32,
@@ -902,6 +903,7 @@ pub const Preview = struct {
         for (&t.red, job.red) |*v, c| v.* = @floatCast(c);
         t.soften_green = @intFromBool(job.soften_green);
         t.estimated_arw = @intFromBool(job.estimated_arw);
+        t.estimated_cr3 = @intFromBool(job.estimated_cr3);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,
@@ -1889,6 +1891,7 @@ test "reduced RAW keeps fractional camera colours and reverses the crop across p
     const sony = profiles.cameras.get(.arw).sony.?;
     try checkReducedColour(.{ .arw = .{ .red = profiles.arw_red } }, profiles.arw);
     try checkReducedColour(.{ .a7iv = .compressed }, profiles.a7iv);
+    try checkReducedColour(.{ .cr3 = .{ .headroom_ev = 0 } }, profiles.cr3);
     try checkReducedColour(.{ .arw = .{ .red = sony.red } }, sony.matrices);
 }
 
@@ -1900,6 +1903,8 @@ fn checkReducedColour(model: @FieldType(raw.Prepared, "model"), profile: @import
         @splat(0),
         .{ 335, 690, 432 },
         .{ 5111.5, 12456.25, 16789.75 },
+        .{ 1000, 2600, 6500 },
+        .{ 7000, 10000, 2000 },
         .{ 27391, 34012, 26098 },
         .{ 65535, 33012, 21005 },
         @splat(65535),
@@ -1909,7 +1914,7 @@ fn checkReducedColour(model: @FieldType(raw.Prepared, "model"), profile: @import
     defer allocator.free(samples);
     const frame = raw.Prepared{
         .model = model,
-        .estimated_profile = model == .arw and profile.forward1 != null,
+        .estimated_profile = (model == .arw or model == .cr3) and profile.forward1 != null,
         .camera_profile = profile,
         .colour = .{ .averages = samples },
         .width = w,

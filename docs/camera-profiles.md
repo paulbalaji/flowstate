@@ -18,6 +18,8 @@ The primary lossless JPEG can carry two or four interleaved components at 12 or 
 
 The main sensor track must have a bounded, decodable 14-bit RGGB layout. The crop comes from IAD1, then SensorInfo, then the whole sensor. The track dimensions must match the sensor or the crop. Unknown extra boxes are skipped within their parent. As Shot and sensor levels are checked separately in ColorData. Equal white codes leave the full 14-bit range but preserve valid black offsets. The inner margin can contain picture detail, so missing black comes from covered columns 4 to 23 where available. The colour filter keeps signed shadow readings through lens correction. Highlight Tone Priority reserves one stop in both modes. Develop restores it before applying Exposure. Missing orientation leaves the image unrotated. Invalid optional lens corrections are omitted. For other CR3s, averaging six measured Canon sensors at A and D65 improves red saturation. The same estimate exaggerates colour under blue light in CR2s, so they keep the wider average. The R6 Mark III full-size calibration stays separate.
 
+The estimated CR3 matrix can leave too much red in pale skies and too little blue in yellow subjects. Before tone mapping, use the captured green level to limit the sky correction to well-lit blues. Ease saturated yellow and bright blue separately so that violet lights keep their red component. The corrections scale with Exposure and leave neutral grey alone.
+
 ## Where each camera's colour comes from
 
 | Camera | Matrices | Exposure offset |
