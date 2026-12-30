@@ -1,5 +1,32 @@
 import Foundation
 
+/// Count the files in the action, pairing only when both originals take part.
+/// Each virtual copy is a separate version even when it shares a path.
+package struct PhotoCount: Equatable, Sendable {
+    package var files, pairs: Int
+    package var photos: Int { files - pairs }
+
+    package init(files: Int, pairs: Int) {
+        self.files = files
+        self.pairs = pairs
+    }
+
+    package init(urls: [URL]) {
+        self.init(files: urls.count, pairs: ImportedPhotos.Listing(review: urls).jpeg.count)
+    }
+
+    package init(_ items: some Collection<Photo>) {
+        let canPair = items.count > 1 && items.contains { $0.virtualCopy == nil && $0.isRaw }
+        self.init(files: items.count, pairs: canPair ? Self.listing(items).jpeg.count : 0)
+    }
+
+    static func listing(_ items: some Collection<Photo>) -> ImportedPhotos.Listing {
+        ImportedPhotos.Listing(review: items.compactMap { $0.virtualCopy == nil ? $0.url : nil })
+    }
+
+    package static let zero = PhotoCount(files: 0, pairs: 0)
+}
+
 /// Which photos on a card the project already has. The marks, the ticks and the counts in Import all come from here.
 /// It says where a photo is, not that the card is no longer needed.
 package enum ImportedPhotos {
@@ -23,8 +50,8 @@ package enum ImportedPhotos {
 
         package init() {}
 
-        package func pairs(in files: Set<URL>) -> Int {
-            jpeg.count { files.contains($0.key) && files.contains($0.value) }
+        package func count(_ files: Set<URL>) -> PhotoCount {
+            PhotoCount(files: files.count, pairs: jpeg.count { files.contains($0.key) && files.contains($0.value) })
         }
 
         /// A tracked review is already a fixed list. Do not read the folders again.

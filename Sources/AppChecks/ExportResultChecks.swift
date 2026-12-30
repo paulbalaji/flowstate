@@ -105,11 +105,11 @@ enum ExportResultRun: String { case formats, conflicts }
             skipped += left.count - (format == .both && !hasRaw ? 1 : 0)
             expected.append(made.isEmpty ? "Skipped" : left.isEmpty ? "Exported" : "\(made[0]) exported, " + (hasRaw ? "\(left[0]) skipped" : "no RAW"))
         }
-        func count(_ n: Int) -> String { format == .both ? (n == 1 ? "1 file" : "\(n) files") : photoCountLabel(n) }
+        func count(_ n: Int) -> String { format == .both ? (n == 1 ? "1 file" : "\(n) files") : PhotoCount(files: n, pairs: 0).short }
         let title = written.isEmpty ? "Nothing exported" : skipped == 0 ? "Exported" : format == .both ? "Some files skipped" : "Some photos skipped"
-        let counts = written.isEmpty ? (skipped == 1 ? "1 photo" : count(skipped)) + " skipped"
+        let counts = written.isEmpty ? count(skipped) + " skipped"
             : count(written.count) + " exported" + (skipped > 0 ? "  ·  \(skipped) skipped" : "")
-                + (without > 0 ? "  ·  \(photoCountLabel(without)) without RAW" : "")
+                + (without > 0 ? "  ·  \(PhotoCount(files: without, pairs: 0).short) without RAW" : "")
         let spoken = try marks(items), summary = lib.exportSummary
         let row = "\(what), \(format.rawValue), wrote \(written.sorted())"
         if spoken.map(words) != expected { problems.append("\(row): the marks say \(spoken) instead of \(expected)") }

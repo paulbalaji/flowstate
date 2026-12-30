@@ -7,10 +7,10 @@ package struct ClassicImport: Sendable {
     package let photos: [Photo]
     package let updates: [Photo]
     package var count: Int { photos.count + updates.count }
-    package let partial, left: Int
+    package let added, updated, total, complete, partial, left: PhotoCount
     package let report: sg_classic_report
     package let skippedFraming: [String]
-    package let offline: [String: Int]
+    package let offline: [String: PhotoCount]
 
     private final class Builder {
         let known: [String: Bool]
@@ -20,9 +20,8 @@ package struct ClassicImport: Sendable {
         let existing: [Photo]
         var imported = [String: Int]()
         var original: Photo?
-        var partial = 0, left = 0
         var skippedFraming = Set<String>()
-        var offline = [String: Int]()
+        var offline = [String: [Photo]]()
         let decoder = JSONDecoder()
 
         init(known: [String: Bool], existing: [Photo]) {
@@ -90,7 +89,6 @@ package struct ClassicImport: Sendable {
             let adapted = [preset.adaptedProfile, preset.transformInCrop ? "Transform as a crop" : nil].compactMap { $0 }
             photo.classicNote = .init(changes: changes.isEmpty && adapted.isEmpty ? Preset.labels(used) : changes,
                                       adapted: adapted, skipped: skipped)
-            if !skipped.isEmpty { partial += 1 }
         }
 
         // Rows arrive in reverse order, each original followed by its copies.
@@ -153,7 +151,7 @@ package struct ClassicImport: Sendable {
             if !available {
                 let parts = photo.url.pathComponents
                 let volume = parts.count > 2 && parts[1] == "Volumes" ? parts[2] : "This Mac"
-                offline[volume, default: 0] += 1
+                offline[volume, default: []].append(photo)
             }
             photo.flag = item.pick == 1 ? .pick : item.pick == -1 ? .reject : .none
             photo.rating = Int(item.rating)
@@ -161,7 +159,6 @@ package struct ClassicImport: Sendable {
             photo.edits = photo.initialEdits
             photo.rendering = Rendering()
             do { try transfer(item, to: &photo) } catch { return -1 }
-            if photo.classicNote?.applied == false { left += 1 }
             if item.master == nil { original = photo } else { photos.append(photo) }
             return Int32(names.count * 2 + (available ? 0 : 1))
         }
@@ -182,8 +179,13 @@ package struct ClassicImport: Sendable {
         builder.finishOriginal()
         builder.photos.reverse()
         builder.updates.reverse()
+        let all = builder.photos + builder.updates
+        let applied = all.filter { $0.classicNote?.applied == true }
         return Self(name: url.lastPathComponent, photos: builder.photos, updates: builder.updates,
-                    partial: builder.partial, left: builder.left, report: report,
-                    skippedFraming: builder.skippedFraming.sorted(), offline: builder.offline)
+                    added: PhotoCount(builder.photos), updated: PhotoCount(builder.updates), total: PhotoCount(all),
+                    complete: PhotoCount(applied.filter { $0.classicNote?.skipped.isEmpty == true }),
+                    partial: PhotoCount(applied.filter { $0.classicNote?.skipped.isEmpty == false }),
+                    left: PhotoCount(all.filter { $0.classicNote?.applied == false }), report: report,
+                    skippedFraming: builder.skippedFraming.sorted(), offline: builder.offline.mapValues { PhotoCount($0) })
     }
 }

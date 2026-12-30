@@ -125,7 +125,7 @@ extension Edits {
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
                           preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false,
                           removingLastSample: Bool = false,
-                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (changes: [Transfer], skipped: Int, skippedLimits: [String]) {
+                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (changes: [Transfer], skipped: PhotoCount, skippedLimits: [Photo]) {
         var targets = photos.map(\.edits), protected = preservingBalance
         // As Shot has no stored axes. A single slider needs the recipient's
         // other value. Never open a RAW on the main thread to find it.
@@ -152,7 +152,7 @@ extension Edits {
             }
         }
         let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
-        var skipped = 0
+        var skipped = [Photo]()
         if balance {
             // A relative RAW adjustment belongs to the offline original.
             // Copy it only once its own As Shot value has been resolved.
@@ -162,7 +162,7 @@ extension Edits {
                 values[i].white = target.white
                 values[i].warmth = target.warmth
                 values[i].tint = target.tint
-                skipped += 1
+                skipped.append(photos[i])
             }
         }
         // Turning can shrink a frame to fit, or expand it back to the whole photo.
@@ -191,7 +191,7 @@ extension Edits {
             return target.edits.receiving(values[i], upright: target.uprightSize,
                                           cropFrom: copiedCrop && !levelled && target.cropSize != nil ? origin : nil)
         }
-        return (transfers, skipped, result.skippedLimits.map { photos[$0].name })
+        return (transfers, PhotoCount(skipped), result.skippedLimits.map { photos[$0] })
     }
 
     private func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil,

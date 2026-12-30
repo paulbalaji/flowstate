@@ -11,7 +11,7 @@ struct CollectionPanel: View {
                 ForEach(lib.albums, id: \.self) { name in
                     let scope = Scope.album(name)
                     let target = lib.targetCollection == name
-                    SidebarRow(title: name, count: lib.tally[scope, default: 0], symbol: target ? "target" : nil,
+                    SidebarRow(title: name, count: lib.tally[scope, default: .zero], symbol: target ? "target" : nil,
                                selected: lib.scope == scope) { lib.scope = scope }
                         .help(target ? "Add to \(name) (B)" : name)
                         .dropDestination(for: CollectionItem.self) { items, _ in lib.addToCollection(name, dropped: items) }

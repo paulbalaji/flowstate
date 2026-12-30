@@ -685,9 +685,9 @@ package actor ImportBatch {
         }
 
         /// How many photos are missing from the copies. One without its XMP file counts as missing.
-        package func missing(_ copied: Set<URL>) -> Int {
+        package func missing(_ copied: Set<URL>) -> PhotoCount {
             let open = Set(items.lazy.filter { !copied.contains($0.url) }.map(\.family))
-            return items.count { !$0.sidecar && open.contains($0.family) }
+            return PhotoCount(urls: items.compactMap { !$0.sidecar && open.contains($0.family) ? $0.url : nil })
         }
     }
 

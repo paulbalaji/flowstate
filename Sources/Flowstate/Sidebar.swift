@@ -36,15 +36,15 @@ struct Sidebar: View {
     /// The first group needs no heading. It is the whole project and what was flagged in it.
     private var places: some View {
         VStack(spacing: 0) {
-            review("Review new photos", count: lib.newPhotos.count, action: lib.reviewNewPhotos)
-            review("Possible moves", count: lib.possibleMoves.count, action: lib.reviewMoves)
+            review("Review new photos", count: PhotoCount(urls: lib.newPhotos), action: lib.reviewNewPhotos)
+            review("Possible moves", count: PhotoCount(lib.possibleMoves), action: lib.reviewMoves)
             place(.all)
             place(.picks)
             place(.rejects)
             place(.duplicates)
-            if lib.tally[.updated, default: 0] > 0 { place(.updated) }
-            if lib.tally[.rawReview, default: 0] > 0 { place(.rawReview) }
-            if lib.unavailableCount > 0 || lib.scope == .unavailable {
+            if lib.tally[.updated, default: .zero].files > 0 { place(.updated) }
+            if lib.tally[.rawReview, default: .zero].files > 0 { place(.rawReview) }
+            if lib.unavailableCount.files > 0 || lib.scope == .unavailable {
                 SidebarRow(title: Scope.unavailable.title, count: lib.unavailableCount, checking: lib.checkingOriginals,
                            symbol: "exclamationmark.triangle", tint: .warning, selected: lib.scope == .unavailable) { lib.scope = .unavailable }
                     .help("Offline means the original is missing. Unavailable also includes changed or unreadable originals and unfinished imports. Select photos and use File → Find Originals…")
@@ -54,14 +54,14 @@ struct Sidebar: View {
 
     private func place(_ scope: Scope) -> some View {
         // A smart collection looks through all photos too, so only one of the two may light up.
-        SidebarRow(title: scope.title, count: lib.tally[scope, default: 0], selected: lib.scope == scope && lib.smartCollection == nil) {
+        SidebarRow(title: scope.title, count: lib.tally[scope, default: .zero], selected: lib.scope == scope && lib.smartCollection == nil) {
             if lib.smartCollection != nil { lib.clearFilters() }
             lib.scope = scope
         }
     }
 
-    @ViewBuilder private func review(_ title: String, count: Int, action: @escaping () -> Void) -> some View {
-        if count > 0 {
+    @ViewBuilder private func review(_ title: String, count: PhotoCount, action: @escaping () -> Void) -> some View {
+        if count.files > 0 {
             SidebarRow(title: title, count: count, notice: true, action: action)
                 .disabled(!lib.canUpdateOriginals || lib.scanningFolders)
         }
@@ -163,7 +163,8 @@ struct SidebarRow: View {
     let title: String
     /// Folders are file names, so I, l and 0 must differ.
     var folder = false
-    var count: Int?
+    var count: PhotoCount?
+    var presets: Int?
     var checking = false
     /// A word before the number, such as Offline.
     var note = ""
@@ -190,8 +191,8 @@ struct SidebarRow: View {
                 Text(title).font(folder ? .fileName(Style.body) : .system(size: Style.body)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if !note.isEmpty { Text(note).foregroundStyle(Color.warning).fixedSize() }
-                if let count {
-                    Text(count.formatted() + (checking ? "…" : "")).font(.figures(Style.body)).fixedSize()
+                if let number = count?.photos ?? presets {
+                    Text(number.formatted() + (checking ? "…" : "")).font(.figures(Style.body)).fixedSize()
                         .foregroundStyle(!enabled ? Color.disabledInk : selected ? .active : appearance.caption)
                 }
             }
@@ -205,7 +206,7 @@ struct SidebarRow: View {
         }
         .buttonStyle(SidebarRowStyle(selected: selected, notice: notice, ringed: ringed))
         .accessibilityLabel(title)
-        .accessibilityValue([count.map(photoCountLabel) ?? "", note, checking ? "checking originals" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityValue([count?.label ?? "", note, checking ? "checking originals" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
         .overlay(alignment: .leading) {
             if let open {
                 Button(action: toggle) {

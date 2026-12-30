@@ -74,7 +74,7 @@ struct ExportWorkspace: View {
         do {
             guard let example = try sample?.get(), example.format == export.format else { return ("Preparing filenames…", nil) }
             guard try !example.filenames(export).isEmpty else { return ("Nothing to export in this format", nil) }
-            return (example.count == 1 ? "1 file" : "\(example.count.formatted()) files", export)
+            return (PhotoCount.fileLabel(example.count), export)
         } catch {
             return (error.localizedDescription, nil)
         }
@@ -327,7 +327,7 @@ struct ExportWorkspace: View {
                 Button("Discard and close") { checking?.cancel(); lib.exportDraft = nil; lib.sheet = nil }
                     .help("Discard these export settings and go back")
             }
-            Button(checking == nil ? photoCountLabel(photos.count, verb: "Export") : "Checking…", action: submit)
+            Button(checking == nil ? "Export " + lib.selectionCount.short : "Checking…", action: submit)
                 .buttonStyle(StudioButtonStyle(primary: true, primaryFill: appearance.primaryFill)).fixedSize()
                 .disabled(checking != nil || photos.isEmpty || lib.job != nil || managingPresets
                           || (!restoring && sample != nil && reason != nil))

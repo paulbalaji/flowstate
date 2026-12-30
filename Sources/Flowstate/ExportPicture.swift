@@ -40,8 +40,8 @@ struct ExportPicture: View {
                                   space: options.format == .tiff ? options.space : .sRGB, edge: options.longEdge)
             VStack(spacing: 0) {
                 HStack {
-                    Text(photoCountLabel(photos.count)).fontWeight(.medium)
-                    if photos.contains(where: { lib.hidden(behind: $0.id) > 0 }) {
+                    Text(lib.count(Set(photos.map(\.id))).label).fontWeight(.medium)
+                    if photos.contains(where: { !lib.hidden(behind: $0.id).isEmpty }) {
                         Text("Top photo only for closed stacks").captionInk()
                     }
                     Text(photo.name).lineLimit(1).truncationMode(.middle).captionInk()

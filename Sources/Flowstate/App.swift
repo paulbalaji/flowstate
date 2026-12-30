@@ -2,15 +2,12 @@ import SwiftUI
 import Grain
 import GrainZig
 
-func photoCountLabel(_ count: Int) -> String {
-    count == 1 ? "1 photo" : "\(count.formatted()) photos"
+extension PhotoCount {
+    /// Buttons can omit the detail when the full count is alongside.
+    var short: String { photos.formatted() + (photos == 1 ? " photo" : " photos") }
+    var label: String { pairs == 0 ? short : short + ", " + Self.fileLabel(files) }
+    static func fileLabel(_ files: Int) -> String { files == 1 ? "1 file" : "\(files.formatted()) files" }
 }
-
-func photoCountLabel(_ count: Int, files: Int) -> String {
-    photoCountLabel(count) + (files > count ? ", \(files.formatted()) files" : "")
-}
-
-func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoCountLabel(count) }
 
 @_cdecl("sg_macos_run")
 @MainActor public func runMacHost() {
@@ -196,7 +193,7 @@ struct Flowstate: App {
                     .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.exportSelection() }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
-                let count = library?.selected.count ?? 0
+                let count = library?.selectionCount.photos ?? 0
                 Button(count > 1 ? "Export \(count.formatted()) Photos Again" : "Export Again") { library?.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.option, .shift, .command])
                     .disabled(projects.busy || library?.current == nil)
@@ -513,7 +510,7 @@ struct Workspace: View {
                         Text("\(names.count.formatted()) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
                              (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
                         if batch.replacedEdits > 0 {
-                            Text("\(photoCountLabel(batch.replacedEdits)) with edits for Lightroom inside. The edits are replaced too.")
+                            Text("\(PhotoCount.fileLabel(batch.replacedEdits)) with edits for Lightroom inside. The edits are replaced too.")
                                 .foregroundStyle(Color.active).fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -1004,7 +1001,7 @@ struct Workspace: View {
                 Button("Show all photos") { lib.scope = .all }
             }
         } else {
-            let checked = lib.scope == .unavailable && lib.unavailableCount == 0
+            let checked = lib.scope == .unavailable && lib.unavailableCount.files == 0
             EmptyMessage(title: !checked ? "No matching photos" : lib.checkingOriginals ? "Checking originals…" : "Every original is available") {
                 Button("Show all photos") { lib.clearFilters(); lib.scope = .all }
             }
@@ -1085,7 +1082,7 @@ struct Workspace: View {
         if reason == nil, let change { photo.edits = change.edits }
         let label = reason ?? (missing.isEmpty ? "" : "Without " + missing.joined(separator: ", "))
         let shown = reason == nil && missing == session.missingEverywhere ? "" : label
-        let hidden = lib.hidden(behind: photo.id), only = hidden == 0 ? "" : "Top of a closed stack, \(photoCountLabel(hidden)) hidden"
+        let hidden = lib.hidden(behind: photo.id), only = hidden.isEmpty ? "" : "Top of a closed stack, \(PhotoCount(hidden).label) hidden"
         return tile(photo, grid: grid, trial: session) {
             HStack(spacing: 5) {
                 if !shown.isEmpty { Text(shown).lineLimit(1) }

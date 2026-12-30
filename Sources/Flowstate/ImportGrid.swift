@@ -13,14 +13,14 @@ final class ImportSelection {
     private(set) var shots = ImportedPhotos.Listing()
     var known: [URL: ImportedPhotos.Copy] { shots.known }
     private(set) var tiles = [URL]()
-    private(set) var knownCount = 0
+    private(set) var knownPhotos = PhotoCount.zero
 
     private func show(_ originals: [URL], _ listing: ImportedPhotos.Listing) {
         files = originals
         shots = listing
         let partners = Set(shots.jpeg.values)
         tiles = partners.isEmpty ? files : files.filter { !partners.contains($0) }
-        knownCount = known.count - partners.count { known[$0] != nil }
+        knownPhotos = shots.count(Set(known.keys))
     }
     private(set) var knownSelected = false
     private(set) var places = ""
@@ -83,6 +83,7 @@ final class ImportSelection {
     @ObservationIgnored private var task: Task<Void, Never>?
 
     var selectedCount: Int { included ? tiles.count - exceptions.count : exceptions.count }
+    var selectionCount: PhotoCount { PhotoCount(files: selectedCount + selectedPairs, pairs: selectedPairs) }
     var selectedPairs: Int { included ? shots.jpeg.count - exceptionPairs : exceptionPairs }
     var selectedFiles: [URL] {
         let exceptions = exceptions, included = included
@@ -267,8 +268,8 @@ struct ImportGrid: View {
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).modifier(PanelSurface(kind: .bar))
             }
             if !selection.known.isEmpty {
-                let count = selection.knownCount, selected = selection.knownSelected
-                let text: String = "\(count.formatted()) \(count == 1 ? "photo is" : "photos are") already in \(selection.places)"
+                let known = selection.knownPhotos, selected = selection.knownSelected
+                let text = known.short + (known.photos == 1 ? " is" : " are") + " already in " + selection.places
                     + (selection.secondCopy ? ". Import only adds the copies that are missing." : "")
                 HStack(spacing: 6) {
                     Text(text).font(.figures(Style.body)).captionInk().lineLimit(1).help(text)

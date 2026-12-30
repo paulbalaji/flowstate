@@ -131,7 +131,7 @@ import SQLite3
         if reply == .terminateCancel, tool == "crop" {
             if fault == "locked" {
                 var answer: Bool?
-                lib.unfinished = UnfinishedWork(left: 1, total: 2)
+                lib.unfinished = UnfinishedWork(left: 1, total: PhotoCount(files: 2, pairs: 0))
                 lib.job = Task {}
                 quitting.ask = { $0.messageText == "Quit while exporting?" }
                 quitting.end = { answer = $0 }

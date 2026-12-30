@@ -192,7 +192,7 @@ package final class PhotoModel {
 
     package func query(_ filter: SavedFilter, scope: Int = SG_ALL, term: String = "",
                        recursive: Bool = false, ordering: Int = SG_ADDED,
-                       facet: MetadataField? = nil) -> (slots: [Int], counts: [Int]) {
+                       facet: MetadataField? = nil, pairs: [(Photo.ID, Photo.ID)] = []) -> (slots: [Int], counts: [Int]) {
         guard count > 0 else { return ([], []) }
         var fields = Fields()
         let words = filter.search.split(whereSeparator: \.isWhitespace).joined(separator: "\0")
@@ -206,10 +206,19 @@ package final class PhotoModel {
                           high: fields.value(range.upperBound, field: field), field: UInt8(index(field)))
         }
         var counts = [Int](repeating: 0, count: facet == nil ? 0 : count)
+        var groups = [Int](repeating: -1, count: pairs.isEmpty ? 0 : count)
         let slots = [Int](unsafeUninitializedCapacity: count) { buffer, n in
-            n = sg_model_query(model, query, fields.bytes, ranges, ranges.count, buffer.baseAddress,
-                               Int32(facet.map(index) ?? -1), &counts, search?.bytes ?? [], search?.offsets ?? [0],
-                               (search?.offsets.count ?? 1) - 1)
+            n = groups.withUnsafeMutableBufferPointer { matched in
+                sg_model_query(model, query, fields.bytes, ranges, ranges.count, buffer.baseAddress,
+                               Int32(facet.map(index) ?? -1), &counts, matched.isEmpty ? nil : matched.baseAddress,
+                               search?.bytes ?? [], search?.offsets ?? [0], (search?.offsets.count ?? 1) - 1)
+            }
+        }
+        // A pair shares a filter count only when both files passed all the other filters
+        // and have the same value for this one.
+        for (raw, jpeg) in pairs {
+            guard let i = find(raw), let j = find(jpeg), groups[i] >= 0, groups[i] == groups[j] else { continue }
+            counts[groups[i]] -= 1
         }
         return (slots, counts)
     }

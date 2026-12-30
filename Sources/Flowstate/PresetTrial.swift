@@ -6,8 +6,9 @@ import SwiftUI
 /// Nothing here is saved. Apply takes the edits and checks each photo in the project again.
 @MainActor @Observable final class PresetTrial {
     let items: [Photo]
+    let total: PhotoCount
     /// Photos in closed stacks, which only their top photo stands for.
-    let hidden: Int
+    let hidden: PhotoCount
     let index: [Photo.ID: Int]
     private let viewer: Imaging
     private let staggerRAWs: Bool
@@ -20,6 +21,9 @@ import SwiftUI
     private(set) var plan: [Change] = []
     private(set) var summary = sg_preset_summary()
     private(set) var positions = [Int]()
+    private(set) var includedCount = PhotoCount.zero
+    private(set) var skippedCount = PhotoCount.zero
+    private(set) var partialCount = PhotoCount.zero
     private(set) var excluded = Set<Photo.ID>()
     /// These could not be drawn. They stay out of every preset until Try is opened again.
     private(set) var failures = [Photo.ID: String]()
@@ -62,8 +66,9 @@ import SwiftUI
         var omitted = [String]()
     }
 
-    init(_ items: [Photo], hidden: Int, viewer: Imaging, issues: [URL: OriginalIssue], preset: Preset?) {
+    init(_ items: [Photo], hidden: PhotoCount, viewer: Imaging, issues: [URL: OriginalIssue], preset: Preset?) {
         self.items = items
+        total = PhotoCount(items)
         self.hidden = hidden
         index = Dictionary(uniqueKeysWithValues: items.indices.map { (items[$0].id, $0) })
         self.viewer = viewer
@@ -192,14 +197,16 @@ import SwiftUI
     /// These no longer match the project. They stay out until Try is opened again.
     func outdated(_ ids: Set<Photo.ID>) {
         changed.formUnion(ids)
-        message = ids.count == 1
-            ? "1 photo has changed since you opened Try and is left out. Check the others and apply again."
-            : "\(ids.count.formatted()) photos have changed since you opened Try and are left out. Check the others and apply again."
+        let count = PhotoCount(items.filter { ids.contains($0.id) })
+        message = count.short + (count.photos == 1 ? " has changed since you opened Try and is left out." : " have changed since you opened Try and are left out.")
+            + " Check the others and apply again."
         review()
     }
 
-    func count(_ skip: Skip...) -> Int {
-        plan.indices.count { i in plan[i].skip.map(skip.contains) == true && !excluded.contains(items[i].id) }
+    func count(_ skip: Skip...) -> PhotoCount {
+        PhotoCount(plan.indices.compactMap { i in
+            plan[i].skip.map(skip.contains) == true && !excluded.contains(items[i].id) ? items[i] : nil
+        })
     }
 
     /// What every included photo misses. The bar says it once, so the tiles don’t.
@@ -213,7 +220,7 @@ import SwiftUI
         guard summary.partial > 0 else { return nil }
         let missing = Set(positions.map { plan[$0].missing }.filter { !$0.isEmpty })
         if !missingEverywhere.isEmpty { return "Without \(missingEverywhere.joined(separator: ", "))" }
-        return missing.count == 1 ? "\(summary.partial) without \(missing.first!.joined(separator: ", "))" : "\(summary.partial) in part"
+        return missing.count == 1 ? "\(partialCount.photos) without \(missing.first!.joined(separator: ", "))" : "\(partialCount.photos) in part"
     }
 
     /// Draws a picture that no saved preview can give.
@@ -305,6 +312,12 @@ import SwiftUI
         var indices = [Int](repeating: 0, count: candidates.count)
         summary = sg_preset_review(candidates, candidates.count, temporary == nil && pinned != nil && planned == pinned?.reading, &indices)
         positions = Array(indices.prefix(summary.included))
+        includedCount = PhotoCount(positions.map { items[$0] })
+        skippedCount = PhotoCount(candidates.indices.compactMap { i in
+            let item = candidates[i]
+            return !item.excluded && (item.unavailable || !item.changed) ? items[i] : nil
+        })
+        partialCount = PhotoCount(positions.compactMap { plan[$0].missing.isEmpty ? nil : items[$0] })
         // An omitted setting can be the only change. Count those photos
         // even though Apply has nothing to write for them.
         if let showing, planned == showing.reading {
@@ -329,14 +342,14 @@ struct PresetTrialBar: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text(session.showing?.name ?? "Current").fontWeight(.medium).truncationMode(.middle)
-                Text(photoCountLabel(session.items.count)).captionInk()
-                if session.hidden > 0 {
-                    Text("\(session.hidden) hidden in stacks").captionInk().layoutPriority(-1)
+                Text(session.total.label).captionInk()
+                if session.hidden.files > 0 {
+                    Text("\(session.hidden.photos) hidden in stacks").captionInk().layoutPriority(-1)
                         .help("Only the top photo of a closed stack gets the preset. To include the others, cancel and open the stack.")
                 }
-                if counts.excluded > 0 { Text("\(counts.excluded) left out").captionInk() }
+                if counts.excluded > 0 { Text("\(lib.count(session.excluded).photos) left out").captionInk() }
                 if counts.skipped > 0 {
-                    Text("\(counts.skipped) skipped").foregroundStyle(Color.warning).help("These photos stay as they are. Each one says why.")
+                    Text("\(session.skippedCount.photos) skipped").foregroundStyle(Color.warning).help("These photos stay as they are. Each one says why.")
                 }
                 if let partial = session.partial {
                     let hint = session.missingEverywhere.isEmpty ? "Each photo says what it leaves out." : "These photos cannot take this part of the preset."
@@ -344,7 +357,7 @@ struct PresetTrialBar: View {
                 }
                 Spacer(minLength: 0)
                 Button("Cancel", action: lib.cancelPresentation).help("Cancel (Esc)")
-                Button(counts.included == 0 ? "Apply" : "Apply to \(counts.included)", action: lib.applyTrial)
+                Button(counts.included == 0 ? "Apply" : "Apply to \(session.includedCount.photos)", action: lib.applyTrial)
                     .buttonStyle(StudioButtonStyle(primary: true))
                     .disabled(!counts.can_apply).help("Apply to the included photos (⌘Return)")
             }

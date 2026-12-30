@@ -2,28 +2,28 @@ import Foundation
 
 package struct ShootingStats: Sendable {
     package struct Count: Sendable {
-        package private(set) var total = 0
-        package private(set) var picks = 0
+        package let size: PhotoCount
+        package let picks: Int
+        package var total: Int { size.photos }
         package var keeperRate: Double? { total > 0 ? Double(picks) / Double(total) : nil }
 
-        mutating func add(_ photo: Photo) {
-            total += 1
-            if photo.flag == .pick { picks += 1 }
+        init(_ photos: [Photo]) {
+            size = PhotoCount(photos)
+            picks = PhotoCount(photos.filter { $0.flag == .pick }).photos
         }
     }
 
     package let field: MetadataField
-    package private(set) var overall = Count()
-    package private(set) var rejected = 0
-    package var unflagged: Int { overall.total - overall.picks - rejected }
-    package private(set) var counts = [MetadataValue: Count]()
+    package let overall: Count
+    package let rejected, unflagged: Int
+    package let counts: [MetadataValue: Count]
 
     package init(_ photos: [Photo], by field: MetadataField) {
         self.field = field
-        for photo in photos {
-            overall.add(photo)
-            if photo.flag == .reject { rejected += 1 }
-            counts[field.value(of: photo), default: Count()].add(photo)
-        }
+        overall = Count(photos)
+        // Files of one pair can carry different flags. Count each group as Library does.
+        rejected = PhotoCount(photos.filter { $0.flag == .reject }).photos
+        unflagged = PhotoCount(photos.filter { $0.flag == .none }).photos
+        counts = Dictionary(grouping: photos, by: field.value).mapValues(Count.init)
     }
 }
