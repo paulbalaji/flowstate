@@ -53,7 +53,7 @@ extension Checks {
         try (Data(contentsOf: replaced) + [0]).write(to: replaced)
 
         options.prefix = "batch"
-        let photos = [(broken, "damaged"), (changed, "changed since import"),
+        let photos = [(broken, "Could not develop this RAW."), (changed, "changed since import"),
                       (partial, "The JPEG is damaged or incomplete."), (jpeg, nil)]
         for (index, (photo, reason)) in photos.enumerated() {
             options.startNumber = index + 1

@@ -61,7 +61,7 @@ class IPhoneImportTests(unittest.TestCase):
             else:
                 stream.seek(linear.dataoffsets[-1] + 4)
             stream.write(b"\0")
-        self.assertIn(b"The file may be damaged", self.reject(raw, self.output))
+        self.assertIn(b"Could not process this iPhone photo.", self.reject(raw, self.output))
 
     @unittest.skipUnless(os.getenv("IPHONE_DNG"), "requires a rear iPhone linear DNG")
     def test_embedded_profile_errors_never_fall_back(self):
