@@ -311,16 +311,19 @@ struct ExportWorkspace: View {
             VStack(alignment: .leading, spacing: 3) {
                 if let reason { Text(reason) }
                 else {
-                    if let missing = photos.first(where: { lib.issue(for: $0) != nil }) {
-                        Text(missing.name + "  ·  Original unavailable").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.warning)
-                    } else { Text(preview.text).lineLimit(1).truncationMode(.middle) }
+                    HStack {
+                        if let missing = photos.first(where: { lib.issue(for: $0) != nil }) {
+                            Text(missing.name + "  ·  Original unavailable").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.warning)
+                        } else { Text(preview.text).lineLimit(1).truncationMode(.middle) }
+                        if warning == nil, let suggestion {
+                            Text("·  Exports beside your project").fixedSize().help(suggestion.folder.path)
+                        }
+                    }
                     if let warning {
                         HStack {
                             Text(warning).lineLimit(2).truncationMode(.middle).help(warning)
                             if let existingFiles { Text(existingFiles).fixedSize() }
                         }.foregroundStyle(Color.warning)
-                    } else if let suggestion {
-                        Text("Exports beside your project").lineLimit(1).help(suggestion.folder.path)
                     }
                 }
                 appAdvice
