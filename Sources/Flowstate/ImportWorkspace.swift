@@ -260,10 +260,10 @@ struct ImportWorkspace: View {
         @concurrent func warning() async -> String? {
             guard let second else { return nil }
             if let first, (try? CardImport.checkDrives(second, nil, cards: [first])) == nil {
-                return "Same drive as the first copy"
+                return "Second copy is on the first copy’s drive. Choose another drive."
             }
             if let source, (try? CardImport.checkDrives(second, nil, cards: [source])) == nil {
-                return "Same drive as the originals"
+                return "Second copy is on the originals’ drive. Choose another drive."
             }
             return nil
         }
@@ -303,9 +303,6 @@ struct ImportWorkspace: View {
                 }
                 if let second = draft.second {
                     Text(second.folderLabel).font(.fileName(Style.small)).lineLimit(1).truncationMode(.middle).help(second.path)
-                    if let sameDrive {
-                        Label(sameDrive, systemImage: "exclamationmark.triangle").foregroundStyle(Color.warning).lineLimit(1)
-                    }
                 }
             }.padding(.horizontal, Style.edge).padding(.vertical, 8)
         }
@@ -332,7 +329,7 @@ struct ImportWorkspace: View {
     /// What is still in the way of the import.
     private var obstacle: String? {
         if let message = draft.message { return message }
-        if copy, let shortage { return shortage }
+        if copy, let problem = sameDrive ?? shortage { return problem }
         if copy, available == false, destination == nil { return "Saved folder unavailable. Choose a destination." }
         if !selection.scanning && selection.selectedCount == 0 { return "Select photos to import." }
         return copy && destination != nil && target == nil ? "Enter a valid photographer folder name" : nil
@@ -397,8 +394,8 @@ struct ImportWorkspace: View {
             }
             if let obstacle {
                 Text(obstacle).lineLimit(2).truncationMode(.middle).help(obstacle)
-                    .foregroundStyle(draft.message == nil && (shortage == nil || !copy) ? appearance.caption : Color.warning)
-                    .padding(.horizontal, Style.edge)
+                    .foregroundStyle(draft.message == nil && (!copy || sameDrive == nil && shortage == nil) ? appearance.caption : Color.warning)
+                    .padding(.horizontal, Style.edge).padding(.top, 5)
             }
             Button(action: submit) {
                 Text(photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)
