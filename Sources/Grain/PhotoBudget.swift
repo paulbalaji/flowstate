@@ -61,9 +61,10 @@ package struct PhotoBudget {
         let work: Work
         let limit: UInt64
         var cost: UInt64
-        var holdsBytes = false
+        enum Buffer { case none, requested, reserved }
+        var buffer = Buffer.none
         var paused = false
-        var charge: UInt64 { paused && !holdsBytes ? 0 : cost }
+        var charge: UInt64 { paused && buffer != .reserved ? 0 : cost }
     }
 
     // For checks.
@@ -156,7 +157,7 @@ package struct PhotoBudget {
             let next = waiting[index]
             // A cache or silent drive can hold bytes indefinitely. Let
             // one photo run alone even when its reservation won't fit.
-            let extra = places[next.id]?.holdsBytes == true ? 0 : next.bytes
+            let extra = places[next.id].map { $0.cost - $0.charge } ?? next.bytes
             if max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit {
                 if count > 0 { break }
                 // The filmstrip may develop the whole original again.
@@ -188,6 +189,9 @@ package struct PhotoBudget {
         } else { running[place.work, default: 0] += 1 }
         reserved -= places[id]?.charge ?? 0
         var active = places[id] ?? place
+        // A silent sibling can lend this place again immediately. Charge
+        // the pending file here, before the reader leaves the queue.
+        if active.buffer == .requested { active.buffer = .reserved }
         active.paused = false
         places[id] = active
         reserved += active.cost
@@ -225,20 +229,23 @@ package struct PhotoBudget {
         }
     }
 
-    private struct NeedsReservation: Error { let bytes: UInt64 }
+    private struct NeedsReservation: Error {}
 
     // A small picture can be in a large file. Its buffer is allocated after fstat, before the first read.
     static func readingFile(bytes: UInt64) throws {
         guard let id = Turn.current else { return }
         try shared.withLock { queue in
-            // An open can wake up long after we lent its slot to another drive.
-            guard let place = queue.places[id], !place.paused || place.holdsBytes else {
-                throw NeedsReservation(bytes: bytes)
+            guard var place = queue.places[id] else { throw NeedsReservation() }
+            let previous = place.charge
+            place.cost = max(place.cost, bytes)
+            if place.paused && place.buffer != .reserved {
+                place.buffer = .requested
+                queue.places[id] = place
+                throw NeedsReservation()
             }
-            queue.places[id]?.holdsBytes = true
-            guard bytes > place.cost else { return }
-            queue.reserved += bytes - place.cost
-            queue.places[id]?.cost = bytes
+            place.buffer = .reserved
+            queue.places[id] = place
+            queue.reserved += place.cost - previous
         }
     }
 
@@ -293,13 +300,7 @@ package struct PhotoBudget {
                 _ = await start(paused.work, cost: paused.cost, limit: paused.limit, id: id)
                 try Task.checkCancellation()
             }
-            // No bytes were read. Leave the drive queue free while waiting for memory.
-            if case .failure(let retry as NeedsReservation) = reply {
-                // Charge the buffer before reopening. Even a drive that takes
-                // over a second on every open must be able to make progress.
-                try readingFile(bytes: retry.bytes)
-                continue
-            }
+            if case .failure(is NeedsReservation) = reply { continue }
             return try reply.get()
         }
     }

@@ -204,13 +204,13 @@ extension Checks {
         // must still lend that worker to an unrelated export under pressure.
         for split in [false, true] {
             let gate = DispatchSemaphore(value: 0)
-            let opened = OSAllocatedUnfairLock(initialState: 0)
+            let opened = OSAllocatedUnfairLock(initialState: Set<URL>())
             let returned = OSAllocatedUnfairLock(initialState: false)
             @Sendable func read(_ url: URL) async throws {
                 try await PhotoBudget.reading(url) {
-                    try PhotoBudget.readingFile(bytes: 1024)
-                    opened.withLock { $0 += 1 }
-                    gate.wait()
+                    if !split { try PhotoBudget.readingFile(bytes: 1024) }
+                    if opened.withLock({ $0.insert(url).inserted }) { gate.wait() }
+                    if split { try PhotoBudget.readingFile(bytes: 1024) }
                 }
                 returned.withLock { $0 = true }
             }
@@ -223,13 +223,16 @@ extension Checks {
             }
             defer { gate.signal(); gate.signal(); batch.cancel() }
             try await finishes("opening both files for one export") {
-                while opened.withLock({ $0 }) != 2 { try await Task.sleep(for: .milliseconds(1)) }
+                while opened.withLock({ $0.count }) != 2 { try await Task.sleep(for: .milliseconds(1)) }
             }
             await PhotoBudget.simulateSilence(.seconds(8))
             gate.signal()
             if split {
                 try await finishes("resuming the first read") {
-                    while !returned.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(1)) }
+                    while !returned.withLock({ $0 }) {
+                        await PhotoBudget.simulateSilence(.seconds(8))
+                        await Task.yield()
+                    }
                 }
                 await PhotoBudget.simulateSilence(.seconds(8))
                 try await finishes("exporting while the second read is still silent") {
