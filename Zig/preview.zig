@@ -1890,7 +1890,7 @@ test "Metal previews and thumbnails integrate the same grain for the whole photo
 test "reduced RAW keeps fractional camera colours and reverses the crop across profile and exposure changes" {
     const profiles = @import("camera_profiles.zig");
     const sony = profiles.cameras.get(.arw).sony.?;
-    try checkReducedColour(.{ .nef = profiles.nef_exposure }, profiles.cameras.get(.nef).matrices.?);
+    try checkReducedColour(.{ .nef = .{ .ev = profiles.nef_exposure, .lift_shadows = true } }, profiles.cameras.get(.nef).matrices.?);
     try checkReducedColour(.zr, profiles.cameras.get(.zr).matrices.?);
     try checkReducedColour(.{ .arw = .{ .red = profiles.arw_red } }, profiles.arw);
     try checkReducedColour(.{ .a7iv = .compressed }, profiles.a7iv);

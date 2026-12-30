@@ -11,6 +11,11 @@ const Camera = [3]u16;
 
 const Codec = union(enum) { info, plain, packed14, packed12, small, predictive: []const u8 };
 
+pub const Exposure = struct {
+    ev: f64,
+    lift_shadows: bool = false,
+};
+
 pub const Metadata = struct {
     codec: Codec = .info,
     estimated: bool = false,
@@ -27,15 +32,17 @@ pub const Metadata = struct {
     neutral: [3]f64,
     vignette: ?[5]f64,
 
-    pub fn exposureOffset(self: Metadata) f64 {
+    pub fn exposure(self: Metadata) Exposure {
         // Earlier files without a measured black can already be too bright.
-        const base: f64 = if (self.black == 0) 0 else @import("camera_profiles.zig").nef_exposure;
+        const base = Exposure{ .ev = if (self.black == 0) 0 else @import("camera_profiles.zig").nef_exposure };
         const maker = if (self.codec == .info) makerRecords(self.root) catch return base else self.records;
         const adl = maker.read(0x22, 3, 1) catch return base;
         // High and Extra High Active D-Lighting reserve highlight room
         // at capture. Restore a stop through the white-anchored curve.
         return switch (dng.short(adl, maker.order)) {
-            5, 7 => 1,
+            5, 7 => .{ .ev = 1 },
+            // Normal and Auto leave the sky exposed correctly.
+            3, 65535 => .{ .ev = base.ev, .lift_shadows = self.black != 0 },
             else => base,
         };
     }

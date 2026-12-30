@@ -62,7 +62,7 @@ const Model = union(measured.Body) {
     zr,
     dng: enum { bayer, linear },
     arw: struct { red: [2]f64, standard_black: bool = true },
-    nef: f64,
+    nef: zr.Exposure,
 };
 
 pub const Prepared = struct {
@@ -387,7 +387,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         const calibrated = input.codec == .info and !input.estimated and input.black == 1008 and dng.isZr(input.root);
         if (!calibrated and options.imported) return 8;
         frame.* = .{
-            .model = if (calibrated) .zr else .{ .nef = input.exposureOffset() },
+            .model = if (calibrated) .zr else .{ .nef = input.exposure() },
             .estimated_profile = !calibrated,
             .rotation = input.rotation,
             .width = w,
@@ -936,7 +936,7 @@ fn profileTone(exposure_ev: f64, lift_shadows: bool, samples: *profile.Response)
         const x = @as(f64, @floatFromInt(i)) / (samples.len - 1);
         // Apply the calibration gain at black and converge to unity at
         // sensor white. A plain multiplier would clip the brightest stop.
-        // Estimated ARW needs light in the shadows, but its sky is
+        // Some captures need light in the shadows, but the sky is
         // already at white. Fade a quarter stop out by quarter scale.
         const shadow = @max(0, 1 - 4 * x);
         const scale = if (lift_shadows) gain * (1 + (@exp2(0.25) - 1) * shadow * shadow) else gain;
@@ -1054,7 +1054,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         measured.cameras.get(frame.model);
     const offset = switch (frame.model) {
         .r6 => |r| r.cal.levels.headroom_ev,
-        .nef => |ev| ev,
+        .nef => |exposure| exposure.ev,
         .arw => (frame.camera_profile orelse return error.MissingProfile).exposure_offset,
         else => 0,
     };
@@ -1063,7 +1063,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     // Only the standard black level showed a shadow deficit. Keep
     // the existing response for other sensor ranges.
     const estimated_arw = estimated and frame.model == .arw and frame.model.arw.standard_black;
-    profileTone(calibration.exposure_ev + offset, estimated_arw, response);
+    const lift_shadows = estimated_arw or (frame.model == .nef and frame.model.nef.lift_shadows);
+    profileTone(calibration.exposure_ev + offset, lift_shadows, response);
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
@@ -3345,7 +3346,7 @@ test "estimated Sony shadows keep red away from orange without changing bright r
 
 test "Nikon bright blue keeps its capture correction when Exposure changes" {
     var samples = [_]Camera{ .{ 8192, 20480, 28672 }, .{ 2048, 5120, 7168 } };
-    for ([_]Model{ .{ .nef = 0 }, .zr }) |model| {
+    for ([_]Model{ .{ .nef = .{ .ev = 0 } }, .zr }) |model| {
         var frame = testFrame(model, &samples, samples.len);
         frame.camera_profile = measured.cameras.get(model).matrices;
         frame.neutral = .{ 0.5, 1, 0.625 };
@@ -3359,4 +3360,30 @@ test "Nikon bright blue keeps its capture correction when Exposure changes" {
         for (try lifted.linearPixel(1), dim) |a, b| try std.testing.expectApproxEqAbs(a, 4 * b, 1e-12);
         for (try lowered.linearPixel(0), sky) |a, b| try std.testing.expectApproxEqAbs(a, b / 4, 1e-12);
     }
+}
+
+test "Nikon Active D-Lighting preserves sky brightness while recovering river shadows" {
+    var data: [32]u8 = @splat(0);
+    data[8] = 1;
+    var input: zr.Metadata = undefined;
+    input.codec = .packed12;
+    input.black = 1008;
+    var samples = [_]Camera{ @splat(1024), @splat(32768) };
+    var values: [5][2]f64 = undefined;
+    for ([_]u16{ 0, 3, 65535, 5, 7 }, &values) |adl, *pair| {
+        dng.field(&data, 10, .little, 0x22, 3, 1, adl);
+        input.records = try dng.Ifd.init(&data, .little, 8);
+        var frame = testFrame(.{ .nef = input.exposure() }, &samples, samples.len);
+        frame.camera_profile = measured.cameras.get(.nef).matrices;
+        frame.neutral = .{ 0.5, 1, 0.625 };
+        var tables: ProfileTables = undefined;
+        _ = try profileJob(&frame, .{}, &tables, &.{}, null);
+        pair.* = .{ tables.tone[64], tables.tone[2048] };
+    }
+    for (values[1..3]) |pair| {
+        try std.testing.expect(pair[0] > values[0][0]);
+        try std.testing.expectEqual(values[0][1], pair[1]);
+    }
+    try std.testing.expect(values[3][1] > values[0][1]);
+    try std.testing.expectEqual(values[3], values[4]);
 }
