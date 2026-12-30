@@ -53,7 +53,7 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 
 ### In development for 0.12.0
 
-More files can open with estimated colour and exposure. Check a few photos from your camera in Develop before you import a shoot. **Profile** also says when flowstate estimated white balance on a Canon, Fujifilm, Nikon or Sony photo. Import flags damaged colour and crop records before using the camera preview.
+More files can open with estimated colour and exposure. Check a few photos from your camera in Develop before you import a shoot. **Profile** also says when flowstate estimated white balance on a Canon, Fujifilm, Nikon or Sony photo. Import flags damaged colour and crop records before using the camera preview. If a lens correction cannot be read, the photo opens with a warning under **Profile**. Files without lens corrections open as usual.
 
 - **Nikon NEF.** More 12-bit and 14-bit files open, including lossless, uncompressed and some older compressed files. Bright blue skies look less violet, including on the ZR. For High Efficiency or High Efficiency★, choose lossless compression on the camera for future photos.
 - **Canon CR2 and CR3.** More full-size RAW and C-RAW photos open, including stills from the R5, R5 C, R5 Mark II, R6 and R6 Mark II, and some reduced mRAW and sRAW CR2s. For Dual Pixel RAW, flowstate uses the main image. For a RAW burst, extract a single photo on the camera first. Check wide-angle framing and dark corners. [How Canon corrections work](docs/raw-formats.md).
@@ -86,7 +86,7 @@ iPhone 18 Pro RAWs saved with JPEG XL no longer turn nearly black as they did in
 
 iPhone 18 Pro ProRAW photos use the phone’s tone curve and half its local brightness adjustment. Since 0.11.0, the same profile applies to edits and snapshots from before 0.10.0. Their colours change, but your adjustments stay as you set them.
 
-On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. For Bayer DNGs, flowstate skips optional lens corrections it cannot apply and keeps the others. If a required correction is unavailable, flowstate explains why the photo cannot open. Front camera files and colour accuracy on the newer file types remain unverified.
+On iPhone 18 Pro we have checked rear cameras, including 12 MP and 48 MP ProRAW. For Bayer DNGs, flowstate skips unreadable lens corrections and keeps the usable ones. Front camera files and colour accuracy on the newer file types remain unverified.
 
 The **R6 Mark III** uses the colour fringing corrections recorded in the CR3 when present.
 

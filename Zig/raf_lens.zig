@@ -29,30 +29,22 @@ fn table(raw: tiff.Ifd, comptime tag: u16, comptime channels: usize) ![channels]
     return result;
 }
 
-pub fn checkHeader(raw: tiff.Ifd) !void {
-    // Correction tables are optional. Check their storage here and
-    // interpret supported grids only when applying each correction.
-    for ([_]u16{ 0xf00b, 0xf00f, 0xf010 }) |tag| {
-        if (raw.find(tag)) |row| _ = try raw.read(tag, 10, tiff.word(row[4..], .little));
-    }
-}
-
 // Percentage transmission at the same squared radii. Use a zero
 // first entry to skip shading entirely for absent or flat records.
-pub fn transmission(raw: tiff.Ifd) [9]f32 {
+pub fn transmission(raw: tiff.Ifd) ![9]f32 {
     const none: [9]f32 = @splat(0);
-    const curve = (table(raw, 0xf010, 1) catch return none)[0];
+    const curve = (try table(raw, 0xf010, 1))[0];
     var result: [9]f32 = undefined;
     result[0] = 1;
     for (curve[0..8], 1..) |value, i| {
-        if (value < 25 or value > 100) return none;
+        if (value < 25 or value > 100) return invalid;
         result[i] = @floatCast(value / 100);
     }
     return if (std.mem.allEqual(f32, &result, 1)) none else result;
 }
 
-pub fn lateral(raw: tiff.Ifd) ?xtrans.Lateral {
-    const values = table(raw, 0xf00f, 2) catch return null;
+pub fn lateral(raw: tiff.Ifd) !?xtrans.Lateral {
+    const values = try table(raw, 0xf00f, 2);
     var lens: xtrans.Lateral = undefined;
     var active = false;
     for (values, &lens) |row, *dst| {
@@ -66,8 +58,8 @@ pub fn lateral(raw: tiff.Ifd) ?xtrans.Lateral {
 
 // The recorded percentage is indexed by source radius. Iterate on
 // the 16 knots only. The whole image still takes one rectilinear pass.
-pub fn distortion(raw: tiff.Ifd, w: usize, h: usize) ?radial.Polynomial {
-    const curve = (table(raw, 0xf00b, 1) catch return null)[0];
+pub fn distortion(raw: tiff.Ifd, w: usize, h: usize) !?radial.Polynomial {
+    const curve = (try table(raw, 0xf00b, 1))[0];
     if (std.mem.allEqual(f64, &curve, 0)) return null;
     const weights = comptime radial.weights(16);
     const edge: f64 = @floatFromInt(@min(w, h));
@@ -85,9 +77,9 @@ pub fn distortion(raw: tiff.Ifd, w: usize, h: usize) ?radial.Polynomial {
             for (row, &next) |weight, *d| d.* += weight * delta / 100;
         }
         // Bound the derivative of the source radius, including between knots.
-        if (next[0] + 3 * @min(next[1], 0) + 5 * @min(next[2], 0) + 7 * @min(next[3], 0) <= 0) return null;
+        if (next[0] + 3 * @min(next[1], 0) + 5 * @min(next[2], 0) + 7 * @min(next[3], 0) <= 0) return invalid;
         const limit = radial.maximum(next, near, 1);
-        if (!(limit >= 0.8 and limit <= 1.2)) return null;
+        if (!(limit >= 0.8 and limit <= 1.2)) return invalid;
         for (&next) |*v| v.* /= limit;
         p = next;
     }

@@ -155,6 +155,13 @@ const Geometry = struct {
     rows: usize,
 
     estimated: *bool,
+    lens_warning: ?*bool = null,
+
+    fn missed(self: Geometry, id: u32) void {
+        if (isLens(id)) {
+            if (self.lens_warning) |warning| warning.* = true;
+        } else self.estimated.* = true;
+    }
 
     fn read(raw: Ifd, estimated: *bool) !Geometry {
         const width = try value(raw, 256, null);
@@ -790,13 +797,20 @@ const Rectilinear = struct {
     }
 };
 
+pub fn isLens(id: u32) bool {
+    return switch (id) {
+        1, 2, 3, 9, 14 => true,
+        else => false,
+    };
+}
+
 const Opcodes = struct {
     remaining: usize,
     bytes: []const u8,
 
     fn open(raw: Ifd, tag: u16, g: Geometry) Opcodes {
         return init(raw, tag) catch {
-            g.estimated.* = true;
+            g.missed(if (tag == 51022) 1 else 0);
             return .{ .remaining = 0, .bytes = &.{} };
         };
     }
@@ -814,28 +828,22 @@ const Opcodes = struct {
         data: []const u8,
         optional: bool,
 
-        fn gainMap(self: Op, w: usize, h: usize, channels: usize) !?Map {
-            return Map.read(self.data, w, h, channels) catch |err| {
-                if (self.optional) return null;
-                return err;
-            };
-        }
-
         fn gain(self: Op, pixels: [*]u16, w: usize, h: usize, comptime channels: usize) !void {
-            if (try self.gainMap(w, h, channels)) |map| map.apply(pixels, w, h, channels);
+            const map = try Map.read(self.data, w, h, channels);
+            map.apply(pixels, w, h, channels);
         }
     };
     fn next(self: *Opcodes, g: Geometry, tag: u16) !?Op {
-        const op = (self.read(g) catch {
+        while (self.read(g) catch {
             // A damaged length means we cannot locate the following record.
-            g.estimated.* = true;
+            g.missed(if (self.bytes.len >= 4) dng.word(self.bytes, .big) else 0);
             return null;
-        }) orelse return null;
-        // Fisheye and TrimBounds need a different output grid. Only the
-        // demosaiced RGB stage can project a rectilinear warp.
-        if (op.id == 2 or op.id == 6 or (tag != 51022 and (op.id == 1 or op.id == 14)))
-            return error.UnsupportedGeometry;
-        return op;
+        }) |op| {
+            if (op.id == 6) return error.UnsupportedGeometry; // TrimBounds changes the crop.
+            if (op.id != 2 and (tag == 51022 or (op.id != 1 and op.id != 14))) return op;
+            g.missed(op.id);
+        }
+        return null;
     }
 
     fn read(self: *Opcodes, g: Geometry) !?Op {
@@ -851,9 +859,9 @@ const Opcodes = struct {
             const supported = flags & ~@as(u32, 3) == 0 and dng.word(b[4..], .big) <= 0x01070100;
             // Optional means a reader may skip an unknown instruction.
             // Known lens corrections use the same path for both flag values.
-            if (optional and (!supported or (id != 1 and id != 2 and id != 3 and id != 6 and id != 9 and id != 14))) continue;
+            if (optional and !isLens(id) and id != 6) continue;
             if (!supported) {
-                g.estimated.* = true;
+                g.missed(id);
                 continue;
             }
             return .{ .id = id, .data = data, .optional = optional };
@@ -950,8 +958,8 @@ fn rgbCorrections(raw: Ifd, tag: u16, g: Geometry, pixels: []Camera) !void {
         } else {
             g.estimated.* = true;
         },
-        9 => op.gain(@ptrCast(pixels.ptr), if (first) g.width else g.w, if (first) g.height else g.h, 3) catch |err| try skipCorrection(g, err),
-        else => g.estimated.* = true,
+        9 => op.gain(@ptrCast(pixels.ptr), if (first) g.width else g.w, if (first) g.height else g.h, 3) catch g.missed(op.id),
+        else => g.missed(op.id),
     };
 }
 
@@ -1007,7 +1015,10 @@ fn mosaicCorrections(raw: Ifd, tag: u16, g: Geometry, red: usize, samples: []u16
         area.height = g.h;
     }
     var list = Opcodes.open(raw, tag, g);
-    while (try list.next(g, tag)) |op| mosaicCorrection(op, area, red, samples, tag == 51008) catch |err| try skipCorrection(g, err);
+    while (try list.next(g, tag)) |op| mosaicCorrection(op, area, red, samples, tag == 51008) catch |err| {
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        g.missed(op.id);
+    };
 }
 
 // The lens panel reads metadata without decoding a second frame.
@@ -1034,7 +1045,7 @@ pub fn corrections(root: Ifd) !@import("lens_corrections.zig").Set {
                 optics.radial(op.id, op.data, w, h, null) catch continue;
                 if (op.id == 3) applied.vignetting = true else applied.distortion = true;
             },
-            9 => if ((op.gainMap(w, h, planes) catch null) != null) {
+            9 => if ((Map.read(op.data, w, h, planes) catch null) != null) {
                 applied.vignetting = true;
             },
             else => {},
@@ -1048,35 +1059,31 @@ fn crop(raw: Ifd, g: Geometry, camera: []Camera) ![]Camera {
     var projection: ?Rectilinear = null;
     while (try list.next(g, 51022)) |op| {
         if (projection != null) {
-            if (op.id == 1 or op.id == 14) return error.UnsupportedGeometry;
-            if (!op.optional) g.estimated.* = true;
+            if (isLens(op.id) or !op.optional) g.missed(op.id);
             continue;
         }
         switch (op.id) {
-            1 => projection = Rectilinear.init(camera, g, op.data) catch return error.UnsupportedGeometry,
-            3, 14 => {
-                // A radial polynomial can fail at the last corner.
-                const corrected = try allocator.dupe(Camera, camera);
-                defer allocator.free(corrected);
-                optics.radial(op.id, op.data, g.w, g.h, .{ .pixels = corrected, .allocator = allocator }) catch |err| {
-                    if (op.id == 14 and err != error.OutOfMemory) return error.UnsupportedGeometry;
-                    try skipCorrection(g, err);
-                    continue;
-                };
-                @memcpy(camera, corrected);
+            1 => projection = Rectilinear.init(camera, g, op.data) catch {
+                g.missed(op.id);
+                continue;
             },
-            9 => op.gain(@ptrCast(camera.ptr), g.w, g.h, 3) catch |err| try skipCorrection(g, err),
+            3, 14 => {
+                optics.radial(op.id, op.data, g.w, g.h, .{ .pixels = camera, .allocator = allocator }) catch |err| {
+                    if (err == error.OutOfMemory) return error.OutOfMemory;
+                    g.missed(op.id);
+                };
+            },
+            9 => op.gain(@ptrCast(camera.ptr), g.w, g.h, 3) catch g.missed(op.id),
             else => g.estimated.* = true,
         }
     }
     const out = try allocator.alloc(Camera, g.cols * g.rows);
     errdefer allocator.free(out);
     if (projection) |*p| {
-        warp.correct(allocator, out, g.cols, p, Rectilinear.project, warp.clipped) catch |err| {
+        if (warp.correct(allocator, out, g.cols, p, Rectilinear.project, warp.clipped)) return out else |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
-            return error.UnsupportedGeometry;
-        };
-        return out;
+            g.missed(1);
+        }
     }
     for (0..g.rows) |y| @memcpy(out[y * g.cols ..][0..g.cols], camera[(y + g.y) * g.w + g.x ..][0..g.cols]);
     return out;
@@ -1202,7 +1209,9 @@ pub fn prepare(root: Ifd) !develop.Prepared {
     try pixelLayout(root, raw);
 
     var estimated = false;
-    const g = try Geometry.read(raw, &estimated);
+    var warning = false;
+    var g = try Geometry.read(raw, &estimated);
+    g.lens_warning = &warning;
     const Rotation = @import("raw_rotation.zig").Rotation;
     const rotation = Rotation.fromImage(root, raw) catch blk: {
         estimated = true;
@@ -1227,6 +1236,7 @@ pub fn prepare(root: Ifd) !develop.Prepared {
     return .{
         .model = .{ .dng = if (linear) .linear else .bayer },
         .estimated_start = estimated,
+        .lens_warning = warning,
         .camera_profile = p,
         .neutral = neutral,
         .baseline = baseline,

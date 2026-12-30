@@ -25,6 +25,7 @@ pub const Input = struct {
     width: usize,
     height: usize,
     tiles: phone.Tiles,
+    lens_warning: bool = false,
     corrections: []const u8,
     applied: Set,
 
@@ -32,7 +33,7 @@ pub const Input = struct {
         try unpack(self.tiles, allocator, raw);
     }
 
-    pub fn cameraFrame(self: *const Input, allocator: Allocator) ![]Camera {
+    pub fn cameraFrame(self: *const Input, allocator: Allocator, warning: *bool) ![]Camera {
         const raw = try allocator.alloc(u16, self.tiles.width * self.tiles.height);
         defer allocator.free(raw);
         try self.samples(allocator, raw);
@@ -49,7 +50,7 @@ pub const Input = struct {
         if (self.bggr) for (camera) |*pixel| {
             std.mem.swap(u16, &pixel[0], &pixel[2]);
         };
-        _ = try opcodes(self.corrections, self.width, self.height, .{ .pixels = camera, .allocator = allocator });
+        _ = try opcodes(self.corrections, self.width, self.height, .{ .pixels = camera, .allocator = allocator }, warning);
         return camera;
     }
 };
@@ -107,15 +108,19 @@ pub fn parse(data: []const u8) !Input {
     const profile = @import("dcp.zig").Profile{ .matrix1 = try phone.rationals(root, 50721, i32, 9), .matrix2 = try phone.rationals(root, 50722, i32, 9), .illuminant1 = 17, .illuminant2 = 21 };
     _ = try @import("dcp_neutral.zig").adaptedForward(profile, neutral);
     var applied = Set{};
-    const corrections = try opticalCorrections(raw, width, height, &applied);
-    return .{ .iso = dng.sensitivity(root) catch 0, .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromImage(root, raw), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = @import("raw_noise.zig").fromDng(raw) catch null, .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .corrections = corrections, .applied = applied };
+    const corrections = opticalCorrections(raw, width, height, &applied) catch |err| switch (err) {
+        error.UnsupportedOpcode => return err,
+        else => null,
+    };
+    return .{ .iso = dng.sensitivity(root) catch 0, .model = try phone.module(root), .profile = profile, .rotation = try Rotation.fromImage(root, raw), .neutral = neutral, .baseline = baseline, .black = black, .white = white, .bggr = bggr, .noise = @import("raw_noise.zig").fromDng(raw) catch null, .left = left, .top = top, .width = width, .height = height, .tiles = tiles, .lens_warning = corrections == null, .corrections = corrections orelse &.{}, .applied = applied };
 }
 
 fn opticalCorrections(raw: dng.Ifd, width: usize, height: usize, applied: *Set) ![]const u8 {
     const entry = raw.find(51022) orelse return &.{};
     const list = raw.read(51022, 7, dng.word(entry[4..], raw.order)) catch return error.InvalidOpcode;
     if (list.len == 0) return error.InvalidOpcode;
-    applied.* = try opcodes(list, width, height, null);
+    var warning = false;
+    applied.* = try opcodes(list, width, height, null, &warning);
     return list;
 }
 
@@ -128,7 +133,7 @@ fn real(data: []const u8) !f64 {
 
 // DNG 1.6, OpcodeList3 (p. 56) runs immediately after demosaicing,
 // in list order, before orientation or the camera colour transform.
-fn opcodes(bytes: []const u8, w: usize, h: usize, job: ?Job) !Set {
+fn opcodes(bytes: []const u8, w: usize, h: usize, job: ?Job, warning: *bool) !Set {
     var applied = Set{};
     if (bytes.len == 0) return applied;
     if (bytes.len < 4) return error.InvalidOpcode;
@@ -138,17 +143,22 @@ fn opcodes(bytes: []const u8, w: usize, h: usize, job: ?Job) !Set {
         const flags = dng.word(rest[8..], .big);
         const optional = flags & 1 != 0;
         const supported = dng.word(rest[4..], .big) <= 0x01060000 and flags & ~@as(u32, 3) == 0;
-        const id = if (supported) dng.word(rest, .big) else 0;
+        const id = dng.word(rest, .big);
         const data = dng.region(rest, 16, dng.word(rest[12..], .big)) catch return error.InvalidOpcode;
         rest = rest[16 + data.len ..];
-        const result = switch (id) {
+        const result = switch (if (supported) id else 0) {
             9 => gainMap(data, w, h, job),
             3, 14 => radial(id, data, w, h, job),
             else => error.UnsupportedOpcode,
         };
         result catch |err| {
-            if (optional and err == error.UnsupportedOpcode) continue;
-            return err;
+            if (err == error.OutOfMemory) return err;
+            if (@import("dng_reader.zig").isLens(id)) {
+                warning.* = true;
+                continue;
+            }
+            if (!optional) return err;
+            continue;
         };
         if (id == 14) applied.distortion = true else applied.vignetting = true;
     }
@@ -204,8 +214,10 @@ pub fn radial(id: u32, data: []const u8, w: usize, h: usize, job: ?Job) !void {
     const dx = @max(cx, fw - cx);
     const dy = @max(cy, fh - cy);
     const j = job orelse return;
-    const source = if (geometry) try j.allocator.dupe(Camera, j.pixels) else &.{};
+    // If the final corner is invalid discard this correction in full.
+    const source = try j.allocator.dupe(Camera, j.pixels);
     defer j.allocator.free(source);
+    errdefer @memcpy(j.pixels, source);
     for (j.pixels, 0..) |*pixel, i| {
         const x = @as(f64, @floatFromInt(i % w)) - cx;
         const y = @as(f64, @floatFromInt(i / w)) - cy;
@@ -249,7 +261,7 @@ test "Apple lossless Bayer tile predicts each component independently and refuse
     try std.testing.expectError(error.InvalidPadding, unpack(tiles, std.testing.allocator, &raw));
 }
 
-test "unsupported optional corrections preserve both gain maps and required ones stop development" {
+test "iPhone warns for unreadable lens records and preserves both neighbouring gain maps" {
     var map: [104]u8 = @splat(0);
     for ([_]u32{ 9, 0x01030000, 0, 88, 0, 0, 1, 1, 0, 3, 1, 1, 1, 1 }, 0..) |v, i|
         std.mem.writeInt(u32, map[i * 4 ..][0..4], v, .big);
@@ -268,14 +280,22 @@ test "unsupported optional corrections preserve both gain maps and required ones
     inline for (.{ warp, partial, unknown }) |op| {
         var list = [_]u8{ 0, 0, 0, 3 } ++ map ++ op ++ map;
         var pixels = [_]Camera{@splat(100)};
-        const applied = try opcodes(&list, 1, 1, null);
+        var warning = false;
+        const applied = try opcodes(&list, 1, 1, null, &warning);
+        try std.testing.expectEqual(op.len != unknown.len, warning);
         try std.testing.expect(applied.vignetting and !applied.distortion);
-        _ = try opcodes(&list, 1, 1, .{ .pixels = &pixels, .allocator = std.testing.allocator });
+        _ = try opcodes(&list, 1, 1, .{ .pixels = &pixels, .allocator = std.testing.allocator }, &warning);
         try std.testing.expectEqual(Camera{ 400, 400, 400 }, pixels[0]);
         list[4 + map.len + 11] = 0;
-        try std.testing.expectError(error.UnsupportedOpcode, opcodes(&list, 1, 1, null));
+        if (op.len == unknown.len) try std.testing.expectError(error.UnsupportedOpcode, opcodes(&list, 1, 1, null, &warning)) else {
+            warning = false;
+            _ = try opcodes(&list, 1, 1, null, &warning);
+            try std.testing.expect(warning);
+        }
     }
     // An unsupported coefficient must not hide a malformed centre.
     std.mem.writeInt(u64, warp[16 + 156 ..][0..8], @bitCast(std.math.nan(f64)), .big);
-    try std.testing.expectError(error.InvalidOpcode, opcodes(&([_]u8{ 0, 0, 0, 1 } ++ warp), 1, 1, null));
+    var warning = false;
+    _ = try opcodes(&([_]u8{ 0, 0, 0, 1 } ++ warp), 1, 1, null, &warning);
+    try std.testing.expect(warning);
 }

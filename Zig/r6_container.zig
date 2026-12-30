@@ -24,6 +24,7 @@ pub const Container = struct {
     cmt2: Ifd = Ifd.empty,
     cmt3: Ifd = Ifd.empty,
     color: Bytes,
+    lens_warning: bool = false,
     lens: Bytes,
     corrections: Bytes,
     raw: Bytes,
@@ -349,7 +350,11 @@ pub fn parse(file: Bytes) !Container {
     });
 
     const color = if (tables[0].len == 0) &.{} else try optional((makerDirectory(tables[0]) catch return error.DamagedFile).values(0x4001, 3)) orelse &.{};
-    const lens = if (tables[1].len == 0) &.{} else try optional(lensTable(tables[1])) orelse &.{};
+    var warning = false;
+    const lens = if (tables[1].len == 0) &.{} else lensTable(tables[1]) catch |err| blk: {
+        warning = err != error.MissingTag;
+        break :blk &.{};
+    };
     return .{
         .layout = layout,
         .tiles = tiles,
@@ -360,6 +365,7 @@ pub fn parse(file: Bytes) !Container {
         .cmt3 = cmt3,
         .color = color,
         .lens = lens,
+        .lens_warning = warning,
         .corrections = tables[2],
         .raw = raw.sample,
     };

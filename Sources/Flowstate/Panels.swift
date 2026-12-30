@@ -278,11 +278,16 @@ struct Inspector: View {
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
                     .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)").accessibilityLabel("Black and white")
             }
-            if rawPhoto, let loaded, loaded.estimatedColour {
-                Text(loaded.estimatedWhiteBalance ? "White balance, colour and exposure are estimated." : "Colour and exposure are estimated.")
-                    .font(.system(size: Style.small)).captionInk()
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, Style.axis).padding(.bottom, 4)
+            if rawPhoto, let loaded, loaded.estimatedColour || loaded.lensWarning {
+                VStack(alignment: .leading, spacing: 2) {
+                    if loaded.lensWarning { Text("Lens corrections couldn't be read.") }
+                    if loaded.estimatedColour {
+                        Text(loaded.estimatedWhiteBalance ? "White balance, colour and exposure are estimated." : "Colour and exposure are estimated.")
+                    }
+                }
+                .font(.system(size: Style.small)).captionInk()
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, Style.axis).padding(.bottom, 4)
             }
             named("WB", edited: whiteBalance.wrappedValue != "As Shot") {
                 StudioPicker("White balance", selection: whiteBalance,

@@ -30,13 +30,13 @@ fn fit(p: Polynomial, near: f64, far: f64) !Polynomial {
 
 // The measured α7 IV treatment keeps its existing geometry. File-based
 // profiles can use either Auto or the lens's compulsory correction.
-pub fn embedded(input: *const arw.Input) ?Polynomial {
+pub fn embedded(input: *const arw.Input) !?Polynomial {
+    const table = try input.distortionTable();
     if (input.profile == null) return null;
-    const table = input.distortionTable() catch return null;
     if (std.mem.allEqual(i16, &table.knots, 0)) return null;
     const p = if (table.count == 11) radial.fromKnots(table.knots[0..11].*, 16384) else radial.fromKnots(table.knots, 16384);
     const optics = input.optics();
-    return fit(p, (optics.cy - 1) / optics.radius, 1) catch null;
+    return try fit(p, (optics.cy - 1) / optics.radius, 1);
 }
 
 // Evaluate lateral CA at the distorted radius. Project the combined shift

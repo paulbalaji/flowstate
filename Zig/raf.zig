@@ -88,14 +88,30 @@ pub const Sensor = struct {
     baseline: f64,
     layout: ?stripes.Layout = null,
     estimated_white: bool = false,
+    lens_warning: bool = false,
+    lateral: ?xtrans.Lateral = null,
+    transmission: [9]f32 = @splat(0),
+    distortion: ?@import("radial.zig").Polynomial = null,
+
+    const border = 3;
+    fn corrections(self: *Sensor, file: Container) void {
+        self.lateral = lens.lateral(file.raw) catch |err| tiff.skipLens(err, &self.lens_warning);
+        self.transmission = lens.transmission(file.raw) catch |err| blk: {
+            _ = tiff.skipLens(err, &self.lens_warning);
+            break :blk @splat(0);
+        };
+        self.distortion = lens.distortion(file.raw, self.width, self.height) catch |err| tiff.skipLens(err, &self.lens_warning);
+        if (self.distortion != null and (self.left < border or self.top < border or self.left + self.width + border > file.width or self.top + self.height + border > file.height)) {
+            self.distortion = null;
+            self.lens_warning = true;
+        }
+    }
 
     pub fn cameraFrame(sensor: Sensor, alloc: std.mem.Allocator, file: Container) ![]xtrans.Pixel {
         const w = sensor.width;
         const h = sensor.height;
-        const p = lens.distortion(file.raw, w, h) orelse return sensor.reconstruct(alloc, file);
+        const p = sensor.distortion orelse return sensor.reconstruct(alloc, file);
         // Keep actual sensor neighbours for the shared four-tap filter.
-        const border = 3;
-        if (sensor.left < border or sensor.top < border or sensor.left + w + border > file.width or sensor.top + h + border > file.height) return sensor.reconstruct(alloc, file);
         var outer = sensor;
         outer.left -= border;
         outer.top -= border;
@@ -132,8 +148,8 @@ pub const Sensor = struct {
         const n = w * sensor.height;
         var frame = xtrans.Frame{
             .raw = raw[0..n],
-            .lateral = lens.lateral(file.raw),
-            .transmission = lens.transmission(file.raw),
+            .lateral = sensor.lateral,
+            .transmission = sensor.transmission,
             .width = w,
             .height = sensor.height,
             .black = sensor.black,
@@ -182,7 +198,6 @@ pub const Sensor = struct {
         if (!xtrans.validPattern(cfa)) return invalid;
 
         const white: u16 = if (file.mode == .packed12) 4095 else 16383;
-        try lens.checkHeader(file.raw);
         const neutral = try tiff.cameraSetting(balance(file.raw));
         var sensor = Sensor{
             .width = file.width,
@@ -203,6 +218,7 @@ pub const Sensor = struct {
             .baseline = 0,
         };
         try sensor.crop(origin orelse return error.DamagedFile, size orelse return error.DamagedFile);
+        sensor.corrections(file);
         try sensor.settings(file.jpeg);
         return sensor;
     }
@@ -388,11 +404,13 @@ test "RAF lateral correction moves red and blue in opposite directions on a ramp
         std.mem.writeInt(i32, entries[8 * i + 4 ..][0..4], if (i == 0 or i == 28) 9 else 1000, .little);
     }
     const file = Container{ .metadata = &.{}, .jpeg = &.{}, .raw = try tiff.Ifd.init(&data, .little, 8), .bytes = &strip, .width = w, .height = h, .mode = .words };
-    const sensor = Sensor{ .left = 8, .top = 8, .width = w - 16, .height = h - 16, .cfa = .{
+    var sensor = Sensor{ .left = 8, .top = 8, .width = w - 16, .height = h - 16, .cfa = .{
         1, 1, 0, 1, 1, 2, 1, 1, 2, 1, 1, 0, 2, 0, 1, 0, 2, 1,
         1, 1, 2, 1, 1, 0, 1, 1, 0, 1, 1, 2, 0, 2, 1, 2, 0, 1,
     }, .black = 0, .white = 16383, .neutral = @splat(1), .iso = 100, .rotation = .none, .baseline = 0 };
     const a = std.testing.allocator;
+    sensor.corrections(file);
+    try std.testing.expect(!sensor.lens_warning);
     const pixels = try sensor.cameraFrame(a, file);
     defer pages.discard(a, pixels);
     const p = pixels[40 * sensor.width + 150];
@@ -402,11 +420,15 @@ test "RAF lateral correction moves red and blue in opposite directions on a ramp
     for ([_]usize{ 18, 32 + 8 + 4, 32 + 8 * 7, 32 + 8 * 28, 32 + 8 * 19 + 4 }) |at| {
         const saved = data[at..][0..4].*;
         @memset(data[at..][0..4], 0);
-        try std.testing.expect(lens.lateral(file.raw) == null);
+        sensor.corrections(file);
+        try std.testing.expect(sensor.lateral == null and sensor.lens_warning);
+        sensor.lens_warning = false;
         data[at..][0..4].* = saved;
     }
     std.mem.writeInt(i32, entries[80..84], std.math.maxInt(i32), .little);
-    try std.testing.expect(lens.lateral(file.raw) == null);
+    sensor.corrections(file);
+    try std.testing.expect(sensor.lateral == null and sensor.lens_warning);
+    sensor.lens_warning = false;
 }
 
 test "RAF orientation survives JPEG fill and an earlier non-Exif APP1" {

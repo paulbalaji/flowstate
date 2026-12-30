@@ -19,13 +19,13 @@ fn lateral(table: [16]i16) radial.Polynomial {
 /// Sample the visible camera margins before cropping. The optical centre
 /// uses the full converted sensor, including the columns outside the
 /// decoder's visible area. Never sample padding or invent missing columns.
-pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, shading: ?*const [4]f64, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![][3]u16 {
+pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, shading: ?*const [4]f64, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid, warning: *bool) ![][3]u16 {
     if (shading != null and !input.reference()) return error.UnsupportedArw;
     const p = if (shading != null) try distortion.polynomial(input) else null;
     // The second, common-plane pass reads a two-pixel halo. Project the
     // extra rows and columns from real sensor samples in the first pass.
     const border: usize = if (p != null) 2 else 0;
-    const intermediate = try lateralCrop(allocator, input, mode, border, retained, noise, shadows);
+    const intermediate = try lateralCrop(allocator, input, mode, border, retained, noise, shadows, warning);
     if (p) |coeffs| {
         const geometry = input.optics();
         defer allocator.free(intermediate);
@@ -38,14 +38,23 @@ pub fn corrected(allocator: std.mem.Allocator, input: *const arw.Input, mode: re
     return intermediate;
 }
 
-fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, border: usize, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![][3]u16 {
+fn lateralCrop(allocator: std.mem.Allocator, input: *const arw.Input, mode: render.Mode, border: usize, retained: ?[]u16, noise: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid, warning: *bool) ![][3]u16 {
     const area = input.defaultCrop();
     const w = area[2] + 2 * border;
     const h = area[3] + 2 * border;
     // A disabled or unknown correction leaves the sensor crop intact.
-    const tables = input.lateralCA() catch @as([2][16]i16, @splat(@splat(0)));
+    const skip = @import("dng_warp.zig").skipLens;
+    _ = input.curve(0x7032) catch |err| skip(err, warning);
+    const tables = input.lateralCA() catch |err| blk: {
+        if (input.raw.find(0x7035) != null and (input.raw.scalar(0x7034) catch 1) != 0) _ = skip(err, warning);
+        break :blk @as([2][16]i16, @splat(@splat(0)));
+    };
     var planes = [3]radial.Polynomial{ lateral(tables[0]), .{ 1, 0, 0, 0 }, lateral(tables[1]) };
-    if (distortion.embedded(input)) |common| {
+    const curve = distortion.embedded(input) catch |err| blk: {
+        if (input.raw.find(0x7037) != null and (input.raw.scalar(0x7036) catch 1) != 0) _ = skip(err, warning);
+        break :blk null;
+    };
+    if (curve) |common| {
         planes = .{ distortion.compose(common, planes[0]), common, distortion.compose(common, planes[2]) };
     }
     const frame = try render.cameraFrame(allocator, input, mode, retained, noise, shadows);

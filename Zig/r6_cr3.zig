@@ -30,27 +30,31 @@ pub fn fromContainer(boxes: container.Container) !Frame {
     };
     const neutral = camera.neutral orelse try @import("canon_frame.zig").daylight(@import("camera_profiles.zig").cr3);
     const measured = if (camera.calibrated) calibration(camera.levels, neutral, std.mem.bytesAsSlice(u16, boxes.color)) catch return error.DamagedFile else null;
+    const lens = std.mem.bytesAsSlice(u16, boxes.lens);
+    const map = if (measured == null) fileOptics(boxes) else optics(camera.prime, lens, std.mem.bytesAsSlice(u16, boxes.corrections));
+    const warning = boxes.lens_warning or (std.meta.isError(map) and (lens.len != 0 or boxes.corrections.len != 0));
     var cal = measured orelse return .{
         .general = boxes.layout,
         .illumination = boxes.lens,
         .cal = .{
             .neutral = neutral,
             .estimated_white = camera.neutral == null,
+            .lens_warning = warning,
             .levels = camera.levels,
             .rotation = camera.rotation,
             .baseline = try container.exposure(boxes.cmt3),
             .diagonal = @splat(1),
             .signature = "",
         },
-        .geometry = fileOptics(boxes) catch geometry.uncorrected,
+        .geometry = map catch geometry.uncorrected,
         .planes = planes,
         .calibrated_lens = &.{},
     };
     cal.rotation = camera.rotation;
-    const lens = std.mem.bytesAsSlice(u16, boxes.lens);
+    cal.lens_warning = warning;
     return .{
         .cal = cal,
-        .geometry = optics(camera.prime, lens, std.mem.bytesAsSlice(u16, boxes.corrections)) catch geometry.uncorrected,
+        .geometry = map catch geometry.uncorrected,
         .planes = planes,
         .calibrated_lens = if (camera.prime != null) lens else &.{},
     };

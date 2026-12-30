@@ -72,6 +72,7 @@ pub const Prepared = struct {
     model: Model,
     camera_profile: ?Profile = null,
     // File exposure may be explicitly zero. Only the reader knows.
+    lens_warning: bool = false,
     estimated_start: bool = false,
     estimated_white: bool = false,
     estimated_profile: bool = false,
@@ -241,6 +242,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         frame.* = .{
             .model = .raf,
             .estimated_white = camera.estimated_white,
+            .lens_warning = camera.lens_warning,
             .camera_profile = measured.all_sensors,
             .estimated_profile = true,
             .iso = camera.iso,
@@ -271,6 +273,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
                 };
                 const curve = pair and !@import("canon_mono.zig").needsShoulder(source.pixels, w, input.neutral);
                 frame.* = .{
+                    .lens_warning = input.lens_warning,
                     .model = .{ .canon5d4 = .{
                         .high_pedestal = source.high_pedestal,
                         .orientation = input.orientation,
@@ -297,6 +300,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
                 frame.* = .{
                     .model = .cr2,
                     .reduced_raw = input.mosaic == null,
+                    .lens_warning = input.lens_warning,
                     .estimated_white = input.neutral == null,
                     .estimated_profile = true,
                     .iso = input.iso,
@@ -311,8 +315,8 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
                     if (err == error.UnsupportedJpeg and input.mosaic == null) return 16;
                     return cameraFailure(err, 5);
                 };
-                @import("canon_illumination.zig").correct(allocator, input.illumination, frame.colour.storage, input.w, null, .cr2) catch |err|
-                    return cameraFailure(err, 5);
+                const valid = @import("canon_illumination.zig").correct(allocator, input.illumination, frame.colour.storage, input.w, null, .cr2) catch |err| return cameraFailure(err, 5);
+                if (!valid) frame.lens_warning = true;
                 return 0;
             },
         }
@@ -366,6 +370,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             return if (err == error.UnsupportedLens) 1 else cameraFailure(err, 5);
         };
         frame.noise = file.cal.noise;
+        frame.lens_warning = file.cal.lens_warning;
         return 0;
     } else |cr3_err| if (cr3_err == error.BurstRoll) {
         return 15;
@@ -414,6 +419,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         const frame = destination orelse return 0;
         if (options.imported or options.detail) return 8;
         frame.* = .{
+            .lens_warning = input.lens_warning,
             .model = .{ .iphone = .{ .model = input.model, .first = input.profile.matrix1.?, .second = input.profile.matrix2.?, .analog = @splat(1), .embedded = null, .sites = &.{}, .bayer = true } },
             .iso = input.iso,
             .noise = input.noise,
@@ -424,7 +430,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .neutral = input.neutral,
             .baseline = input.baseline,
         };
-        frame.colour.storage = input.cameraFrame(allocator) catch |err| return cameraFailure(err, 5);
+        frame.colour.storage = input.cameraFrame(allocator, &frame.lens_warning) catch |err| return cameraFailure(err, 5);
         return 0;
     } else |phone_err| if (phone_err == error.UnsupportedOpcode) {
         return 13;
@@ -466,7 +472,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             const w, const h = input.rawSize();
             frame.mosaic = allocator.alloc(u16, w * h) catch return 5;
         }
-        frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null, frame.unmeasured(), sensor) catch |err| return cameraFailure(err, 5);
+        frame.colour.storage = sony.corrected(allocator, &input, mode, if (lens) |*values| values else null, if (frame.mosaic.len != 0) frame.mosaic else null, frame.unmeasured(), sensor, &frame.lens_warning) catch |err| return cameraFailure(err, 5);
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         const frame = destination orelse {
@@ -480,6 +486,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         if (!calibrated and options.imported) return 8;
         frame.* = .{
             .model = if (calibrated) .zr else .{ .nef = input.exposure() },
+            .lens_warning = input.lens_warning,
             .estimated_profile = !calibrated,
             .estimated_white = input.estimated_white,
             .reduced_raw = input.codec == .small,
@@ -525,6 +532,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         if (options.detail and (!options.imported or (!(iso >= 100 and iso <= 500) and !@import("q3_import_noise.zig").supported(iso)))) return 9;
         frame.* = .{
             .model = .q3,
+            .lens_warning = grid.lens_warning,
             .camera_profile = cal.profile,
             .noise = cal.noise,
             .rotation = rotation,
@@ -693,6 +701,10 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
     h.* = frame.height;
     out.* = frame;
     return 0;
+}
+
+pub export fn sg_raw_lens_warning(frame: *const Prepared) bool {
+    return frame.lens_warning;
 }
 
 pub export fn sg_raw_estimated(frame: *const Prepared) bool {

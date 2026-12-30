@@ -19,6 +19,7 @@ pub const height = 4480;
 pub const white = 16383;
 
 pub const Input = struct {
+    lens_warning: bool = false,
     payload: []const u8,
     neutral: [3]f64,
     iso: u32,
@@ -98,6 +99,7 @@ pub const General = struct {
     payload: []const u8,
     mosaic: ?Mosaic,
     baseline: f64 = 0,
+    lens_warning: bool = false,
     illumination: []const u8 = &.{},
     row_margin: usize,
     black: ?u16 = null,
@@ -130,7 +132,7 @@ fn illumination(maker: Ifd) ![]const u8 {
     if (n < 4) return error.DamagedFile;
     const lens = try maker.read(0x4015, 7, n);
     const size = tiff.short(lens[2..], .little);
-    if (size != 0 and size != n) return error.DamagedFile;
+    if (tiff.short(lens, .little) == 0 or (size != 0 and size != n)) return error.DamagedFile;
     return lens;
 }
 
@@ -266,7 +268,7 @@ fn read(data: []const u8) !Photo {
     const neutral = if (colour.len == 0) try tiff.cameraSetting(compactBalance(maker)) else try asShotGains(colour);
     const mode = if (raw.find(0xc6c5) != null) try raw.long(0xc6c5) else 1;
     const iso = try tiff.cameraIso(exif);
-    const rotation = try Rotation.canon(root, maker);
+    const rotation = try Rotation.canon(root, raw, maker);
     // Only the early, unsliced layout omits the slice record. Later
     // writers declare even a single slice explicitly with a count of zero.
     const slices = try tiff.cameraSetting(raw.read(0xc640, 3, 3));
@@ -279,11 +281,12 @@ fn read(data: []const u8) !Photo {
     const w = right - x + 1;
     const h = bottom - y + 1;
 
+    const lens = illumination(maker) catch null;
     // Calibration changes the processing, never how we read the file.
     if (neutral != null and colour.len == 3184 and tiff.short(colour, .little) == 13 and
         try root.canonModel(maker, "Canon EOS 5D Mark IV", 0x80000349))
     {
-        var input = Input{ .payload = payload, .neutral = if (multiple) @splat(1) else neutral.?, .iso = iso, .orientation = rotation.tag(), .dual = aux != 0, .multiple = multiple };
+        var input = Input{ .lens_warning = lens == null, .payload = payload, .neutral = if (multiple) @splat(1) else neutral.?, .iso = iso, .orientation = rotation.tag(), .dual = aux != 0, .multiple = multiple };
         if (mode == 1 and pattern == 1 and stride == sensor_width and rows == sensor_height and
             x == left + crop_x and y == top + crop_y and w == width and h == height and
             count == 1 and span == slice_width and last == slice_width)
@@ -343,7 +346,8 @@ fn read(data: []const u8) !Photo {
     return .{ .general = .{
         .payload = payload,
         .mosaic = mosaic,
-        .illumination = try illumination(maker),
+        .illumination = lens orelse &.{},
+        .lens_warning = lens == null,
         .row_margin = row_margin,
         .reduced = reduced,
         .neutral = neutral,
@@ -428,6 +432,21 @@ pub fn fixture() [4316]u8 {
     tiff.field(&data, 3770, .little, 0xc6dd, 3, 256, 3786);
     @memcpy(data[4306..], "\xff\xd8A\xff\xd9\xff\xd8B\xff\xd9");
     return data;
+}
+
+test "Canon CR2 uses ShotInfo or preview Exif only without an orientation" {
+    var data = fixture();
+    tiff.field(&data, 230, .little, 4, 3, 28, 3100);
+    data[3154] = 1;
+    try std.testing.expectEqual(1, (try parse(&data)).orientation);
+    tiff.field(&data, 66, .little, 513, 4, 1, 3200);
+    try std.testing.expectEqual(6, (try parse(&data)).orientation);
+    data[3154] = 255;
+    try std.testing.expectEqual(1, (try parse(&data)).orientation);
+    const jpeg = "\xff\xd8\xff\xe1\x00\x22Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x08\x00\x00\x00\x00\x00\x00\x00\xff\xd9";
+    @memcpy(data[3200..][0..jpeg.len], jpeg);
+    tiff.field(&data, 18, .little, 514, 4, 1, jpeg.len);
+    try std.testing.expectEqual(8, (try parse(&data)).orientation);
 }
 
 test "5D IV checks continuous controlled ISO range, RAW layout and orientation on the original" {

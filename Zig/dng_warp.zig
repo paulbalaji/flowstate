@@ -140,6 +140,12 @@ pub fn previewTag(tag: u16) bool {
     };
 }
 
+/// Missing corrections are normal. Keep usable corrections when another fails.
+pub inline fn skipLens(err: anyerror, warning: *bool) @TypeOf(null) {
+    if (err != error.MissingTag) warning.* = true;
+    return null;
+}
+
 /// An absent camera setting can be estimated. A present setting with a
 /// broken pointer, shape or value must not silently select that estimate.
 pub fn cameraSetting(result: anytype) error{DamagedFile}!?@typeInfo(@TypeOf(result)).error_union.payload {
@@ -242,8 +248,8 @@ pub const Ifd = struct {
 
     pub fn canonModel(self: Ifd, maker: Ifd, model: []const u8, id: u32) !bool {
         const code = try cameraSetting(maker.long(0x10));
-        if (code == 0 or code == 0xffffffff) return error.DamagedFile;
-        return if (code) |v| v == id else self.isCamera(model);
+        if (code) |v| if (v != 0 and v != 0xffffffff) return v == id;
+        return self.isCamera(model);
     }
 
     pub fn cameraText(self: Ifd, tag: u16) ![]const u8 {
@@ -582,6 +588,7 @@ pub fn q3Calibration(data: []const u8) !Q3Calibration {
 pub const Q3Geometry = struct {
     grid: [17]f64,
     corrected: bool,
+    lens_warning: bool,
     orientation: u16,
     crop: [4]usize,
 
@@ -608,7 +615,6 @@ pub fn q3SensorGeometry(data: []const u8) !Q3Geometry {
     const orientation = layout.orientation;
     var result: [17]f64 = undefined;
     const corrected = if (q3Optics(raw, &result)) true else |_| blk: {
-        try raw.optionalOpcodes(51022);
         for (0..3) |i| result[5 + i * 4 ..][0..4].* = .{ 1, 0, 0, 0 };
         break :blk false;
     };
@@ -619,7 +625,7 @@ pub fn q3SensorGeometry(data: []const u8) !Q3Geometry {
     const cy: f64 = @floatFromInt(3168 - top);
     result[0..4].* = .{ w, h, cx, cy };
     result[4] = std.math.hypot(@as(f64, 9536 / 2), @as(f64, 6344 / 2));
-    return .{ .grid = result, .corrected = corrected, .orientation = orientation, .crop = layout.crop };
+    return .{ .grid = result, .corrected = corrected, .lens_warning = !corrected and raw.find(51022) != null, .orientation = orientation, .crop = layout.crop };
 }
 
 fn q3Optics(raw: Ifd, result: *[17]f64) !void {
@@ -670,7 +676,7 @@ pub fn zrRatio(bytes: []const u8, offset: usize) !f64 {
 }
 
 const ZrArea = @import("zr_frame.zig").Area;
-pub const ZrLayout = struct { estimated: bool = false, area: ZrArea = ZrArea.fx, rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens, skipped_lens: bool = false };
+pub const ZrLayout = struct { estimated: bool = false, area: ZrArea = ZrArea.fx, rotation: Rotation = .none, root: Ifd, raw: Ifd, records: Ifd, lens: zr_lens.Lens, skipped_lens: bool = false, lens_warning: bool = false };
 
 // Ignore reduced JPEGs and masks. Never infer the sensor from the
 // position of the SubIFD, the model string or the preview dimensions.
@@ -729,21 +735,13 @@ pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayou
         else => return error.UnsupportedNef,
     }
     const crop = try cameraSetting(activeArea(records, w, h));
-    var estimated = crop == null;
+    const estimated = crop == null;
     if (purpose == .mandatory and estimated) return error.UnsupportedNef;
     const area = crop orelse try ZrArea.checked(w, h, .{ 0, 0, w, h });
-    for ([_]u16{ 5, 6, 7, 8 }, [_]u32{ 84, 116, 104, 24 }) |tag, size| {
-        const record = try cameraSetting(records.read(tag, 7, size)) orelse {
-            estimated = true;
-            continue;
-        };
-        if (!std.mem.startsWith(u8, record, "0100")) return error.DamagedFile;
-    }
     const policy: LensPolicy = if (purpose == .mandatory) .mandatory else if (isZr(main)) .zr_profile else .capture;
     const lens = zrOptics(records, policy) catch |err| {
         if (policy == .mandatory) return err;
-        if (err != error.MissingTag and err != error.UnsupportedNef) return error.DamagedFile;
-        return .{ .estimated = estimated, .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .skipped_lens = true, .lens = .{ .shift = @splat(0), .radial = .{ 1, 0, 0, 0 }, .red = @splat(0), .blue = @splat(0) } };
+        return .{ .lens_warning = err != error.MissingTag, .estimated = estimated, .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .skipped_lens = true, .lens = .{ .shift = @splat(0), .radial = .{ 1, 0, 0, 0 }, .red = @splat(0), .blue = @splat(0) } };
     };
     return .{ .estimated = estimated, .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = lens };
 }
@@ -922,10 +920,14 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
     const info = data[258..];
     var result: [17]f64 = undefined;
     try std.testing.expect(sg_zr_rectilinear(&data, data.len, &result));
-    // Without the lateral record, the map becomes an estimate.
+    // Omitted corrections are normal. A broken record needs a warning.
     info[22] = 12;
-    try std.testing.expect((try zrLayout(&data, .profile)).estimated);
+    const omitted = try zrLayout(&data, .profile);
+    try std.testing.expect(omitted.skipped_lens and !omitted.lens_warning);
     info[22] = 7;
+    info[24] = 1;
+    try std.testing.expect((try zrLayout(&data, .profile)).lens_warning);
+    info[24] = 7;
     for ([_]u8{ 2, 3, 4, 5, 6, 7, 8 }) |tag| {
         data[42] = tag;
         try std.testing.expectEqual(tag, (try zrLayout(&data, .profile)).rotation.tag());
@@ -1291,7 +1293,8 @@ test "Q3 declines unsupported crops, orientations, opcodes and unbounded maps wi
     for ([_]f64{ 0.01, -0.121, std.math.inf(f64), std.math.nan(f64) }) |v| {
         var b = original;
         std.mem.writeInt(u64, b[368..376], @bitCast(v), .big);
-        try std.testing.expectError(error.UnsupportedDng, q3Geometry(&b));
+        const fallback = try q3Geometry(&b);
+        try std.testing.expect(!fallback.corrected and fallback.lens_warning);
         try std.testing.expect(!sg_q3_geometry(&b, b.len, &out));
     }
     try std.testing.expectEqualSlices(f64, &before, &out);
@@ -1518,6 +1521,8 @@ test "TIFF roots reject truncated and self-referencing camera directories" {
     try std.testing.expectError(error.InvalidOffset, zrLayout(&nef, .profile));
     var q3 = q3Fixture();
     try std.testing.expectError(error.InvalidOffset, q3Geometry(q3[0..85]));
+    put(&q3, 274, 8, .little);
+    try std.testing.expect((try q3Geometry(&q3)).lens_warning);
     put(&q3, 298, 8, .little);
     try std.testing.expectError(error.InvalidOffset, q3Geometry(&q3));
 }

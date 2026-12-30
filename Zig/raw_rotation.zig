@@ -43,8 +43,8 @@ pub const Rotation = enum(u3) {
         return preview(root) catch .none;
     }
 
-    pub fn canon(root: dng.Ifd, maker: dng.Ifd) !Rotation {
-        if (root.find(274) != null) return fromRoot(root);
+    pub fn canon(root: dng.Ifd, image: dng.Ifd, maker: dng.Ifd) !Rotation {
+        if (root.find(274) != null or image.find(274) != null) return fromImage(root, image);
         // Canon ShotInfo.AutoRotate, measured in clockwise quarter turns.
         const shot = maker.values(4, 3) catch &.{};
         if (shot.len >= 56) {

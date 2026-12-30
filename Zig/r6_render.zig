@@ -29,8 +29,10 @@ pub const Source = struct {
 
 pub fn inspect(data: []const u8) !Source {
     if (std.mem.startsWith(u8, data, "II") or std.mem.startsWith(u8, data, "MM")) {
-        const cal = try mosaic.calibration(data);
-        return .{ .cal = cal, .geometry = try geometry.read(data), .planes = null };
+        var cal = try mosaic.calibration(data);
+        const map = geometry.read(data) catch null;
+        cal.lens_warning = map == null;
+        return .{ .cal = cal, .geometry = map orelse geometry.uncorrected, .planes = null };
     }
     const file = try cr3.read(data);
     return .{ .cal = file.cal, .geometry = file.geometry, .planes = file.planes, .general = file.general, .illumination = file.illumination };
@@ -208,7 +210,7 @@ pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel, sha
         const raw = try crx.decodeSensor(allocator, file.planes.?, area.sensor_width, area.sensor_height);
         defer allocator.free(raw);
         try prepareGeneral(allocator, file, area, raw, pixels, shadows);
-        try @import("canon_illumination.zig").correct(allocator, file.illumination, pixels, area.width, shadows, .cr3);
+        if (!try @import("canon_illumination.zig").correct(allocator, file.illumination, pixels, area.width, shadows, .cr3)) file.cal.lens_warning = true;
         return 0;
     }
     const correction = if (lens) try correctionLens(try cr3.read(data)) else null;

@@ -86,6 +86,7 @@ pub const Calibration = struct {
     levels: Levels,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     neutral: [3]f64,
+    lens_warning: bool = false,
     estimated_white: bool = false,
     diagonal: [3]f64,
     baseline: f64,

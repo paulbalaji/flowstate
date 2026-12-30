@@ -48,12 +48,14 @@ Import, folder discovery and relinking list ARWs and DNGs by extension. Develop 
 
 RAF, NEF, CR2 and CR3 distinguish missing camera settings from broken records. Import rejects impossible colour values, offsets and crop bounds before accepting a camera preview. A missing white balance can be estimated from the image. Develop shows the estimate under Profile. CR2 can include an odd number of masked rows because only the active Bayer rectangle needs complete pairs.
 
+Import and Develop follow TIFF directory offsets and use the defaults for omitted fields ([TIFF 6.0](https://www.itu.int/itudoc/itu-t/com16/tiff-fx/docs/tiff6.pdf), pp. 13, 38–39). JPEG marker fill is legal before Exif and lossless scans ([T.81](https://www.w3.org/Graphics/JPEG/itu-t81.pdf), B.1.1.2). Canon can identify a camera by its name when the maker number is missing. Without a camera identifier, use the general reader.
+
 For DNG, apply these rules.
 
 | Group | What the reader finds | What happens |
 |---|---|---|
 | A | Missing or conflicting image directories, dimensions, offsets or counts. Unsupported storage, compression or sensor pattern. Truncated pixels, unsafe arithmetic or ambiguous packing. | Refuse and say why. Never retry a checked camera through another reader. |
-| B | Bad framing, orientation, levels, calibration, white balance, exposure, noise data or correction. Unambiguous padding after the last row. | Keep each usable value. Replace only the damaged part with a neutral value, or skip that correction. Mark the decoded frame as estimated. Show one line under Profile. |
+| B | Bad framing, orientation, levels, calibration, white balance, exposure, noise data or correction. Unambiguous padding after the last row. | Keep each usable value. Replace only the damaged part with a neutral value, or skip that correction. Show estimates and unreadable lens corrections separately under Profile. |
 | C | Unknown private tags, absent optional metadata with a defined default, optional instructions we can skip, storage beyond a complete JPEG. | Leave the picture alone. No notice. |
 
 Check bounds, types and counts before every read in all three groups. A bad pixel offset stops the decode. A bad offset to a crop leaves the full active image. A damaged instruction length ends that list because the next instruction cannot be located safely.
@@ -70,7 +72,7 @@ Use sensor coordinates until lens corrections and the crop are complete. The sam
 
 | Tag | Handling |
 |---|---|
-| Orientation | Honour all eight values from IFD0, including reflections. |
+| Orientation | Honour all eight values, including reflections. If IFD0 omits the tag, check the raw directory and preview Exif. Otherwise show the stored orientation. |
 | DefaultScale | Honour the default (1, 1). Refuse other scales because the output grid would need resampling. |
 | BestQualityScale | Harmless at native resolution. This suggests an optional enlargement. |
 | ActiveArea | Honour the active rectangle. Without it, use the full image. |
@@ -81,7 +83,7 @@ Use sensor coordinates until lens corrections and the crop are complete. The sam
 | OpcodeList2 | Honour gain maps and supported linear corrections in the active area. |
 | OpcodeList3 | Honour gain, radial vignette and supported rectilinear warps after demosaicing, including optional lens corrections. |
 
-Refuse TrimBounds, fisheye warps and rectilinear warps that cannot be applied on the demosaiced image.
+TrimBounds still requires a different crop. Skip unreadable lens corrections, including unsupported warps, and warn under Profile. An absent correction needs no warning.
 
 ## DNG admission and evidence
 

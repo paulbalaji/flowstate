@@ -30,6 +30,7 @@ pub const Metadata = struct {
     raw: dng.Ifd,
     records: dng.Ifd,
     lens: Lens,
+    lens_warning: bool = false,
     skipped_lens: bool = false,
     black: u16,
     neutral: [3]f64,
@@ -87,6 +88,7 @@ test "ZR profile range is independent of the ISO 100 import calibration" {
 
 fn metadata(layout: dng.ZrLayout) !Metadata {
     const records = layout.records;
+    var warning = layout.lens_warning;
     const exif = try dng.cameraSetting(photo(layout.root));
     const maker = if (exif) |e| try dng.cameraSetting(makerRecords(e)) else null;
     const level = try dng.cameraSetting(blackLevel(records, true, 14));
@@ -108,10 +110,8 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
         .lens = layout.lens,
         .neutral = neutral orelse @splat(1),
         .skipped_lens = layout.skipped_lens,
-        .vignette = vignetteInfo(records) catch |err| switch (err) {
-            error.MissingTag, error.UnsupportedNef => null,
-            else => return error.DamagedFile,
-        },
+        .vignette = vignetteInfo(records) catch |err| dng.skipLens(err, &warning),
+        .lens_warning = warning,
     };
 }
 
@@ -262,7 +262,8 @@ fn older(data: []const u8) !Metadata {
     }
     const neutral = try dng.cameraSetting(asShot(maker, false));
     const optics = dng.nefInfo(raw) catch null;
-    const lens = if (optics) |info| dng.zrOptics(info, .capture) catch null else null;
+    var warning = false;
+    const lens = if (optics) |info| dng.zrOptics(info, .capture) catch |err| dng.skipLens(err, &warning) else null;
     return .{
         .area = area,
         .size = size,
@@ -278,7 +279,8 @@ fn older(data: []const u8) !Metadata {
         .estimated_white = neutral == null,
         .black = try dng.cameraSetting(blackLevel(maker, false, precision)) orelse 0,
         .white = if (precision == 12) 4095 else 16383,
-        .vignette = if (optics) |info| vignetteInfo(info) catch null else null,
+        .vignette = if (optics) |info| vignetteInfo(info) catch |err| dng.skipLens(err, &warning) else null,
+        .lens_warning = warning,
     };
 }
 
@@ -641,7 +643,7 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     for ([_]usize{ 54, 66, 78, 94, 110, 126, 134 }) |offset| {
         info[offset] ^= 1;
         const fallback = try metadata(layout);
-        try std.testing.expect(fallback.vignette == null);
+        try std.testing.expect(fallback.vignette == null and fallback.lens_warning);
         info[offset] ^= 1;
     }
     dng.zrPair(v, 96, 9, 8);
@@ -650,7 +652,7 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     try std.testing.expectError(error.InvalidWarp, vignetteInfo(records));
     dng.zrPair(v, 96, 3, 8);
     info[18] = 49;
-    try std.testing.expectError(error.DamagedFile, metadata(layout));
+    try std.testing.expect((try metadata(layout)).lens_warning);
     info[18] = 50;
     info[30] = 49;
     try std.testing.expectError(error.DamagedFile, metadata(layout));

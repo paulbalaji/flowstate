@@ -138,7 +138,7 @@ pub fn read(boxes: cr3.Container) !Identity {
     const exif = boxes.cmt2;
     const maker = boxes.cmt3;
     const iso = try dng.cameraIso(exif);
-    const orientation = Rotation.canon(boxes.cmt1, maker) catch return error.DamagedFile;
+    const orientation = Rotation.canon(boxes.cmt1, exif, maker) catch return error.DamagedFile;
     const levels = if (boxes.color.len == 0) null else sensorLevels(boxes.color, iso) catch |err| switch (err) {
         error.UnsupportedVersion => return err,
         else => return error.DamagedFile,

@@ -132,10 +132,16 @@ pub const Input = struct {
         return table.knots;
     }
 
-    pub fn distortionTable(self: *const Input) !struct { count: u16, knots: [16]i16 } {
+    const Curve = struct { count: u16, knots: [16]i16 };
+
+    pub fn distortionTable(self: *const Input) !Curve {
         const setting = tiff.short(try self.raw.read(0x7036, 3, 1), .little);
         if (setting != 1 and setting != 17) return error.UnsupportedArw;
-        const words = try self.raw.read(0x7037, 8, 17);
+        return self.curve(0x7037);
+    }
+
+    pub fn curve(self: *const Input, tag: u16) !Curve {
+        const words = try self.raw.read(tag, 8, 17);
         // Both grids occupy the same packet. Trailing words can repeat
         // the last value instead of being zero.
         const count = tiff.short(words, .little);
@@ -920,7 +926,7 @@ test "short Sony distortion packets fill the crop for both signs and ignore padd
             const shift = if (barrel) 0.07 + t * (-0.27 + t * (0.08 - 0.04 * t)) else 0.04 * t;
             std.mem.writeInt(i16, bytes[42 + 2 * i ..][0..2], @intFromFloat(@round(16384 * shift)), .little);
         }
-        const p = @import("sony_distortion.zig").embedded(&input) orelse return error.MissingDistortion;
+        const p = try @import("sony_distortion.zig").embedded(&input) orelse return error.MissingDistortion;
         const edge = (g.cy - 1) / g.radius;
         const scale = p[0] + edge * edge * (p[1] + edge * edge * (p[2] + edge * edge * p[3]));
         const corner = p[0] + p[1] + p[2] + p[3];
