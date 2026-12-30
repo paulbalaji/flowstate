@@ -30,7 +30,7 @@ struct OpeningField: NSViewRepresentable {
         let ask = request != nil && field.owner?.request !== request
         field.owner = self
         field.isEnabled = context.environment.isEnabled
-        field.placeholderString = placeholder
+        field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: NSColor(context.environment.workspaceAppearance.caption)])
         field.textColor = NSColor(path && !editing ? Color.clear : Color.ink)
         if (field.currentEditor() as? NSTextView)?.hasMarkedText() != true, field.stringValue != text { field.stringValue = text }
         if ask { field.takeKeys() }
