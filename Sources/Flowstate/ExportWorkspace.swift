@@ -21,7 +21,7 @@ struct ExportWorkspace: View {
     @Bindable var draft: ExportDraft
     @ViewState private var apps = ExportApp.recent
     @ViewState private var checking: Task<Void, Never>?
-    @ViewState private var managingPresets = false
+    private var managingPresets: Bool { lib.exportPresetAction != nil }
     @ViewState private var sample: Result<ExportOptions.Example, Error>?
     @ViewState private var includeCredit = false
     @ViewState private var restoring = true
@@ -176,7 +176,7 @@ struct ExportWorkspace: View {
     private var settings: some View {
         ScrollView {
             VStack(spacing: 0) {
-                ExportPresets(settings: preview.options, defaults: defaults, managing: $managingPresets, selected: $draft.preset, apply: apply)
+                ExportPresets(lib: lib, settings: preview.options, defaults: defaults, selected: $draft.preset, apply: apply)
                 fileSettings
                 naming
                 location

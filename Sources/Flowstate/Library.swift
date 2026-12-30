@@ -428,6 +428,13 @@ final class Library {
         return item
     }
 
+    var exportPresetAction: ExportPresets.Action? {
+        didSet {
+            sheetField?.cancel()
+            sheetField = exportPresetAction == .save || exportPresetAction == .rename ? WorkspaceKeys.Typing(keyboard) : nil
+        }
+    }
+
     var subsetAction: SettingsSubsets.Action? {
         didSet {
             if case .name = subsetAction { sheetField = WorkspaceKeys.Typing(keyboard) }
@@ -781,6 +788,7 @@ final class Library {
         } else if replacement != nil { replacement = nil }
         else if originalSearch != nil { originalSearch = nil }
         else if subsetAction != nil { subsetAction = nil }
+        else if exportPresetAction != nil { exportPresetAction = nil }
         else if upgrade != nil { dismissUpgrade() }
         else if presetTrial != nil { endTrial() }
         else if sheet == .classicImport { closeClassic() }
@@ -821,7 +829,12 @@ final class Library {
     var sheet: Sheet? {
         didSet {
             // A result belongs to one visit, including when the shortcut starts a new visit here.
-            if oldValue == .export { viewedExport = nil; exportAsked = false; removedFromExport = [] }
+            if oldValue == .export {
+                exportPresetAction = nil
+                viewedExport = nil
+                exportAsked = false
+                removedFromExport = []
+            }
             if oldValue != sheet {
                 returnTo = (oldValue == .ingest && sheet == .export || oldValue == .export && sheet == .ingest) ? oldValue : nil
             }
