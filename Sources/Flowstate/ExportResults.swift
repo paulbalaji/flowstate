@@ -56,7 +56,7 @@ struct ExportResults: View {
                 .foregroundStyle(appearance.caption).help(summary.folder.path)
             if !summary.groups.isEmpty || !summary.details.isEmpty {
                 Hairline()
-                if !summary.groups.isEmpty {
+                if summary.groups.contains(where: { $0.items.contains { $0.source.name != $0.filename } }) {
                     HStack {
                         Text("Original")
                         Spacer()
@@ -74,10 +74,12 @@ struct ExportResults: View {
                                     let item = group.items[i]
                                     HStack(alignment: .firstTextBaseline) {
                                         Text(item.source.name).help(item.source.url.path)
-                                        Spacer()
-                                        Text(item.filename).foregroundStyle(appearance.caption)
+                                        Spacer(minLength: 0)
+                                        if item.filename != item.source.name {
+                                            Text(item.filename).foregroundStyle(appearance.caption).help(item.filename)
+                                        }
                                     }
-                                    .font(.fileName(Style.body))
+                                    .font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
                                 }
                             }
                         }
