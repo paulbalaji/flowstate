@@ -83,7 +83,7 @@ struct CreditFields: View {
                 guard typing, let editor = event.object as? NSTextView, editor.string == edit.keywords else { return }
                 edit.moveCaret(editor.selectedRange())
             }
-            if edit.mixed { Text("Other keywords stay on each photo.").font(.system(size: Style.small)).foregroundStyle(Color.quietInk) }
+            if edit.mixed { Text("Other keywords stay on each photo.").font(.system(size: Style.small)).captionInk() }
             let typed = edit.completion.map { String(edit.keywords[$0]) } ?? ""
             let current = Set(Photo.keywords(edit.keywords).map { $0.lowercased() })
             let matches = suggestions.filter {

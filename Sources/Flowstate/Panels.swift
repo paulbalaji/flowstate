@@ -279,7 +279,7 @@ struct Inspector: View {
             }
             if rawPhoto && loaded?.estimatedColour == true {
                 Text("Colour and exposure are estimated.")
-                    .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                    .font(.system(size: Style.small)).captionInk()
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, Style.axis).padding(.bottom, 4)
             }
@@ -505,7 +505,7 @@ struct DisclosureMark: View {
     let open: Bool
     var body: some View {
         Image(systemName: open ? "chevron.down" : "chevron.left")
-            .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quietInk).frame(width: 12, alignment: .trailing)
+            .font(.system(size: 9, weight: .bold)).captionInk().frame(width: 12, alignment: .trailing)
     }
 }
 

@@ -228,7 +228,7 @@ struct ExportWorkspace: View {
             }
             row("Example") {
                 let name = exampleName
-                Text(name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.quietInk).help(name)
+                Text(name).lineLimit(1).truncationMode(.middle).captionInk().help(name)
             }
         }
     }
@@ -277,7 +277,7 @@ struct ExportWorkspace: View {
 
     @ViewBuilder private var appAdvice: some View {
         if resizes, case .application(let app) = options.action {
-            Text("\(app.name) may change the exported files.").foregroundStyle(Color.quietInk)
+            Text("\(app.name) may change the exported files.").captionInk()
             if app.identifier == ExportApp.jpegmini.identifier, options.format == .jpeg, !draft.limitSize, options.quality < 1 {
                 let tip = "JPEGmini compresses these photos again. Start from 100% for the best result."
                 HStack(spacing: 6) {
@@ -353,7 +353,7 @@ struct ExportWorkspace: View {
             if options.format == .tiff {
                 row("Space") {
                     StudioPicker("Colour space", selection: $draft.options.space, options: ExportSpace.allCases) { $0.rawValue }
-                    Text("16-bit").foregroundStyle(Color.quietInk)
+                    Text("16-bit").captionInk()
                 }
             }
             if includesJPEG {
@@ -368,12 +368,12 @@ struct ExportWorkspace: View {
                     StudioField("1000", text: $draft.kilobytes).frame(width: 55).font(.figures(Style.body))
                         .accessibilityLabel("Maximum KB per JPEG")
                         .disabled(!draft.limitSize)
-                    Text("KB").foregroundStyle(Color.quietInk).help("1 KB = 1,000 bytes")
+                    Text("KB").captionInk().help("1 KB = 1,000 bytes")
                 }
                 if draft.limitSize {
                     row("") {
                         Text("Quality can drop to 10%. JPEGs that still exceed the limit won’t be written.")
-                            .font(.system(size: 11)).foregroundStyle(Color.quietInk)
+                            .font(.system(size: 11)).captionInk()
                     }
                 }
             }
@@ -386,10 +386,10 @@ struct ExportWorkspace: View {
                     if draft.edgePreset == nil {
                         StudioField("2048", text: $draft.customEdge).frame(width: 76).font(.figures(Style.body))
                             .accessibilityLabel("Long edge in pixels")
-                        Text("px").foregroundStyle(Color.quietInk)
+                        Text("px").captionInk()
                     }
                     if draft.edgePreset != nil, draft.edgePreset != 0 {
-                        Text("Never enlarged").font(.system(size: 11)).foregroundStyle(Color.quietInk)
+                        Text("Never enlarged").font(.system(size: 11)).captionInk()
                     }
                 }
             }
@@ -404,7 +404,7 @@ struct ExportWorkspace: View {
                 }
                 row("") {
                     Text("Includes the capture time if known. Location, camera details and Develop settings stay private.")
-                        .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                        .font(.system(size: Style.small)).captionInk()
                 }
             }
             if options.format.includesOriginal {
@@ -412,7 +412,7 @@ struct ExportWorkspace: View {
                     Text(photos.contains { $0.isRaw && $0.displayCapture != $0.capture }
                          ? "RAW copies carry the time you corrected. Your originals don’t change. Copies keep location data and embedded edits."
                          : "RAW copies keep location data and embedded edits.")
-                        .font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                        .font(.system(size: Style.small)).captionInk()
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -473,7 +473,7 @@ struct ExportWorkspace: View {
 
     private func row<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 6) {
-            if !label.isEmpty { Text(label).foregroundStyle(Color.quietInk).frame(width: Self.labelWidth, alignment: .trailing) }
+            if !label.isEmpty { Text(label).captionInk().frame(width: Self.labelWidth, alignment: .trailing) }
             content()
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

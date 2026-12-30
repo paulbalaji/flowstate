@@ -822,6 +822,10 @@ private func checkImportMode() throws {
 }
 
 class PointerWindow: NSWindow {
+    convenience init(height: CGFloat = 830) {
+        self.init(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: height), styleMask: .borderless, backing: .buffered, defer: false)
+    }
+
     var key = true
     var mouse = CGPoint(x: -10, y: -10)
     /// What macOS says about the button, whether or not the release arrived.
@@ -2343,7 +2347,7 @@ func menuStep(_ name: String) {
 /// The real workspace, with the mouse and the keyboard.
 @MainActor final class Stage {
     var lib: Library
-    let window = PointerWindow(contentRect: CGRect(x: -20000, y: -20000, width: 1320, height: 830), styleMask: .borderless, backing: .buffered, defer: false)
+    let window: PointerWindow
     let spoken: SpokenView
 
     convenience init(_ project: URL, photo: URL, others: [Photo] = []) throws {
@@ -2355,6 +2359,7 @@ func menuStep(_ name: String) {
     /// `whole` has the projects too.
     init(_ lib: Library, whole: Bool = false) throws {
         self.lib = lib
+        window = PointerWindow()
         let projects = Projects(library: lib)
         spoken = whole ? try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)), in: window)
             : try SpokenView(BelowTopBar(projects: projects) { _ in
@@ -2367,9 +2372,18 @@ func menuStep(_ name: String) {
     init(projects: Projects) throws {
         guard let library = projects.library else { throw Failure("No open project") }
         lib = library
+        window = PointerWindow()
         spoken = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade)), in: window)
         window.orderBack(nil)
         try waitFor("No workspace for this project") { lib.keyboard.view?.window === window }
+    }
+
+    /// The workspace with something around it.
+    init(_ lib: Library, in window: PointerWindow, _ view: some View) throws {
+        (self.lib, self.window) = (lib, window)
+        spoken = try SpokenView(view, in: window)
+        window.orderBack(nil)
+        try waitFor("No workspace key monitor") { lib.keyboard.view?.handle != nil && lib.monitor != nil }
     }
 
     func close() { lib.stopMonitoring(); spoken.close() }
@@ -7394,7 +7408,7 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
 
     init(_ view: some View, in window: NSWindow) throws {
         _ = NSApplication.shared
-        let counted = CountedHost(rootView: view)
+        let counted = CountedHost(rootView: view.modifier(ChosenAppearance()))
         (host, layouts) = (counted, { counted.layouts })
         self.window = window
         window.isReleasedWhenClosed = false

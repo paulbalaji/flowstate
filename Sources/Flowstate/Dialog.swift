@@ -153,7 +153,7 @@ struct Dialog: View {
             case .smart:
                 StudioField("Collection name", text: $name, request: lib.sheetField)
                 Text(smartNameTaken ? "This name is already in use." : "Keeps the current search and filters, and always looks through all photos.")
-                    .foregroundStyle(smartNameTaken ? Color.ink : .quietInk)
+                    .captionInk(smartNameTaken ? .ink : nil)
             case .time:
                 HStack {
                     Text("Change")

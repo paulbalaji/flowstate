@@ -39,7 +39,7 @@ struct Wall: View {
             .background(WorkspaceKeys(focus: keyboard, suspendHover: {}) { press($0, layout) })
         }
         .padding(appearance.frame.edge)
-        .font(.system(size: Style.body)).foregroundStyle(Color.quietInk)
+        .font(.system(size: Style.body)).captionInk()
         .disabled(projects.opening)
         .onAppear { projects.look() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in projects.look() }
@@ -189,9 +189,9 @@ private struct ProjectTile: View {
                 preview(usable)
                 HStack(spacing: 6) {
                     Text(record.name).font(.system(size: Style.heading, weight: .semibold))
-                        .foregroundStyle(current ? Color.active : usable ? .ink : .quietInk)
+                        .captionInk(current ? .active : usable ? .ink : nil)
                     Spacer(minLength: 0)
-                    Text(words.opened).foregroundStyle(current ? Color.ink : .quietInk).fixedSize()
+                    Text(words.opened).captionInk(current ? .ink : nil).fixedSize()
                 }.frame(height: 18).padding(.top, 6)
                 ViewThatFits(in: .horizontal) {
                     line(words.first, words.last, warns: words.warns)
@@ -199,7 +199,7 @@ private struct ProjectTile: View {
                     line(words.short ?? words.first, words.warns ? "" : words.last, warns: words.warns)
                 }.frame(height: 17)
             }
-            .lineLimit(1).font(.figures(Style.body)).foregroundStyle(Color.quietInk)
+            .lineLimit(1).font(.figures(Style.body)).captionInk()
             .padding(Wall.edge)
             .overlay { if outlined { Self.plate.strokeBorder(Color.active, lineWidth: 1.5) } }
             .contentShape(Rectangle())
@@ -231,8 +231,8 @@ private struct ProjectTile: View {
             if warns { Image(systemName: "exclamationmark.triangle") }
             Text(left).truncationMode(.middle)
             Spacer(minLength: 0)
-            Text(right).foregroundStyle(Color.quietInk).fixedSize()
-        }.foregroundStyle(warns ? Color.warning : .quietInk)
+            Text(right).captionInk().fixedSize()
+        }.captionInk(warns ? .warning : nil)
     }
 }
 

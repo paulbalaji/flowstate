@@ -43,7 +43,7 @@ struct FindOriginals: View {
                     } else if lib.reviewingMoves {
                         Text("Originals  \(lib.possibleMoves.count)").font(.figures(Style.body))
                     } else {
-                        Text("\(lib.sheetSelection.count) selected").foregroundStyle(Color.quietInk).font(.figures(Style.body))
+                        Text("\(lib.sheetSelection.count) selected").captionInk().font(.figures(Style.body))
                     }
                 }.padding(.horizontal, Style.margin).frame(height: 46)
                 HStack(spacing: 1) {
@@ -107,7 +107,7 @@ struct FindOriginals: View {
 
     private func path(_ label: String, _ value: String) -> some View {
         HStack {
-            Text(label).frame(width: 58, alignment: .leading).foregroundStyle(Color.quietInk)
+            Text(label).frame(width: 58, alignment: .leading).captionInk()
             Text(value).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head).help(value)
         }.accessibilityElement(children: .combine)
     }
@@ -116,10 +116,10 @@ struct FindOriginals: View {
         HStack {
             if locating {
                 Text("Files stay in place. Originals without a tick keep their old paths.")
-                    .foregroundStyle(Color.quietInk).lineLimit(2)
+                    .captionInk().lineLimit(2)
             } else {
                 Text("Reconnecting updates all virtual copies. Files stay in place.")
-                    .foregroundStyle(Color.quietInk).lineLimit(2)
+                    .captionInk().lineLimit(2)
             }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
@@ -144,10 +144,10 @@ struct FindOriginals: View {
             VStack(spacing: 7) {
                 Text("No originals from this project in this folder.").fontWeight(.medium)
                 Text("Update folder tracks the new place without reconnecting photos.")
-                    .foregroundStyle(Color.quietInk)
+                    .captionInk()
             }.multilineTextAlignment(.center).padding()
         } else if results.isEmpty {
-            Text(lib.reviewingMoves ? "Nothing checked yet" : "Choose a folder on the left and search it").foregroundStyle(Color.quietInk).padding()
+            Text(lib.reviewingMoves ? "Nothing checked yet" : "Choose a folder on the left and search it").captionInk().padding()
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -175,7 +175,7 @@ struct FindOriginals: View {
         let details = HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(source.path).font(.fileName(Style.body, weight: .medium))
-                Text(info.detail).foregroundStyle(Color.quietInk)
+                Text(info.detail).captionInk()
             }.lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
             Text(info.status).font(.system(size: Style.small)).fixedSize()

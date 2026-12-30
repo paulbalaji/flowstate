@@ -160,7 +160,7 @@ struct TransformPanel: View {
                 }
             }.disabled(finding).padding(.vertical, 6)
             if !message.isEmpty { Text(message).foregroundStyle(Color.ink) }
-            if !saved.isEmpty { Text(saved).foregroundStyle(Color.quietInk) }
+            if !saved.isEmpty { Text(saved).captionInk() }
             DevelopSlider("Vertical", value: $value.vertical)
             DevelopSlider("Horizontal", value: $value.horizontal)
         }

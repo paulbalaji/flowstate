@@ -62,7 +62,7 @@ struct ClassicSheet: View {
             Text(heading)
                 .font(.system(size: Style.heading, weight: .semibold))
             Text("Originals stay in place." + unchanged)
-                .foregroundStyle(Color.quietInk)
+                .captionInk()
             row("Included", included)
             row("Edits", edits, warning: plan.partial + plan.left > 0)
             row("Framing left out", plan.skippedFraming.formatted(.list(type: .and)), warning: true)
@@ -72,13 +72,13 @@ struct ClassicSheet: View {
                     .foregroundStyle(Color.warning)
             }
             if r.duplicates > 0 {
-                Text("\(count(r.duplicates, "duplicate reference")) skipped.").foregroundStyle(Color.quietInk)
+                Text("\(count(r.duplicates, "duplicate reference")) skipped.").captionInk()
             }
             row("Offline", offline.joined(separator: "\n"), warning: true)
             if r.offline > 0 {
                 Text(r.offline == 1 ? "You can rate the offline photo. Reconnect the original to view or export it." :
                          "You can rate offline photos. Reconnect the originals to view or export them.")
-                    .foregroundStyle(Color.quietInk)
+                    .captionInk()
             }
         }
     }
@@ -90,7 +90,7 @@ struct ClassicSheet: View {
                     .font(.system(size: Style.title, weight: .semibold)).layoutPriority(1)
                 Spacer()
                 Text(lib.classicPlan?.name ?? "").lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(Color.quietInk)
+                    .captionInk()
             }
             Color.rule.frame(height: 1)
             if let plan = lib.classicPlan {
@@ -111,7 +111,7 @@ struct ClassicSheet: View {
                     ProgressView(value: Double(lib.classicProgress), total: Double(plan.count))
                     Text("\(lib.classicProgress) of \(plan.count)").monospacedDigit()
                 } else {
-                    Text("Your Lightroom catalogue stays unchanged.").foregroundStyle(Color.quietInk)
+                    Text("Your Lightroom catalogue stays unchanged.").captionInk()
                 }
                 Spacer()
                 if lib.classicDone {

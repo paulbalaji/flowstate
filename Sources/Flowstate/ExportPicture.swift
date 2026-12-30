@@ -42,9 +42,9 @@ struct ExportPicture: View {
                 HStack {
                     Text(photoCountLabel(photos.count)).fontWeight(.medium)
                     if photos.contains(where: { lib.hidden(behind: $0.id) > 0 }) {
-                        Text("Top photo only for closed stacks").foregroundStyle(Color.quietInk)
+                        Text("Top photo only for closed stacks").captionInk()
                     }
-                    Text(photo.name).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.quietInk)
+                    Text(photo.name).lineLimit(1).truncationMode(.middle).captionInk()
                     Spacer(minLength: 0)
                     if photos.count == 1, let result = outcome(photo) { ExportStatus(result: result, text: result.words) }
                     if let undo { Button("Undo", action: undo) }
@@ -75,7 +75,7 @@ struct ExportPicture: View {
                     }
                     Spacer(minLength: 0)
                     if let index = photos.firstIndex(where: { $0.id == photo.id }) { Text("\(index + 1) of \(photos.count)") }
-                }.padding(.horizontal, Style.edge).frame(height: 28).font(.figures(Style.body)).foregroundStyle(Color.quietInk)
+                }.padding(.horizontal, Style.edge).frame(height: 28).font(.figures(Style.body)).captionInk()
                 if photos.count > 1 {
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal) {

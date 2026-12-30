@@ -26,12 +26,12 @@ struct About: View {
             HStack(spacing: 12) {
                 Wordmark(height: 16)
                 if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                    Text(version).font(.figures(Style.small)).foregroundStyle(Color.quietInk)
+                    Text(version).font(.figures(Style.small)).captionInk()
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("Howe Ridge").font(.system(size: Style.body, weight: .medium))
-                    Text("Jacob W. Frank, National Park Service").font(.system(size: Style.small)).foregroundStyle(Color.quietInk)
+                    Text("Jacob W. Frank, National Park Service").font(.system(size: Style.small)).captionInk()
                 }
             }.padding(.horizontal, 16).frame(height: 60)
         }.modifier(PanelSurface(kind: .floating)).foregroundStyle(Color.ink)

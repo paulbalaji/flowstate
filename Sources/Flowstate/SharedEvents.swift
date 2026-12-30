@@ -37,7 +37,7 @@ struct SharedEventFields: View {
         let serials = bodies.keys.sorted()
         if serials.count < 2 {
             Text("Select timed photographs from two cameras with different body serials.")
-                .foregroundStyle(Color.quietInk)
+                .captionInk()
         } else {
             HStack(spacing: 10) {
                 camera("Adjust", serials, bodies, selection: $events.target)
@@ -59,7 +59,7 @@ struct SharedEventFields: View {
     private func camera(_ title: String, _ options: [String], _ bodies: [String: [Photo]],
                         selection: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).foregroundStyle(Color.quietInk)
+            Text(title).captionInk()
             StudioPicker(title, selection: selection, options: options) { serial in
                 guard let first = bodies[serial]?.first else { return "Choose camera" }
                 return MetadataField.body.label(MetadataField.body.value(of: first))
@@ -90,7 +90,7 @@ struct SharedEventFields: View {
                 .disabled(events.pairs.count >= min(left.count, right.count))
             if events.pairs.allSatisfy({ !$0.target.value.isEmpty && !$0.reference.value.isEmpty }) {
                 if let suggestion = events.suggestion(in: selection) {
-                    if suggestion.seconds == 0 { Text("The clocks already agree.").foregroundStyle(Color.quietInk) }
+                    if suggestion.seconds == 0 { Text("The clocks already agree.").captionInk() }
                 } else {
                     Text("No clear offset. Check for reused frames or conflicting times.")
                         .foregroundStyle(Color.ink)

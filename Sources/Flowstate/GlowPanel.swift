@@ -43,7 +43,7 @@ struct GlowPanel: View {
             Button { change(SG_GLOW_REMOVE, item.style) } label: {
                 Image(systemName: "trash")
             }.help("Delete " + name).accessibilityLabel("Delete " + name)
-        }.foregroundStyle(item.enabled ? Color.ink : .quietInk).frame(height: Style.row)
+        }.captionInk(item.enabled ? .ink : nil).frame(height: Style.row)
             .padding(.leading, Style.axis - Style.indent)
     }
 
@@ -52,7 +52,7 @@ struct GlowPanel: View {
         let count = glows.count, open = count > 0 && !folded
         VStack(spacing: 0) {
             Button { folded.toggle() } label: { SectionHeader(title: "Glow", open: count > 0 ? open : nil) }
-                .disabled(count == 0).foregroundStyle(count > 0 ? Color.ink : .quietInk)
+                .disabled(count == 0).captionInk(count > 0 ? .ink : nil)
                 .accessibilityValue(count == 0 ? "Empty" : open ? "Expanded" : "Collapsed")
                 .overlay(alignment: .leading) { PanelEye(title: "Glow", lib: lib, inUse: value?.active == true) }
                 .overlay(alignment: .trailing) {

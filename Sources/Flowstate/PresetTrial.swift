@@ -329,12 +329,12 @@ struct PresetTrialBar: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text(session.showing?.name ?? "Current").fontWeight(.medium).truncationMode(.middle)
-                Text(photoCountLabel(session.items.count)).foregroundStyle(Color.quietInk)
+                Text(photoCountLabel(session.items.count)).captionInk()
                 if session.hidden > 0 {
-                    Text("\(session.hidden) hidden in stacks").foregroundStyle(Color.quietInk).layoutPriority(-1)
+                    Text("\(session.hidden) hidden in stacks").captionInk().layoutPriority(-1)
                         .help("Only the top photo of a closed stack gets the preset. To include the others, cancel and open the stack.")
                 }
-                if counts.excluded > 0 { Text("\(counts.excluded) left out").foregroundStyle(Color.quietInk) }
+                if counts.excluded > 0 { Text("\(counts.excluded) left out").captionInk() }
                 if counts.skipped > 0 {
                     Text("\(counts.skipped) skipped").foregroundStyle(Color.warning).help("These photos stay as they are. Each one says why.")
                 }

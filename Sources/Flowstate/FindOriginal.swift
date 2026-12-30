@@ -121,7 +121,7 @@ struct FindOriginal: View {
                         }.frame(minWidth: 0, maxWidth: .infinity)
                     } else {
                         Text("Try an uncropped version or open the project you exported it from.")
-                            .foregroundStyle(Color.quietInk).padding(Style.margin).frame(maxWidth: .infinity)
+                            .captionInk().padding(Style.margin).frame(maxWidth: .infinity)
                     }
                 }
                 if results.count > 1 { candidates(columns).frame(height: strip) }
@@ -136,7 +136,7 @@ struct FindOriginal: View {
 
     private func caption(_ label: String, _ name: String) -> some View {
         HStack {
-            Text(label).foregroundStyle(Color.quietInk).fixedSize()
+            Text(label).captionInk().fixedSize()
             Text(name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle)
         }
     }
@@ -177,7 +177,7 @@ struct FindOriginal: View {
                                 frame(results[i], height: 74, edge: 640)
                                     .border(i == selected ? Color.active : .clear, width: 2)
                                 Text(labels[i]).font(.figures(Style.small)).lineLimit(1).truncationMode(.middle)
-                                    .foregroundStyle(i == selected ? Color.active : Color.quietInk)
+                                    .captionInk(i == selected ? .active : nil)
                             }.contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).accessibilityAddTraits(i == selected ? .isSelected : [])
@@ -207,10 +207,10 @@ struct FindOriginal: View {
         HStack {
             if let hit = current {
                 if opened {
-                    Text("Save the exported edit without changing your current edit.").foregroundStyle(Color.quietInk)
+                    Text("Save the exported edit without changing your current edit.").captionInk()
                 } else if let date = hit.date, let record = hit.record {
                     caption("Export", record.photo.filename)
-                    Text("· \(date)").foregroundStyle(Color.quietInk).fixedSize()
+                    Text("· \(date)").captionInk().fixedSize()
                 }
                 Spacer()
                 Button(opened ? "Done" : "Cancel", action: lib.cancelPresentation).keyboardShortcut(.cancelAction)

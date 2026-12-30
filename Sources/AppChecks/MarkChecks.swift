@@ -4,26 +4,33 @@ import Foundation
 import Grain
 import SwiftUI
 
-/// A picture of one grey, so that everything else in a drawing is a mark.
-@MainActor func plainPicture(_ width: Int, _ height: Int, white: CGFloat) throws -> Data {
+/// A picture of one colour, so that everything else in a drawing is a mark.
+@MainActor func plainPicture(_ width: Int, _ height: Int, white: CGFloat) throws -> Data { try plainPicture(width, height, colour: NSColor(deviceWhite: white, alpha: 1)) }
+
+@MainActor func plainPicture(_ width: Int, _ height: Int, colour: NSColor) throws -> Data {
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                         isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext else { throw Failure("No picture") }
-    context.setFillColor(gray: white, alpha: 1)
+    context.setFillColor(colour.cgColor)
     context.fill(CGRect(x: 0, y: 0, width: width, height: height))
     guard let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 1]) else { throw Failure("No JPEG") }
     return jpeg
 }
 
 /// A view as drawn, two pixels per point, from the top left.
-@MainActor private struct Drawing {
+@MainActor struct Drawing {
     let width: Int, height: Int
     private(set) var pixels: [UInt8]
 
-    init(_ view: some View) throws {
-        let renderer = ImageRenderer(content: view.background(Color.well).environment(\.colorScheme, .dark))
+    init(_ view: some View, on backdrop: Color = .well) throws {
+        let renderer = ImageRenderer(content: view.background(backdrop).environment(\.colorScheme, .dark).modifier(ChosenAppearance()))
         renderer.scale = 2
-        guard let image = renderer.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw Failure("Nothing was drawn") }
+        guard let image = renderer.cgImage else { throw Failure("Nothing was drawn") }
+        try self.init(image)
+    }
+
+    init(_ image: CGImage) throws {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw Failure("No sRGB") }
         (width, height) = (image.width, image.height)
         pixels = [UInt8](repeating: 0, count: width * height * 4)
         let drawn = pixels.withUnsafeMutableBytes { bytes in
@@ -58,16 +65,26 @@ import SwiftUI
         0.2126 * Self.linear[Int(pixels[i])] + 0.7152 * Self.linear[Int(pixels[i + 1])] + 0.0722 * Self.linear[Int(pixels[i + 2])]
     }
 
-    /// The contrast of the strongest ink that passes against what lies in the corner of its plate.
-    func contrast(in place: CGRect, _ passes: (Int) -> Bool = { _ in true }) -> Double {
-        func index(_ x: Int, _ y: Int) -> Int { (y * width + x) * 4 }
-        let plate = luminance(index(Int(place.minX * 2) + 1, Int(place.minY * 2) + 1))
-        var best = 1.0
-        for y in Int(place.minY * 2)..<Int(place.maxY * 2) { for x in Int(place.minX * 2)..<Int(place.maxX * 2) where passes(index(x, y)) {
-            let ink = luminance(index(x, y))
-            best = max(best, (max(ink, plate) + 0.05) / (min(ink, plate) + 0.05))
+    /// The contrast of the strongest ink that passes against the most common colour in the place. Its corner would not do: that can be
+    /// the smooth edge of a rounded photo. `everywhere` is for words that lie on uneven light: it takes the worst place around them.
+    func contrast(in place: CGRect, everywhere: Bool = false, _ passes: (Int) -> Bool = { _ in true }) -> Double {
+        var count = [Int: Int](), inks = Set<Int>()
+        for y in max(0, Int(place.minY * 2))..<min(height, Int(place.maxY * 2)) { for x in max(0, Int(place.minX * 2))..<min(width, Int(place.maxX * 2)) {
+            let i = (y * width + x) * 4, colour = colour(i)
+            count[colour, default: 0] += 1
+            if passes(i) { inks.insert(colour) }
         } }
-        return best
+        guard let behind = count.max(by: { $0.value < $1.value })?.key else { return 1 }
+        guard let ink = inks.max(by: { Self.contrast($0, behind) < Self.contrast($1, behind) }) else { return 1 }
+        guard everywhere else { return Self.contrast(ink, behind) }
+        return (Int(place.minX * 2)..<Int(place.maxX * 2)).map { Self.contrast(ink, colour((Int(place.minY * 2) * width + $0) * 4)) }.min() ?? 1
+    }
+
+    func colour(_ i: Int) -> Int { Int(pixels[i]) << 16 | Int(pixels[i + 1]) << 8 | Int(pixels[i + 2]) }
+
+    static func contrast(_ a: Int, _ b: Int) -> Double {
+        func light(_ rgb: Int) -> Double { 0.2126 * linear[rgb >> 16] + 0.7152 * linear[rgb >> 8 & 255] + 0.0722 * linear[rgb & 255] + 0.05 }
+        return max(light(a), light(b)) / min(light(a), light(b))
     }
 
     func red(_ i: Int) -> Bool { Int(pixels[i]) - Int(pixels[i + 1]) > 80 && pixels[i] > 200 }
@@ -108,10 +125,10 @@ import SwiftUI
     calm()
     let strips: [CGFloat] = [50, 60, 76, 110], grids: [CGFloat] = [130, 330]
     let places = strips.map { ("filmstrip \(Int($0))", $0, true) } + grids.map { ("grid \(Int($0))", $0, false) }
-    func draw(_ photo: Photo, _ side: CGFloat, strip: Bool) throws -> Drawing {
+    func draw(_ photo: Photo, _ side: CGFloat, strip: Bool, on backdrop: Color = .well) throws -> Drawing {
         let grid = WorkspaceLayout.Grid(width: side + 10, preferred: side)
-        return strip ? try Drawing(workspace.interactiveTile(photo) { workspace.stripCell(photo, number: 42, side: side) } count: { workspace.stripCount(photo, side: side) })
-            : try Drawing(workspace.interactiveTile(photo) { workspace.tile(photo, grid: grid).frame(width: side) } count: { workspace.gridCount(photo, grid: grid) })
+        return strip ? try Drawing(workspace.interactiveTile(photo) { workspace.stripCell(photo, number: 42, side: side) } count: { workspace.stripCount(photo, side: side) }, on: backdrop)
+            : try Drawing(workspace.interactiveTile(photo) { workspace.tile(photo, grid: grid).frame(width: side) } count: { workspace.gridCount(photo, grid: grid) }, on: backdrop)
     }
     func exporting(_ photo: Photo, _ side: CGFloat, _ mark: ExportMark?) throws -> Drawing {
         try Drawing(FilmstripCell(engine: lib.viewer, photo: photo, issue: nil, number: 42, current: false, selected: false, side: side, originalRevision: 0, export: mark))
@@ -168,15 +185,26 @@ import SwiftUI
     }
     guard touching.isEmpty else { throw Failure("Marks touch: " + touching.joined(separator: "; ")) }
 
-    // On white, mid grey and black, without a plate. A rejected photo is dim, its mark is not.
-    for (name, white) in [("white", 1.0), ("grey", 0.5), ("black", 0.0)] {
+    // On white, mid grey and black, without a plate. A rejected photo is dim and lets through some of what is behind it, its mark is not.
+    let greys = try [("white", 1.0), ("grey", 0.5), ("black", 0.0)].map { name, white in
         let data = try plainPicture(600, 400, white: white), url = folder.appending(path: name + ".jpg")
         try data.write(to: url)
-        var photo = try workspacePhoto(url, bytes: data, width: 600, height: 400)
-        let pictured = photo
-        Task { _ = try? await lib.viewer.thumbnail(pictured) }
-        try waitFor("No thumbnail on \(name)") { lib.viewer.cachedPreview(pictured, edge: 640) != nil }
-        for (place, side, strip) in places {
+        let photo = try workspacePhoto(url, bytes: data, width: 600, height: 400)
+        Task { _ = try? await lib.viewer.thumbnail(photo) }
+        try waitFor("No thumbnail on \(name)") { lib.viewer.cachedPreview(photo, edge: 640) != nil }
+        return (name, photo)
+    }
+    try inEveryAppearance { appearance in
+        var weak = [String]()
+        // The darkest and the lightest that sg_panel_light draws.
+        let backdrops: [Color] = switch appearance {
+        case .dark: [.well]
+        case .islands: [.panel]
+        case .shell: [Color(white: 39 / 255), Color(white: 46 / 255)]
+        case .glow: [Color(white: 17 / 255), Color(white: 39 / 255)]
+        }
+        for (name, plain) in greys { for (place, side, strip) in places {
+            var photo = plain
             let marks = strip ? FilmstripCell.marks(photo, side: side) : PhotoMarks.grid(photo, frame: CGSize(width: side - 12, height: side * 0.72 - 5), surface: .well)
             let inset = strip ? CGPoint(x: FilmstripCell.inset(side), y: FilmstripCell.inset(side)) : CGPoint(x: 6, y: 5)
             let plate = CGRect(x: inset.x + marks.places.flag.x, y: inset.y + marks.places.flag.y, width: marks.height, height: marks.height)
@@ -186,14 +214,17 @@ import SwiftUI
                     calm()
                     if selected { lib.selected = [photo.id] }
                     if current { lib.current = photo.id }
-                    let drawing = try draw(photo, side, strip: strip), found = drawing.contrast(in: plate)
-                    guard found >= 3 else { throw Failure(String(format: "On \(name) in \(place), \(state), a \(flag) has %.1f to 1", found)) }
-                    // Red only says it again, where it can be read.
-                    let red = drawing.contrast(in: plate) { drawing.red($0) }
-                    guard name != "black" || (red > 1) == (flag == .reject) else { throw Failure("On black in \(place) a \(flag) has the wrong colour") }
+                    for backdrop in backdrops {
+                        let drawing = try draw(photo, side, strip: strip, on: backdrop), found = drawing.contrast(in: plate)
+                        if found < 3 { weak.append(String(format: "On \(name) in \(place), \(state), a \(flag) has %.1f to 1", found)) }
+                        // Red only says it again, where it can be read.
+                        let red = drawing.contrast(in: plate) { drawing.red($0) }
+                        if name == "black", (red > 1) != (flag == .reject) { weak.append("On black in \(place) a \(flag) has the wrong colour") }
+                    }
                 }
             }
-        }
+        } }
+        guard weak.isEmpty else { throw Failure(weak.joined(separator: "\n")) }
     }
 
     // In Try the words at the bottom right leave the other corners alone, with captions and without.
