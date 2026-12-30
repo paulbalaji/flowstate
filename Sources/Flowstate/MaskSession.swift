@@ -197,6 +197,7 @@ final class MaskSession {
         return true
     }
 
+    var hovered: String?
     var colour: OverlayColour = .red
     private(set) var nameField: WorkspaceKeys.Typing?
     var renaming: String? {
@@ -272,6 +273,7 @@ final class MaskSession {
         stopPicking()
         cancelSubject()
         if maskID != mask || part != nil { partID = part }
+        hovered = nil
         maskID = mask
         pending = nil
         resumeBrush()
@@ -436,6 +438,7 @@ final class MaskSession {
         cancelDrag()
         brush.close()
         guide = nil
+        hovered = nil
         pending = nil
         renaming = nil
         (shaped, quiet) = (false, false)

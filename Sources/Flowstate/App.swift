@@ -314,6 +314,7 @@ struct Workspace: View {
     @Environment(\.undoManager) private var undo
     @AccessibilityFocusState private var readingError: Bool
     @ViewState private var tabbing = false
+    @ViewState private var collapseOnRelease: Photo.ID?
     @ViewState private var undoCancels = false
     @ViewState private var stageSize = CGSize.zero
     @Environment(\.workspaceAppearance) private var choice
@@ -613,14 +614,6 @@ struct Workspace: View {
                         .simultaneousGesture(TapGesture().onEnded { focusPhoto() }, including: lib.toolOpen || lib.masking ? .subviews : .all)
                         .onChange(of: lib.develop) { focusPhoto() }
                         .onChange(of: lib.scope) { lib.keyboard.canvasFocus?.wrappedValue = true }
-                        .overlay {
-                            // It goes with the sidebar that holds the sliders of its masks.
-                            if lib.masking, state.inspector, !state.full, !lib.masks.items.isEmpty {
-                                GeometryReader { MaskListPanel(session: lib.masks, stage: $0.size) }
-                                    .padding(.horizontal, frame.side)
-                                    .padding(.bottom, state.toolbar ? frame.gap : 0)
-                            }
-                        }
                     if !state.full && state.toolbar {
                         toolbar(layout)
                             .padding(.horizontal, frame.side).focusSection()
@@ -686,7 +679,7 @@ struct Workspace: View {
     }
 
     func toolbar(_ layout: WorkspaceLayout) -> some View {
-        let compact = !single && layout.compactToolbar
+        let compact = !lib.develop && layout.compactToolbar
         let spacing: CGFloat = compact ? 0 : layout.compactToolbar ? 2 : 4
         let icon: CGFloat = compact ? 24 : 28
         let inset: CGFloat = compact ? 1 : 6
@@ -716,10 +709,10 @@ struct Workspace: View {
                 }
                 if single {
                     Button { lib.send(.compare) } label: { Glyph(stacked ? .compareStacked : .compare) }
-                        .buttonStyle(ToolButtonStyle(active: lib.compare)).help("Before and after (Y)").accessibilityLabel("Before and after")
+                        .buttonStyle(ToolButtonStyle(active: lib.compare, width: icon)).help("Before and after (Y)").accessibilityLabel("Before and after")
                     // Compare shows both already.
                     if !lib.compare {
-                        Button { lib.send(.before) } label: { Text("Before").padding(.horizontal, 7) }
+                        Button { lib.send(.before) } label: { Text("Before").fixedSize().padding(.horizontal, compact ? 3 : 7) }
                             .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil)).help("Show the photo without your edits" + (lib.develop ? " (\\)" : ""))
                     }
                 } else {
@@ -736,17 +729,17 @@ struct Workspace: View {
             .padding(.leading, inset).padding(.trailing, edge)
             .frame(height: layout.toolbarHeight)
             .modifier(PanelSurface(appearance: appearance))
-            Spacer(minLength: single ? nil : 0)
+            Spacer(minLength: single && !compact ? nil : 0)
             HStack(spacing: spacing) {
                 if single {
                     if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(appearance.caption) }
-                    // Both choices, so the lit one says how the photo is shown. Works with the side panels closed.
+                    // Keep the current zoom visible with both panels closed.
                     HStack(spacing: 0) {
                         ForEach(0...2, id: \.self) { scale in
                             Button(["Fit", "100%", "200%"][scale]) { lib.zoom(scale) }
-                                .buttonStyle(ToolButtonStyle(active: Int(state.zoom) == scale, word: true, width: scale == 0 ? 28 : 42))
+                                .buttonStyle(ToolButtonStyle(active: Int(state.zoom) == scale, width: scale == 0 ? icon : icon + 14))
                         }
-                    }.help("Zoom (Z)").padding(.trailing, 4)
+                    }.help("Zoom (Z)").padding(.trailing, compact ? 0 : 4)
                 } else {
                     DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
                                 neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true, unit: "points")
@@ -1211,12 +1204,20 @@ struct Workspace: View {
     func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View, @ViewBuilder count: () -> some View) -> some View {
         let opens = lib.canStack && lib.stack(item.id)?.partial == false
         return content().overlay(alignment: .topLeading) { if !opens { count() } }.contentShape(Rectangle())
-        // By the time SwiftUI handles a queued click, Command or Shift may have changed.
-        .onTapGesture {
-            let same = lib.current == item.id, event = NSApp.currentEvent
-            lib.select(item, modifiers: event?.modifierFlags ?? [])
-            if same, !lib.develop, lib.current == item.id, let event,
-               event.type == .leftMouseUp, event.clickCount == 2 { lib.send(.loupe) }
+        // Let the collection drag take the whole selection. A plain click on one of those
+        // photos narrows it only at release. Take the modifiers from the press either way.
+        // Observe the press without recognising a gesture ahead of the system drag.
+        .onLongPressGesture(minimumDuration: .infinity, perform: {}) { down in
+            guard let event = NSApp.currentEvent else { return }
+            if down, event.type == .leftMouseDown {
+                let modifiers = event.modifierFlags
+                let waits = modifiers.isDisjoint(with: [.command, .shift]) && lib.selected.count > 1 && lib.selected.contains(item.id)
+                collapseOnRelease = waits ? item.id : nil
+                if !waits { lib.select(item, modifiers: modifiers) }
+            } else if !down, event.type == .leftMouseUp {
+                if collapseOnRelease == item.id { lib.select(item) }
+                if !lib.develop, lib.current == item.id, event.clickCount == 2 { lib.send(.loupe) }
+            }
         }
         .overlay(alignment: .topLeading) { if opens { count() } }
         .draggable(CollectionItem(id: item.id, url: item.url))

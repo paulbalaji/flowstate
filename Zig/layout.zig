@@ -51,8 +51,6 @@ const Inspector = extern struct {
     detail_magnified: f64,
 };
 
-const Floating = extern struct { right: f64, top: f64, height: f64, tight: u32 };
-
 const MarkPlaces = extern struct { flag_x: f64, top: f64, warning_right: f64, warning_room: f64, lift: f64, centre_y: f64, small: u32 };
 /// The least space between two marks.
 const mark_gap = 2;
@@ -105,24 +103,6 @@ pub export fn sg_workspace_layout(width: f64, height: f64, show_left: u32, show_
         .strip_cell = .{ .width = tile, .height = tile },
         .compact_toolbar = @intFromBool(compact),
     };
-}
-
-pub export fn sg_floating_layout(width: f64, height: f64, panel_width: f64, panel_height: f64, right: f64, top: f64, margin: f64) Floating {
-    const snap = 24;
-    const stage_width = dimension(width);
-    const tallest = @max(0, dimension(height) - 2 * margin);
-    const xmax = @max(margin, stage_width - dimension(panel_width) - margin);
-    const ymax = @max(margin, margin + tallest - dimension(panel_height));
-    var x = std.math.clamp(dimension(right), margin, xmax);
-    var y = std.math.clamp(dimension(top), margin, ymax);
-    const corner_x = if (x - margin <= xmax - x) margin else xmax;
-    const corner_y = if (y - margin <= ymax - y) margin else ymax;
-    if (@abs(x - corner_x) <= snap and @abs(y - corner_y) <= snap) {
-        x = corner_x;
-        y = corner_y;
-    }
-    // The open panel would cover almost half of a stage this narrow.
-    return .{ .right = x, .top = y, .height = tallest, .tight = @intFromBool(stage_width < 528) };
 }
 
 fn preference(value: f64) f64 {
@@ -397,21 +377,4 @@ test "inspector keeps the tools in one place and accounts for a visible scrollba
     try std.testing.expect(normal.wheel == 116);
     const scrolled = sg_inspector_layout(304, 540, 261);
     try std.testing.expect(scrolled.wheel == 94);
-}
-
-test "a floating panel snaps to its corner and stays inside every stage" {
-    const home = sg_floating_layout(790, 640, 240, 300, 0, 0, 10);
-    try std.testing.expectEqual(Floating{ .right = 10, .top = 10, .height = 620, .tight = 0 }, home);
-    try std.testing.expectEqual(home, sg_floating_layout(790, 640, 240, 300, 34, 30, 10));
-    try std.testing.expectEqual(home, sg_floating_layout(790, 640, 240, 300, std.math.nan(f64), -50, 10));
-    // Down the edge it stays where it was let go.
-    try std.testing.expectEqual(@as(f64, 200), sg_floating_layout(790, 640, 240, 300, 12, 200, 10).top);
-    const far = sg_floating_layout(790, 640, 240, 300, 5000, 5000, 10);
-    try std.testing.expectEqual(@as(f64, 540), far.right);
-    try std.testing.expectEqual(@as(f64, 330), far.top);
-    const small = sg_floating_layout(364, 380, 240, 900, 5000, 5000, 10);
-    try std.testing.expectEqual(Floating{ .right = 114, .top = 10, .height = 360, .tight = 1 }, small);
-    try std.testing.expectEqual(far, sg_floating_layout(790, 640, 240, 300, 520, 320, 10));
-    const inset = sg_floating_layout(790, 640, 240, 300, 10, 10, 6);
-    try std.testing.expectEqual(Floating{ .right = 6, .top = 6, .height = 628, .tight = 0 }, inset);
 }

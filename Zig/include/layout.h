@@ -41,12 +41,6 @@ typedef struct {
     double wheel, single_wheel, detail_inset, detail_magnified;
 } sg_inspector_metrics;
 
-// right and top count from the stage's top right corner to the panel's.
-typedef struct {
-    double right, top, height;
-    uint32_t tight;
-} sg_floating_metrics;
-
 sg_layout_defaults sg_layout_config(void);
 // Places of the marks on a photo, in points from the top left of its frame.
 typedef struct {
@@ -83,10 +77,6 @@ sg_comparison_metrics sg_comparison_layout(double width, double height,
 typedef struct { double x, y, width, height; } sg_viewport;
 sg_viewport sg_viewport_pixels(double width, double height, double screen_w, double screen_h,
                               double centre_x, double centre_y, int32_t zoom);
-// Keeps a panel over the photo inside the stage, at most `height` tall. Close to
-// any corner it snaps there. Pass 0, 0 for top right. A tight stage starts folded.
-sg_floating_metrics sg_floating_layout(double width, double height, double panel_width, double panel_height,
-                                       double right, double top, double margin);
 sg_inspector_metrics sg_inspector_layout(double width, double height, double measured_panel_width);
 
 #ifdef __cplusplus

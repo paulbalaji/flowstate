@@ -126,7 +126,7 @@ struct HealPanel: View {
             tool.update(lib) { $0.pin.size = value / 1000 }
         })
         VStack(alignment: .leading, spacing: 0) {
-            TabRow(items: [false, true], selection: mode) { $0 ? "Clone" : "Heal" }
+            TabRow(items: [false, true], selection: mode, keyed: true) { $0 ? "Clone" : "Heal" }
                 .frame(height: Style.headerHeight)
             DevelopSlider("Size", value: size, range: 1...80, neutral: 25)
             DevelopSlider("Feather", value: percent(\.feather), range: 0...100, neutral: 50)
