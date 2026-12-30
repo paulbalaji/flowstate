@@ -107,11 +107,12 @@ private let longerChecks = [
         var failures = 0
         func check(_ name: String, _ body: () throws -> Bool) {
             Watchdog.shared.begin(name)
+            menuLaunch = .zero
             let start = ContinuousClock.now
             do {
                 // These checks drive the run loop themselves. Drain each one's closed windows before the next.
                 guard try autoreleasepool(invoking: body) else { throw Failure("This Mac cannot run it") }
-                let took = start.duration(to: .now)
+                let took = start.duration(to: .now) - menuLaunch
                 if took > .seconds(30), ProcessInfo.processInfo.environment["CI"] != nil, longerChecks[name] == nil {
                     throw Failure("Took \(took.components.seconds) s, over the 30 s limit")
                 }
@@ -1786,6 +1787,7 @@ private enum Interruption { case cancel, abandon, move }
 
 /// Starts the app in a process of its own to check its menu bar, which does not exist outside the running app.
 let menuCheck = "--check-menu"
+@MainActor private var menuLaunch = Duration.zero
 
 @MainActor private func checkAppMenu(_ root: URL, export: Bool = false, transform: TransformRun? = nil) throws -> Bool {
     guard hasSession else { return false }
@@ -1829,9 +1831,17 @@ let menuCheck = "--check-menu"
     let log = try FileHandle(forWritingTo: output)
     app.standardOutput = log
     func trace() -> String { (try? String(contentsOf: output, encoding: .utf8)) ?? "" }
+    let launch = ContinuousClock.now
     try app.run()
     defer { if app.isRunning { app.terminate(); app.waitUntilExit() } }
-    // The child flushes a line at each step. Give each its own deadline, including launch and quit.
+    // The first flushed step comes from checkMenu, once the app is running.
+    // Leave launch to the job timeout. Only charge the menu steps to this check.
+    while try log.offset() == 0 && app.isRunning {
+        Watchdog.shared.moved()
+        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+    }
+    menuLaunch = launch.duration(to: .now)
+    guard try log.offset() > 0 else { throw Failure("The app quit before checking its menu") }
     while app.isRunning {
         let start = try log.offset()
         try waitFor("The app did not check its menu\n\(trace())") { try log.offset() != start || !app.isRunning }
