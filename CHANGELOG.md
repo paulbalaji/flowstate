@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Copy opens batches of RAWs faster on the internal drive of Macs with at least 16 GB of memory.
 - Zooming to 100% is faster after dragging a slider in Develop when the original is already opening.
 - Add leaves room for the full picture when it has to develop a DNG or ARW to find its size.
 

@@ -592,10 +592,10 @@ extension Checks {
         let files = FileManager.default
         for url in [source, copies] { try files.createDirectory(at: url, withIntermediateDirectories: true) }
         defer { try? files.removeItem(at: copies) }
-        let engine = Imaging(previews: folder, memory: 24 << 30, alone: { true })
+        let engine = Imaging(previews: folder, memory: 48 << 30, alone: { true })
         let batch = try await ImportBatch(engine: engine, destination: copies, photographer: "", library: [])
         var items = [ImportBatch.Original]()
-        for i in 0..<4 {
+        for i in 0..<6 {
             let input = source.appending(path: "\(i).dng")
             try (raw + [UInt8(i)]).write(to: input)
             guard let item = try await batch.transfer(input) else { throw Failure("Missing copy") }
@@ -611,7 +611,7 @@ extension Checks {
             return true
         }
         let changed = await batch.recheck()
-        try expect(published == [items[0].url, items[1].url, items[3].url] && changed == [items[2].url],
+        try expect(published == items.map(\.url).filter { $0 != items[2].url } && changed == [items[2].url],
                    "Copy refuses a replaced destination before admission and preserves order without the card")
     }
 

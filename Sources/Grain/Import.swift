@@ -1069,7 +1069,7 @@ package actor ImportBatch {
     package func forOpening(_ items: [Original],
                             visit: @MainActor @Sendable (Int, Original) async throws -> Bool) async rethrows {
         guard let first = items.first, try await visit(0, first) else { return }
-        guard destination != nil, engine.memory >= 24 << 30, items.count > 2,
+        guard destination != nil, engine.memory >= 16 << 30, items.count > 2,
               items.dropFirst().allSatisfy({
                   $0.stamp.identity.device == first.stamp.identity.device && $0.stamp.size <= 128 << 20 &&
                   Imaging.raw.contains($0.url.pathExtension.lowercased())
@@ -1083,10 +1083,11 @@ package actor ImportBatch {
         // read race it. Grid and these readers share the same screen
         // reservation in PhotoBudget, even between frames.
         guard try await visit(1, prepare(items[1], using: engine)) else { return }
-        let readers = [engine, Imaging(sharingContextWith: engine)]
+        let width = min(4, items.count - 2)
+        let readers = [engine] + (1..<width).map { _ in Imaging(sharingContextWith: engine) }
         try await withThrowingTaskGroup(of: (Int, Original).self) { group in
-            // Refill a reader as soon as its photo is published. Never
-            // prepare more than one neighbour past a slow original.
+            // Refill each reader only after its result has been published.
+            // PhotoBudget can admit fewer readers than the window holds.
             var next = 2, ready = [Int: Original]()
             for i in 2..<items.count {
                 while next < min(i + readers.count, items.count) {
