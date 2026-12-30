@@ -2548,11 +2548,11 @@ final class Library {
                 // Only advance the read window when its own file is due.
                 if row < listed.count, listed[row].url == file {
                     if row == 0 { readers = await viewer.referenceReaders(listed[row], count: files.count) }
-                    while !readers.isEmpty, next < min(row + readers.count, listed.count) {
-                        guard Imaging.canReadAhead(listed[next], from: listed[0]) else {
-                            readers.removeAll()
-                            break
-                        }
+                    // A large file or another volume opens alone when due.
+                    // Resume on the next row back on the internal drive.
+                    next = max(next, row)
+                    while !readers.isEmpty, next < min(row + readers.count, listed.count),
+                          Imaging.canReadAhead(listed[next], from: listed[0]) {
                         let index = next, reader = readers[next % readers.count], photo = listed[next]
                         group.addTask(priority: .utility) { [viewer] in
                             // A failed prefetch can be retried when this row is due.
@@ -2804,7 +2804,10 @@ final class Library {
                 defer { opening(i + 1) }
                 let file = item.source
                 do {
-                    let photo = try await batch.open(item) { [self] photo in
+                    // Keep the first selection ready to edit while Copy runs.
+                    // The final admission can then use the same place.
+                    let keep = (!reviewing && first == nil) || i + 1 == ready.count
+                    let photo = try await batch.open(item, viewer: keep ? viewer : nil) { [self] photo in
                         if folder == nil { try await discovery?.validateAddition(file) }
                         try Task.checkCancellation()
                         // Between grid refreshes the newest copies are not indexed yet.

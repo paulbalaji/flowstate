@@ -433,10 +433,11 @@ The R6 Mark III reads independent full-size C-RAW bands in parallel. The 5D Mark
 
 ### Adding photos and drawing Grid
 
-Copy starts a single read after the first admission so a pair cannot race the first edit. Keep at most two photos in flight and start the next read once the leading photo is published. Readers wait for the same screen reservation as Grid, held for 200 ms after a canvas frame. Reads in flight can finish.
+Copy opens the first two photos one at a time so multiple reads cannot race the first edit. From 24 GiB, up to four verified RAWs can then open together on the internal drive. Each reserves room for 64 MP plus the file. Keep one reader below 24 GiB for slider response during import. Publish in order before reusing a reader. Readers wait for the same screen reservation as Grid, held for 200 ms after a canvas frame. Reads in flight can finish.
+After publication Copy can keep the first selected RAW reduction in memory for Develop until the final photo takes its place. Reuse it only with the same file stamp, digest, rendering version, decoder and Colour Noise settings. Skip full-size Loupe frames and coarse timestamps. Memory pressure clears the handoff.
 From 16 GiB, Add prepares up to four new photos on one internal volume. It rechecks stamps and saves each family in order with its latest edits.
 When Add needs to develop a DNG or ARW to learn its size, it reserves space for at least 64 MP, as Copy does. The header can give the dimensions of a thumbnail.
-External and removable drives keep one reader. A change of device or an original over 128 MiB ends read-ahead. Known paths do not use a reader slot.
+External and removable drives keep one reader. Add opens a file on another device or over 128 MiB on its own, then resumes read-ahead on the first internal volume. Known paths do not use a reader slot.
 Read the original capture time with the file stamp before making a row editable. The first saved rating then has the evidence Locate needs even if Add stops before verification. A changed stamp or unreadable header supplies no evidence.
 Check the first original while reading the next three dates. Once the four readers have work, publish dates in groups of 32 to limit Grid updates. Request the first camera thumbnail alongside its date. Grid can reuse the picture already shown in Import if the path and stamp match. A pending edit still needs the verified original.
 In capture order, keep new identities at the end until another sort or a change of scope. Check with earlier captures arriving later and rate the next photo with the keyboard.
@@ -487,7 +488,7 @@ When wider filters allow, run Texture on just the section with a 21 px margin.
 Keep up to one quarter of a developed picture, including gradients, at 16 GiB, or a whole frame from 24 GiB when a filter already needed it.
 A thumbnail can borrow the open RAW but cannot replace it. The native frame owns its section, guides and light. A different decode, noise setting or repair gets a fresh set. Keep the photo, file digest and rendering version with developed frames so virtual copies can share camera samples safely.
 
-For a saved brush at Fit, reuse an open RAW only if its digest, colour noise settings and repairs match. Verify the file again before drawing. The brush holds no additional cache. Skip replay when every mask is inactive and mask data is complete.
+For a saved brush at Fit, reuse an open RAW only if its digest, colour noise settings and repairs match. Verify the file again before drawing. During a mask slider drag, prepare changed masks on the same frame only if they need no guide or the matching original guide is still open. Release it when the drag ends. Skip replay when every mask is inactive and mask data is complete.
 Brush and Subject need the whole finished image. From 24 GiB, reuse that image after verifying the original again.
 Limit this to 65 MP, charge the saved region to the shared budget and release it under memory pressure.
 
