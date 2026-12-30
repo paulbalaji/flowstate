@@ -61,8 +61,8 @@ const Model = union(measured.Body) {
     a7iv: enum { compressed, lossless },
     zr,
     dng: enum { bayer, linear },
-    nef: f64,
     arw: struct { red: [2]f64, standard_black: bool = true },
+    nef: f64,
 };
 
 pub const Prepared = struct {
