@@ -6,10 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Changed
-
-- Editing a masked photo during export uses less memory on an 8 GB Mac.
-
 ### Fixed
 
 - A slow drive mounted inside another folder no longer holds up photos on the surrounding drive.

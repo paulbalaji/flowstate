@@ -94,11 +94,7 @@ package struct PhotoBudget {
     }
 
     static func returnToGrid(_ viewer: Imaging) {
-        update {
-            if let pause = $0.pause, pause.viewer != ObjectIdentifier(viewer) { return }
-            $0.pause = nil
-            $0.nextStart = nil
-        }
+        update { if $0.pause?.viewer == ObjectIdentifier(viewer) { $0.pause = nil } }
     }
 
     // Pan frames and cached mask limits can outlive the draw that made them.
@@ -138,7 +134,7 @@ package struct PhotoBudget {
     private mutating func admit() -> [Request] {
         // Between draws give the oldest eligible job a turn each second.
         // Never interrupt a job or bypass the memory and worker limits.
-        if pause == nil && waiting.isEmpty { nextStart = nil }
+        if pause == nil { nextStart = nil }
         guard screens.isEmpty, !waiting.isEmpty else { return [] }
         if pause != nil {
             if nextStart == nil { waitForNextStart() }
@@ -158,14 +154,7 @@ package struct PhotoBudget {
             // A cache or silent drive can hold bytes indefinitely. Let
             // one photo run alone even when its reservation won't fit.
             let extra = places[next.id].map { $0.cost - $0.charge } ?? next.bytes
-            if max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit {
-                if count > 0 { break }
-                // The filmstrip may develop the whole original again.
-                // Keep the existing deadline for an over-budget tile
-                // while the last draw still holds memory. Never renew it here.
-                if next.work == .grid, reserved > 0, let nextStart, nextStart > .now() { break }
-            }
-            if pause == nil { nextStart = nil }
+            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit { break }
             take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
             count += 1
             // Sibling reads can finish together. Reacquire their one
