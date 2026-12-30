@@ -79,6 +79,11 @@ input:nth-of-type(4):not(:checked) ~ :not(.view) .four, input:nth-of-type(4):not
 /* The views differ by a few pixels in height. Nothing below them moves. */
 .app > a img { aspect-ratio: 132 / 83; object-fit: contain; object-position: 0 0 }
 .app > a:hover { outline-color: #555 }
+/* A whole window is too small to tell four appearances apart on a phone. It gets the corner instead. */
+@media (max-width: 40rem) { .looks > a img { aspect-ratio: 1 } }
+.looks .under { max-width: 44rem; min-height: 3em; margin-top: .875rem }
+/* A row of thumbnails belongs to the text above it. */
+.row { padding-top: 1.75rem }
 .app > a:focus-visible { outline: 2px solid var(--bright) }
 
 /* All shortcuts sit where they are on the keyboard. keyboard.svg draws the keys,
@@ -155,6 +160,37 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 #mono:checked ~ .panel i { --at: var(--c) }
 .panel .note { margin-top: auto; padding-top: 1.25rem; font-size: .875rem }
 #mono:checked ~ .panel .colour, #mono:not(:checked) ~ .panel .mix { display: none }
+
+/* The Limit to demo. demo/limit-to.js swaps the picture for a canvas and adds the controls, which look like Develop's. */
+.stage { position: relative; align-self: start }
+.stage canvas { display: block; width: 100%; height: auto }
+.picking canvas { cursor: crosshair; touch-action: pan-y }
+.point { position: absolute; width: 1.25rem; height: 1.25rem; translate: -50% -50%; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; pointer-events: none }
+.controls { margin-top: 1.25rem; font-size: .9375rem }
+.controls .bar { flex-wrap: wrap; gap: 0 1.25rem; margin: 0 0 .5rem }
+.controls .bar > span { padding: .625rem 0; color: var(--bright) }
+.controls .bar input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer }
+.controls .bar :checked { pointer-events: none }
+.controls .bar label:has(:checked) { color: var(--bright) }
+.controls .bar label:has(:checked)::after { background: var(--red) }
+.controls .bar label:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 2px }
+.controls label:has([type=range]) { display: grid; grid-template-columns: 4.25rem 1fr 2.75rem; gap: 1rem; align-items: center; min-height: 2rem }
+.controls label > span { text-align: right }
+.controls output { text-align: right; white-space: nowrap; color: var(--bright); font-variant-numeric: tabular-nums }
+.controls [type=range] { appearance: none; width: 100%; height: 1.75rem; margin: 0; background: linear-gradient(#646464 0 0) center / 100% 2px no-repeat; cursor: pointer }
+.controls [type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 18px; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
+.controls [type=range]::-moz-range-thumb { width: 12px; height: 18px; border: 0; border-radius: 0; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
+.controls [type=range]:active::-webkit-slider-thumb { background: #fff }
+.panel .picks { display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; margin: 0 0 0 5.25rem; font-size: .875rem }
+.picks button { width: 1.75rem; height: 1.75rem; padding: 0; border: 1px solid #cfcfcf; border-radius: 50%; cursor: pointer }
+.picks button:hover { border-color: #fff; box-shadow: 0 0 0 2px #fff4 }
+.panel .ends { display: flex; justify-content: space-between; align-items: center; margin-top: .5rem }
+.ends label { display: flex; align-items: center; gap: .5rem; cursor: pointer; padding: .375rem 0 }
+.ends input { width: 1rem; height: 1rem; margin: 0; accent-color: #a3a3a3 }
+.ends button { padding: .375rem .875rem; border: 0; border-radius: 3px; background: #262626; color: var(--bright); font: inherit; cursor: pointer }
+.ends button:hover { background: #383838 }
+/* Two lines at any width, so the page keeps still when the text changes. */
+.panel .hint { min-height: 4.5em; margin-top: .75rem }
 
 /* Features. Each slide leaves the edge of the next one in view. */
 .tour { --slide: min(96rem, 100vw - 2 * var(--gutter) - clamp(1.5rem, 6vw, 6rem)); padding-top: .75rem }
@@ -277,6 +313,20 @@ table + .fine { margin-top: 1rem }
    It runs across the page, or down it where there is less room. Red marks what changed, light grey what macOS did. */
 .whole { grid-template-columns: minmax(0, 1fr); container-type: inline-size }
 .drag-map { padding: 0; width: min(100%, 46rem); margin-inline: auto }
+/* How a RAW opens. The drawing keeps its text readable at the width of a phone. */
+.raw-map { padding: 0; width: min(100%, 34rem); margin-inline: auto }
+.raw-map svg { display: block; width: 100%; height: auto }
+.raw-map figcaption { margin-top: 1.25rem }
+.raw-map text { font-size: 16px; fill: var(--text) }
+.raw-map .head { font-size: 17.5px; font-weight: 600; fill: var(--bright) }
+.raw-map .mid { text-anchor: middle }
+.raw-map .on { fill: #000 }
+.raw-map .card { fill: #1c1c1c; stroke: #4a4a4a }
+.raw-map .new { fill: var(--red) }
+.raw-map .frame { fill: none; stroke: #888; stroke-width: 3 }
+.raw-map .wire { fill: none; stroke: #8a8a8a; stroke-width: 2 }
+.raw-map .red { stroke: var(--red) }
+.raw-map .tip { fill: #a3a3a3 }
 .path { padding: 0; font-size: .875rem; line-height: 1.25 }
 .path > div + div { margin-top: 2.5rem }
 .path p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.25rem; margin: 0 0 .625rem; color: var(--bright); font-size: 1rem; font-weight: 600 }
@@ -373,7 +423,7 @@ table + .fine { margin-top: 1rem }
 
 .facts, #install { display: grid; gap: 1.75rem var(--gutter); grid-template-columns: 1fr 2.6fr }
 .facts ul { display: grid; gap: 2rem calc(var(--gutter) * 1.5); grid-template-columns: 1fr 1fr }
-.facts strong { display: block }
+.facts li > strong:first-child { display: block }
 .facts li { max-width: 32rem }
 #install { grid-template-columns: 1fr 1.2fr 1.4fr }
 #install ol { counter-reset: step }
@@ -400,6 +450,7 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .hero img { height: calc(100svh - 24.5rem); max-height: 110vw; object-position: 34% 50% }
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 }
   .panel { padding: 1.75rem var(--side) 0 }
+  .controls { max-width: 32rem }
   .tour .head { flex-wrap: wrap }
   .tour nav { order: 1; flex-basis: 100%; flex-wrap: wrap; gap: 0 1.5rem }
   .slide { grid-template-columns: minmax(0, 1fr) }

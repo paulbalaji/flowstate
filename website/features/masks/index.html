@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Use a gradient, a brush or Subject to adjust one area of a photo. Check how masks behave when you crop, sync or import Lightroom edits.">
+  <meta name="description" content="Use a gradient, a brush or Subject to adjust one area of a photo, then limit it to one brightness or colour. Try it on a photo in your browser.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/features/masks/">
   <meta property="og:title" content="Edit part of a photo with masks · flowstate">
-  <meta property="og:description" content="Use a gradient, a brush or Subject to adjust one area of a photo. Check how masks behave when you crop, sync or import Lightroom edits.">
+  <meta property="og:description" content="Use a gradient, a brush or Subject to adjust one area of a photo, then limit it to one brightness or colour. Try it on a photo in your browser.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/features/masks/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -15,7 +15,7 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Masks, flowstate. Part of a picture: A red overlay marks the lodge and a few irises in front of it. The mask sliders are on the right">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="Use a gradient, a brush or Subject to adjust one area of a photo. Check how masks behave when you crop, sync or import Lightroom edits.">
+  <meta name="twitter:description" content="Use a gradient, a brush or Subject to adjust one area of a photo, then limit it to one brightness or colour. Try it on a photo in your browser.">
   <meta name="theme-color" content="#0e0e0e">
   <title>Edit part of a photo with masks · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/features/masks/">
@@ -42,7 +42,7 @@
         <p class="when now"><a href="/blog/0-5-0/">Since 0.5.0</a></p>
         <h1 id="title">Masks</h1>
       </div>
-      <p>Darken a sky without touching the hills, or lighten one face. A mask has its own sliders and changes only the part you choose.</p>
+      <p>Darken a sky without touching the hills, or lighten one face. A mask has its own sliders and changes only the part you choose. Try <a href="#try">Limit to</a> on this page.</p>
     </section>
 
     <section class="pick photo" role="radiogroup" aria-labelledby="hills-title">
@@ -86,6 +86,63 @@
       </div>
     </section>
 
+    <section class="pick photo" id="limit" role="radiogroup" aria-labelledby="limit-title">
+      <input id="limit-one" name="cliffs" type="radio">
+      <input id="limit-two" name="cliffs" type="radio">
+      <input id="limit-three" name="cliffs" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/limit-original.avif"><img src="/photos/limit-original.jpg" loading="lazy" width="1500" height="1000" alt="Cliffs in warm haze under an almost white sky"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/limit-gradient.avif"><img src="/photos/limit-gradient.jpg" loading="lazy" width="1500" height="1000" alt="The sky is darker, but so are the cliffs"></picture>
+        <picture class="three"><source type="image/avif" srcset="/photos/limit-brightness.avif"><img src="/photos/limit-brightness.jpg" loading="lazy" width="1500" height="1000" alt="The sky is just as dark and the cliffs keep their light"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="limit-title">Limit to</h2>
+        <p class="bar">
+          <label for="limit-one">Original</label>
+          <label for="limit-two">Gradient</label>
+          <label for="limit-three">Limit to</label>
+        </p>
+        <p>A gradient over a sky also darkens whatever stands in front of it. Select the mask and set <strong>Limit to</strong> to Brightness. Raise <strong>From</strong> until the cliffs drop out. Lower <strong>To</strong> to leave the brightest spots alone.</p>
+        <p>It works on Brush, linear and radial gradients and Subject. <a href="/blog/0-11-0/#limit">New in 0.11.0</a></p>
+        <p class="note">Many Glacier, National Park Service. A linear gradient at −1.6 EV, with From at 72. We drew these with the code of the demo below.</p>
+      </div>
+    </section>
+
+    <section class="photo demo" id="try" aria-labelledby="try-title">
+      <div class="stage">
+        <picture><source type="image/avif" srcset="/photos/limit-demo.avif"><img src="/photos/limit-demo.jpg" loading="lazy" width="1200" height="800" alt="Golden Valley with a dark sky. The cliffs keep their evening light"></picture>
+      </div>
+      <div class="panel">
+        <h2 id="try-title">Try Limit to</h2>
+        <p>These cliffs are as bright as the sky, so Brightness can’t tell them apart. <strong>Colour</strong> follows four samples from the sky and leaves the evening light on the rock.</p>
+        <p class="still">This is a still picture. The live version needs JavaScript and WebAssembly.</p>
+        <p class="note">Golden Valley, National Park Service. A linear gradient, made smaller for the web. The live version uses the code that limits masks in the app.</p>
+      </div>
+    </section>
+    <script src="/demo/limit-to.js" type="module"></script>
+
+    <section class="facts" id="limit-use" aria-labelledby="limit-use-title">
+      <h2 id="limit-use-title">Brightness or Colour</h2>
+      <ul>
+        <li><strong>Brightness</strong> From and To set the darkest and brightest tones the mask can reach.</li>
+        <li><strong>Colour</strong> Click a colour in the photo or drag across a patch of it. A mask holds up to five. Click a swatch to remove it.</li>
+        <li><strong>Width</strong> Sets how close a colour has to be.</li>
+        <li><strong>Off</strong> Removes the limit and keeps the mask.</li>
+        <li><strong>From the keyboard</strong> Arrow keys move the sample point and Return picks the colour. Hold Shift for bigger steps.</li>
+        <li><strong>After other edits</strong> Changing Exposure or white balance leaves the selection in place.</li>
+        <li><strong>Auto Sync</strong> From, To and Width change only on masks with the same kind of limit. The status bar names photos that were skipped.</li>
+      </ul>
+    </section>
+
+    <section class="beside" id="panel" aria-labelledby="panel-title">
+      <div>
+        <h2 id="panel-title">Move the panel</h2>
+        <p>Drag the Masks panel by its title and let go near a corner of the photo area. It snaps into place.</p>
+        <p>Limit to is at the top of the mask’s own sliders on the right.</p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/limit-panel.avif"><img src="/photos/limit-panel.jpg" loading="lazy" width="1240" height="840" alt="The Masks panel in a corner of the photo. On the right, Limit to is set to Brightness with From at 0 and To at 100"></picture>
+    </section>
+
     <section class="pick photo" id="skies" role="radiogroup" aria-labelledby="skies-title">
       <input id="skies-one" name="skies" type="radio">
       <input id="skies-two" name="skies" type="radio" checked>
@@ -123,9 +180,9 @@
     <section class="facts" id="rest" aria-labelledby="rest-title">
       <h2 id="rest-title">With the rest of your edits</h2>
       <ul>
-        <li><strong>At 100% or 200%</strong> In 0.10.0, let the RAW sharpen. With a linear or radial gradient, you can judge Exposure, colour, Texture and Sharpness as you drag unless another edit needs the whole photo. With Brush or Subject, let go to see fine detail.</li>
+        <li><strong>At 100% or 200%</strong> Let the RAW sharpen. With a linear or radial gradient, you can judge Exposure, colour, Texture and Sharpness as you drag unless another edit needs the whole photo. With Brush or Subject, let go to see fine detail.</li>
         <li><strong>Thumbnails</strong> Changing a mask’s adjustments keeps its thumbnail. Each thumbnail redraws only its own brush strokes.</li>
-        <li><strong>Follow edges</strong> In 0.10.0 a RAW stroke follows the same edge as you paint, when you let go and in the export. Check <strong>After update</strong> for older strokes that can change with colour noise reduction or Heal.</li>
+        <li><strong>Follow edges</strong> A RAW stroke follows the same edge as you paint, when you let go and in the export. Check <strong>After update</strong> for older strokes that can change with colour noise reduction or Heal.</li>
         <li><strong>Crop and Transform</strong> A mask stays over the same area when you crop, turn or straighten.</li>
         <li><strong>Copy and Sync</strong> Masking starts unticked, because a mask drawn for one photo rarely fits the next. Tick it and the masks are added to those already there.</li>
         <li><strong>Photos with Subject</strong> If the photo you copy from uses Subject, Sync and Paste leave its masks out. Each photo needs a selection of its own.</li>
@@ -137,7 +194,7 @@
       <h2 id="limits-title">Where it falls short</h2>
       <div>
         <p>For skies, use a linear gradient or Brush. A one-click Sky mask is <a href="/roadmap/#next">planned for 0.12.0</a>.</p>
-        <p>You can’t select people separately or select by brightness or colour. We plan to add <strong>Limit to</strong> for brightness and colour in 0.11.0. Check the overlay around fine hair, spokes and glass. Subject can miss those edges.</p>
+        <p>You can’t select people separately. Limit to can’t tell two things apart if they have the same brightness and colour. Check the overlay around fine hair, spokes and glass. Subject can miss those edges.</p>
         <p>We’ve compared masks in Develop with exports on JPEGs and other finished photos. We still need to do that for RAW files. Check one RAW export before sending a batch.</p>
         <p>Masks from a Lightroom Classic catalogue stay in Lightroom.</p>
       </div>
