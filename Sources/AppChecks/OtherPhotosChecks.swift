@@ -196,7 +196,7 @@ struct FrontWall: View {
     }
     try top()
     try starts("before scrolling")
-    guard try pixels() != usual else { throw Failure("Nothing fades in before scrolling") }
+    try waitFor("Nothing fades in before scrolling") { try pixels() != usual }
     do {
         // Keep the wheel end to end. The wall sees tile movement from any kind of scroll.
         let elapsed = OtherPhotos.elapsed
