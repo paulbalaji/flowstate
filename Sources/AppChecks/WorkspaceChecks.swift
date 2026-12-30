@@ -3563,7 +3563,10 @@ private struct LateField: View {
     try waitFor("Import does not name both folders") { spoken.texts.contains("4 photos are already in DROP 1 and DROP 2") }
     try stage.click("Select photos already in the project")
     try stage.click("Copy")
-    try waitFor("DROP 2 was not kept: \(spoken.texts)") { spoken.texts.contains { $0.contains("DROP 2\n4 photos") } }
+    try waitFor("DROP 2 has two of the four photos already: \(spoken.texts)") {
+        let lines = spoken.texts
+        return lines.contains { $0.hasPrefix("Selected 4 photos, ") } && lines.contains { $0.contains("DROP 2\n2 photos, ") }
+    }
     try stage.click("Import 4 photos")
     try done("Select them")
     guard try names(drop2) == late.union([pair, "1.xmp", "2.jpg"]), lib.photos.count == count + 4 else {
