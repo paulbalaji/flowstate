@@ -19,10 +19,10 @@ extension Photo {
     package var keywords: [String] { creditKeywords?.words ?? [] }
 
     package static func keywords(_ text: String, existing: [String] = [], replacing shared: [String] = []) -> [String] {
-        let prior = existing.joined(separator: ",").catalogueText
-        let text = text.catalogueText
+        let prior = existing.joined(separator: ",").projectText
+        let text = text.projectText
         var bytes = [UInt8](repeating: 0, count: prior.utf8.count + text.utf8.count + 1)
-        let length = sg_delivery_keywords(prior, shared.joined(separator: ",").catalogueText, text, &bytes)
+        let length = sg_delivery_keywords(prior, shared.joined(separator: ",").projectText, text, &bytes)
         return String(decoding: bytes.prefix(length), as: UTF8.self).split(separator: ",").map(String.init)
     }
 

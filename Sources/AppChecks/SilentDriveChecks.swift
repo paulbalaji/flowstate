@@ -47,13 +47,13 @@ private final class TestDrive: Sendable {
     let folder = root.appending(path: "Silent originals"), jpeg = try workspaceJPEG()
     func open(_ name: String, _ count: Int) throws -> (Library, UndoManager, TestDrive) {
         let place = folder.appending(path: name)
-        let catalogue = try Catalogue.fixture(at: place)
-        try catalogue.save((0..<count).map { i in
+        let project = try Project.fixture(at: place)
+        try project.save((0..<count).map { i in
             let url = place.appending(path: String(format: "%03d.jpg", i)), bytes = jpeg + Data([UInt8(i)])
             try bytes.write(to: url)
             return try workspacePhoto(url, bytes: bytes, width: 24, height: 16)
         })
-        let lib = try Library(catalogue: catalogue), undo = UndoManager(), drive = TestDrive()
+        let lib = try Library(project: project), undo = UndoManager(), drive = TestDrive()
         undo.groupsByEvent = false
         lib.undo = undo
         lib.presence = drive.presence
@@ -66,7 +66,7 @@ private final class TestDrive: Sendable {
         try action()
         undo.endUndoGrouping()
     }
-    func saved(_ lib: Library) throws -> [Double] { try lib.catalogue.savedPhotos().sorted { $0.url.path < $1.url.path }.map(\.edits.exposure) }
+    func saved(_ lib: Library) throws -> [Double] { try lib.project.savedPhotos().sorted { $0.url.path < $1.url.path }.map(\.edits.exposure) }
     func shown(_ lib: Library) -> [Double] { lib.photos.sorted { $0.url.path < $1.url.path }.map(\.edits.exposure) }
     func expect(_ lib: Library, _ exposures: [Double], _ name: String) throws {
         let kept = try saved(lib)
@@ -126,7 +126,7 @@ private final class TestDrive: Sendable {
         let photos = lib.photos, out = folder.appending(path: "Export")
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let batch = try result("Planning the export") {
-            try await lib.worker.prepareExport(photos, catalogue: photos, folder: out, options: ExportOptions())
+            try await lib.worker.prepareExport(photos, project: photos, folder: out, options: ExportOptions())
         }
         let gate = DispatchSemaphore(value: 0)
         PhotoBudget.asking = { url in
@@ -257,7 +257,7 @@ private final class TestDrive: Sendable {
         // The preset must wait for the rating's acknowledgement, even on a fast disk.
         step(undo) { lib.change { $0.rating = 4 } }
         step(undo) { lib.apply(preset, to: lib.selected) }
-        projects.open(lib.catalogue.file)
+        projects.open(lib.project.file)
         guard lib.closed else { throw Failure("Cannot close") }
         try FileManager.default.removeItem(at: photo.url)
         drive.speak(missing: [photo.url])
@@ -273,16 +273,16 @@ private final class TestDrive: Sendable {
     }
     do {
         let place = folder.appending(path: "Two drives")
-        let catalogue = try Catalogue.fixture(at: place)
+        let project = try Project.fixture(at: place)
         let first = place.appending(path: "one.jpg"), second = URL(filePath: "/tmp/" + UUID().uuidString + ".jpg")
         defer { try? FileManager.default.removeItem(at: second) }
         guard Photo.drive(first) != Photo.drive(second) else { throw Failure("Only one drive") }
-        try catalogue.save([first, second].enumerated().map { i, url in
+        try project.save([first, second].enumerated().map { i, url in
             let bytes = jpeg + Data([UInt8(i)])
             try bytes.write(to: url)
             return try workspacePhoto(url, bytes: bytes, width: 24, height: 16)
         })
-        let lib = try Library(catalogue: catalogue), undo = UndoManager(), drive = TestDrive()
+        let lib = try Library(project: project), undo = UndoManager(), drive = TestDrive()
         undo.groupsByEvent = false
         lib.undo = undo
         lib.presence = OriginalPresence { url in url == second && drive.exists(url) }
@@ -294,7 +294,7 @@ private final class TestDrive: Sendable {
         drive.fallSilent()
         let gate = DispatchSemaphore(value: 0)
         defer { gate.signal() }
-        try catalogue.saves.submit("the project") { _ in
+        try project.saves.submit("the project") { _ in
             guard gate.wait(timeout: .now() + 30) == .success else { throw Failure("The project drive did not return") }
         }
         step(undo) { lib.apply(preset, to: lib.selected) }
@@ -311,9 +311,9 @@ private final class TestDrive: Sendable {
         let reading = DispatchSemaphore(value: 0)
         defer { reading.signal() }
         let read = Task {
-            try await catalogue.saves.perform { _ in _ = reading.wait(timeout: .now() + 30) }
+            try await project.saves.perform { _ in _ = reading.wait(timeout: .now() + 30) }
         }
-        try waitFor("No project read") { catalogue.saves.running }
+        try waitFor("No project read") { project.saves.running }
         guard lib.progressMessage == "2 originals are missing. Your edits are saved." else {
             throw Failure("During read: \(lib.progressMessage)")
         }

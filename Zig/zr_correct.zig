@@ -25,7 +25,7 @@ pub fn parse(data: []const u8) !Metadata {
     return metadata(try dng.zrLayout(data, .profile));
 }
 
-// Recheck the original even if the catalogue reports a different ISO.
+// Recheck the original even if the project reports a different ISO.
 pub export fn sg_zr_profile_supported(bytes: [*]const u8, len: usize, imported: bool) bool {
     const layout = dng.zrLayout(bytes[0..len], if (imported) .mandatory else .profile) catch return false;
     if (layout.rotation != .none) return false;

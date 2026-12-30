@@ -5,7 +5,7 @@ import CryptoKit
 import SQLite3
 
 // Imports and Finder moves survive Undo. Compare the editable state by original
-// content and copy ID, then compare the whole ordered catalogue at each checkpoint.
+// content and copy ID, then compare the whole ordered project at each checkpoint.
 private struct Version: Equatable {
     let digest: String
     let copy: String?
@@ -71,11 +71,11 @@ private enum Action: CaseIterable {
     }
     photos.append(photos[0].copyVersion())
     do {
-        let db = try Catalogue.fixture(at: project)
+        let db = try Project.fixture(at: project)
         try db.save(photos)
         try db.saveTrackedFolders([drive])
     }
-    var lib = try Library(catalogue: Catalogue.fixture(at: project))
+    var lib = try Library(project: Project.fixture(at: project))
     lib.previousExport = nil
     defer { lib.previousExport = nil }
     let undo = UndoManager()
@@ -86,7 +86,7 @@ private enum Action: CaseIterable {
     func state() throws -> [Version] { try lib.photos.map(Version.init) }
     func travel(_ redo: Bool) throws {
         // Verification can replay the whole history without a single window event.
-        if lib.catalogue.saves.paused { _ = try lib.catalogue.afterSaves() }
+        if lib.project.saves.paused { _ = try lib.project.afterSaves() }
         let current = try state()
         if redo { undo.redo() } else { undo.undo() }
         let expected = redo ? future.popLast() : past.popLast()
@@ -97,21 +97,21 @@ private enum Action: CaseIterable {
         SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined()
     }
     func contents(_ folder: URL) throws -> [URL] {
-        // Enumeration can expand /var to /private/var. Keep the catalogue spelling.
+        // Enumeration can expand /var to /private/var. Keep the project spelling.
         try fm.contentsOfDirectory(atPath: folder.path).map { folder.appending(path: $0) }
     }
     func verify() throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let expected = try encoder.encode(lib.photos)
-        guard try encoder.encode(lib.catalogue.savedPhotos()) == expected else { throw Failure("Unsaved changes") }
+        guard try encoder.encode(lib.project.savedPhotos()) == expected else { throw Failure("Unsaved changes") }
         let count = past.count
         while undo.canUndo { try travel(false) }
         guard past.isEmpty else { throw Failure("Missing Undo") }
         for _ in 0..<count { try travel(true) }
         guard undo.canRedo == !future.isEmpty else { throw Failure("Missing Redo") }
-        _ = try lib.catalogue.afterSaves()
-        let db = try Catalogue.fixture(at: project)
+        _ = try lib.project.afterSaves()
+        let db = try Project.fixture(at: project)
         guard try encoder.encode(db.savedPhotos()) == expected, try db.trackedFolders() == [drive],
               Set(lib.photos.map(\.id)).count == lib.photos.count,
               lib.photos.allSatisfy({ files[$0.url] == $0.digest }) else { throw Failure("Catalogue mismatch") }
@@ -143,7 +143,7 @@ private enum Action: CaseIterable {
     var history = [String]()
     do {
         for step in 1...40 {
-            if lib.catalogue.saves.paused { _ = try lib.catalogue.afterSaves() }
+            if lib.project.saves.paused { _ = try lib.project.afterSaves() }
             let before = try state()
             // Nobody can choose a photo that a closed stack hides.
             let all = Array(lib.visible)
@@ -279,7 +279,7 @@ private enum Action: CaseIterable {
                     let library = lib
                     Task { [selection, options] in
                         do {
-                            result = .success(try await library.worker.prepareExport(selection, catalogue: library.photos,
+                            result = .success(try await library.worker.prepareExport(selection, project: library.photos,
                                 folder: output, options: options) { file in
                                     try FileManager.default.moveItem(at: file, to: trash.appending(path: UUID().uuidString))
                                 })
@@ -310,7 +310,7 @@ private enum Action: CaseIterable {
                 let next = photo.url.deletingLastPathComponent().appending(path: "Moved-\(step).\(photo.url.pathExtension)")
                 try fm.moveItem(at: photo.url, to: next)
                 files[next] = files.removeValue(forKey: photo.url)
-                lib.applyRelinks([photo.url: try lib.catalogue.relinkForCheck(photo, to: next)])
+                lib.applyRelinks([photo.url: try lib.project.relinkForCheck(photo, to: next)])
             case .offline:
                 let offline = root.appending(path: "Offline")
                 try fm.moveItem(at: drive, to: offline)
@@ -330,7 +330,7 @@ private enum Action: CaseIterable {
                 undo.removeAllActions()
                 past.removeAll()
                 future.removeAll()
-                lib = try Library(catalogue: Catalogue.fixture(at: project))
+                lib = try Library(project: Project.fixture(at: project))
                 lib.undo = undo
                 guard try state() == before else { throw Failure("Reopen") }
             }

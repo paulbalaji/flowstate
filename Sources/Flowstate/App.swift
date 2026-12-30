@@ -11,7 +11,7 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
 @_cdecl("sg_macos_run")
 @MainActor public func runMacHost() {
     let variables = ProcessInfo.processInfo.environment
-    // A command written for the old name must not open the user's catalogue.
+    // A command written for the old name must not open the user's project.
     for name in ["HOME", "BACKGROUND"] where variables["FLOWSTATE_\(name)"] == nil && variables["SILVERGRAIN_\(name)"] != nil { // old name
         print("Use FLOWSTATE_\(name) instead of SILVERGRAIN_\(name).") // old name
         exit(1)
@@ -148,16 +148,16 @@ struct Flowstate: App {
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
                 }
             } else if workspace?.error != nil || library?.sheet == .classicImport || library?.presetTrial != nil
-                        || (library?.catalogue.saves.paused == true && library?.editingText == false) {
+                        || (library?.project.saves.paused == true && library?.editingText == false) {
                 CommandGroup(replacing: .undoRedo) {
                     Button("Undo") {}.keyboardShortcut("z").disabled(true)
                     Button("Redo") {}.keyboardShortcut("z", modifiers: [.command, .shift]).disabled(true)
                 }
-            } else if let library, let wait = library.catalogueWait, !library.editingText,
-               library.waitsForCatalogue(redo: false) || library.waitsForCatalogue(redo: true) {
+            } else if let library, let wait = library.projectWait, !library.editingText,
+               library.waitsForProject(redo: false) || library.waitsForProject(redo: true) {
                 CommandGroup(replacing: .undoRedo) {
                     ForEach([false, true], id: \.self) { redo in
-                        let blocked = library.waitsForCatalogue(redo: redo)
+                        let blocked = library.waitsForProject(redo: redo)
                         let available = redo ? library.undo?.canRedo : library.undo?.canUndo
                         Button((redo ? "Redo" : "Undo") + (blocked ? " · " + wait : "")) {
                             if redo { library.undo?.redo() } else { library.undo?.undo() }
@@ -276,8 +276,8 @@ struct Flowstate: App {
 
 // Capture only the workspace. Preset discovery, volume monitoring and project
 // restoration belong to the live window and never run for documentation.
-@MainActor package func previewWorkspace(catalogue: Catalogue, develop: Bool) throws -> some View {
-    let library = try Library(catalogue: catalogue)
+@MainActor package func previewWorkspace(project: Project, develop: Bool) throws -> some View {
+    let library = try Library(project: project)
     library.thumbnail = 182
     if develop { library.send(.develop) }
     else if let root = library.folderRows.first, root.hasChildren {
@@ -377,7 +377,7 @@ struct Workspace: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if state.full || lib.comparison != nil || lib.onTransferPage || lib.presetTrial != nil, let notice = lib.catalogue.saves.notice {
+            if state.full || lib.comparison != nil || lib.onTransferPage || lib.presetTrial != nil, let notice = lib.project.saves.notice {
                 Text(notice).font(.system(size: Style.small)).padding(6)
                     .modifier(PanelSurface(kind: .floating)).padding(choice.panelGap).allowsHitTesting(false)
             }
@@ -419,7 +419,7 @@ struct Workspace: View {
             guard !projects.opening else { return }
             let kept = lib.keepEverything()
             Task { [openWindow] in
-                if kept { try? await lib.catalogue.saves.drain() }
+                if kept { try? await lib.project.saves.drain() }
                 if projects.library === lib, !kept || lib.saveFailure != nil { openWindow(id: "main") }
             }
         }
@@ -626,7 +626,7 @@ struct Workspace: View {
                 if state.inspector, !state.full, let photo = lib.active {
                     DraftContent {
                         Inspector(lib: lib, photo: photo)
-                            .disabled(lib.catalogue.saves.paused)
+                            .disabled(lib.project.saves.paused)
                             .environment(\.activeAdjustment, adjustment?.name)
                     }
                         .environment(\.targetAdjustment, { name, value, range, digits in
@@ -815,7 +815,7 @@ struct Workspace: View {
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
-            if let notice = lib.catalogue.saves.notice {
+            if let notice = lib.project.saves.notice {
                 Text(notice).fixedSize()
             } else if lib.exportProgress == nil, lib.progressMessage != "Ready" {
                 Text(lib.progressMessage).lineLimit(1).help(lib.progressMessage).layoutPriority(1)
@@ -1261,10 +1261,10 @@ struct Workspace: View {
                 focusPhoto()
                 undoCancels = true
             } else if !event.isARepeat { undoCancels = false }
-            if undoCancels || lib.catalogue.saves.paused { return true }
+            if undoCancels || lib.project.saves.paused { return true }
             // The menu gets its Undo back a moment after Try closes. A key in between would be lost.
             if lib.appliedTrial != nil, !lib.presenting, !event.modifierFlags.contains(.shift),
-               let undo = lib.undo, undo.canUndo, lib.catalogueWait == nil {
+               let undo = lib.undo, undo.canUndo, lib.projectWait == nil {
                 undo.undo()
                 return true
             }

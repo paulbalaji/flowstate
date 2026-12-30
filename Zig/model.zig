@@ -208,7 +208,7 @@ const Model = struct {
     }
 };
 
-// A catalogue can identify a camera and a container without mounting the
+// A project can identify a camera and a container without mounting the
 // drive. Only the decoder can verify compression, crop and file integrity.
 export fn sg_camera_tuned(camera: [*:0]const u8, format: [*:0]const u8) bool {
     return @import("camera_profiles.zig").find(std.mem.span(camera), std.mem.span(format)) != null;
@@ -241,7 +241,7 @@ export fn sg_model_mark(m: *Model, slot: usize, rating: i64, flag: u8) u64 {
     photo.row.flag = flag;
     return photo.id;
 }
-// Compact in catalogue order. Surviving photos keep their session IDs, so
+// Compact in project order. Surviving photos keep their session IDs, so
 // earlier undo actions and edits still resolve after another photo is removed.
 export fn sg_model_remove(m: *Model, slots: [*]const usize, count: usize) void {
     m.dirty_groups = true;

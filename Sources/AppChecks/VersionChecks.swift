@@ -4,15 +4,15 @@ import Foundation
 
 @MainActor func checkVersions(_ root: URL) throws {
     let cache = root.appending(path: "Versions")
-    let catalogue = try Catalogue.fixture(at: cache)
+    let project = try Project.fixture(at: cache)
     let url = cache.appending(path: "Wedding.jpg"), bytes = Data([3, 2, 1])
     var photo = try workspacePhoto(url, bytes: bytes)
     photo.edits.exposure = 1
     photo.edits.grainType = .nightColour
     photo.editKeywords("Dress", replacing: [])
     let raw = try workspacePhoto(cache.appending(path: "Wedding.DNG"), bytes: Data([4]))
-    try catalogue.save([photo, raw])
-    let library = try Library(catalogue: catalogue)
+    try project.save([photo, raw])
+    let library = try Library(project: project)
     let undo = UndoManager()
     undo.groupsByEvent = false
     library.undo = undo
@@ -32,7 +32,7 @@ import Foundation
     library.ingest([url], destination: nil, photographer: "")
     try step { library.change { $0.rating = 4; $0.flag = .pick } }
     undo.undo()
-    guard library.active?.rating == 0, library.active?.flag == Flag.none, library.waitsForCatalogue(redo: false) else {
+    guard library.active?.rating == 0, library.active?.flag == Flag.none, library.waitsForProject(redo: false) else {
         throw Failure("Could not undo marks during Add")
     }
     undo.undo()
@@ -43,15 +43,15 @@ import Foundation
     library.cancelPresentation()
     adding.cancel()
     try waitForJob(library, "Cancelled Add did not end")
-    let kept = try catalogue.savedPhotos()
+    let kept = try project.savedPhotos()
     guard kept.count == 3, kept.last?.id == copy.id, kept.last?.rating == 0, kept.last?.flag == Flag.none else {
         throw Failure("Undo during Add did not preserve the unmarked copy")
     }
     undo.undo()
-    guard library.unavailableCount == 1, try catalogue.savedPhotos().count == 2 else { throw Failure("Undo virtual copy") }
+    guard library.unavailableCount == 1, try project.savedPhotos().count == 2 else { throw Failure("Undo virtual copy") }
     library.sheet = .export
     undo.redo()
-    guard try catalogue.savedPhotos().count == 2 else { throw Failure("Redo added a copy during export confirmation") }
+    guard try project.savedPhotos().count == 2 else { throw Failure("Redo added a copy during export confirmation") }
     library.cancelPresentation()
     library.sheet = nil
     undo.redo()
@@ -88,9 +88,9 @@ import Foundation
     guard let snapshot = library.active?.snapshots?.first, !snapshot.name.isEmpty else { throw Failure("Missing snapshot") }
     try step { library.beginSnapshot(snapshot); library.saveSnapshot("Delivered") }
     try step { library.monochrome() }
-    _ = try catalogue.afterSaves()
+    _ = try project.afterSaves()
     guard let mono = library.active?.edits, mono.profile.isMonochrome, !library.photos[0].edits.profile.isMonochrome,
-          let saved = try Catalogue.fixture(at: cache).load().last, saved.snapshots?.first?.name == "Delivered",
+          let saved = try Project.fixture(at: cache).load().last, saved.snapshots?.first?.name == "Delivered",
           saved.snapshots?.first?.edits == photo.edits,
           saved.keywords == ["Bride"], saved.rating == 5, saved.flag == .pick else { throw Failure("Reopening versions") }
     library.selected = [copy.id, raw.id]
@@ -100,7 +100,7 @@ import Foundation
     undo.undo()
     guard library.active?.edits == mono else { throw Failure("Snapshot Undo") }
     try step { library.deleteSnapshot(snapshot) }
-    guard try catalogue.savedPhotos().last?.snapshots == nil else { throw Failure("Snapshot returned after deletion") }
+    guard try project.savedPhotos().last?.snapshots == nil else { throw Failure("Snapshot returned after deletion") }
     undo.undo()
     try step { library.resetBasic(.tone) }
     guard library.active?.edits.exposure == 0, library.photos[0].edits.exposure == 1 else { throw Failure("Reset copy") }
@@ -135,7 +135,7 @@ import Foundation
     }
     let history = library.history(copy.id)
     try step { library.askToRemove(); library.confirmRemoval() }
-    guard try catalogue.savedPhotos().map(\.id) == [photo.id, raw.id], try Data(contentsOf: url) == bytes else {
+    guard try project.savedPhotos().map(\.id) == [photo.id, raw.id], try Data(contentsOf: url) == bytes else {
         throw Failure("Copy removal affected original")
     }
     undo.undo()
@@ -148,11 +148,11 @@ import Foundation
     library.askToRemove()
     guard library.sheetSelection.count == 2 else { throw Failure("Missing family in confirmation") }
     try step { library.confirmRemoval() }
-    guard try catalogue.savedPhotos().map(\.id) == [raw.id], try Data(contentsOf: url) == bytes else {
+    guard try project.savedPhotos().map(\.id) == [raw.id], try Data(contentsOf: url) == bytes else {
         throw Failure("Original removal affected a file or left an orphan")
     }
     undo.undo()
-    guard try catalogue.savedPhotos().count == 3, library.photos.last?.snapshots?.first?.id == snapshot.id else {
+    guard try project.savedPhotos().count == 3, library.photos.last?.snapshots?.first?.id == snapshot.id else {
         throw Failure("Undo family removal")
     }
 }
@@ -164,13 +164,13 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     let file = drive.appending(path: "Proof.png")
     try FileManager.default.createDirectory(at: drive, withIntermediateDirectories: false)
     try portraitPNG.write(to: file)
-    let db = try Catalogue.fixture(at: root.appending(path: "Offline edits"))
+    let db = try Project.fixture(at: root.appending(path: "Offline edits"))
     var source = try workspacePhoto(root.appending(path: "Source.png"), bytes: portraitPNG)
     try portraitPNG.write(to: source.url)
     let other = source.copyVersion()
     source.edits.exposure = -1
     try db.save([source, other])
-    let lib = try Library(catalogue: db)
+    let lib = try Library(project: db)
     lib.ingest([file], destination: nil, photographer: "")
     defer { lib.stopMonitoring() }
     try waitForJob(lib, "Offline fixture did not finish importing")
@@ -253,13 +253,13 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
 
 @MainActor func checkRestoration(_ root: URL) throws {
     let bytes = portraitPNG
-    // A catalogue saved with just a virtual copy must still allow removal and Undo.
-    let db = try Catalogue.fixture(at: root.appending(path: "Orphan"))
+    // A project saved with just a virtual copy must still allow removal and Undo.
+    let db = try Project.fixture(at: root.appending(path: "Orphan"))
     let file = root.appending(path: "Orphan.png")
     try bytes.write(to: file)
     let copy = try workspacePhoto(file, bytes: bytes).copyVersion()
     try db.save([copy])
-    let library = try Library(catalogue: db)
+    let library = try Library(project: db)
     let history = UndoManager()
     history.groupsByEvent = false
     library.undo = history
@@ -283,7 +283,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     }
     for (same, renamed) in [(true, false), (true, true), (false, false)] {
         let folder = root.appending(path: UUID().uuidString)
-        let catalogue = try Catalogue.fixture(at: folder)
+        let project = try Project.fixture(at: folder)
         let file = folder.appending(path: "portrait.png")
         try bytes.write(to: file)
         var original = try workspacePhoto(file, bytes: same ? bytes : Data([1]))
@@ -293,8 +293,8 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
         var second = original.copyVersion()
         second.editKeywords("Proof", replacing: [])
         let family = [original, first, second]
-        try catalogue.save(family)
-        let lib = try Library(catalogue: catalogue)
+        try project.save(family)
+        let lib = try Library(project: project)
         let undo = UndoManager()
         undo.groupsByEvent = false
         lib.undo = undo
@@ -313,7 +313,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
         guard lib.visible.map(\.id) == [second.id] else { throw Failure("Search followed the removed row") }
         lib.clearFilters()
         undo.undo()
-        guard lib.visible.map(\.id) == family.map(\.id), try catalogue.savedPhotos().map(\.id) == family.map(\.id) else {
+        guard lib.visible.map(\.id) == family.map(\.id), try project.savedPhotos().map(\.id) == family.map(\.id) else {
             throw Failure("Undo changed the export order")
         }
         if !same { remove(first) }
@@ -325,7 +325,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
         guard lib.photos.count == 1 else { throw Failure("Reimport: \(lib.status)") }
         undo.undo()
         if same {
-            for photos in [lib.photos, try catalogue.savedPhotos()] {
+            for photos in [lib.photos, try project.savedPhotos()] {
                 guard photos.map(\.virtualCopy) == family.map(\.virtualCopy), photos.allSatisfy({ $0.url == imported }),
                       photos[0].edits.exposure == 2,
                       photos[1].snapshots?.first?.id == first.snapshots?.first?.id else {
@@ -336,7 +336,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
             for attempt in 0..<2 {
                 if attempt == 1 { undo.undo() }
                 guard lib.error == "A different photo now uses this filename. Move it before trying Undo again.",
-                      lib.photos.count == 1, lib.photos[0].digest != original.digest, try catalogue.savedPhotos().count == 1 else {
+                      lib.photos.count == 1, lib.photos[0].digest != original.digest, try project.savedPhotos().count == 1 else {
                     throw Failure("Undo attached edits to a different original")
                 }
                 lib.cancelPresentation()
@@ -348,20 +348,20 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
 
 @MainActor func checkFindOriginal(_ root: URL) throws {
     let home = root.appending(path: "Find Original")
-    let catalogue = try Catalogue.fixture(at: home)
+    let project = try Project.fixture(at: home)
     let url = home.appending(path: "Portrait.png")
     let bytes = portraitPNG
     try bytes.write(to: url)
     let original = try workspacePhoto(url, bytes: bytes)
     var copy = original.copyVersion()
     copy.edits.exposure = 1
-    try catalogue.save([original, copy])
-    let library = try Library(catalogue: catalogue)
+    try project.save([original, copy])
+    let library = try Library(project: project)
     let options = ExportOptions()
     let plan = try options.plan([copy])[0]
     let renamed = home.appending(path: "From client.jpg")
     library.run {
-        let result = try await library.worker.deliver(plan, folder: home, options: options, journal: Catalogue.Journal(catalogue))
+        let result = try await library.worker.deliver(plan, folder: home, options: options, journal: Project.Journal(project))
         guard let file = result.written.first else { throw Failure("Export failed. \(result.failed)") }
         try FileManager.default.moveItem(at: file, to: renamed)
     }
@@ -386,12 +386,12 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
         undo.beginUndoGrouping()
         library.recover(hit, asCopy: asCopy)
         undo.endUndoGrouping()
-        let saved = try catalogue.savedPhotos()
+        let saved = try project.savedPhotos()
         guard saved[1].edits.exposure == -1, saved[0].edits == original.edits,
               asCopy ? saved.count == 3 && saved.last?.edits == copy.edits : saved[1].snapshots?.first?.edits == copy.edits
         else { throw Failure("Lost a version while recovering an export") }
         undo.undo()
-        let prior = try catalogue.savedPhotos()
+        let prior = try project.savedPhotos()
         guard prior.count == 2, prior[1].snapshots == nil, prior[1].edits.exposure == -1,
               try Data(contentsOf: url) == bytes else { throw Failure("Undo failed to preserve the original and its edit") }
     }
@@ -401,7 +401,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     let folder = root.appending(path: "Position")
     let file = folder.appending(path: "Trip.flowstate")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let db = try Catalogue.project(file, cache: root, create: true)
+    let db = try Project.open(file, cache: root, create: true)
     var photos = try (0..<5).map { index in
         var photo = try workspacePhoto(folder.appending(path: "frame-\(index).jpg"), bytes: Data([UInt8(index)]))
         photo.rating = 4
@@ -409,7 +409,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     }
     let copy = photos[2].copyVersion()
     try db.save(photos + [copy])
-    let lib = try Library(catalogue: db)
+    let lib = try Library(project: db)
     lib.scope = .folder(folder.path)
     lib.includeSubfolders = false
     lib.ordering = .rating
@@ -421,7 +421,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
     lib.autoSync = true
     lib.savePosition()
     lib.select(photos[1])
-    func reopen() throws -> Library { try Library(catalogue: Catalogue.project(file, cache: root)) }
+    func reopen() throws -> Library { try Library(project: Project.open(file, cache: root)) }
     let restored = try reopen()
     guard restored.scope == lib.scope, !restored.includeSubfolders, restored.filter == lib.filter,
           restored.ordering == .rating, restored.current == copy.id, restored.selected == [copy.id],
@@ -443,7 +443,7 @@ private let portraitPNG = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABC
         throw Failure("A hidden photo opened the wrong edit")
     }
     guard filtered.selected == [photos[4].id], filtered.cull(.rate(5, advance: false)),
-          try filtered.catalogue.savedPhotos().map(\.rating) == [4, 4, 4, 1, 5] else {
+          try filtered.project.savedPhotos().map(\.rating) == [4, 4, 4, 1, 5] else {
         throw Failure("Rating after reopen changed a hidden photo")
     }
     print("PASS rating after reopen changes only the visible neighbour")

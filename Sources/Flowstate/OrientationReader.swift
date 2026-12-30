@@ -2,7 +2,7 @@ import Foundation
 import Grain
 import os
 
-/// Catalogues from before 0.4.0 don't say which way up their photos are. Asks the originals in the background,
+/// Projects from before 0.4.0 don't say which way up their photos are. Asks the originals in the background,
 /// one after the other on each drive, so a drive that no longer answers holds back only its own photos.
 final class OrientationReader: Sendable {
     /// By drive, the next one last. No entry once a drive has nothing left to do.

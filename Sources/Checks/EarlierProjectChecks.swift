@@ -34,7 +34,7 @@ extension Checks {
             let source = home.appending(path: "Catalogue.sqlite"), kept = home.appending(path: "Kept")
             let project = folder.appending(path: "Photos.flowstate"), backup = folder.appending(path: "Photos Backup.flowstate")
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-            try Catalogue.fixture(at: home).save(photos)
+            try Project.fixture(at: home).save(photos)
             try manager.moveItem(at: home.appending(path: "Shoot.flowstate"), to: source)
             try run(source, "PRAGMA application_id=0")
             try manager.copyItem(at: source, to: kept)
@@ -72,8 +72,8 @@ extension Checks {
                            ProjectList.look(for: records[0]) == ProjectIdentity(at: project).map {
                     .ready(project.resolvingSymlinksInPath(), $0)
                 }, "\(label) lists Photos once")
-                let current = try Catalogue.project(project, cache: home).load()
-                for (read, expected) in [(current, edited ?? photos), (try Catalogue.read(backup, cache: home), photos)] {
+                let current = try Project.open(project, cache: home).load()
+                for (read, expected) in [(current, edited ?? photos), (try Project.read(backup, cache: home), photos)] {
                     try expect(read.map(\.url) == expected.map(\.url) && read.map(\.rating) == expected.map(\.rating) && read.map(\.edits) == expected.map(\.edits),
                                "\(label) keeps every edit and rating")
                 }
@@ -104,7 +104,7 @@ extension Checks {
                 var edited = photos
                 edited[0].edits.exposure = 2
                 edited[0].rating = 5
-                try Catalogue.project(project, cache: home).save(edited)
+                try Project.open(project, cache: home).save(edited)
                 try expect(start(), "the next start retries the flush")
                 try moved("a move after a failed flush", edited: edited)
             } else if step == "0.9.0" {
@@ -136,7 +136,7 @@ extension Checks {
                 let inPlace = step == "in place"
                 if inPlace { try Data([0]).write(to: URL(fileURLWithPath: source.path + "-shm")) }
                 let incoming = home.appending(path: "Restoring")
-                try Catalogue.fixture(at: home).save([photos[0]])
+                try Project.fixture(at: home).save([photos[0]])
                 try manager.moveItem(at: home.appending(path: "Shoot.flowstate"), to: incoming)
                 try run(incoming, "PRAGMA application_id=0")
                 let bytes = try Data(contentsOf: incoming)

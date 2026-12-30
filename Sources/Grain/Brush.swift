@@ -35,8 +35,8 @@ extension MaskRecord {
         guard let set = try? MaskSet(self), !set.newer else { return }
         var restored: OpaquePointer?
         defer { withExtendedLifetime(set) {} }
-        guard sg_catalogue_brushes(db, set.handle, &restored) == 0 else {
-            brushFailure = String(cString: sg_catalogue_error(db))
+        guard sg_project_brushes(db, set.handle, &restored) == 0 else {
+            brushFailure = String(cString: sg_project_error(db))
             return
         }
         book = restored.map(BrushBook.init)

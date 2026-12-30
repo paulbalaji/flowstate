@@ -10,7 +10,7 @@ extension Checks {
         let cache = folder.appending(path: "Fresh previews")
         try manager.createDirectory(at: originals, withIntermediateDirectories: true)
         defer { try? manager.removeItem(at: folder) }
-        let library = try Catalogue.fixture(at: folder.appending(path: "Source"))
+        let library = try Project.fixture(at: folder.appending(path: "Source"))
         let source = originals.appending(path: "frame.jpg")
         try fixture(at: source, stripes: true)
         var master = try await Imaging(previews: library.previews).ingest(source)
@@ -31,7 +31,7 @@ extension Checks {
         try await expectError("tracking rejects non-file URLs") {
             try library.saveTrackedFolders([URL(string: "https://example.invalid/photos")!])
         }
-        try expect(try Catalogue.fixture(at: folder.appending(path: "Source")).trackedFolders() == tracked,
+        try expect(try Project.fixture(at: folder.appending(path: "Source")).trackedFolders() == tracked,
                    "tracked folders preserve order and offline paths on reopen")
         try library.save([master, copy])
         try library.saveFilters(filters)
@@ -47,7 +47,7 @@ extension Checks {
         try library.save([newer])
         try library.saveFilters([])
         try library.saveTrackedFolders([])
-        let project = try Catalogue.project(snapshot, cache: cache)
+        let project = try Project.open(snapshot, cache: cache)
         try expect(try project.trackedFolders() == tracked && library.trackedFolders().isEmpty,
                    "clearing tracked folders leaves the backup unchanged")
         try expect(try project.load().first?.rating == 5 && project.savedFilters() == filters,
@@ -59,10 +59,10 @@ extension Checks {
         try project.save([newer])
         let bytes = try Data(contentsOf: backup)
         let restored = folder.appending(path: "Recovered.flowstate")
-        try await Catalogue.restore(from: backup, to: restored)
-        let recovered = try Catalogue.project(restored, cache: cache)
+        try await Project.restore(from: backup, to: restored)
+        let recovered = try Project.open(restored, cache: cache)
         try expect(try recovered.trackedFolders() == tracked &&
-                   Catalogue.project(snapshot, cache: cache).trackedFolders() == [originals],
+                   Project.open(snapshot, cache: cache).trackedFolders() == [originals],
                    "restored folder roots are independent of the live project")
         let photos = try recovered.load()
         try expect(photos.map(\.id) == [master.id, copy.id] && photos.map(\.edits) == [master.edits, copy.edits]
@@ -78,7 +78,7 @@ extension Checks {
 
         try await expectError("backup refuses existing destination") { try await project.backup(to: backup) }
         try await expectError("restore refuses existing destination") {
-            try await Catalogue.restore(from: snapshot, to: backup)
+            try await Project.restore(from: snapshot, to: backup)
         }
         try expect(try Data(contentsOf: backup) == bytes, "collisions preserve the existing backup")
         let target = folder.appending(path: "New.flowstate")
@@ -86,7 +86,7 @@ extension Checks {
         let sentinel = Data("unrelated".utf8)
         try sentinel.write(to: wal)
         try await expectError("restore refuses an orphaned destination WAL") {
-            try await Catalogue.restore(from: backup, to: target)
+            try await Project.restore(from: backup, to: target)
         }
         try expect(try !manager.fileExists(atPath: target.path) && Data(contentsOf: wal) == sentinel,
                    "rejected restore leaves the orphaned WAL intact")
@@ -106,7 +106,7 @@ extension Checks {
         let damaged = folder.appending(path: "Damaged.flowstate")
         try bytes.prefix(bytes.count / 2).write(to: damaged)
         try await expectError("restore rejects truncated database") {
-            try await Catalogue.restore(from: damaged, to: target)
+            try await Project.restore(from: damaged, to: target)
         }
         for (problem, sql) in [("unrelated application ID", "PRAGMA application_id = 123"),
                                ("mismatched photo identity", "UPDATE photos SET path = path || '-other'"),
@@ -118,7 +118,7 @@ extension Checks {
             try modifyBackup(damaged, sql)
             let original = try Data(contentsOf: damaged)
             try await expectError("restore rejects \(problem)") {
-                try await Catalogue.restore(from: damaged, to: target)
+                try await Project.restore(from: damaged, to: target)
             }
             try expect(try !manager.fileExists(atPath: target.path) && Data(contentsOf: damaged) == original,
                        "failed restore leaves source untouched and destination vacant")
@@ -128,20 +128,20 @@ extension Checks {
         try bytes.write(to: old)
         try modifyBackup(old, "DROP TABLE saved_filters; DROP TABLE catalogue_metadata; DROP TABLE exports; DROP TABLE export_values")
         let legacy = try Data(contentsOf: old)
-        try await Catalogue.restore(from: old, to: target)
-        let migrated = try Catalogue.project(target, cache: cache)
+        try await Project.restore(from: old, to: target)
+        let migrated = try Project.open(target, cache: cache)
         try expect(try migrated.load().map(\.edits) == [master.edits, copy.edits] &&
                    migrated.savedFilters().isEmpty && migrated.trackedFolders().isEmpty && Data(contentsOf: old) == legacy,
                    "restore adds missing settings only in the new destination")
         try migrated.saveTrackedFolders(tracked)
-        try expect(try Catalogue.project(target, cache: cache).trackedFolders() == tracked,
+        try expect(try Project.open(target, cache: cache).trackedFolders() == tracked,
                    "a restored older project can save tracked folders")
-        try expect(try Catalogue.project(old, cache: cache).trackedFolders().isEmpty,
+        try expect(try Project.open(old, cache: cache).trackedFolders().isEmpty,
                    "an older project can also open directly without tracked folders")
 
         let backups = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent.hasPrefix("Older before v\(Rendering.current) ") }
-        try expect(try backups.count == 1 && Catalogue.project(backups[0], cache: cache).load().map(\.edits) ==
+        try expect(try backups.count == 1 && Project.open(backups[0], cache: cache).load().map(\.edits) ==
                    [master.edits, copy.edits], "adding export records keeps a recoverable copy of the previous catalogue")
 
         try manager.moveItem(at: snapshot, to: folder.appending(path: "Moved.flowstate"))

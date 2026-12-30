@@ -33,7 +33,7 @@ struct Sidebar: View {
         }
     }
 
-    /// The first group needs no heading. It is the whole catalogue and what was flagged in it.
+    /// The first group needs no heading. It is the whole project and what was flagged in it.
     private var places: some View {
         VStack(spacing: 0) {
             review("Review new photos", count: lib.newPhotos.count, action: lib.reviewNewPhotos)

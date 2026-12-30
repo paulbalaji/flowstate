@@ -4,9 +4,9 @@ import ImageIO
 import Metal
 
 extension BrushSession {
-    @discardableResult func lift(in catalogue: Catalogue) throws -> Photo {
+    @discardableResult func lift(in project: Project) throws -> Photo {
         let photo = try lift()
-        try catalogue.save([photo])
+        try project.save([photo])
         return photo
     }
 }
@@ -18,7 +18,7 @@ extension Checks {
     // Run only in the child. The parent kills it inside the UPDATE trigger.
     @MainActor static func brushCrash() async throws {
         let folder = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
-        let library = try Catalogue.project(folder.appending(path: "Paint.flowstate"), cache: folder)
+        let library = try Project.open(folder.appending(path: "Paint.flowstate"), cache: folder)
         let photo = try library.load()[0]
         let brush = try await Imaging(previews: folder).brush(photo, target: .paint(0, 0))
         try brush.down(tip)
@@ -88,16 +88,16 @@ extension Checks {
         let engine = Imaging(previews: folder)
         try fixture(at: source, stripes: false)
         let original = try await engine.ingest(source)
-        try Catalogue.project(file, cache: folder, create: true, rendering: 4).save([original])
+        try Project.open(file, cache: folder, create: true, rendering: 4).save([original])
         try run(file, #"UPDATE photos SET rendering='{"version":4}'"#)
-        let library = try Catalogue.project(file, cache: folder)
+        let library = try Project.open(file, cache: folder)
         var photo = try library.loadUpdated()[0]
         let backup = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .first { $0.lastPathComponent.hasPrefix("Paint before v") }!
         let schema = "SELECT count(*) FROM sqlite_schema WHERE name='brush_nodes'"
         try expect(try text(backup, schema) == "0" && text(file, schema) == "1", "brush upgrade leaves the version 4 backup unchanged")
         do {
-            _ = try Catalogue.project(file, cache: folder, rendering: 4)
+            _ = try Project.open(file, cache: folder, rendering: 4)
             throw Failure("Older build opened the brush catalogue")
         } catch let error as Failure where error.localizedDescription == "Made with a newer version of flowstate. Update to open it." {}
 
@@ -133,7 +133,7 @@ extension Checks {
         }
         child.waitUntilExit()
         try run(file, "DROP TRIGGER pause; DROP TABLE spill")
-        let reopened = try Catalogue.project(file, cache: folder)
+        let reopened = try Project.open(file, cache: folder)
         try expect(try child.terminationReason == .uncaughtSignal && child.terminationStatus == SIGKILL &&
                    reopened.load()[0].edits == photo.edits && text(file, count) == "1", "a killed lift rolls back both the node and the photo")
         let prior = photo
@@ -196,8 +196,8 @@ extension Checks {
             try live.input(CGPoint(x: bounds.width * 0.75, y: bounds.height * 0.25), in: bounds)
             let preview = try live.preview(edge: 0)
             let project = folder.appending(path: "Framed-\(turn).flowstate")
-            try live.lift(in: Catalogue.project(project, cache: folder, create: true))
-            let saved = try Catalogue.project(project, cache: folder).load()[0]
+            try live.lift(in: Project.open(project, cache: folder, create: true))
+            let saved = try Project.open(project, cache: folder).load()[0]
             let result = try await engine.preview(saved, edge: 0)
             let before = try codes(plain), after = try codes(result)
             for (x, y, hit) in [(1, 3, true), (3, 1, true), (1, 1, false), (3, 3, false)] {
@@ -233,14 +233,14 @@ extension Checks {
             try painter.input(CGPoint(x: 100 + i, y: 320), in: size)
             try painter.lift(in: reopened)
         }
-        let last = try Catalogue.project(file, cache: folder).load()[0]
+        let last = try Project.open(file, cache: folder).load()[0]
         let final = try await engine.preview(last, edge: 0)
         try expect(try text(file, count) == "500" && last.edits == painter.photo.edits && codes(final)[(320 * 900 + 250) * 4] < before[b],
                    "500 strokes reopen and replay while a virtual copy and paste share the parent")
         let saved = folder.appending(path: "Backup.flowstate"), recovered = folder.appending(path: "Recovered.flowstate")
         try await reopened.backup(to: saved)
-        try await Catalogue.restore(from: saved, to: recovered)
-        let archive = try Catalogue.project(recovered, cache: folder)
+        try await Project.restore(from: saved, to: recovered)
+        let archive = try Project.open(recovered, cache: folder)
         try expect(try archive.load().map(\.edits) == [last.edits, copy.edits, pasted.edits] && text(recovered, count) == "500",
                    "backup and restore retain every shared brush head")
         photo.edits = Edits()
@@ -263,7 +263,7 @@ extension Checks {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let library = try Catalogue.fixture(at: folder)
+        let library = try Project.fixture(at: folder)
         let source = folder.appending(path: "60MP.jpg")
         let engine = Imaging(previews: folder)
         try fixture(at: source, stripes: true, width: 9504, height: 6336)

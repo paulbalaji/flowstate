@@ -79,9 +79,9 @@ extension Checks {
         let first = try add(twin, to: &projects)
         guard let known = projects[first] else { throw Failure("Lost a project") }
         try manager.removeItem(at: twin)
-        try Catalogue.project(twin, cache: home, create: true).save([sample])
+        try Project.open(twin, cache: home, create: true).save([sample])
         try expect(ProjectList.look(for: known) == .missing, "another file in the same place is not the project")
-        let copied: ()? = try? await Catalogue.backup(known, at: twin, to: copy)
+        let copied: ()? = try? await Project.backup(known, at: twin, to: copy)
         try expect(copied == nil && !manager.fileExists(atPath: copy.path), "Back Up never copies another project")
         let second = try add(twin, to: &projects)
         try expect(second != first && projects[first] == known, "another project in the same place gets its own tile")
@@ -132,7 +132,7 @@ extension Checks {
         let file = folder.appending(path: "Other.flowstate")
         var second = sample.copyVersion()
         second.rating = 4
-        try Catalogue.project(file, cache: cache, create: true).save([sample, second])
+        try Project.open(file, cache: cache, create: true).save([sample, second])
         func state() throws -> [String: [AnyHashable]] {
             try Dictionary(uniqueKeysWithValues: FileManager.default.contentsOfDirectory(atPath: folder.path).map { name in
                 let path = folder.appending(path: name).path
@@ -143,11 +143,11 @@ extension Checks {
         }
         func query(_ sql: String, _ db: OpaquePointer?) throws { guard sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK else { throw Failure(sql) } }
         let plain = try state()
-        let photos = try Catalogue.read(file, cache: cache)
+        let photos = try Project.read(file, cache: cache)
         try expect(try photos.map(\.id) == [sample.id, second.id] && photos[1].rating == 4 && state() == plain, "reading a project that isn't open changes nothing")
         guard let identity = ProjectIdentity(at: file) else { throw Failure("No project") }
         let record = ProjectRecord(file).seen(file, identity), copy = root.appending(path: "Read Only Backup.flowstate")
-        try await Catalogue.backup(record, at: file, to: copy)
+        try await Project.backup(record, at: file, to: copy)
         try expect(try state() == plain && manager.fileExists(atPath: copy.path), "backing up a project that isn't open changes nothing")
 
         // A log that holds photos the file doesn't have yet, then one without its log.
@@ -155,14 +155,14 @@ extension Checks {
         guard sqlite3_open(file.path, &db) == SQLITE_OK else { throw Failure("No project") }
         try query("PRAGMA journal_mode=WAL; UPDATE photos SET record=record", db)
         let logged = try state()
-        try expect(logged.count == 3 && (try? Catalogue.read(file, cache: cache)) == nil, "a project with a write-ahead log is left alone")
+        try expect(logged.count == 3 && (try? Project.read(file, cache: cache)) == nil, "a project with a write-ahead log is left alone")
         try expect(try state() == logged, "the project and its log stay byte for byte the same")
         try query("PRAGMA wal_checkpoint(TRUNCATE)", db)
         sqlite3_close(db)
         // macOS keeps both files after closing.
         for suffix in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: file.path + suffix) }
         let closed = try state()
-        try expect(try closed.count == 1 && (try? Catalogue.read(file, cache: cache)) == nil && state() == closed, "no log is made beside a project")
+        try expect(try closed.count == 1 && (try? Project.read(file, cache: cache)) == nil && state() == closed, "no log is made beside a project")
 
         // Recovery after a crash belongs to whoever opens it.
         let journal = folder.appending(path: "Other.flowstate-journal")
@@ -171,8 +171,8 @@ extension Checks {
         sqlite3_close(db)
         try Data("recovery".utf8).write(to: journal)
         let crashed = try state()
-        let recovered: ()? = try? await Catalogue.backup(record, at: file, to: root.appending(path: "Read Only Crashed.flowstate"))
-        try expect(try (try? Catalogue.read(file, cache: cache)) == nil && recovered == nil && state() == crashed, "a project that needs recovery is left alone, also by Back Up")
+        let recovered: ()? = try? await Project.backup(record, at: file, to: root.appending(path: "Read Only Crashed.flowstate"))
+        try expect(try (try? Project.read(file, cache: cache)) == nil && recovered == nil && state() == crashed, "a project that needs recovery is left alone, also by Back Up")
         try FileManager.default.removeItem(at: folder)
     }
 

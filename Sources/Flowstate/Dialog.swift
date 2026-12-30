@@ -102,7 +102,7 @@ struct Dialog: View {
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
             Button(sheet == .removePhoto ? "Remove" : "Save") {
                 submit(plan)
-            }.buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction).disabled(lib.catalogue.saves.paused || !valid(plan))
+            }.buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction).disabled(lib.project.saves.paused || !valid(plan))
         }
     }
 
@@ -200,7 +200,7 @@ struct Dialog: View {
     }
 
     private func submit(_ plan: TimePlan?) {
-        guard !lib.catalogue.saves.paused, lib.error == nil else { return }
+        guard !lib.project.saves.paused, lib.error == nil else { return }
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         switch sheet {
         case .ingest, .classicImport, .perspective, .statistics, .findOriginals, .copySettings, .syncSettings, .savePreset, .renamePreset, .export: break

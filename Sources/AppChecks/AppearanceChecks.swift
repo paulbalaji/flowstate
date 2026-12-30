@@ -98,9 +98,9 @@ private extension Drawing {
         let muted = try plainPicture(600, 400, colour: NSColor(red: 0.2, green: 0.26, blue: 0.36, alpha: 1), middle: .white), last = folder.appending(path: "dusk.jpg")
         try muted.write(to: last)
         dusk = try workspacePhoto(last, bytes: muted, width: 600, height: 400)
-        let catalogue = try Catalogue.fixture(at: root.appending(path: "Project"))
-        try catalogue.save(photos + [dusk])
-        lib = try Library(catalogue: catalogue)
+        let project = try Project.fixture(at: root.appending(path: "Project"))
+        try project.save(photos + [dusk])
+        lib = try Library(project: project)
         around.option = .none
         let projects = Projects(library: lib)
         // The app's Window requests dark even on a Mac in Light. Native controls follow the window.
@@ -381,7 +381,7 @@ private extension Drawing {
             guard lib.holdingDrag, lib.draft?.edits.exposure == held else { throw Failure("\(appearance.rawValue) lets go of Exposure or moves it from \(held) to \(String(describing: lib.draft?.edits.exposure))") }
         }
         try window.send(.leftMouseUp, at: to)
-        let saved = try lib.catalogue.afterSaves().savedPhotos().first { $0.id == photo.id }?.edits.exposure
+        let saved = try lib.project.afterSaves().savedPhotos().first { $0.id == photo.id }?.edits.exposure
         guard !lib.holdingDrag, saved == held, saved == expected ?? held else { throw Failure("After \(appearance?.rawValue ?? "no switch") Exposure is saved as \(String(describing: saved)), not \(expected ?? held)") }
         expected = saved
         lib.undo?.undo()
@@ -419,7 +419,7 @@ private extension Drawing {
     lib.selected = Set(lib.photos.map(\.id))
     var options = ExportOptions()
     options.format = .tiff
-    lib.export(try result("Export plan") { [options] in try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos, folder: out, options: options) })
+    lib.export(try result("Export plan") { [options] in try await lib.worker.prepareExport(lib.selection, project: lib.photos, folder: out, options: options) })
     // Redrawing on every turn can keep the main actor from even starting the export.
     let choices = WorkspaceAppearance.allCases
     var switches = 0

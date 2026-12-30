@@ -131,9 +131,9 @@ import SwiftUI
             all.append(photo)
         }
     }
-    let catalogue = try Catalogue.fixture(at: folder.appending(path: "Project"))
-    try catalogue.save(all)
-    let lib = try Library(catalogue: catalogue)
+    let project = try Project.fixture(at: folder.appending(path: "Project"))
+    try project.save(all)
+    let lib = try Library(project: project)
     let workspace = Workspace(lib: lib, projects: Projects(library: lib), canvasShade: .constant(Style.canvasShade))
     func calm() { lib.current = dummy.id; lib.selected = [] }
     for photo in tops {

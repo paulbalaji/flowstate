@@ -51,7 +51,7 @@ extension Checks {
         let pending = try await dates.list([jpg])[0]
         let moved = drive.appending(path: "found.jpg")
         try fm.copyItem(at: jpg, to: moved)
-        let db = try Catalogue.fixture(at: folder.appending(path: "Locate"))
+        let db = try Project.fixture(at: folder.appending(path: "Locate"))
         try db.save([photo])
         let previews = ImportPreviews()
         var healthy = [Photo]()
@@ -82,23 +82,23 @@ extension Checks {
             let alias = try await source.ingest(link)
             try fm.removeItem(at: link)
             try fm.createSymbolicLink(at: link, withDestinationURL: target)
-            let selection = Array(healthy.prefix(2)), catalogue = selection + [alias]
-            let db = try Catalogue.fixture(at: folder.appending(path: "Mixed"))
-            try db.save(catalogue)
+            let selection = Array(healthy.prefix(2)), project = selection + [alias]
+            let db = try Project.fixture(at: folder.appending(path: "Mixed"))
+            try db.save(project)
             let blocked = DispatchSemaphore(value: 0)
             PhotoBudget.asking = { if $0.path == drive.path { blocked.wait() } }
             defer { PhotoBudget.asking = { _ in }; blocked.signal() }
             try await finishes("export from a mixed project") {
-                let batch = try await source.prepareExport(selection, catalogue: catalogue, folder: output, options: ExportOptions())
-                let reports = try await source.export(batch, journal: Catalogue.Journal(db))
+                let batch = try await source.prepareExport(selection, project: project, folder: output, options: ExportOptions())
+                let reports = try await source.export(batch, journal: Project.Journal(db))
                 try expect(reports.flatMap(\.written).count == 2, "Skip leaves an unrelated drive asleep")
             }
             var options = ExportOptions()
             options.prefix = "Print"
             options.conflict = .replace
             func replace() async throws -> [DeliveryReport] {
-                let batch = try await source.prepareExport(selection, catalogue: catalogue, folder: output, options: options)
-                return try await source.export(batch, journal: Catalogue.Journal(db))
+                let batch = try await source.prepareExport(selection, project: project, folder: output, options: options)
+                return try await source.export(batch, journal: Project.Journal(db))
             }
             let job = Task { try await replace() }
             try await finishes("checking a possible link") {
@@ -124,7 +124,7 @@ extension Checks {
             try fm.removeItem(at: target)
             for policy in [ExportConflict.skip, .number, .replace] {
                 options.conflict = policy
-                let batch = try await source.prepareExport([selection[0]], catalogue: [missing], folder: output, options: options)
+                let batch = try await source.prepareExport([selection[0]], project: [missing], folder: output, options: options)
                 let report = try await source.export(batch)[0]
                 try expect(!fm.fileExists(atPath: target.path) && (policy != .number || report.written.count == 1),
                            "a missing original keeps its name through a folder alias for \(policy)")
@@ -133,7 +133,7 @@ extension Checks {
         func export(_ engine: Imaging, _ item: Photo) async throws -> Bool {
             let output = folder.appending(path: UUID().uuidString)
             try fm.createDirectory(at: output, withIntermediateDirectories: true)
-            let batch = try await engine.prepareExport([item], catalogue: [item], folder: output, options: ExportOptions())
+            let batch = try await engine.prepareExport([item], project: [item], folder: output, options: ExportOptions())
             return try await engine.export(batch).first?.written.count == 1
         }
         PhotoBudget.memoryPressure(true)
@@ -389,7 +389,7 @@ extension Checks {
                 case "Locate":
                     try fm.removeItem(at: jpg)
                     defer { try? fm.copyItem(at: moved, to: jpg) }
-                    let project = try Catalogue.fixture(at: folder.appending(path: UUID().uuidString))
+                    let project = try Project.fixture(at: folder.appending(path: UUID().uuidString))
                     try project.save([photo])
                     ok = try await project.relinkInWorkspace(photo, to: moved).first?.url == moved
                 case "Copy":
@@ -406,7 +406,7 @@ extension Checks {
                 default:
                     let out = folder.appending(path: UUID().uuidString)
                     try fm.createDirectory(at: out, withIntermediateDirectories: true)
-                    let batch = try await v.prepareExport(items, catalogue: items, folder: out, options: ExportOptions())
+                    let batch = try await v.prepareExport(items, project: items, folder: out, options: ExportOptions())
                     ok = try await v.export(batch).flatMap(\.written).count == 20
                 }
                 if delay == .milliseconds(1500), gaps.withLock({ $0 }) == 0 { throw Failure("No data read for \(kind)") }

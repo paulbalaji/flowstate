@@ -12,7 +12,7 @@ extension Checks {
             defer { try? files.removeItem(at: folder) }
             let source = drive.appending(path: name), away = folder.appending(path: "Away")
             if name.hasSuffix("dng") { try noisyDNG.write(to: source) } else { try fixture(at: source, stripes: true) }
-            let library = try Catalogue.project(folder.appending(path: "Tiles.flowstate"), cache: folder, create: true), previews = library.previews
+            let library = try Project.open(folder.appending(path: "Tiles.flowstate"), cache: folder, create: true), previews = library.previews
             func start() -> Imaging { Imaging(previews: previews, alone: { true }) }
             var app = start()
             let batch = try await ImportBatch(engine: app, destination: nil, photographer: "", library: [])
@@ -152,7 +152,7 @@ extension Checks {
         defer { try? files.removeItem(at: folder) }
         let source = folder.appending(path: "brushed.jpg")
         try fixture(at: source, stripes: true)
-        let library = try Catalogue.project(folder.appending(path: "Tiles.flowstate"), cache: folder, create: true)
+        let library = try Project.open(folder.appending(path: "Tiles.flowstate"), cache: folder, create: true)
         let app = Imaging(previews: library.previews, alone: { true })
         var photo = try await app.ingest(source)
         try library.save([photo])
@@ -167,7 +167,7 @@ extension Checks {
 
         // Two projects share the same previews. The one missing its paint opens first.
         let file = folder.appending(path: "Damaged.flowstate")
-        let damaged = try Catalogue.project(file, cache: folder, create: true)
+        let damaged = try Project.open(file, cache: folder, create: true)
         try damaged.save([photo])
         try run(file, "DELETE FROM brush_nodes")
         guard let broken = try damaged.load().first, broken.edits.masks?.maskWarning != nil else { throw Failure("Expected missing paint") }

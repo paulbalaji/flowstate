@@ -59,7 +59,7 @@ package enum TimeCorrection: Sendable {
                                support: result.support, residual: Int(result.residual))
     }
 
-    // The preview and catalogue commit must skip exactly the same frames.
+    // The preview and project commit must skip exactly the same frames.
     package func preview(_ photo: Photo) -> String? {
         let (reset, seconds): (Bool, Int64) = switch self {
         case .shift(let offset): (false, Int64(offset))

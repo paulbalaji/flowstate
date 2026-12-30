@@ -17,14 +17,14 @@ import SwiftUI
 }
 
 @MainActor func checkLocalCopies(_ root: URL) throws {
-    let catalogue = try Catalogue.fixture(at: root.appending(path: "Local settings"))
+    let project = try Project.fixture(at: root.appending(path: "Local settings"))
     let photos = try (0...1).map {
         var photo = try workspacePhoto(root.appending(path: "local-\($0).jpg"), bytes: Data([UInt8($0)]), width: 480, height: 320)
         photo.edits.masks = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0.0857387,0.2\#($0)],"end":[0.5,0.8]}}}]}]}"#)
         return photo
     }
-    try catalogue.save(photos)
-    let lib = try Library(catalogue: catalogue)
+    try project.save(photos)
+    let lib = try Library(project: project)
     lib.select(photos[1])
     lib.send(.develop)
     try repair(lib, at: 0.7, mode: "heal")
@@ -50,16 +50,16 @@ import SwiftUI
     lib.confirmSettings([.heal, .masks])
     lib.select(photos[1])
     lib.paste()
-    guard try catalogue.savedPhotos()[1].edits.repairs?.count == 2 else { throw Failure("Lost or duplicated repairs") }
+    guard try project.savedPhotos()[1].edits.repairs?.count == 2 else { throw Failure("Lost or duplicated repairs") }
     lib.applyPrevious()
-    let reopened = try Library(catalogue: catalogue.afterSaves())
+    let reopened = try Library(project: project.afterSaves())
     reopened.select(photos[0])
     reopened.send(.develop)
     reopened.beginSettings(.copySettings)
     reopened.confirmSettings([.heal, .masks])
     reopened.select(photos[1])
     reopened.paste()
-    let edits = try catalogue.savedPhotos()[1].edits
+    let edits = try project.savedPhotos()[1].edits
     guard edits.repairs?.count == 2, edits == lib.photos[1].edits, try edits.masks.map(MaskSet.init)?.items(width: 480, height: 320).count == 2 else {
         throw Failure("Previous or Paste after reopening added a repair or mask again")
     }
@@ -69,7 +69,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
 
 @MainActor func localLibrary(_ root: URL, count: Int = 2) throws -> Library {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    let catalogue = try Catalogue.fixture(at: root.appending(path: "Project"))
+    let project = try Project.fixture(at: root.appending(path: "Project"))
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 320, bitsPerSample: 8,
         samplesPerPixel: 3, hasAlpha: false, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
         let pixels = bitmap.bitmapData else { throw Failure("No bitmap") }
@@ -81,8 +81,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
         try bytes.write(to: url)
         return try workspacePhoto(url, bytes: bytes, width: 480, height: 320)
     }
-    try catalogue.save(photos)
-    let lib = try Library(catalogue: catalogue)
+    try project.save(photos)
+    let lib = try Library(project: project)
     lib.select(photos[0])
     lib.send(.develop)
     return lib
@@ -108,7 +108,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         do {
             var options = ExportOptions()
             options.conflict = .number
-            batch = .success(try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos, folder: folder, options: options))
+            batch = .success(try await lib.worker.prepareExport(lib.selection, project: lib.photos, folder: folder, options: options))
         } catch { batch = .failure(error) }
     }
     try waitFor("export plan") { batch != nil }
@@ -170,8 +170,8 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let other = try localLibrary(root.appending(path: "Other"))
     guard let preset = presets.scan().presets.first else { throw Failure("Missing personal preset") }
     other.apply(preset)
-    guard try other.catalogue.savedPhotos()[0].edits == saved, other.error == nil else { throw Failure("Incomplete personal preset") }
-    let reopened = try Library(catalogue: lib.catalogue.afterSaves())
+    guard try other.project.savedPhotos()[0].edits == saved, other.error == nil else { throw Failure("Incomplete personal preset") }
+    let reopened = try Library(project: lib.project.afterSaves())
     reopened.select(reopened.photos[0])
     reopened.send(.develop)
     guard let snapshot = reopened.active?.snapshots?.first else { throw Failure("No snapshot") }
@@ -238,7 +238,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     let before = lib.active?.edits
     try paint(lib)
     lib.step(1)
-    guard lib.current == lib.photos[1].id, try lib.catalogue.savedPhotos()[0].edits != before else { throw Failure("Step lost the stroke") }
+    guard lib.current == lib.photos[1].id, try lib.project.savedPhotos()[0].edits != before else { throw Failure("Step lost the stroke") }
 }
 
 @MainActor func checkLateChange(_ root: URL) throws {
@@ -411,7 +411,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         undo.undo()
         let held = lib.photos.map(\.edits)
         guard held[0] != before[0], held[0].exposure == before[0].exposure, held[1] == before[1], lib.draft == nil,
-              lib.keyboard.drag == nil, try lib.catalogue.savedPhotos().map(\.edits) == held else { throw Failure("Lost \(name)") }
+              lib.keyboard.drag == nil, try lib.project.savedPhotos().map(\.edits) == held else { throw Failure("Lost \(name)") }
         undo.undo()
         guard lib.photos.map(\.edits) == before, !undo.canUndo else { throw Failure("Wrong Undo boundary for \(name)") }
         undo.redo()
@@ -421,7 +421,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     }
 }
 
-/// Auto Sync sets what changed here on the glow of the same style there, in the catalogue, the export and Undo.
+/// Auto Sync sets what changed here on the glow of the same style there, in the project, the export and Undo.
 @MainActor func checkSyncedGlow(_ root: URL) throws {
     typealias Light = (style: Int, amount: Int, spread: Int)
     func glows(_ lights: [Light]) throws -> GlowList? {
@@ -476,7 +476,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
             undo.beginUndoGrouping()
             lib.finishAdjustment(on: lib.photos[0].id)
             undo.endUndoGrouping()
-            guard try lib.catalogue.savedPhotos().map(\.edits.glow) == after else { throw Failure("Auto Sync with \(name), step \(i + 1)") }
+            guard try lib.project.savedPhotos().map(\.edits.glow) == after else { throw Failure("Auto Sync with \(name), step \(i + 1)") }
             states.append(after)
             lib.autoSync = false
             guard try exports(lib, "Synced \(name) \(i)") == exports(library("Wanted \(name) \(i)", after), "Wanted \(name) \(i)") else {
@@ -486,12 +486,12 @@ private let drawingSize = CGSize(width: 480, height: 320)
         }
         for state in states.dropLast().reversed() {
             undo.undo()
-            guard try lib.catalogue.savedPhotos().map(\.edits.glow) == state else { throw Failure("One Undo did not restore all photos with \(name)") }
+            guard try lib.project.savedPhotos().map(\.edits.glow) == state else { throw Failure("One Undo did not restore all photos with \(name)") }
         }
         guard !undo.canUndo else { throw Failure("Extra Undo step with \(name)") }
         for state in states.dropFirst() {
             undo.redo()
-            guard try lib.catalogue.savedPhotos().map(\.edits.glow) == state else { throw Failure("Redo with \(name)") }
+            guard try lib.project.savedPhotos().map(\.edits.glow) == state else { throw Failure("Redo with \(name)") }
         }
     }
 }
@@ -577,7 +577,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
     (options.prefix, options.conflict) = ("Late", .replace)
     var batch: Result<DeliveryBatch, Error>?
     Task { [options] in
-        do { batch = .success(try await lib.worker.prepareExport([lib.photos[0]], catalogue: lib.photos, folder: folder, options: options) { try FileManager.default.removeItem(at: $0) }) }
+        do { batch = .success(try await lib.worker.prepareExport([lib.photos[0]], project: lib.photos, folder: folder, options: options) { try FileManager.default.removeItem(at: $0) }) }
         catch { batch = .failure(error) }
     }
     try waitFor("No plan for a late subject") { batch != nil }
@@ -667,9 +667,9 @@ private let drawingSize = CGSize(width: 480, height: 320)
         }
         return photo
     }
-    let db = try Catalogue.fixture(at: root.appending(path: "Released Fit"))
+    let db = try Project.fixture(at: root.appending(path: "Released Fit"))
     try db.save(photos)
-    let lib = try Library(catalogue: db)
+    let lib = try Library(project: db)
     let stage = try Stage(lib)
     defer { stage.close() }
     let window = stage.window

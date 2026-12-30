@@ -13,7 +13,7 @@ extension Checks {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
         try await recordChecks(folder)
-        try await existingCatalogueChecks(folder)
+        try await existingProjectChecks(folder)
         try await switchChecks(folder)
         try nameChecks()
         try await secondVersionChecks(folder)
@@ -56,9 +56,9 @@ extension Checks {
                 copy.edits = Edits()
                 photos.append(copy)
             }
-            try Catalogue.project(file, cache: folder, create: true).save(photos)
+            try Project.open(file, cache: folder, create: true).save(photos)
             try run(file, "UPDATE photos SET rendering='{\"version\":\(version)}'")
-            let db = try Catalogue.project(file, cache: folder, rendering: 8)
+            let db = try Project.open(file, cache: folder, rendering: 8)
             let old = try db.load()
             let viewer = Imaging(previews: db.previews)
             try await viewer.keepPreview(old[1])
@@ -87,7 +87,7 @@ extension Checks {
                        "one backup and one step from v\(version) to 8")
             let bytes = try Data(contentsOf: file)
             do {
-                _ = try Catalogue.project(file, cache: folder, rendering: version)
+                _ = try Project.open(file, cache: folder, rendering: version)
                 throw Failure("An older build opened the project")
             } catch {
                 try expect(error.localizedDescription == "Made with a newer version of flowstate. Update to open it." &&
@@ -117,7 +117,7 @@ extension Checks {
         let photos = [phone, crop, saved, phone.copyVersion(), crop.copyVersion()]
         for version in [6, 7] {
             let file = folder.appending(path: "Phone \(version).flowstate")
-            try Catalogue.project(file, cache: folder, create: true).save(photos)
+            try Project.open(file, cache: folder, create: true).save(photos)
             try run(file, "UPDATE photos SET rendering='{\"version\":\(version)}'")
             if version == 7 {
                 try run(file, """
@@ -126,7 +126,7 @@ extension Checks {
                     UPDATE photos SET record=json_set(record,'$.snapshots[0].edits.earlierProRAW',json('true')) WHERE rowid=3;
                     """)
             }
-            let db = try Catalogue.project(file, cache: folder, rendering: 8)
+            let db = try Project.open(file, cache: folder, rendering: 8)
             let updated = try db.loadUpdated()
             let expected = version == 6 ? Set(photos.indices) : [0, 1, 2]
             try expect(db.upgrade?.slots == expected, "v\(version) lists offline ProRAW edits, crops and snapshots using the old Colour")
@@ -298,12 +298,12 @@ extension Checks {
             return photo
         }
         let file = folder.appending(path: "Listed.flowstate")
-        try Catalogue.project(file, cache: folder, create: true).save(photos)
+        try Project.open(file, cache: folder, create: true).save(photos)
         for (index, example) in examples.enumerated() {
             let profile = example.profile.map { ", record=json_set(record,'$.edits.basic.profile','\($0)')" } ?? ""
             try run(file, "UPDATE photos SET rendering='{\"version\":\(example.version)}'\(profile) WHERE json_extract(record,'$.virtualCopy')='\(index)'")
         }
-        let db = try Catalogue.project(file, cache: folder), updated = try db.loadUpdated()
+        let db = try Project.open(file, cache: folder), updated = try db.loadUpdated()
         guard updated.map(\.virtualCopy) == photos.map(\.virtualCopy), let slots = db.upgrade?.slots else { throw Failure("Not updated") }
         let wrong = examples.enumerated().filter { slots.contains($0) != $1.listed }.map {
             "\n  \($1.raw ? "RAW" : "JPEG") from version \($1.version) with \($1.name) is \($1.listed ? "missing" : "listed")"
@@ -360,7 +360,7 @@ extension Checks {
                 defer { try? files.removeItem(at: folder) }
                 let source = drive.appending(path: name), file = folder.appending(path: "Later.flowstate")
                 if name.hasSuffix("dng") { try noisyDNG.write(to: source) } else { try fixture(at: source, stripes: true) }
-                let library = try Catalogue.project(file, cache: folder, create: true), previews = library.previews
+                let library = try Project.open(file, cache: folder, create: true), previews = library.previews
                 let app = Imaging(previews: previews, alone: { true })
                 let batch = try await ImportBatch(engine: app, destination: nil, photographer: "", library: [])
                 guard let listed = try await batch.list([source]).first else { throw Failure("Add lists no photo") }
@@ -413,7 +413,7 @@ extension Checks {
                 }
                 let before = await shown()
                 for version in [nextVersion, nextVersion + 1] {
-                    photos = try Catalogue.project(file, cache: folder, rendering: version).loadUpdated()
+                    photos = try Project.open(file, cache: folder, rendering: version).loadUpdated()
                     guard photos.allSatisfy({ $0.renderingVersion == version }) else { throw Failure("Not updated") }
                     for (index, pair) in zip(before, await shown()).enumerated() {
                         let photo = photos[index / 2], place = "\(kind.name)\(index > 1 ? " (copy)" : "") of \(name) \(index % 2 == 0 ? "in Grid" : "in Loupe") after update \(version - Rendering.current)"
@@ -433,7 +433,7 @@ extension Checks {
         let file = folder.appending(path: "Third.flowstate")
         let source = folder.appending(path: "third.jpg")
         try fixture(at: source, stripes: true)
-        let db = try Catalogue.project(file, cache: folder, create: true)
+        let db = try Project.open(file, cache: folder, create: true)
         let viewer = Imaging(previews: db.previews)
         let photo = try await viewer.ingest(source)
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]
@@ -464,7 +464,7 @@ extension Checks {
         var both = turned.copyVersion()
         both.edits.finishing = FinishingEdits()
         both.edits.finishing?.scale = 110
-        // A catalogue last opened in 0.6.0 can have either sign of mask Exposure.
+        // A project last opened in 0.6.0 can have either sign of mask Exposure.
         fields["rendering"] = ["version": 5]
         let fifth = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
         let masks = [(-1, true), (1, true), (0, true), (-1, false)].map { exposure, enabled in
@@ -517,7 +517,7 @@ extension Checks {
         for version in [2, 3] {
             let name = "Offline-\(version)"
             let file = folder.appending(path: name + ".flowstate")
-            try Catalogue.project(file, cache: folder, create: true).save(photos)
+            try Project.open(file, cache: folder, create: true).save(photos)
             try run(file, """
                 DROP TABLE exports;
                 DROP TABLE export_values;
@@ -526,13 +526,13 @@ extension Checks {
                 UPDATE photos SET rendering='{"version":\(version)}', record=json_remove(record,'$.picture','$.edits.finishing.grainType');
                 """)
             // The process exits after publishing the backup, before loadUpdated.
-            _ = try Catalogue.project(file, cache: folder)
+            _ = try Project.open(file, cache: folder)
             // An edit made in the older app before retrying needs a fresh backup.
             if version == 3 { try run(file, "UPDATE photos SET record=json_set(record,'$.rating',5)") }
             let original = try storedPhotos(file)
-            let opened = try Catalogue.project(file, cache: folder)
+            let opened = try Project.open(file, cache: folder)
             let updated = try opened.loadUpdated()
-            let reopened = try Catalogue.project(file, cache: folder).loadUpdated()
+            let reopened = try Project.open(file, cache: folder).loadUpdated()
             let backups = try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { $0.lastPathComponent.hasPrefix(name + " before ") }
             guard backups.count == (version == 3 ? 2 : 1), let backup = opened.upgrade?.backup else {
@@ -545,7 +545,7 @@ extension Checks {
                        reopened.allSatisfy { $0.renderingVersion == Rendering.current && $0.rendering?.earlier?.version == version },
                        "v\(version) preserves the offline original and its virtual copy through backup, upgrade and reopen")
             try run(file, "UPDATE catalogue_metadata SET record='{' WHERE key='update_notice'")
-            let damaged = try Catalogue.project(file, cache: folder)
+            let damaged = try Project.open(file, cache: folder)
             try expect(try damaged.loadUpdated().map(\.edits) == updated.map(\.edits) && damaged.upgrade == nil,
                        "A damaged update notice leaves the edited photos available")
         }
@@ -569,9 +569,9 @@ extension Checks {
             copy.virtualCopy = name
             return copy
         }
-        try Catalogue.project(file, cache: folder, create: true).save(copies)
+        try Project.open(file, cache: folder, create: true).save(copies)
         try run(file, #"UPDATE photos SET rendering='{"version":2}', record=json_set(record,'$.edits.basic.profile',json_extract(record,'$.virtualCopy'))"#)
-        let project = try Catalogue.project(file, cache: folder, rendering: 3)
+        let project = try Project.open(file, cache: folder, rendering: 3)
         let moved = try project.loadUpdated()
         try expect(project.upgrade?.slots == Set(moved.indices), "the update identifies the affected copies")
         try project.dismissUpgrade()
@@ -592,8 +592,8 @@ extension Checks {
         try expect(tintOnly.edits.white == WhiteBalance(3200, 31), "tint alone keeps the capture temperature")
         let preview = project.previews.appending(path: "\(raw.digest)-v2.old.none.edge-1.jpg")
         try FileManager.default.copyItem(at: source, to: preview)
-        _ = try Catalogue.project(file, cache: folder).loadUpdated()
-        let current = try Catalogue.project(file, cache: folder).load()
+        _ = try Project.open(file, cache: folder).loadUpdated()
+        let current = try Project.open(file, cache: folder).load()
         try expect(zip(reopened, current).allSatisfy { before, after in
             after.rendering?.history?.last == before.rendering?.earlier &&
             after.rendering?.earlier?.edits == before.edits && after.rendering?.earlier?.profile == nil
@@ -610,11 +610,11 @@ extension Checks {
         guard let backup = copiesOnDisk.first(where: { $0.lastPathComponent.hasPrefix("Treatments before v3 ") }) else {
             throw Failure("Missing backup before the treatment update")
         }
-        let saved = try Catalogue.project(backup, cache: folder, rendering: 2).load()
+        let saved = try Project.open(backup, cache: folder, rendering: 2).load()
         try expect(saved.count == names.count && saved.allSatisfy { $0.renderingVersion == 2 && $0.edits.warmth == -1200 },
                    "the backup keeps the earlier catalogue readable")
         do {
-            _ = try Catalogue.project(file, cache: folder, rendering: 2)
+            _ = try Project.open(file, cache: folder, rendering: 2)
             throw Failure("Version 2 opened the updated catalogue")
         } catch let error as Failure where error.localizedDescription == "Made with a newer version of flowstate. Update to open it." {}
     }
@@ -629,10 +629,10 @@ extension Checks {
         photo.edits.basic?.shadows = 18
         photo.edits.tint = 7
         photo.edits.masks = MaskRecord(json: #"{"version":1,"masks":[]}"#)
-        try Catalogue.project(file, cache: folder, create: true).save([photo])
+        try Project.open(file, cache: folder, create: true).save([photo])
         try run(file, "UPDATE photos SET record=json_set(record,'$.future',42,'$.edits.basic.future',17)")
         photo.edits = Edits()
-        try Catalogue.project(file, cache: folder).save([photo])
+        try Project.open(file, cache: folder).save([photo])
         let values = try text(file, """
             SELECT json_array(json_extract(record,'$.future'),json_extract(record,'$.edits.basic.future'),
                               json_extract(record,'$.edits.basic.shadows'),json_extract(record,'$.edits.tint'),
@@ -641,26 +641,26 @@ extension Checks {
         try expect(values == "[42,17,0,null,null]", "reset clears known fields and retains unknown controls")
 
         let saved = SavedFilter(name: "Saved")
-        try Catalogue.project(file, cache: folder).saveFilters([saved])
+        try Project.open(file, cache: folder).saveFilters([saved])
         try run(file, "UPDATE saved_filters SET record=json_set(record,'$[0].metadata.future',19)")
-        try Catalogue.project(file, cache: folder).saveFilters([SavedFilter(name: "Another"), saved])
+        try Project.open(file, cache: folder).saveFilters([SavedFilter(name: "Another"), saved])
         try expect(try text(file, "SELECT json_extract(record,'$[1].metadata.future') FROM saved_filters") == "19",
                    "adding another smart collection preserves unknown filter options")
 
         try run(file, "DROP TABLE saved_filters; UPDATE photos SET path='wrong'")
         let before = try Data(contentsOf: file)
         do {
-            _ = try Catalogue.project(file, cache: folder).loadUpdated()
+            _ = try Project.open(file, cache: folder).loadUpdated()
             throw Failure("Opened a photo under another key")
         } catch let error as Failure where error.errorDescription == "A photo does not match its project entry." {}
         try expect(try Data(contentsOf: file) == before, "failed open rolls back schema changes")
     }
 
-    // Version 1 catalogues hold edited JPEG and RAW photos, some with the original away.
+    // Version 1 projects hold edited JPEG and RAW photos, some with the original away.
     @MainActor private static func secondVersionChecks(_ folder: URL) async throws {
         let manager = FileManager.default, cache = folder.appending(path: "Second")
         let file = folder.appending(path: "Second.flowstate")
-        let library = try Catalogue.project(file, cache: cache, create: true, rendering: 1)
+        let library = try Project.open(file, cache: cache, create: true, rendering: 1)
         let engine = Imaging(previews: library.previews)
         var photos = [Photo]()
         for (index, name) in ["here.jpg", "here2.jpg", "away.jpg", "away2.jpg"].enumerated() {
@@ -689,7 +689,7 @@ extension Checks {
 
         let copy = folder.appending(path: "SecondCopy.flowstate")
         try manager.copyItem(at: file, to: copy)
-        let opened = try Catalogue.project(copy, cache: cache, rendering: 2), moved = try opened.loadUpdated()
+        let opened = try Project.open(copy, cache: cache, rendering: 2), moved = try opened.loadUpdated()
         try expect(before.count == 4 && storedPhotos(copy) == before && storedPhotos(file) == before, "the second version changes no record")
         try expect(moved.map(\.id) == first.map(\.id) && moved.map(\.edits) == photos.map(\.edits) && moved.map(\.rating) == [1, 2, 3, 4] &&
                    moved.allSatisfy { $0.renderingVersion == 2 && $0.albums == ["Set"] } &&
@@ -707,7 +707,7 @@ extension Checks {
 
     // A project exactly as builds before versions wrote it: two columns and no
     // version in the record.
-    @MainActor private static func existingCatalogueChecks(_ folder: URL) async throws {
+    @MainActor private static func existingProjectChecks(_ folder: URL) async throws {
         let cache = folder.appending(path: "Existing")
         let source = folder.appending(path: "existing.jpg")
         try fixture(at: source, stripes: true)
@@ -733,7 +733,7 @@ extension Checks {
 
         let copy = folder.appending(path: "Moved.flowstate")
         try FileManager.default.copyItem(at: file, to: copy)
-        let library = try Catalogue.project(file, cache: cache)
+        let library = try Project.open(file, cache: cache)
         let written = try library.load()
         try expect(written.map(\.id.value) == [source.path, copyID] && written.allSatisfy { $0.renderingVersion == 1 && $0.rendering == nil },
                    "photos and virtual copies in an existing catalogue have the first version")
@@ -742,7 +742,7 @@ extension Checks {
                    photos.map(\.rendering?.earlier?.edits) == written.map(\.edits), "opening it moves both and keeps their edits")
         let stored = "SELECT group_concat(record || rendering, '|') FROM (SELECT * FROM photos ORDER BY rowid)"
         let once = try text(file, stored)
-        _ = try Catalogue.project(file, cache: cache).loadUpdated()
+        _ = try Project.open(file, cache: cache).loadUpdated()
         try expect(try text(file, stored) == once, "opening it again rewrites no photo")
 
     }
@@ -766,7 +766,7 @@ extension Checks {
         let source = folder.appending(path: "switch.jpg"), away = folder.appending(path: "switch-away.jpg")
         try fixture(at: source, stripes: true)
         let cache = folder.appending(path: "Switch")
-        let library = try Catalogue.project(file, cache: cache, create: true)
+        let library = try Project.open(file, cache: cache, create: true)
         let engine = Imaging(previews: library.previews)
         let photos = edited(try await engine.ingest(source))
         try expect(photos[0].rendering?.version == Rendering.current, "import records the current version")
@@ -783,7 +783,7 @@ extension Checks {
             BEGIN SELECT RAISE(ABORT, 'injected failure'); END
             """)
         do {
-            _ = try Catalogue.project(file, cache: cache, rendering: nextVersion).loadUpdated()
+            _ = try Project.open(file, cache: cache, rendering: nextVersion).loadUpdated()
             throw Failure("A failed update was ignored")
         } catch let error as Failure where error.localizedDescription.contains("injected failure") {}
         let schema = "SELECT count(*) FROM sqlite_schema WHERE name IN ('exports','export_values')"
@@ -791,8 +791,8 @@ extension Checks {
                    "a failed update rolls back the new tables and every photo together")
         try run(file, "DROP TRIGGER fail")
 
-        let moved = try Catalogue.project(file, cache: cache, rendering: nextVersion).loadUpdated()
-        for rows in [moved, try Catalogue.project(file, cache: cache, rendering: nextVersion).load()] {
+        let moved = try Project.open(file, cache: cache, rendering: nextVersion).loadUpdated()
+        for rows in [moved, try Project.open(file, cache: cache, rendering: nextVersion).load()] {
             try expect(rows.map(\.renderingVersion) == [nextVersion, nextVersion] && rows.map(\.edits) == photos.map(\.edits) &&
                        rows.map(\.rendering?.earlier?.version) == [Rendering.current, Rendering.current] &&
                        rows.map(\.rendering?.earlier?.edits) == photos.map(\.edits),
@@ -801,7 +801,7 @@ extension Checks {
 
         // An older build decodes the record without the version and writes it back.
         try run(file, "UPDATE photos SET record=json_set(json_remove(record,'$.rendering'),'$.rating',4,'$.edits.contrast',1.3)")
-        let returned = try Catalogue.project(file, cache: cache, rendering: nextVersion).load()
+        let returned = try Project.open(file, cache: cache, rendering: nextVersion).load()
         try expect(returned.map(\.renderingVersion) == [nextVersion, nextVersion] && returned.allSatisfy { $0.rating == 4 && $0.edits.contrast == 1.3 } &&
                    returned.map(\.rendering?.earlier?.edits) == photos.map(\.edits),
                    "a save from an older build keeps the version, old edits and its own changes")
@@ -810,11 +810,11 @@ extension Checks {
             UPDATE photos SET rendering='{"version":\(nextVersion),"earlier":{"version":1,"edits":{"exposure":0.7,"contrast":1.1,\
             "saturation":0.9,"warmth":250,"tint":12,"crop":"1:1","centerX":0.5,"centerY":0.4,"turns":1,"lens":false}}}'
             """)
-        let written = try Catalogue.project(file, cache: cache, rendering: nextVersion).load()[0].rendering?.earlier?.edits
+        let written = try Project.open(file, cache: cache, rendering: nextVersion).load()[0].rendering?.earlier?.edits
         try expect(written?.exposure == 0.7 && written?.tint == 12 && written?.crop == .square && written?.centerY == 0.4 &&
                    written?.lens == false, "earlier edits read back from a saved catalogue")
 
-        // This build must leave that catalogue alone, even if it cannot decode the
+        // This build must leave that project alone, even if it cannot decode the
         // photos. Without this table, opening it would write.
         try run(file, "DROP TABLE saved_filters; UPDATE photos SET record=json_set(record,'$.edits.basic','from a later build')")
         do {
@@ -824,8 +824,8 @@ extension Checks {
         let bytes = try Data(contentsOf: file)
         let backup = folder.appending(path: "Refused.flowstate")
         let refused: [(String, () async throws -> Void)] = [
-            ("project", { _ = try Catalogue.project(file, cache: cache) }),
-            ("backup", { try await Catalogue.restore(from: file, to: backup) })
+            ("project", { _ = try Project.open(file, cache: cache) }),
+            ("backup", { try await Project.restore(from: file, to: backup) })
         ]
         for (name, open) in refused {
             do {

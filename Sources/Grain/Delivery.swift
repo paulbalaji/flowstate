@@ -36,7 +36,7 @@ package struct Delivery: Sendable {
         var source: Photo
         var name: String
         let kind: Kind
-        var replacing: (@Sendable (URL, FileStamp, FileHandle, String, DestinationDirectory, Catalogue.Journal?) async throws -> (stamp: FileStamp, previous: PreviousFile))?
+        var replacing: (@Sendable (URL, FileStamp, FileHandle, String, DestinationDirectory, Project.Journal?) async throws -> (stamp: FileStamp, previous: PreviousFile))?
         var replacesEdits = false
         var skip: String?
         var problem: String?
@@ -105,7 +105,7 @@ extension Imaging {
     }
 }
 
-// Use the same comparison for planning and for the live catalogue at publication.
+// Use the same comparison for planning and for the live project at publication.
 struct OriginalFiles: Sendable {
     let folder: URL
     private var folders = [PathKey: Folder]()
@@ -288,7 +288,7 @@ private func hasDevelopEdits(_ url: URL) -> Bool {
 
 private func replace(_ url: URL, confirmed: FileStamp, previousDigest: String,
                      with temporary: URL, stamp: FileStamp, file: FileHandle, digest: String,
-                     parent: DestinationDirectory, reserved: Set<String>, originals: OriginalFiles, journal: Catalogue.Journal?, trash: (URL) throws -> Void) async throws -> (FileStamp, Delivery.PreviousFile) {
+                     parent: DestinationDirectory, reserved: Set<String>, originals: OriginalFiles, journal: Project.Journal?, trash: (URL) throws -> Void) async throws -> (FileStamp, Delivery.PreviousFile) {
     let directory = parent.fileDescriptor
     let stem = url.deletingPathExtension().lastPathComponent
     var number = 2
@@ -428,7 +428,7 @@ package struct DeliveryReport: Sendable {
 
     fileprivate mutating func finish(_ data: inout Data, picture: Data?, at url: URL, output: Delivery.Output, options: ExportOptions,
                                         parent: DestinationDirectory, release: inout PhotoBudget.Turn?,
-                                        didPublish: (@Sendable (Int32) throws -> Void)?, originals: OriginalFiles?, journal: Catalogue.Journal?) async throws {
+                                        didPublish: (@Sendable (Int32) throws -> Void)?, originals: OriginalFiles?, journal: Project.Journal?) async throws {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         var digest = SHA256.hash(data: data)
         var expected = PreviewKey.hex(digest)
@@ -568,7 +568,7 @@ extension Photo {
             return framing.angle != 0 || framing.rect != [0, 0, 1, 1]
         }
         guard let ratio = edits.crop.ratio else { return false }
-        // RAW decoder extents can differ from the catalogue's pixel dimensions.
+        // RAW decoder extents can differ from the project's pixel dimensions.
         guard isJPEG else { return true }
         func trims(_ w: Int, _ h: Int) -> Bool {
             var extent = sg_render_rect(x: 0, y: 0, width: Double(w), height: Double(h))
@@ -647,7 +647,7 @@ extension ExportOptions {
         guard !prefix.contains("/"), !prefix.contains(":"), !prefix.utf8.contains(0) else {
             throw Failure("Choose a prefix without path separators.")
         }
-        return prefix.catalogueText
+        return prefix.projectText
     }
 
     package func plan(_ selection: [Photo]) throws -> [Delivery] {
@@ -661,8 +661,8 @@ extension ExportOptions {
             let root = photo.url.deletingPathExtension()
             let stem = root.lastPathComponent
             // Only the camera originals form a pair. Each virtual copy is a separate edit.
-            let family = photo.virtualCopy == nil ? root.path : photo.catalogueKey
-            return sg_delivery_source(id: fields.raw(photo.catalogueKey), family: fields.raw(family),
+            let family = photo.virtualCopy == nil ? root.path : photo.projectKey
+            return sg_delivery_source(id: fields.raw(photo.projectKey), family: fields.raw(family),
                                       camera: fields.put(photo.camera), capture: fields.put(photo.capture),
                                       stem: fields.raw(stem), folded: fields.put(stem.lowercased()),
                                       raw: photo.isRaw, jpeg: photo.isJPEG)
@@ -948,20 +948,20 @@ private extension FileStamp {
 }
 
 extension Imaging {
-    @concurrent package nonisolated func prepareExport(_ selection: [Photo], catalogue: [Photo],
-                               repeating previous: DeliveryBatch.Previous, journal: Catalogue.Journal? = nil) async throws -> DeliveryBatch? {
+    @concurrent package nonisolated func prepareExport(_ selection: [Photo], project: [Photo],
+                               repeating previous: DeliveryBatch.Previous, journal: Project.Journal? = nil) async throws -> DeliveryBatch? {
         guard let folder = await previous.availableFolder() else { return nil }
-        return try await prepareExport(selection, catalogue: catalogue, folder: folder, options: previous.options, journal: journal)
+        return try await prepareExport(selection, project: project, folder: folder, options: previous.options, journal: journal)
     }
 
     // Snapshot existing files before the single confirmation. Never extend
     // permission to another file which appears while a batch is running.
-    @concurrent package nonisolated func prepareExport(_ selection: [Photo], catalogue: [Photo], folder: URL, options: ExportOptions,
-                               journal: Catalogue.Journal? = nil,
+    @concurrent package nonisolated func prepareExport(_ selection: [Photo], project: [Photo], folder: URL, options: ExportOptions,
+                               journal: Project.Journal? = nil,
                                trash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) async throws -> DeliveryBatch {
         let folder = try await PhotoBudget.reading(folder) { folder.standardizedFileURL.resolvingSymlinksInPath() }
         let replaces = options.conflict == .replace
-        let snapshot = try await OriginalFiles(in: folder).checking(catalogue.map(\.url.path) + selection.map(\.url.path), replacing: replaces)
+        let snapshot = try await OriginalFiles(in: folder).checking(project.map(\.url.path) + selection.map(\.url.path), replacing: replaces)
         let plans = try options.plan(selection)
         // Numbering must choose a free name for both members of a pair.
         let originals = options.conflict == .number ? try await snapshot.reserving(plans.flatMap(\.filenames)) : snapshot
@@ -969,20 +969,20 @@ extension Imaging {
             try Self.planExport(plans, originals: originals, options: options, replaces: replaces)
         }
         guard !checks.isEmpty else { return batch }
-        let project = ProjectOriginals(catalogue + selection)
+        let projectOriginals = ProjectOriginals(project + selection)
         for (i, j, stamp, reserved) in checks {
             let output = batch.plans[i].outputs[j]
             let url = folder.appending(path: output.name, directoryHint: .notDirectory)
             // Capture the baseline before confirmation. A moved original may
             // have a corrected clock or new DNG metadata.
-            guard let (digest, matches) = try? await stamp.replacement(url, source: output.source, project: project, memory: memory) else {
+            guard let (digest, matches) = try? await stamp.replacement(url, source: output.source, project: projectOriginals, memory: memory) else {
                 try Task.checkCancellation()
                 batch.plans[i].outputs[j].problem = "Cannot verify the previous file."
                 continue
             }
             // A rating can be saved before Add has a checksum. Use Locate's evidence.
             var owners = matches
-            if let pending = project.unfinished[url.lastPathComponent] {
+            if let pending = projectOriginals.unfinished[url.lastPathComponent] {
                 owners?.append(contentsOf: try await PhotoBudget.reading(url) {
                     pending.filter { $0.pendingMatch(url, stamp) }
                 })
@@ -1077,14 +1077,14 @@ extension Imaging {
     }
 
     package func deliver(_ item: Delivery, folder: URL, options: ExportOptions,
-                         journal: Catalogue.Journal? = nil) async throws -> DeliveryReport {
+                         journal: Project.Journal? = nil) async throws -> DeliveryReport {
         try Task.checkCancellation()
         let parent = try DestinationDirectory(folder)
         return try await deliver(item, location: WriteLocation(folder), parent: parent, options: options, journal: journal)
     }
 
     private func deliver(_ item: Delivery, location: WriteLocation, parent: DestinationDirectory, options: ExportOptions,
-                         originals: OriginalFiles? = nil, journal: Catalogue.Journal?, original: ExportOriginal? = nil) async throws -> DeliveryReport {
+                         originals: OriginalFiles? = nil, journal: Project.Journal?, original: ExportOriginal? = nil) async throws -> DeliveryReport {
         var report = DeliveryReport(item)
         for output in item.outputs {
             let destination = location.folder.appending(path: output.name)
@@ -1207,7 +1207,7 @@ private actor ExportOriginal {
 extension Imaging {
     // Each Imaging actor serialises its own decoder. Submit one more item
     // only when that actor has released the previous render.
-    package nonisolated func export(_ batch: DeliveryBatch, journal: Catalogue.Journal? = nil,
+    package nonisolated func export(_ batch: DeliveryBatch, journal: Project.Journal? = nil,
                                     progress: @MainActor @Sendable (Int, [Photo.ID], DeliveryReport) async -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
         await journal?.beginExport(batch.originals)
         let options = batch.options

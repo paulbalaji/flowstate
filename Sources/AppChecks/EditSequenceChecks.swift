@@ -62,8 +62,8 @@ struct Broken: Error { let rule, detail: String }
             photos.append(photo)
         }
         photos.append(photos[0].copyVersion())
-        do { try Catalogue.fixture(at: folder).save(photos) }
-        lib = try Library(catalogue: Catalogue.fixture(at: folder))
+        do { try Project.fixture(at: folder).save(photos) }
+        lib = try Library(project: Project.fixture(at: folder))
         try start()
     }
 
@@ -84,13 +84,13 @@ struct Broken: Error { let rule, detail: String }
         Watchdog.shared.moved()
         var reached = false
         DispatchQueue.main.async { DispatchQueue.main.async { reached = true } }
-        while !reached || lib.catalogue.saves.running { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
+        while !reached || lib.project.saves.running { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
         // Ends the Undo step of this event, as AppKit does.
         RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.001))
     }
 
     func state() throws -> [Data] { try lib.photos.map(bytes) }
-    private func saved() throws -> [Data] { try Catalogue.fixture(at: folder).load().map(bytes) }
+    private func saved() throws -> [Data] { try Project.fixture(at: folder).load().map(bytes) }
 
     /// A set has no order of its own.
     private func bytes(_ photo: Photo) throws -> Data {
@@ -397,7 +397,7 @@ struct Broken: Error { let rule, detail: String }
             try everything()
             let before = try state()
             undo.removeAllActions()
-            lib = try Library(catalogue: Catalogue.fixture(at: folder))
+            lib = try Library(project: Project.fixture(at: folder))
             try start()
             guard states[0] == before else { throw Broken(rule: "a restart shows something else", detail: difference(before, states[0])) }
         default:

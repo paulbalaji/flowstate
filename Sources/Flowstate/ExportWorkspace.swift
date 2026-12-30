@@ -156,8 +156,8 @@ struct ExportWorkspace: View {
         guard let destination, let settings = preview.options else { return }
         do {
             try await Task.sleep(for: .milliseconds(140))
-            let batch = try await lib.worker.prepareExport(photos, catalogue: lib.photos, folder: destination, options: settings,
-                                                           journal: Catalogue.Journal(lib.catalogue))
+            let batch = try await lib.worker.prepareExport(photos, project: lib.photos, folder: destination, options: settings,
+                                                           journal: Project.Journal(lib.project))
             try Task.checkCancellation()
             names = batch.names
             paired = batch.paired
@@ -324,8 +324,8 @@ struct ExportWorkspace: View {
         checking = Task {
             defer { checking = nil }
             do {
-                let batch = try await lib.worker.prepareExport(targets, catalogue: lib.photos, folder: destination, options: export,
-                                                               journal: Catalogue.Journal(lib.catalogue))
+                let batch = try await lib.worker.prepareExport(targets, project: lib.photos, folder: destination, options: export,
+                                                               journal: Project.Journal(lib.project))
                 try Task.checkCancellation()
                 guard lib.page == .export, lib.exportDraft === draft, targets.map(\.id) == photos.map(\.id) else { return }
                 lib.export(batch)

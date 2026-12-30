@@ -52,14 +52,14 @@ extension Checks {
         try expect(plan.members.map(\.slot) == [1, 2, 0], "only consecutive shots from the same body form a burst")
         for member in plan.members { burst[member.slot].stack = member.stack }
         burst[0].rating = 5
-        let library = try Catalogue.fixture(at: folder.appending(path: "Bursts"))
+        let library = try Project.fixture(at: folder.appending(path: "Bursts"))
         try library.save(burst)
         let moved = folder.appending(path: "Moved.jpg")
         try FileManager.default.moveItem(at: burst[0].url, to: moved)
         _ = try await library.relink(burst[0], to: moved)
         let backup = folder.appending(path: "Bursts.flowstate")
         try await library.backup(to: backup)
-        let saved = try Catalogue.project(backup, cache: folder.appending(path: "Preview")).load()
+        let saved = try Project.open(backup, cache: folder.appending(path: "Preview")).load()
         let projection = PhotoModel()
         projection.update(saved, at: Array(saved.indices))
         let closed = projection.query(SavedFilter(name: "")).slots
@@ -165,13 +165,13 @@ extension Checks {
         filter.select(.camera, value: .text("Test Body"))
         filter.select(.capture, value: .text(start), through: .text(end))
         let smart = SavedFilter(name: "Birds", search: "bird", credit: "Sam", stars: 4, exact: true, metadata: filter)
-        let project = folder.appending(path: "Project")
-        let catalogue = try Catalogue.fixture(at: project)
-        try catalogue.saveFilters([smart])
-        let reopened = try Catalogue.fixture(at: project).savedFilters()
+        let projectHome = folder.appending(path: "Project")
+        let project = try Project.fixture(at: projectHome)
+        try project.saveFilters([smart])
+        let reopened = try Project.fixture(at: projectHome).savedFilters()
         try expect(reopened == [smart] && reopened.first?.metadata.matches(first) == true &&
                    reopened.first?.metadata.matches(other) == false, "smart collection saves camera, time, search, credit and rating")
-        let independent = try Catalogue.fixture(at: folder.appending(path: "Independent"))
+        let independent = try Project.fixture(at: folder.appending(path: "Independent"))
         try expect(try independent.savedFilters().isEmpty, "smart collections are project specific")
         var tagged = try JSONSerialization.jsonObject(with: JSONEncoder().encode(first)) as? [String: Any] ?? [:]
         tagged["tags"] = ["bird"]
@@ -183,8 +183,8 @@ extension Checks {
         try expect(smart.matches(later) && !smart.matches(first), "saved filters match new photos with the requested collection and credit")
         later.rating = 5
         try expect(!smart.matches(later), "saved exact rating excludes higher ratings")
-        try catalogue.saveFilters([])
-        try expect(try Catalogue.fixture(at: project).savedFilters().isEmpty, "deleting a smart collection survives reopen")
+        try project.saveFilters([])
+        try expect(try Project.fixture(at: projectHome).savedFilters().isEmpty, "deleting a smart collection survives reopen")
 
         var legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(first)) as? [String: Any] ?? [:]
         legacy["exif"] = nil

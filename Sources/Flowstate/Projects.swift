@@ -29,7 +29,7 @@ final class Projects {
     /// The project that is being backed up without being open.
     private(set) var backingUp: (name: String, task: Task<Void, Never>)?
     var busy: Bool { opening || backingUp != nil || library?.job != nil || library?.presenting == true || library?.drafting == true }
-    var file: URL? { library?.catalogue.file }
+    var file: URL? { library?.project.file }
     var title: String { file?.deletingPathExtension().lastPathComponent ?? "Projects" }
 
     /// The projects macOS remembers. Test runs have a home of their own and neither read nor change them.
@@ -101,9 +101,9 @@ final class Projects {
     func showWall() {
         guard canShowWall, let library, library.keepEverything() else { return }
         // Keep Try Again in reach if a queued edit is refused.
-        if library.catalogue.saves.running {
+        if library.project.saves.running {
             Task {
-                do { try await library.catalogue.saves.drain() }
+                do { try await library.project.saves.drain() }
                 catch { return } // The workspace is showing Try Again.
                 if self.library === library { showWall() }
             }
@@ -155,7 +155,7 @@ final class Projects {
                 let isCurrent = current == record.id
                 let place = await ProjectList.find(record) { record in
                     let place = ProjectList.look(for: record)
-                    if !isCurrent, case .ready(let file, _) = place, Catalogue.isNewer(file) { return .newer }
+                    if !isCurrent, case .ready(let file, _) = place, Project.isNewer(file) { return .newer }
                     return place
                 }
                 places[record.id] = place
@@ -195,7 +195,7 @@ final class Projects {
     }
 
     nonisolated private static func read(_ record: ProjectRecord, at file: URL, root: URL, picture: URL, extras: URL) throws -> (ProjectSummary, String?) {
-        let photos = try Catalogue.read(file, cache: root)
+        let photos = try Project.read(file, cache: root)
         let imaging = Imaging(previews: root.appending(path: "Previews")), drawn = try imaging.projectPicture(photos)
         try Task.checkCancellation()
         guard record.matches(ProjectIdentity(at: file)) else { throw problem(record, .missing) }
@@ -236,7 +236,7 @@ final class Projects {
             let text: String
             do {
                 let (record, file) = try await locate(record)
-                try await Catalogue.backup(record, at: file, to: destination)
+                try await Project.backup(record, at: file, to: destination)
                 text = "Verified backup · \(destination.lastPathComponent)"
             } catch { text = error.localizedDescription }
             // Stop has already said so.
@@ -318,10 +318,10 @@ final class Projects {
 
     // The background task owns the connection until the backup and upgrade
     // are complete. Only the main actor uses it after the handover.
-    @concurrent private static func prepare(_ file: URL, for record: ProjectRecord?, root: URL, create: Bool) async throws -> sending (Catalogue, ProjectIdentity?, Data?, [Photo], ProjectSummary, [URL], [SavedFilter], Library.InitialIndex) {
+    @concurrent private static func prepare(_ file: URL, for record: ProjectRecord?, root: URL, create: Bool) async throws -> sending (Project, ProjectIdentity?, Data?, [Photo], ProjectSummary, [URL], [SavedFilter], Library.InitialIndex) {
         let path = create ? file : file.standardizedFileURL.resolvingSymlinksInPath()
         try Task.checkCancellation()
-        let db = try Catalogue.project(path, cache: root, create: create)
+        let db = try Project.open(path, cache: root, create: create)
         try Task.checkCancellation()
         let identity = ProjectIdentity(at: db.file)
         // The drive could have changed since it was asked.
@@ -404,14 +404,14 @@ final class Projects {
             }
             do {
                 if let library {
-                    try await library.catalogue.saves.drain()
+                    try await library.project.saves.drain()
                     try Task.checkCancellation()
-                    try library.catalogue.hold(true)
+                    try library.project.hold(true)
                 }
                 // Its first save must not meet a reader.
                 filling?.reader.cancel()
                 if let filling, filling.file.path == url.path { await filling.reader.value }
-                if let backup { try await Catalogue.restore(from: backup, to: url) }
+                if let backup { try await Project.restore(from: backup, to: url) }
                 try Task.checkCancellation()
                 var (seen, file) = (record, url)
                 if let record {
@@ -420,7 +420,7 @@ final class Projects {
                 }
                 let (db, identity, bookmark, photos, summary, folders, filters, index) = try await Self.prepare(file, for: seen, root: root, create: create)
                 try Task.checkCancellation()
-                let next = Library(catalogue: db, loaded: photos, folders: folders, filters: filters, prepared: index)
+                let next = Library(project: db, loaded: photos, folders: folders, filters: filters, prepared: index)
                 draw()
                 library?.clearUndo()
                 library?.savePosition()
@@ -491,8 +491,8 @@ final class Projects {
         library.run {
             library.workingFile = destination.lastPathComponent
             library.status = "Backing up project…"
-            try await library.catalogue.saves.drain()
-            try await library.catalogue.backup(to: destination)
+            try await library.project.saves.drain()
+            try await library.project.backup(to: destination)
             try Task.checkCancellation()
             library.status = "Verified backup · \(destination.lastPathComponent)"
         }
@@ -529,7 +529,7 @@ final class Projects {
             library.workingFile = url.lastPathComponent
             library.status = "Exporting project metadata…"
             let writer = Task.detached(priority: .utility) {
-                try Catalogue.exportMetadata(records, filters: filters, to: url)
+                try Project.exportMetadata(records, filters: filters, to: url)
             }
             try await withTaskCancellationHandler { try await writer.value } onCancel: { writer.cancel() }
             try Task.checkCancellation()
@@ -585,12 +585,12 @@ struct ProjectActions: View {
 // Local viewing preferences only. A photo key distinguishes virtual copies,
 // the digest distinguishes an original from a new file at the same path.
 struct ProjectPosition: Codable {
-    static func read(_ catalogue: Catalogue) -> Self? {
+    static func read(_ project: Project) -> Self? {
         func saved(_ key: String?) -> Self? {
             guard let key, let data = UserDefaults.standard.data(forKey: key) else { return nil }
             return try? JSONDecoder().decode(Self.self, from: data)
         }
-        return saved(catalogue.positionKey) ?? catalogue.upgrade.flatMap { saved(catalogue.positionKey(for: $0.previous)) }
+        return saved(project.positionKey) ?? project.upgrade.flatMap { saved(project.positionKey(for: $0.previous)) }
     }
 
     let scope: Scope
@@ -608,7 +608,7 @@ struct ProjectPosition: Codable {
 
 extension Library {
     func savePosition() {
-        guard let key = catalogue.positionKey else { return }
+        guard let key = project.positionKey else { return }
         let index = visibleIndex(current)
         let position = ProjectPosition(scope: scope, includeSubfolders: includeSubfolders, filter: filter,
                                        ordering: ordering, photo: current, digest: active?.digest,

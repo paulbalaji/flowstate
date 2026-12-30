@@ -87,7 +87,7 @@ struct UnfinishedWork {
             defer { pending = nil }
             return confirmLoss(library) ? .terminateNow : .terminateCancel
         }
-        let saves = library.catalogue.saves
+        let saves = library.project.saves
         guard saves.running else { pending = nil; return .terminateNow }
         draining = true
         let sealed = saves.sealed

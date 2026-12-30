@@ -70,7 +70,7 @@ fn childEnd(path: []const u8, parent: usize) usize {
 }
 
 // Split home directories below /Users/<name> and volumes below /Volumes.
-// A directly catalogued ancestor always wins, even for the filesystem root.
+// An ancestor directly in the project always wins, even for the filesystem root.
 fn branch(path: []const u8) usize {
     if (mem.startsWith(u8, path, "/Volumes/")) return childEnd(path, "/Volumes".len);
     if (mem.startsWith(u8, path, "/Users/")) return childEnd(path, childEnd(path, "/Users".len));

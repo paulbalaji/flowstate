@@ -6,7 +6,7 @@ import Metal
 import SwiftUI
 
 // Render the real SwiftUI workspace in an isolated window. Never capture the
-// desktop or read the user's catalogue, memory cards or installed presets.
+// desktop or read the user's project, memory cards or installed presets.
 @main @MainActor
 enum Screenshots {
     static func main() async {
@@ -59,8 +59,8 @@ enum Screenshots {
         let scratch = files.temporaryDirectory.appending(path: UUID().uuidString)
         try files.createDirectory(at: scratch, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: scratch) }
-        let catalogue = try Catalogue.project(scratch.appending(path: "Glacier.flowstate"), cache: scratch, create: true)
-        let engine = Imaging(previews: catalogue.previews)
+        let project = try Project.open(scratch.appending(path: "Glacier.flowstate"), cache: scratch, create: true)
+        let engine = Imaging(previews: project.previews)
         for (index, path) in CommandLine.arguments.dropFirst(2).enumerated() {
             let url = URL(fileURLWithPath: path)
             let original = try await engine.ingest(url)
@@ -83,7 +83,7 @@ enum Screenshots {
                 basic.shadows = 24
                 photo.edits.basic = basic
             }
-            try catalogue.save([photo])
+            try project.save([photo])
         }
         _ = NSApplication.shared
         if let device = MTLCreateSystemDefaultDevice() {
@@ -92,7 +92,7 @@ enum Screenshots {
             NSLog("No Metal device. Capturing the workspace layout only.")
         }
         for name in ["develop", "library"] {
-            let view = try previewWorkspace(catalogue: catalogue, develop: name == "develop")
+            let view = try previewWorkspace(project: project, develop: name == "develop")
             let size = CGSize(width: 1320, height: 830)
             let host = NSHostingView(rootView: view.environment(\.colorScheme, .dark).environment(\.controlActiveState, .key))
             let window = ActiveWindow(contentRect: CGRect(origin: .zero, size: size),

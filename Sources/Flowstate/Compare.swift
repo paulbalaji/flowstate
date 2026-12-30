@@ -2,7 +2,7 @@ import Grain
 import GrainZig
 import SwiftUI
 
-// Keep catalogue slots, not positions in the grid. A mark can immediately
+// Keep project slots, not positions in the grid. A mark can immediately
 // change both the sort order and which photos match a filter.
 @MainActor @Observable final class Compare {
     let original: Set<Photo.ID>
@@ -153,7 +153,7 @@ extension Library {
             update = { $0.rating = Int(sg_next_rating(Int32(clamping: $0.rating), Int32(delta))) }
         default: return false
         }
-        guard !catalogue.saves.paused else { return true }
+        guard !project.saves.paused else { return true }
         if let comparison {
             mark(update, on: selected)
             if advance && error == nil {

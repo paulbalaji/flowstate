@@ -129,7 +129,7 @@ pub export fn sg_spots_read(data: ?[*]const u8, len: usize, blobs: ?[*]const Blo
     return if (set.locked) 3 else 0;
 }
 
-// The catalogue keeps independent entries so moving a pin need only
+// The project keeps independent entries so moving a pin need only
 // replace this part of the record. The bytes live until release.
 pub export fn sg_spots_entry(set: *Set, index: usize, len: *usize) ?[*]const u8 {
     if (index >= set.record.spots.len) return null;

@@ -33,8 +33,8 @@ package struct PhotoSearch: Sendable {
 }
 
 extension String {
-    // Catalogue text crosses into byte comparisons in Zig. File identities stay exact.
-    var catalogueText: String {
+    // Project text crosses into byte comparisons in Zig. File identities stay exact.
+    var projectText: String {
         utf8.allSatisfy { $0 < 128 } ? self : precomposedStringWithCanonicalMapping
     }
 }
@@ -52,7 +52,7 @@ struct Fields {
     }
 
     mutating func put(_ value: String) -> sg_span {
-        raw(value.catalogueText)
+        raw(value.projectText)
     }
 
     mutating func search(_ p: Photo) -> sg_span {
@@ -63,7 +63,7 @@ struct Fields {
 
     mutating func record(_ p: Photo, folder: String, searchable: Bool) -> sg_record {
         var r = sg_record()
-        r.key = raw(p.catalogueKey)
+        r.key = raw(p.projectKey)
         r.digest = raw(p.needsDetails ? "" : p.digest)
         r.folder = raw(folder)
         r.credit = put(p.photographer)
@@ -317,7 +317,7 @@ extension PhotoModel {
 }
 
 // Plans are built for a specific selection or completed import. Applying a
-// plan changes ordinary photo records together in one catalogue transaction.
+// plan changes ordinary photo records together in one project transaction.
 package struct StackPlan {
     /// The photos that change. Photos already in a stack stay as they are.
     package private(set) var members = [(slot: Int, stack: Photo.Stack)]()

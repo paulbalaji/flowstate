@@ -1,4 +1,4 @@
-//! One upright 8-bit alpha plane. The catalogue hashes its kind, dimensions
+//! One upright 8-bit alpha plane. The project hashes its kind, dimensions
 //! and zlib stream. Only a render expands the plane to the source grid.
 const std = @import("std");
 const stroke = @import("brush_stroke.zig");

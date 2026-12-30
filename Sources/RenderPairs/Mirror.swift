@@ -157,14 +157,14 @@ enum ProjectMirror {
         let staged = project.deletingLastPathComponent().appending(path: ".\(UUID().uuidString).flowstate")
         defer { try? files.removeItem(at: staged) }
         do {
-            let library = try Catalogue.project(staged, cache: cache, create: true)
+            let library = try Project.open(staged, cache: cache, create: true)
             try library.save(photos)
             for file in try files.contentsOfDirectory(at: scratch, includingPropertiesForKeys: nil) {
                 let target = library.previews.appending(path: file.lastPathComponent)
                 if !files.fileExists(atPath: target.path) { try files.moveItem(at: file, to: target) }
             }
         }
-        try Catalogue.publishProject(staged, to: project)
+        try Project.publishProject(staged, to: project)
         try summary.write(to: report, options: .withoutOverwriting)
         print("Mirrored \(photos.count)/\(inputs.count) photos. See mirror-report.json.")
     }

@@ -1,4 +1,4 @@
-// SQLite storage behind Sources/Grain/Catalogue.swift. Records are opaque JSON
+// SQLite storage behind Sources/Grain/Project.swift. Records are opaque JSON
 // here, except for the file URL and $.rendering. An older build replaces the
 // whole record when it saves a photo and drops keys it does not know. It never
 // touches the rendering column, so that copy is the one to trust.
@@ -20,10 +20,10 @@ const project_schema = std.fmt.comptimePrint("PRAGMA application_id = {d}; {s}",
 const newer_failure = "Made with a newer version of flowstate. Update to open it.";
 const open_failure = "Cannot open the flowstate project.";
 
-const Error = error{Catalogue};
+const Error = error{Project};
 const Rows = c.sqlite3_stmt;
 
-const Catalogue = struct {
+const Project = struct {
     db: ?*c.sqlite3 = null,
     writer: ?*c.sqlite3_stmt = null,
     classic: ?*Rows = null,
@@ -38,16 +38,16 @@ const Catalogue = struct {
     owned: [*c]u8 = null,
     system_error: c_int = 0,
 
-    fn fail(self: *Catalogue, text: [*:0]const u8) Error {
+    fn fail(self: *Project, text: [*:0]const u8) Error {
         c.sqlite3_free(@ptrCast(self.owned));
         self.owned = null;
         self.message = text;
         self.system_error = 0;
-        return error.Catalogue;
+        return error.Project;
     }
 
     // Copies SQLite's text before cleanup on the same connection can replace it.
-    fn sqliteFail(self: *Catalogue) Error {
+    fn sqliteFail(self: *Project) Error {
         const text = c.sqlite3_mprintf("%s", c.sqlite3_errmsg(self.db));
         if (text == null) return self.fail("out of memory");
         c.sqlite3_free(@ptrCast(self.owned));
@@ -59,20 +59,20 @@ const Catalogue = struct {
         };
         self.owned = text;
         self.message = text;
-        return error.Catalogue;
+        return error.Project;
     }
 
-    fn exec(self: *Catalogue, sql: [*:0]const u8) Error!void {
+    fn exec(self: *Project, sql: [*:0]const u8) Error!void {
         if (c.sqlite3_exec(self.db, sql, null, null, null) != c.SQLITE_OK) return self.sqliteFail();
     }
 
-    fn prepare(self: *Catalogue, sql: [*:0]const u8) Error!*c.sqlite3_stmt {
+    fn prepare(self: *Project, sql: [*:0]const u8) Error!*c.sqlite3_stmt {
         var statement: ?*c.sqlite3_stmt = null;
         if (c.sqlite3_prepare_v2(self.db, sql, -1, &statement, null) != c.SQLITE_OK) return self.sqliteFail();
         return statement orelse return self.sqliteFail();
     }
 
-    fn dataVersion(self: *Catalogue) Error!c_int {
+    fn dataVersion(self: *Project) Error!c_int {
         const query = try self.prepare("PRAGMA data_version");
         defer _ = c.sqlite3_finalize(query);
         if (c.sqlite3_step(query) != c.SQLITE_ROW) return self.fail("Cannot read project version.");
@@ -80,7 +80,7 @@ const Catalogue = struct {
     }
 
     // Rejects anything but a writable project before the first statement that could modify it.
-    fn validate(self: *Catalogue) Error!void {
+    fn validate(self: *Project) Error!void {
         const query = try self.prepare("PRAGMA application_id");
         defer _ = c.sqlite3_finalize(query);
         if (c.sqlite3_step(query) != c.SQLITE_ROW or c.sqlite3_column_int(query, 0) != application_id or
@@ -88,7 +88,7 @@ const Catalogue = struct {
         _ = c.sqlite3_finalize(try self.prepare("SELECT path, record FROM photos LIMIT 0"));
     }
 
-    fn hasColumn(self: *Catalogue, comptime name: []const u8) Error!bool {
+    fn hasColumn(self: *Project, comptime name: []const u8) Error!bool {
         const query = try self.prepare("SELECT 1 FROM pragma_table_info('photos') WHERE name='" ++ name ++ "'");
         defer _ = c.sqlite3_finalize(query);
         return switch (c.sqlite3_step(query)) {
@@ -98,8 +98,8 @@ const Catalogue = struct {
         };
     }
 
-    // A newer build can save edits that this one would drop. Leave its catalogue alone.
-    fn refuseNewer(self: *Catalogue) Error!void {
+    // A newer build can save edits that this one would drop. Leave its project alone.
+    fn refuseNewer(self: *Project) Error!void {
         if (!try self.hasColumn("rendering")) return;
         const query = try self.prepare("SELECT 1 FROM photos WHERE json_extract(rendering,'$.version') > ? LIMIT 1");
         defer _ = c.sqlite3_finalize(query);
@@ -111,7 +111,7 @@ const Catalogue = struct {
         }
     }
 
-    fn hasSchema(self: *Catalogue) Error!bool {
+    fn hasSchema(self: *Project) Error!bool {
         return try self.hasColumn("rendering") and try self.hasColumn("dng") and scalarEquals(self.db,
             \\SELECT count(*) FROM sqlite_schema WHERE type='table'
             \\AND name IN ('saved_filters','catalogue_metadata','exports','export_values')
@@ -119,7 +119,7 @@ const Catalogue = struct {
     }
 
     /// Opens a file only to read it. Nothing beside it changes either.
-    fn read(self: *Catalogue, path: [*:0]const u8) Error!void {
+    fn read(self: *Project, path: [*:0]const u8) Error!void {
         if (c.sqlite3_open_v2(path, &self.db, c.SQLITE_OPEN_READONLY, null) != c.SQLITE_OK) return self.fail(open_failure);
         // The first query of a database with a write-ahead log makes files beside it. Look
         // through SQLite's own handle: closing another one would drop this process's locks.
@@ -134,7 +134,7 @@ const Catalogue = struct {
         try self.refuseNewer();
     }
 
-    fn openWriter(self: *Catalogue, path: [*:0]const u8, create: bool) Error!void {
+    fn openWriter(self: *Project, path: [*:0]const u8, create: bool) Error!void {
         const creation: c_int = if (create) c.SQLITE_OPEN_CREATE else 0;
         const flags = @as(c_int, c.SQLITE_OPEN_READWRITE) | creation;
         if (c.sqlite3_open_v2(path, &self.db, flags, null) != c.SQLITE_OK) {
@@ -146,15 +146,15 @@ const Catalogue = struct {
             return self.sqliteFail();
     }
 
-    fn connect(self: *Catalogue, path: [*:0]const u8, create: bool) Error!void {
+    fn connect(self: *Project, path: [*:0]const u8, create: bool) Error!void {
         try self.openWriter(path, create);
-        // Two instances can open the same catalogue at once. Saves still fail straight away.
+        // Two instances can open the same project at once. Saves still fail straight away.
         _ = c.sqlite3_busy_timeout(self.db, 5000);
         defer _ = c.sqlite3_busy_timeout(self.db, 0);
         if (!create) try self.validate();
         // Before anything below can write.
         try self.refuseNewer();
-        // Existing catalogues that need schema work stay transactional until
+        // Existing projects that need schema work stay transactional until
         // the native decoder has validated the entire snapshot, including settings.
         const existing = scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='photos'", "1");
         if (!existing or !try self.hasSchema()) {
@@ -177,14 +177,14 @@ const Catalogue = struct {
         self.version = try self.dataVersion();
     }
 
-    fn completeSchema(self: *Catalogue) Error!void {
+    fn completeSchema(self: *Project) Error!void {
         try self.exec(settings_schema);
         try addExports(self);
         if (!try self.hasColumn("rendering")) try self.exec("ALTER TABLE photos ADD COLUMN rendering TEXT");
         if (!try self.hasColumn("dng")) try self.exec("ALTER TABLE photos ADD COLUMN dng BLOB");
     }
 
-    fn resumeSchema(self: *Catalogue) Error!void {
+    fn resumeSchema(self: *Project) Error!void {
         try self.exec("BEGIN IMMEDIATE");
         self.writing = .schema;
         errdefer self.rollback();
@@ -192,7 +192,7 @@ const Catalogue = struct {
         try self.completeSchema();
     }
 
-    fn checkCurrent(self: *Catalogue) Error!void {
+    fn checkCurrent(self: *Project) Error!void {
         if (try self.dataVersion() != self.version) return self.fail("The project changed elsewhere. Reopen it before saving.");
     }
 
@@ -211,10 +211,10 @@ const Catalogue = struct {
     // macOS can invalidate the connection permanently when a file is
     // renamed, even after the same inode returns. Never create or upgrade
     // anything on retry. The caller checks file identity on both sides.
-    fn reconnect(self: *Catalogue, retry: ?[*:0]const u8) Error!void {
+    fn reconnect(self: *Project, retry: ?[*:0]const u8) Error!void {
         const path = c.sqlite3_db_filename(self.db, "main") orelse return self.fail(open_failure);
         const counter = self.counter orelse return self.fail("Could not verify the returning project.");
-        var fresh = Catalogue{ .newest = self.newest };
+        var fresh = Project{ .newest = self.newest };
         defer {
             _ = c.sqlite3_close(fresh.db);
             c.sqlite3_free(@ptrCast(fresh.owned));
@@ -227,12 +227,12 @@ const Catalogue = struct {
         const expected = counter +% @as(u32, @intFromBool(arrived));
         if (!stillAtPath(fresh.db) or fileCounter(fresh.db) != expected)
             return self.fail("The project changed elsewhere. Reopen it before saving.");
-        self.prior_changes = sg_catalogue_changes(self);
+        self.prior_changes = sg_project_changes(self);
         std.mem.swap(?*c.sqlite3, &self.db, &fresh.db);
         self.version = version;
     }
 
-    fn beginWrite(self: *Catalogue) Error!void {
+    fn beginWrite(self: *Project) Error!void {
         if (self.batch) {
             // The batch already owns the write lock and checked data_version.
             if (c.sqlite3_get_autocommit(self.db) != 0) return self.fail("The save was interrupted.");
@@ -246,13 +246,13 @@ const Catalogue = struct {
         try self.checkCurrent();
     }
 
-    fn begin(self: *Catalogue, sql: [*:0]const u8) Error!void {
+    fn begin(self: *Project, sql: [*:0]const u8) Error!void {
         try self.beginWrite();
         errdefer self.rollback();
         self.writer = try self.prepare(sql);
     }
 
-    fn put(self: *Catalogue, values: []const [*:0]const u8) Error!void {
+    fn put(self: *Project, values: []const [*:0]const u8) Error!void {
         const statement = self.writer orelse return self.fail("No project write is active.");
         // Values are bound without copying, so unbind them before the caller's buffers expire.
         defer {
@@ -266,14 +266,14 @@ const Catalogue = struct {
         if (c.sqlite3_step(statement) != c.SQLITE_DONE) return self.sqliteFail();
     }
 
-    fn finishWriter(self: *Catalogue) void {
+    fn finishWriter(self: *Project) void {
         _ = c.sqlite3_finalize(self.writer);
         self.writer = null;
         _ = c.sqlite3_finalize(self.classic);
         self.classic = null;
     }
 
-    fn relinkFolders(self: *Catalogue, record: [*:0]const u8) Error!void {
+    fn relinkFolders(self: *Project, record: [*:0]const u8) Error!void {
         if (self.writing != .relink or c.sqlite3_get_autocommit(self.db) != 0)
             return self.fail("No folder relink is active.");
         errdefer self.rollback();
@@ -287,7 +287,7 @@ const Catalogue = struct {
         if (c.sqlite3_changes(self.db) != 1) return self.fail("Could not update the tracked folders.");
     }
 
-    fn commit(self: *Catalogue) Error!void {
+    fn commit(self: *Project) Error!void {
         self.finishWriter();
         if (self.batch) {
             self.writing = .none;
@@ -296,7 +296,7 @@ const Catalogue = struct {
         try self.finish(null);
     }
 
-    fn saved(self: *Catalogue, token: [*:0]const u8) Error!void {
+    fn saved(self: *Project, token: [*:0]const u8) Error!void {
         if (!self.batch or self.writing != .none or c.sqlite3_get_autocommit(self.db) != 0)
             return self.fail("The save was interrupted.");
         self.writer = try self.prepare("INSERT OR REPLACE INTO catalogue_metadata(key,record) VALUES('save',?)");
@@ -308,7 +308,7 @@ const Catalogue = struct {
     }
 
     // A failed read gives no answer. Keep the original write error for the user.
-    fn hasSave(self: *Catalogue, token: [*:0]const u8) ?bool {
+    fn hasSave(self: *Project, token: [*:0]const u8) ?bool {
         var query: ?*Rows = null;
         if (c.sqlite3_prepare_v2(self.db, "SELECT record FROM catalogue_metadata WHERE key='save'", -1, &query, null) != c.SQLITE_OK) return null;
         defer _ = c.sqlite3_finalize(query);
@@ -319,7 +319,7 @@ const Catalogue = struct {
         };
     }
 
-    fn finish(self: *Catalogue, confirmation: ?[*:0]const u8) Error!void {
+    fn finish(self: *Project, confirmation: ?[*:0]const u8) Error!void {
         self.exec("COMMIT") catch |err| {
             // Never take our own uncommitted token for proof of a save.
             self.rollback();
@@ -338,13 +338,13 @@ const Catalogue = struct {
     }
 
     // Leaves message alone: it describes the failure that caused the rollback.
-    fn rollback(self: *Catalogue) void {
+    fn rollback(self: *Project) void {
         self.finishWriter();
         if (self.writing != .none) _ = c.sqlite3_exec(self.db, "ROLLBACK", null, null, null);
         self.writing = .none;
     }
 
-    fn next(self: *Catalogue, rows: *Rows, record: *[*c]const u8, length: *usize) Error!bool {
+    fn next(self: *Project, rows: *Rows, record: *[*c]const u8, length: *usize) Error!bool {
         switch (c.sqlite3_step(rows)) {
             c.SQLITE_DONE => return false,
             c.SQLITE_ROW => {
@@ -366,21 +366,21 @@ fn status(result: Error!void) i32 {
     return 0;
 }
 
-fn make(newest: i64, out: *?*Catalogue) ?*Catalogue {
+fn make(newest: i64, out: *?*Project) ?*Project {
     out.* = null;
     // SQLite's allocator keeps this module independent of how libc is linked.
-    const memory = c.sqlite3_malloc64(@sizeOf(Catalogue)) orelse return null;
-    const self: *Catalogue = @ptrCast(@alignCast(memory));
+    const memory = c.sqlite3_malloc64(@sizeOf(Project)) orelse return null;
+    const self: *Project = @ptrCast(@alignCast(memory));
     self.* = .{ .newest = newest };
     out.* = self;
     return self;
 }
 
-pub export fn sg_catalogue_open(path: [*:0]const u8, create: bool, newest: i64, out: *?*Catalogue) i32 {
+pub export fn sg_project_open(path: [*:0]const u8, create: bool, newest: i64, out: *?*Project) i32 {
     return status((make(newest, out) orelse return -1).connect(path, create));
 }
 
-pub export fn sg_catalogue_read(path: [*:0]const u8, newest: i64, out: *?*Catalogue) i32 {
+pub export fn sg_project_read(path: [*:0]const u8, newest: i64, out: *?*Project) i32 {
     const self = make(newest, out) orelse return -1;
     self.read(path) catch return if (self.message == newer_failure.ptr) -2 else -1;
     return 0;
@@ -389,7 +389,7 @@ pub export fn sg_catalogue_read(path: [*:0]const u8, newest: i64, out: *?*Catalo
 // Only after the replacement is listed and backed up. A kill between
 // unlinking a database and its WAL would leave the WAL for an unrelated
 // file of the same name. Fold it in first, with SQLite holding the lock.
-pub export fn sg_catalogue_consolidate(path: [*:0]const u8) bool {
+pub export fn sg_project_consolidate(path: [*:0]const u8) bool {
     var db: ?*c.sqlite3 = null;
     defer _ = c.sqlite3_close(db);
     if (c.sqlite3_open_v2(path, &db, c.SQLITE_OPEN_READWRITE, null) != c.SQLITE_OK or
@@ -400,7 +400,7 @@ pub export fn sg_catalogue_consolidate(path: [*:0]const u8) bool {
 }
 
 // Only a verified copy with no user content can be discarded.
-pub export fn sg_catalogue_untouched(path: [*:0]const u8) bool {
+pub export fn sg_project_untouched(path: [*:0]const u8) bool {
     var db: ?*c.sqlite3 = null;
     defer _ = c.sqlite3_close(db);
     return c.sqlite3_open_v2(path, &db, c.SQLITE_OPEN_READONLY, null) == c.SQLITE_OK and scalarEquals(db,
@@ -412,7 +412,7 @@ pub export fn sg_catalogue_untouched(path: [*:0]const u8) bool {
     , "0");
 }
 
-pub export fn sg_catalogue_begin_batch(self: *Catalogue, retry: ?[*:0]const u8) i32 {
+pub export fn sg_project_begin_batch(self: *Project, retry: ?[*:0]const u8) i32 {
     if (self.batch or self.writing != .none) return status(self.fail("A save is already in progress."));
     if (c.sqlite3_get_autocommit(self.db) == 0) self.exec("ROLLBACK") catch return -1;
     // Recovering a journal when a folder returns can advance data_version
@@ -427,7 +427,7 @@ pub export fn sg_catalogue_begin_batch(self: *Catalogue, retry: ?[*:0]const u8) 
             return status(self.fail("Could not confirm the last save. Try again when the project is available."));
         };
         if (arrived) {
-            self.counter = Catalogue.fileCounter(self.db);
+            self.counter = Project.fileCounter(self.db);
             self.rollback();
             return 1;
         }
@@ -437,11 +437,11 @@ pub export fn sg_catalogue_begin_batch(self: *Catalogue, retry: ?[*:0]const u8) 
     return 0;
 }
 
-pub export fn sg_catalogue_saved(self: *Catalogue, token: [*:0]const u8) i32 {
+pub export fn sg_project_saved(self: *Project, token: [*:0]const u8) i32 {
     return status(self.saved(token));
 }
 
-pub export fn sg_catalogue_cancel_batch(self: *Catalogue) void {
+pub export fn sg_project_cancel_batch(self: *Project) void {
     if (!self.batch) return;
     self.batch = false;
     self.writing = .normal;
@@ -449,21 +449,21 @@ pub export fn sg_catalogue_cancel_batch(self: *Catalogue) void {
 }
 
 // SQLite itself refuses every change on this connection while it is held.
-pub export fn sg_catalogue_hold(self: *Catalogue, held: bool) i32 {
+pub export fn sg_project_hold(self: *Project, held: bool) i32 {
     return status(self.exec(if (held) "PRAGMA query_only=1" else "PRAGMA query_only=0"));
 }
 
-pub export fn sg_catalogue_resume_schema(self: *Catalogue) i32 {
+pub export fn sg_project_resume_schema(self: *Project) i32 {
     return status(self.resumeSchema());
 }
 
-pub export fn sg_catalogue_pending(self: *const Catalogue) bool {
+pub export fn sg_project_pending(self: *const Project) bool {
     return self.writing != .none;
 }
 
-pub export fn sg_catalogue_close(catalogue: ?*Catalogue) void {
-    const self = catalogue orelse return;
-    sg_catalogue_cancel_batch(self);
+pub export fn sg_project_close(project: ?*Project) void {
+    const self = project orelse return;
+    sg_project_cancel_batch(self);
     self.rollback();
     _ = c.sqlite3_close(self.db);
     c.sqlite3_free(@ptrCast(self.owned));
@@ -484,14 +484,14 @@ fn stillAtPath(db: ?*c.sqlite3) bool {
     return c.sqlite3_file_control(db, "main", c.SQLITE_FCNTL_HAS_MOVED, &moved) == c.SQLITE_OK and moved == 0;
 }
 
-pub export fn sg_catalogue_at_path(self: *Catalogue) bool {
+pub export fn sg_project_at_path(self: *Project) bool {
     return stillAtPath(self.db);
 }
 
 // A crash after publishing the backup can leave it next to the unchanged
-// catalogue. Never trust the filename alone. Compare both committed snapshots,
+// project. Never trust the filename alone. Compare both committed snapshots,
 // including import order, without writing a second copy to a nearly full disk.
-pub export fn sg_catalogue_matches_backup(source: [*:0]const u8, backup: [*:0]const u8) bool {
+pub export fn sg_project_matches_backup(source: [*:0]const u8, backup: [*:0]const u8) bool {
     var db: ?*c.sqlite3 = null;
     defer _ = c.sqlite3_close(db);
     if (c.sqlite3_open_v2(source, &db, c.SQLITE_OPEN_READONLY, null) != c.SQLITE_OK) return false;
@@ -533,7 +533,7 @@ pub export fn sg_catalogue_matches_backup(source: [*:0]const u8, backup: [*:0]co
     return stillAtPath(db);
 }
 
-pub export fn sg_catalogue_backup(source: ?[*:0]const u8, project: bool, temporary: ?[*:0]const u8) i32 {
+pub export fn sg_project_backup(source: ?[*:0]const u8, project: bool, temporary: ?[*:0]const u8) i32 {
     const path = source orelse return -1;
     const temp = temporary orelse return -1;
     if (path[0] == 0 or temp[0] == 0) return -1;
@@ -577,24 +577,24 @@ pub export fn sg_catalogue_backup(source: ?[*:0]const u8, project: bool, tempora
     if (c.sqlite3_exec(src, "COMMIT", null, null, null) != c.SQLITE_OK) return -1;
 
     // A WAL source must still yield one movable file. Only the copy gets a
-    // project identifier and any settings tables missing in older catalogues.
+    // project identifier and any settings tables missing in older projects.
     if (!scalarEquals(dst, "PRAGMA journal_mode=DELETE", "delete") or
         c.sqlite3_exec(dst, project_schema ++ ";" ++ settings_schema, null, null, null) != c.SQLITE_OK or
         !scalarEquals(dst, "PRAGMA integrity_check", "ok")) return -1;
     return 0;
 }
 
-pub export fn sg_catalogue_error(catalogue: ?*const Catalogue) [*c]const u8 {
-    const self = catalogue orelse return open_failure;
+pub export fn sg_project_error(project: ?*const Project) [*c]const u8 {
+    const self = project orelse return open_failure;
     return self.message;
 }
 
-pub export fn sg_catalogue_errno(catalogue: ?*const Catalogue) c_int {
-    return if (catalogue) |self| self.system_error else 0;
+pub export fn sg_project_errno(project: ?*const Project) c_int {
+    return if (project) |self| self.system_error else 0;
 }
 
-pub export fn sg_catalogue_query_photos(self: *Catalogue) ?*Rows {
-    // A newer build can update the catalogue after it opens here. One statement
+pub export fn sg_project_query_photos(self: *Project) ?*Rows {
+    // A newer build can update the project after it opens here. One statement
     // sees one snapshot, so check the version again with the photos.
     const rows = self.prepare(
         \\SELECT CASE WHEN dng IS NOT NULL THEN json_set(record,'$.dngDigest',lower(hex(dng)),'$.rendering',json(rendering))
@@ -607,19 +607,19 @@ pub export fn sg_catalogue_query_photos(self: *Catalogue) ?*Rows {
     return rows;
 }
 
-pub export fn sg_catalogue_query_filters(self: *Catalogue) ?*Rows {
+pub export fn sg_project_query_filters(self: *Project) ?*Rows {
     return self.prepare("SELECT record FROM saved_filters WHERE id = 1") catch null;
 }
 
 // An empty suffix is the last folder used, where a new photographer starts.
 // Changing one photographer's destination must never redirect the others.
-pub export fn sg_catalogue_import_destinations(self: *Catalogue) ?*Rows {
+pub export fn sg_project_import_destinations(self: *Project) ?*Rows {
     return self.prepare(
         \\SELECT json_group_object(substr(key,8),json(record)) FROM catalogue_metadata WHERE key GLOB 'import/*'
     ) catch null;
 }
 
-pub export fn sg_catalogue_save_destination(self: *Catalogue, credit: [*:0]const u8, record: [*:0]const u8) i32 {
+pub export fn sg_project_save_destination(self: *Project, credit: [*:0]const u8, record: [*:0]const u8) i32 {
     self.begin(
         \\INSERT INTO catalogue_metadata(key,record) VALUES('import/',?2),('import/'||?1,?2)
         \\ON CONFLICT(key) DO UPDATE SET record=excluded.record
@@ -630,35 +630,35 @@ pub export fn sg_catalogue_save_destination(self: *Catalogue, credit: [*:0]const
 }
 
 // Contents the photographer removed. A tracked folder must not offer them again.
-pub export fn sg_catalogue_removed(self: *Catalogue) ?*Rows {
+pub export fn sg_project_removed(self: *Project) ?*Rows {
     return self.prepare("SELECT json_group_array(substr(key,9)) FROM catalogue_metadata WHERE key GLOB 'removed/*'") catch null;
 }
 
 // Only inside the transaction that removes or restores the photos.
-pub export fn sg_catalogue_set_removed(self: *Catalogue, digests: [*:0]const u8, removed: bool) i32 {
+pub export fn sg_project_set_removed(self: *Project, digests: [*:0]const u8, removed: bool) i32 {
     return status(write(self, if (removed)
         "INSERT OR IGNORE INTO catalogue_metadata(key,record) SELECT 'removed/'||value,'' FROM json_each(?)"
     else
         "DELETE FROM catalogue_metadata WHERE key IN (SELECT 'removed/'||value FROM json_each(?))", &.{digests}));
 }
 
-pub export fn sg_catalogue_query_tracked_folders(self: *Catalogue) ?*Rows {
+pub export fn sg_project_query_tracked_folders(self: *Project) ?*Rows {
     return self.prepare("SELECT record FROM catalogue_metadata WHERE key='tracked_folders'") catch null;
 }
 
-pub export fn sg_catalogue_save_tracked_folders(self: *Catalogue, record: [*:0]const u8) i32 {
+pub export fn sg_project_save_tracked_folders(self: *Project, record: [*:0]const u8) i32 {
     self.begin(save_folders) catch return -1;
     defer self.rollback();
     self.put(&.{record}) catch return -1;
     return status(self.commit());
 }
 
-pub export fn sg_catalogue_next(self: *Catalogue, rows: *Rows, record: *[*c]const u8, length: *usize) i32 {
+pub export fn sg_project_next(self: *Project, rows: *Rows, record: *[*c]const u8, length: *usize) i32 {
     const found = self.next(rows, record, length) catch return -1;
     return if (found) 1 else 0;
 }
 
-pub export fn sg_catalogue_rows_close(rows: ?*Rows) void {
+pub export fn sg_project_rows_close(rows: ?*Rows) void {
     _ = c.sqlite3_finalize(rows);
 }
 
@@ -669,19 +669,19 @@ const ledger_schema =
     \\CREATE TABLE IF NOT EXISTS classic_imports(id TEXT PRIMARY KEY, edited INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID
 ;
 
-pub export fn sg_catalogue_classic_ids(self: *Catalogue) ?*Rows {
+pub export fn sg_project_classic_ids(self: *Project) ?*Rows {
     if (scalarEquals(self.db, "SELECT count(*) FROM sqlite_schema WHERE name='classic_imports'", "0"))
         return self.prepare("SELECT NULL WHERE 0") catch null;
     return self.prepare("SELECT json_object('id',id,'edited',edited) FROM classic_imports") catch null;
 }
 
-pub export fn sg_catalogue_begin_classic(self: *Catalogue, count: i64) i32 {
+pub export fn sg_project_begin_classic(self: *Project, count: i64) i32 {
     self.begin("INSERT INTO photos(path,record,rendering,rowid) VALUES(?1,?2,json_extract(?2,'$.rendering'),?3)") catch return -1;
     self.exec(ledger_schema) catch {
         self.rollback();
         return -1;
     };
-    const start = sg_catalogue_reserve(self, count);
+    const start = sg_project_reserve(self, count);
     if (start == 0) {
         self.rollback();
         return -1;
@@ -694,20 +694,20 @@ pub export fn sg_catalogue_begin_classic(self: *Catalogue, count: i64) i32 {
     return 0;
 }
 
-pub export fn sg_catalogue_put_classic(self: *Catalogue, key: [*:0]const u8, record: [*:0]const u8, source: [*:0]const u8, edited: bool) i32 {
+pub export fn sg_project_put_classic(self: *Project, key: [*:0]const u8, record: [*:0]const u8, source: [*:0]const u8, edited: bool) i32 {
     const insert = self.classic orelse return status(self.fail("No Lightroom import is active."));
     defer _ = c.sqlite3_reset(insert);
     defer _ = c.sqlite3_clear_bindings(insert);
     if (c.sqlite3_bind_text(insert, 1, source, -1, null) != c.SQLITE_OK or
         c.sqlite3_bind_int(insert, 2, @intFromBool(edited)) != c.SQLITE_OK or c.sqlite3_step(insert) != c.SQLITE_DONE)
         return status(self.sqliteFail());
-    return sg_catalogue_put_photo(self, key, record);
+    return sg_project_put_photo(self, key, record);
 }
 
 // Run after inserts, in the same transaction as Import, Undo or Redo.
 // Claim the source once under the write lock. Preserve the current row,
 // including any new rating, completed preview, relink and export history.
-pub export fn sg_catalogue_classic_edits(self: *Catalogue, key: [*:0]const u8, source: [*:0]const u8, edits: [*:0]const u8, note: [*:0]const u8, undo: bool) i32 {
+pub export fn sg_project_classic_edits(self: *Project, key: [*:0]const u8, source: [*:0]const u8, edits: [*:0]const u8, note: [*:0]const u8, undo: bool) i32 {
     if (self.writing != .normal or c.sqlite3_get_autocommit(self.db) != 0)
         return status(self.fail("No Lightroom import is active."));
     const changed = "The imported photos changed. Try again.";
@@ -723,7 +723,7 @@ pub export fn sg_catalogue_classic_edits(self: *Catalogue, key: [*:0]const u8, s
     return 0;
 }
 
-fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
+fn sg_project_begin_photos(self: *Project) i32 {
     return status(self.begin(
         \\INSERT INTO photos(path,record,rendering,rowid,dng)
         \\VALUES(?1,CASE WHEN json_type(?2,'$.dngDigest') IS NULL THEN ?2 ELSE json_remove(?2,'$.dngDigest') END,
@@ -732,13 +732,13 @@ fn sg_catalogue_begin_photos(self: *Catalogue) i32 {
     ));
 }
 
-pub export fn sg_catalogue_changes(self: *Catalogue) i64 {
+pub export fn sg_project_changes(self: *Project) i64 {
     return self.prior_changes + c.sqlite3_total_changes64(self.db);
 }
 
 // Only the header field belongs to this write. A Develop or export snapshot
 // can be older than the user's latest edits.
-pub export fn sg_catalogue_orientation(self: *Catalogue, keys: [*:0]const u8, digest: [*:0]const u8, value: [*:0]const u8) i32 {
+pub export fn sg_project_orientation(self: *Project, keys: [*:0]const u8, digest: [*:0]const u8, value: [*:0]const u8) i32 {
     self.begin(
         \\UPDATE photos SET record=json_set(record,'$.exifOrientation',CAST(?3 AS INTEGER))
         \\WHERE path IN (SELECT value FROM json_each(?1)) AND record->>'digest'=?2
@@ -749,14 +749,14 @@ pub export fn sg_catalogue_orientation(self: *Catalogue, keys: [*:0]const u8, di
     return status(self.commit());
 }
 
-pub export fn sg_catalogue_begin_dng(self: *Catalogue) i32 {
+pub export fn sg_project_begin_dng(self: *Project) i32 {
     return status(self.begin(
         \\UPDATE photos SET record=json_replace(record,'$.digest',?3),dng=unhex(?4)
         \\WHERE path=?1 AND record->>'digest'=?2 AND (dng=unhex(?4) OR (dng IS NULL AND ?2=?3))
     ));
 }
 
-pub export fn sg_catalogue_update_dng(self: *Catalogue, key: [*:0]const u8, old: [*:0]const u8, new: [*:0]const u8, picture_hash: [*:0]const u8) i32 {
+pub export fn sg_project_update_dng(self: *Project, key: [*:0]const u8, old: [*:0]const u8, new: [*:0]const u8, picture_hash: [*:0]const u8) i32 {
     self.put(&.{ key, old, new, picture_hash }) catch return -1;
     if (c.sqlite3_changes(self.db) != 1) return status(self.fail("The original changed during verification."));
     return 0;
@@ -764,7 +764,7 @@ pub export fn sg_catalogue_update_dng(self: *Catalogue, key: [*:0]const u8, old:
 
 // Never upsert a move. A collision or a missing source invalidates the entire
 // group of versions. Updating in place also preserves the original import order.
-pub export fn sg_catalogue_begin_relink(self: *Catalogue) i32 {
+pub export fn sg_project_begin_relink(self: *Project) i32 {
     // Keep unknown keys and finish an interrupted Add in the same transaction.
     self.begin(
         \\UPDATE OR ABORT photos SET path=?1, record=CASE WHEN ?4=''
@@ -776,28 +776,28 @@ pub export fn sg_catalogue_begin_relink(self: *Catalogue) i32 {
     return 0;
 }
 
-pub export fn sg_catalogue_relink_photo(self: *Catalogue, old: [*:0]const u8, new: [*:0]const u8, url: [*:0]const u8, completed: [*:0]const u8) i32 {
+pub export fn sg_project_relink_photo(self: *Project, old: [*:0]const u8, new: [*:0]const u8, url: [*:0]const u8, completed: [*:0]const u8) i32 {
     self.put(&.{ new, url, old, completed }) catch return -1;
     if (c.sqlite3_changes(self.db) != 1) return status(self.fail("The original is no longer in this project."));
     return 0;
 }
 
-pub export fn sg_catalogue_relink_folders(self: *Catalogue, record: [*:0]const u8) i32 {
+pub export fn sg_project_relink_folders(self: *Project, record: [*:0]const u8) i32 {
     return status(self.relinkFolders(record));
 }
 
-pub export fn sg_catalogue_begin_marks(self: *Catalogue) i32 {
+pub export fn sg_project_begin_marks(self: *Project) i32 {
     return status(self.begin("UPDATE photos SET record=json_set(record,'$.rating',?3,'$.flag',?2) WHERE path=?1"));
 }
 
-pub export fn sg_catalogue_put_mark(self: *Catalogue, path: [*:0]const u8, rating: i64, flag: [*:0]const u8) i32 {
+pub export fn sg_project_put_mark(self: *Project, path: [*:0]const u8, rating: i64, flag: [*:0]const u8) i32 {
     if (c.sqlite3_bind_int64(self.writer, 3, rating) != c.SQLITE_OK) return status(self.sqliteFail());
     self.put(&.{ path, flag }) catch return -1;
     if (c.sqlite3_changes(self.db) != 1) return status(self.fail("The selection changed. Try again."));
     return 0;
 }
 
-pub export fn sg_catalogue_begin_filters(self: *Catalogue) i32 {
+pub export fn sg_project_begin_filters(self: *Project) i32 {
     // Filter names are unique in a project. Preserve unknown options when
     // another collection is added or removed, without reviving deleted rows.
     return status(self.begin(
@@ -813,7 +813,7 @@ pub export fn sg_catalogue_begin_filters(self: *Catalogue) i32 {
 
 // Allocate in listing order, before any early rating can insert a row.
 // Never reuse a number held by Undo, even when the last photo was removed.
-pub export fn sg_catalogue_reserve(self: *Catalogue, count: i64) i64 {
+pub export fn sg_project_reserve(self: *Project, count: i64) i64 {
     const query = self.prepare("SELECT coalesce(max(rowid),0) FROM photos") catch return 0;
     defer _ = c.sqlite3_finalize(query);
     if (c.sqlite3_step(query) != c.SQLITE_ROW) {
@@ -829,7 +829,7 @@ pub export fn sg_catalogue_reserve(self: *Catalogue, count: i64) i64 {
     return first;
 }
 
-fn sg_catalogue_put_photo(self: *Catalogue, path: [*:0]const u8, record: [*:0]const u8) i32 {
+fn sg_project_put_photo(self: *Project, path: [*:0]const u8, record: [*:0]const u8) i32 {
     // Leave holes for Undo even when we removed the last row before importing.
     if (self.next_photo != 0) {
         if (c.sqlite3_bind_int64(self.writer, 3, self.next_photo) != c.SQLITE_OK) return status(self.sqliteFail());
@@ -838,15 +838,15 @@ fn sg_catalogue_put_photo(self: *Catalogue, path: [*:0]const u8, record: [*:0]co
     return status(self.put(&.{ path, record }));
 }
 
-pub export fn sg_catalogue_put_filters(self: *Catalogue, record: [*:0]const u8) i32 {
+pub export fn sg_project_put_filters(self: *Project, record: [*:0]const u8) i32 {
     return status(self.put(&.{record}));
 }
 
-pub export fn sg_catalogue_commit(self: *Catalogue) i32 {
+pub export fn sg_project_commit(self: *Project) i32 {
     return status(self.commit());
 }
 
-pub export fn sg_catalogue_rollback(self: *Catalogue) void {
+pub export fn sg_project_rollback(self: *Project) void {
     self.rollback();
 }
 
@@ -855,7 +855,7 @@ const Json = std.json.Value;
 
 // At most 256 records per page so verification and relinks have bounded memory.
 // Path and JSON are both NUL-free. The page belongs to the caller.
-pub export fn sg_catalogue_page(self: *Catalogue, rows: *Rows, length: *usize, done: *bool) ?[*]u8 {
+pub export fn sg_project_page(self: *Project, rows: *Rows, length: *usize, done: *bool) ?[*]u8 {
     var bytes: std.ArrayList(u8) = .empty;
     defer bytes.deinit(alloc);
     length.* = 0;
@@ -938,7 +938,7 @@ fn mergeRecord(a: std.mem.Allocator, prior: []const u8, record: [:0]const u8, de
     return a.dupeSentinel(u8, try std.json.Stringify.valueAlloc(a, new, .{}), 0);
 }
 
-fn write(self: *Catalogue, sql: [*:0]const u8, args: []const [*:0]const u8) Error!void {
+fn write(self: *Project, sql: [*:0]const u8, args: []const [*:0]const u8) Error!void {
     self.finishWriter();
     self.writer = try self.prepare(sql);
     try self.put(args);
@@ -946,11 +946,11 @@ fn write(self: *Catalogue, sql: [*:0]const u8, args: []const [*:0]const u8) Erro
 
 // Only Undo holds the deleted rows. Keep the exact stored records, including
 // unknown fields, and the original rowids for import and delivery order.
-pub export fn sg_catalogue_begin_removal(self: *Catalogue) i32 {
+pub export fn sg_project_begin_removal(self: *Project) i32 {
     return status(self.beginWrite());
 }
 
-pub export fn sg_catalogue_remove(self: *Catalogue, keys: [*:0]const u8, count: usize, length: *usize, classic: bool) ?[*]u8 {
+pub export fn sg_project_remove(self: *Project, keys: [*:0]const u8, count: usize, length: *usize, classic: bool) ?[*]u8 {
     const selection =
         \\'id',p.rowid,'record',p.record,'rendering',p.rendering,
         \\ 'exports',(SELECT json_group_array(json_array(x.id,hex(x.fingerprint),a.value,e.value,s.value,x.rendering,x.finished))
@@ -986,7 +986,7 @@ pub export fn sg_catalogue_remove(self: *Catalogue, keys: [*:0]const u8, count: 
     return saved.ptr;
 }
 
-fn removeRows(self: *Catalogue, keys: [*:0]const u8, count: usize, classic: bool) Error!void {
+fn removeRows(self: *Project, keys: [*:0]const u8, count: usize, classic: bool) Error!void {
     try self.exec("PRAGMA secure_delete=ON");
     try write(self, "DELETE FROM exports WHERE owner IN (SELECT rowid FROM photos WHERE path IN (SELECT value FROM json_each(?)))", &.{keys});
     if (c.sqlite3_changes(self.db) != 0) try self.exec(
@@ -1001,11 +1001,11 @@ fn removeRows(self: *Catalogue, keys: [*:0]const u8, count: usize, classic: bool
     if (c.sqlite3_changes64(self.db) != count) return self.fail("The selection changed. Try again.");
 }
 
-pub export fn sg_catalogue_restore(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8, classic: bool) i32 {
+pub export fn sg_project_restore(self: *Project, saved: [*:0]const u8, targets: [*:0]const u8, classic: bool) i32 {
     return status(restoreRows(self, saved, targets, classic));
 }
 
-fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8, classic: bool) Error!void {
+fn restoreRows(self: *Project, saved: [*:0]const u8, targets: [*:0]const u8, classic: bool) Error!void {
     if (classic) {
         // Restore the exact paths. Never replace a photo added after Undo.
         try write(self, "INSERT INTO classic_imports(id,edited) SELECT json_extract(value,'$.record') ->> 'classicID',value->>'edited' FROM json_each(?)", &.{saved});
@@ -1054,7 +1054,7 @@ fn restoreRows(self: *Catalogue, saved: [*:0]const u8, targets: [*:0]const u8, c
     , &.{saved});
 }
 
-pub export fn sg_catalogue_brushes(self: *Catalogue, set: *const @import("masks.zig").Set, out: *?*Book) i32 {
+pub export fn sg_project_brushes(self: *Project, set: *const @import("masks.zig").Set, out: *?*Book) i32 {
     var reader = brushes.Reader{ .db = self.db };
     defer reader.deinit();
     out.* = Book.collect(set, &reader) catch |err| return status(self.fail(switch (err) {
@@ -1066,19 +1066,19 @@ pub export fn sg_catalogue_brushes(self: *Catalogue, set: *const @import("masks.
     return 0;
 }
 
-pub export fn sg_catalogue_update_notice(self: *Catalogue) ?*Rows {
+pub export fn sg_project_update_notice(self: *Project) ?*Rows {
     return self.prepare("SELECT record FROM catalogue_metadata WHERE key='update_notice'") catch null;
 }
 
-pub export fn sg_catalogue_dismiss_update(self: *Catalogue) i32 {
+pub export fn sg_project_dismiss_update(self: *Project) i32 {
     self.begin("DELETE FROM catalogue_metadata WHERE key='update_notice'") catch return -1;
     defer self.rollback();
     self.put(&.{}) catch return -1;
     return status(self.commit());
 }
 
-pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64, books: [*]const *const Book, count: usize, edited: ?[*:0]const u8, notice: ?[*:0]const u8) i32 {
-    if (sg_catalogue_begin_photos(self) != 0) return -1;
+pub export fn sg_project_save(self: *Project, data: [*]const u8, length: usize, defaults: [*]const u8, size: usize, pending: ?[*:0]const u8, reserved: ?[*]const i64, books: [*]const *const Book, count: usize, edited: ?[*:0]const u8, notice: ?[*:0]const u8) i32 {
+    if (sg_project_begin_photos(self) != 0) return -1;
     defer self.rollback();
     if (self.newest >= brushes.version) {
         brushes.save(self.db, books[0..count]) catch return status(self.fail("Could not save the brush strokes."));
@@ -1142,7 +1142,7 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
                 continue;
             }
         }
-        if (sg_catalogue_put_photo(self, key.ptr, record.ptr) != 0) return -1;
+        if (sg_project_put_photo(self, key.ptr, record.ptr) != 0) return -1;
     }
     if (notice) |record| write(self, "INSERT OR REPLACE INTO catalogue_metadata VALUES('update_notice',?)", &.{record}) catch return -1;
     if (edited) |ids| write(self, "UPDATE classic_imports SET edited=1 WHERE id IN (SELECT value FROM json_each(?))", &.{ids}) catch return -1;
@@ -1150,7 +1150,7 @@ pub export fn sg_catalogue_save(self: *Catalogue, data: [*]const u8, length: usi
 }
 
 // Canonical JSON values (photo, edits and settings) are shared across exports.
-fn addExports(self: *Catalogue) Error!void {
+fn addExports(self: *Project) Error!void {
     try self.exec(
         \\CREATE TABLE IF NOT EXISTS export_values(id INTEGER PRIMARY KEY, value TEXT NOT NULL UNIQUE);
         \\CREATE TABLE IF NOT EXISTS exports(
@@ -1163,18 +1163,18 @@ fn addExports(self: *Catalogue) Error!void {
 }
 
 // A second connection changes data_version, local writes change total_changes.
-pub export fn sg_catalogue_revision(self: *Catalogue) i64 {
+pub export fn sg_project_revision(self: *Project) i64 {
     self.checkCurrent() catch return -1;
-    return sg_catalogue_changes(self);
+    return sg_project_changes(self);
 }
 
-pub export fn sg_catalogue_query_originals(self: *Catalogue) ?*Rows {
+pub export fn sg_project_query_originals(self: *Project) ?*Rows {
     // Snapshot just the keys in index order. A rating cannot change this
-    // byte string. Catalogue keys never contain NUL, including virtual copies.
+    // byte string. Project keys never contain NUL, including virtual copies.
     return self.prepare("SELECT coalesce(group_concat(path,char(0)),'') FROM (SELECT path FROM photos ORDER BY path)") catch null;
 }
 
-pub export fn sg_catalogue_record_export(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8, book: ?*const Book) i32 {
+pub export fn sg_project_record_export(self: *Project, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8, book: ?*const Book) i32 {
     self.begin("INSERT INTO export_values(value) VALUES(?),(?),(?) ON CONFLICT(value) DO NOTHING") catch return -1;
     defer self.rollback();
     if (book) |nodes| brushes.save(self.db, &.{nodes}) catch return status(self.fail("Could not save the exported masks."));
@@ -1182,7 +1182,7 @@ pub export fn sg_catalogue_record_export(self: *Catalogue, key: [*:0]const u8, p
     return status(self.commit());
 }
 
-fn recordExport(self: *Catalogue, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) Error!void {
+fn recordExport(self: *Project, key: [*:0]const u8, photo: [*:0]const u8, edits: [*:0]const u8, settings: [*:0]const u8, rendering: i64, digest: *const [32]u8) Error!void {
     try self.put(&.{ photo, edits, settings });
     const row = try self.prepare(
         \\INSERT INTO exports SELECT NULL,original.rowid,?1, p.id, e.id, s.id, ?2, unixepoch()
@@ -1215,7 +1215,7 @@ fn matchesPicture(context: ?*c.sqlite3_context, _: c_int, args: [*c]?*c.sqlite3_
     if (picture.sg_picture_matches(query, &cells)) c.sqlite3_result_int(context, 1);
 }
 
-pub export fn sg_catalogue_exports(self: *Catalogue, hex: ?[*:0]const u8, query: ?*const picture.Query) ?*Rows {
+pub export fn sg_project_exports(self: *Project, hex: ?[*:0]const u8, query: ?*const picture.Query) ?*Rows {
     var digest: [32]u8 = undefined;
     const needle: []const u8 = if (hex) |key| std.fmt.hexToBytes(&digest, std.mem.span(key)) catch return null else query orelse return null;
     const select =
@@ -1246,13 +1246,13 @@ pub export fn sg_catalogue_exports(self: *Catalogue, hex: ?[*:0]const u8, query:
 
 const testing = std.testing;
 
-fn testOpen(path: [*:0]const u8, create: bool) !*Catalogue {
-    var handle: ?*Catalogue = null;
-    if (sg_catalogue_open(path, create, 2, &handle) != 0) {
-        sg_catalogue_close(handle);
+fn testOpen(path: [*:0]const u8, create: bool) !*Project {
+    var handle: ?*Project = null;
+    if (sg_project_open(path, create, 2, &handle) != 0) {
+        sg_project_close(handle);
         return error.OpenFailed;
     }
-    if (sg_catalogue_pending(handle.?)) try handle.?.commit();
+    if (sg_project_pending(handle.?)) try handle.?.commit();
     return handle.?;
 }
 
@@ -1262,25 +1262,25 @@ fn testPath(tmp: *std.testing.TmpDir, name: []const u8) ![:0]u8 {
     return std.fs.path.joinZ(testing.allocator, &.{ root[0..length], name });
 }
 
-fn expectRecords(rows: ?*Rows, self: *Catalogue, expected: []const []const u8) !void {
+fn expectRecords(rows: ?*Rows, self: *Project, expected: []const []const u8) !void {
     const query = rows orelse return error.QueryFailed;
-    defer sg_catalogue_rows_close(query);
+    defer sg_project_rows_close(query);
     var record: [*c]const u8 = null;
     var length: usize = 0;
     for (expected) |value| {
-        try testing.expectEqual(1, sg_catalogue_next(self, query, &record, &length));
+        try testing.expectEqual(1, sg_project_next(self, query, &record, &length));
         try testing.expectEqualStrings(value, record[0..length]);
     }
-    try testing.expectEqual(0, sg_catalogue_next(self, query, &record, &length));
+    try testing.expectEqual(0, sg_project_next(self, query, &record, &length));
 }
 
-fn expectMessage(expected: []const u8, self: ?*Catalogue) !void {
-    try testing.expectEqualStrings(expected, std.mem.span(sg_catalogue_error(self)));
+fn expectMessage(expected: []const u8, self: ?*Project) !void {
+    try testing.expectEqualStrings(expected, std.mem.span(sg_project_error(self)));
 }
 
 test "Undo pairs each saved photo with its new path without scanning all targets per row" {
     const self = try testOpen(":memory:", true);
-    defer sg_catalogue_close(self);
+    defer sg_project_close(self);
     const inputs = try self.prepare(
         \\WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<512)
         \\SELECT json_group_array(json_object('id',i,'record',printf('{"url":"old","future":%d}',i),'exports',json_array())),
@@ -1320,112 +1320,112 @@ test "a project update drops the retired ProRAW marker without removing future e
 
 test "records round trip in insertion order and updates keep their place" {
     const self = try testOpen(":memory:", true);
-    defer sg_catalogue_close(self);
-    try expectRecords(sg_catalogue_query_filters(self), self, &.{});
-    try testing.expectEqual(0, sg_catalogue_begin_photos(self));
-    try testing.expectEqual(0, sg_catalogue_put_photo(self, "/b", "\"one\""));
-    try testing.expectEqual(0, sg_catalogue_put_photo(self, "/a", "\"two\""));
-    try testing.expectEqual(0, sg_catalogue_put_photo(self, "/b", "\"caf\u{e9}\""));
-    try testing.expectEqual(0, sg_catalogue_commit(self));
-    try expectRecords(sg_catalogue_query_photos(self), self, &.{ "\"caf\u{e9}\"", "\"two\"" });
+    defer sg_project_close(self);
+    try expectRecords(sg_project_query_filters(self), self, &.{});
+    try testing.expectEqual(0, sg_project_begin_photos(self));
+    try testing.expectEqual(0, sg_project_put_photo(self, "/b", "\"one\""));
+    try testing.expectEqual(0, sg_project_put_photo(self, "/a", "\"two\""));
+    try testing.expectEqual(0, sg_project_put_photo(self, "/b", "\"caf\u{e9}\""));
+    try testing.expectEqual(0, sg_project_commit(self));
+    try expectRecords(sg_project_query_photos(self), self, &.{ "\"caf\u{e9}\"", "\"two\"" });
     for ([_][*:0]const u8{ "[]", "[1]" }) |value| {
-        try testing.expectEqual(0, sg_catalogue_begin_filters(self));
-        try testing.expectEqual(0, sg_catalogue_put_filters(self, value));
-        try testing.expectEqual(0, sg_catalogue_commit(self));
+        try testing.expectEqual(0, sg_project_begin_filters(self));
+        try testing.expectEqual(0, sg_project_put_filters(self, value));
+        try testing.expectEqual(0, sg_project_commit(self));
     }
-    try expectRecords(sg_catalogue_query_filters(self), self, &.{"[1]"});
+    try expectRecords(sg_project_query_filters(self), self, &.{"[1]"});
 }
 
 test "relink rejects stale keys and conflicts without losing versions or changing order" {
     const self = try testOpen(":memory:", true);
-    defer sg_catalogue_close(self);
+    defer sg_project_close(self);
     try self.exec("INSERT INTO catalogue_metadata VALUES('future','keep')");
-    try testing.expectEqual(0, sg_catalogue_begin_photos(self));
-    try testing.expectEqual(0, sg_catalogue_put_photo(self, "/a", "{\"url\":\"master\",\"extra\":1}"));
-    try testing.expectEqual(0, sg_catalogue_put_photo(self, "/b", "{\"url\":\"other\",\"extra\":1}"));
-    try testing.expectEqual(0, sg_catalogue_put_photo(self, "v:/a", "{\"url\":\"copy\",\"extra\":1}"));
-    try testing.expectEqual(0, sg_catalogue_commit(self));
-    try testing.expectEqual(0, sg_catalogue_begin_relink(self));
-    try testing.expectEqual(-1, sg_catalogue_relink_photo(self, "/gone", "/new", "missing", ""));
-    sg_catalogue_rollback(self);
-    try testing.expectEqual(0, sg_catalogue_begin_relink(self));
-    try testing.expectEqual(0, sg_catalogue_relink_photo(self, "/a", "/new", "moved", ""));
-    try testing.expectEqual(-1, sg_catalogue_relink_photo(self, "v:/a", "/b", "conflict", ""));
-    sg_catalogue_rollback(self);
-    try expectRecords(sg_catalogue_query_photos(self), self, &.{ "{\"url\":\"master\",\"extra\":1}", "{\"url\":\"other\",\"extra\":1}", "{\"url\":\"copy\",\"extra\":1}" });
-    try testing.expectEqual(0, sg_catalogue_begin_relink(self));
-    try testing.expectEqual(0, sg_catalogue_relink_photo(self, "/a", "/new", "moved", ""));
-    try testing.expectEqual(0, sg_catalogue_relink_photo(self, "v:/a", "v:/new", "edited", ""));
+    try testing.expectEqual(0, sg_project_begin_photos(self));
+    try testing.expectEqual(0, sg_project_put_photo(self, "/a", "{\"url\":\"master\",\"extra\":1}"));
+    try testing.expectEqual(0, sg_project_put_photo(self, "/b", "{\"url\":\"other\",\"extra\":1}"));
+    try testing.expectEqual(0, sg_project_put_photo(self, "v:/a", "{\"url\":\"copy\",\"extra\":1}"));
+    try testing.expectEqual(0, sg_project_commit(self));
+    try testing.expectEqual(0, sg_project_begin_relink(self));
+    try testing.expectEqual(-1, sg_project_relink_photo(self, "/gone", "/new", "missing", ""));
+    sg_project_rollback(self);
+    try testing.expectEqual(0, sg_project_begin_relink(self));
+    try testing.expectEqual(0, sg_project_relink_photo(self, "/a", "/new", "moved", ""));
+    try testing.expectEqual(-1, sg_project_relink_photo(self, "v:/a", "/b", "conflict", ""));
+    sg_project_rollback(self);
+    try expectRecords(sg_project_query_photos(self), self, &.{ "{\"url\":\"master\",\"extra\":1}", "{\"url\":\"other\",\"extra\":1}", "{\"url\":\"copy\",\"extra\":1}" });
+    try testing.expectEqual(0, sg_project_begin_relink(self));
+    try testing.expectEqual(0, sg_project_relink_photo(self, "/a", "/new", "moved", ""));
+    try testing.expectEqual(0, sg_project_relink_photo(self, "v:/a", "v:/new", "edited", ""));
     const folders = "[\"file:///new/\",\"file:///b/\"]";
-    try testing.expectEqual(0, sg_catalogue_relink_folders(self, folders));
-    try testing.expectEqual(0, sg_catalogue_commit(self));
-    try expectRecords(sg_catalogue_query_tracked_folders(self), self, &.{folders});
+    try testing.expectEqual(0, sg_project_relink_folders(self, folders));
+    try testing.expectEqual(0, sg_project_commit(self));
+    try expectRecords(sg_project_query_tracked_folders(self), self, &.{folders});
     try testing.expect(scalarEquals(self.db, "SELECT record FROM catalogue_metadata WHERE key='future'", "keep"));
-    try expectRecords(sg_catalogue_query_photos(self), self, &.{ "{\"url\":\"moved\",\"extra\":1}", "{\"url\":\"other\",\"extra\":1}", "{\"url\":\"edited\",\"extra\":1}" });
+    try expectRecords(sg_project_query_photos(self), self, &.{ "{\"url\":\"moved\",\"extra\":1}", "{\"url\":\"other\",\"extra\":1}", "{\"url\":\"edited\",\"extra\":1}" });
 }
 
 test "tracked folders require a relink and can move without photos" {
     const self = try testOpen(":memory:", true);
-    defer sg_catalogue_close(self);
+    defer sg_project_close(self);
     const folders = "[\"file:///new/\"]";
-    try testing.expectEqual(-1, sg_catalogue_relink_folders(self, folders));
-    try testing.expectEqual(0, sg_catalogue_begin_photos(self));
-    try testing.expectEqual(-1, sg_catalogue_relink_folders(self, folders));
-    sg_catalogue_rollback(self);
-    try expectRecords(sg_catalogue_query_tracked_folders(self), self, &.{});
-    try testing.expectEqual(0, sg_catalogue_begin_relink(self));
-    try testing.expectEqual(0, sg_catalogue_relink_folders(self, folders));
-    try testing.expectEqual(0, sg_catalogue_commit(self));
-    try testing.expectEqual(-1, sg_catalogue_relink_folders(self, "[]"));
-    try expectRecords(sg_catalogue_query_tracked_folders(self), self, &.{folders});
-    try expectRecords(sg_catalogue_query_photos(self), self, &.{});
+    try testing.expectEqual(-1, sg_project_relink_folders(self, folders));
+    try testing.expectEqual(0, sg_project_begin_photos(self));
+    try testing.expectEqual(-1, sg_project_relink_folders(self, folders));
+    sg_project_rollback(self);
+    try expectRecords(sg_project_query_tracked_folders(self), self, &.{});
+    try testing.expectEqual(0, sg_project_begin_relink(self));
+    try testing.expectEqual(0, sg_project_relink_folders(self, folders));
+    try testing.expectEqual(0, sg_project_commit(self));
+    try testing.expectEqual(-1, sg_project_relink_folders(self, "[]"));
+    try expectRecords(sg_project_query_tracked_folders(self), self, &.{folders});
+    try expectRecords(sg_project_query_photos(self), self, &.{});
 }
 
 test "cancelled and failed folder writes roll back the photo moves too" {
     const self = try testOpen(":memory:", true);
-    defer sg_catalogue_close(self);
+    defer sg_project_close(self);
     const before = "[\"file:///old/\"]";
     const after = "[\"file:///new/\"]";
-    try testing.expectEqual(0, sg_catalogue_save_tracked_folders(self, before));
+    try testing.expectEqual(0, sg_project_save_tracked_folders(self, before));
     try self.exec("INSERT INTO photos(path,record) VALUES('/old/a','{\"url\":\"old\"}')");
     for ([_]bool{ false, true }) |reject| {
         if (reject) try self.exec(
             \\CREATE TRIGGER reject_update BEFORE UPDATE ON catalogue_metadata
             \\BEGIN SELECT RAISE(ABORT,'metadata rejected'); END
         );
-        try testing.expectEqual(0, sg_catalogue_begin_relink(self));
-        try testing.expectEqual(0, sg_catalogue_relink_photo(self, "/old/a", "/new/a", "new", ""));
+        try testing.expectEqual(0, sg_project_begin_relink(self));
+        try testing.expectEqual(0, sg_project_relink_photo(self, "/old/a", "/new/a", "new", ""));
         if (reject) {
-            try testing.expectEqual(-1, sg_catalogue_relink_folders(self, after));
+            try testing.expectEqual(-1, sg_project_relink_folders(self, after));
             try expectMessage("metadata rejected", self);
             try testing.expect(c.sqlite3_get_autocommit(self.db) != 0);
         } else {
-            try testing.expectEqual(0, sg_catalogue_relink_folders(self, after));
+            try testing.expectEqual(0, sg_project_relink_folders(self, after));
             try testing.expect(c.sqlite3_get_autocommit(self.db) == 0);
         }
-        sg_catalogue_rollback(self);
-        try expectRecords(sg_catalogue_query_tracked_folders(self), self, &.{before});
-        try expectRecords(sg_catalogue_query_photos(self), self, &.{"{\"url\":\"old\"}"});
+        sg_project_rollback(self);
+        try expectRecords(sg_project_query_tracked_folders(self), self, &.{before});
+        try expectRecords(sg_project_query_photos(self), self, &.{"{\"url\":\"old\"}"});
         try testing.expect(scalarEquals(self.db, "SELECT path FROM photos", "/old/a"));
     }
 }
 
 test "rollback discards the write, keeps the message and allows another write" {
     const self = try testOpen(":memory:", true);
-    defer sg_catalogue_close(self);
-    try testing.expectEqual(-1, sg_catalogue_put_photo(self, "/a", "\"one\""));
-    try testing.expectEqual(0, sg_catalogue_begin_photos(self));
-    try testing.expectEqual(0, sg_catalogue_put_photo(self, "/a", "\"one\""));
+    defer sg_project_close(self);
+    try testing.expectEqual(-1, sg_project_put_photo(self, "/a", "\"one\""));
+    try testing.expectEqual(0, sg_project_begin_photos(self));
+    try testing.expectEqual(0, sg_project_put_photo(self, "/a", "\"one\""));
     // The photo statement has no record bound, which the schema rejects.
-    try testing.expectEqual(-1, sg_catalogue_put_filters(self, "/b"));
-    sg_catalogue_rollback(self);
-    sg_catalogue_rollback(self);
+    try testing.expectEqual(-1, sg_project_put_filters(self, "/b"));
+    sg_project_rollback(self);
+    sg_project_rollback(self);
     try expectMessage("NOT NULL constraint failed: photos.record", self);
-    try expectRecords(sg_catalogue_query_photos(self), self, &.{});
-    try testing.expectEqual(0, sg_catalogue_begin_photos(self));
-    try testing.expectEqual(0, sg_catalogue_put_photo(self, "/a", "\"two\""));
-    try testing.expectEqual(0, sg_catalogue_commit(self));
-    try expectRecords(sg_catalogue_query_photos(self), self, &.{"\"two\""});
+    try expectRecords(sg_project_query_photos(self), self, &.{});
+    try testing.expectEqual(0, sg_project_begin_photos(self));
+    try testing.expectEqual(0, sg_project_put_photo(self, "/a", "\"two\""));
+    try testing.expectEqual(0, sg_project_commit(self));
+    try expectRecords(sg_project_query_photos(self), self, &.{"\"two\""});
 }
 
 test "only reuse an interrupted update's backup with identical records, brushes and import order" {
@@ -1436,7 +1436,7 @@ test "only reuse an interrupted update's backup with identical records, brushes 
     const copy = try testPath(&tmp, "copy");
     defer testing.allocator.free(copy);
     const live = try testOpen(source, true);
-    defer sg_catalogue_close(live);
+    defer sg_project_close(live);
     try brushes.save(live.db, &.{});
     try live.exec(
         \\INSERT INTO photos(path,record,dng) VALUES('a','{}',x'1234');
@@ -1444,8 +1444,8 @@ test "only reuse an interrupted update's backup with identical records, brushes 
         \\INSERT INTO brush_nodes VALUES(x'01',NULL,1,x'80');
     );
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy", .data = "" });
-    try testing.expectEqual(0, sg_catalogue_backup(source, true, copy));
-    try testing.expect(sg_catalogue_matches_backup(source, copy));
+    try testing.expectEqual(0, sg_project_backup(source, true, copy));
+    try testing.expect(sg_project_matches_backup(source, copy));
     for ([_][*:0]const u8{
         "UPDATE photos SET rowid=2",
         "UPDATE photos SET dng=NULL",
@@ -1454,7 +1454,7 @@ test "only reuse an interrupted update's backup with identical records, brushes 
         "INSERT INTO catalogue_metadata VALUES('later','[]')",
     }) |change| {
         try live.exec(change);
-        try testing.expect(!sg_catalogue_matches_backup(source, copy));
+        try testing.expect(!sg_project_matches_backup(source, copy));
         try live.exec("UPDATE photos SET rowid=1,dng=x'1234'; UPDATE export_values SET value='a'; UPDATE brush_nodes SET stroke=x'80'; DELETE FROM catalogue_metadata;");
     }
 }
@@ -1467,7 +1467,7 @@ test "backup snapshots committed WAL rows, preserves unknown data and opens as a
     const copy = try testPath(&tmp, "copy");
     defer testing.allocator.free(copy);
     const live = try testOpen(source, true);
-    defer sg_catalogue_close(live);
+    defer sg_project_close(live);
     try live.exec(
         \\PRAGMA journal_mode=WAL;
         \\INSERT INTO photos(path,record) VALUES('/offline','{"extra":true}');
@@ -1478,24 +1478,24 @@ test "backup snapshots committed WAL rows, preserves unknown data and opens as a
     );
     live.version = try live.dataVersion(); // Switching journal mode changes data_version.
     const folders = "[\"file:///offline/\"]";
-    try testing.expectEqual(0, sg_catalogue_save_tracked_folders(live, folders));
-    try testing.expectEqual(0, sg_catalogue_begin_photos(live));
-    try testing.expectEqual(0, sg_catalogue_put_photo(live, "/offline", "\"unfinished\""));
+    try testing.expectEqual(0, sg_project_save_tracked_folders(live, folders));
+    try testing.expectEqual(0, sg_project_begin_photos(live));
+    try testing.expectEqual(0, sg_project_put_photo(live, "/offline", "\"unfinished\""));
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy", .data = "" });
-    try testing.expectEqual(0, sg_catalogue_backup(source, true, copy));
+    try testing.expectEqual(0, sg_project_backup(source, true, copy));
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "copy-wal", .{}));
     const restored = try testOpen(copy, false);
-    defer sg_catalogue_close(restored);
-    try expectRecords(sg_catalogue_query_photos(restored), restored, &.{"{\"extra\":true}"});
-    try expectRecords(sg_catalogue_query_filters(restored), restored, &.{"[1]"});
-    try expectRecords(sg_catalogue_query_tracked_folders(restored), restored, &.{folders});
+    defer sg_project_close(restored);
+    try expectRecords(sg_project_query_photos(restored), restored, &.{"{\"extra\":true}"});
+    try expectRecords(sg_project_query_filters(restored), restored, &.{"[1]"});
+    try expectRecords(sg_project_query_tracked_folders(restored), restored, &.{folders});
     try testing.expect(scalarEquals(restored.db, "SELECT record FROM catalogue_metadata WHERE key='future'", "other"));
     try testing.expect(scalarEquals(restored.db, "SELECT hex(data) FROM future", "1234"));
     try testing.expect(scalarEquals(restored.db, "PRAGMA journal_mode", "delete"));
-    try testing.expectEqual(0, sg_catalogue_commit(live));
-    try expectRecords(sg_catalogue_query_photos(live), live, &.{"\"unfinished\""});
-    try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
-    try expectRecords(sg_catalogue_query_photos(restored), restored, &.{"{\"extra\":true}"});
+    try testing.expectEqual(0, sg_project_commit(live));
+    try expectRecords(sg_project_query_photos(live), live, &.{"\"unfinished\""});
+    try testing.expectEqual(-1, sg_project_backup(source, true, copy));
+    try expectRecords(sg_project_query_photos(restored), restored, &.{"{\"extra\":true}"});
 }
 
 test "backup upgrades only the copy of an earlier catalogue without settings tables" {
@@ -1506,23 +1506,23 @@ test "backup upgrades only the copy of an earlier catalogue without settings tab
     const copy = try testPath(&tmp, "copy");
     defer testing.allocator.free(copy);
     const live = try testOpen(source, true);
-    defer sg_catalogue_close(live);
+    defer sg_project_close(live);
     try live.exec("PRAGMA application_id=0; DROP TABLE saved_filters; DROP TABLE catalogue_metadata; INSERT INTO photos(path,record) VALUES('/b','\"two\"'),('/a','\"one\"')");
-    try testing.expectEqual(-1, sg_catalogue_backup(source, false, copy));
+    try testing.expectEqual(-1, sg_project_backup(source, false, copy));
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "copy", .{}));
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy", .data = "x" });
-    try testing.expectEqual(-1, sg_catalogue_backup(source, false, copy));
+    try testing.expectEqual(-1, sg_project_backup(source, false, copy));
     try testing.expectEqual(1, (try tmp.dir.statFile(testing.io, "copy", .{})).size);
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy", .data = "" });
-    try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
-    try testing.expectEqual(0, sg_catalogue_backup(source, false, copy));
+    try testing.expectEqual(-1, sg_project_backup(source, true, copy));
+    try testing.expectEqual(0, sg_project_backup(source, false, copy));
     try testing.expect(scalarEquals(live.db, "PRAGMA application_id", "0"));
     try testing.expect(scalarEquals(live.db, "SELECT count(*) FROM sqlite_schema WHERE name IN ('saved_filters','catalogue_metadata')", "0"));
     const restored = try testOpen(copy, false);
-    defer sg_catalogue_close(restored);
-    try expectRecords(sg_catalogue_query_photos(restored), restored, &.{ "\"two\"", "\"one\"" });
-    try expectRecords(sg_catalogue_query_filters(restored), restored, &.{});
-    try expectRecords(sg_catalogue_query_tracked_folders(restored), restored, &.{});
+    defer sg_project_close(restored);
+    try expectRecords(sg_project_query_photos(restored), restored, &.{ "\"two\"", "\"one\"" });
+    try expectRecords(sg_project_query_filters(restored), restored, &.{});
+    try expectRecords(sg_project_query_tracked_folders(restored), restored, &.{});
 }
 
 test "backup refuses missing, foreign, malformed and integrity-failing sources" {
@@ -1533,22 +1533,22 @@ test "backup refuses missing, foreign, malformed and integrity-failing sources" 
     const copy = try testPath(&tmp, "copy");
     defer testing.allocator.free(copy);
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "copy", .data = "" });
-    try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
+    try testing.expectEqual(-1, sg_project_backup(source, true, copy));
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "source", .{}));
     const live = try testOpen(source, true);
-    defer sg_catalogue_close(live);
+    defer sg_project_close(live);
     try live.exec("PRAGMA application_id=42");
-    try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
-    try testing.expectEqual(-1, sg_catalogue_backup(source, false, copy));
+    try testing.expectEqual(-1, sg_project_backup(source, true, copy));
+    try testing.expectEqual(-1, sg_project_backup(source, false, copy));
     try live.exec(project_schema ++ "; DROP TABLE photos; CREATE TABLE photos(path TEXT, record TEXT)");
-    try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
+    try testing.expectEqual(-1, sg_project_backup(source, true, copy));
     try live.exec("DROP TABLE photos;" ++ photos_schema ++ "; DROP TABLE saved_filters; CREATE TABLE saved_filters(bad TEXT)");
-    try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
+    try testing.expectEqual(-1, sg_project_backup(source, true, copy));
     try testing.expectEqual(0, (try tmp.dir.statFile(testing.io, "copy", .{})).size);
     try live.exec("DROP TABLE saved_filters; DROP TABLE catalogue_metadata; CREATE TABLE catalogue_metadata(key TEXT, record TEXT)");
-    try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
+    try testing.expectEqual(-1, sg_project_backup(source, true, copy));
     try live.exec("DROP TABLE catalogue_metadata; CREATE TABLE invalid(x CHECK(x>0)); PRAGMA ignore_check_constraints=ON; INSERT INTO invalid VALUES(-1)");
-    try testing.expectEqual(-1, sg_catalogue_backup(source, true, copy));
+    try testing.expectEqual(-1, sg_project_backup(source, true, copy));
 }
 
 test "retry after a missing project folder recovers the journal and both ratings" {
@@ -1570,31 +1570,31 @@ test "retry after a missing project folder recovers the journal and both ratings
     defer testing.allocator.free(path);
     try testing.expectEqual(0, c.mkdir(folder, 0o700));
     const self = try testOpen(path, true);
-    defer sg_catalogue_close(self);
+    defer sg_project_close(self);
     try self.beginWrite();
     try self.exec("INSERT INTO photos(path,record) VALUES('/a','0'),('/b','0')");
     try self.commit();
-    try testing.expectEqual(0, sg_catalogue_begin_batch(self, null));
+    try testing.expectEqual(0, sg_project_begin_batch(self, null));
     try self.exec("UPDATE photos SET record='5' WHERE path='/a'");
     var move = Move{ .from = folder, .to = away };
     _ = c.sqlite3_commit_hook(self.db, Move.duringCommit, &move);
-    const result = sg_catalogue_saved(self, "first");
+    const result = sg_project_saved(self, "first");
     _ = c.sqlite3_commit_hook(self.db, null, null);
     try testing.expectEqual(0, c.rename(away, folder));
     if (result != 0) {
-        const retry = sg_catalogue_begin_batch(self, "first");
+        const retry = sg_project_begin_batch(self, "first");
         try testing.expect(retry >= 0);
         if (retry == 0) {
             try self.exec("UPDATE photos SET record='5' WHERE path='/a'");
-            try testing.expectEqual(0, sg_catalogue_saved(self, "first"));
+            try testing.expectEqual(0, sg_project_saved(self, "first"));
         }
     }
-    try testing.expectEqual(0, sg_catalogue_begin_batch(self, null));
+    try testing.expectEqual(0, sg_project_begin_batch(self, null));
     try self.exec("UPDATE photos SET record='4' WHERE path='/b'");
-    try testing.expectEqual(0, sg_catalogue_saved(self, "next"));
+    try testing.expectEqual(0, sg_project_saved(self, "next"));
     const reopened = try testOpen(path, false);
-    defer sg_catalogue_close(reopened);
-    try expectRecords(sg_catalogue_query_photos(reopened), reopened, &.{ "5", "4" });
+    defer sg_project_close(reopened);
+    try expectRecords(sg_project_query_photos(reopened), reopened, &.{ "5", "4" });
 }
 
 test "retry after a missing project saves a rolled back batch once" {
@@ -1617,7 +1617,7 @@ fn interruptedSave(committed: bool, changed: bool) !void {
     const away = try testPath(&tmp, "away");
     defer testing.allocator.free(away);
     const self = try testOpen(path, true);
-    defer sg_catalogue_close(self);
+    defer sg_project_close(self);
 
     // End the transaction before finish gets its answer. Its COMMIT fails
     // in both cases, and the file is away when it tries to read the token.
@@ -1625,28 +1625,28 @@ fn interruptedSave(committed: bool, changed: bool) !void {
     try self.exec("INSERT INTO photos(path,record) VALUES('/a','1'); INSERT INTO catalogue_metadata VALUES('save','one')");
     try self.exec(if (committed) "COMMIT" else "ROLLBACK");
     try testing.expectEqual(0, c.rename(path, away));
-    try testing.expectError(error.Catalogue, self.finish("one"));
+    try testing.expectError(error.Project, self.finish("one"));
     try testing.expectEqual(0, c.rename(away, path));
 
     if (changed) {
         const other = try testOpen(path, false);
-        defer sg_catalogue_close(other);
+        defer sg_project_close(other);
         try other.exec("UPDATE photos SET record='3'");
-        try testing.expectEqual(-1, sg_catalogue_begin_batch(self, "one"));
-        try expectRecords(sg_catalogue_query_photos(other), other, &.{"3"});
+        try testing.expectEqual(-1, sg_project_begin_batch(self, "one"));
+        try expectRecords(sg_project_query_photos(other), other, &.{"3"});
         return;
     }
-    try testing.expectEqual(@as(i32, @intFromBool(committed)), sg_catalogue_begin_batch(self, "one"));
+    try testing.expectEqual(@as(i32, @intFromBool(committed)), sg_project_begin_batch(self, "one"));
     if (!committed) {
         try self.exec("INSERT INTO photos(path,record) VALUES('/a','1')");
-        try testing.expectEqual(0, sg_catalogue_saved(self, "one"));
+        try testing.expectEqual(0, sg_project_saved(self, "one"));
     }
-    try testing.expectEqual(0, sg_catalogue_begin_batch(self, null));
+    try testing.expectEqual(0, sg_project_begin_batch(self, null));
     try self.exec("INSERT INTO photos(path,record) VALUES('/b','2')");
-    try testing.expectEqual(0, sg_catalogue_saved(self, "two"));
+    try testing.expectEqual(0, sg_project_saved(self, "two"));
     const reopened = try testOpen(path, false);
-    defer sg_catalogue_close(reopened);
-    try expectRecords(sg_catalogue_query_photos(reopened), reopened, &.{ "1", "2" });
+    defer sg_project_close(reopened);
+    try expectRecords(sg_project_query_photos(reopened), reopened, &.{ "1", "2" });
 }
 
 test "a commit from another connection blocks later writes" {
@@ -1655,25 +1655,25 @@ test "a commit from another connection blocks later writes" {
     const path = try testPath(&tmp, "shared");
     defer testing.allocator.free(path);
     const first = try testOpen(path, true);
-    defer sg_catalogue_close(first);
+    defer sg_project_close(first);
     const second = try testOpen(path, false);
-    defer sg_catalogue_close(second);
+    defer sg_project_close(second);
     // A connection's own commits never block it.
     for ([_][*:0]const u8{ "\"one\"", "\"two\"" }) |value| {
-        try testing.expectEqual(0, sg_catalogue_begin_photos(second));
-        try testing.expectEqual(0, sg_catalogue_put_photo(second, "/a", value));
-        try testing.expectEqual(0, sg_catalogue_commit(second));
+        try testing.expectEqual(0, sg_project_begin_photos(second));
+        try testing.expectEqual(0, sg_project_put_photo(second, "/a", value));
+        try testing.expectEqual(0, sg_project_commit(second));
     }
-    try testing.expectEqual(-1, sg_catalogue_begin_photos(first));
+    try testing.expectEqual(-1, sg_project_begin_photos(first));
     try expectMessage("The project changed elsewhere. Reopen it before saving.", first);
-    try testing.expectEqual(-1, sg_catalogue_save_tracked_folders(first, "[]"));
-    try testing.expectEqual(-1, sg_catalogue_begin_relink(first));
-    try testing.expectEqual(-1, sg_catalogue_relink_folders(first, "[]"));
-    try expectRecords(sg_catalogue_query_tracked_folders(first), first, &.{});
+    try testing.expectEqual(-1, sg_project_save_tracked_folders(first, "[]"));
+    try testing.expectEqual(-1, sg_project_begin_relink(first));
+    try testing.expectEqual(-1, sg_project_relink_folders(first, "[]"));
+    try expectRecords(sg_project_query_tracked_folders(first), first, &.{});
     // The rejected write released its lock.
-    try testing.expectEqual(0, sg_catalogue_begin_filters(second));
-    sg_catalogue_rollback(second);
-    try expectRecords(sg_catalogue_query_photos(first), first, &.{"\"two\""});
+    try testing.expectEqual(0, sg_project_begin_filters(second));
+    sg_project_rollback(second);
+    try expectRecords(sg_project_query_photos(first), first, &.{"\"two\""});
 }
 
 test "opening a project never creates or modifies another file" {
@@ -1681,10 +1681,10 @@ test "opening a project never creates or modifies another file" {
     defer tmp.cleanup();
     const missing = try testPath(&tmp, "missing");
     defer testing.allocator.free(missing);
-    var handle: ?*Catalogue = null;
-    try testing.expectEqual(-1, sg_catalogue_open(missing, false, 2, &handle));
+    var handle: ?*Project = null;
+    try testing.expectEqual(-1, sg_project_open(missing, false, 2, &handle));
     try expectMessage(open_failure, handle);
-    sg_catalogue_close(handle);
+    sg_project_close(handle);
     try testing.expectError(error.FileNotFound, tmp.dir.access(testing.io, "missing", .{}));
 
     const foreign = try testPath(&tmp, "foreign");
@@ -1693,9 +1693,9 @@ test "opening a project never creates or modifies another file" {
     defer _ = c.sqlite3_close(db);
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_open(foreign.ptr, &db));
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, photos_schema, null, null, null));
-    try testing.expectEqual(-1, sg_catalogue_open(foreign, false, 2, &handle));
+    try testing.expectEqual(-1, sg_project_open(foreign, false, 2, &handle));
     try expectMessage("Choose a writable flowstate project.", handle);
-    sg_catalogue_close(handle);
+    sg_project_close(handle);
     try testing.expectEqual(c.SQLITE_ERROR, c.sqlite3_exec(db, "SELECT 1 FROM saved_filters", null, null, null));
 }
 
@@ -1717,36 +1717,36 @@ test "an older build saves a photo without losing its rendering version or earli
     const newer = "{\"rating\":1," ++ rendering ++ "}";
     {
         const self = try testOpen(path, false);
-        defer sg_catalogue_close(self);
+        defer sg_project_close(self);
         try testing.expect(scalarEquals(self.db, "SELECT record FROM photos WHERE rendering IS NULL", untouched));
-        try expectRecords(sg_catalogue_query_photos(self), self, &.{untouched});
-        try testing.expectEqual(0, sg_catalogue_begin_photos(self));
-        try testing.expectEqual(0, sg_catalogue_put_photo(self, "/b", newer));
-        try testing.expectEqual(0, sg_catalogue_commit(self));
-        try expectRecords(sg_catalogue_query_photos(self), self, &.{ untouched, newer });
+        try expectRecords(sg_project_query_photos(self), self, &.{untouched});
+        try testing.expectEqual(0, sg_project_begin_photos(self));
+        try testing.expectEqual(0, sg_project_put_photo(self, "/b", newer));
+        try testing.expectEqual(0, sg_project_commit(self));
+        try expectRecords(sg_project_query_photos(self), self, &.{ untouched, newer });
     }
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, older_save, null, null, null));
     const self = try testOpen(path, false);
-    defer sg_catalogue_close(self);
-    try expectRecords(sg_catalogue_query_photos(self), self, &.{ untouched, "{\"rating\":5," ++ rendering ++ "}" });
-    // A newer build updates another photo while this one has the catalogue open.
+    defer sg_project_close(self);
+    try expectRecords(sg_project_query_photos(self), self, &.{ untouched, "{\"rating\":5," ++ rendering ++ "}" });
+    // A newer build updates another photo while this one has the project open.
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, "INSERT INTO photos(path,record,rendering) VALUES('/c','{}','{\"version\":3}')", null, null, null));
-    const rows = sg_catalogue_query_photos(self).?;
+    const rows = sg_project_query_photos(self).?;
     var record: [*c]const u8 = null;
     var length: usize = 0;
-    try testing.expectEqual(-1, sg_catalogue_next(self, rows, &record, &length));
-    sg_catalogue_rows_close(rows);
+    try testing.expectEqual(-1, sg_project_next(self, rows, &record, &length));
+    sg_project_rows_close(rows);
     try expectMessage(newer_failure, self);
 }
 
 test "saving a record without a version clears the saved copy" {
     const self = try testOpen(":memory:", true);
-    defer sg_catalogue_close(self);
-    try testing.expectEqual(0, sg_catalogue_begin_photos(self));
-    try testing.expectEqual(0, sg_catalogue_put_photo(self, "/b", "{\"rendering\":{\"version\":2}}"));
-    try testing.expectEqual(0, sg_catalogue_put_photo(self, "/b", "{}"));
-    try testing.expectEqual(0, sg_catalogue_commit(self));
-    try expectRecords(sg_catalogue_query_photos(self), self, &.{"{}"});
+    defer sg_project_close(self);
+    try testing.expectEqual(0, sg_project_begin_photos(self));
+    try testing.expectEqual(0, sg_project_put_photo(self, "/b", "{\"rendering\":{\"version\":2}}"));
+    try testing.expectEqual(0, sg_project_put_photo(self, "/b", "{}"));
+    try testing.expectEqual(0, sg_project_commit(self));
+    try expectRecords(sg_project_query_photos(self), self, &.{"{}"});
 }
 
 test "two instances can open an older catalogue at once" {
@@ -1764,20 +1764,20 @@ test "two instances can open an older catalogue at once" {
     _ = c.sqlite3_busy_timeout(db, 5000);
     // The first instance is still adding the column when the second one looks for it.
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, "BEGIN IMMEDIATE; ALTER TABLE photos ADD COLUMN rendering TEXT", null, null, null));
-    var second: ?*Catalogue = null;
+    var second: ?*Project = null;
     var result: i32 = -1;
     const opening = try std.Thread.spawn(.{}, struct {
-        fn open(file: [*:0]const u8, handle: *?*Catalogue, out: *i32) void {
-            out.* = sg_catalogue_open(file, false, 2, handle);
-            if (out.* == 0 and sg_catalogue_pending(handle.*.?)) out.* = sg_catalogue_commit(handle.*.?);
+        fn open(file: [*:0]const u8, handle: *?*Project, out: *i32) void {
+            out.* = sg_project_open(file, false, 2, handle);
+            if (out.* == 0 and sg_project_pending(handle.*.?)) out.* = sg_project_commit(handle.*.?);
         }
     }.open, .{ path.ptr, &second, &result });
     _ = c.sqlite3_sleep(200);
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, "COMMIT", null, null, null));
     opening.join();
-    defer sg_catalogue_close(second);
+    defer sg_project_close(second);
     try testing.expectEqual(0, result);
-    try testing.expectEqual(0, sg_catalogue_begin_photos(second.?));
+    try testing.expectEqual(0, sg_project_begin_photos(second.?));
 }
 
 test "a read-only catalogue without the version column says so" {
@@ -1790,28 +1790,28 @@ test "a read-only catalogue without the version column says so" {
     try testing.expectEqual(c.SQLITE_OK, c.sqlite3_exec(db, "CREATE TABLE photos(path TEXT PRIMARY KEY, record TEXT NOT NULL);" ++ settings_schema, null, null, null));
     _ = c.sqlite3_close(db);
     try testing.expectEqual(0, std.c.chmod(path.ptr, 0o400));
-    var handle: ?*Catalogue = null;
-    try testing.expectEqual(-1, sg_catalogue_open(path, true, 2, &handle));
-    defer sg_catalogue_close(handle);
+    var handle: ?*Project = null;
+    try testing.expectEqual(-1, sg_project_open(path, true, 2, &handle));
+    defer sg_project_close(handle);
     try expectMessage("This project is read-only. Make it writable to open it.", handle);
 }
 
 test "a changed original cannot set its own DNG baseline or update only part of a family" {
     const db = try testOpen(":memory:", true);
-    defer sg_catalogue_close(db);
+    defer sg_project_close(db);
     try db.exec(
         \\INSERT INTO photos(path,record) VALUES('original','{"digest":"old"}'),('copy','{"digest":"old"}');
     );
     const hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     for ([_]bool{ false, true }) |baseline| {
-        try testing.expectEqual(0, sg_catalogue_begin_dng(db));
+        try testing.expectEqual(0, sg_project_begin_dng(db));
         if (baseline) {
-            try testing.expectEqual(0, sg_catalogue_update_dng(db, "original", "old", "old", hash));
-            try testing.expectEqual(0, sg_catalogue_update_dng(db, "original", "old", "new", hash));
+            try testing.expectEqual(0, sg_project_update_dng(db, "original", "old", "old", hash));
+            try testing.expectEqual(0, sg_project_update_dng(db, "original", "old", "new", hash));
         }
-        try testing.expectEqual(-1, sg_catalogue_update_dng(db, "copy", "old", "new", hash));
+        try testing.expectEqual(-1, sg_project_update_dng(db, "copy", "old", "new", hash));
         try expectMessage("The original changed during verification.", db);
-        sg_catalogue_rollback(db);
+        sg_project_rollback(db);
         try testing.expect(scalarEquals(db.db, "SELECT count(*) FROM photos WHERE dng IS NULL AND record->>'digest'='old'", "2"));
     }
 }

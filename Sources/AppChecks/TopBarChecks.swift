@@ -20,12 +20,12 @@ private final class BarWindow: PointerWindow {
     defer { if let previous { setenv("FLOWSTATE_HOME", previous, 1) } else { unsetenv("FLOWSTATE_HOME") } }
     try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     let name = "Glacier National Park, Many Glacier and the Highline Trail, September 2026"
-    let catalogue = try Catalogue.project(home.appending(path: name + ".flowstate"), cache: home, create: true)
-    try catalogue.save([workspacePhoto(home.appending(path: "a.jpg"), bytes: Data([1])), workspacePhoto(home.appending(path: "b.jpg"), bytes: Data([2]))])
+    let project = try Project.open(home.appending(path: name + ".flowstate"), cache: home, create: true)
+    try project.save([workspacePhoto(home.appending(path: "a.jpg"), bytes: Data([1])), workspacePhoto(home.appending(path: "b.jpg"), bytes: Data([2]))])
     let card = home.appending(path: "Card")
     try FileManager.default.createDirectory(at: card.appending(path: "DCIM"), withIntermediateDirectories: true)
 
-    let lib = try Library(catalogue: catalogue), projects = Projects(library: lib)
+    let lib = try Library(project: project), projects = Projects(library: lib)
     let window = BarWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: WorkspaceLayout.minimum),
                            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.titlebarAppearsTransparent = true
@@ -61,11 +61,11 @@ private final class BarWindow: PointerWindow {
         view.host.layoutSubtreeIfNeeded()
         guard window.frame.height - window.contentLayoutRect.height == height else { throw Failure("\(step): the title bar isn’t \(height) high") }
         let lights = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }.map { $0.convert($0.bounds, to: nil) }
-        let project = try place(forward), places = try words.map(place)
-        guard lights.count == 3, lights.allSatisfy({ abs($0.midY - (top - height / 2)) <= 0.5 }), abs(project.midY - lights[0].midY) <= 0.5 else {
-            throw Failure("\(step): the window’s buttons at \(lights) are off the middle of the bar, \(project)")
+        let projectName = try place(forward), places = try words.map(place)
+        guard lights.count == 3, lights.allSatisfy({ abs($0.midY - (top - height / 2)) <= 0.5 }), abs(projectName.midY - lights[0].midY) <= 0.5 else {
+            throw Failure("\(step): the window’s buttons at \(lights) are off the middle of the bar, \(projectName)")
         }
-        guard project.minX > lights[2].maxX, project.maxX <= window.frame.width / 2 - 28 - 24, project.width <= 320 else { throw Failure("\(step): the name takes \(project)") }
+        guard projectName.minX > lights[2].maxX, projectName.maxX <= window.frame.width / 2 - 28 - 24, projectName.width <= 320 else { throw Failure("\(step): the name takes \(projectName)") }
         guard zip(places, places.dropFirst()).allSatisfy({ abs($0.maxX - $1.minX) < 0.5 }), abs(places[3].maxX - window.frame.width) < 0.5,
               places.allSatisfy({ abs($0.height - height) < 0.5 }) else { throw Failure("\(step): gaps between \(places)") }
     }
@@ -156,11 +156,11 @@ private final class BarWindow: PointerWindow {
     }
 
     // The place of the project and of Back is the same.
-    let project = try place(forward)
+    let projectName = try place(forward)
     try click(forward)
     try waitFor("The project’s name does not show the others") { projects.showsWall && view.contains(back) }
-    guard try abs(place(back).minX - project.minX) < 0.5, view.contains("Projects"), !view.contains("Develop") else { throw Failure("The bar of the projects says \(view.labels)") }
-    try click(back, at: CGPoint(x: project.minX + 8, y: project.midY))
+    guard try abs(place(back).minX - projectName.minX) < 0.5, view.contains("Projects"), !view.contains("Develop") else { throw Failure("The bar of the projects says \(view.labels)") }
+    try click(back, at: CGPoint(x: projectName.minX + 8, y: projectName.midY))
     try waitFor("A second click does not go back") { !projects.showsWall && view.contains(forward) }
 
     // Nothing but the bar is ever under the window's buttons.
@@ -201,7 +201,7 @@ private final class BarWindow: PointerWindow {
     lib.send(.full)
 
     // Nothing to develop or export without a photo.
-    let none = try SpokenView(MainView(projects: Projects(library: Library(catalogue: Catalogue.fixture(at: home.appending(path: "Empty")))), canvasShade: .constant(Style.canvasShade)),
+    let none = try SpokenView(MainView(projects: Projects(library: Library(project: Project.fixture(at: home.appending(path: "Empty")))), canvasShade: .constant(Style.canvasShade)),
                               size: WorkspaceLayout.minimum)
     defer { none.close() }
     let left = words.filter { word in none.all().contains { none.label($0) == word && $0.value(forKey: "accessibilityEnabled") as? Bool == true } }

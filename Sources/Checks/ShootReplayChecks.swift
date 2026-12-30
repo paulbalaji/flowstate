@@ -139,7 +139,7 @@ extension Checks {
         let card = folder.appending(path: "Card")
         let spare = folder.appending(path: "Spare")
         for dir in [shoot, card, spare] { try files.createDirectory(at: dir, withIntermediateDirectories: true) }
-        let engine = Imaging(previews: try Catalogue.project(studio, cache: cache, create: true).previews)
+        let engine = Imaging(previews: try Project.open(studio, cache: cache, create: true).previews)
         let timeA = "2027:12:31 23:40:00", timeB = "2028:01:01 00:10:00"
         let assets: [(URL, String, String?, String?)] = [
             (shoot, "IMG_0001.dng", "A", timeA), (shoot, "IMG_0001.jpg", "A", timeA),
@@ -182,8 +182,8 @@ extension Checks {
         for i in [0, 6, 7] { photos[i].albums.insert("Press") }
         photos[0].edits.exposure = 1
         photos[1].edits.exposure = 1
-        try Catalogue.project(studio, cache: cache).save(photos)
-        try Catalogue.project(proof, cache: cache, create: true).save([reject])
+        try Project.open(studio, cache: cache).save(photos)
+        try Project.open(proof, cache: cache, create: true).save([reject])
         try files.moveItem(at: proof, to: archived)
 
         // Explicitly accept only unique suggestions. Check every linked file
@@ -191,7 +191,7 @@ extension Checks {
         var scans = (unique: 0, offline: 0, ambiguous: 0)
         func reopen(_ project: URL, mounted: [URL], offline: Int = 0, ambiguous: Int = 0) async throws -> [Photo] {
             let index = try RelinkIndex(files: await engine.files(in: mounted))
-            let db = try Catalogue.project(project, cache: cache)
+            let db = try Project.open(project, cache: cache)
             let records = try db.load()
             guard records.count == (project == studio ? 14 : 1) else { throw Failure("Lost shoot records.") }
             var missing = 0, multiple = 0
@@ -237,7 +237,7 @@ extension Checks {
         try expect(stale.failed.count == 1 && stale.written.isEmpty, "reused card path refuses delivery before rescan")
         let swapped = try await reopen(studio, mounted: mounted, offline: 6)
         try await expectError("same name, body and time cannot relink changed bytes") {
-            _ = try await Catalogue.project(studio, cache: cache).relink(swapped[6], to: swapped[6].url)
+            _ = try await Project.open(studio, cache: cache).relink(swapped[6], to: swapped[6].url)
         }
         let unplugged = folder.appending(path: "Unplugged")
         try files.moveItem(at: disk, to: unplugged)
@@ -257,7 +257,7 @@ extension Checks {
         let unresolved = try await engine.deliver(raw.plan([waiting[0]])[0], folder: folder, options: raw)
         try expect(waiting[0].id == moved[0].id && unresolved.written.isEmpty && unresolved.failed.count == 1,
                    "ambiguous originals wait for explicit choice without exporting either")
-        let accepted = try await Catalogue.project(studio, cache: cache).relink(waiting[0], to: chosen)
+        let accepted = try await Project.open(studio, cache: cache).relink(waiting[0], to: chosen)
         try expect(accepted.count == 1 && accepted[0].url.path == chosen.path, "explicit duplicate choice accepted")
         try files.moveItem(at: chosen, to: moved[0].url)
         try files.removeItem(at: duplicate)
@@ -268,7 +268,7 @@ extension Checks {
                    restored[0].edits.exposure == 1 && restored[0].albums == ["Hero", "Press"],
                    "moved Proof and Studio projects keep independent edits to the same bytes")
         try shootClock(&restored)
-        try Catalogue.project(studio, cache: cache).save(restored)
+        try Project.open(studio, cache: cache).save(restored)
         let jpeg = card.appending(path: "IMG_0001.jpg")
         try shootFrame(jpeg, seed: 16, serial: "B", captured: timeB)
         let companion = try await engine.ingest(jpeg)
@@ -298,7 +298,7 @@ extension Checks {
     }
 
     private static func versionRelinkChecks(folder: URL, engine: Imaging) async throws {
-        let db = try Catalogue.fixture(at: folder.appending(path: "Versions"))
+        let db = try Project.fixture(at: folder.appending(path: "Versions"))
         let source = folder.appending(path: "Original.jpg")
         try fixture(at: source, stripes: false)
         let master = try await engine.ingest(source)

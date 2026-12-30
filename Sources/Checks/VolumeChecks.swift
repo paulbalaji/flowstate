@@ -45,10 +45,10 @@ extension Checks {
             }
             let original = try identifier()
             do {
-                pending = try await engine.prepareExport([photo], catalogue: [], folder: volume, options: options)
+                pending = try await engine.prepareExport([photo], project: [], folder: volume, options: options)
                 if format == "ExFAT" || format.hasPrefix("MS-DOS") {
                     try manager.createDirectory(at: destination, withIntermediateDirectories: false)
-                    subfolder = try await engine.prepareExport([photo], catalogue: [], folder: destination, options: options)
+                    subfolder = try await engine.prepareExport([photo], project: [], folder: destination, options: options)
                 }
                 deliveryTime += try await ContinuousClock().measure {
                     try await deliveryOnVolume(photo, engine: engine, volume: volume, format: format)
@@ -56,7 +56,7 @@ extension Checks {
                 if format == "Case-sensitive APFS" {
                     try await retryOriginalChecks(photo, engine: engine, folder: volume, sensitive: true)
                 }
-                let library = try Catalogue.fixture(at: root.appending(path: "Publication"))
+                let library = try Project.fixture(at: root.appending(path: "Publication"))
                 try library.save([photo])
                 try await publishFiles(photo, library: library, volume: volume, format: format)
             }
@@ -89,7 +89,7 @@ extension Checks {
             let arrived = manager.fileExists(atPath: file.path)
             var restarted: DeliveryReport?
             if !identified {
-                let batch = try await engine.prepareExport([photo], catalogue: [], folder: volume, options: options)
+                let batch = try await engine.prepareExport([photo], project: [], folder: volume, options: options)
                 restarted = try await engine.export(batch)[0]
             }
             try disk("detach", volume.path)
@@ -121,7 +121,7 @@ extension Checks {
         func deliver(_ conflict: ExportConflict) async throws -> DeliveryReport {
             options.conflict = conflict
             bin.withLock { $0 = nil }
-            let batch = try await engine.prepareExport([photo], catalogue: [], folder: folder, options: options) { file in
+            let batch = try await engine.prepareExport([photo], project: [], folder: folder, options: options) { file in
                 var moved: NSURL?
                 try FileManager.default.trashItem(at: file, resultingItemURL: &moved)
                 let url = moved as URL?
@@ -157,7 +157,7 @@ extension Checks {
         options.conflict = .replace
         let fixed = [FileAttributeKey.modificationDate: Date(timeIntervalSince1970: 1_700_000_001)]
         try files.setAttributes(fixed, ofItemAtPath: first.path)
-        let stale = try await engine.prepareExport([photo], catalogue: [], folder: folder, options: options)
+        let stale = try await engine.prepareExport([photo], project: [], folder: folder, options: options)
         let changed = Data(repeating: 42, count: previous.count)
         let writer = try FileHandle(forWritingTo: first)
         try writer.write(contentsOf: changed)
@@ -193,7 +193,7 @@ extension Checks {
         }
         print("PASS", format, "preserves all 10 replaced files")
         try previous.write(to: first)
-        let batch = try await engine.prepareExport([photo], catalogue: [], folder: folder, options: options) { _ in
+        let batch = try await engine.prepareExport([photo], project: [], folder: folder, options: options) { _ in
             throw POSIXError(.ENOTSUP)
         }
         let kept = try await engine.export(batch)[0]
@@ -232,7 +232,7 @@ extension Checks {
                    Data(contentsOf: next) == bytes, "\(format) preserves all three files when another writer wins")
     }
 
-    @MainActor private static func publishFiles(_ photo: Photo, library: Catalogue, volume: URL, format: String) async throws {
+    @MainActor private static func publishFiles(_ photo: Photo, library: Project, volume: URL, format: String) async throws {
         let files = FileManager.default
         let folder = volume.appending(path: "Café day", directoryHint: .isDirectory)
         try files.createDirectory(at: folder, withIntermediateDirectories: false)
@@ -250,18 +250,18 @@ extension Checks {
         let backup = folder.appending(path: "Shoot.flowstate")
         try await library.backup(to: backup)
         let cache = library.previews
-        let restored = try Catalogue.project(backup, cache: cache)
+        let restored = try Project.open(backup, cache: cache)
         try expect(try restored.load().first?.digest == photo.digest, "\(format) opens the catalogue backup")
         var edited = photo
         edited.rating = 4
         try restored.save([edited])
-        try expect(try Catalogue.project(backup, cache: cache).load().first?.rating == 4,
+        try expect(try Project.open(backup, cache: cache).load().first?.rating == 4,
                    "\(format) saves and reopens a project")
         do {
             try await library.backup(to: backup)
             throw Failure("An existing project was overwritten")
         } catch let error as Failure where error.errorDescription == "This file already exists. Choose a new name." {}
-        try expect(try Catalogue.project(backup, cache: cache).load().first?.rating == 4,
+        try expect(try Project.open(backup, cache: cache).load().first?.rating == 4,
                    "\(format) preserves an existing project on a backup collision")
     }
 }

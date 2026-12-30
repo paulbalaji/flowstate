@@ -33,7 +33,7 @@ import Grain
         try files.createDirectory(at: scratch, withIntermediateDirectories: false)
         defer { try? files.removeItem(at: scratch) }
         let paths = arguments.map { URL(fileURLWithPath: $0).standardizedFileURL }
-        let project = try Catalogue.project(paths[0], cache: scratch)
+        let project = try Project.open(paths[0], cache: scratch)
         guard let photo = try project.load().first(where: { $0.url.path.utf8.elementsEqual(paths[1].path.utf8) }) else {
             throw Failure("The old path is not in this project.")
         }
@@ -84,7 +84,7 @@ import Grain
         guard CommandLine.arguments.count == 2 else { throw Failure("Use Scripts/compare.py") }
         let root = URL(fileURLWithPath: CommandLine.arguments[1])
         let pairs = try JSONDecoder().decode([Pair].self, from: Data(contentsOf: root.appending(path: "inputs.json")))
-        let library = try Catalogue.fixture(at: root)
+        let library = try Project.fixture(at: root)
         let engine = Imaging(previews: library.previews)
         for (index, pair) in pairs.enumerated() {
             let result: Result

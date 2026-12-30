@@ -16,9 +16,9 @@ import Grain
     for way in ["Return", "Right", "Finalists", "Other", "Auto Sync off", "Auto Sync on", "Select All", "One"] {
         let modifier: NSEvent.ModifierFlags = way == "Right" ? .shift : .command
         print("Auto Sync · G, Frame-0, \(modifier == .shift ? "Shift" : "Command")-click Frame-1, R, \(way == "Auto Sync on" ? "" : "⌥⇧⌘A, ")⌘], \(way)\(way == "Other" ? ", Return" : "")")
-        let catalogue = try Catalogue.fixture(at: root.appending(path: "Turn " + way))
-        try catalogue.save(photos)
-        let lib = try Library(catalogue: catalogue)
+        let project = try Project.fixture(at: root.appending(path: "Turn " + way))
+        try project.save(photos)
+        let lib = try Library(project: project)
         let stage = try Stage(lib)
         defer { stage.close() }
         lib.undo = stage.window.undoManager
@@ -46,7 +46,7 @@ import Grain
             if stays { try stage.key(36, "\r") }
         }
         try waitFor("The active turn was lost after \(way)") { lib.photos[1].edits.turns == 1 || lib.error != nil }
-        let screen = lib.photos.map(\.edits.turns), saved = try catalogue.savedPhotos().map(\.edits.turns)
+        let screen = lib.photos.map(\.edits.turns), saved = try project.savedPhotos().map(\.edits.turns)
         let expected = ["Auto Sync off", "One"].contains(way) ? [0, 1, 0] : way == "Select All" ? [1, 1, 1] : [1, 1, 0]
         guard screen == expected, saved == screen else {
             throw Failure("After \(way), expected \(expected), saw \(screen), saved \(saved)")

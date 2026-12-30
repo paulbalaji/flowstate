@@ -12,12 +12,12 @@ extension Checks {
         try files.createDirectory(at: nested, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
         let project = folder.appending(path: "Session.flowstate")
-        let db = try Catalogue.project(project, cache: folder, create: true)
+        let db = try Project.open(project, cache: folder, create: true)
         let viewer = Imaging(previews: db.previews)
 
         // The first saved rating must carry the date, even before the
         // fingerprint. A row without evidence must still fail closed.
-        let interrupted = try Catalogue.fixture(at: folder.appending(path: "Interrupted"))
+        let interrupted = try Project.fixture(at: folder.appending(path: "Interrupted"))
         let batch = try await ImportBatch(engine: viewer, destination: nil, photographer: "", library: [])
         let original = folder.appending(path: "pending.jpg")
         try fixture(at: original, stripes: true)
@@ -48,14 +48,14 @@ extension Checks {
             if test == "size" { data.append(0) }
             let bad = test == "name" ? other : search.appending(path: pending.name)
             try data.write(to: bad)
-            let scan = try await FolderRecovery.scan(reopened, candidates: [bad, destination], catalogue: reopened)
+            let scan = try await FolderRecovery.scan(reopened, candidates: [bad, destination], project: reopened)
             try expect(scan.first?.candidates == [destination], "pending recovery excludes wrong " + test)
             do {
                 _ = try await interrupted.relink(reopened[0], to: bad)
                 throw Failure("Accepted a different original")
             } catch let error as Failure where error.errorDescription == "The chosen file does not match the original." {}
         }
-        let same = try Catalogue.fixture(at: folder.appending(path: "Same"))
+        let same = try Project.fixture(at: folder.appending(path: "Same"))
         try same.save(reopened)
         try bytes.write(to: original)
         do {
@@ -115,7 +115,7 @@ extension Checks {
         try candidate("unselected.jpg", 9)
 
         let selected = [version, master, second, online, multiple, missing, claimed, twin, sibling, unreadable]
-        let scan = try await FolderRecovery.scan(selected, in: search, catalogue: rows, viewer: viewer)
+        let scan = try await FolderRecovery.scan(selected, in: search, project: rows, viewer: viewer)
         let safe = scan.filter { $0.status == .matched }
         try expect(scan.count == 9 && safe.map(\.photo.id) == [version.id, second.id] &&
                    safe.map(\.candidates) == [[renamed], [moved]],
@@ -152,7 +152,7 @@ extension Checks {
         try expect(try db.load().map(\.id) == rows.map(\.id), "scan, refusal and cancellation leave every row in place")
         try await checkRecoveryRollback(safe, rows: rows, folder: folder)
 
-        // The proposal predates this change. Commit must use current catalogue metadata.
+        // The proposal predates this change. Commit must use current project metadata.
         version.flag = .pick
         version.photographer = "Test"
         TimeCorrection.shift(seconds: 60).apply(to: &version)
@@ -160,7 +160,7 @@ extension Checks {
         let families = try await db.relinkInWorkspace(safe)
         try expect(families.count == 2 && families[master.url]?.map(\.url) == [renamed, renamed] &&
                    families[second.url]?.map(\.url) == [moved], "commit returns complete families keyed by previous source")
-        let saved = try Catalogue.project(project, cache: folder).load()
+        let saved = try Project.open(project, cache: folder).load()
         var expected = rows.map(\.url)
         expected[0] = renamed
         expected[2] = moved
@@ -175,7 +175,7 @@ extension Checks {
     // Fail after two successful UPDATEs, regardless of which family is written first.
     @MainActor private static func checkRecoveryRollback(_ matches: [FolderMatch], rows: [Photo], folder: URL) async throws {
         let project = folder.appending(path: "Rollback.flowstate")
-        try Catalogue.project(project, cache: folder, create: true).save(rows)
+        try Project.open(project, cache: folder, create: true).save(rows)
         let sql = """
         CREATE TABLE writes (path TEXT);
         CREATE TRIGGER fail_third AFTER UPDATE OF path ON photos BEGIN
@@ -187,7 +187,7 @@ extension Checks {
         defer { sqlite3_close(handle) }
         guard sqlite3_open_v2(project.path, &handle, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK,
               sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot install recovery trigger") }
-        let db = try Catalogue.project(project, cache: folder)
+        let db = try Project.open(project, cache: folder)
         do {
             _ = try await db.relinkInWorkspace(matches)
             throw Failure("Injected update failure was ignored")

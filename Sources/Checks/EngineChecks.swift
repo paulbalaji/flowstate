@@ -128,7 +128,7 @@ extension Checks {
         warmer.virtualCopy = "warmer"
         warmer.edits.white = WhiteBalance(5100, 5)
         let project = folder.appending(path: "Other.flowstate")
-        try Catalogue.project(project, cache: folder, create: true).save([copy])
+        try Project.open(project, cache: folder, create: true).save([copy])
         let viewer = Imaging(previews: previews)
         guard let shared = viewer.engineProxy(copy), let own = viewer.engineProxy(warmer) else {
             throw Failure("Missing saved picture names")
@@ -163,7 +163,7 @@ extension Checks {
                    "a missing Monochrome picture never borrows the Colour preview")
         master.edits = warmer.edits
         _ = try await viewer.preview(master, edge: 640)
-        let reopened = try Catalogue.project(project, cache: folder).load()
+        let reopened = try Project.open(project, cache: folder).load()
         _ = try await Imaging(previews: previews).preview(reopened[0], edge: 640)
         try expect(files.fileExists(atPath: shared.path) && files.fileExists(atPath: own.path),
                    "a virtual copy in a closed project keeps its saved preview")
@@ -699,9 +699,9 @@ extension Checks {
         copy.virtualCopy = "copy"
         copy.edits = photo.edits
         copy.edits.profile = .mono
-        let catalogue = try Catalogue.fixture(at: folder.appending(path: "Catalogue"))
-        try catalogue.save([photo, copy])
-        let loaded = try catalogue.load()
+        let project = try Project.fixture(at: folder.appending(path: "Catalogue"))
+        try project.save([photo, copy])
+        let loaded = try project.load()
         try expect(loaded.first { $0.id == photo.id }?.edits == photo.edits &&
                    loaded.first { $0.id == copy.id }?.edits == copy.edits, "profiles survive the catalogue and virtual copies")
 
@@ -759,7 +759,7 @@ extension Checks {
             options.format = format
             options.conflict = conflict
             options.longEdge = 1024
-            let batch = try await engine.prepareExport(photos, catalogue: [source], folder: output, options: options) {
+            let batch = try await engine.prepareExport(photos, project: [source], folder: output, options: options) {
                 try FileManager.default.removeItem(at: $0)
             }
             return try await engine.export(batch)
@@ -803,7 +803,7 @@ extension Checks {
             _ = try await cancelled.value
             throw Failure("Accepted a cancelled RAW export")
         } catch is CancellationError {}
-        let batch = try await engine.prepareExport([first], catalogue: [source], folder: output, options: options) { _ in }
+        let batch = try await engine.prepareExport([first], project: [source], folder: output, options: options) { _ in }
         let absent = output.appendingPathExtension("absent")
         try files.moveItem(at: output, to: absent)
         defer { try? files.removeItem(at: absent) }

@@ -848,7 +848,7 @@ package actor ImportBatch {
     }
 
     // Hash the card once for both destinations. A bad drive must not stop
-    // the other one, and a second copy never gets its own catalogue entry.
+    // the other one, and a second copy never gets its own project entry.
     package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String]) {
         guard let stamp = try await FileStamp.read(file.url) else { throw Failure("The original is unavailable.") }
         // Planning may have read this XMP before another editor saved it.
@@ -965,7 +965,7 @@ package actor ImportBatch {
                     }
                 }
                 receipts[match.url] = (checked, digest)
-                // Recover only an uncatalogued copy at the exact destination.
+                // Recover only a copy outside the project at the exact destination.
                 if known[PathKey(match.url.path)] == digest || checked.identity != targetStamp?.identity { return nil }
                 guard try checked.refreshed(target, digest: digest, file: file) != nil else {
                     throw Failure("The destination changed during import.")

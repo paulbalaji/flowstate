@@ -4,7 +4,7 @@
 
 ## Who does what
 
-- **Zig** owns the decisions, the data and every pixel: the [project in SQLite](../Zig/catalogue.zig), the [photo model with sorting, filters and Undo](../Zig/model.zig), [Paste, Sync and Auto Sync](../Zig/edits.zig), [import and export plans](../Zig/jobs.zig), layout, shortcuts, slider gestures, the RAW decoders and all rendering.
+- **Zig** owns the decisions, the data and every pixel: the [project in SQLite](../Zig/project.zig), the [photo model with sorting, filters and Undo](../Zig/model.zig), [Paste, Sync and Auto Sync](../Zig/edits.zig), [import and export plans](../Zig/jobs.zig), layout, shortcuts, slider gestures, the RAW decoders and all rendering.
 - **SwiftUI and AppKit** own the event loop, views, text, accessibility and dialogues. Swift tasks do the file operations that Zig planned and report back. A cancelled batch keeps what it finished.
 - **Apple frameworks** read and write image containers, manage colour for screens and files, and run the GPU.
 
@@ -53,7 +53,7 @@ A covered window can finish a frame before Metal can show it. Fit and Navigator 
 
 [Rendering.swift](../Sources/Grain/Rendering.swift) numbers each renderer. A build draws only the current one. Nobody can choose a renderer per photo.
 
-`Catalogue.loadUpdated` runs when a project opens. It saves a verified backup beside an older project, then updates all records in one transaction. The same transaction saves the notice in `catalogue_metadata`. Dismissing it clears that record. Until then, reopening restores the review lists and can use the previous version’s viewing position. A restart before the transaction reuses the backup only if its schema, keys, import order and records still match. If the save fails, the project doesn't open. A build refuses a project with photos from a newer version before it writes anything, because saving would drop edits it doesn't know.
+`Project.loadUpdated` runs when a project opens. It saves a verified backup beside an older project, then updates all records in one transaction. The same transaction saves the notice in `catalogue_metadata`. Dismissing it clears that record. Until then, reopening restores the review lists and can use the previous version’s viewing position. A restart before the transaction reuses the backup only if its schema, keys, import order and records still match. If the save fails, the project doesn't open. A build refuses a project with photos from a newer version before it writes anything, because saving would drop edits it doesn't know.
 
 `Rendering.updates` has one rule per version for whose picture it changed. **After update** lists a photo if any rule since its version applies. To raise the version, add a rule and an example of a RAW and a JPEG to `updateListChecks` in [RenderingChecks.swift](../Sources/Checks/RenderingChecks.swift). To find the rule:
 

@@ -19,7 +19,7 @@ const Plan = extern struct {
 };
 const Anchor = enum(u8) { none = 0, keep = 1, first_selected = 2, first_visible = 3 };
 
-// Ordinary clicks and Command toggles don't need a scan of the catalogue.
+// Ordinary clicks and Command toggles don't need a scan of the project.
 // Shift-arrow extends the existing set even if its neighbour is already in it.
 pub export fn sg_select(input: Input) Plan {
     if (input.visible_count <= 0) return .{ .action = .ignore };

@@ -368,7 +368,7 @@ def project_words():
                     if line.lstrip().startswith(("//", 'test "')):
                         continue
                     line = " ".join(re.findall(r'"([^"]*)"', line))
-                    if line in ("Catalogue.sqlite", "catalogue.zig"):
+                    if line == "Catalogue.sqlite":
                         continue
                 if word.search(line) and "Lightroom" not in line:
                     yield f"{file.relative_to(root)}:{number} use project for flowstate or name Lightroom"
