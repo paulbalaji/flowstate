@@ -189,9 +189,10 @@ struct MaskPanel: View {
             limit(item)
             ForEach(Self.groups, id: \.name) { group in
                 if compact {
-                    Spacer().frame(height: 5)
+                    Spacer().frame(height: Style.edge / 2)
                 } else {
-                    Text(group.name).foregroundStyle(Color.restInk).padding(.leading, Style.axis).padding(.top, Style.groupGap).padding(.bottom, 2)
+                    Text(group.name).foregroundStyle(Color.restInk).padding(.leading, Style.axis)
+                        .padding(.bottom, 2).frame(height: Style.row, alignment: .bottom)
                         .accessibilityAddTraits(.isHeader)
                 }
                 ForEach(group.sliders) { slider in

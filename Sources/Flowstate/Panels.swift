@@ -61,8 +61,10 @@ struct Inspector: View {
         let width = max(0, size.width - bar)
         let layout = WorkspaceLayout.Inspector(size: size, panelWidth: width)
         let hasMasks = lib.masking && !lib.masks.items.isEmpty
-        let shortMasks = hasMasks && size.height < 510
-        let bottomGap = appearance == .islands && !shortMasks || lib.masking && (appearance == .dark || appearance == .glow)
+        let shortMasks = hasMasks && size.height < 540
+        // The window frame already takes space above and below the inspector.
+        let maskInset = 2 * ((shortMasks ? Style.edge : Style.groupGap) - appearance.frame.edge)
+        let bottomInset = hasMasks ? maskInset : lib.develop && appearance == .islands ? Style.headerHeight / 2 : 0
         let strip = MaskStrip(appearance: appearance, session: lib.masks)
         let name = strip.nameRow.padding(.horizontal, layout.panelInset).disabled(lib.originalOffline)
         return VStack(spacing: 0) {
@@ -102,7 +104,7 @@ struct Inspector: View {
                 }
                 .frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.bottom, lib.develop && bottomGap ? Style.headerHeight / 2 : 0)
+            .padding(.bottom, bottomInset)
             if lib.develop {
                 let several = lib.selected.count > 1
                 HStack(spacing: several ? 3 : 5) {

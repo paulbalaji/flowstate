@@ -90,11 +90,17 @@ import SwiftUI
     }
     lib.send(.mask)
     try draw("Masks")
-    let bottom = view.frame("Reset").maxY
+    guard let scroll = lib.keyboard.rows.allObjects.first(where: { $0.window === window })?.enclosingScrollView else {
+        throw Failure("No scrolling mask controls")
+    }
+    let clip = scroll.contentView
+    let bottom = window.convertToScreen(clip.convert(clip.bounds, to: nil)).minY
     for key in ["Masks, Amount", "Masks, Exposure", "Limit to", "Masks, Temp", "Masks, Tint", "Masks, Contrast"] {
         let frame = view.frame(key)
         if frame.isEmpty || frame.minY < bottom { problems.append("Masks clips " + key) }
     }
+    let next = view.frame("Masks, Highlights")
+    if next.minY < bottom && next.maxY > bottom + 2 { problems.append("Masks clips Highlights by \(bottom - next.minY)") }
     lib.send(.finishTool)
     for sheet in Sheet.allCases {
         lib.sheet = sheet

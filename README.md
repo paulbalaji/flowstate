@@ -209,7 +209,7 @@ Return applies the crop and Escape cancels it. Moving to another photo or tool, 
 
 Press ⇧W for **Masks**. At Fit, drag straight away to draw the first linear gradient. Press M for a linear gradient or ⇧M for a radial one. Choose **Subject** to select the foreground on this Mac.
 
-Point at a thumbnail above the sliders to see the mask’s name and the area it covers. Click to select it. The eye beside the name switches the effect off and on. Use **+** for a new mask. Use **Add**, **Subtract** or **Intersect** to change the area of the current one.
+Point at a thumbnail above the sliders to see the mask’s name and the area it covers. Click to select it. With more than six masks, use the arrows to move one at a time or hold to keep going. In short windows the histogram starts folded and the thumbnails stay in view as you scroll. The eye beside the name switches the effect off and on. Use **+** for a new mask. Use **Add**, **Subtract** or **Intersect** to change the area of the current one.
 
 On a RAW photo, Exposure in a mask adds to Exposure in Basic before highlights roll off. On JPEG, HEIC, PNG and TIFF photos, lowering Exposure in either place deepens mid-tones and keeps more colour in bright skies. Small changes leave white clouds bright. Pull the slider further to darken them too. O shows the overlay, ↑ and ↓ move between masks and their parts. Drag a thumbnail or press ⌥↑ or ⌥↓ to change the order. Delete removes the selected part. Sync and Paste leave the destination’s masks alone if the source includes Subject.
 
