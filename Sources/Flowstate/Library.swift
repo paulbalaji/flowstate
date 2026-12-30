@@ -3454,8 +3454,11 @@ extension Library {
             return place + "\(visible.count.formatted()) shown · \((model.matched - visible.count).formatted()) hidden in stacks · \(selected.count.formatted()) selected"
         }
         if visiblePairs > 0 {
-            let position = visibleIndex(current).map { "\(($0 + 1).formatted())/\(visible.count.formatted()) · " } ?? ""
-            return position + photoCountLabel(visible.count - visiblePairs, files: visible.count) + ", \(selected.count.formatted()) selected"
+            let count = photoCountLabel(visible.count - visiblePairs, files: visible.count)
+            if selected.count == 1, let index = visibleIndex(current) {
+                return "\((index + 1).formatted())/\(visible.count.formatted()) · " + count
+            }
+            return count + ", \(selected.count.formatted()) selected"
         }
         return place + photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count.formatted()) selected" : "")
     }

@@ -824,7 +824,7 @@ struct Workspace: View {
             Text(scopeTitle).lineLimit(1).truncationMode(.middle).padding(.trailing, 9)
                 .help(lib.selectedFolder ?? scopeTitle)
             Text(lib.selectionSummary)
-                .font(.figures(Style.body)).layoutPriority(2).padding(.trailing, 9)
+                .font(.figures(Style.body)).allowsTightening(true).layoutPriority(1).padding(.trailing, 9)
             if let photo = lib.active {
                 Text(photo.name).font(.fileName(Style.body)).lineLimit(1).truncationMode(.middle).foregroundStyle(Color.ink)
                     .help(photo.name)
