@@ -203,7 +203,7 @@ struct ImportWorkspace: View {
     private func estimate(_ folder: URL, to target: URL) -> some View {
         let title = "To " + target.folderLabel
         let amount = space[folder].map { estimate in
-            var parts = [photoCountLabel(estimate.count), size(estimate.bytes)]
+            var parts = [(estimate.upper ? "Up to " : "") + photoCountLabel(estimate.count), size(estimate.bytes)]
             if let free = estimate.free { parts.append(size(free) + " free") }
             return parts.joined(separator: ", ")
         } ?? "Checking…"
@@ -293,8 +293,8 @@ struct ImportWorkspace: View {
             space = [:]
             guard let destination else { return }
             let estimates = await CardImport.$testDrives.withValue(draft.testDrives) {
-                await CardImport.space(selection.selectedFiles, first: destination, second: draft.second,
-                                       photographer: subfolder, known: selection.known)
+                await ImportBatch.space(selection.selectedFiles, first: destination, second: draft.second,
+                                       photographer: subfolder, known: selection.known, library: lib.photos, engine: lib.worker)
             }
             guard !Task.isCancelled else { return }
             space = estimates

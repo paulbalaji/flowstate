@@ -13,6 +13,11 @@ package enum ImportedPhotos {
         /// The folder as the photographer knows it, without the one that Import makes for each name. Nil for the file itself.
         package let folder: String?
 
+        init(at url: URL) {
+            self.url = url
+            folder = url.deletingLastPathComponent().lastPathComponent
+        }
+
         init(_ photo: Photo, of file: URL) {
             url = photo.url
             let place = photo.url.deletingLastPathComponent(), credit = photo.photographer.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -75,16 +80,18 @@ package enum ImportedPhotos {
             return result
         }
         /// An original that is still on a card is no copy.
-        func original(of file: URL) -> Photo? {
+        func original(of file: URL) async -> Photo? {
             let candidates = named(file).filter { intact[$0.url] != nil && !leaves($0.url) }
             if let same = candidates.first(where: { $0.url.path == file.path }) { return same }
             guard telling.contains(file.pathExtension.lowercased()), let stamp = try? FileStamp(file), !stamp.placeholder else { return nil }
-            let same = candidates.filter { !$0.capture.isEmpty && (try? FileStamp($0.url))?.size == stamp.size }
-            if !same.isEmpty, let properties = autoreleasepool(invoking: { Photo.properties(at: file) }) {
+            let same = candidates.filter { intact[$0.url]?.size == stamp.size }
+            if ["jpg", "jpeg"].contains(file.pathExtension.lowercased()), same.contains(where: { $0.capture.isEmpty }),
+               let hash = try? await stamp.originalDigest(file), let known = same.first(where: { $0.digest == hash }) { return known }
+            if same.contains(where: { !$0.capture.isEmpty }), let properties = autoreleasepool(invoking: { Photo.properties(at: file) }) {
                 let shot = Imaging.details(file, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
                 let named = names[file.lastPathComponent.lowercased()] ?? []
                 if let known = same.first(where: {
-                    $0.capture == shot.capture && $0.camera == shot.camera && ($0.exif == nil || $0.exif?.serial == shot.exif?.serial)
+                    !$0.capture.isEmpty && $0.capture == shot.capture && $0.camera == shot.camera && ($0.exif == nil || $0.exif?.serial == shot.exif?.serial)
                         && named.contains($0)
                 }) { return known }
             }
@@ -94,7 +101,11 @@ package enum ImportedPhotos {
         for (i, family) in families.enumerated() {
             try Task.checkCancellation()
             if i % 10 == 0 { await progress(i, families.count) }
-            let originals = family.photos.compactMap(original)
+            var originals = [Photo]()
+            for file in family.photos {
+                guard let copy = await original(of: file) else { break }
+                originals.append(copy)
+            }
             guard originals.count == family.photos.count, sidecars(family.sidecars, beside: originals.map(\.url)) != nil else { continue }
             for (file, original) in zip(family.photos, originals) { found[file] = Copy(original, of: file) }
         }

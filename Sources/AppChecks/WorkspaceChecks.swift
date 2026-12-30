@@ -3816,7 +3816,7 @@ private struct LateField: View {
         return url
     }
     func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
-    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int) throws {
+    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, upper: Bool? = false, submit: Bool = false) throws {
         try stage.open(source.deletingLastPathComponent(), photoCountLabel(new, verb: "Import"))
         try stage.click("Copy")
         lib.importDraft?.testDrives = [source, main, spare]
@@ -3829,16 +3829,24 @@ private struct LateField: View {
             stage.spoken.texts.contains { $0.hasPrefix("Selected \(photoCountLabel(selected)), ") } &&
                 line(first) != nil && line(second) != nil
         }
-        guard line(first)?.contains("\n\(photoCountLabel(a)), ") == true,
-              line(second)?.contains("\n\(photoCountLabel(b)), ") == true else {
+        @MainActor func matches(_ folder: URL, _ count: Int) -> Bool {
+            guard let text = line(folder) else { return false }
+            let number = photoCountLabel(count) + ", "
+            return (upper != false && text.contains("\nUp to " + number)) || (upper != true && text.contains("\n" + number))
+        }
+        guard matches(first, a), matches(second, b) else {
             throw Failure("Expected \(a) and \(b) copies, got \(line(first) ?? "none") and \(line(second) ?? "none")")
         }
-        if selected == 1 {
+        if selected == 1 && a == 1 {
             let bytes = try names(source).reduce(0) { try $0 + Data(contentsOf: source.appending(path: $1)).count }
             let size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
             guard line(first)?.contains("1 photo, " + size) == true else { throw Failure("The estimate leaves out the sidecar") }
         }
-        try stage.click("Library")
+        if submit {
+            try stage.click(photoCountLabel(selected, verb: "Import"))
+            try finish("Import from the card")
+            guard lib.sheet != .ingest else { throw Failure("The import did not start") }
+        } else { try stage.click("Library") }
     }
     let shots = try folder(base, "Card 2/DCIM")
     let old = try (1...5).map { try cardPhoto(shots.appending(path: "s\($0).jpg"), 200 + $0, xmp: $0 == 1) }
@@ -3873,6 +3881,13 @@ private struct LateField: View {
     }
     lib.error = nil
 
+    // The first copies are inside the chosen destination and their mirrors are in an earlier shoot.
+    let mirror = spare.appending(path: "DROP 3")
+    try manager.copyItem(at: drop3, to: mirror)
+    try estimates(shots, selected: 5, new: 0, first: drop3, 0, second: spare4, 0, submit: true)
+    guard try names(spare4).isEmpty else { throw Failure("An earlier second copy is duplicated") }
+    try manager.removeItem(at: mirror)
+
     // The second drive lacks all five. None gets another first copy.
     try estimates(shots, selected: 5, new: 0, first: drop4, 0, second: spare4, 5)
     let gap = try copy(to: drop4, second: spare4, photos: 5, "The gap")
@@ -3886,11 +3901,18 @@ private struct LateField: View {
         throw Failure("Again: \(try names(drop4)), \(again)")
     }
 
+    let xmp = spare4.appending(path: "s1.xmp")
+    try manager.removeItem(at: xmp)
+    let repaired = try copy(to: drop4, second: spare4, photos: 5, "Missing XMP")
+    guard manager.contentsEqual(atPath: xmp.path, andPath: shots.appending(path: "s1.xmp").path),
+          repaired.contains("XMP"), !repaired.contains("nothing new") else { throw Failure("Missing XMP: \(repaired)") }
+
     // Two more on the card, and one second copy was lost.
     for i in 6...7 { _ = try cardPhoto(shots.appending(path: "s\(i).jpg"), 200 + i) }
     try manager.removeItem(at: spare4.appending(path: "s2.jpg"))
     // Two new photos for the first drive, and the lost copy as well for the second.
-    try estimates(shots, selected: 7, new: 2, first: drop4, 2, second: spare4, 3)
+    // A new JPEG can be the same size as an earlier one, depending on the macOS encoder.
+    try estimates(shots, selected: 7, new: 2, first: drop4, 2, second: spare4, 3, upper: nil)
     let mixed = try copy(to: drop4, second: spare4, photos: 7, "Mixed")
     guard try names(drop4) == ["s6.jpg", "s7.jpg"], try names(spare4) == family.union(["s6.jpg", "s7.jpg"]), lib.photos.count == count + 2 else {
         throw Failure("Mixed: \(try names(drop4)), \(try names(spare4)), \(mixed)")
@@ -3928,6 +3950,24 @@ private struct LateField: View {
     guard try names(main7).union(names(main8)) == ["u1.jpg", "u1.png"], try names(spare7).union(names(spare8)) == ["u1.jpg", "u1.png"] else {
         throw Failure("A format is on one drive only: \(try names(main8)), \(try names(spare8)), \(lib.status)")
     }
+
+    // An undated original is recognised only by reading its contents.
+    let another = try folder(spare, "DROP 9"), undated = try folder(base, "Card 5/DCIM"), file = undated.appending(path: "V.jpg")
+    let jpegBytes = try workspaceJPEG()
+    let prior = jpegBytes + Data([1]), fresh = jpegBytes + Data([2])
+    try prior.write(to: file)
+    lib.ingest([file], destination: drop3, photographer: "")
+    try finish("Undated")
+    let grid = ImportSelection()
+    grid.scan([undated], folderCount: 1, in: lib)
+    try waitFor("The undated photo was not checked") { !grid.scanning }
+    guard grid.known[file]?.url == drop3.appending(path: "V.jpg"), grid.selectedCount == 0 else { throw Failure("The undated JPEG is offered again") }
+    try prior.write(to: another.appending(path: "V.jpg"))
+    try fresh.write(to: file, options: .atomic)
+    try estimates(undated, selected: 1, new: 1, first: drop4, 1, second: another, 1, upper: true, submit: true)
+    guard try Data(contentsOf: drop4.appending(path: "V.jpg")) == fresh,
+          try Data(contentsOf: another.appending(path: "V-2.jpg")) == fresh,
+          try Data(contentsOf: another.appending(path: "V.jpg")) == prior else { throw Failure("A same-size JPEG was skipped or replaced") }
 }
 
 @MainActor private func checkKnownPhotos(_ root: URL) throws -> Bool {
@@ -4098,6 +4138,22 @@ private struct LateField: View {
           try lib.project.savedPhotos().map(\.rating) == [5] else {
         throw Failure("Copy replaced a restored photo")
     }
+
+    let loaded = try Library(project: lib.project)
+    defer { loaded.stopMonitoring() }
+    try FileManager.default.removeItem(at: files[2])
+    loaded.ingest([files[0]], destination: out, photographer: "")
+    try waitFor("Restoring the missing photo") { loaded.job == nil }
+    guard loaded.error == nil, try Data(contentsOf: files[2]) == bytes,
+          try lib.project.savedPhotos().map(\.rating) == [5] else { throw Failure("Missing photo: \(loaded.error ?? loaded.status)") }
+    try FileManager.default.removeItem(at: files[2])
+    let different = bytes + Data([1])
+    try different.write(to: files[0])
+    loaded.ingest([files[0]], destination: out, photographer: "")
+    try waitFor("A different photo with the same name") { loaded.job == nil }
+    guard loaded.error == nil, !FileManager.default.fileExists(atPath: files[2].path),
+          try Data(contentsOf: out.appending(path: "same-2.jpg")) == different,
+          try lib.project.savedPhotos().map(\.rating).sorted() == [0, 5] else { throw Failure("Replaced the lost photo: \(loaded.error ?? loaded.status)") }
 }
 
 @MainActor private func checkCopyFamilies(_ root: URL) throws {
