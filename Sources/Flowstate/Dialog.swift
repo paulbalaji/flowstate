@@ -109,7 +109,7 @@ struct Dialog: View {
     /// Photos without a time are left out, so say how many of the selection that leaves.
     private func affected(_ plan: TimePlan?) -> String {
         let count = plan?.targets.count ?? 0, all = lib.sheetSelection.count
-        return count == all ? photoCountLabel(count) : "\(count) of \(photoCountLabel(all))"
+        return count == all ? photoCountLabel(count) : "\(count.formatted()) of \(photoCountLabel(all))"
     }
 
     private func timeSummary(_ plan: TimePlan?) -> some View {

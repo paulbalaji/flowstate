@@ -109,7 +109,7 @@ struct ClassicSheet: View {
             HStack {
                 if lib.classicProgress > 0, lib.job != nil, let plan = lib.classicPlan {
                     ProgressView(value: Double(lib.classicProgress), total: Double(plan.count))
-                    Text("\(lib.classicProgress) of \(plan.count)").monospacedDigit()
+                    Text("\(lib.classicProgress.formatted()) of \(plan.count.formatted())").monospacedDigit()
                 } else {
                     Text("Your Lightroom catalogue stays unchanged.").foregroundStyle(Color.quietInk)
                 }

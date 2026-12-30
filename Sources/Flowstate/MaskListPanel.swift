@@ -330,7 +330,7 @@ private extension MaskItem {
         if locked { words.append("\(lockedTitle), locked") }
         if !enabled { words.append("off") }
         if inverted { words.append("inverted") }
-        return (words + ["\(index + 1) of \(count)"]).joined(separator: ", ")
+        return (words + ["\((index + 1).formatted()) of \(count.formatted())"]).joined(separator: ", ")
     }
 }
 

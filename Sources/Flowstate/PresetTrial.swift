@@ -194,7 +194,7 @@ import SwiftUI
         changed.formUnion(ids)
         message = ids.count == 1
             ? "1 photo has changed since you opened Try and is left out. Check the others and apply again."
-            : "\(ids.count) photos have changed since you opened Try and are left out. Check the others and apply again."
+            : "\(ids.count.formatted()) photos have changed since you opened Try and are left out. Check the others and apply again."
         review()
     }
 

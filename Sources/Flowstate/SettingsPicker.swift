@@ -79,7 +79,7 @@ struct SettingsPicker: View {
                 Spacer(minLength: 8)
                 if syncing {
                     let count = lib.sheetSelection.count - 1
-                    Text(count == 1 ? "To 1 other photo" : "To \(count) other photos")
+                    Text(count == 1 ? "To 1 other photo" : "To \(count.formatted()) other photos")
                         .fixedSize().foregroundStyle(Color.ink)
                 }
                 if !saving { subsetMenu.disabled(lib.subsetAction != nil) }
