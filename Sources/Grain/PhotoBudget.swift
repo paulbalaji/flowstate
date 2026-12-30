@@ -88,7 +88,7 @@ package struct PhotoBudget {
         }
     }
 
-    static var idle: Bool {
+    package static var idle: Bool {
         shared.withLock { $0.editing.isEmpty && $0.screens.isEmpty && $0.idleAfter <= .now() }
     }
 

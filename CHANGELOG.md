@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Edited RAWs appear sooner in **Grid** on Macs with 16 GB of memory.
 - Step through photos faster at **100%** and **200%** in Loupe on Macs with at least 16 GB of memory.
 - Rate and edit the first checked photo while **Copy** continues with the rest of the card.
 - **Masks** sit in a row above their sliders, leaving the photo clear. The smallest window shows five whole sliders. Point at a thumbnail to see the area it covers. At **Fit**, drag on the photo to draw your first linear gradient.

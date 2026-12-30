@@ -220,7 +220,7 @@ one-second difference is not a fixed cost of drawing a preset.
 ### Opening RAWs in Try
 
 On Macs with at least 24 GiB, when the selection needs only reduced RAWs, open the first alone to get it on screen sooner, then allow up to three under the shared photo budget.
-Other selections still allow two. The measurements below predate GPU reconstruction.
+Other selections allow two. From 16 to under 24 GiB, admit one while editing and for a second afterwards. The measurements below predate GPU reconstruction.
 
 ### Earlier trial with four opens
 
@@ -461,7 +461,7 @@ Loupe can decode the camera picture while it checks the same bytes against the o
 Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together.
 Count the 600 ms for a tile to stay in view from its request. A photo that waited in the queue can refine as soon as its first picture arrives.
 For edited RAWs, Grid uses Develop's Metal preview to make the 2,048 px picture as soon as the shader library is ready. Until then it uses the CPU so the first tile needn't wait for compilation. Keep the JPEG for Loupe when the drive is away.
-From 24 GiB, once tiles have waited for stillness, Grid can overlap as many RAW reads as the reduced frame cache holds. The shared photo budget limits Grid to six jobs before choosing a source. Even a saved picture can need an original for an exposure mask.
+After scrolling stops on Macs with 16 to under 24 GiB, Grid can decode two RAWs while idle. If editing starts during the second decode, wait for the first before filtering. From 24 GiB, Grid can overlap as many RAW reads as the reduced frame cache holds. The shared photo budget limits Grid to six jobs before choosing a source. Even a saved picture can need an original for an exposure mask.
 A saved reduction may still need the original for noise reduction. These later reads share the same places so they can overlap the next reduction.
 Once the camera frame is ready, Grid finishes the full-size rendering outside the queue that prepares the next photo. Each tile keeps its photo reservation until resizing finishes.
 From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. The first tiles avoid competing for the CPU during shader compilation. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
