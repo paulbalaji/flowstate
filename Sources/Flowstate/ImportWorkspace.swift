@@ -246,9 +246,12 @@ struct ImportWorkspace: View {
                 Label(destination?.folderLabel ?? "Choose a folder", systemImage: "folder")
                     .lineLimit(1).truncationMode(.middle).help(destination?.path ?? "Choose a folder")
                 Spacer(minLength: 0)
-                Button(draft.changing ? "Done" : "Change…") { draft.changing.toggle() }
+                Button(draft.changing ? "Done" : destination == nil ? "Choose…" : "Change…") { draft.changing.toggle() }
                     .accessibilityLabel(draft.changing ? "Close destination folders" : "Change destination")
-            }.padding(.horizontal, Style.edge)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { if destination == nil { draft.changing = true } }
+            .padding(.horizontal, Style.edge)
             if draft.changing {
                 ImportBrowser(folder: Binding(get: { destination ?? .picturesDirectory }, set: { draft.picked = $0 }),
                               title: "Folders", importKeyboard: lib.keyboard, selected: destination != nil)
@@ -295,7 +298,8 @@ struct ImportWorkspace: View {
     private var obstacle: String? {
         if let message = draft.message { return message }
         if copy, let shortage { return shortage }
-        if available == false { return "Saved folder unavailable. Choose a destination." }
+        if copy, available == false, destination == nil { return "Saved folder unavailable. Choose a destination." }
+        if !selection.scanning && selection.selectedCount == 0 { return "Select photos to import." }
         return copy && destination != nil && target == nil ? "Enter a valid photographer folder name" : nil
     }
 

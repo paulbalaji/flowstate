@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Import and Export show **Choose…** until you choose a folder, then **Change…**. Click the empty destination row in Import to browse folders.
 - The plus buttons in the sidebar line up, including in empty sections.
 - Type straight away after **Save as…** in Export. Escape cancels the name. Press it again to leave Export.
 - Photo counts use the same thousands separator in the sidebar, the status bar, Import and Export.
