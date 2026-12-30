@@ -737,11 +737,11 @@ struct Workspace: View {
             HStack(spacing: spacing) {
                 if single {
                     if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(appearance.caption) }
-                    // Both choices, so the lit one says how the photo is shown. Works with the side panels closed.
+                    // Keep the current zoom visible with both panels closed.
                     HStack(spacing: 0) {
                         ForEach(0...2, id: \.self) { scale in
                             Button(["Fit", "100%", "200%"][scale]) { lib.zoom(scale) }
-                                .buttonStyle(ToolButtonStyle(active: Int(state.zoom) == scale, word: true, width: scale == 0 ? 28 : 42))
+                                .buttonStyle(ToolButtonStyle(active: Int(state.zoom) == scale, width: scale == 0 ? 28 : 42))
                         }
                     }.help("Zoom (Z)").padding(.trailing, 4)
                 } else {
