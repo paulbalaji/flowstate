@@ -30,6 +30,11 @@ LOOSE = re.compile(r"\d[\d.,]*\s*(?:ms|s|seconds?|times|%|x)(?![\w%])(?:\s+(?:fa
 ALLOWED = {"100%", "0.1 seconds"}
 
 
+def at_or_before_app_version(version):
+    released = re.search(r"CFBundleShortVersionString</key><string>([\d.]+)", (ROOT / "Scripts" / "host.sh").read_text())[1]
+    return tuple(map(int, version.split("."))) <= tuple(map(int, released.split(".")))
+
+
 def show(ms, unit):
     """Milliseconds as ms or s, or megabytes as they are."""
     value = Decimal(str(ms)) / (1000 if unit == "s" else 1)
@@ -205,8 +210,7 @@ def problems(version, main):
     placed = [part[2] for part in PART.finditer(main)]
     for part in set(parts(data)) ^ set(placed):
         yield f"{name} and the post need the same parts. Only one of them has {part}"
-    released = re.search(r"CFBundleShortVersionString</key><string>([\d.]+)", (ROOT / "Scripts" / "host.sh").read_text())[1]
-    if data["preliminary"] and tuple(map(int, released.split("."))) >= tuple(map(int, version.split("."))):
+    if data["preliminary"] and at_or_before_app_version(version):
         yield f"{name} still has preliminary numbers. Replace them before the release, then set preliminary to false"
     # Measure the drawn bars again, apart from the code that drew them.
     drawn = [(chart["how"], sorted(ms for row in rows for ms in row["ms"])) for _, chart, rows, _ in charts(data)]

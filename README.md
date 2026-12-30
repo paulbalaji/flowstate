@@ -418,8 +418,9 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **0.12.0, planned** · More Nikon, Canon and Fujifilm RAWs, clearer glass, fine detail and a Sky mask. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
-- **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. A small neural network for noise reduction needs real photos to train on. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
+- **[0.12.0, in progress](https://flowstate.rocks/roadmap/#next)** · Masks in a row above the sliders. A RAW and its JPEG appear as one photo in Import. Start editing sooner when you copy RAWs from a card to the internal drive of a Mac with at least 24 GB of memory.
+- **After that** · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
 
