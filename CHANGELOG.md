@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-30
+
+[See what changed in 0.11.1](https://flowstate.rocks/blog/0-11-1/)
+
 ### Fixed
 
 - In **Shell** and **Glow**, flowstate no longer quits if macOS can’t prepare the light around the photo.
@@ -591,7 +595,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.11.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/paulbalaji/flowstate/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/paulbalaji/flowstate/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/paulbalaji/flowstate/compare/v0.8.1...v0.9.0
