@@ -417,8 +417,10 @@ private let longerChecks = [
     check("dialogues keep the photos they were opened with") { try checkDialogueTargets(root) }
     check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
     check("Shift-click in Filters shows the whole ISO range") { try checkFilterRange(root) }
-    check("the panels stand at the same place in every appearance, and their words stay readable on any photo") { try checkAppearancePanels(root) }
-    check("Masks stays readable in every appearance with and without transparency") { try checkMaskAppearance(root) }
+    check("Library panels stay in place and readable in every appearance") { try checkLibraryAppearance(root) }
+    check("Develop panels stay in place and readable in every appearance") { try checkDevelopAppearance(root) }
+    check("Masks stays readable in every appearance on any photo") { try checkMaskAppearance(root, transparent: true) }
+    check("Masks stays readable with Reduce Transparency or Increase Contrast") { try checkMaskAppearance(root, transparent: false) }
     check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
     check("Undo during removal keeps restored copies with their original") { try checkRemovalAfterUndo(root) }
     check("Find Exported Edit shows the current edit after Undo") { try checkCurrentMatch(root) }

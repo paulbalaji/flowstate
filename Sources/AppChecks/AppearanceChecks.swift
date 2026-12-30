@@ -240,10 +240,9 @@ private extension Drawing {
     }
 }
 
-/// The panels of Library and Develop.
-@MainActor func checkAppearancePanels(_ root: URL) throws -> Bool {
+@MainActor func checkLibraryAppearance(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
-    let seen = try Pictured(root.appending(path: "Appearance panels")), lib = seen.lib, stage = seen.stage, window = stage.window
+    let seen = try Pictured(root.appending(path: "Library appearance")), stage = seen.stage, window = stage.window
     defer { seen.close() }
     try seen.inEach("Library") {
         try seen.sameLayout("Library")
@@ -252,8 +251,15 @@ private extension Drawing {
         try window.click(CGPoint(x: seen.host.bounds.midX, y: 200))
         try waitFor("The search field keeps the keyboard") { !(window.firstResponder is NSTextView) }
     }
-    lib.send(.develop)
-    try waitFor("No histogram") { stage.spoken.contains("RGB histogram of current preview") }
+    return try seen.passed()
+}
+
+@MainActor func checkDevelopAppearance(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let seen = try Pictured(root.appending(path: "Develop appearance"))
+    defer { seen.close() }
+    seen.lib.send(.develop)
+    try waitFor("No histogram") { seen.stage.spoken.contains("RGB histogram of current preview") }
     try seen.inEach("Develop") {
         try seen.sameLayout("Develop")
         try seen.read("Develop")
@@ -262,9 +268,10 @@ private extension Drawing {
 }
 
 /// Also with the two options of System Settings that take the transparency away.
-@MainActor func checkMaskAppearance(_ root: URL) throws -> Bool {
+@MainActor func checkMaskAppearance(_ root: URL, transparent: Bool) throws -> Bool {
     guard hasSession else { return false }
-    let seen = try Pictured(root.appending(path: "Mask appearance")), lib = seen.lib, stage = seen.stage, window = stage.window
+    let folder = root.appending(path: transparent ? "Mask appearance" : "Solid mask panels")
+    let seen = try Pictured(folder), lib = seen.lib, stage = seen.stage, window = stage.window
     defer { seen.close() }
     lib.send(.develop)
     try waitFor("No histogram") { stage.spoken.contains("RGB histogram of current preview") }
@@ -273,7 +280,7 @@ private extension Drawing {
         try paint(lib)
     }
     try waitFor("No Masks panel") { stage.spoken.contains("Masks") }
-    for option in Surroundings.Option.allCases {
+    for option in Surroundings.Option.allCases where (option == .none) == transparent {
         seen.around.option = option
         try seen.inEach("Masks") {
             guard stage.spoken.contains("Masks") else { throw Failure("The Masks panel closed") }
