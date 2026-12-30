@@ -2633,6 +2633,76 @@ kernel void cameraCrop(device const ushort *source [[buffer(0)]], device packed_
     target[pos.y * size.x + pos.x] = rgb;
 }
 
+// Keep in step with bayer_colour.zig.
+struct BayerRatios { packed_float3 weights; float shot, read, red, blue; };
+kernel void bayerRatios(device const packed_ushort3 *src [[buffer(0)]], device packed_ushort3 *out [[buffer(1)]],
+                        constant BayerRatios &s [[buffer(5)]], constant uint2 &rows [[buffer(7)]],
+                        uint2 p [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
+    int j = p.y * size.x + p.x;
+    p.y += rows.x;
+    size.y = rows.y;
+    int i = p.y * size.x + p.x;
+    if (any(p == 0) || any(p + 1 == size)) { out[j] = src[i]; return; }
+    float3 value = float3(src[i]), mean = 0;
+    float3 luma = s.weights;
+    float light = dot(value, luma), lo = 65535, hi = 0;
+    for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -1; dx <= 1; dx++) {
+            if (dx == 0 && dy == 0) continue;
+            float3 neighbour = float3(src[i + dy * int(size.x) + dx]);
+            float y = dot(neighbour, luma);
+            lo = min(y, lo);
+            hi = max(y, hi);
+            mean += neighbour;
+        }
+    }
+    mean = (mean + value) / 9;
+    float m = dot(mean, luma);
+    if (light < 1 || m < 1) { out[j] = src[i]; return; }
+    float3 target = mean * (light / m);
+    float variance = s.read + s.shot * m;
+    if (all(p >= 2) && all(p + 2 < size)) {
+        float fine = 0;
+        for (int axis = 0; axis < 2; axis++) {
+            int d = axis ? int(size.x) : 1;
+            float a = dot(float3(src[i - 2 * d]), luma);
+            float b = dot(float3(src[i - d]), luma);
+            float c = dot(float3(src[i + d]), luma);
+            float e = dot(float3(src[i + 2 * d]), luma);
+            fine = max(fine, (b - light) * (c - light));
+            fine = max(fine, max((a - b) * (light - b), (e - c) * (light - c)));
+        }
+        float scale = fine / (fine + 6 * variance + 1);
+        if (scale > 0) {
+            float3 wide = 0;
+            for (int dy = -2; dy <= 2; dy++) {
+                float3 row = 0;
+                for (int dx = -2; dx <= 2; dx++) {
+                    float3 v = float3(src[i + dy * int(size.x) + dx]);
+                    row += abs(dx) == 2 ? v : v + v;
+                }
+                wide += abs(dy) == 2 ? row : row + row;
+            }
+            float wy = dot(wide, luma);
+            if (wy > 64) target += (wide * (light / wy) - target) * scale;
+        }
+    }
+    float3 delta = target - value;
+    float spread = (hi - lo) * (hi - lo);
+    float weight = spread / (spread + 10 * variance + 1);
+    float support = saturate((0.25f * spread + 0.02f * light * light) / (1 + dot(delta, delta)));
+    float keep = saturate(8 * min(min(value.x, value.y), value.z) / light - 1);
+    float peak = max(mean.x / s.red, mean.z / s.blue);
+    float colour = saturate(4 - 2 * peak / max(1.f, mean.y));
+    if (any(target > 65535)) { out[j] = src[i]; return; }
+    out[j] = ushort3(round(value + delta * (weight * support * keep * colour)));
+}
+
+kernel void copyBayer(device const packed_ushort3 *src [[buffer(0)]], device packed_ushort3 *out [[buffer(1)]],
+                       constant uint &start [[buffer(5)]], uint i [[thread_position_in_grid]]) {
+    out[i + start] = src[i];
+}
+
 // An 8 x 8 sum has 22 bits. Accumulate the exact histogram once, before
 // colour noise reduction. Only the three tone statistics leave the GPU.
 struct ExposureBin { uint count; float ev; };
