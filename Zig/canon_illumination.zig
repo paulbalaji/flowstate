@@ -1,4 +1,4 @@
-//! Canon peripheral illumination (0x4015) and lighting settings (0x4018).
+//! Canon lens corrections (0x4015) and lighting settings (0x4018).
 const std = @import("std");
 
 // LightingOpt starts with its size in bytes. Early CR2 records end
@@ -48,7 +48,67 @@ fn float(n: usize) f32 {
     return @floatFromInt(n);
 }
 
-pub fn apply(table: []const u8, pixels: [][3]u16, width: usize) void {
+const warp = @import("warp_probe.zig");
+
+// Compact 0x8004 records store 17 evenly spaced (radius, inward
+// displacement) pairs. The divisors precede the first pair. Fit the
+// shared radial warp to displacement, keeping the centre at unit scale.
+fn compact(table: []const u8, width: usize, height: usize) ?warp.Projection {
+    if (table.len != 1012) return null;
+    const t = std.mem.bytesAsSlice(u32, table);
+    if (t[0] != 0x8004 or t[1] != table.len or t[3] != 2 or t[4] != 1 or
+        t[11] != width or t[12] != height or t[19] != 17 or t[20] != 0 or
+        t[21] != 16 or t[22] != 256 or t[23] != 0 or t[24] != 0 or t[56] == 0) return null;
+    const cx = @as(f64, @floatFromInt(width)) / 2;
+    const cy = @as(f64, @floatFromInt(height)) / 2;
+    const radius = std.math.hypot(cx, cy);
+    var matrix: [9]f64 = @splat(0);
+    var rhs: [3]f64 = @splat(0);
+    for (1..17) |i| {
+        const r = @as(f64, @floatFromInt(t[23 + i * 2])) / 16;
+        const d = @as(f64, @floatFromInt(t[24 + i * 2])) / 256;
+        if (@abs(r * 16 - radius * @as(f64, @floatFromInt(i))) > 1 or d > r / 4) return null;
+        const x = r / radius;
+        const xx = x * x;
+        const basis = [3]f64{ x * xx, x * xx * xx, x * xx * xx * xx };
+        for (basis, 0..) |u, j| {
+            for (basis, 0..) |v, k| matrix[j * 3 + k] += u * v;
+            rhs[j] += u * d / radius;
+        }
+    }
+    const a, const b, const c = @import("dcp_neutral.zig").solveLinear(matrix, rhs) catch return null;
+    // Bound the inward shift and radial derivative over the whole image.
+    if (a + @min(0, b) + @min(0, c) < 0 or
+        3 * @max(0, a) + 5 * @max(0, b) + 7 * @max(0, c) >= 1) return null;
+    // Reject any fit which misses a recorded displacement by a pixel.
+    for (1..17) |i| {
+        const r = @as(f64, @floatFromInt(t[23 + i * 2])) / 16;
+        const d = @as(f64, @floatFromInt(t[24 + i * 2])) / 256;
+        const x = r * r / (radius * radius);
+        if (@abs(r * x * (a + x * (b + x * c)) - d) >= 1) return null;
+    }
+    return .{
+        .width = width,
+        .height = height,
+        .stride = width,
+        .left = 0,
+        .top = 0,
+        .cx = cx,
+        .cy = cy,
+        .radius = radius,
+        .planes = @splat(.{ 1, -a, -b, -c }),
+    };
+}
+
+pub fn correct(allocator: std.mem.Allocator, table: []const u8, pixels: [][3]u16, width: usize, shadows: ?*@import("raw_shadows.zig").Grid) !void {
+    const projection = compact(table, width, pixels.len / width) orelse return apply(table, pixels, width);
+    const source = try allocator.dupe([3]u16, pixels);
+    defer allocator.free(source);
+    try warp.cameraCrop(allocator, source, pixels, width, projection);
+    if (shadows) |grid| grid.map = projection;
+}
+
+fn apply(table: []const u8, pixels: [][3]u16, width: usize) void {
     if (table.len % 2 != 0) return;
     const words = std.mem.bytesAsSlice(u16, table);
     const l = layout(words) orelse return;
@@ -128,4 +188,29 @@ test "Canon corrects the corners only with enabled, complete light samples" {
     data[186] = 1900;
     apply(table, &pixels, 15);
     try std.testing.expectEqual(flat, pixels);
+}
+
+test "Canon compact lens pulls the corners inside the image circle" {
+    var table: [253]u32 = @splat(0);
+    table[0..5].* = .{ 0x8004, 1012, 0, 2, 1 };
+    table[11..13].* = .{ 256, 192 };
+    table[19..23].* = .{ 17, 0, 16, 256 };
+    for (0..17) |index| {
+        const i: u32 = @intCast(index);
+        table[23 + index * 2] = i * 160;
+        table[24 + index * 2] = i * i * i * 2;
+    }
+    const pixels = try std.testing.allocator.alloc([3]u16, 256 * 192);
+    defer std.testing.allocator.free(pixels);
+    for (pixels, 0..) |*p, i| p.* = @splat(@intCast(i % 256));
+    const bytes = std.mem.asBytes(&table);
+    try correct(std.testing.allocator, bytes, pixels, 256, null);
+    try std.testing.expectEqual(26, pixels[0][1]);
+    try std.testing.expectEqual(128, pixels[96 * 256 + 128][1]);
+    try std.testing.expect(compact(bytes, 192, 256) == null);
+    table[3] = 0;
+    try std.testing.expect(compact(bytes, 256, 192) == null);
+    table[3] = 2;
+    table[48] = 0;
+    try std.testing.expect(compact(bytes, 256, 192) == null);
 }
