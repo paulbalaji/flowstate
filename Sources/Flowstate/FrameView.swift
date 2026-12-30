@@ -175,15 +175,13 @@ private struct DevelopPhoto: View {
             : engine.loupePreview(photo, native: true) ?? (fit?.source == .camera ? nil : fit)
         let quick = preview?.image
         ZStack {
-            // Hold the saved picture above the canvas until the exact Fit is visible.
-            if broken == nil, failure == nil, !shown, zoom == 0, whole == nil, quick == nil {
+            if broken == nil, failure == nil, !shown, zoom == 0, whole == nil, quick == nil, opening == nil {
                 // The next slider sample has no matching thumbnail. A covered window
                 // can wait indefinitely for Metal to present its first drawable.
-                if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) ?? placeholder {
+                if let thumbnail = engine.cachedPreview(photo, edge: 640) ?? placeholder {
                     Image(thumbnail, scale: 1, label: Text(photo.name)).resizable().scaledToFit().accessibilityHidden(true)
                         .allowsHitTesting(false)
                         .onAppear { placeholder = thumbnail }
-                        .zIndex(opening == nil ? 0 : 1)
                         .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 } else {
                     Color.clear.overlay { if loading && !previewing { ProgressView().controlSize(.small) } }
@@ -322,6 +320,11 @@ private struct DevelopPhoto: View {
                             openingIn?.focusVisible(photo)
                         }
                     }
+            } else if let opening, !shown, zoom == 0, whole == nil, failure == nil {
+                // Until Metal presents, keep the saved picture above the surface but below mask coverage and pins.
+                Image(decorative: opening.image, scale: 1).resizable().scaledToFit()
+                    .allowsHitTesting(false)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
         .overlay {

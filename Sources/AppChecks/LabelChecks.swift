@@ -19,7 +19,7 @@ import SwiftUI
     window.orderBack(nil)
     try waitFor("Presets did not finish loading") { !lib.scanning }
     var problems = [String]()
-    func draw(_ scene: String, buttons: [String] = [], grid: Bool = false, panel: Bool = false) throws {
+    func draw(_ scene: String, buttons: [String] = [], grid: Bool = false, loupe: Bool = false, panel: Bool = false) throws {
         try nextTurn("No layout for " + scene)
         let host = view.host
         host.layoutSubtreeIfNeeded()
@@ -44,7 +44,7 @@ import SwiftUI
             }
             if role == "AXButton", missing.remove(label) != nil {
                 let font = NSFont.systemFont(ofSize: Style.body, weight: panel ? .medium : .regular)
-                check(label, frame, padding: grid ? 0 : panel ? 16 : 22, font: font)
+                check(label, frame, padding: grid || loupe ? 0 : panel ? 16 : 22, font: font)
                 if !window.frame.contains(frame) { problems.append("\(scene) cuts off \(label) \(window.convertFromScreen(frame))") }
             }
             guard role == "AXStaticText", let text = view.read(item, "accessibilityValue") as? String else { continue }
@@ -55,12 +55,12 @@ import SwiftUI
                 check(text, frame, padding: 0, font: .systemFont(ofSize: text == "Sort" ? Style.body : Style.small))
             }
         }
-        if grid {
-            if !sort { missing.insert("Sort") }
+        if grid || loupe {
+            if grid && !sort { missing.insert("Sort") }
             let layout = WorkspaceLayout(size: window.frame.size, leftVisible: true, rightVisible: true)
-            for key in ["Grid", "Right panel", "Thumbnail size"] {
+            for key in ["Grid", "Right panel", loupe ? "200%" : "Thumbnail size"] {
                 let frame = window.convertFromScreen(view.frame(key))
-                if frame.isEmpty || frame.minX < layout.left || frame.maxX > window.frame.width - layout.right {
+                if frame.isEmpty || frame.minX < layout.left + appearance.frame.side || frame.maxX > window.frame.width - layout.right - appearance.frame.side {
                     problems.append("\(scene) clips \(key)")
                 }
             }
@@ -78,6 +78,9 @@ import SwiftUI
         try draw("Grid \(size.width)", buttons: ["Compare"], grid: true)
         lib.presets = [preset]
         try draw("Grid with Try \(size.width)", buttons: ["Try", "Compare"], grid: true)
+        lib.send(.loupe)
+        try draw("Loupe with Try \(size.width)", buttons: ["Try", "Compare", "Before", "Fit", "100%", "200%"], loupe: true)
+        lib.send(.grid)
     }
     window.setContentSize(WorkspaceLayout.minimum)
     lib.show(.develop)

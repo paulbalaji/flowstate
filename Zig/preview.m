@@ -11,9 +11,11 @@ typedef struct {
     uint32_t parameters[64], origin[2], extent[2];
 } Pass;
 
+@class SGCamera;
 @interface SGPreview : NSObject {
 @public
     id<MTLBuffer> buffers[12];
+    SGCamera *original;
     id<MTLCommandQueue> queue;
 }
 @end
@@ -24,6 +26,8 @@ typedef struct {
 @interface SGCamera : NSObject {
 @public
     id<MTLBuffer> samples, means;
+    // Unowned contents between reductions. The system can reclaim the pages.
+    id<MTLBuffer> scratch[11];
 }
 @end
 @implementation SGCamera
@@ -107,8 +111,7 @@ bool sg_metal_warm(void) {
             {"bayerGreen", 1}, {"bayerColour", 1}, {"bayerVotes"}, {"cameraCrop"},
             {"bayerGreen"}, {"bayerColour"},
             {"clearMeter"}, {"readMeter"}, {"sumMeter"}, {"groupMeter"}, {"finishMeter"},
-            {"cameraReduce"}, {"cameraReduce", 1}, {"cameraReduce", 2}, {"cameraReduce", 3},
-            {"cameraReduce", 6}, {"cameraReduce", 7}, {"cameraCurve"},
+            {"cameraReduce"}, {"cameraReduce", 1}, {"cameraCurve"},
             {"cameraMeans"}, {"cameraRatios"}, {"cameraCoarse"}, {"cameraRestore"},
             {"cameraRatios", 1}, {"cameraResidual"}, {"cameraDetail"}, {"cameraJoint"}, {"cameraRestore", 1},
             {"exportRGB"}, {"nativeProfile"}, {"colour", canvas | 3}, {"colour", canvas | 1}, {"colour", 2}, {"colour"},
@@ -261,6 +264,7 @@ void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t shared
             SGCamera *source = (__bridge SGCamera *)camera;
             picture->buffers[0] = source ? source->samples : borrowed(samples, sharedBytes);
             if (source) picture->buffers[11] = source->means;
+            if (source && source->means && linear) picture->original = source;
             if (picture->buffers[0].contents != samples || picture->buffers[0].length < sharedBytes) return NULL;
         }
         if (linear) {
@@ -291,6 +295,19 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
                         texture.height != passes[count - 1].height ||
                         texture.pixelFormat != MTLPixelFormatRGBA16Unorm ||
                         !(texture.usage & MTLTextureUsageShaderWrite))) return false;
+        // Concurrent reductions need separate scratch. Take the buffers
+        // until completion, then let the system discard their contents.
+        SGCamera *camera = picture->original;
+        if (camera && count && !strcmp(passes[0].name, "cameraRatios")) {
+            @synchronized (camera) {
+                for (unsigned i = 3; i < 11; ++i) {
+                    if (!sizes[i] || !camera->scratch[i]) continue;
+                    picture->buffers[i] = camera->scratch[i];
+                    camera->scratch[i] = nil;
+                    [picture->buffers[i] setPurgeableState:MTLPurgeableStateNonVolatile];
+                }
+            }
+        } else camera = nil;
         for (unsigned i = 3; i < 11; ++i) {
             if (sizes[i] <= picture->buffers[i].length) continue;
             picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModePrivate];
@@ -334,6 +351,15 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
         }
         [encoder endEncoding];
         if (!completed(command, count ? passes[0].name : "Develop")) return false;
+        if (camera) {
+            @synchronized (camera) {
+                for (unsigned i = 3; i < 11; ++i) {
+                    if (!sizes[i]) continue;
+                    [picture->buffers[i] setPurgeableState:MTLPurgeableStateVolatile];
+                    camera->scratch[i] = picture->buffers[i];
+                }
+            }
+        }
         *seconds = command.GPUEndTime - command.GPUStartTime;
         return true;
     }

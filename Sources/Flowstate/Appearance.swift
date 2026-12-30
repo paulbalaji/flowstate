@@ -281,7 +281,7 @@ struct PanelSurface: ViewModifier {
     @Environment(\.workspaceAppearance) private var choice
     var appearance: WorkspaceAppearance? = nil
     var dark: Color = .panel
-    enum Kind { case panel, stage, floating, masks, drop, bar }
+    enum Kind { case panel, stage, floating, drop, bar }
     var kind: Kind = .panel
     @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceTransparency) private var solid
@@ -289,11 +289,10 @@ struct PanelSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         let appearance = appearance ?? choice
-        let floating = kind == .floating || kind == .masks || kind == .drop
+        let floating = kind == .floating || kind == .drop
         let neutral = kind == .stage
         let joined = kind == .panel && (appearance == .shell || appearance == .glow)
-        let radius = kind == .masks ? appearance.maskRadius :
-            floating ? appearance.floatingRadius : joined || kind == .bar ? 0 : appearance.frame.radius
+        let radius = floating ? appearance.floatingRadius : joined || kind == .bar ? 0 : appearance.frame.radius
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let strong = contrast == .increased
         content
@@ -343,14 +342,6 @@ extension WorkspaceAppearance {
     var mountRadius: CGFloat { self == .dark ? Style.radius + 1 : Style.plateRadius }
     var thumbnailRadius: CGFloat { self == .dark ? 0 : Style.inside(mountRadius, by: 5) }
     @MainActor var panelGap: CGFloat { self == .dark ? Style.edge : frame.gap == 0 ? Style.groupGap : frame.gap }
-    // The stage loses a gap at each side and one below it for the toolbar.
-    // Fit is centred within that opening, even for a tall photo.
-    @MainActor var maskGap: CGFloat {
-        min(panelGap, frame.zoomInset, frame.photoInset.height - frame.gap / 2)
-    }
-    @MainActor var maskRadius: CGFloat {
-        Style.inside(self == .dark ? Style.windowRadius : frame.radius, by: maskGap)
-    }
     @MainActor var floatingRadius: CGFloat {
         Style.inside(self == .dark ? Style.windowRadius : frame.radius, by: panelGap)
     }

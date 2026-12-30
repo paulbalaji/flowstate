@@ -25,18 +25,29 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
     Flowstate.main()
 }
 
-// Test runs must not change the user's settings, nor may the window position
-// that AppKit saves. Both go to the file named after the bundle identifier, which
-// can be a path. Must come before anything reads a setting.
+let checkPrefix = "com.paulbalaji.flowstate.checks."
+func checkIdentifier(_ pid: pid_t) -> String { checkPrefix + String(pid) }
+
+// macOS can treat a path used as a bundle identifier as managed preferences.
+// Give every test process its own ordinary domain, before anything reads a setting.
 @MainActor func keepSettings(in folder: URL) -> Bool {
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let bundle = CFBundleGetMainBundle(), path = folder.appending(path: "Settings").path
-    (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = path
+    let bundle = CFBundleGetMainBundle(), name = checkIdentifier(getpid())
+    (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = name
+    // cfprefsd writes to the account's home even when a test sets CFFIXED_USER_HOME.
+    guard let home = getpwuid(getuid())?.pointee.pw_dir else { return false }
+    let file = String(cString: home) + "/Library/Preferences/" + name + ".plist"
+    atexit_b {
+        UserDefaults.standard.synchronize()
+        unlink(file)
+    }
+    let defaults = UserDefaults.standard
+    defaults.removePersistentDomain(forName: name) // macOS reuses process identifiers.
     // macOS keeps which windows were open for all copies of the app together. After a run without one, the next opened none.
-    CFPreferencesSetAppValue("ApplePersistence" as CFString, false as CFBoolean, path as CFString)
+    CFPreferencesSetAppValue("ApplePersistence" as CFString, false as CFBoolean, name as CFString)
     // Too late if anything has read a setting. Prove it by reading, because a write could land in the user's file.
-    CFPreferencesSetAppValue("testRun" as CFString, true as CFBoolean, path as CFString)
-    return UserDefaults.standard.bool(forKey: "testRun")
+    CFPreferencesSetAppValue("testRun" as CFString, name as CFString, name as CFString)
+    return defaults.string(forKey: "testRun") == name && defaults.synchronize()
 }
 
 /// The open project, or every project to choose from.
@@ -310,6 +321,7 @@ struct Workspace: View {
     @Environment(\.undoManager) private var undo
     @AccessibilityFocusState private var readingError: Bool
     @ViewState private var tabbing = false
+    @ViewState private var collapseOnRelease: Photo.ID?
     @ViewState private var undoCancels = false
     @ViewState private var stageSize = CGSize.zero
     @Environment(\.workspaceAppearance) private var choice
@@ -450,7 +462,7 @@ struct Workspace: View {
                             if change.previous < 5 {
                                 Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
                             }
-                            Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
+                            Text(change.backupLabel).lineLimit(1).help(change.backup.path).textSelection(.enabled)
                             Text("Older versions can’t open this project now. To go back, open a copy of the backup with your previous version of flowstate.")
                         }
                     }
@@ -609,14 +621,6 @@ struct Workspace: View {
                         .simultaneousGesture(TapGesture().onEnded { focusPhoto() }, including: lib.toolOpen || lib.masking ? .subviews : .all)
                         .onChange(of: lib.develop) { focusPhoto() }
                         .onChange(of: lib.scope) { lib.keyboard.canvasFocus?.wrappedValue = true }
-                        .overlay {
-                            // It goes with the sidebar that holds the sliders of its masks.
-                            if lib.masking, state.inspector, !state.full, !lib.masks.items.isEmpty {
-                                GeometryReader { MaskListPanel(session: lib.masks, stage: $0.size) }
-                                    .padding(.horizontal, frame.side)
-                                    .padding(.bottom, state.toolbar ? frame.gap : 0)
-                            }
-                        }
                     if !state.full && state.toolbar {
                         toolbar(layout)
                             .padding(.horizontal, frame.side).focusSection()
@@ -682,7 +686,7 @@ struct Workspace: View {
     }
 
     func toolbar(_ layout: WorkspaceLayout) -> some View {
-        let compact = !single && layout.compactToolbar
+        let compact = !lib.develop && layout.compactToolbar
         let spacing: CGFloat = compact ? 0 : layout.compactToolbar ? 2 : 4
         let icon: CGFloat = compact ? 24 : 28
         let inset: CGFloat = compact ? 1 : 6
@@ -712,10 +716,10 @@ struct Workspace: View {
                 }
                 if single {
                     Button { lib.send(.compare) } label: { Glyph(stacked ? .compareStacked : .compare) }
-                        .buttonStyle(ToolButtonStyle(active: lib.compare)).help("Before and after (Y)").accessibilityLabel("Before and after")
+                        .buttonStyle(ToolButtonStyle(active: lib.compare, width: icon)).help("Before and after (Y)").accessibilityLabel("Before and after")
                     // Compare shows both already.
                     if !lib.compare {
-                        Button { lib.send(.before) } label: { Text("Before").padding(.horizontal, 7) }
+                        Button { lib.send(.before) } label: { Text("Before").fixedSize().padding(.horizontal, compact ? 3 : 7) }
                             .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil)).help("Show the photo without your edits" + (lib.develop ? " (\\)" : ""))
                     }
                 } else {
@@ -732,17 +736,17 @@ struct Workspace: View {
             .padding(.leading, inset).padding(.trailing, edge)
             .frame(height: layout.toolbarHeight)
             .modifier(PanelSurface(appearance: appearance))
-            Spacer(minLength: single ? nil : 0)
+            Spacer(minLength: single && !compact ? nil : 0)
             HStack(spacing: spacing) {
                 if single {
                     if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(appearance.caption) }
-                    // Both choices, so the lit one says how the photo is shown. Works with the side panels closed.
+                    // Keep the current zoom visible with both panels closed.
                     HStack(spacing: 0) {
                         ForEach(0...2, id: \.self) { scale in
                             Button(["Fit", "100%", "200%"][scale]) { lib.zoom(scale) }
-                                .buttonStyle(ToolButtonStyle(active: Int(state.zoom) == scale, word: true, width: scale == 0 ? 28 : 42))
+                                .buttonStyle(ToolButtonStyle(active: Int(state.zoom) == scale, width: scale == 0 ? icon : icon + 14))
                         }
-                    }.help("Zoom (Z)").padding(.trailing, 4)
+                    }.help("Zoom (Z)").padding(.trailing, compact ? 0 : 4)
                 } else {
                     DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
                                 neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true, unit: "points")
@@ -768,6 +772,41 @@ struct Workspace: View {
     private var stacked: Bool {
         guard let photo = lib.active else { return false }
         return WorkspaceLayout.Comparison(size: stageSize, width: photo.width, height: photo.height, turns: photo.edits.turns).stacked
+    }
+
+    // A batch changes the filename or count for every photo. Observe that
+    // here, without rebuilding the workspace and selection on every change.
+    private struct JobStatus: View {
+        let lib: Library
+
+        var body: some View {
+            if lib.job != nil {
+                if lib.exportProgress != nil {
+                    Button(lib.status) { lib.show(.export) }.fixedSize()
+                }
+                ProgressView().controlSize(.small)
+                Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
+            } else if lib.checkingOriginals {
+                Button { lib.monitor?.cancel() } label: {
+                    Label("Checking originals…", systemImage: "stop.circle")
+                }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
+            }
+            if let offer = lib.burstOffer, lib.canStack {
+                Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
+            }
+            if let notice = lib.project.saves.notice {
+                Text(notice).fixedSize()
+            } else if lib.exportProgress == nil, lib.waitingForDrive == nil {
+                let message = lib.progressMessage
+                if message != "Ready" { Text(message).lineLimit(1).help(message).layoutPriority(1) }
+            }
+            if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
+                Text(warning).help(warning)
+            }
+            if let folder = lib.exportedFolder {
+                Button("Show in Finder") { Finder.show(folder) }
+            }
+        }
     }
 
     var status: some View {
@@ -801,31 +840,7 @@ struct Workspace: View {
                 }
             }
             Spacer(minLength: 2)
-            if lib.job != nil {
-                if lib.exportProgress != nil {
-                    Button(lib.progressMessage) { lib.show(.export) }.fixedSize()
-                }
-                ProgressView().controlSize(.small)
-                Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
-            } else if lib.checkingOriginals {
-                Button { lib.monitor?.cancel() } label: {
-                    Label("Checking originals…", systemImage: "stop.circle")
-                }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
-            }
-            if let offer = lib.burstOffer, lib.canStack {
-                Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
-            }
-            if let notice = lib.project.saves.notice {
-                Text(notice).fixedSize()
-            } else if lib.exportProgress == nil, lib.progressMessage != "Ready" {
-                Text(lib.progressMessage).lineLimit(1).help(lib.progressMessage).layoutPriority(1)
-            }
-            if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
-                Text(warning).help(warning)
-            }
-            if let folder = lib.exportedFolder {
-                Button("Show in Finder") { Finder.show(folder) }
-            }
+            JobStatus(lib: lib)
             if lib.develop, let adjustment {
                 Text("±  " + adjustment.name.replacingOccurrences(of: "/", with: " › "))
                     .lineLimit(1).truncationMode(.middle)
@@ -995,8 +1010,8 @@ struct Workspace: View {
     private func grid<Items: RandomAccessCollection>(_ items: Items, session: PresetTrial? = nil) -> some View
         where Items.Element == Photo, Items.Index == Int {
         GeometryReader { viewport in
-            let grid = WorkspaceLayout.Grid(width: viewport.size.width, preferred: lib.thumbnail,
-                                            height: viewport.size.height, style: state.grid_style)
+            let grid = session.map { choice.reviewGrid(viewport.size, photos: $0.items.count, style: state.grid_style, importing: false) }
+                ?? WorkspaceLayout.Grid(width: viewport.size.width, preferred: lib.thumbnail, height: viewport.size.height, style: state.grid_style)
             let position = session == nil ? lib.gridPosition : session?.gridPosition, height = viewport.size.height
             let rows = (items.count + grid.columns - 1) / grid.columns
             ScrollViewReader { proxy in
@@ -1089,7 +1104,7 @@ struct Workspace: View {
                 if session.hovered == id { session.hovered = nil }
             }
             .onTapGesture { session.toggle(id) }
-            .help([excluded ? "Click to include" : session.failures[id] ?? (label.isEmpty ? "Click to leave out" : label), only].filter { !$0.isEmpty }.joined(separator: " · "))
+            .help([photo.name, excluded ? "Click to include" : session.failures[id] ?? (label.isEmpty ? "Click to leave out" : label), only].filter { !$0.isEmpty }.joined(separator: " · "))
             .accessibilityValue([label.isEmpty ? "Included" : label, only].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
@@ -1196,12 +1211,20 @@ struct Workspace: View {
     func interactiveTile(_ item: Photo, @ViewBuilder content: () -> some View, @ViewBuilder count: () -> some View) -> some View {
         let opens = lib.canStack && lib.stack(item.id)?.partial == false
         return content().overlay(alignment: .topLeading) { if !opens { count() } }.contentShape(Rectangle())
-        // By the time SwiftUI handles a queued click, Command or Shift may have changed.
-        .onTapGesture {
-            let same = lib.current == item.id, event = NSApp.currentEvent
-            lib.select(item, modifiers: event?.modifierFlags ?? [])
-            if same, !lib.develop, lib.current == item.id, let event,
-               event.type == .leftMouseUp, event.clickCount == 2 { lib.send(.loupe) }
+        // Let the collection drag take the whole selection. A plain click on one of those
+        // photos narrows it only at release. Take the modifiers from the press either way.
+        // Observe the press without recognising a gesture ahead of the system drag.
+        .onLongPressGesture(minimumDuration: .infinity, perform: {}) { down in
+            guard let event = NSApp.currentEvent else { return }
+            if down, event.type == .leftMouseDown {
+                let modifiers = event.modifierFlags
+                let waits = modifiers.isDisjoint(with: [.command, .shift]) && lib.selected.count > 1 && lib.selected.contains(item.id)
+                collapseOnRelease = waits ? item.id : nil
+                if !waits { lib.select(item, modifiers: modifiers) }
+            } else if !down, event.type == .leftMouseUp {
+                if collapseOnRelease == item.id { lib.select(item) }
+                if !lib.develop, lib.current == item.id, event.clickCount == 2 { lib.send(.loupe) }
+            }
         }
         .overlay(alignment: .topLeading) { if opens { count() } }
         .draggable(CollectionItem(id: item.id, url: item.url))

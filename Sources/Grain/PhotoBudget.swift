@@ -369,21 +369,26 @@ extension Imaging {
         return try await release.hold(isolation: isolation, draw)
     }
 
+    static func headerPixels(_ url: URL) async -> Double? {
+        try? await PhotoBudget.reading(url, .header) { () -> Double? in
+            let header = Photo.properties(at: url)
+            let ext = url.pathExtension.lowercased(), raw = Self.raw.contains(ext)
+            if raw, !Self.needsDevelopedSize(ext, header) { return nil }
+            // At least Copy's allowance if ImageIO only saw a thumbnail.
+            let minimum = raw ? 64e6 : 0
+            guard let width = header?[kCGImagePropertyPixelWidth] as? Int,
+                  let height = header?[kCGImagePropertyPixelHeight] as? Int else { return minimum }
+            return max(minimum, Double(width) * Double(height))
+        }
+    }
+
     @concurrent package nonisolated func startPhoto(_ photo: Photo, _ work: PhotoBudget.Work,
                                         bytesPerPixel: Int = 32) async -> PhotoBudget.Turn {
         // Pending RAWs normally use an embedded preview. DNG and ARW
         // can need a full decode before Add knows the picture size.
         var pixels = Double(photo.width) * Double(photo.height)
         if photo.needsDetails, !Task.isCancelled, !photo.isRaw || photo.format == "DNG" || photo.format == "ARW",
-           let size = try? await PhotoBudget.reading(photo.url, .header, { () -> Double? in
-               let header = Photo.properties(at: photo.url)
-               if photo.isRaw, !Self.needsDevelopedSize(photo.url.pathExtension.lowercased(), header) { return nil }
-               // At least Copy's allowance if ImageIO only saw a thumbnail.
-               let minimum = photo.isRaw ? 64e6 : 0
-               guard let width = header?[kCGImagePropertyPixelWidth] as? Int,
-                     let height = header?[kCGImagePropertyPixelHeight] as? Int else { return minimum }
-               return max(minimum, Double(width) * Double(height))
-           }) { pixels = size }
+           let size = await Self.headerPixels(photo.url) { pixels = size }
         let bytes = max(64e6, pixels * Double(bytesPerPixel)) + Double(photo.pendingStamp?.size ?? 0)
         let cost = UInt64(min(12e9, max(0, bytes)))
         return await PhotoBudget.start(work, bytes: cost, memory: memory)

@@ -833,7 +833,7 @@ pub export fn sg_raw_reduce(source: ?*const Prepared, w: usize, h: usize, out: ?
     return reduce(source, w, h, out, false, null);
 }
 
-// When only Fit needs a new amount, restore each site as the reducer reads it.
+// At Fit, restore and reduce in bands so neighbouring pixels share rounded samples.
 pub export fn sg_raw_colour_reduce(src: *const Prepared, w: usize, h: usize, amount: f32, detail: f32, smoothness: f32, out: *?*Prepared) c_int {
     if (!src.input.built_in or src.input.imported or src.source != null or src.reduced) return 2;
     for ([_]f32{ amount, detail, smoothness }) |value| if (!(value >= 0 and value <= 100)) return 8;

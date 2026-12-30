@@ -461,9 +461,13 @@ package final class Project {
         package let backup: URL
         package var count: Int { slots.count }
 
-        fileprivate init(_ notice: UpdateNotice, photos: [UpdatePhoto]) {
+        package let backupLabel: String
+
+        fileprivate init(_ notice: UpdateNotice, photos: [UpdatePhoto], version: Int) {
             previous = notice.previous
             backup = notice.backup
+            let date = try? backup.resourceValues(forKeys: [.creationDateKey]).creationDate
+            backupLabel = "Backup before version \(version)" + (date.map { " · " + $0.formatted(date: .long, time: .shortened) } ?? "")
             for (slot, (id, photo)) in photos.enumerated() {
                 if notice.rawReview.contains(id) {
                     rawReview.insert(slot)
@@ -674,12 +678,12 @@ package final class Project {
             let backup = try schemaBackup ?? backupBeforeUpdate(to: rendering)
             let notice = UpdateNotice(previous: previous, affected: affected, rawReview: rawReview, backup: backup)
             try save(changes, notice: notice)
-            upgrade = Upgrade(notice, photos: photos)
+            upgrade = Upgrade(notice, photos: photos, version: rendering)
         } else {
             guard let rows = sg_project_update_notice(db) else { throw failure() }
             defer { sg_project_rows_close(rows) }
             if let data = try next(rows), let notice = try? JSONDecoder().decode(UpdateNotice.self, from: data) {
-                upgrade = Upgrade(notice, photos: photos)
+                upgrade = Upgrade(notice, photos: photos, version: rendering)
             }
         }
         closeInBackground = true

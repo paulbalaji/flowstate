@@ -498,6 +498,7 @@ pub const Calibration = struct {
             .width = @intCast(w),
             .height = @intCast(h),
             .strength = strength,
+            .stride = @intCast(w),
             .shadow_cols = if (cal.shadows.len != 0) @intCast(shadow.extent(w)) else 0,
             .shadow_rows = @intCast(shadow.extent(h)),
             .joint = cal.jointStrength(),
@@ -792,6 +793,7 @@ pub const Filter = extern struct {
     shadow_cols: u32,
     shadow_rows: u32,
     joint: f32,
+    stride: u32,
     left: u32 = 0,
     top: u32 = 0,
 };

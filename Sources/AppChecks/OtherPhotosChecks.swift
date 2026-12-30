@@ -195,19 +195,29 @@ struct FrontWall: View {
         try pause(0.3)
     }
     try top()
-    // The steps of the wheel have to follow each other faster than a rest.
-    OtherPhotos.pace = 0.5
     try starts("before scrolling")
-    guard try pixels() != usual else { throw Failure("Nothing fades in before scrolling") }
-    try wheel(-6)
-    try waitFor("Another photo stays while the projects scroll") { try pixels() == usual }
-    try top()
-    try starts("again before scrolling")
-    let scrolled = OtherPhotos.turns
-    for i in 0..<40 { try wheel(i % 2 == 0 ? -6 : 6); try pause(0.01) }
-    guard OtherPhotos.turns <= scrolled + 1 else { throw Failure("\(OtherPhotos.turns - scrolled) turns while scrolling") }
-    try waitFor("Nothing takes turns after scrolling") { OtherPhotos.turns > scrolled + 3 }
-    OtherPhotos.pace = 0.05
+    try waitFor("Nothing fades in before scrolling") { try pixels() != usual }
+    do {
+        // Keep the wheel end to end. The wall sees tile movement from any kind of scroll.
+        let elapsed = OtherPhotos.elapsed
+        defer { OtherPhotos.elapsed = elapsed }
+        var moved: ContinuousClock.Instant?, age = OtherPhotos.rest - .milliseconds(1)
+        OtherPhotos.elapsed = { moved = $0; return age }
+        try wheel(-6)
+        try waitFor("Another photo stays while the projects scroll") { try pixels() == usual }
+        let scrolled = OtherPhotos.turns
+        // Each step must restart the rest. Let the task wake just short of it, even if the Mac slept.
+        for step in 1...40 {
+            let previous = moved
+            var origin = scroll.contentView.bounds.origin
+            origin.y += 1
+            scroll.contentView.scroll(to: origin)
+            try waitFor("The wall didn’t restart its rest at step \(step)") { moved != previous || OtherPhotos.turns != scrolled }
+            guard OtherPhotos.turns == scrolled else { throw Failure("Photos take turns while scrolling at step \(step)") }
+        }
+        age = OtherPhotos.rest
+        try waitFor("Nothing takes turns after scrolling") { OtherPhotos.turns > scrolled + 3 }
+    }
     // Lake scrolls away under a pointer that stays where it is and sends nothing.
     try top()
     try starts("before it scrolls away")

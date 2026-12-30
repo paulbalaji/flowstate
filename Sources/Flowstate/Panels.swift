@@ -79,6 +79,11 @@ struct Inspector: View {
                 .disabled(lib.originalOffline)
             }
             Hairline()
+            if lib.masking, !lib.masks.items.isEmpty {
+                MaskStrip(session: lib.masks)
+                    .padding(.horizontal, layout.panelInset).disabled(lib.originalOffline)
+                Hairline()
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                 // A tool is one task with its own Done. The other panels come back with it.
@@ -91,7 +96,7 @@ struct Inspector: View {
                 }
                 .frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.bottom, lib.develop && (appearance == .islands || appearance == .glow || lib.masking && appearance == .dark) ? Style.headerHeight / 2 : 0)
+            .padding(.bottom, lib.develop && (appearance == .islands || lib.masking && (appearance == .dark || appearance == .glow)) ? Style.headerHeight / 2 : 0)
             if lib.develop {
                 let several = lib.selected.count > 1
                 HStack(spacing: several ? 3 : 5) {

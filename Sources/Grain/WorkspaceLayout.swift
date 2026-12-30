@@ -54,21 +54,12 @@ package struct WorkspaceLayout {
         package var gap: CGFloat { metrics.gap }
         package var inset: CGFloat { metrics.inset }
 
-        package init(width: CGFloat, preferred: CGFloat, height: CGFloat = 0, style: UInt8 = 0) {
+        package init(width: CGFloat, preferred: CGFloat = defaultThumbnail, height: CGFloat = 0, style: UInt8 = 0) {
             metrics = sg_grid_layout(width, preferred, height, style)
         }
-    }
 
-    /// A panel over the photo. Its place counts from the top right corner.
-    package struct Floating {
-        private let metrics: sg_floating_metrics
-        package var right: CGFloat { metrics.right }
-        package var top: CGFloat { metrics.top }
-        package var height: CGFloat { metrics.height }
-        package var tight: Bool { metrics.tight != 0 }
-
-        package init(stage: CGSize, panel: CGSize, right: CGFloat, top: CGFloat, margin: CGFloat) {
-            metrics = sg_floating_layout(stage.width, stage.height, panel.width, panel.height, right, top, margin)
+        package init(reviewing photos: Int, size: CGSize, style: UInt8, frame: CGSize) {
+            metrics = sg_review_layout(size.width, size.height, style, photos, frame.width, frame.height)
         }
     }
 

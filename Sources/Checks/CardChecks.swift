@@ -235,11 +235,11 @@ extension Checks {
         func imported(_ files: [URL], _ photos: [Photo]) async throws -> Set<URL> {
             _ = try await OriginalAudit(cache: evidence).review(photos)
             return try await Set(ImportedPhotos.find(files, in: photos, audit: OriginalAudit(cache: evidence),
-                                                     onCard: { $0.path.hasPrefix(cardA.path) }) { _, _ in }.keys)
+                                                     onCard: { $0.path.hasPrefix(cardA.path) }) { _, _ in }.known.keys)
         }
         let stranger = first.appending(path: "new.jpg")
         try manager.copyItem(at: a, to: stranger)
-        let unread = try await ImportedPhotos.find([a], in: [photo], audit: OriginalAudit(cache: evidence)) { _, _ in }
+        let unread = try await ImportedPhotos.find([a], in: [photo], audit: OriginalAudit(cache: evidence)) { _, _ in }.known
         let back = try await imported([a, stranger], [photo]), added = try await imported([photo.url], [photo])
         try expect(try await imported([a], []).isEmpty && unread.isEmpty && back == [a] && added == [photo.url],
                    "a card that comes back shows which photos are in the catalogue")
@@ -258,10 +258,13 @@ extension Checks {
         try expect(try await imported([a], [left]).isEmpty, "a photo that is still only on the card counts as new")
 
         // A RAW and its JPEG count as new until both are in the project.
-        let partner = first.appending(path: "IMG_1001.png")
+        let partner = first.appending(path: "IMG_1001.dng")
         try Data([1]).write(to: partner)
         let pairAlone = try await imported([a], [photo]), pairMissing = try await imported([a, partner], [photo])
         try expect(pairAlone == [a] && pairMissing.isEmpty, "a photo waits for the other format of the same shot")
+        let partialPair = try await ImportedPhotos.find([partner, a], in: [photo], audit: OriginalAudit(cache: evidence),
+                                                 onCard: { $0.path.hasPrefix(cardA.path) }) { _, _ in }
+        try expect(partialPair.jpeg == [partner: a] && partialPair.partial == [a], "Add keeps the pair ticked and adds just the missing RAW")
         try manager.removeItem(at: partner)
 
         let offline = root.appending(path: "Offline")

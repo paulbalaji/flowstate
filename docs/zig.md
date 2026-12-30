@@ -151,6 +151,10 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as in the [build instruction
 
 Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a temporary folder, and delete the folder afterwards. It needs somebody logged in on the screen.
 
+Each test process uses its own preferences identifier. A path can make macOS treat the settings as managed and ignore later writes.
+A run with `FLOWSTATE_HOME` removes its own settings on normal exit. AppChecks verifies that the appearance is writable before showing a window and sweeps up after crashes.
+The window restoration check shares one identifier across its three starts so it can check the saved appearance too.
+
 - `controls` finds the sliders itself, so a new one is covered. Add a new drag on the photo to its list of tools. Keys go straight to the app's key handler. Check by hand that macOS delivers them during a drag.
 - Pixels sampled off screen don't prove that a control is visible. Look at the window after changing one.
 - `real_files.py` prints `WORSE` if an export is further from Develop and `CHANGED` for a different colour, brightness or white balance. If you meant it, run it again with `--save` and the version, and commit the numbers with the reason.

@@ -29,6 +29,7 @@ extension Checks {
         }
         func disk(_ arguments: String...) throws {
             let deadline = ContinuousClock.now + .seconds(4)
+            var retryCreate = arguments.first == "create"
             while true {
                 let task = Process(), errors = Pipe()
                 task.executableURL = URL(fileURLWithPath: tool)
@@ -39,6 +40,11 @@ extension Checks {
                 task.waitUntilExit()
                 if task.terminationStatus == 0 { return }
                 let failure = Failure("hdiutil failed: \(arguments) · \(message)")
+                if retryCreate {
+                    print("\(failure.localizedDescription) Retrying image creation once.")
+                    retryCreate = false
+                    continue
+                }
                 guard arguments.first == "detach", let volume = arguments.last, message.contains("Resource busy") else { throw failure }
 
                 // Eject can fail after unmount. Never inspect or try to detach the host disk.
@@ -72,8 +78,8 @@ extension Checks {
             let volume = root.appending(path: "volume", directoryHint: .isDirectory)
             try manager.createDirectory(at: volume, withIntermediateDirectories: true)
             defer { rmdir(volume.path); rmdir(root.path) }
-            try disk("create", "-quiet", "-size", "192m", "-fs", format, "-volname", "FSTEST", image.path)
-            try disk("attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", volume.path, image.path)
+            try disk("create", "-size", "192m", "-fs", format, "-volname", "FSTEST", image.path)
+            try disk("attach", "-nobrowse", "-noautoopen", "-mountpoint", volume.path, image.path)
             var failure: Error?
             var pending: DeliveryBatch?
             var subfolder: DeliveryBatch?
@@ -114,7 +120,7 @@ extension Checks {
             try expect(stopped.written.isEmpty && !manager.fileExists(atPath: file.path) &&
                        stopped.failed == ["Pending-0001.jpg · “FSTEST” is disconnected. Reconnect it and try again. Originals are safe. No partial file was exported."],
                        "\(format) never delivers into a bare mount folder after ejection \(stopped.failed)")
-            try disk("attach", "-quiet", "-nobrowse", "-noautoopen", "-mountpoint", volume.path, image.path)
+            try disk("attach", "-nobrowse", "-noautoopen", "-mountpoint", volume.path, image.path)
             // macOS 15 gives a FAT32 drive a new identifier on every mount.
             let returned = try identifier(), identified = original != nil && returned == original
             if let subfolder {

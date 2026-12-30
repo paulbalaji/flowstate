@@ -20,12 +20,13 @@ package actor ImportPreviews {
         images.totalCostLimit = 32 * 1024 * 1024
     }
 
-    package func thumbnail(_ url: URL, leading: Bool = false) async -> CGImage? {
+    package func thumbnail(_ url: URL, leading: Bool = false, enlarged: Bool = false) async -> CGImage? {
         guard !Task.isCancelled else { return nil }
-        if let image = images.object(forKey: url as NSURL) { return image }
+        let large = enlarged && ["jpg", "jpeg"].contains(url.pathExtension.lowercased())
+        if let image = images.object(forKey: url as NSURL), !large || max(image.width, image.height) > 320 { return image }
         let stamp = leading ? try? await FileStamp.read(url) : nil
-        let thumbnail = try? await PhotoBudget.reading(url, .thumbnail) {
-            Self.picture(url, create: CardImport.volume(containing: url) == nil)
+        let thumbnail = try? await PhotoBudget.reading(url, large ? .separate(UUID()) : .thumbnail) {
+            Self.picture(url, create: CardImport.volume(containing: url) == nil, large: large)
         }
         if let thumbnail {
             if let stamp, (try? await FileStamp.read(url)) == stamp {
@@ -48,15 +49,18 @@ package actor ImportPreviews {
         }
     }
 
-    private static func picture(_ url: URL, create: Bool) -> CGImage? {
+    private static func picture(_ url: URL, create: Bool, large: Bool = false) -> CGImage? {
         autoreleasepool {
+            // A JPEG can carry a 160 px preview. On a card keep using the embedded image.
+            let detailed = large && create
             // A damaged card can claim any size. ImageIO on macOS 15 crashes from 141 TB.
             guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 40,
                   let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                    kCGImageSourceCreateThumbnailFromImageAlways: detailed,
                     kCGImageSourceCreateThumbnailFromImageIfAbsent: create,
                     kCGImageSourceCreateThumbnailWithTransform: true,
-                    kCGImageSourceThumbnailMaxPixelSize: 320,
+                    kCGImageSourceThumbnailMaxPixelSize: detailed ? 1600 : 320,
                     kCGImageSourceShouldCacheImmediately: true
                   ] as CFDictionary) else { return nil }
             return image
@@ -123,8 +127,8 @@ package enum CardImport {
     package struct Space: Sendable {
         package var count = 0, bytes: Int64 = 0, upper = false
         package var free: Int64?
-        mutating func include(_ file: URL, size: Int64, uncertain: Bool = false) {
-            if file.pathExtension.lowercased() != "xmp" { count += 1 }
+        mutating func include(photo: Bool, size: Int64, uncertain: Bool = false) {
+            if photo { count += 1 }
             bytes += size
             upper = upper || uncertain
         }

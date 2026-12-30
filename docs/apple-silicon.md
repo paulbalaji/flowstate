@@ -435,7 +435,7 @@ The R6 Mark III reads independent full-size C-RAW bands in parallel. The 5D Mark
 
 ### Adding photos and drawing Grid
 
-Copy opens the first two photos one at a time so multiple reads cannot race the first edit. From 24 GiB, up to four verified RAWs can then open together on the internal drive. Each reserves room for 64 MP plus the file. Keep one reader below 24 GiB for slider response during import. Publish in order before reusing a reader. Readers wait for the same screen reservation as Grid, held for 200 ms after a canvas frame. Reads in flight can finish.
+Copy opens the first two photos one at a time so multiple reads cannot race the first edit. From 24 GiB, up to four verified RAWs and accompanying JPEGs can then open together on the internal drive. Each reserves room for 64 MP plus the file, or more if a JPEG header says it is larger. Keep one reader below 24 GiB for slider response during import. Publish in order before reusing a reader. Readers wait for the same screen reservation as Grid, held for 200 ms after a canvas frame. Reads in flight can finish.
 After publication Copy can keep the first selected RAW reduction in memory for Develop until the final photo takes its place. Reuse it only with the same file stamp, digest, rendering version, decoder and Colour Noise settings. Skip full-size Loupe frames and coarse timestamps. Memory pressure clears the handoff.
 From 16 GiB, Add prepares up to four new photos on one internal volume. It rechecks stamps and saves each family in order with its latest edits.
 When Add needs to develop a DNG or ARW to learn its size, it reserves space for at least 64 MP, as Copy does. The header can give the dimensions of a thumbnail.
@@ -483,6 +483,9 @@ Show Spots measures local contrast once per edited preview. Threshold only chang
 
 Fit can show the reduced RAW while native detail finishes. Keep the opening cover for crops, clipping warnings and Reduce Motion.
 Below 16 GiB, when Fit decodes the current RAW it can keep one unfiltered original up to 65 MP. Colour noise changes reduce from it directly, including the first change. Moving on, returning to Grid, memory pressure or starting a rendered export releases it. A saved preview alone does not include the original.
+
+At Fit, neighbouring pixels can share sensor samples. Restore Colour Noise in bands on the sensor grid, then average the rounded samples with their exact overlaps. The open RAW lends each reduction its own temporary buffers and makes their contents discardable between draws.
+At 100%, read the visible area and its filter margin at the original stride. Check against the whole filtered photo across rotations, including partial cells and signed shadows.
 After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoom joins that read. Moving on cancels it without blocking the next canvas. Low Power Mode and serious thermal pressure skip it.
 Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
 When wider filters allow, run Texture on just the section with a 21 px margin.

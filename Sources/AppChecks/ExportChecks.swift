@@ -179,6 +179,9 @@ private enum ExportExit: String, CaseIterable {
             try submit()
             try waitFor("Missing original did not fail") { lib.job == nil && lib.exportSummary != nil }
             try files(Array(all.dropFirst()))
+            try waitFor("The failure did not open its report") { stage.spoken.contains("Show in Library") }
+            try stage.click("Show in Library")
+            try waitFor("The report disappeared in Library") { stage.spoken.contains("Export incomplete") && lib.sheet == nil }
             try pick(all[1])
             try open()
             try finish(["1.jpg", "2.jpg", "1-2.jpg"])
