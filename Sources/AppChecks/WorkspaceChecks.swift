@@ -2986,6 +2986,15 @@ private struct LateField: View {
           try catalogue.afterSaves().trackedFolders().map(\.path) == [folder.path], try files() == before else {
         throw Failure(lib.error ?? "Add did not use the photos where they are")
     }
+    let receipt = lib.status
+    guard receipt != "Ready", let wheel = try stage.keyEvent(0, "a").cgEvent else { throw Failure("No Add message or event") }
+    wheel.type = .scrollWheel
+    wheel.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: 1)
+    guard let scroll = NSEvent(cgEvent: wheel), scroll.window === window else { throw Failure("No scroll in this window") }
+    NSApp.sendEvent(scroll)
+    guard lib.status == receipt else { throw Failure("Scrolling cleared the Add message") }
+    NSApp.sendEvent(try stage.keyEvent(53, "\u{1b}"))
+    guard lib.status != receipt else { throw Failure("A key left the Add message") }
 
     // The same folder again.
     lib.offeredCard = shoot

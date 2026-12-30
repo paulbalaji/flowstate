@@ -131,7 +131,8 @@ struct WorkspaceKeys: NSViewRepresentable {
         centre.addObserver(view, selector: #selector(KeyView.menuEnded), name: NSMenu.didEndTrackingNotification, object: nil)
         let inputs: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .scrollWheel, .leftMouseDragged, .rightMouseDown]
         view.monitor = NSEvent.addLocalMonitorForEvents(matching: inputs) { [weak view, weak focus, weak library, suspendHover] event in
-            if let window = view?.window, event.window === window { library?.clearImportReceipt() }
+            if event.type == .keyDown || event.type == .leftMouseDown || event.type == .rightMouseDown,
+               let window = view?.window, event.window === window { library?.clearImportReceipt() }
             if event.type == .leftMouseDown { return event }
             if event.type != .keyDown {
                 if let window = view?.window, window === event.window || window === event.window?.parent { suspendHover() }
