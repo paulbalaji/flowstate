@@ -502,10 +502,11 @@ struct PanelTitle: View {
 
 /// Folds a panel. It sits at the right end of the heading. Folders in the tree have theirs before the name.
 struct DisclosureMark: View {
+    static let width: CGFloat = 12
     let open: Bool
     var body: some View {
         Image(systemName: open ? "chevron.down" : "chevron.left")
-            .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quietInk).frame(width: 12, alignment: .trailing)
+            .font(.system(size: 9, weight: .bold)).foregroundStyle(Color.quietInk).frame(width: Self.width, alignment: .trailing)
     }
 }
 

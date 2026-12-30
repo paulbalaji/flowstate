@@ -23,7 +23,7 @@ struct SnapshotPanel: View {
             }
         } actions: { _ in
             Button { lib.beginSnapshot() } label: { Image(systemName: "plus") }
-                .buttonStyle(ToolButtonStyle()).accessibilityLabel("New snapshot").help("New Snapshot (⌘N)").disabled(!lib.canVersion)
+                .buttonStyle(HeadingButtonStyle(shown: true)).accessibilityLabel("New snapshot").help("New Snapshot (⌘N)").disabled(!lib.canVersion)
         }
     }
 }

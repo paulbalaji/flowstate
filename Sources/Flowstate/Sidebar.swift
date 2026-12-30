@@ -99,7 +99,9 @@ struct SidebarGroup<Actions: View, Content: View>: View {
                 }
                 .buttonStyle(BareButtonStyle()).allowsHitTesting(!empty).focusable(!empty)
                 .accessibilityLabel(title).accessibilityAddTraits(.isHeader).accessibilityValue(empty ? "Empty" : open ? "Open" : "Closed")
+                // An empty section still reserves the chevron’s place beside its plus.
                 actions(hovering || empty)
+                    .padding(.trailing, empty ? DisclosureMark.width : 0)
                 if !empty && Actions.self != EmptyView.self {
                     Button { open.toggle() } label: { DisclosureMark(open: open).frame(height: Style.headerHeight) }
                         .buttonStyle(BareButtonStyle()).focusable(false).accessibilityHidden(true)
