@@ -104,7 +104,27 @@ extension Photo {
         var rest = self
         (rest.edits.turns, rest.edits.crop, rest.edits.exposure) = (0, .original, max(0, edits.exposure))
         if edits.framing?.angle == 0 { rest.edits.framing = nil }
-        return rest.hasDeliveryEdits
+        // Only the move from the first renderer uses this test. Dormant
+        // controls did not affect the appearance of a finished picture.
+        let edits = rest.edits
+        let finish = edits.finishing ?? FinishingEdits()
+        return rest.modifiedGroups.contains { group in
+            switch group {
+            case .parametricCurve: edits.curves?.hasParametricAdjustments == true
+            case .grading: edits.colour?.hasGrading == true
+            case .sharpening: finish.sharpen > 0
+            case .luminanceNoise: finish.luminance > 0
+            case .colorNoise: finish.chroma > 0
+            case .lensVignette: finish.lensAmount != 0
+            case .vignette: finish.amount != 0
+            case .glow: edits.glow?.active == true
+            case .grain: finish.grain > 0
+            case .crop: (edits.framing?.angle ?? 0) != 0
+            case .whiteBalance: edits.warmth != 0 || (edits.tint ?? 0) != 0
+            case .grayMixer: edits.profile.isMonochrome
+            default: true
+            }
+        }
     }
 
     /// Transform, Distortion and the crop no longer show what they did in this photo's version.

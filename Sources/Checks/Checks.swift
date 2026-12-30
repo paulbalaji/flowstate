@@ -341,19 +341,41 @@ import UniformTypeIdentifiers
         negative.edits = negative.initialEdits
         renderedSibling.edits = renderedSibling.initialEdits
         var paired = ExportOptions()
-        func checkJPEGPreference(_ label: String) async throws {
+        func checkSource(_ label: String, raw: Bool) async throws {
+            let wanted = raw ? negative : renderedSibling
             for (index, pair) in [[negative, renderedSibling], [renderedSibling, negative]].enumerated() {
                 paired.prefix = "\(label)-\(index)"
                 let planned = try paired.plan(pair)
+                try expect(planned.count == 1 && planned.first?.photoIDs == [wanted.id],
+                           "\(label) chooses the \(raw ? "RAW" : "JPEG") in order \(index)")
+                let preview = try await DeliveryBatch.preview(pair, options: paired)
+                let checked = try await engine.prepareExport(pair, project: [], folder: folder, options: paired)
+                for item in pair {
+                    try expect((preview.paired[item.id] ?? item).id == wanted.id &&
+                               (checked.preview.paired[item.id] ?? item).id == wanted.id &&
+                               preview.names[item.id] == planned[0].filenames.first,
+                               "\(label) previews the delivered source with and without a destination")
+                }
                 let report = try await engine.deliver(planned[0], folder: folder, options: paired)
-                try expect(planned.count == 1 && report.failed.isEmpty && report.written.count == 1,
-                           "\(label) keeps the JPEG when the RAW has no visible edits")
+                if raw {
+                    try expect(report.failed.first?.hasSuffix("Original changed since import. Locate the original file in Library.") == true &&
+                               report.written.isEmpty, "\(label) checks the edited RAW")
+                } else {
+                    try expect(report.failed.isEmpty && report.written.count == 1, "\(label) delivers the JPEG")
+                }
             }
         }
-        try await checkJPEGPreference("default")
+        try await checkSource("default", raw: false)
         preset.apply(to: &negative)
+        try expect((negative.edits.finishing?.chroma ?? 0) == 0 && negative.developed, "Colour Noise off changes the RAW")
+        try await checkSource("Colour Noise off", raw: true)
+        renderedSibling.edits.exposure = 1
+        try await checkSource("both edited", raw: false)
+        renderedSibling.edits = renderedSibling.initialEdits
+        try await checkSource("JPEG reset", raw: true)
+        negative.edits = negative.initialEdits
+        try await checkSource("both reset", raw: false)
         preset.apply(to: &renderedSibling)
-        try await checkJPEGPreference("detail")
         // Presets often retain subordinate controls even when the effect is off.
         let inactive = """
         <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -377,18 +399,9 @@ import UniformTypeIdentifiers
                     .grading, .parametricCurve, .lensVignette, .vignette, .grain],
                    "inactive controls stay available for sync")
         renderedSibling.edits.white = WhiteBalance(4200, 15)
-        try await checkJPEGPreference("inactive")
-        negative.edits.finishing?.sharpen = 40
-        paired.prefix = "sharpened"
-        let sharpened = try paired.plan([negative, renderedSibling])
-        let active = try await engine.deliver(sharpened[0], folder: folder, options: paired)
-        try expect(active.failed.first?.hasSuffix("Original changed since import. Locate the original file in Library.") == true &&
-                   active.written.isEmpty, "active sharpening selects the edited RAW")
-        renderedSibling.edits.colour?.grading["Shadows"]?.saturation = 20
-        paired.prefix = "graded"
-        let graded = try paired.plan([negative, renderedSibling])
-        let delivered = try await engine.deliver(graded[0], folder: folder, options: paired)
-        try expect(delivered.failed.isEmpty && delivered.written.count == 1, "active grading gives the JPEG priority")
+        try await checkSource("saved settings on both", raw: false)
+        renderedSibling.edits = renderedSibling.initialEdits
+        try await checkSource("saved settings on RAW", raw: true)
         renderedSibling.edits = Edits()
         let recipe = """
         <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -405,36 +418,23 @@ import UniformTypeIdentifiers
         negative.edits = Edits()
         reset.apply(to: &negative)
         reset.apply(to: &renderedSibling)
-        try await checkJPEGPreference("reset")
-        paired.prefix = "both-edited"
-        negative.edits.exposure = -1
-        renderedSibling.edits.exposure = 1
-        let editedPair = try paired.plan([negative, renderedSibling])
-        let preferred = try await engine.deliver(editedPair[0], folder: folder, options: paired)
-        try expect(preferred.failed.isEmpty && preferred.written.count == 1, "edited JPEG retains priority")
-        negative.edits = Edits()
-        negative.edits.lens = false
+        try expect(negative.developed && !renderedSibling.developed, "Neutral preset changes RAW defaults only")
+        try await checkSource("neutral preset on both", raw: true)
+        negative.edits = negative.initialEdits
+        renderedSibling.edits = renderedSibling.initialEdits
         negative.edits.vibrance = 0
-        renderedSibling.edits = Edits()
-        paired.prefix = "inert"
-        let inertPair = try paired.plan([negative, renderedSibling])
-        let inert = try await engine.deliver(inertPair[0], folder: folder, options: paired)
-        try expect(inert.failed.isEmpty && inert.written.count == 1, "inert RAW settings preserve the JPEG preference")
+        try await checkSource("explicit zero", raw: false)
+        negative.edits.lens = false
+        try await checkSource("lens off", raw: true)
         var mix = ColourEdits()
         mix.setGrayMixer("Blue", value: -35)
-        negative.edits = Edits()
+        negative.edits = negative.initialEdits
         negative.edits.colour = mix
-        paired.prefix = "colour-mix"
-        let colourPair = try paired.plan([negative, renderedSibling])
-        let colour = try await engine.deliver(colourPair[0], folder: folder, options: paired)
-        try expect(colour.failed.isEmpty && colour.written.count == 1, "dormant B&W Mix on RAW keeps the colour JPEG")
+        try await checkSource("saved monochrome mix", raw: true)
         negative.edits.basic = BasicEdits()
         negative.edits.basic?.profile = .mono
         renderedSibling.edits.colour = mix
-        paired.prefix = "mono-mix"
-        let monoPair = try paired.plan([renderedSibling, negative])
-        let mono = try await engine.deliver(monoPair[0], folder: folder, options: paired)
-        try expect(mono.failed.count == 1 && mono.written.isEmpty, "dormant B&W Mix on JPEG keeps the Monochrome RAW")
+        try await checkSource("mix on both", raw: false)
         let changed = try await engine.prepareExport([jpeg, dng], project: [], folder: folder, options: options)
         let partial = try await engine.export(changed)[0]
         try expect(try partial.renderedFile?.verifiedURL() == partial.written.first && partial.written.count == 1 && partial.failed.count == 1 &&

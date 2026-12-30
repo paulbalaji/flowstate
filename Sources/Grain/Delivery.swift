@@ -540,48 +540,9 @@ package struct DeliveryReport: Sendable {
 
 extension Photo {
     package var isRaw: Bool { Imaging.raw.contains(url.pathExtension.lowercased()) }
-    // Saved settings can be dormant on this photo. Only rendering changes affect pairing.
-    var hasDeliveryEdits: Bool {
-        let finish = edits.finishing ?? FinishingEdits()
-        return modifiedGroups.contains { group in
-            switch group {
-            case .parametricCurve: edits.curves?.hasParametricAdjustments == true
-            case .grading: edits.colour?.hasGrading == true
-            case .sharpening: finish.sharpen > 0
-            case .luminanceNoise: finish.luminance > 0
-            case .colorNoise: finish.chroma > 0
-            case .lensVignette: finish.lensAmount != 0
-            case .vignette: finish.amount != 0
-            case .glow: edits.glow?.active == true
-            case .grain: finish.grain > 0
-            case .crop: hasDeliveryCrop
-            case .whiteBalance: isRaw ? edits.white != nil || pendingBalance : edits.warmth != 0 || (edits.tint ?? 0) != 0
-            case .grayMixer: edits.profile.isMonochrome
-            default: true
-            }
-        }
-    }
-
-    private var hasDeliveryCrop: Bool {
-        if edits.turns % 4 != 0 { return true }
-        if let framing = edits.framing {
-            return framing.angle != 0 || framing.rect != [0, 0, 1, 1]
-        }
-        guard let ratio = edits.crop.ratio else { return false }
-        // RAW decoder extents can differ from the project's pixel dimensions.
-        guard isJPEG else { return true }
-        func trims(_ w: Int, _ h: Int) -> Bool {
-            var extent = sg_render_rect(x: 0, y: 0, width: Double(w), height: Double(h))
-            var crop = sg_render_rect()
-            return sg_render_crop(&extent, ratio, edits.centerX, edits.centerY, &crop) != 0 ||
-                crop.width != extent.width || crop.height != extent.height
-        }
-        // Ingest stores sensor dimensions. Only consult EXIF if orientation matters.
-        let upright = trims(width, height), sideways = trims(height, width)
-        guard upright != sideways else { return upright }
-        guard let orientation = exifOrientation ?? orientationRead ?? originalOrientation else { return true }
-        return (5...8).contains(orientation) ? sideways : upright
-    }
+    // Compare against this file's starting point, including crop and rotation.
+    // The Develop mark omits those two only because they have their own marks.
+    fileprivate var hasDeliveryEdits: Bool { edits.forComparison != initialEdits }
 
     /// Reading an original can wait for its drive. Checks count the reads that would hold up the window.
     package nonisolated(unsafe) private(set) static var headerReadsOnMain = 0
@@ -795,24 +756,28 @@ package struct DeliveryBatch: Sendable {
         return batch
     }
 
-    /// The same names, pairs and conflicts as the job, without publishing anything.
-    package var names: [Photo.ID: String] {
-        var names = [Photo.ID: String]()
-        for plan in plans where !plan.outputs.isEmpty {
-            let label = plan.filenames.joined(separator: " + ")
-            for id in plan.members.isEmpty ? plan.photoIDs : plan.members { names[id] = label }
+    /// The proof and filename for each selected file. A RAW and JPEG can
+    /// share a proof even before the suggested destination exists.
+    package struct Preview: Sendable {
+        package private(set) var names = [Photo.ID: String]()
+        package private(set) var paired = [Photo.ID: Photo]()
+
+        fileprivate init(_ plans: [Delivery]) {
+            for plan in plans {
+                guard let source = plan.outputs.first?.source else { continue }
+                let label = plan.filenames.joined(separator: " + ")
+                for id in plan.members.isEmpty ? plan.photoIDs : plan.members {
+                    names[id] = label
+                    if id != source.id { paired[id] = source }
+                }
+            }
         }
-        return names
     }
 
-    /// JPEG + RAW pairs can draw from the edits of either photo.
-    package var paired: [Photo.ID: Photo] {
-        var pairs = [Photo.ID: Photo]()
-        for plan in plans where plan.members.count > 1 {
-            guard let source = plan.outputs.first?.source else { continue }
-            for id in plan.members where id != source.id { pairs[id] = source }
-        }
-        return pairs
+    package var preview: Preview { Preview(plans) }
+
+    @concurrent package static func preview(_ photos: [Photo], options: ExportOptions) async throws -> Preview {
+        Preview(try options.plan(photos))
     }
 
     package var pictures: [Photo] { plans.compactMap(\.proof) }

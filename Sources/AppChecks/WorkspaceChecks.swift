@@ -319,7 +319,7 @@ private let longerChecks = [
         check("a queued crop keeps Undo and Redo through refusal and retry") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
         check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }
-        check("a known upright crop keeps the edited RAW in a pair") { try walks.pairedCrop() }
+        check("an edited JPEG keeps priority in a pair without rereading its orientation") { try walks.pairedCrop() }
         check("export keeps the verified orientation on reopening") { try walks.verifiedCrop(export: true) }
         check("Develop keeps the verified orientation on reopening") { try walks.verifiedCrop(export: false) }
         check("a lost destination requires a fresh export") { try walks.lostExportFolder() }

@@ -29,8 +29,7 @@ struct ExportWorkspace: View {
     @ViewState private var pendingReturn = false
     @ViewState private var warning: String?
     @ViewState private var existingFiles: String?
-    @ViewState private var names = [Photo.ID: String]()
-    @ViewState private var paired = [Photo.ID: Photo]()
+    @ViewState private var proofs: DeliveryBatch.Preview?
     @FocusState private var onPhoto: Bool
 
     private var photos: [Photo] { lib.selection }
@@ -96,7 +95,7 @@ struct ExportWorkspace: View {
             VStack(spacing: appearance.frame.divider) {
                 HStack(spacing: appearance.frame.divider) {
                     ExportPicture(lib: lib, photos: photos, current: $lib.current,
-                                  options: preview.options ?? options, paired: paired, names: names, remove: { remove() },
+                                  options: preview.options ?? options, paired: proofs?.paired ?? [:], names: proofs?.names ?? [:], remove: { remove() },
                                   undo: lib.canUndoRemoval ? { lib.undoRemoval() } : nil)
                         .background {
                             // Focusing the whole view gives every button inside it a focus ring.
@@ -155,18 +154,23 @@ struct ExportWorkspace: View {
     }
 
     private func checkNames() async {
-        names = [:]
-        paired = [:]
+        proofs = nil
         warning = nil
         existingFiles = nil
-        guard suggestion?.new != true, let destination, let settings = preview.options else { return }
+        guard let settings = preview.options else { return }
         do {
+            let selection = photos
+            guard let destination, suggestion?.new != true else {
+                let planned = try await DeliveryBatch.preview(selection, options: settings)
+                try Task.checkCancellation()
+                proofs = planned
+                return
+            }
             try await Task.sleep(for: .milliseconds(140))
-            let batch = try await lib.worker.prepareExport(photos, project: lib.photos, folder: destination, options: settings,
+            let batch = try await lib.worker.prepareExport(selection, project: lib.photos, folder: destination, options: settings,
                                                            journal: Project.Journal(lib.project))
             try Task.checkCancellation()
-            names = batch.names
-            paired = batch.paired
+            proofs = batch.preview
             warning = batch.warning
             existingFiles = batch.existingFiles
         } catch { if !Task.isCancelled { warning = error.localizedDescription } }

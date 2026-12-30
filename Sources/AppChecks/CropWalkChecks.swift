@@ -484,8 +484,8 @@ import SQLite3
         try FileManager.default.removeItem(at: photo.url)
         let reads = Photo.headerReadsOnMain
         let plans = try ExportOptions().plan([raw, jpeg])
-        guard plans.first?.photoIDs == [raw.id], Photo.headerReadsOnMain == reads else {
-            throw Failure("A crop that trims nothing displaced the edited RAW")
+        guard plans.first?.photoIDs == [jpeg.id], Photo.headerReadsOnMain == reads else {
+            throw Failure("A saved crop did not count as a JPEG edit or pairing read the original")
         }
         return true
     }

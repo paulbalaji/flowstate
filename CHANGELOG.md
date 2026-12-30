@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- **Export** uses the RAW when only that half of a RAW and JPEG pair has edits, including turning Colour Noise off. The preview shows the same source even before the export folder exists.
+
 ## [0.12.0] - 2026-12-30
 
 [See what changed in 0.12.0](https://flowstate.rocks/blog/0-12-0/)
