@@ -3844,6 +3844,18 @@ private struct LateField: View {
     // Two more on the card, and one second copy was lost.
     for i in 6...7 { _ = try cardPhoto(shots.appending(path: "s\(i).jpg"), 200 + i) }
     try manager.removeItem(at: spare4.appending(path: "s2.jpg"))
+    // Two new photos for the first drive, and the lost copy as well for the second.
+    try stage.open(shots.deletingLastPathComponent(), "Import 2 photos")
+    try stage.click("Copy")
+    lib.importDraft?.picked = drop4
+    lib.importDraft?.second = spare4
+    try waitFor("Import confuses the selection with the two destinations: \(stage.spoken.texts)") {
+        let lines = stage.spoken.texts
+        return lines.contains { $0.hasPrefix("Selected 7 photos, ") } &&
+            lines.contains { $0.hasPrefix("To \(drop4.folderLabel)\n2 photos, ") } &&
+            lines.contains { $0.hasPrefix("To \(spare4.folderLabel)\n3 photos, ") }
+    }
+    try stage.click("Library")
     let mixed = try copy(to: drop4, second: spare4, photos: 7, "Mixed")
     guard try names(drop4) == ["s6.jpg", "s7.jpg"], try names(spare4) == family.union(["s6.jpg", "s7.jpg"]), lib.photos.count == count + 2 else {
         throw Failure("Mixed: \(try names(drop4)), \(try names(spare4)), \(mixed)")
