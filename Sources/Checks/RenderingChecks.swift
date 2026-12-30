@@ -284,31 +284,37 @@ extension Checks {
         }
         add(6, both, "Follow Edges with noise reduction", true) { finish([\.chroma: 70])(&$0); $0.masks = guided }
         add(6, both, "Follow Edges with Heal", true) { $0.repairs = repair; $0.masks = guided }
+        add(8, raw, "Bayer detail with Colour Noise off", true, finish([\.chroma: 0]))
+        add(8, jpeg, "no edits", false)
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
             }
         }
 
-        let photos = examples.enumerated().map { index, example in
-            var photo = example.raw ? camera : finished
-            photo.virtualCopy = "\(index)"
-            photo.edits = Edits()
-            example.change(&photo.edits)
-            return photo
+        // Keep checking which RAW edits changed before v9 listed every Bayer photo.
+        for target in [8, Rendering.current] {
+            let examples = examples.filter { ($0.version < 8) == (target == 8) }
+            let photos = examples.enumerated().map { index, example in
+                var photo = example.raw ? camera : finished
+                photo.virtualCopy = "\(index)"
+                photo.edits = Edits()
+                example.change(&photo.edits)
+                return photo
+            }
+            let file = folder.appending(path: "Listed-\(target).flowstate")
+            try Catalogue.project(file, cache: folder, create: true).save(photos)
+            for (index, example) in examples.enumerated() {
+                let profile = example.profile.map { ", record=json_set(record,'$.edits.basic.profile','\($0)')" } ?? ""
+                try run(file, "UPDATE photos SET rendering='{\"version\":\(example.version)}'\(profile) WHERE json_extract(record,'$.virtualCopy')='\(index)'")
+            }
+            let db = try Catalogue.project(file, cache: folder, rendering: target), updated = try db.loadUpdated()
+            guard updated.map(\.virtualCopy) == photos.map(\.virtualCopy), let slots = db.upgrade?.slots else { throw Failure("Not updated") }
+            let wrong = examples.enumerated().filter { slots.contains($0) != $1.listed }.map {
+                "\n  \($1.raw ? "RAW" : "JPEG") from version \($1.version) with \($1.name) is \($1.listed ? "missing" : "listed")"
+            }
+            try expect(wrong.isEmpty, "After update lists the photos whose picture changes, from every version\(wrong.joined())")
         }
-        let file = folder.appending(path: "Listed.flowstate")
-        try Catalogue.project(file, cache: folder, create: true).save(photos)
-        for (index, example) in examples.enumerated() {
-            let profile = example.profile.map { ", record=json_set(record,'$.edits.basic.profile','\($0)')" } ?? ""
-            try run(file, "UPDATE photos SET rendering='{\"version\":\(example.version)}'\(profile) WHERE json_extract(record,'$.virtualCopy')='\(index)'")
-        }
-        let db = try Catalogue.project(file, cache: folder), updated = try db.loadUpdated()
-        guard updated.map(\.virtualCopy) == photos.map(\.virtualCopy), let slots = db.upgrade?.slots else { throw Failure("Not updated") }
-        let wrong = examples.enumerated().filter { slots.contains($0) != $1.listed }.map {
-            "\n  \($1.raw ? "RAW" : "JPEG") from version \($1.version) with \($1.name) is \($1.listed ? "missing" : "listed")"
-        }
-        try expect(wrong.isEmpty, "After update lists the photos whose picture changes, from every version\(wrong.joined())")
     }
 
     // Stands in for the next two updates. Every picture is saved by the app itself, and then the drive is lost.
@@ -433,7 +439,7 @@ extension Checks {
         let file = folder.appending(path: "Third.flowstate")
         let source = folder.appending(path: "third.jpg")
         try fixture(at: source, stripes: true)
-        let db = try Catalogue.project(file, cache: folder, create: true)
+        let db = try Catalogue.project(file, cache: folder, create: true, rendering: 8)
         let viewer = Imaging(previews: db.previews)
         let photo = try await viewer.ingest(source)
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(photo)) as? [String: Any] ?? [:]

@@ -51,7 +51,10 @@ package struct Rendering: Codable, Hashable, Sendable {
                 return (photo.cameraSettings.iso ?? 0) >= 6400 && photo.edits.rawColour.amount > 0
             }
             return photo.edits.exposure < 0 || photo.edits.masks?.changesExposure(lowerOnly: true) == true
-        }
+        },
+        // 9, in 0.12.0. Fine Bayer detail can change even with Colour Noise off.
+        // A project cannot distinguish a linear or reduced RAW from a mosaic offline.
+        { photo, _ in photo.isRaw && photo.format != "RAF" }
     ]
 
     /// Whether to list the photo in After update.
