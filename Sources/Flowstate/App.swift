@@ -770,6 +770,41 @@ struct Workspace: View {
         return WorkspaceLayout.Comparison(size: stageSize, width: photo.width, height: photo.height, turns: photo.edits.turns).stacked
     }
 
+    // A batch changes the filename or count for every photo. Observe that
+    // here, without rebuilding the workspace and selection on every change.
+    private struct JobStatus: View {
+        let lib: Library
+
+        var body: some View {
+            if lib.job != nil {
+                if lib.exportProgress != nil {
+                    Button(lib.status) { lib.show(.export) }.fixedSize()
+                }
+                ProgressView().controlSize(.small)
+                Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
+            } else if lib.checkingOriginals {
+                Button { lib.monitor?.cancel() } label: {
+                    Label("Checking originals…", systemImage: "stop.circle")
+                }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
+            }
+            if let offer = lib.burstOffer, lib.canStack {
+                Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
+            }
+            if let notice = lib.project.saves.notice {
+                Text(notice).fixedSize()
+            } else if lib.exportProgress == nil, lib.waitingForDrive == nil {
+                let message = lib.progressMessage
+                if message != "Ready" { Text(message).lineLimit(1).help(message).layoutPriority(1) }
+            }
+            if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
+                Text(warning).help(warning)
+            }
+            if let folder = lib.exportedFolder {
+                Button("Show in Finder") { Finder.show(folder) }
+            }
+        }
+    }
+
     var status: some View {
         HStack(spacing: 6) {
             HStack(spacing: 0) {
@@ -801,31 +836,7 @@ struct Workspace: View {
                 }
             }
             Spacer(minLength: 2)
-            if lib.job != nil {
-                if lib.exportProgress != nil {
-                    Button(lib.status) { lib.show(.export) }.fixedSize()
-                }
-                ProgressView().controlSize(.small)
-                Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
-            } else if lib.checkingOriginals {
-                Button { lib.monitor?.cancel() } label: {
-                    Label("Checking originals…", systemImage: "stop.circle")
-                }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
-            }
-            if let offer = lib.burstOffer, lib.canStack {
-                Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
-            }
-            if let notice = lib.project.saves.notice {
-                Text(notice).fixedSize()
-            } else if lib.exportProgress == nil, lib.waitingForDrive == nil, lib.progressMessage != "Ready" {
-                Text(lib.progressMessage).lineLimit(1).help(lib.progressMessage).layoutPriority(1)
-            }
-            if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
-                Text(warning).help(warning)
-            }
-            if let folder = lib.exportedFolder {
-                Button("Show in Finder") { Finder.show(folder) }
-            }
+            JobStatus(lib: lib)
             if lib.develop, let adjustment {
                 Text("±  " + adjustment.name.replacingOccurrences(of: "/", with: " › "))
                     .lineLimit(1).truncationMode(.middle)
