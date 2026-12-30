@@ -365,44 +365,7 @@ const Packing = enum {
 };
 
 fn strip(bytes: []const u8, pitch: usize, bits: usize, compression: usize, order: std.lang.Endian, out: []u16) !void {
-    if (compression == 7) {
-        if (bits >= 14 and std.mem.startsWith(u8, bytes, "\xff\xd8\xff\xc4")) {
-            if (bytes.len < 7 or bytes[6] != 0) return error.InvalidTable;
-            const len: usize = dng.short(bytes[4..], .big);
-            if (len < 20 or len > 35 or bytes.len < 4 + len + 25) return error.InvalidTable;
-            const frame = bytes[4 + len ..];
-            if (!std.mem.startsWith(u8, frame, "\xff\xc3\x00\x0b\x0e") or
-                !std.mem.eql(u8, frame[9..23], "\x01\x00\x11\x00\xff\xda\x00\x08\x01\x00\x00\x06\x00\x00") or
-                !std.mem.endsWith(u8, frame, "\xff\xd9")) return error.UnsupportedJpeg;
-            const width: usize = dng.short(frame[7..], .big);
-            if (width * dng.short(frame[5..], .big) != out.len) return error.InvalidDimensions;
-            return @import("lossless_jpeg.zig").predict6(bytes[7 .. 4 + len], frame[23 .. frame.len - 2], width, out);
-        }
-        if (bytes.len < 66) return error.Truncated;
-        const h = out.len / pitch;
-        if (bytes[6] == 14 and bits >= 14) {
-            // APP0 is application data, not part of the scan. Its length
-            // includes the length field and excludes the two marker bytes.
-            var app: []const u8 = "";
-            if (std.mem.startsWith(u8, bytes[54..], "\xff\xe0")) {
-                const len: usize = dng.short(bytes[56..], .big);
-                if (len < 2 or len > bytes.len - 56) return error.InvalidStrip;
-                app = bytes[54 .. 56 + len];
-            }
-            // StripByteCounts can include storage beyond EOI. Skip the
-            // variable APP0 data first. An FF in the entropy is stuffed,
-            // so FF D9 ends the JPEG. The decoder still checks every bit.
-            const end = std.mem.findPos(u8, bytes, 54 + app.len, "\xff\xd9") orelse return error.UnsupportedJpeg;
-            return @import("q3_mosaic.zig").unpackHorizontal14(12, app, bytes[0 .. end + 2], pitch, h, out);
-        }
-        // Two components, horizontal prediction and a single DC table.
-        if (bits != 12 or !std.mem.startsWith(u8, bytes, "\xff\xd8\xff\xc3\x00\x0e\x0c") or
-            dng.short(bytes[7..], .big) != h or @as(usize, dng.short(bytes[9..], .big)) * 2 != pitch or
-            !std.mem.eql(u8, bytes[11..23], "\x02\x00\x11\x00\x01\x11\x00\xff\xc4\x00\x20\x00") or
-            !std.mem.eql(u8, bytes[52..64], "\xff\xda\x00\x0a\x02\x00\x00\x01\x00\x01\x00\x00") or
-            !std.mem.endsWith(u8, bytes, "\xff\xd9")) return error.UnsupportedJpeg;
-        return @import("lossless_jpeg.zig").decodeScan(13, 12, 2, 1, .ones, .{bytes[23..52]}, bytes[64 .. bytes.len - 2], pitch, h, out);
-    }
+    if (compression == 7) return mosaicJpeg(bytes, pitch, bits, false, out);
     if (compression != 1) return error.UnsupportedCompression;
     // A final uncompressed strip may include sector padding.
     const size = (pitch * bits + 7) / 8 * (out.len / pitch);
@@ -427,9 +390,26 @@ fn strip(bytes: []const u8, pitch: usize, bits: usize, compression: usize, order
     }
 }
 
+fn mosaicJpeg(bytes: []const u8, pitch: usize, bits: usize, allow_escape: bool, out: []u16) !void {
+    const jpeg = @import("lossless_jpeg.zig");
+    const header = try jpeg.Header.read(bytes);
+    const h = out.len / pitch;
+    if (header.bits == 16 and bits == 16)
+        return @import("r6_tile.zig").decodeMosaic(header, pitch, h, allow_escape, out);
+    if (header.bits == 14 and bits >= 14) {
+        if (header.components == 2) return @import("q3_mosaic.zig").unpackHorizontal14(12, header, pitch, h, out);
+        try header.check(14, 0x11, &.{0}, 6);
+        if (header.columns * header.rows != out.len) return error.InvalidDimensions;
+        return jpeg.predict6(header.dc[0], header.entropy, header.columns, out);
+    }
+    if (bits != 12) return error.UnsupportedJpeg;
+    try header.check(12, 0x11, &.{ 0, 0 }, 1);
+    if (header.columns * 2 != pitch or header.rows != h) return error.InvalidDimensions;
+    return jpeg.decodeScan(13, 12, 2, 1, .ones, .{header.dc[0]}, header.entropy, pitch, h, out);
+}
+
 fn block(bytes: []const u8, w: usize, h: usize, channels: usize, bits: usize, compression: usize, order: std.lang.Endian, allow_escape: bool, samples: []u16) !void {
-    if (channels == 1 and compression == 7 and bits == 16 and std.mem.startsWith(u8, bytes, "\xff\xd8\xff\xc3\x00\x0e\x10"))
-        return @import("r6_tile.zig").decodeMosaic(bytes, w, h, allow_escape, samples);
+    if (channels == 1 and compression == 7) return mosaicJpeg(bytes, w, bits, allow_escape, samples);
     if (compression == 1 or channels == 1) return strip(bytes, w * channels, bits, compression, order, samples);
     const rgb: []Camera = @ptrCast(samples);
     switch (compression) {

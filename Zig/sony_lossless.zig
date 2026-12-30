@@ -16,7 +16,7 @@ const scan = "\xff\xda\x00\x0e\x04\x01\x00\x02\x00\x03\x00\x04\x00\x01\x00\x00";
 const scan_start = frame.len + 31;
 const entropy_start = scan_start + scan.len;
 
-pub fn jpegBytes(data: []const u8) ![]const u8 {
+pub fn header(data: []const u8) !lossless.Header {
     // Sony includes up to 15 fill bytes after EOI in each TIFF byte count.
     var end = data.len;
     while (end != 0 and data[end - 1] == 0xff) {
@@ -24,16 +24,15 @@ pub fn jpegBytes(data: []const u8) ![]const u8 {
         if (data.len - end > 15) return error.InvalidPadding;
     }
     if (data.len % 16 != 0 or end < 2 or !std.mem.eql(u8, data[end - 2 .. end], "\xff\xd9")) return error.UnsupportedJpeg;
-    return data[0 .. end - 2];
+    return lossless.Header.read(data[0..end]);
 }
 
 fn decodeTile(pitch: usize, bytes: []const u8, scratch: []u16, out: []u16) !void {
-    const data = try jpegBytes(bytes);
-    if (data.len <= entropy_start or
-        !std.mem.startsWith(u8, data, frame) or
-        !std.mem.eql(u8, data[scan_start..entropy_start], scan)) return error.UnsupportedJpeg;
-    const dc = data[frame.len..][0..31];
-    try lossless.decodeScan14(10, 4, dc, data[entropy_start..], side * 2, side / 2, scratch);
+    const h = try header(bytes);
+    try h.check(14, 0x11, &.{ 0, 0, 0, 0 }, 1);
+    try h.dimensions(side / 2, side / 2);
+    if (h.dc[0].len != 31) return error.InvalidTable;
+    try lossless.decodeScan14(10, 4, h.dc[0][0..31], h.entropy, side * 2, side / 2, scratch);
 
     for (0..side / 2) |y| {
         const row = scratch[y * 2 * side ..][0 .. 2 * side];

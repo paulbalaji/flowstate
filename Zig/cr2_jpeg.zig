@@ -28,31 +28,11 @@ pub const Mosaic = struct {
     entropy: []const u8,
 
     pub fn read(p: []const u8) !Mosaic {
-        if (p.len < 8 or !std.mem.endsWith(u8, p, "\xff\xd9") or !std.mem.startsWith(u8, p, "\xff\xd8\xff\xc4\x00")) return error.UnsupportedJpeg;
-        const sof: usize = 4 + @as(usize, p[5]);
-        if (sof + 10 > p.len) return error.DamagedFile;
-        const bits = p[sof + 4];
-        const n = p[sof + 9];
-        if (!std.mem.eql(u8, p[sof..][0..2], "\xff\xc3") or (bits != 12 and bits != 14) or (n != 2 and n != 4)) return error.UnsupportedJpeg;
-        const table_len: usize = 17 + bits;
-        const sos = sof + 10 + 3 * @as(usize, n);
-        const end = sos + 8 + 2 * @as(usize, n);
-        if (end + 2 > p.len or sof != 6 + 2 * (1 + table_len)) return error.DamagedFile;
-        if (!std.mem.eql(u8, p[7..][0..table_len], p[8 + table_len .. sof])) return error.UnsupportedTable;
-        if (p[6] != 0 or p[7 + table_len] != 1 or
-            std.mem.readInt(u16, p[sof + 2 ..][0..2], .big) != 8 + 3 * n or
-            !std.mem.eql(u8, p[sos..][0..3], "\xff\xda\x00") or p[sos + 3] != 6 + 2 * n or p[sos + 4] != n or
-            !std.mem.eql(u8, p[end - 3 .. end], "\x01\x00\x00")) return error.UnsupportedJpeg;
-        for (0..n) |i| {
-            const component = p[sof + 10 + i * 3 ..][0..3];
-            const selector = p[sos + 5 + i * 2 ..][0..2];
-            if (component[0] != i + 1 or component[1] != 0x11 or component[2] != 0 or
-                selector[0] != i + 1 or selector[1] != (i % 2) * 16) return error.UnsupportedJpeg;
-        }
-        const h = std.mem.readInt(u16, p[sof + 5 ..][0..2], .big);
-        const w = std.mem.readInt(u16, p[sof + 7 ..][0..2], .big);
-        if (w == 0 or h == 0) return error.DamagedFile;
-        return .{ .bits = bits, .components = n, .stride = @as(usize, w) * n, .rows = h, .dc = p[7..][0..table_len], .entropy = p[end .. p.len - 2] };
+        const h = try jpeg.Header.read(p);
+        if ((h.bits != 12 and h.bits != 14) or (h.components != 2 and h.components != 4)) return error.UnsupportedJpeg;
+        try h.check(h.bits, 0x11, (&[_]u8{ 0, 1, 0, 1 })[0..h.components], 1);
+        if (h.dc[0].len != 17 + h.bits or !std.mem.eql(u8, h.dc[0], h.dc[1])) return error.UnsupportedTable;
+        return .{ .bits = h.bits, .components = h.components, .stride = h.columns * h.components, .rows = h.rows, .dc = h.dc[0], .entropy = h.entropy };
     }
 
     pub fn decodeScan(self: Mosaic, pixels: []u16) !void {

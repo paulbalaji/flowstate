@@ -78,10 +78,8 @@ pub fn inverseGains(colour: []const u8, offset: usize) ![3]u16 {
 }
 
 pub fn cameraPixels(input: @import("cr2_ifd.zig").General, pixels: []Pixel) !void {
-    if (input.payload.len < 107) return error.DamagedFile;
-    switch (input.payload[83]) {
-        inline 0x21, 0x22 => |sampling| {
-            const v = sampling - 0x20;
+    switch (try (try header(input.stride, input.rows, input.payload)).vertical()) {
+        inline 1, 2 => |v| {
             try unpack(v, input.stride, input.rows, input.regular, input.count, input.payload, pixels);
             convert(pixels, input.stride, v == 2, input.reduced);
         },
@@ -96,31 +94,22 @@ fn scale(pixels: []Pixel) void {
     }
 }
 
-const start = "\xff\xd8\xff\xc4\x00\x44\x00";
-const sof = "\xff\xc3\x00\x11\x0f";
-const scan = "\x00\x02\x11\x00\x03\x11\x00\xff\xda\x00\x0c\x03\x01\x00\x02\x10\x03\x10\x01\x00\x00";
-
-pub fn scanWidth(vertical: usize, w: usize, h: usize, payload: []const u8) !usize {
-    if (payload.len < 107) return error.DamagedFile;
-    const columns: usize = tiff.short(payload[79..], .big);
-    const rows: usize = tiff.short(payload[77..], .big);
-    if (columns == 0 or columns % 2 != 0 or columns * rows != w * h or h % vertical != 0) return error.InvalidDimensions;
-    if (!std.mem.startsWith(u8, payload, start) or payload[39] != 1 or
-        !std.mem.eql(u8, payload[72..77], sof) or
-        payload[81] != 3 or payload[82] != 1 or
-        payload[83] != 0x20 + vertical or !std.mem.eql(u8, payload[84..105], scan) or
-        !std.mem.endsWith(u8, payload, "\xff\xd9")) return error.UnsupportedJpeg;
-
-    return columns;
+pub fn header(w: usize, h: usize, payload: []const u8) !jpeg.Header {
+    const frame = try jpeg.Header.read(payload);
+    try frame.check(15, frame.sampling, &.{ 0, 1, 1 }, 1);
+    if (frame.columns % 2 != 0 or frame.columns * frame.rows != w * h or h % try frame.vertical() != 0) return error.InvalidDimensions;
+    return frame;
 }
 
 fn unpack(comptime vertical: usize, w: usize, h: usize, regular: usize, count_regular: usize, payload: []const u8, pixels: []Pixel) !void {
-    const columns = try scanWidth(vertical, w, h, payload);
+    const frame = try header(w, h, payload);
+    if (try frame.vertical() != vertical) return error.InvalidDimensions;
+    const columns = frame.columns;
     if (regular % 2 != 0 or count_regular * regular >= w or pixels.len != w * h) return error.InvalidDimensions;
     var tables: [2][1 << 15]jpeg.Code = undefined;
-    try jpeg.table(15, 15, payload[7..39], &tables[0]);
-    try jpeg.table(15, 15, payload[40..72], &tables[1]);
-    const entropy = payload[105 .. payload.len - 2];
+    try jpeg.table(15, 15, frame.dc[0], &tables[0]);
+    try jpeg.table(15, 15, frame.dc[1], &tables[1]);
+    const entropy = frame.entropy;
     // Each group has two or four Y differences and one of each chroma.
     const count = pixels.len + pixels.len / vertical;
     const allocator = std.heap.page_allocator;
@@ -259,11 +248,11 @@ test "CR2 reduced black is removed before the channel gains" {
 }
 
 test "5D IV reduced RAW decodes two vertical slices and interpolates before conversion" {
-    const header = "ffd8ffc400440000010501010101010101010101000000000102030405060708090a0b0c0d0e0f" ++
+    const prefix = "ffd8ffc400440000010501010101010101010101000000000102030405060708090a0b0c0d0e0f" ++
         "0100030101010101010101010101010100000102030405060708090a0b0c0d0e0fffc300110f";
     const tail = "00021100031100ffda000c03010002100310010000";
     inline for (.{ 1, 2 }) |v| {
-        const hex = header ++ (if (v == 1) "00040004030121" else "00080002030122") ++ tail ++
+        const hex = prefix ++ (if (v == 1) "00040004030121" else "00080002030122") ++ tail ++
             (if (v == 1) "ff00e000541ea2b0a4bd450ad53d4561497a8b" else "ff00e00055ea1615ea4c2af5aab0af527f") ++ "ffd9";
         var bytes: [hex.len / 2]u8 = undefined;
         _ = try std.fmt.hexToBytes(&bytes, hex);

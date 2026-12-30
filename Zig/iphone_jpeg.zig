@@ -4,7 +4,6 @@ const std = @import("std");
 
 // JFIF, SOF3, unit sampling and three separate DC tables. The interleaved
 // scan selects predictor 7 with no point transform (T.81 Annex H).
-const start = "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x02\x01\x00\x48\x00\x48\x00\x00\xff\xc3\x00\x11\x0a";
 const frame = "\x03\x00\x11\x00\x01\x11\x00\x02\x11\x00";
 const scan = "\xff\xda\x00\x0c\x03\x00\x00\x01\x10\x02\x20\x07\x00\x00";
 
@@ -13,36 +12,13 @@ const Code = jpeg.Code;
 const Table = [1 << 13]Code;
 
 // Each channel only encodes the categories present in this tile.
-fn readTable(bytes: []const u8, channel: usize, table: *Table, precision: usize) ![]const u8 {
-    if (bytes.len < 22 or !std.mem.startsWith(u8, bytes, "\xff\xc4") or
-        bytes[4] != channel) return error.InvalidTable;
-    const end = 2 + @as(usize, std.mem.readInt(u16, bytes[2..4], .big));
-    if (end < 22 or end > bytes.len) return error.InvalidTable;
-    var seen: [16]bool = @splat(false);
-    var cursor: usize = 0;
-    var symbol: usize = 21;
-    for (bytes[5..21], 1..) |count, bits| {
-        if (count == 0) continue;
-        if (bits > 13) return error.UnsupportedTable;
-        const size = @as(usize, table.len) >> @intCast(bits);
-        for (0..count) |_| {
-            // JPEG reserves the all-ones prefix for padding.
-            if (symbol == end or cursor + size >= table.len) return error.InvalidTable;
-            const k = bytes[symbol];
-            if (k > precision or k >= seen.len or seen[k]) return error.InvalidTable;
-            seen[k] = true;
-            @memset(table[cursor..][0..size], Code.init(bits, k));
-            cursor += size;
-            symbol += 1;
-        }
-    }
-    if (symbol != end) return error.InvalidTable;
-    @memset(table[cursor..], .{});
-    return bytes[end..];
+fn readTable(dc: []const u8, table: *Table, precision: usize) !void {
+    if (dc.len < 17) return error.InvalidTable;
+    for (dc[16..]) |category| if (category > precision) return error.InvalidTable;
+    return jpeg.table(13, 15, dc, table);
 }
 
 pub fn unpack(bytes: []const u8, side: usize, output: [][3]u16) !void {
-    if (!std.mem.startsWith(u8, bytes, start)) return error.UnsupportedJpeg;
     return decode(bytes, side, side, 10, output, false);
 }
 
@@ -52,36 +28,24 @@ pub fn unpackRgb(bytes: []const u8, width: usize, height: usize, bits: usize, ou
 }
 
 fn decode(bytes: []const u8, width: usize, height: usize, bits: usize, output: [][3]u16, comptime linear_dng: bool) !void {
-    if (bits < 8 or bits > 16 or !std.mem.startsWith(u8, bytes, "\xff\xd8") or
-        !std.mem.endsWith(u8, bytes, "\xff\xd9")) return error.UnsupportedJpeg;
-    const pos: usize = if (std.mem.startsWith(u8, bytes, start[0..20])) 20 else 2;
-    if (bytes.len < pos + 21 or !std.mem.eql(u8, bytes[pos..][0..4], "\xff\xc3\x00\x11") or
-        bytes[pos + 4] != bits or !std.mem.eql(u8, bytes[pos + 9 ..][0..frame.len], frame)) return error.UnsupportedJpeg;
-    if (width == 0 or height == 0 or output.len != width * height or
-        std.mem.readInt(u16, bytes[pos + 5 ..][0..2], .big) != height or
-        std.mem.readInt(u16, bytes[pos + 7 ..][0..2], .big) != width) return error.InvalidDimensions;
-    var rest = bytes[pos + 19 .. bytes.len - 2];
+    if (bits < 8 or bits > 16) return error.UnsupportedJpeg;
+    const header = try jpeg.Header.readWithRestarts(bytes);
+    const predictor = header.predictor;
+    if (predictor != 7 and (predictor != 1 or bits == 10)) return error.UnsupportedJpeg;
+    try header.check(bits, 0x11, &.{ 0, 1, 2 }, predictor);
+    try header.dimensions(width, height);
+    if (output.len != width * height) return error.InvalidDimensions;
     var tables: [3]Table = undefined;
-    for (&tables, 0..) |*table, c| rest = try readTable(rest, c, table, bits);
-    var interval: usize = 0;
-    if (linear_dng and std.mem.startsWith(u8, rest, "\xff\xdd\x00\x04")) {
-        if (rest.len < 6) return error.UnsupportedJpeg;
-        interval = std.mem.readInt(u16, rest[4..6], .big);
-        if (interval % width != 0) return error.UnsupportedJpeg;
-        rest = rest[6..];
-    }
-    if (rest.len < scan.len or !std.mem.startsWith(u8, rest, scan[0..11]) or
-        rest[12] != 0 or rest[13] != 0 or (rest[11] != 7 and (rest[11] != 1 or bits == 10))) return error.UnsupportedJpeg;
-    // T.81 H.1. Each interval starts a fresh set of rows. Bound the
-    // bit reader so its prefix lookup cannot consume a restart marker.
-    const predictor = rest[11];
-    rest = rest[scan.len..];
+    for (&tables, 0..) |*table, c| try readTable(header.dc[c], table, bits);
+    const interval = header.interval;
+    if ((!linear_dng and interval != 0) or interval % width != 0) return error.UnsupportedJpeg;
+    var rest = header.entropy;
     var pixels = output;
     var number: u3 = 0;
     while (interval != 0 and pixels.len > interval) {
         const marker = [_]u8{ 0xff, 0xd0 + @as(u8, number) };
         const end = std.mem.indexOf(u8, rest, &marker) orelse return error.UnsupportedJpeg;
-        try rows(linear_dng, rest[0..end], width, bits, predictor, &tables, pixels[0..interval]);
+        try rows(linear_dng, std.mem.trimEnd(u8, rest[0..end], "\xff"), width, bits, predictor, &tables, pixels[0..interval]);
         pixels = pixels[interval..];
         rest = rest[end + 2 ..];
         number +%= 1;
@@ -166,7 +130,7 @@ test "iPhone table that promises more codes than it holds stops at its end" {
     var bytes: [22]u8 = @splat(0);
     @memcpy(bytes[0..7], "\xff\xc4\x00\x14\x00\x00\x02");
     var table: Table = undefined;
-    try std.testing.expectError(error.InvalidTable, readTable(&bytes, 0, &table, 10));
+    try std.testing.expectError(error.InvalidTable, readTable(bytes[5..], &table, 10));
 }
 
 test "RGB restart rows reset prediction and verify marker order and padding" {

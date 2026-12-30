@@ -8,9 +8,6 @@ const Table = [1 << 13]jpeg.Code;
 const side = 512;
 
 const frame = "\xff\xd8\xff\xc3\x00\x11\x10\x02\x00\x02\x00\x03\x01";
-const chroma = "\x00\x02\x11\x00\x03\x11\x00\xff\xc4\x00\x46\x00";
-const scan = "\xff\xda\x00\x0c\x03\x01\x00\x02\x10\x03\x10\x01\x00\x00";
-
 const Levels = struct {
     black: f32,
     scale: [3]f32,
@@ -33,18 +30,14 @@ inline fn read(bits: *jpeg.Scan, table: *const Table, base: u16) !u16 {
 }
 
 fn tile(data: []const u8, scratch: []Pixel, levels: Levels) !void {
-    const d = try sony.jpegBytes(data);
-    if (d.len <= 107 or !std.mem.startsWith(u8, d, frame) or !std.mem.eql(u8, d[14..26], chroma) or
-        d[59] != 1 or !std.mem.eql(u8, d[93..107], scan)) return error.UnsupportedJpeg;
-    const rows: usize = switch (d[13]) {
-        0x21 => 1,
-        0x22 => 2,
-        else => return error.UnsupportedJpeg,
-    };
+    const h = try sony.header(data);
+    try h.check(16, h.sampling, &.{ 0, 1, 1 }, 1);
+    try h.dimensions(side, side);
+    const rows = try h.vertical();
     var tables: [2]Table = undefined;
-    try jpeg.table(13, 16, d[26..59], &tables[0]);
-    try jpeg.table(13, 16, d[60..93], &tables[1]);
-    var bits = jpeg.Scan{ .rest = d[107..] };
+    try jpeg.table(13, 16, h.dc[0], &tables[0]);
+    try jpeg.table(13, 16, h.dc[1], &tables[1]);
+    var bits = jpeg.Scan{ .rest = h.entropy };
     var first: Pixel = @splat(32768);
     for (0..side / rows) |j| {
         var current = first;

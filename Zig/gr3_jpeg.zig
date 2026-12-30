@@ -7,8 +7,8 @@ pub fn decode(payload: []const u8, dst: []u16) !void {
 }
 
 fn unpack(payload: []const u8, width: usize, height: usize, dst: []u16) !void {
-    // GR III uses DC codes up to 12 bits and a two-byte APP0 before SOS.
-    return jpeg.unpackHorizontal14(12, "\xff\xe0\x00\x04\x00\x00", payload, width, height, dst);
+    const header = try @import("lossless_jpeg.zig").Header.read(payload);
+    return jpeg.unpackHorizontal14(12, header, width, height, dst);
 }
 
 // Synthetic 3x3 pairs encoded with the GR III DC table. The first pair
@@ -31,7 +31,7 @@ test "GR III reads 12-bit codes, stuffed bytes and row predictors" {
     try std.testing.expectError(error.InvalidDimensions, unpack(payload, 6, 3, pixels[0..17]));
 }
 
-test "GR III rejects unsupported APP0, overlong codes and incomplete strips" {
+test "GR III skips application markers and rejects overlong codes and incomplete strips" {
     var buf: [fixture.len / 2]u8 = undefined;
     const payload = try std.fmt.hexToBytes(&buf, fixture);
     var pixels: [18]u16 = undefined;
@@ -41,7 +41,7 @@ test "GR III rejects unsupported APP0, overlong codes and incomplete strips" {
         if (unpack(shortened[0 .. end + 2], 6, 3, &pixels)) |_| return error.ExpectedRejection else |_| {}
     }
     buf[55] = 0xe1;
-    try std.testing.expectError(error.UnsupportedJpeg, unpack(&buf, 6, 3, &pixels));
+    try unpack(&buf, 6, 3, &pixels);
     buf[55] = 0xe0;
     buf[34] = 1;
     buf[35] = 1;

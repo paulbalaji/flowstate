@@ -29,7 +29,8 @@ pub const Input = struct {
 
     pub fn checkHeader(self: Input) !void {
         if (self.reduced) |r| {
-            _ = try reduced_raw.scanWidth(if (r.size == .medium) 2 else 1, r.size.width(), r.size.height(), self.payload);
+            const scan = try reduced_raw.header(r.size.width(), r.size.height(), self.payload);
+            if (try scan.vertical() != @as(usize, if (r.size == .medium) 2 else 1)) return error.InvalidDimensions;
         } else try @import("cr2_jpeg.zig").decode(self.payload, null);
     }
 
@@ -313,17 +314,11 @@ fn read(data: []const u8) !Photo {
             mosaic = m;
         },
         4 => {
-            if (payload.len < 107) return error.DamagedFile;
-            const vertical: usize = switch (payload[83]) {
-                0x21 => 1,
-                0x22 => 2,
-                else => return error.ReducedColour,
-            };
-            unit = 1 + vertical;
-            _ = reduced_raw.scanWidth(vertical, stride, rows, payload) catch |err| switch (err) {
+            const scan = reduced_raw.header(stride, rows, payload) catch |err| switch (err) {
                 error.UnsupportedJpeg => return error.ReducedColour,
                 else => return err,
             };
+            unit = 1 + try scan.vertical();
             if (stride % 2 != 0 or rows % 2 != 0 or colour.len < 2) return error.ReducedColour;
             const version = tiff.short(colour, .little);
             const index: usize = switch (version) {

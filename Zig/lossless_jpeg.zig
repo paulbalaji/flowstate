@@ -32,6 +32,101 @@ pub const Markers = struct {
     }
 };
 
+// One interleaved lossless scan. The frame and Huffman segments can
+// arrive in either order. A DHT can contain several consecutive tables.
+pub const Header = struct {
+    bits: u8,
+    columns: usize,
+    rows: usize,
+    sampling: u8,
+    predictor: u8,
+    components: u8,
+    selectors: [4]u8 = @splat(0),
+    dc: [4][]const u8 = @splat(&.{}),
+    interval: usize = 0,
+    entropy: []const u8,
+
+    pub fn read(data: []const u8) !Header {
+        const header = try readWithRestarts(data);
+        if (header.interval != 0) return error.UnsupportedJpeg;
+        return header;
+    }
+
+    pub fn readWithRestarts(data: []const u8) !Header {
+        var markers = try Markers.init(data);
+        var frame: []const u8 = &.{};
+        var result = Header{ .bits = 0, .rows = 0, .columns = 0, .sampling = 0, .components = 0, .predictor = 0, .entropy = &.{} };
+        while (true) {
+            const id, const p = try markers.next();
+            switch (id) {
+                0xc3 => {
+                    if (frame.len != 0 or p.len < 9 or p[5] == 0 or p[5] > 4 or p.len != 6 + 3 * p[5]) return error.UnsupportedJpeg;
+                    frame = p;
+                    result.bits = p[0];
+                    result.rows = std.mem.readInt(u16, p[1..3], .big);
+                    result.columns = std.mem.readInt(u16, p[3..5], .big);
+                    if (result.rows == 0 or result.columns == 0) return error.InvalidDimensions;
+                    result.components = p[5];
+                    result.sampling = p[7];
+                },
+                0xc4 => {
+                    var rest = p;
+                    while (rest.len != 0) {
+                        if (rest.len < 18 or rest[0] >= 4 or result.dc[rest[0]].len != 0) return error.InvalidTable;
+                        var end: usize = 17;
+                        for (rest[1..17]) |count| end += count;
+                        if (end > rest.len or end > 34 or end == 17) return error.InvalidTable;
+                        result.dc[rest[0]] = rest[1..end];
+                        rest = rest[end..];
+                    }
+                },
+                0xdd => {
+                    if (p.len != 2) return error.UnsupportedJpeg;
+                    result.interval = std.mem.readInt(u16, p[0..2], .big);
+                },
+                0xe0...0xef, 0xfe => {},
+                0xda => {
+                    const n = result.components;
+                    if (n == 0 or p.len != 4 + 2 * n or p[0] != n or p[p.len - 2] != 0 or p[p.len - 1] != 0) return error.UnsupportedJpeg;
+                    for (0..n) |i| {
+                        const c = frame[6 + 3 * i ..];
+                        const pair = p[1 + 2 * i ..];
+                        const dc = pair[1] >> 4;
+                        // Some DNG writers repeat the component ID as the unused quantisation selector.
+                        if (c[0] != @as(usize, frame[6]) + i or (i != 0 and c[1] != 0x11) or
+                            (c[2] != 0 and !(result.bits == 16 and c[2] == c[0])) or pair[0] != c[0] or
+                            pair[1] & 15 != 0 or dc >= 4 or result.dc[dc].len == 0) return error.UnsupportedJpeg;
+                        result.selectors[i] = dc;
+                    }
+                    result.predictor = p[p.len - 3];
+                    const rest = markers.rest;
+                    const end = if (std.mem.endsWith(u8, rest, "\xff\xd9")) rest.len - 2 else std.mem.indexOf(u8, rest, "\xff\xd9") orelse return error.UnsupportedJpeg;
+                    result.entropy = std.mem.trimEnd(u8, rest[0..end], "\xff");
+                    return result;
+                },
+                else => return error.UnsupportedJpeg,
+            }
+        }
+    }
+
+    pub fn vertical(self: *const Header) !usize {
+        return switch (self.sampling) {
+            0x21 => 1,
+            0x22 => 2,
+            else => error.UnsupportedJpeg,
+        };
+    }
+
+    pub fn check(self: *const Header, bits: usize, sampling: usize, selectors: []const u8, predictor: u8) !void {
+        if (self.bits != bits or self.sampling != sampling or self.predictor != predictor or
+            !std.mem.eql(u8, self.selectors[0..self.components], selectors)) return error.UnsupportedJpeg;
+    }
+
+    pub fn dimensions(self: *const Header, columns: usize, rows: usize) !void {
+        if (self.columns != columns or self.rows != rows) return error.InvalidDimensions;
+    }
+};
+
 pub const Code = struct {
     total: u5 = 0,
     category: u5 = 0,

@@ -8,33 +8,15 @@ const lossless = @import("lossless_jpeg.zig");
 
 // Frame component IDs 0/1, unit sampling, shared DC table 0, horizontal
 // prediction, no point transform, restart markers or additional scans.
-const start = "\xff\xd8\xff\xc3\x00\x0e\x0e";
-const frame = "\x02\x00\x11\x00\x01\x11\x00\xff\xc4\x00\x22\x00";
-
 fn unpack(jpeg: []const u8, width: usize, height: usize, pixels: []u16) !void {
-    return unpackHorizontal14(8, "", jpeg, width, height, pixels);
+    return unpackHorizontal14(8, try lossless.Header.read(jpeg), width, height, pixels);
 }
 
-pub fn unpackHorizontal14(
-    comptime max_bits: u4,
-    before_scan: []const u8,
-    jpeg: []const u8,
-    width: usize,
-    height: usize,
-    pixels: []u16,
-) !void {
-    const scan = "\xff\xda\x00\x0a\x02\x00\x00\x01\x00\x01\x00\x00";
-    const offset = start.len + 4 + frame.len;
-    const payload = offset + 31 + before_scan.len + scan.len;
-    if (jpeg.len < payload + 2 or !std.mem.startsWith(u8, jpeg, start) or
-        !std.mem.eql(u8, jpeg[start.len + 4 .. offset], frame) or
-        !std.mem.eql(u8, jpeg[offset + 31 .. payload - scan.len], before_scan) or
-        !std.mem.eql(u8, jpeg[payload - scan.len .. payload], scan) or
-        !std.mem.endsWith(u8, jpeg, "\xff\xd9")) return error.UnsupportedJpeg;
-    const rows = std.mem.readInt(u16, jpeg[start.len..][0..2], .big);
-    const pairs = std.mem.readInt(u16, jpeg[start.len + 2 ..][0..2], .big);
-    if (height != rows or width != @as(usize, pairs) * 2) return error.InvalidDimensions;
-    return lossless.decodeScan14(max_bits, 2, jpeg[offset..][0..31], jpeg[payload .. jpeg.len - 2], width, height, pixels);
+pub fn unpackHorizontal14(comptime max_bits: u4, header: lossless.Header, width: usize, height: usize, pixels: []u16) !void {
+    try header.check(14, 0x11, &.{ 0, 0 }, 1);
+    if (header.dc[0].len != 31) return error.InvalidTable;
+    if (width != 2 * header.columns or height != header.rows) return error.InvalidDimensions;
+    return lossless.decodeScan14(max_bits, 2, header.dc[0][0..31], header.entropy, width, height, pixels);
 }
 
 pub const sensor_width = 9536;
@@ -116,4 +98,15 @@ test "Q3 reads a final short code before a single padding bit" {
     try std.testing.expectEqualSlices(u16, &.{ 8256, 8192 }, &pixels);
     buf[67] &= 0xfe;
     try std.testing.expectError(error.InvalidPadding, unpack(buf[0..70], 2, 1, &pixels));
+}
+
+test "Q3 JPEG permits fill before frame, table, scan and end markers" {
+    var buf: [fixture.len / 2]u8 = undefined;
+    _ = try std.fmt.hexToBytes(&buf, fixture);
+    const filled = buf[0..2].* ++ "\xff" ++ buf[2..18].* ++ "\xff\xff" ++ buf[18..54].* ++ "\xff" ++ buf[54 .. buf.len - 2].* ++ "\xff" ++ buf[buf.len - 2 ..].*;
+    var a: [18]u16 = undefined;
+    var b: [18]u16 = undefined;
+    try unpack(&buf, 6, 3, &a);
+    try unpack(filled, 6, 3, &b);
+    try std.testing.expectEqual(a, b);
 }

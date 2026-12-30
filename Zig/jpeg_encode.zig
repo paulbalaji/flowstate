@@ -476,25 +476,26 @@ fn quantisation(quality: f64) [3]Table {
     return result;
 }
 
+const Markers = @import("lossless_jpeg.zig").Markers;
+
 // ImageIO can wrap the 16-bit APP13 length while writing the full IPTC
 // payload. Drop only that block. The same credit and keywords are in XMP.
 pub export fn sg_jpeg_trim_iptc(bytes: [*]u8, length: usize) usize {
     const data = bytes[0..length];
-    var pos: usize = 2;
-    while (pos + 4 <= length and data[pos] == 0xff) {
-        const marker = data[pos + 1];
-        if (marker == 0xda) break;
-        const size = std.mem.readInt(u16, data[pos + 2 ..][0..2], .big);
-        var end = pos + 2 + size;
-        if (marker == 0xed and std.mem.startsWith(u8, data[pos + 4 ..], "Photoshop 3.0\x008BIM\x04\x04")) {
-            while (end + 1 < length and data[end] != 0xff) end += 65536;
-            if (end > pos + 2 + size and end + 1 < length) {
-                std.mem.copyForwards(u8, data[pos..], data[end..]);
-                return length - (end - pos);
-            }
+    var markers = Markers.init(data) catch return length;
+    while (markers.rest.len != 0) {
+        const pos = length - markers.rest.len;
+        const marker, const body = markers.next() catch break;
+        if (marker == 0xda or marker == 0xd9) break;
+        if (marker != 0xed) continue;
+        const next = length - markers.rest.len;
+        if (!std.mem.startsWith(u8, data[next - body.len ..], "Photoshop 3.0\x008BIM\x04\x04")) continue;
+        var end = next;
+        while (end + 1 < length and data[end] != 0xff) end += 65536;
+        if (end > next and end + 1 < length) {
+            std.mem.copyForwards(u8, data[pos..], data[end..]);
+            return length - (end - pos);
         }
-        if (size < 2) break;
-        pos = end;
     }
     return length;
 }
@@ -503,26 +504,22 @@ pub export fn sg_jpeg_trim_iptc(bytes: [*]u8, length: usize) usize {
 // dimensions of the delivered photo into EXIF.
 fn metadata(sample: []const u8, width: usize, height: usize) ![]u8 {
     const tiff = @import("dng_warp.zig");
-    if (!std.mem.startsWith(u8, sample, "\xff\xd8")) return error.InvalidHeader;
+    var markers = Markers.init(sample) catch return error.InvalidHeader;
     var app: std.ArrayList(u8) = .empty;
     errdefer app.deinit(alloc);
-    var pos: usize = 2;
-    while (pos + 4 <= sample.len and sample[pos] == 255) {
-        const marker = sample[pos + 1];
+    while (markers.rest.len != 0) {
+        const marker, const body = markers.next() catch return error.InvalidHeader;
         if (marker == 0xda) return app.toOwnedSlice(alloc);
-        const size = tiff.short(sample[pos + 2 ..], .big);
-        const end = pos + 2 + size;
-        if (size < 2 or end > sample.len) return error.InvalidHeader;
+        if (marker == 0xd9) break;
         if (marker >= 0xe0 and marker <= 0xef) {
-            const start = app.items.len;
-            try app.appendSlice(alloc, sample[pos..end]);
-            const payload = app.items[start + 4 ..];
+            const end = sample.len - markers.rest.len;
+            try app.appendSlice(alloc, sample[end - body.len - 4 .. end]);
+            const payload = app.items[app.items.len - body.len ..];
             if (marker == 0xe1 and std.mem.startsWith(u8, payload, "Exif\x00\x00")) {
                 const data = payload[6..];
                 const root = try tiff.Ifd.root(data);
                 if (root.find(0x8769) != null) {
-                    const offset = tiff.word(try root.read(0x8769, 4, 1), root.order);
-                    const exif = try tiff.Ifd.init(data, root.order, offset);
+                    const exif = try root.exif();
                     for ([_]u16{ 0xa002, 0xa003 }, [_]usize{ width, height }) |tag, n| {
                         const entry = exif.find(tag) orelse continue;
                         const field = data[@intFromPtr(entry) - @intFromPtr(data.ptr) + 8 ..];
@@ -535,7 +532,6 @@ fn metadata(sample: []const u8, width: usize, height: usize) ![]u8 {
                 }
             }
         }
-        pos = end;
     }
     return error.InvalidHeader;
 }
@@ -585,7 +581,7 @@ test "a skewed histogram leaves the all-ones code free within 16 bits" {
 
 test "odd sizes give whole files with honest segments and restarts in order" {
     // As from ImageIO: one segment to keep, then the scan.
-    const sample = "\xff\xd8\xff\xe0\x00\x04ab\xff\xda\x00\x02";
+    const sample = "\xff\xd8\xff\xff\xff\xe0\x00\x04ab\xff\xda\x00\x02";
     // The first three fit in one restart interval. The last has ten and passes RST7.
     for ([_][2]usize{ .{ 1, 1 }, .{ 7, 9 }, .{ 2049, 3 }, .{ 2049, 150 } }, [_]usize{ 1, 1, 1, 10 }) |size, count| {
         const width, const height = size;
