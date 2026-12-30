@@ -91,19 +91,24 @@ fn calibratedPrime(exif: []const u8, maker: []const u8, lens: []const u8) !?u16 
 
 // Offsets in words, not bytes. Versions with different lengths must
 // establish the locations independently before reading any gain or level.
-const Colour = struct { gains: usize, black: usize, ratio: u16 };
+const Colour = struct { words: usize, gains: usize, black: usize };
 
 fn colourData(color: []const u8) !Colour {
     if (color.len < 2) return error.UnsupportedColorData;
-    return switch (short(color, 0)) {
-        17 => if (color.len == 1824 * 2) .{ .gains = 71, .black = 792, .ratio = 1100 } else error.UnsupportedColorData,
-        18 => if (color.len == 1816 * 2) .{ .gains = 71, .black = 792, .ratio = 1100 } else error.UnsupportedColorData,
-        33 => if (color.len == 3656 * 2) .{ .gains = 85, .black = 806, .ratio = 1100 } else error.UnsupportedColorData,
-        48 => if (color.len == 3778 * 2) .{ .gains = 105, .black = 636, .ratio = 1100 } else error.UnsupportedColorData,
-        64 => if (color.len == 4528 * 2) .{ .gains = 105, .black = 656, .ratio = 1100 } else error.UnsupportedColorData,
-        66 => if (color.len == 3778 * 2) .{ .gains = 105, .black = 656, .ratio = 1060 } else error.UnsupportedColorData,
-        else => error.UnsupportedColorData,
+    const layout: Colour = switch (short(color, 0)) {
+        16 => .{ .words = 1820, .gains = 71, .black = 792 },
+        17 => .{ .words = 1824, .gains = 71, .black = 792 },
+        18, 19 => .{ .words = 1816, .gains = 71, .black = 792 },
+        32 => .{ .words = 2024, .gains = 85, .black = 806 },
+        33 => .{ .words = 3656, .gains = 85, .black = 806 },
+        34 => .{ .words = 3973, .gains = 105, .black = 636 },
+        48 => .{ .words = 3778, .gains = 105, .black = 636 },
+        64 => .{ .words = 4528, .gains = 105, .black = 656 },
+        65, 66 => .{ .words = 3778, .gains = 105, .black = 656 },
+        else => return error.UnsupportedColorData,
     };
+    if (color.len != layout.words * 2) return error.UnsupportedColorData;
+    return layout;
 }
 
 fn sensorLevels(color: []const u8, iso: u32) !Levels {
@@ -116,7 +121,8 @@ fn sensorLevels(color: []const u8, iso: u32) !Levels {
     if (spread > 32 or (short(color, 0) == 66 and spread != 0)) return error.UnsupportedLevels;
     const normal = short(color, i + 4);
     const white = short(color, i + 5);
-    if (normal <= black or normal > white or @abs(@as(i32, white) * 1000 - @as(i32, normal) * record.ratio) > normal) return error.UnsupportedLevels;
+    const ratio: i32 = if (short(color, 0) == 66) 1060 else 1100;
+    if (normal <= black or normal > white or @abs(@as(i32, white) * 1000 - @as(i32, normal) * ratio) > normal) return error.UnsupportedLevels;
     var levels = try Levels.init(iso, black, white, normal);
     for (&levels.offsets, sites) |*offset, v| offset.* = v - black;
     return levels;
@@ -259,4 +265,24 @@ test "CR3 missing maker records keep the sensor and a neutral estimated start" {
     try std.testing.expectEqual([3]f64{ 1, 1, 1 }, file.neutral);
     try std.testing.expectEqual(16383, file.levels.white);
     try std.testing.expectEqual(.none, file.rotation);
+}
+
+test "CR3 keeps As Shot when the black and white levels cannot be used" {
+    const layouts = [_][3]u16{
+        .{ 16, 1820, 71 },  .{ 17, 1824, 71 },  .{ 18, 1816, 71 },  .{ 19, 1816, 71 },
+        .{ 32, 2024, 85 },  .{ 33, 3656, 85 },  .{ 34, 3973, 105 }, .{ 48, 3778, 105 },
+        .{ 64, 4528, 105 }, .{ 65, 3778, 105 }, .{ 66, 3778, 105 },
+    };
+    for (layouts) |layout| {
+        const version, const length, const start = layout;
+        var data: [4528]u16 = @splat(0);
+        data[0] = version;
+        data[start..][0..4].* = .{ 2048, 1024, 1024, 1536 };
+        const bytes = std.mem.sliceAsBytes(data[0..length]);
+        try std.testing.expectEqual([3]f64{ 0.5, 1, 2.0 / 3.0 }, try asShot(bytes));
+        try std.testing.expectError(error.UnsupportedLevels, sensorLevels(bytes, 100));
+        try std.testing.expectError(error.UnsupportedColorData, asShot(bytes[0 .. bytes.len - 2]));
+        data[start + 2] = 0;
+        try std.testing.expectError(error.UnsupportedNeutral, asShot(bytes));
+    }
 }

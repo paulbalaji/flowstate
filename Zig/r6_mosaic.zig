@@ -307,10 +307,12 @@ fn strip(raw: []const u16, stride: usize, top: usize, end: usize, black: u16) !v
 // inconsistent. A crop starting at the sensor origin has no such strip.
 pub fn estimateBlack(raw: []const u16, stride: usize, top: usize, end: usize) u16 {
     if (end < 24 or end > stride or top >= raw.len / stride) return 0;
+    // The inner edge can already contain subject detail. Measure the
+    // same covered columns as checkBlack, skipping the four border sites.
     var histogram: [4097]u32 = @splat(0);
     const height = raw.len / stride;
     for (top..height) |y| {
-        for (raw[y * stride ..][end - 20 .. end]) |v| {
+        for (raw[y * stride ..][4..24]) |v| {
             if (v < histogram.len) histogram[v] += 1;
         }
     }
@@ -462,5 +464,6 @@ test "Canon cropped C-RAW checks the outer masked strip when inner columns have 
     var raw: [96 * 16]u16 = @splat(1990);
     for (0..16) |y| @memset(raw[y * 96 + 4 ..][0..20], 2048);
     try checkMasked(&raw, 96, 0, 60, 2048);
+    try std.testing.expectEqual(2048, estimateBlack(&raw, 96, 0, 60));
     try std.testing.expectError(error.InvalidBlack, checkMasked(&raw, 96, 0, 60, 512));
 }
