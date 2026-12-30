@@ -168,8 +168,12 @@ extension Checks {
             photos.append(photo)
         }
         try shootFrame(spare.appending(path: "IMG_0001.cr3"), seed: 15, serial: "B", captured: timeB)
-        try expect(bytes.count == 14 && MetadataFilter().counts(for: .body, in: photos) ==
-                   [.text("Studio X · A"): 6, .text("Studio X · B"): 6, .missing: 2], "two-camera shoot reads distinct serials and missing EXIF")
+        // Body A wrote both IMG_0001.dng and IMG_0001.jpg. Body B's
+        // IMG_0001.cr3 belongs to a different folder and a different shot.
+        try expect(bytes.count == 14 && PhotoCount(photos) == PhotoCount(files: 14, pairs: 1) &&
+                   MetadataFilter().counts(for: .body, in: photos) ==
+                   [.text("Studio X · A"): 5, .text("Studio X · B"): 6, .missing: 2],
+                   "two-camera shoot counts the RAW and JPEG once and keeps distinct serials and missing EXIF")
         var reject = photos[0]
         reject.rating = 1
         reject.flag = .reject
