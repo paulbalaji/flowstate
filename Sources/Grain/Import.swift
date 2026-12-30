@@ -730,7 +730,7 @@ package actor ImportBatch {
         return hash
     }
 
-    private func names(_ groups: [[URL]], checking: Set<URL>?, in folder: URL, reused: inout Set<URL>, progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> [String] {
+    private func names(_ groups: [[URL]], checking: Set<URL>?, in folder: URL, reused: inout Set<URL>, restoring: inout [URL: String], progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> [String] {
         let sensitive = (try? folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) == true
         // The helpers below use their isolated batch. Capturing self as well gives Swift 6.2 two isolated parameters.
         @Sendable func key(_ name: String) -> String { sensitive ? name : name.folding(options: .caseInsensitive, locale: nil) }
@@ -784,15 +784,15 @@ package actor ImportBatch {
             }
             for candidate in candidates.sorted() {
                 guard let names = existing[candidate] else { continue }
-                var matched: String?, same = Set<URL>()
+                var matched: String?, same = Set<URL>(), missing = [URL: String]()
                 var conflict = false
                 for file in files {
                     guard let name = names.first(where: { key(($0 as NSString).pathExtension) == key(file.pathExtension) }) else { continue }
                     let target = folder.appending(component: name)
                     guard let src = try await FileStamp.read(file) else { conflict = true; break }
                     if let saved = lost[name] {
-                        guard (name as NSString).pathExtension == file.pathExtension,
-                              try await batch.digest(file, stamp: src) == saved else { conflict = true; break }
+                        guard try await batch.digest(file, stamp: src) == saved else { conflict = true; break }
+                        missing[file] = name
                     } else {
                         guard let dst = try FileStamp(target), src.identity != dst.identity, src.size == dst.size,
                               try await batch.digest(file, stamp: src) == batch.digest(target, stamp: dst) else { conflict = true; break }
@@ -800,7 +800,11 @@ package actor ImportBatch {
                     }
                     if file.pathExtension.lowercased() != "xmp" { matched = (name as NSString).deletingPathExtension }
                 }
-                if !conflict, let matched { reused.formUnion(same); return matched }
+                if !conflict, let matched {
+                    reused.formUnion(same)
+                    restoring.merge(missing) { _, name in name }
+                    return matched
+                }
             }
             return nil
         }
@@ -861,16 +865,16 @@ package actor ImportBatch {
         let groups = try Self.families(files, failures: &failures)
         var firstSpace = CardImport.Space(), secondSpace = CardImport.Space()
         let other = second?.destination
-        var here = Set<URL>(), there = Set<URL>()
+        var here = Set<URL>(), there = Set<URL>(), restore = [URL: String](), restoreSecond = [URL: String]()
         // A photographer's subfolder may not exist until confirmation. Identify the drive by its parent.
         func location(_ folder: URL) -> URL {
             estimating != nil && !FileManager.default.fileExists(atPath: folder.path) ? folder.deletingLastPathComponent() : folder
         }
         let firstDrive = location(firstFolder), secondDrive = other.map(location)
         let dates = estimating == nil ? [] : Set(originals.values.joined().map(\.capture))
-        let primary = try await names(groups, checking: estimating, in: firstFolder, reused: &here, progress: progress)
+        let primary = try await names(groups, checking: estimating, in: firstFolder, reused: &here, restoring: &restore, progress: progress)
         var backup: [String]?
-        if let other { backup = try await names(groups, checking: estimating, in: other, reused: &there, progress: progress) }
+        if let other { backup = try await names(groups, checking: estimating, in: other, reused: &there, restoring: &restoreSecond, progress: progress) }
         let sizes = Set(candidates.keys), backups = await second?.candidates
         var items = [URL: File](), sidecars = [Int: [File]](), waiting = [Int: Int]()
         for (index, group) in groups.enumerated() {
@@ -908,8 +912,8 @@ package actor ImportBatch {
                     secondSpace.include(file, size: size, uncertain: (uncertain && size <= Imaging.originalLimit) || (!compare && backups?[Int(size)] != nil))
                 }
                 guard compare else { continue }
-                var item = File(url: file, name: primary[index] + ext,
-                                backupName: backup.map { $0[index] + ext }, exact: group.count > 1,
+                var item = File(url: file, name: restore[file] ?? primary[index] + ext,
+                                backupName: restoreSecond[file] ?? backup.map { $0[index] + ext }, exact: group.count > 1,
                                 companions: file.pathExtension.lowercased() == "xmp" ? originals : [], family: index)
                 item.earlier = earlier.first
                 item.onSecond = earlier.second
@@ -921,7 +925,10 @@ package actor ImportBatch {
         if estimating != nil { return Plan(items: [], failures: failures, first: firstSpace, second: secondSpace) }
         // An XMP file follows its photo, so that Stop leaves whole families behind.
         var ordered = [File]()
-        for url in files {
+        // If two names on the card have identical bytes, restore the edited photo before deduplicating.
+        let recovering = Set(restore.keys).union(restoreSecond.keys)
+        let order = recovering.isEmpty ? files : files.filter(recovering.contains) + files.filter { !recovering.contains($0) }
+        for url in order {
             guard let item = items[url] else { throw Failure("Cannot prepare \(url.lastPathComponent) for import.") }
             ordered.append(item)
             waiting[item.family, default: 0] -= 1
@@ -1066,7 +1073,8 @@ package actor ImportBatch {
                 // competing RAW with the same stem, even on a successful retry.
                 for ext in companions {
                     let original = target.deletingPathExtension().appendingPathExtension(ext)
-                    guard let checked = receipts[original], try checked.stamp.refreshed(original, digest: checked.hash) != nil else {
+                    let copy = receipts[original] ?? receipts.first(where: { $0.key.path.caseInsensitiveCompare(original.path) == .orderedSame })?.value
+                    guard let checked = copy, try checked.stamp.refreshed(original, digest: checked.hash) != nil else {
                         throw Failure("The matching original was not verified.")
                     }
                 }

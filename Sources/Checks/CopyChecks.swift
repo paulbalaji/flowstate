@@ -112,6 +112,27 @@ extension Checks {
                 }
             }
         }
+        // A missing original owns its spelling and takes precedence over an identical, earlier name on the card.
+        for (index, names) in [["C.JPG"], ["A.jpg", "C.jpg"]].enumerated() {
+            let base = root.appending(path: "Recover \(index)"), card = base.appending(path: "Card")
+            let first = base.appending(path: "First"), spare = base.appending(path: "Spare"), target = first.appending(path: "C.jpg")
+            defer { try? manager.removeItem(at: base) }
+            for folder in [card, first, spare] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+            let sources = names.map { card.appending(path: $0) }
+            for file in sources { try jpeg.write(to: file) }
+            let photo = Photo(url: target, digest: try Imaging.digest(sources[0]), width: 900, height: 600, camera: "Test Camera",
+                              lens: "", capture: "2026:04:20 05:12:09", settings: "", correctable: false)
+            let batch = try await ImportBatch(engine: engine, destination: first, photographer: "", library: [photo])
+            let backup = try await ImportBatch(engine: engine, destination: spare, photographer: "", library: [photo])
+            for item in try await batch.plan(sources, second: backup).items {
+                let result = try await batch.copy(item, second: backup)
+                if result.item != nil || !result.failures.isEmpty { failures[names.joined()] = "extra project entry or failed copy" }
+            }
+            let saved = try manager.contentsOfDirectory(atPath: first.path)
+            if (try? Data(contentsOf: target)) != jpeg || saved != ["C.jpg"] {
+                failures[names.joined()] = "lost photo stayed offline"
+            }
+        }
         if !failures.isEmpty { throw Failure("Seed \(seed): \(failures)") }
         print("PASS 240 two-drive imports, seed \(seed): estimates cover every byte and complete shots are never copied twice")
     }
