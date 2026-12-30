@@ -47,6 +47,48 @@ import Grain
     }
 }
 
+// A crash skips the exit handler. Only remove files whose owner has finished.
+@discardableResult private func cleanCheckSettings() -> URL? {
+    // CFFIXED_USER_HOME changes the path Foundation reports. cfprefsd still uses the account’s home.
+    guard let home = getpwuid(getuid())?.pointee.pw_dir else { return nil }
+    let preferences = URL(fileURLWithPath: String(cString: home)).appending(path: "Library/Preferences")
+    let files = (try? FileManager.default.contentsOfDirectory(atPath: preferences.path)) ?? []
+    for file in files where file.hasPrefix(checkPrefix) && file.hasSuffix(".plist") {
+        guard let pid = pid_t(file.dropFirst(checkPrefix.count).dropLast(6)), pid > 0,
+              file == checkIdentifier(pid) + ".plist", kill(pid, 0) < 0, errno == ESRCH else { continue }
+        unlink(preferences.appending(path: file).path)
+    }
+    return preferences
+}
+
+@MainActor func checkProcessSettings() -> Bool {
+    guard let preferences = cleanCheckSettings() else { print("FAIL Cannot locate the settings of a test run"); return false }
+    let name = checkIdentifier(getpid())
+    atexit_b {
+        // Removing the domain here can leave an empty plist. Flush pending writes before unlinking.
+        UserDefaults.standard.synchronize()
+        unlink(preferences.appending(path: name + ".plist").path)
+    }
+    return checkAppearanceSetting()
+}
+
+@MainActor func checkAppearanceSetting() -> Bool {
+    let defaults = UserDefaults.standard, key = ChosenAppearance.setting
+    guard !defaults.objectIsForced(forKey: key) else {
+        print("FAIL The workspace appearance is managed")
+        return false
+    }
+    let before = defaults.string(forKey: key)
+    let choice = before == WorkspaceAppearance.shell.rawValue ? WorkspaceAppearance.glow : .shell
+    defaults.set(choice.rawValue, forKey: key)
+    defer { defaults.set(before, forKey: key) }
+    guard defaults.string(forKey: key) == choice.rawValue else {
+        print("FAIL The workspace appearance did not return the value just written")
+        return false
+    }
+    return true
+}
+
 @MainActor private func sequences(_ kind: String, _ count: Int, seed: UInt64) -> Int32 {
     reportCrashesHere()
     Watchdog.shared.start()
@@ -54,6 +96,7 @@ import Grain
     let home = FileManager.default.temporaryDirectory.appending(path: "home-" + UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: home) }
     guard setenv("FLOWSTATE_HOME", home.path, 0) == 0, keepSettings(in: home) else { print("FAIL The settings are not separate"); return 1 }
+    guard checkProcessSettings() else { return 1 }
     _ = NSApplication.shared.setActivationPolicy(.prohibited)
     do { return try (kind == "orders" ? runOrderSequences(count: count, seed: seed) : runEditSequences(count: count, seed: seed)) == 0 ? 0 : 1 } catch {
         print("FAIL \(error.localizedDescription)")

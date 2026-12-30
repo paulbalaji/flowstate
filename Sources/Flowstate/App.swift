@@ -25,22 +25,8 @@ func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoC
     Flowstate.main()
 }
 
-private let checkPrefix = "com.paulbalaji.flowstate.checks."
+let checkPrefix = "com.paulbalaji.flowstate.checks."
 func checkIdentifier(_ pid: pid_t) -> String { checkPrefix + String(pid) }
-
-// A crash skips the exit handler. Only remove files whose owner has finished.
-@discardableResult func cleanCheckSettings() -> URL? {
-    // CFFIXED_USER_HOME changes the path Foundation reports. cfprefsd still uses the account’s home.
-    guard let home = getpwuid(getuid())?.pointee.pw_dir else { return nil }
-    let preferences = URL(fileURLWithPath: String(cString: home)).appending(path: "Library/Preferences")
-    let files = (try? FileManager.default.contentsOfDirectory(atPath: preferences.path)) ?? []
-    for file in files where file.hasPrefix(checkPrefix) && file.hasSuffix(".plist") {
-        guard let pid = pid_t(file.dropFirst(checkPrefix.count).dropLast(6)), pid > 0,
-              file == checkIdentifier(pid) + ".plist", kill(pid, 0) < 0, errno == ESRCH else { continue }
-        unlink(preferences.appending(path: file).path)
-    }
-    return preferences
-}
 
 // macOS can treat a path used as a bundle identifier as managed preferences.
 // Give every test process its own ordinary domain, before anything reads a setting.
@@ -48,37 +34,13 @@ func checkIdentifier(_ pid: pid_t) -> String { checkPrefix + String(pid) }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let bundle = CFBundleGetMainBundle(), name = checkIdentifier(getpid())
     (CFBundleGetInfoDictionary(bundle) as NSDictionary as? NSMutableDictionary)?["CFBundleIdentifier"] = name
-    guard let preferences = cleanCheckSettings() else { return false }
-    atexit_b {
-        // Removing the domain here can leave an empty plist. Flush pending writes before unlinking.
-        UserDefaults.standard.synchronize()
-        unlink(preferences.appending(path: name + ".plist").path)
-    }
     let defaults = UserDefaults.standard
     defaults.removePersistentDomain(forName: name) // macOS reuses process identifiers.
     // macOS keeps which windows were open for all copies of the app together. After a run without one, the next opened none.
     CFPreferencesSetAppValue("ApplePersistence" as CFString, false as CFBoolean, name as CFString)
     // Too late if anything has read a setting. Prove it by reading, because a write could land in the user's file.
     CFPreferencesSetAppValue("testRun" as CFString, name as CFString, name as CFString)
-    guard defaults.string(forKey: "testRun") == name, checkAppearanceSetting() else { return false }
-    return defaults.synchronize()
-}
-
-@MainActor func checkAppearanceSetting() -> Bool {
-    let defaults = UserDefaults.standard, key = ChosenAppearance.setting
-    guard !defaults.objectIsForced(forKey: key) else {
-        print("FAIL The workspace appearance is managed")
-        return false
-    }
-    let before = defaults.string(forKey: key)
-    let choice = before == WorkspaceAppearance.shell.rawValue ? WorkspaceAppearance.glow : .shell
-    defaults.set(choice.rawValue, forKey: key)
-    defer { defaults.set(before, forKey: key) }
-    guard defaults.string(forKey: key) == choice.rawValue else {
-        print("FAIL The workspace appearance did not return the value just written")
-        return false
-    }
-    return true
+    return defaults.string(forKey: "testRun") == name && defaults.synchronize()
 }
 
 /// The open project, or every project to choose from.
