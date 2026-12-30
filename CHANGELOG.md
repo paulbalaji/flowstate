@@ -6,10 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Fixed
-
-- **Export** can continue with other photos while a file in the same folder is still downloading.
-
 ## [0.12.0] - 2026-12-30
 
 [See what changed in 0.12.0](https://flowstate.rocks/blog/0-12-0/)
