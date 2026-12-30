@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- High ISO Leica Q3 RAWs open faster in Develop.
 - Dragging Colour, Detail and Smoothness under Noise Reduction is faster on RAWs at Fit and 100%.
 - Adjusting a painted mask on a RAW is faster with Follow edges on.
 - Develop can reuse the first and last RAW previews made during Copy.

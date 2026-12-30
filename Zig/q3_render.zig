@@ -55,14 +55,55 @@ pub fn repairDefects(allocator: std.mem.Allocator, raw: []u16, stride: usize) !v
 }
 
 pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, red: usize) !void {
-    const Patch = struct { index: usize, value: u16 };
-    var patches: std.ArrayList(Patch) = .empty;
-    defer patches.deinit(allocator);
+    const stages = @import("develop.zig");
     const rows = raw.len / stride;
-    for (raw, 0..) |sample, i| {
-        if (sample != 0) continue;
-        const x = i % stride;
-        const y = i / stride;
+    const values = try pages.buffer(allocator, u16, raw.len);
+    defer pages.discard(allocator, values);
+    var job = Repair{ .raw = raw, .stride = stride, .rows = rows, .red = red, .values = values };
+    const n = stages.stripCount(stride, rows);
+    stages.strips(&job, rows, n, Repair.collect);
+    if (job.invalid.load(.monotonic)) return error.InvalidSample;
+    stages.strips(&job, rows, n, Repair.apply);
+}
+
+const Repair = struct {
+    raw: []u16,
+    stride: usize,
+    rows: usize,
+    red: usize,
+    values: []u16,
+    invalid: std.atomic.Value(bool) = .init(false),
+
+    // Pack just the replacements at the start of each strip. Untouched
+    // pages cost no physical memory. Both passes visit zeros in row order.
+    fn collect(self: *Repair, first: usize, end: usize) void {
+        var p = first * self.stride;
+        for (first..end) |y| {
+            for (self.raw[y * self.stride ..][0..self.stride], 0..) |sample, x| {
+                if (sample != 0) continue;
+                self.values[p] = self.replacement(x, y) orelse {
+                    self.invalid.store(true, .monotonic);
+                    return;
+                };
+                p += 1;
+            }
+        }
+    }
+
+    fn apply(self: *Repair, first: usize, end: usize) void {
+        var p = first * self.stride;
+        for (self.raw[p .. end * self.stride]) |*sample| {
+            if (sample.* != 0) continue;
+            sample.* = self.values[p];
+            p += 1;
+        }
+    }
+
+    fn replacement(self: *const Repair, x: usize, y: usize) ?u16 {
+        const raw = self.raw;
+        const stride = self.stride;
+        const rows = self.rows;
+        const red = self.red;
         const green = (x ^ y ^ red ^ (red >> 1)) & 1 != 0;
         const offsets: [4][2]isize = if (green)
             .{ .{ -1, -1 }, .{ 1, -1 }, .{ -1, 1 }, .{ 1, 1 } }
@@ -85,7 +126,7 @@ pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, red:
         const strip = stride == width and x >= width - 8;
         if (count == 0 and strip) {
             for (1..5) |step| {
-                const value = raw[i - 2 * step];
+                const value = raw[y * stride + x - 2 * step];
                 if (value == 0) continue;
                 sum = value;
                 count = 1;
@@ -112,11 +153,10 @@ pub fn repairBayer(allocator: std.mem.Allocator, raw: []u16, stride: usize, red:
                 if (count != 0) break;
             }
         }
-        if (count == 0) return error.InvalidSample;
-        try patches.append(allocator, .{ .index = i, .value = @intCast((sum + count / 2) / count) });
+        if (count == 0) return null;
+        return @intCast((sum + count / 2) / count);
     }
-    for (patches.items) |patch| raw[patch.index] = patch.value;
-}
+};
 
 fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, neutral: [3]f64, comptime relative: bool, noise: bayer.Q3Noise, model: ?*?@import("raw_noise.zig").Model, shadows: ?*@import("raw_shadows.zig").Grid) ![]Camera {
     const frame = try pages.buffer(allocator, Camera, width * height);
