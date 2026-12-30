@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The Pick and Reject tips show how to flag a photo and move to the next one with Shift-P or Shift-X.
 - After **Try**, the status bar says how many photos you left out.
 - Import highlights the selected mode, **Add** or **Copy**.
 - **Discard and close** in Export makes it clear that leaving this way discards the draft settings.

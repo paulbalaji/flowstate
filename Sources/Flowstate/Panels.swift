@@ -221,10 +221,10 @@ struct Inspector: View {
             Spacer()
             Button { lib.mark { $0.flag = photo.flag == .pick ? .none : .pick } } label: {
                 Glyph(.pick, size: 15).foregroundStyle(photo.flag == .pick ? Color.active : .restInk).contentShape(Rectangle())
-            }.help("Pick (P)").accessibilityLabel("Pick").accessibilityAddTraits(photo.flag == .pick ? .isSelected : [])
+            }.help("Pick (P). Shift-P picks and moves to the next photo.").accessibilityLabel("Pick").accessibilityAddTraits(photo.flag == .pick ? .isSelected : [])
             Button { lib.mark { $0.flag = photo.flag == .reject ? .none : .reject } } label: {
                 Glyph(.reject, size: 13).foregroundStyle(photo.flag == .reject ? Color.danger : .restInk).contentShape(Rectangle())
-            }.help("Reject (X)").accessibilityLabel("Reject").accessibilityAddTraits(photo.flag == .reject ? .isSelected : [])
+            }.help("Reject (X). Shift-X rejects and moves to the next photo.").accessibilityLabel("Reject").accessibilityAddTraits(photo.flag == .reject ? .isSelected : [])
         }.font(.system(size: 13)).frame(height: 19)
     }
 
