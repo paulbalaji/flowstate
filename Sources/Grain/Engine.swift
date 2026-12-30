@@ -131,10 +131,10 @@ package final class EngineFrame: @unchecked Sendable {
 
     // Bind the strokes while this private decode still has its original samples.
     // Export can then replace those samples in place without keeping a second RAW.
-    static func forExport(_ raw: Data, edits: Edits, imaging: Imaging) throws -> (EngineFrame, MaskSet?) {
+    static func forExport(_ raw: Data, edits: Edits, imaging: Imaging, prepared: MaskSet? = nil) throws -> (EngineFrame, MaskSet?) {
         let frame = try EngineFrame(raw)
         try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
-        let masks = try imaging.brushMasks(edits, on: frame)
+        let masks = try prepared ?? imaging.brushMasks(edits, on: frame)
         let colour = edits.rawColour
         if colour.amount > 0 {
             try Task.checkCancellation()
@@ -346,6 +346,9 @@ private final class NativeGuides: @unchecked Sendable {
 // Prepare apart from the actor that draws previews. A cancelled request
 // leaves the queue before opening the original.
 package actor EngineQueue {
+    private weak var maskGuide: BrushGuide?
+    func share(_ guide: BrushGuide) { maskGuide = guide }
+
     nonisolated let reductions: RawPreviews
 
     init(previews: URL) { reductions = RawPreviews(previews) }
@@ -396,6 +399,7 @@ package actor EngineQueue {
         }
     }
     private var pan: Pan?
+    private var detailExpiry: Task<Void, Never>?
     private var underPressure = false
 
     package var hasPanDetail: Bool { pan?.source != nil && (pan?.scene.pixels != nil || pan?.painted != nil) }
@@ -408,7 +412,27 @@ package actor EngineQueue {
         else { pan?.source = nil }
     }
 
-    package func endPan() { pan = nil }
+    package func endPan() {
+        detailExpiry?.cancel()
+        detailExpiry = nil
+        pan = nil
+    }
+
+    // A burst of detail requests can straddle the start of an export.
+    // Drop native samples but let the short-lived result serve those crops.
+    func releaseNativeSamples() {
+        original = nil
+        finished = nil
+        if detailExpiry == nil { endPan() }
+    }
+
+    private func expireDetail() {
+        detailExpiry?.cancel()
+        detailExpiry = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { endPan() }
+        }
+    }
 
     package func memoryPressure(_ active: Bool) {
         underPressure = active
@@ -433,7 +457,7 @@ package actor EngineQueue {
     private var preparingGuides = false
 
     package func prepareGuides(_ photo: Photo, rect: CGRect, scene: Bool) async {
-        guard let frame = decoded(photo.digest), frame.suits(photo.edits), !Task.isCancelled, !preparingGuides else { return }
+        guard photo.edits.masks?.limited != true, let frame = decoded(photo.digest), frame.suits(photo.edits), !Task.isCancelled, !preparingGuides else { return }
         preparingGuides = true
         defer { preparingGuides = false }
         if original?.guides?.rect != rect || original?.guides?.edits != photo.edits {
@@ -449,7 +473,7 @@ package actor EngineQueue {
     }
 
     package func guidedImage(_ photo: Photo, rect: CGRect) throws -> CGImage? {
-        guard decoded(photo.digest)?.suits(photo.edits) == true, let guides = original?.guides, guides.rect == rect else { return nil }
+        guard photo.edits.masks?.limited != true, decoded(photo.digest)?.suits(photo.edits) == true, let guides = original?.guides, guides.rect == rect else { return nil }
         return try guides.image(photo.edits)
     }
 
@@ -478,9 +502,14 @@ package actor EngineQueue {
         return try autoreleasepool {
             let glow = try light(for: photo)
             let image: CIImage
-            if let live = try original?.section?.preview.section(photo.edits, light: glow, device: base.texture.device) {
+            var prepared: MaskSet?
+            if let record = photo.edits.masks, record.limited {
+                guard let maskGuide, maskGuide.matches(photo) else { return nil }
+                prepared = try maskGuide.prepared(record)
+            }
+            if let live = try original?.section?.preview.section(photo.edits, light: glow, device: base.texture.device, prepared: prepared) {
                 image = live
-            } else if changingColour {
+            } else if changingColour || prepared != nil {
                 return nil
             } else if let guides = original?.guides, guides.rect == rect,
                       let live = try guides.texture(photo.edits, light: glow, device: base.texture.device) {
@@ -689,7 +718,7 @@ package actor EngineQueue {
         let result = try await reduce(photo, retain: .none, grid: imaging, refine: refine)
         let prepared = frame(photo)
         guard let original = result.original,
-              photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.book == nil,
+              photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.needsPlane != true,
               let fit = try await gridFit(photo, original, imaging) else { return (prepared, nil) }
         return (prepared, try imaging.gridImage(fit))
     }
@@ -1110,24 +1139,38 @@ extension EngineQueue {
         if let pan, pan.source != photo.renderID || pan.edits != photo.edits || pan.edits.masks?.book !== photo.edits.masks?.book {
             endPan()
         }
-        // Brush and Subject already need the full finished picture. Keep
-        // that instead of a second scene, and still check the original.
-        if photo.edits.masks?.book != nil {
-            if panning, let image = pan?.painted {
+        // With the original guide, native detail can read the same limit
+        // planes as Fit. A crop must not retain the entire finished image.
+        var prepared: MaskSet?
+        if photo.isRaw, let masks = photo.edits.masks, masks.limited, masks.book == nil,
+           let maskGuide, maskGuide.matches(photo) {
+            if decoded(photo.digest) != nil, try Imaging.digest(photo.url) != photo.digest {
+                endPan()
+                throw Failure.changedOriginal
+            }
+            prepared = try maskGuide.prepared(masks)
+        } else if let masks = photo.edits.masks, masks.needsPlane {
+            if panning || masks.limited, let image = pan?.painted {
                 do {
                     let digest = try await PhotoBudget.reading(photo.url) { try Imaging.digest(photo.url) }
-                    guard digest == photo.digest else { throw Failure.changedOriginal }
+                    if digest != photo.digest {
+                        guard let stamp = try await photo.askStamp(),
+                              try await stamp.identity(photo.url, of: photo, digest: digest) == .same else { throw Failure.changedOriginal }
+                    }
                 } catch {
                     endPan()
                     throw error
                 }
+                if detailExpiry != nil { expireDetail() }
                 return image.cropping(to: rect)
             }
             endPan()
             let image = try await imaging.exportFrame(photo, edge: 0, format: .RGBA16, outputSpace: Imaging.proPhotoSpace() ?? Imaging.rgb).image
             try Task.checkCancellation()
-            if panning, !underPressure, imaging.memory >= 24 << 30, image.width * image.height <= 65_000_000 {
+            let keep = panning && imaging.memory >= 24 << 30
+            if keep || masks.limited, !underPressure, image.width * image.height <= 65_000_000 {
                 pan = Pan(photo, painted: image)
+                if !keep { expireDetail() }
             }
             return image.cropping(to: rect)
         }
@@ -1174,7 +1217,7 @@ extension EngineQueue {
         }
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var pixels = Data(count: box.width * box.height * 8)
-        let result = try photo.edits.withEngineSettings(edge: 0, raw: camera != nil) { develop in
+        let result = try photo.edits.withEngineSettings(edge: 0, raw: camera != nil, prepared: prepared) { develop in
             pixels.withUnsafeMutableBytes { buffer in
                 let target = buffer.bindMemory(to: UInt16.self).baseAddress
                 let samples = finished?.repaired?.samples ?? finished?.samples

@@ -61,7 +61,7 @@ const Model = union(measured.Body) {
     a7iv: enum { compressed, lossless },
     zr,
     dng: enum { bayer, linear },
-    arw: struct { red: [2]f64 },
+    arw: struct { red: [2]f64, standard_black: bool = true },
     cr2,
     cr3,
 };
@@ -403,7 +403,10 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .estimated_start = input.estimated,
             .estimated_profile = input.estimated_profile,
             .camera_profile = if (input.profile) |p| p.matrices else null,
-            .model = if (input.profile) |p| .{ .arw = .{ .red = p.red } } else .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
+            .model = if (input.profile) |p| .{ .arw = .{
+                .red = p.red,
+                .standard_black = input.pedestal == @import("arw2_input.zig").black[0],
+            } } else .{ .a7iv = if (input.layout == .lossless) .lossless else .compressed },
             .rotation = input.rotation,
             .width = input.rotation.size(input.area[2], input.area[3])[0],
             .height = input.rotation.size(input.area[2], input.area[3])[1],
@@ -965,7 +968,7 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
 
 const Selection = @import("profile_choice.zig").Selection;
 
-fn profileTone(exposure_ev: f64, samples: *profile.Response) void {
+fn profileTone(exposure_ev: f64, lift_shadows: bool, samples: *profile.Response) void {
     const power = 1.75;
     const knee = 0.074;
     const gain = @exp2(exposure_ev);
@@ -973,7 +976,11 @@ fn profileTone(exposure_ev: f64, samples: *profile.Response) void {
         const x = @as(f64, @floatFromInt(i)) / (samples.len - 1);
         // Apply the calibration gain at black and converge to unity at
         // sensor white. A plain multiplier would clip the brightest stop.
-        const exposed = gain * x / (1 + (gain - 1) * x);
+        // Estimated ARW needs light in the shadows, but its sky is
+        // already at white. Fade a quarter stop out by quarter scale.
+        const shadow = @max(0, 1 - 4 * x);
+        const scale = if (lift_shadows) gain * (1 + (@exp2(0.25) - 1) * shadow * shadow) else gain;
+        const exposed = scale * x / (1 + (scale - 1) * x);
         const y = std.math.pow(f64, exposed, power);
         value.* = (1 + knee) * y / (knee + y);
     }
@@ -998,10 +1005,8 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
     // Straight Colour can deliver each strip immediately. Monochrome
     // and Develop adjustments still need a linear working picture.
     const direct = selection == @backingInt(Selection.colour) and edits.develop == null;
-    const output: []Linear = if (direct) &.{} else allocator.alloc(Linear, frame.width * frame.height) catch return 5;
-    defer allocator.free(output);
     const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .native = !direct and @import("preview.zig").nativeAvailable(frame), .cancelled = edits.cancelled };
-    return renderProfile(frame, selection, output, target, edits.*);
+    return renderProfile(frame, selection, if (direct) &.{} else null, target, edits.*);
 }
 
 pub export fn sg_raw_profile_linear(frame: *const Prepared, selection: c_int, pixels: ?[*]Linear, count: usize, settings: ?*const Settings) c_int {
@@ -1013,9 +1018,18 @@ pub export fn sg_raw_profile_linear(frame: *const Prepared, selection: c_int, pi
     return renderProfile(frame, selection, data[0..n], target, edits.*);
 }
 
-fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, target: Destination, edits: Settings) c_int {
+fn renderProfile(frame: *const Prepared, selection: c_int, supplied: ?[]Linear, target: Destination, edits: Settings) c_int {
     if (!edits.valid()) return 8;
     const choice = std.enums.fromInt(Selection, selection) orelse return 8;
+    var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
+    develop_settings.black_and_white = choice == .monochrome;
+    const source = Source{ .frame = frame, .settings = edits };
+    if (target.native) {
+        const original = @import("region.zig").Original{ .camera = source };
+        if (original.exposureCrop(develop_settings, @ptrCast(target.data.?)) catch |err| return Destination.failure(err)) return 0;
+    }
+    const output = supplied orelse allocator.alloc(Linear, frame.width * frame.height) catch return 5;
+    defer if (supplied == null) allocator.free(output);
     if (!target.native) {
         var response: ProfileTables = undefined;
         var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
@@ -1026,9 +1040,7 @@ fn renderProfile(frame: *const Prepared, selection: c_int, output: []Linear, tar
         if (status != 0) return status;
         if (output.len == 0) return frame.rotation.finish(job.rgba, frame.sensorWidth());
     }
-    var develop_settings = if (edits.develop) |d| d.* else stages.Settings{};
-    develop_settings.black_and_white = choice == .monochrome;
-    return target.finish(frame, output, null, .{ .meter = frame.meter, .source = .{ .frame = frame, .settings = edits } }, develop_settings, null, .texture);
+    return target.finish(frame, output, null, .{ .meter = frame.meter, .source = source }, develop_settings, null, .texture);
 }
 
 pub const Source = struct {
@@ -1085,7 +1097,12 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .arw => (frame.camera_profile orelse return error.MissingProfile).exposure_offset,
         else => 0,
     };
-    profileTone(calibration.exposure_ev + offset, response);
+    const estimated = frame.estimated_profile and
+        frame.camera_profile != null and (frame.model != .arw or frame.camera_profile.?.forward1 != null);
+    // Only the standard black level showed a shadow deficit. Keep
+    // the existing response for other sensor ranges.
+    const estimated_arw = estimated and frame.model == .arw and frame.model.arw.standard_black;
+    profileTone(calibration.exposure_ev + offset, estimated_arw, response);
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
@@ -1111,10 +1128,9 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .ramp = @exp2(baseline + edits.exposure_ev),
         .treatment = .prophoto,
         .response = response,
+        .soften_green = estimated,
+        .estimated_arw = estimated_arw,
     };
-    if (frame.estimated_profile) {
-        if (frame.camera_profile) |p| job.soften_green = frame.model != .arw or p.forward1 != null;
-    }
     if (frame.model == .arw) {
         // Only the original α7 needs a weaker correction in daylight.
         const strength = if (frame.estimated_profile) 1 else 0.5 + 0.5 * job.transform.share;
@@ -2610,7 +2626,7 @@ test "RAW white retains distinct highlight levels in the linear Develop picture"
 test "profile tone deepens shadows and lifts midtones without clipping" {
     for ([_]f64{ 0, measured.cameras.get(.a7iv).exposure_ev }) |ev| {
         var curve: profile.Response = undefined;
-        profileTone(ev, &curve);
+        profileTone(ev, false, &curve);
         try std.testing.expectEqual(0, curve[0]);
         try std.testing.expectEqual(1, curve[4096]);
         for (curve[0..4096], curve[1..]) |x, y| try std.testing.expect(x < y);
@@ -2642,18 +2658,19 @@ test "estimated colour softens bright green without changing warm highlights" {
     frame.camera_profile = measured.arw;
     frame.neutral = .{ 0.5, 1, 0.625 };
     var tables: ProfileTables = undefined;
-    const plain = try profileJob(&frame, .{}, &tables, &.{}, null);
-    const leaf = try plain.develop(0);
-    const gold = try plain.develop(1);
     frame.estimated_profile = true;
     const estimated = try profileJob(&frame, .{}, &tables, &.{}, null);
+    var plain = estimated;
+    plain.soften_green = false;
+    const leaf = try plain.develop(0);
+    const gold = try plain.develop(1);
     const green = try estimated.develop(0);
     try std.testing.expect(green[1] == leaf[1] and green[0] > leaf[0] and green[2] > leaf[2]);
     try std.testing.expectEqual(gold, try estimated.develop(1));
 }
 
-test "estimated ARW orange keeps green above blue and grey stays neutral" {
-    var samples = [_]Camera{ .{ 5000, 2000, 1000 }, .{ 3000, 6000, 3750 } };
+test "estimated ARW preserves orange, neutral grey and the cyan side of blue" {
+    var samples = [_]Camera{ .{ 5000, 2000, 1000 }, .{ 3000, 6000, 3750 }, .{ 10240, 26624, 25600 } };
     var frame = testFrame(.{ .arw = .{ .red = measured.arw_red } }, &samples, samples.len);
     frame.camera_profile = measured.arw;
     frame.estimated_profile = true;
@@ -2664,6 +2681,11 @@ test "estimated ARW orange keeps green above blue and grey stays neutral" {
     try std.testing.expect(orange[0] > orange[1] and orange[1] > orange[2]);
     const grey = try job.linearPixel(1);
     for (grey[1..]) |channel| try std.testing.expectApproxEqAbs(grey[0], channel, 1e-8);
+    const blue = @import("import_scene.zig").toLab(try job.develop(2));
+    try std.testing.expect(blue[1] < 0 and blue[2] < 0);
+    var darker = job;
+    darker.ramp *= 0.5;
+    for (try job.linearPixel(2), try darker.linearPixel(2)) |a, b| try std.testing.expectApproxEqAbs(a, 2 * b, 1e-10);
 }
 
 test "measured profiles preserve As Shot grey without a file or an external profile" {
@@ -3315,4 +3337,30 @@ test "Colour uses the embedded ProRAW curve on the sensor and on a rotated reduc
     var small: [16]Linear = undefined;
     try t.expectEqual(0, sg_raw_profile_linear(reduced.?, 1, &small, small.len * 3, &.{}));
     try t.expectEqual(pixels[0], small[0]);
+}
+
+test "estimated Sony shadows keep red away from orange without changing bright reds or sky" {
+    var samples = [_]Camera{ .{ 1250, 500, 250 }, .{ 10000, 4000, 2000 } };
+    var frame = testFrame(.{ .arw = .{ .red = measured.arw_red } }, &samples, samples.len);
+    frame.camera_profile = measured.arw;
+    frame.neutral = .{ 0.5, 1, 0.625 };
+    var base: ProfileTables = undefined;
+    var plain = try profileJob(&frame, .{}, &base, &.{}, null);
+    frame.estimated_profile = true;
+    var lifted: ProfileTables = undefined;
+    const estimated = try profileJob(&frame, .{}, &lifted, &.{}, null);
+    // Isolate the fade from the original camera’s illuminant weighting.
+    plain.red = estimated.red;
+    const red = try estimated.linearPixel(0);
+    const old = try plain.linearPixel(0);
+    try std.testing.expect(red[1] < old[1] and red[2] > old[2]);
+    try std.testing.expectEqual(try plain.linearPixel(1), try estimated.linearPixel(1));
+    try std.testing.expect(lifted.tone[128] > base.tone[128]);
+    try std.testing.expectEqualSlices(f64, base.tone[1024..], lifted.tone[1024..]);
+    for (lifted.tone[0..4096], lifted.tone[1..]) |x, y| try std.testing.expect(x < y);
+
+    frame.model.arw.standard_black = false;
+    const other = try profileJob(&frame, .{}, &lifted, &.{}, null);
+    try std.testing.expectEqual(try plain.linearPixel(0), try other.linearPixel(0));
+    try std.testing.expectEqualSlices(f64, &base.tone, &lifted.tone);
 }

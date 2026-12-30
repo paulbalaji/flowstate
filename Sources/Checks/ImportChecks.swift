@@ -14,16 +14,14 @@ extension Checks {
             }
         }
         print("PASS Add identifies all \(Imaging.raw.count) RAW file types from the camera extension")
-        // The model gate applies only to new imports.
         let originals = ["ILCE-7.ARW", "ILCE-7M4.ARW", "ILCE-7R.ARW", "Other.DNG"].map { root.resolvingSymlinksInPath().appending(path: $0) }
         for file in originals {
             try syntheticDNG(model: file.deletingPathExtension().lastPathComponent, at: file)
         }
         let offered = try await engine.contents(of: originals)
         let recovery = try await engine.files(in: originals)
-        try expect(Set(offered.photos) == Set(originals).subtracting([originals[2]]) &&
-                   offered.others == [originals[2]] && Set(recovery) == Set(originals),
-                   "Import offers DNG, α7 and α7 IV, while relinking also finds other ARWs")
+        try expect(Set(offered.photos) == Set(originals) && offered.others.isEmpty && Set(recovery) == Set(originals),
+                   "Import and relinking find ARWs and DNGs from other cameras")
         for file in originals { try FileManager.default.removeItem(at: file) }
         let manager = FileManager.default
         let shoot = root.appending(path: ".shoot")

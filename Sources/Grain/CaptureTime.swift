@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GrainZig
 import ImageIO
@@ -84,6 +85,40 @@ package enum TimeCorrection: Sendable {
     }
 }
 
+// One read of the candidate. A rewrite can establish identity for Locate
+// without proving the old byte checksum for a backup or a final move.
+struct OriginalFile {
+    enum Match: Equatable {
+        case same, metadata(String), uncertain, different
+
+        var verified: Bool {
+            switch self {
+            case .same, .metadata: true
+            case .uncertain, .different: false
+            }
+        }
+    }
+
+    let url: URL
+    let data: Data
+    let hash: String
+    lazy var clock = Photo.RawClock(data)
+    lazy var picture = Imaging.dngDigest(url, data)
+    var restored = [String: String]()
+
+    mutating func match(_ photo: Photo) -> Match {
+        if photo.digest == hash { return .same }
+        if photo.hasRawClock, let clock, photo.capture != clock.current {
+            if restored[photo.capture] == nil { restored[photo.capture] = clock.restoring(photo.capture) }
+            if restored[photo.capture] == photo.digest { return .same }
+        }
+        guard let expected = photo.dngDigest, expected == picture else { return .different }
+        if photo.hasRawClock, Photo.rawCapture(data) == nil,
+           Imaging.dngDigest(url, data, checking: photo) == nil { return .uncertain }
+        return .metadata(expected)
+    }
+}
+
 extension Photo {
     static func rawTime(_ data: Data) -> [CFString: String] {
         data.withUnsafeBytes { bytes in
@@ -97,6 +132,99 @@ extension Photo {
             result[kCGImagePropertyExifSubsecTimeDigitized] = fields.digitised_fraction.map(String.init(cString:))
             return result
         }
+    }
+
+    var hasRawClock: Bool {
+        var time = capture
+        return isRaw && time.withUTF8 { sg_capture_valid($0.baseAddress, $0.count) }
+    }
+
+    static func rawCapture(_ data: Data) -> String? {
+        guard var time = rawTime(data)[kCGImagePropertyExifDateTimeOriginal],
+              time.withUTF8({ sg_capture_valid($0.baseAddress, $0.count) }) else { return nil }
+        return time
+    }
+
+    private static func clockFields(_ data: Data) -> ArraySlice<sg_capture_field> {
+        var fields = [sg_capture_field](repeating: .init(), count: Int(SG_CAPTURE_MAX_FIELDS))
+        let count = data.withUnsafeBytes { bytes in
+            sg_capture_ranges(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &fields)
+        }
+        return fields.prefix(count)
+    }
+
+    var canRecogniseRewrite: Bool { dngDigest != nil || hasRawClock }
+
+    // Preview and export use the accepted bytes. Only Locate or Check
+    // Originals can accept a DNG metadata rewrite for the project.
+    func matchesAcceptedBytes(_ data: Data, hash: String) -> Bool {
+        var file = OriginalFile(url: url, data: data, hash: hash)
+        return file.match(self) == .same
+    }
+
+    // Every range contains the same 19 bytes. Read them once and share
+    // the immutable buffer between all the proposed camera times.
+    struct RawClock: Sendable {
+        let data: Data
+        let current: String
+        private let fields: ArraySlice<sg_capture_field>
+
+        init?(_ data: Data) {
+            guard data.count <= Imaging.originalLimit else { return nil }
+            let fields = Photo.clockFields(data)
+            guard let start = fields.first?.offset else { return nil }
+            self.data = data
+            self.fields = fields
+            current = String(decoding: data[start..<start + 19], as: UTF8.self)
+        }
+
+        // Only call with a validated import time, after the exact digest failed.
+        func restoring(_ capture: String) -> String? {
+            guard capture != current else { return nil }
+            let time = Data(capture.utf8)
+            var restored = SHA256()
+            data.withUnsafeBytes { bytes in
+                var start = 0
+                for field in fields {
+                    restored.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[start..<field.offset]))
+                    restored.update(data: time)
+                    start = field.offset + time.count
+                }
+                restored.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[start...]))
+            }
+            PhotoBudget.clockBytes?(data.count)
+            return PreviewKey.hex(restored.finalize())
+        }
+    }
+
+    // Only called on the exclusive temporary file, never on a source URL.
+    // Keep the verified original in memory until the copy passes readback.
+    func writeCorrectedRAW(in file: FileHandle, original: Data) throws -> Data? {
+        var target = displayCapture
+        let fields = Self.clockFields(original)
+        guard !fields.isEmpty, target.withUTF8({ sg_capture_valid($0.baseAddress, $0.count) }) else { return nil }
+        try file.write(contentsOf: original)
+        let correction = Data(target.utf8)
+        for field in fields {
+            try file.seek(toOffset: UInt64(field.offset))
+            try file.write(contentsOf: correction)
+        }
+        try Imaging.flush(file.fileDescriptor)
+        try file.seek(toOffset: 0)
+        let copy = try Imaging.readFile(file, limit: original.count)
+        guard copy.count == original.count else { return nil }
+        let verified = original.withUnsafeBytes { source in
+            copy.withUnsafeBytes { result in
+                target.withUTF8 { time in
+                    fields.withUnsafeBufferPointer { ranges in
+                        sg_capture_verified(source.bindMemory(to: UInt8.self).baseAddress,
+                                            result.bindMemory(to: UInt8.self).baseAddress, result.count,
+                                            ranges.baseAddress, ranges.count, time.baseAddress, time.count)
+                    }
+                }
+            }
+        }
+        return verified ? copy : nil
     }
 
     func deliveryTime(raw: Data?) -> [CFString: String]? {
@@ -113,9 +241,10 @@ extension Photo {
         } else {
             source = Self.properties(at: url)?[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
         }
-        // A clock correction shifts whole seconds. Never infer a zone from
-        // the size of the shift, or attach precision from a different shot.
-        guard source[kCGImagePropertyExifDateTimeOriginal] as? String == capture else { return result }
+        // Verified RAW bytes can already carry a correction. Fractions and
+        // time zones still belong to that shot, even after another shift.
+        guard let original = source[kCGImagePropertyExifDateTimeOriginal] as? String,
+              original == capture || (isRaw && raw != nil) else { return result }
         func precision(_ offset: CFString, _ fraction: CFString) {
             if let zone = source[offset] as? String, zone.wholeMatch(of: /[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00)/) != nil {
                 result[offset] = zone
@@ -125,7 +254,7 @@ extension Photo {
             }
         }
         precision(kCGImagePropertyExifOffsetTimeOriginal, kCGImagePropertyExifSubsecTimeOriginal)
-        if source[kCGImagePropertyExifDateTimeDigitized] as? String == capture {
+        if source[kCGImagePropertyExifDateTimeDigitized] as? String == original {
             result[kCGImagePropertyExifDateTimeDigitized] = time
             precision(kCGImagePropertyExifOffsetTimeDigitized, kCGImagePropertyExifSubsecTimeDigitized)
         }

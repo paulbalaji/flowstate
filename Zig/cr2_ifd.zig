@@ -73,7 +73,7 @@ fn canonNotes(exif: Ifd) !Ifd {
         // to the MakerNote, after its directory and before its end.
         const start: usize = tiff.word(row[8..], .little);
         const note = try tiff.region(exif.data, start, tiff.word(row[4..], .little));
-        const maker = try Ifd.withPadding(exif.data[0 .. start + note.len], .little, start, true);
+        const maker = try Ifd.canonMakerNote(exif.data[0 .. start + note.len], .little, start);
         const first = start + 6 + 12 * maker.rows.len;
         for (maker.rows) |*entry| switch (tiff.short(entry, .little)) {
             0x9a, 0xe0, 0x4001, 0x4021 => if (tiff.word(entry[8..], .little) < first) return error.InvalidOffset,

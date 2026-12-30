@@ -108,13 +108,13 @@ import SQLite3
     }
 
     func refusedCrop() throws -> Bool {
-        let (lib, _, photos) = try open("refused")
-        try crop(lib, angle: 7)
-        let expected = lib.cropEdits
         for name in ["Export", "Export Again", "Copy", "Save Preset"] {
+            let (lib, _, _) = try open("refused " + name)
+            try crop(lib, angle: 7)
+            let expected = lib.cropEdits
             var writer: OpaquePointer?
             defer { sqlite3_close(writer) }
-            guard sqlite3_open(root.appending(path: "Walk refused/Catalogue/Shoot.flowstate").path, &writer) == SQLITE_OK,
+            guard sqlite3_open(root.appending(path: "Walk refused \(name)/Catalogue/Shoot.flowstate").path, &writer) == SQLITE_OK,
                   sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
             switch name {
             case "Export": lib.sheet = .export
@@ -122,16 +122,13 @@ import SQLite3
             case "Save Preset": lib.beginPreset()
             default: lib.exportAgain()
             }
+            try waitFor("No refusal for " + name) { lib.saveFailure != nil }
             guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
-            guard lib.error != nil else { throw Failure("\(name) hides a crop that was not saved") }
-            guard lib.sheet == nil, lib.job == nil else { throw Failure("\(name) goes on without the crop on screen") }
             lib.cancelPresentation()
-            guard lib.error == nil, lib.sheet == nil, lib.cropTool, lib.cropEdits == expected, lib.photos[0].edits == photos[0].edits else {
-                throw Failure("\(name) lost a crop that was not saved")
-            }
+            guard lib.error != nil, lib.photos[0].edits == expected else { throw Failure(name + " lost a refused crop") }
+            lib.retrySave()
+            guard try lib.catalogue.savedPhotos()[0].edits == expected else { throw Failure("Retry lost the crop") }
         }
-        lib.sheet = .export
-        guard lib.sheet == .export, lib.selection.map(\.edits) == [expected] else { throw Failure("Export opens without the crop") }
         return true
     }
 
@@ -146,10 +143,10 @@ import SQLite3
             CGImageDestinationAddImage(file, source, [kCGImagePropertyOrientation: tag] as CFDictionary)
             guard CGImageDestinationFinalize(file) else { throw Failure("No JPEG") }
         }
-        let started = Photo.headerReadsOnMain, stored = try lib.catalogue.load()
+        let started = Photo.headerReadsOnMain, stored = try lib.catalogue.savedPhotos()
         lib.readOrientations()
         try waitFor("The originals are never read") { !lib.photos.contains(where: \.needsOrientation) }
-        guard !undo.canUndo, try lib.catalogue.load().filter(\.needsOrientation).count == stored.count else { throw Failure("Reading an orientation changed the catalogue") }
+        guard !undo.canUndo, try lib.catalogue.savedPhotos().filter(\.needsOrientation).count == stored.count else { throw Failure("Reading an orientation changed the catalogue") }
         func fits(_ what: String) throws {
             turn()
             let size = lib.photos[2].edits.cropFrame(photo: CGSize(width: 320, height: 480)).size
@@ -236,7 +233,7 @@ import SQLite3
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.6))
         guard lib.photos.map(\.edits) == synced else { throw Failure("An edit arrived late") }
         undo.undo()
-        guard lib.photos.map(\.edits) == copied, try lib.catalogue.load().map(\.edits) == copied else { throw Failure("Undo Auto Sync with a silent drive") }
+        guard lib.photos.map(\.edits) == copied, try lib.catalogue.savedPhotos().map(\.edits) == copied else { throw Failure("Undo Auto Sync with a silent drive") }
         return true
     }
 
@@ -277,7 +274,7 @@ import SQLite3
             try FileManager.default.moveItem(at: url, to: away)
             if noticed { lib.showOriginalIssues([url: .offline]) } else { lib.send(.finishTool) }
             turn()
-            guard !lib.cropTool, lib.photos[0].edits == expected, try lib.catalogue.load()[0].edits == expected else {
+            guard !lib.cropTool, lib.photos[0].edits == expected, try lib.catalogue.savedPhotos()[0].edits == expected else {
                 throw Failure("A crop is lost when its original goes away")
             }
             try FileManager.default.moveItem(at: away, to: url)
@@ -365,6 +362,9 @@ import SQLite3
         try waitFor("Switching collections did not try to save the crop") { lib.current == photos[1].id && lib.error != nil }
         guard chmod(folder.path, 0o755) == 0 else { throw Failure("Cannot restore the project folder") }
         lib.cancelPresentation()
+        guard lib.saveFailure != nil else { throw Failure("Escape lost the crop") }
+        lib.retrySave()
+        let earlier = lib.photos[0].edits
         lib.scope = .all
         lib.select(photos[0])
         if next != "retry" {
@@ -372,13 +372,13 @@ import SQLite3
             expected = lib.cropEdits
             lib.send(.finishTool)
             turn()
-            guard try lib.catalogue.load()[0].edits == expected else { throw Failure("The newer crop wasn’t saved") }
+            guard try lib.catalogue.savedPhotos()[0].edits == expected else { throw Failure("The newer crop wasn’t saved") }
             if next == "undo" {
                 undo.undo()
-                expected = photos[0].edits
+                expected = earlier
             }
         }
-        guard requestQuit(Projects(library: lib)), try lib.catalogue.load()[0].edits == expected else {
+        guard requestQuit(Projects(library: lib)), try lib.catalogue.savedPhotos()[0].edits == expected else {
             throw Failure("Quit saved the wrong crop after switching collections: \(next)")
         }
     }
@@ -393,18 +393,22 @@ import SQLite3
         undo.undo()
         turn()
         let expected = lib.cropEdits
+        _ = try lib.catalogue.afterSaves()
         var writer: OpaquePointer?
         defer { sqlite3_close(writer) }
         guard undo.canRedo, sqlite3_open(root.appending(path: "Walk failed/Catalogue/Shoot.flowstate").path, &writer) == SQLITE_OK,
               sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot lock the catalogue") }
-        let saved = lib.keepTool()
-        guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
-        guard !saved, undo.canRedo, lib.cropEdits == expected else { throw Failure("A crop that could not be saved takes Redo away") }
-        lib.cancelPresentation()
-        guard lib.keepTool(), lib.photos[0].edits == expected else { throw Failure("Save the crop again") }
-        turn()
+        // Accepting the crop is a new edit. Its Undo must already work
+        // before either the refusal or the next window event arrives.
+        guard lib.keepTool(), !undo.canRedo, lib.photos[0].edits == expected else { throw Failure("Crop was not accepted") }
         undo.undo()
-        guard lib.photos[0].edits == photos[0].edits else { throw Failure("Undo the crop after saving it again") }
+        guard undo.canRedo, lib.photos[0].edits == photos[0].edits else { throw Failure("Undo waited for the crop") }
+        try waitFor("No refusal for the crop") { lib.saveFailure != nil }
+        guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else { throw Failure("Cannot unlock the catalogue") }
+        lib.retrySave()
+        guard try lib.catalogue.savedPhotos()[0].edits == photos[0].edits, undo.canRedo else { throw Failure("Retry lost Undo or Redo") }
+        undo.redo()
+        guard try lib.catalogue.savedPhotos()[0].edits == expected else { throw Failure("Redo after retry lost the crop") }
         return true
     }
 
@@ -492,7 +496,7 @@ import SQLite3
         guard photo.uprightSize.width == 480 else { throw Failure("Expected a temporary replacement") }
         lib.startMonitoring()
         defer { lib.stopMonitoring() }
-        guard try lib.catalogue.load().allSatisfy(\.needsOrientation) else { throw Failure("A header alone was saved") }
+        guard try lib.catalogue.savedPhotos().allSatisfy(\.needsOrientation) else { throw Failure("A header alone was saved") }
         try run {
             if export {
                 let batch = try await lib.viewer.prepareExport([photo], catalogue: lib.photos, folder: root, options: ExportOptions())
@@ -503,7 +507,7 @@ import SQLite3
             }
         }
         turn()
-        guard try lib.catalogue.load().allSatisfy({ !$0.needsOrientation && $0.uprightSize.width == 320 }) else {
+        guard try lib.catalogue.savedPhotos().allSatisfy({ !$0.needsOrientation && $0.uprightSize.width == 320 }) else {
             throw Failure("Reopening lost the verified orientation")
         }
         return true
@@ -550,7 +554,7 @@ import SQLite3
             else { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4)) }
             guard lib.photos[1].needsOrientation == (name == "unreadable") else { throw Failure("The \(name) original was not read") }
             lib.change([photos[1].id]) { $0.rating = 4 }
-            guard try catalogue.load()[1].needsOrientation else { throw Failure("The catalogue keeps what the \(name) original says") }
+            guard try catalogue.savedPhotos()[1].needsOrientation else { throw Failure("The catalogue keeps what the \(name) original says") }
             lib.showOriginalIssues([url: .changed])
             RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
             guard lib.photos[1].needsOrientation else { throw Failure("An original that is \(name) says which way up its photo is") }

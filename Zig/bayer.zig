@@ -328,7 +328,8 @@ fn greenStrip(levels: Levels, frame: *const Frame, begin: usize, end: usize, sta
                 const v = Axis.init(rows[1][x], rows[3][x], @as(i32, rows[0][x]) + rows[4][x]);
                 const interior = x >= 2 and y >= 2 and x + 2 < width and y + 2 < height;
                 const n = if (y & 1 == 0) neutral[0] else neutral[2];
-                const green = if ((levels.relative or levels.edge_green) and interior and c != levels.white) green: {
+                // Colour curvature cannot recover detail in four clipped greens.
+                const green = if (h.greens + v.greens == 4 * levels.white) 65535 else if ((levels.relative or levels.edge_green) and interior and c != levels.white) green: {
                     const code = if (pooled and x >= 4 and x + 4 < width)
                         cache.twice(levels, noise, x - start, y)
                     else if (x == pending_x)
@@ -1184,6 +1185,18 @@ test "Q3 direction weights preserve the centre estimates on both Bayer phases" {
     }
 }
 
+test "four saturated green neighbours keep green at white over a darker red site" {
+    var raw: [64]u16 = @splat(65535);
+    const centre = 4 * 8 + 4;
+    raw[centre] = 58000;
+    var out: [64][3]u16 = undefined;
+    try rggb(&raw, 8, 8, &out, @splat(1), 0, 65535);
+    try std.testing.expectEqual(65535, out[centre][1]);
+    raw[centre + 1] -= 1;
+    try rggb(&raw, 8, 8, &out, @splat(1), 0, 65535);
+    try std.testing.expect(out[centre][1] < 65535);
+}
+
 test "full-scale Bayer neighbours preserve a white patch including the mirrored border" {
     const white: [64]u16 = @splat(65535);
     var out: [64][3]u16 = undefined;
@@ -1288,6 +1301,10 @@ fn compareMetal(width: usize, height: usize) !void {
                 else => (i * 1543 + i / width * 75) % white,
             });
         }
+        if (width >= 5 and height >= 5) {
+            const i = 2 * width + 2;
+            for ([_]usize{ i - width, i + width, i - 1, i + 1 }) |j| raw[j] = @intCast(white);
+        }
         for ([_]DirectionMode{ .local, .shared }) |mode| {
             const frame = Frame{
                 .levels = levels,
@@ -1304,6 +1321,10 @@ fn compareMetal(width: usize, height: usize) !void {
             var gpu = frame;
             gpu.output = output;
             try reconstructMetal(&gpu);
+            if (width >= 5 and height >= 5) {
+                try std.testing.expectEqual(65535, reference[2 * width + 2][1]);
+                try std.testing.expectEqual(65535, output[2 * width + 2][1]);
+            }
             for (reference, output, 0..) |expected, actual, i| {
                 const measured = (i % width & 1) + (i / width & 1);
                 try std.testing.expectEqual(expected[measured], actual[measured]);

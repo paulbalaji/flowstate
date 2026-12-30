@@ -62,9 +62,11 @@ struct UnfinishedWork {
         guard let library = projects?.library else { return .terminateNow }
         let request = UUID()
         pending = request
+        // Either question can take the mouse release, even if the user keeps the project open.
+        library.releaseDrag()
+        library.masks.stopPicking()
         guard let job = library.job, let work = library.unfinished, work.left > 0 else {
-            defer { pending = nil }
-            return save(library) ? .terminateNow : .terminateCancel
+            return save(library, request)
         }
         if !job.isCancelled, !ask(work.question) {
             pending = nil
@@ -78,11 +80,36 @@ struct UnfinishedWork {
         return .terminateLater
     }
 
-    private func save(_ library: Library) -> Bool {
-        if library.keepEverything() { return true }
+    private var draining = false
+
+    private func save(_ library: Library, _ request: UUID) -> NSApplication.TerminateReply {
+        guard library.saveFailure == nil, library.keepEverything() else {
+            defer { pending = nil }
+            return confirmLoss(library) ? .terminateNow : .terminateCancel
+        }
+        let saves = library.catalogue.saves
+        guard saves.running else { pending = nil; return .terminateNow }
+        draining = true
+        let sealed = saves.sealed
+        saves.sealed = true
+        func reply(_ completed: Bool) {
+            guard pending == request else { return }
+            let quit = completed && library.saveFailure == nil || confirmLoss(library)
+            saves.sealed = sealed
+            draining = false
+            pending = nil
+            end(quit)
+        }
+        Task { try? await saves.drain(); reply(true) }
+        Task { try? await Task.sleep(for: limit); reply(false) }
+        return .terminateLater
+    }
+
+    private func confirmLoss(_ library: Library) -> Bool {
         let question = NSAlert()
         question.messageText = "Couldn’t save the project"
-        question.informativeText = "Reconnect the drive, check free space and write permissions, or close any other copy of the project. Then try again. If you quit now, you’ll lose your unsaved edits."
+        let reason = library.error ?? "Saving hasn’t finished. Check the project drive and try again."
+        question.informativeText = reason + " If you quit now, you’ll lose your unsaved edits."
         question.addButton(withTitle: "Keep Open").keyEquivalent = "\r"
         question.addButton(withTitle: "Quit Without Saving").hasDestructiveAction = true
         // The alert takes the place of the save error. A released control still needs its retry button.
@@ -94,9 +121,9 @@ struct UnfinishedWork {
 
     private func finish(_ request: UUID) {
         // A cancelled quit can leave the earlier timeout running during a later request.
-        guard pending == request else { return }
-        let saved = projects?.library.map { save($0) } ?? true
-        pending = nil
-        end(saved)
+        guard pending == request, !draining else { return }
+        guard let library = projects?.library else { pending = nil; end(true); return }
+        let result = save(library, request)
+        if result != .terminateLater { end(result == .terminateNow) }
     }
 }

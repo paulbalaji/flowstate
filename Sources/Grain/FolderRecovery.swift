@@ -102,6 +102,7 @@ package enum FolderRecovery {
         var indices = [Content: Int]()
         var wanted = Set<Content>()
         var unfinished = [String: [Photo]]()
+        var rewrites = [String: [Photo]]()
         var formats = Set<String>()
         for photo in selection {
             try Task.checkCancellation()
@@ -113,11 +114,18 @@ package enum FolderRecovery {
             source.group = index
             do {
                 if let stamp = try FileStamp(photo.url) {
-                    source.online = try stamp == photo.pendingStamp || digest(photo.url, stamp) == photo.digest
+                    if stamp == photo.pendingStamp { source.online = true }
+                    else {
+                        let actual = try digest(photo.url, stamp)
+                        source.online = try actual == photo.digest || stamp.matchingOriginal(photo.url, among: [photo], actual: actual) != nil
+                    }
                 }
                 if !source.online {
                     if photo.needsDetails { unfinished[photo.name, default: []].append(photo) }
-                    else { wanted.insert(key) }
+                    else {
+                        wanted.insert(key)
+                        if photo.canRecogniseRewrite { rewrites[photo.name.lowercased(), default: []].append(photo) }
+                    }
                     formats.insert(photo.format)
                 }
             } catch {
@@ -146,6 +154,10 @@ package enum FolderRecovery {
                 if !wanted.isEmpty {
                     let key = Content(digest: try digest(url, stamp), format: format)
                     if wanted.contains(key) { matches.append(key) }
+                    else if let same = rewrites[url.lastPathComponent.lowercased()],
+                            let photo = try stamp.matchingOriginal(url, among: same, actual: key.digest) {
+                        matches.append(Content(digest: photo.digest, format: format))
+                    }
                 }
                 guard matches.count == 1, let match = matches.first, let index = indices[match] else {
                     for match in matches {

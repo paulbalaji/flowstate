@@ -44,7 +44,7 @@ extension Library {
 
     private func setTrackedFolders(_ roots: [URL]) {
         do {
-            try catalogue.saveTrackedFolders(roots)
+            try catalogue.saves.submit("the tracked folders") { try $0.saveTrackedFolders(roots) }
             trackedFolders = roots
             newPhotos = []
             possibleMoves = []

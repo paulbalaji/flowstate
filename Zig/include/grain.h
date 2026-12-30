@@ -194,9 +194,9 @@ const char *sg_preset_unavailable_profile(const sg_preset *preset);
 // zero is an explicit reset. Omitted settings retain their default values.
 const char *sg_preset_key(const sg_preset *preset, bool applied, size_t index);
 void sg_preset_release(sg_preset *preset);
-// Borrowed packet (size zero if absent), then an owned copy with embedded XMP.
+
+// Borrowed XMP packet, or NULL when absent or unreadable.
 const uint8_t *sg_dng_packet(const uint8_t *bytes, size_t len, size_t *size);
-uint8_t *sg_dng_embed(const uint8_t *bytes, size_t len, const uint8_t *xml, size_t n, size_t *size);
 
 // Upright opaque ProPhoto RGBA16. Supply output dimensions from
 // sg_develop_size and space for width * height * 4 codes. Exposure and
@@ -319,13 +319,11 @@ int32_t sg_rgb_reduce(const void *context,
                       bool (*read)(const void *context, size_t first, size_t rows, uint16_t *pixels),
                       size_t width, size_t height, uint16_t *out, size_t out_width, size_t out_height);
 
-// Pass NULL first. If false, check the model in the file header.
-bool sg_raw_import(const char *format, const uint8_t *bytes, size_t len);
 // Check the camera layout behind an embedded preview without decoding pixels.
 int32_t sg_raw_check(const uint8_t *bytes, size_t len);
 // A recognised RAW with invalid storage or an incomplete picture.
 bool sg_raw_damaged(const uint8_t *bytes, size_t len);
-bool sg_dng_digest(const uint8_t *bytes, size_t len, uint8_t out[32]);
+bool sg_dng_digest(const uint8_t *bytes, size_t len, bool check_clock, uint8_t out[32]);
 
 bool sg_r6_dimensions(const uint8_t *bytes, size_t len, size_t *width, size_t *height);
 const char *sg_iphone_profile_model(const uint8_t *bytes, size_t len);

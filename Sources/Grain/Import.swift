@@ -26,26 +26,15 @@ extension Imaging {
     package static let extensions = raw + ["jpg", "jpeg", "heic", "png", "tif", "tiff"]
 
     package func files(in roots: [URL], found: (@Sendable (Int) -> Void)? = nil) throws -> [URL] {
-        try contents(of: roots, importing: false, found: found).photos
-    }
-
-    static func offeredForImport(_ url: URL) -> Bool {
-        let ext = url.pathExtension
-        if sg_raw_import(ext, nil, 0) { return true }
-        // The Model field is in the first TIFF directory, before the preview.
-        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-              let file = try? FileHandle(forReadingFrom: url) else { return false }
-        defer { try? file.close() }
-        guard let header = try? file.read(upToCount: 64 << 10) else { return false }
-        return header.withUnsafeBytes { sg_raw_import(ext, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+        try contents(of: roots, found: found).photos
     }
 
     /// The photos, and the files that Import leaves alone, such as videos.
-    package func contents(of roots: [URL], importing: Bool = true, found: (@Sendable (Int) -> Void)? = nil) throws -> (photos: [URL], others: [URL]) {
+    package func contents(of roots: [URL], found: (@Sendable (Int) -> Void)? = nil) throws -> (photos: [URL], others: [URL]) {
         var paths = Set<URL>(), others = Set<URL>()
         let manager = FileManager.default
         func insert(_ url: URL) {
-            if Self.extensions.contains(url.pathExtension.lowercased()), !importing || Self.offeredForImport(url) {
+            if Self.extensions.contains(url.pathExtension.lowercased()) {
                 paths.insert(url.standardizedFileURL.resolvingSymlinksInPath())
                 if paths.count.isMultiple(of: 250) { found?(paths.count) }
             } else { others.insert(url.standardizedFileURL.resolvingSymlinksInPath()) }
@@ -391,9 +380,6 @@ extension Imaging {
         var photo = Self.details(input, properties: properties, digest: digest, photographer: photographer, correctable: corrections?.adjustable == true,
                                  width: image.width, height: image.height)
         photo.dngDigest = Self.dngDigest(input, bytes)
-        if photo.isRaw, let corrected = LightroomCopy.correctedTime(photo, bytes) {
-            photo.takeCorrection(corrected, from: bytes)
-        }
         photo.picture = Picture(image)?.signature
         let preview = !useEmbedded ? (photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)) : Self.key(photo, "embedded")
         if let file = file(preview) {
@@ -404,6 +390,16 @@ extension Imaging {
         photo.requiresLensWarp = corrections?.required ?? false
         if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
         return photo
+    }
+
+    // Read the same fields as Add from the bytes being verified, never
+    // from a path that may have changed since the read.
+    static func details(_ input: URL, bytes: Data) -> Photo? {
+        autoreleasepool {
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, referenceOptions(input)),
+                  let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+            return details(input, properties: properties, digest: "", photographer: "", correctable: false, width: 0, height: 0)
+        }
     }
 
     static func details(_ input: URL, properties: [CFString: Any], digest: String,
@@ -751,7 +747,8 @@ package actor ImportBatch {
 
     private func names(_ groups: [[URL]], in folder: URL, progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> [String] {
         let sensitive = (try? folder.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames) == true
-        func key(_ name: String) -> String { sensitive ? name : name.folding(options: .caseInsensitive, locale: nil) }
+        // The helpers below use their isolated batch. Capturing self as well gives Swift 6.2 two isolated parameters.
+        @Sendable func key(_ name: String) -> String { sensitive ? name : name.folding(options: .caseInsensitive, locale: nil) }
         // A disconnected destination reports its own failure during transfer.
         // Never prevent the other drive from receiving the files.
         let entries = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
@@ -766,7 +763,7 @@ package actor ImportBatch {
         // Index each numbered copy once. A retry of a whole shoot must
         // not walk all earlier numbers for every file on the card.
         var copies = [String: [String: Set<String>]]()
-        func index(_ base: String, isolation: isolated ImportBatch) async throws -> [String: Set<String>]? {
+        func index(_ base: String, on batch: isolated ImportBatch) async throws -> [String: Set<String>]? {
             guard let stems = earlier[base] else { return nil }
             if let known = copies[base] { return known }
             var result = [String: Set<String>]()
@@ -774,7 +771,7 @@ package actor ImportBatch {
                 for name in existing[stem] ?? [] where Imaging.extensions.contains((name as NSString).pathExtension.lowercased()) {
                     try Task.checkCancellation()
                     let target = folder.appending(component: name)
-                    guard let stamp = try? FileStamp(target), let hash = try? await digest(target, stamp: stamp) else { continue }
+                    guard let stamp = try? FileStamp(target), let hash = try? await batch.digest(target, stamp: stamp) else { continue }
                     result[hash, default: []].insert(stem)
                 }
             }
@@ -783,12 +780,12 @@ package actor ImportBatch {
         }
         // Reuse partial families only if an original matches and no
         // other selected member conflicts, including the sidecar.
-        func reuse(_ files: [URL], stem: String, isolation: isolated ImportBatch) async throws -> String? {
-            guard let indexed = try await index(stem, isolation: isolation) else { return nil }
+        func reuse(_ files: [URL], stem: String, on batch: isolated ImportBatch) async throws -> String? {
+            guard let indexed = try await index(stem, on: batch) else { return nil }
             var candidates = Set<String>()
             for file in files where file.pathExtension.lowercased() != "xmp" {
                 guard let stamp = try await FileStamp.read(file),
-                      let matches = indexed[try await digest(file, stamp: stamp)] else { continue }
+                      let matches = indexed[try await batch.digest(file, stamp: stamp)] else { continue }
                 candidates.formUnion(matches)
             }
             for candidate in candidates.sorted() {
@@ -800,7 +797,7 @@ package actor ImportBatch {
                     let target = folder.appending(component: name)
                     guard let src = try await FileStamp.read(file), let dst = try FileStamp(target),
                           src.identity != dst.identity, src.size == dst.size,
-                          try await digest(file, stamp: src) == digest(target, stamp: dst) else {
+                          try await batch.digest(file, stamp: src) == batch.digest(target, stamp: dst) else {
                         conflict = true
                         break
                     }
@@ -822,7 +819,7 @@ package actor ImportBatch {
                 checked += 1
                 await progress(checked, total)
             }
-            if let name = try? await reuse(groups[i], stem: key(stems[i]), isolation: self) { stems[i] = name }
+            if let name = try? await reuse(groups[i], stem: key(stems[i]), on: self) { stems[i] = name }
             else { fresh.append(i) }
         }
         let inputs = fresh.map { fields.put(key(stems[$0])) }
@@ -943,8 +940,11 @@ package actor ImportBatch {
                           flush: @Sendable (Int32) throws -> Void = Imaging.flush, afterWrite: () -> Void = {}) async throws -> Original? {
         if let unavailable { throw Failure(unavailable) }
         if let expected = known[PathKey(url.path)] {
-            guard digest == expected else {
-                throw Failure("The original at this path has changed. Existing edits were preserved.")
+            if digest != expected {
+                guard let photo = originals[expected]?.first(where: { $0.id == PathKey(url.path) }),
+                      try await source.identity(url, of: photo, digest: digest).verified else {
+                    throw Failure("The original at this path has changed. Existing edits were preserved.")
+                }
             }
             if destination == nil { return nil }
         }
