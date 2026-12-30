@@ -3106,7 +3106,7 @@ private struct LateField: View {
     copy.edits.crop = .square
     let stage = try Stage(base.appending(path: "Project"), photo: first, others: [raw, copy]), lib = stage.lib
     defer { stage.close(); lib.previousExport = nil }
-    lib.selected = [raw.id, copy.id]
+    lib.selected = [raw.id]
     func names() throws -> [String] { try manager.contentsOfDirectory(atPath: folder.path).sorted() }
     var options = ExportOptions()
     (options.format, options.conflict) = (.raw, .replace)
@@ -3121,6 +3121,27 @@ private struct LateField: View {
         try stage.click(Page.export.rawValue)
         try waitFor("Export does not offer the last folder: \(stage.spoken.texts)") { stage.spoken.texts.contains(folder.folderLabel) }
     }
+    // Offscreen windows on macOS 26 can lose mouse clicks after Replace.
+    // Use the same buttons through VoiceOver there.
+    func press(_ name: String) throws {
+        try waitFor("\(name) is not ready: \(stage.spoken.texts)") {
+            stage.spoken.all().contains { stage.spoken.label($0) == name && $0.value(forKey: "accessibilityEnabled") as? Bool == true }
+        }
+        if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 { try stage.spoken.press(name) }
+        else { try stage.click(name) }
+    }
+    func review(_ title: String) throws {
+        try press(title)
+        try waitFor("\(title) did not open") { lib.sheet == .export && lib.exportSummary?.title == title && stage.spoken.frame("Done").width > 0 }
+        try press("Done")
+        try waitFor("\(title) did not close") { lib.sheet == nil }
+    }
+    func send(_ name: String) throws {
+        try open()
+        try press(name)
+        try waitFor("Export did not start: \(stage.spoken.texts) \(lib.error ?? "")") { lib.sheet == nil }
+        try waitFor("Export did not finish") { lib.job == nil }
+    }
     let unknown = folder.appending(path: "raw.CR3")
     try Data([2]).write(to: unknown)
     try open()
@@ -3131,15 +3152,16 @@ private struct LateField: View {
     guard lib.sheet == nil, try names() == ["raw.CR3"], try Data(contentsOf: unknown) == Data([2]) else {
         throw Failure("Escape changed the unknown RAW")
     }
+    try send("Export 1 photo")
+    guard lib.exportSummary?.details == ["raw.CR3 · Unrecognised RAW left in place. Choose Number to keep both."],
+          try names() == ["raw.CR3"], try Data(contentsOf: unknown) == Data([2]) else {
+        throw Failure("Replace did not protect and explain the unknown RAW: \(lib.exportSummary?.details ?? [])")
+    }
+    try review("Nothing exported")
     try manager.removeItem(at: unknown)
 
-    try open()
-    try waitFor("Export is not ready: \(stage.spoken.texts)") {
-        stage.spoken.all().contains { stage.spoken.label($0) == "Export 2 photos" && $0.value(forKey: "accessibilityEnabled") as? Bool == true }
-    }
-    try stage.click("Export 2 photos")
-    try waitFor("Export did not start: \(stage.spoken.texts) \(lib.error ?? "")") { lib.sheet == nil }
-    try waitFor("Export did not finish") { lib.job == nil }
+    lib.selected = [raw.id, copy.id]
+    try send("Export 2 photos")
     guard try names() == ["raw-2.CR3", "raw.CR3"],
           try Data(contentsOf: folder.appending(path: "raw.CR3")) == bytes,
           try Data(contentsOf: folder.appending(path: "raw-2.CR3")) == bytes,
@@ -3147,26 +3169,24 @@ private struct LateField: View {
 
     let plain = base.appending(path: "Plain", directoryHint: .isDirectory)
     try manager.createDirectory(at: plain, withIntermediateDirectories: true)
-    try bytes.write(to: plain.appending(path: "raw.CR3"))
+    try manager.moveItem(at: folder.appending(path: "raw.CR3"), to: plain.appending(path: "raw.CR3"))
     var batch: Result<DeliveryBatch, Error>?
     Task {
-        do { batch = .success(try await lib.worker.prepareExport([raw], catalogue: lib.photos, folder: plain, options: options) { _ in throw Failure("No Trash") }) }
-        catch { batch = .failure(error) }
+        do {
+            let ready = try await lib.worker.prepareExport([raw], catalogue: lib.photos, folder: plain, options: options,
+                                                            journal: Catalogue.Journal(lib.catalogue)) { _ in throw Failure("No Trash") }
+            batch = .success(ready)
+        } catch { batch = .failure(error) }
     }
     try waitFor("No plan for a plain RAW") { batch != nil }
     if let ready = try batch?.get() { lib.export(ready) }
-    try waitFor("Export does not ask before replacing") { stage.spoken.contains("Replace") }
-    // On macOS 26 this click is lost in a window that nobody sees, for a reason not found yet. A real mouse on a window
-    // on the screen reached the button there, so VoiceOver's press stands in for it.
-    if ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26 { try stage.spoken.press("Replace") } else { try stage.click("Replace") }
+    try press("Replace")
     try waitFor("The plain RAW did not finish") { lib.job == nil && lib.replacement == nil }
     guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == ["Replaced · raw.CR3 · Previous file kept as raw-2.CR3."],
           try manager.contentsOfDirectory(atPath: plain.path).sorted() == ["raw-2.CR3", "raw.CR3"] else {
         throw Failure("A plain RAW reads \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
-    try stage.click("Exported")
-    try waitFor("Exported did not open") { lib.sheet == .export && stage.spoken.frame("Done").width > 0 }
-    try stage.click("Done")
+    try review("Exported")
     return true
 }
 
