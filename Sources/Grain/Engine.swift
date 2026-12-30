@@ -212,6 +212,7 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     package var estimatedColour: Bool { sg_raw_estimated(handle) }
+    package var estimatedWhiteBalance: Bool { sg_raw_estimated_white(handle) }
 
     package var asShotWhite: WhiteBalance { WhiteBalance(asShot.temperature, asShot.tint) }
 

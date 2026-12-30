@@ -58,7 +58,7 @@ pub const Identity = struct {
     levels: Levels,
     rotation: Rotation,
     prime: ?u16,
-    neutral: [3]f64,
+    neutral: ?[3]f64,
 };
 
 fn short(bytes: []const u8, index: usize) u16 {
@@ -152,7 +152,7 @@ pub fn read(boxes: cr3.Container) Identity {
     return .{
         .calibrated = calibrated,
         .prime = if (calibrated) calibratedPrime(exif, maker, boxes.lens) catch null else null,
-        .neutral = neutral orelse @splat(1),
+        .neutral = neutral,
         // A zero pedestal requests measurement from masked sensor sites.
         .levels = levels orelse .{ .iso = iso, .black = 0, .white = 16383 },
         .rotation = orientation orelse .none,
@@ -247,7 +247,7 @@ test "CR3 v33 normalises individual black levels in RGGB order" {
     try std.testing.expectError(error.UnsupportedLevels, sensorLevels(bytes, 100));
 }
 
-test "CR3 missing maker records keep the sensor and a neutral estimated start" {
+test "CR3 missing maker records leave As Shot for estimation" {
     const file = read(.{
         .layout = .{ .masked = 0, .sensor_width = 80, .sensor_height = 64, .left = 0, .top = 0, .width = 80, .height = 64 },
         .compressed = false,
@@ -262,7 +262,7 @@ test "CR3 missing maker records keep the sensor and a neutral estimated start" {
         .raw = "",
     });
     try std.testing.expect(!file.calibrated);
-    try std.testing.expectEqual([3]f64{ 1, 1, 1 }, file.neutral);
+    try std.testing.expect(file.neutral == null);
     try std.testing.expectEqual(16383, file.levels.white);
     try std.testing.expectEqual(.none, file.rotation);
 }

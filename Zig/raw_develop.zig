@@ -262,16 +262,17 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         const w, const h = input.rotation.size(input.w, input.h);
         frame.* = .{
             .model = .cr2,
+            .estimated_start = input.neutral == null,
             .estimated_profile = true,
             .iso = input.iso,
             .rotation = input.rotation,
             .width = w,
             .height = h,
-            .neutral = input.neutral,
+            .neutral = input.neutral orelse (canon.daylight(measured.all_sensors) catch return 4),
             .baseline = 0,
         };
         frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
-        frame.noise = canon.general(allocator, input, frame.colour.storage) catch |err| {
+        frame.noise = canon.general(allocator, input, frame.neutral, frame.colour.storage) catch |err| {
             if (err == error.UnsupportedJpeg and input.mosaic == null) return 16;
             return cameraFailure(err, 5);
         };
@@ -310,6 +311,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         frame.* = .{
             .model = if (general) .cr3 else .{ .r6 = .{ .cal = cal, .geometry = file.geometry } },
             .estimated_profile = general,
+            .estimated_start = cal.estimated_white,
             .iso = cal.levels.iso,
             .rotation = cal.rotation,
             .width = w,
@@ -530,6 +532,9 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         sg_raw_release(frame);
         return status;
     }
+    if (sg_raw_estimated_white(frame)) {
+        frame.neutral = canon.estimateWhite(frame.pixels(frame.colour), frame.sensorWidth(), frame.neutral);
+    }
     const calibration = measured.cameras.get(frame.model);
     if (frame.noise == null) {
         const calibrated = switch (frame.model) {
@@ -613,6 +618,10 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
 
 pub export fn sg_raw_estimated(frame: *const Prepared) bool {
     return frame.estimated_start or frame.estimated_profile;
+}
+
+pub export fn sg_raw_estimated_white(frame: *const Prepared) bool {
+    return frame.estimated_start and (frame.model == .cr2 or frame.model == .cr3);
 }
 
 pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {

@@ -157,7 +157,7 @@ pub fn primary(allocator: std.mem.Allocator, input: cr2.General) ![]u16 {
     return raw;
 }
 
-pub fn general(allocator: std.mem.Allocator, input: cr2.General, pixels: []Camera) !?raw_noise.Model {
+pub fn general(allocator: std.mem.Allocator, input: cr2.General, neutral: [3]f64, pixels: []Camera) !?raw_noise.Model {
     const mosaic = input.mosaic orelse {
         const full = if (pixels.len == input.stride * input.rows) pixels else try allocator.alloc(Camera, input.stride * input.rows);
         defer if (full.ptr != pixels.ptr) allocator.free(full);
@@ -184,9 +184,55 @@ pub fn general(allocator: std.mem.Allocator, input: cr2.General, pixels: []Camer
     }
     const rgb = if (pixels.len == active.len) pixels else try allocator.alloc(Camera, active.len);
     defer if (rgb.ptr != pixels.ptr) allocator.free(rgb);
-    try @import("bayer.zig").rggb(active, w, h, rgb, input.neutral, black, white);
+    try @import("bayer.zig").rggb(active, w, h, rgb, neutral, black, white);
     if (rgb.ptr != pixels.ptr) {
         for (0..input.h) |y| @memcpy(pixels[y * input.w ..][0..input.w], rgb[(dy + y) * w + dx ..][0..input.w]);
     }
     return if (input.iso >= raw_noise.minimum_measured_iso) raw_noise.measure(active, rgb, w, black, white) else null;
+}
+
+// Interpolate with the profile's daylight neutral until the whole image
+// is available. A black or clipped frame has no better information.
+pub fn daylight(p: @import("dcp.zig").Profile) ![3]f64 {
+    const white = try @import("dcp_neutral.zig").neutralFromXY(p, .{ 0.3127, 0.3290 });
+    return @import("dcp_matrix.zig").cameraWhite(white);
+}
+
+pub fn estimateWhite(pixels: []const Camera, width: usize, seed: [3]f64) [3]f64 {
+    const height = pixels.len / width;
+    const step = @max(1, @max(width, height) / 256);
+    var red: f64 = 0;
+    var blue: f64 = 0;
+    var count: usize = 0;
+    var y: usize = step / 2;
+    while (y < height) : (y += step) {
+        var x: usize = step / 2;
+        while (x < width) : (x += step) {
+            const r, const g, const b = pixels[y * width + x];
+            if (@min(r, g, b) < 256 or @max(r, g, b) >= 64000) continue;
+            // Give each usable patch the same vote. Exclude strong colours
+            // outside the range of plausible sensor responses to grey.
+            const green: f64 = @floatFromInt(g);
+            const rr = @as(f64, @floatFromInt(r)) / green;
+            const bb = @as(f64, @floatFromInt(b)) / green;
+            if (rr < 0.25 or rr > 1 or bb < 0.25 or bb > 1) continue;
+            red += rr;
+            blue += bb;
+            count += 1;
+        }
+    }
+    if (count == 0) return seed;
+    const n: f64 = @floatFromInt(count);
+    return .{ red / n, 1, blue / n };
+}
+
+test "Canon missing As Shot estimates grey from the picture and skips clipped and dark sites" {
+    const profiles = @import("camera_profiles.zig");
+    const samples = [_]Camera{ .{ 100, 100, 100 }, .{ 4000, 8000, 6000 }, .{ 65535, 65535, 65535 }, .{ 5000, 1000, 500 } };
+    for ([_]@import("dcp.zig").Profile{ profiles.cr3, profiles.all_sensors }) |p| {
+        const seed = try daylight(p);
+        try std.testing.expect(seed[0] < 1 and seed[1] == 1 and seed[2] < 1);
+        try std.testing.expectEqual([3]f64{ 0.5, 1, 0.75 }, estimateWhite(&samples, 2, seed));
+        try std.testing.expectEqual(seed, estimateWhite(samples[2..], 2, seed));
+    }
 }

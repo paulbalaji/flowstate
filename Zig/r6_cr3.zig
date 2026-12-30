@@ -27,11 +27,13 @@ pub fn fromContainer(boxes: container.Container) !Frame {
         error.InvalidQuantiser => return err,
         else => return error.DamagedFile,
     };
-    const measured = if (camera.calibrated) calibration(camera.levels, camera.neutral, std.mem.bytesAsSlice(u16, boxes.color)) catch null else null;
+    const neutral = camera.neutral orelse try @import("canon_frame.zig").daylight(@import("camera_profiles.zig").cr3);
+    const measured = if (camera.calibrated) calibration(camera.levels, neutral, std.mem.bytesAsSlice(u16, boxes.color)) catch null else null;
     var cal = measured orelse return .{
         .general = boxes.layout,
         .cal = .{
-            .neutral = camera.neutral,
+            .neutral = neutral,
+            .estimated_white = camera.neutral == null,
             .levels = camera.levels,
             .rotation = camera.rotation,
             .baseline = if (container.highlightPriority(boxes.cmt3)) 1 else 0,

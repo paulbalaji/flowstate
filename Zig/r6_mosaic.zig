@@ -93,6 +93,7 @@ pub const Calibration = struct {
     levels: Levels,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     neutral: [3]f64,
+    estimated_white: bool = false,
     diagonal: [3]f64,
     baseline: f64,
     signature: [:0]const u8,
