@@ -27,7 +27,7 @@ import SwiftUI
     private(set) var pixels: [UInt8]
 
     init(_ view: some View, on backdrop: Color = .well) throws {
-        let renderer = ImageRenderer(content: view.background(backdrop).environment(\.colorScheme, .dark).modifier(CheckAppearance()))
+        let renderer = ImageRenderer(content: view.background(backdrop).environment(\.colorScheme, .dark).modifier(ChosenAppearance()))
         renderer.scale = 2
         guard let image = renderer.cgImage else { throw Failure("Nothing was drawn") }
         try self.init(image)

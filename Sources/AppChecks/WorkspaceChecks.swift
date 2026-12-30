@@ -93,10 +93,10 @@ private let longerChecks = [
         UserDefaults.standard.set(5, forKey: "canvasShade")
         UserDefaults.standard.synchronize()
         guard AppStorage(wrappedValue: "", marker).wrappedValue == root.lastPathComponent,
-              NSDictionary(contentsOf: root.appending(path: "Settings.plist"))?["canvasShade"] as? Int == 5, saved() == before else {
+              CFPreferencesCopyAppValue("canvasShade" as CFString, checkIdentifier(getpid()) as CFString) as? Int == 5, saved() == before else {
             throw Failure("A test run saves its settings in the user's")
         }
-        print("PASS a test run keeps its settings in its own folder")
+        print("PASS a test run has its own writable settings")
         if controls {
             Watchdog.shared.begin("Held controls")
             print(try checkHeldControls(root))
@@ -7583,7 +7583,7 @@ private final class CountedHost<Content: View>: NSHostingView<Content> {
 
     init(_ view: some View, in window: NSWindow) throws {
         _ = NSApplication.shared
-        let counted = CountedHost(rootView: view.modifier(CheckAppearance()))
+        let counted = CountedHost(rootView: view.modifier(ChosenAppearance()))
         (host, layouts) = (counted, { counted.layouts })
         self.window = window
         window.isReleasedWhenClosed = false
