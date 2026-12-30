@@ -401,6 +401,7 @@ Keep the tap order and separate rounding of products and sums. See the Apple Sil
 ## Zoom after a slider drag
 
 At Fit, Develop can keep opening the same original through a drag. Changing colour noise reduction or repairs invalidates the prepared frame. Moving to a different photo or revision cancels the work.
+At Fit the main photo waits briefly on navigation. An edit on that photo skips the wait and fade, even if an original check asks for fresh pixels during release.
 On release, an unmasked render with the same edits already has the final pixels for that size. Mask limits can change quality on release, so masked photos still get a fresh render.
 
 ## Sharing memory across photos (#140)

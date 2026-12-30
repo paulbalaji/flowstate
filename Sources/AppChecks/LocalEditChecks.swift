@@ -751,6 +751,12 @@ private let drawingSize = CGSize(width: 480, height: 320)
         if name == "Zoom" { try stage.key(6, "z") }
         if name == "Crop" { try stage.key(36, "\r") }
         try waitFor("No committed \(name)") { !lib.holdingDrag && lib.active?.edits != photo.edits && lib.workspace.zoom == 0 }
+        if name == "Exposure" {
+            // An original check can ask for fresh pixels just after the last drag.
+            try waitFor("Exposure release did not start refining Fit") { main.settlingFit }
+            lib.showOriginalIssues([:])
+            stage.spoken.host.layoutSubtreeIfNeeded()
+        }
         guard let saved = try db.savedPhotos().first(where: { $0.id == photo.id }), saved.edits == lib.active?.edits, draft == nil || saved.edits == draft?.edits else {
             throw Failure("\(name) did not save the last drag")
         }
@@ -759,6 +765,9 @@ private let drawingSize = CGSize(width: 480, height: 320)
             return try await viewer.canvas(saved, revision: 0)
         }
         try waitFor("Fit stayed reduced after \(name)") { try fit()?.width == reopened.width }
+        if name == "Exposure" || name == "Crop" {
+            guard main.settlingFit else { throw Failure("Fit waited for navigation after releasing \(name)") }
+        }
         guard let shown = try fit(), shown.height == reopened.height, try pixels(shown) == pixels(reopened.texture) else {
             throw Failure("Fit after \(name) differs from the reopened photo")
         }

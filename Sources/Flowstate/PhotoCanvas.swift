@@ -81,6 +81,7 @@ package final class PhotoSurface: NSView {
     private var live: CanvasFrame?
     private var edits: Edits?
     private var pending: (request: PhotoCanvas, settling: Bool)?
+    private(set) var settlingFit = false
     private var fadingFit: CanvasFrame?
     private var detailOpacity: Float = 1
     private var rendering: Task<Void, Never>?
@@ -119,6 +120,7 @@ package final class PhotoSurface: NSView {
     // One request in flight. Keep only the newest edit while it renders.
     // Keep the surface showing its last frame when an original check requests fresh pixels.
     func request(_ request: PhotoCanvas) {
+        let samePhoto = view?.picture.renderID == request.picture.renderID
         let refresh = view?.revision != request.revision
         let leaving = view?.previewing == true && !request.previewing
         // Releasing the pointer changes the requested quality even when
@@ -170,6 +172,10 @@ package final class PhotoSurface: NSView {
             cancelRefinement()
             Task { await view.engine.engine.invalidatePan() }
         }
+        // A revision or layout update can replace the release request. Keep
+        // the main Fit urgent for this edit, including one entered by key.
+        settlingFit = samePhoto && request.main && request.zoom == 0 && !request.scrubbing && !request.previewing &&
+            (settlingFit || released || leaving || edits != request.picture.edits)
         view = request
         clipping = request.clipping
         guard refresh || leaving || released || starting || edits != request.picture.edits else {
@@ -311,15 +317,16 @@ package final class PhotoSurface: NSView {
                 return
             }
             guard !ready.settled, !view.picture.isRaw || view.engine.hasEngineFrame(view.picture) else { return }
+            let afterEdit = view.main ? settlingFit : settling
             refining = Task(priority: view.main ? .userInitiated : .utility) { [weak self] in
                 do {
                     // Let navigation pass and give the main picture priority.
-                    if !settling || !view.main { try await Task.sleep(for: .milliseconds(view.main ? 120 : 600)) }
+                    if !afterEdit || !view.main { try await Task.sleep(for: .milliseconds(view.main ? 120 : 600)) }
                     let frame = try await view.engine.settledCanvas(view.picture, over: ready.frame, main: view.main)
                     guard let self, !Task.isCancelled else { return }
                     // The opening image fades out on presentation. Only blend
                     // here when the reduced frame was itself on screen.
-                    if let frame, !settling, self.view?.holdForRefinement != true {
+                    if let frame, !afterEdit, self.view?.holdForRefinement != true {
                         fadingFit = frame
                         try await blend()
                         fadingFit = nil

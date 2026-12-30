@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- At **Fit**, the photo sharpens sooner after an edit, even if flowstate checks the original as you let go.
 - Switching on **Follow edges** after painting no longer crashes flowstate on the next stroke or when you reopen **Masks**.
 - The mask overlay and pins stay visible while the full preview loads.
 - In **Glow**, Develop headings have as much room as in **Dark**.
