@@ -617,11 +617,11 @@ pub export fn sg_export_rgb(source: [*]const u8, count: usize, tiff: bool, displ
 }
 
 // Keep two strips so that every neighbourhood still reads the original
-// rows. Copy strip N only after N+1 has finished reading its last row.
+// rows. Copy strip N only after N+1 has finished reading its last two rows.
 pub fn bayerColour(pixels: [][3]u16, w: usize, sensor: @import("bayer_colour.zig").Sensor) !void {
     var plan = Plan{ .overwrites_source = true };
     const h = pixels.len / w;
-    const rows = (h + 31) / 32;
+    const rows = @max(2, (h + 31) / 32);
     plan.sizes[8] = w * rows * @sizeOf([3]u16);
     plan.sizes[9] = plan.sizes[8];
     var y: usize = 0;

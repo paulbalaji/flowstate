@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - If a save fails while you’re drawing, quitting and choosing **Keep Open** finishes the stroke so the next one starts separately.
 - **Replace** protects moved RAW originals after a clock correction or a supported DNG metadata edit. Checking an earlier export usually takes the same number of file reads in a large project as in a small one.
 - Bright white signs and lamps in RAW photos show fewer pink specks.
+- Fine patterns in RAW photos, such as woven cloth, wire mesh and branches against the sky, show fewer coloured specks.
 - **Replace** protects a linked original if its target folder moves after you confirm the export.
 - Projects with a damaged **After update** notice open without the notice.
 - A stalled read in Develop no longer holds up an export from another drive when there is enough memory for both.

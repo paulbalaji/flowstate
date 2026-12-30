@@ -8,6 +8,8 @@ Check samples first. A profile can hide a decoder fault.
 
 **All mosaics** go through [bayer.zig](../Zig/bayer.zig), which starts from Malvar, He and Cutler's linear interpolation (ICASSP 2004). On the Q3, ZR and R6 Mark III, lens corrections run on the sensor grid with its full margins. Crop and rotation come after them.
 
+After lens alignment, [Bayer colour reconstruction](../Zig/bayer_colour.zig) estimates colour relative to light across both phases of the mosaic. Where light reverses sharply along a row or column, it looks two pixels away because the nearest samples can share the same false colour. The estimate preserves each pixel’s light and weakens near strong colours and in noise. It needs a noise calibration. Linear and reduced RAW files skip this step.
+
 - **Leica Q3.** From ISO 100 to 500 neighbours share interpolation directions. An interpolation that knows about noise fades in from ISO 800 to 3200. A code of zero is a dead pixel only if the file lists the opcode for it. The repair looks further in the last eight columns, because some files have dense strips of zeros there.
 - **Ricoh GR III.** Green in smooth areas uses differences, green at edges uses ratios, because ratios amplify noise. The masked strip is read before the digital gain, so its black stops at 1024 even when the file says more.
 - **Canon EOS R6 Mark III.** The fringing correction comes from the CR3's own data, for any lens. Without a valid table there is none. Its scale constants in [r6_cr3.zig](../Zig/r6_cr3.zig) come from pairs of CR3 and DNG files.

@@ -17,17 +17,21 @@ pub const Sensor = extern struct {
     }
 };
 
+fn floatRGB(p: Pixel) RGB {
+    return @floatFromInt(@as(@Vector(3, u16), p));
+}
+
 // Estimate the local colour-to-light ratio from both Bayer phases.
 // Repeated changes in light off the centre support an alias. A lone
 // point on a uniform background has no such support, and a strong
 // colour difference compared to the local texture belongs to the subject.
 fn estimate(src: []const Pixel, i: usize, w: usize, sensor: Sensor) Pixel {
-    const value: RGB = @floatFromInt(@as(@Vector(3, u16), src[i]));
+    const value = floatRGB(src[i]);
     var sum: RGB = @splat(0);
     var lo: f32 = 65535;
     var hi: f32 = 0;
     for ([_]usize{ i - w - 1, i - w, i - w + 1, i - 1, i + 1, i + w - 1, i + w, i + w + 1 }) |j| {
-        const v: RGB = @floatFromInt(@as(@Vector(3, u16), src[j]));
+        const v = floatRGB(src[j]);
         lo = @min(lo, sensor.light(v));
         hi = @max(hi, sensor.light(v));
         sum += v;
@@ -36,11 +40,42 @@ fn estimate(src: []const Pixel, i: usize, w: usize, sensor: Sensor) Pixel {
     const y = sensor.light(value);
     const m = sensor.light(mean);
     if (y < 1 or m < 1) return src[i];
-    const target = mean * @as(RGB, @splat(y / m));
+    var target = mean * @as(RGB, @splat(y / m));
+    // A strong reversal across three samples suggests fine texture.
+    // Use the stronger axis to widen the estimate above the noise floor.
+    const variance = sensor.read + sensor.shot * m;
+    const w2 = 2 * w;
+    if (i >= w2 and i + w2 < src.len and i % w >= 2 and i % w + 2 < w) {
+        var fine: f32 = 0;
+        for ([_]usize{ 1, w }) |d| {
+            const a = sensor.light(floatRGB(src[i - 2 * d]));
+            const b = sensor.light(floatRGB(src[i - d]));
+            const c = sensor.light(floatRGB(src[i + d]));
+            const e = sensor.light(floatRGB(src[i + 2 * d]));
+            fine = @max(fine, (b - y) * (c - y));
+            fine = @max(fine, @max((a - b) * (y - b), (e - c) * (y - c)));
+        }
+        const scale = fine / (fine + 6 * variance + 1);
+        if (scale > 0) {
+            // Half weight on the rim balances the two Bayer phases on
+            // each axis. The 5 x 5 weights sum to 64.
+            var wide: RGB = @splat(0);
+            for (0..5) |dy| {
+                var row: RGB = @splat(0);
+                for (0..5) |dx| {
+                    const v = floatRGB(src[i - w2 - 2 + dy * w + dx]);
+                    row += if (dx == 0 or dx == 4) v else v + v;
+                }
+                wide += if (dy == 0 or dy == 4) row else row + row;
+            }
+            const wy = sensor.light(wide);
+            if (wy > 64) target += (wide * @as(RGB, @splat(y / wy)) - target) * @as(RGB, @splat(scale));
+        }
+    }
     if (@reduce(.Max, target) > 65535) return src[i];
     const delta = target - value;
     const spread = (hi - lo) * (hi - lo);
-    const texture = spread / (spread + 10 * (sensor.read + sensor.shot * m) + 1);
+    const texture = spread / (spread + 10 * variance + 1);
     const support = @min(1, (0.25 * spread + 0.02 * y * y) / (1 + @reduce(.Add, delta * delta)));
     // Leave clipped colours and a patch of consistent red or blue alone.
     const keep = std.math.clamp(8 * @reduce(.Min, value) / y - 1, 0, 1);
@@ -55,17 +90,17 @@ pub fn finish(pixels: []Pixel, w: usize, sensor: Sensor) !void {
     if (h < 3) return;
     if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
         return @import("preview.zig").bayerColour(pixels, w, sensor);
-    // Delay each replacement by one row so every sample is original.
+    // Delay each replacement by two rows so every sample is original.
     const allocator = std.heap.page_allocator;
-    const rows = try allocator.alloc(Pixel, 2 * w);
+    const rows = try allocator.alloc(Pixel, 3 * w);
     defer allocator.free(rows);
-    for (1..h) |y| {
-        const next = rows[(y & 1) * w ..][0..w];
-        const last = rows[(1 - (y & 1)) * w ..][0..w];
+    for (1..h + 1) |y| {
+        const next = rows[(y % 3) * w ..][0..w];
+        const last = rows[((y + 1) % 3) * w ..][0..w];
         if (y + 1 < h) for (1..w - 1) |x| {
             next[x] = estimate(pixels, y * w + x, w, sensor);
         };
-        if (y > 1) @memcpy(pixels[(y - 1) * w ..][1 .. w - 1], last[1 .. w - 1]);
+        if (y > 2) @memcpy(pixels[(y - 2) * w ..][1 .. w - 1], last[1 .. w - 1]);
     }
 }
 
@@ -119,6 +154,21 @@ fn tint(p: Pixel) u32 {
     return @abs(2 * @as(i32, p[0]) - p[1]) + @abs(2 * @as(i32, p[2]) - p[1]);
 }
 
+fn ratio(p: Pixel, c: usize) f32 {
+    return @as(f32, @floatFromInt(p[c])) / @as(f32, @floatFromInt(p[1]));
+}
+
+fn ripple(pixels: []const Pixel) f32 {
+    var total: f32 = 0;
+    for (4..side - 4) |y| for (4..side - 4) |x| {
+        const i = y * side + x;
+        for ([_]usize{ 0, 2 }) |c| {
+            total += @abs(ratio(pixels[i], c) - ratio(pixels[i + 1], c));
+        }
+    };
+    return total;
+}
+
 test "a neutral mesh loses alternating Bayer colour without lifting or flattening its detail" {
     var pixels: [side * side]Pixel = undefined;
     try fixture(.mesh, &pixels);
@@ -131,6 +181,7 @@ test "a neutral mesh loses alternating Bayer colour without lifting or flattenin
         new += tint(b);
         try testing.expect(@abs(brightness(a) - brightness(b)) <= 2);
     }
+    try testing.expect(ripple(&pixels) * 5 < ripple(&before));
     try testing.expect(new * 3 < old * 2);
 }
 
@@ -171,11 +222,13 @@ test "Metal retains Bayer colour across strip boundaries and the last odd row" {
     const actual = try allocator.alloc(Pixel, expected.len);
     defer allocator.free(actual);
     for (std.enums.values(Picture)) |kind| {
+        // A short image would otherwise use one-row strips.
+        const count = if (kind == .mesh) side * 31 else expected.len;
         try fixture(kind, &expected);
-        @memcpy(actual, &expected);
-        try finish(&expected, side, test_sensor);
-        try @import("preview.zig").bayerColour(actual, side, test_sensor);
-        for (expected, actual) |a, b| {
+        @memcpy(actual[0..count], expected[0..count]);
+        try finish(expected[0..count], side, test_sensor);
+        try @import("preview.zig").bayerColour(actual[0..count], side, test_sensor);
+        for (expected[0..count], actual[0..count]) |a, b| {
             for (a, b) |v, u| try testing.expect(@abs(@as(i32, v) - u) <= 1);
         }
     }
