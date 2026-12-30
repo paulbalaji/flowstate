@@ -36,11 +36,14 @@ extension EnvironmentValues {
 // way out and strip the matching prefix on the way back to the selected row.
 private struct AdjustmentGroup: ViewModifier {
     let name: String
+    @Environment(\.adjustmentSection) private var parent
     @Environment(\.targetAdjustment) private var target
     @Environment(\.activeAdjustment) private var active
 
     func body(content: Content) -> some View {
-        let prefix = name + "/"
+        // VoiceOver needs the full section name on a slider. The path already includes its panel.
+        let section = name.hasPrefix(parent + " ") ? String(name.dropFirst(parent.count + 1)) : name
+        let prefix = section + "/"
         content
             .environment(\.adjustmentSection, name)
             .environment(\.targetAdjustment, { title, value, range, digits in

@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Labels in Library and Develop fit even in the smallest window.
+- Clicking a Colour Mixer slider’s name shows its panel just once in the shortcut hint.
 - Import and Export no longer say a missing original has changed.
 - When you save an export preset, you can type its name straight away. Escape cancels just the name.
 - Import shows the selection separately from the estimated number and size of copies for each folder.

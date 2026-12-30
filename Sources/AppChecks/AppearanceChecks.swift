@@ -264,6 +264,7 @@ private extension Drawing {
         seen.around.option = option
         try seen.inEach("Masks") {
             guard stage.spoken.contains("Masks") else { throw Failure("The Masks panel closed") }
+            guard stage.spoken.contains("Limit to") else { throw Failure("The mask limit has no name") }
             try seen.read("Masks")
             guard option == .none else { return }
             seen.targeted = "Masks, Exposure"
