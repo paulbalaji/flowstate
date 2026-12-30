@@ -221,7 +221,7 @@ package final class EngineFrame: @unchecked Sendable {
         return EngineFrame(base, handle: frame, width: width, height: height, filtered: next)
     }
 
-    package var missingISO: Bool { sg_raw_missing_iso(handle) }
+    package var isoWarning: String? { sg_raw_iso_warning(handle).map { String(cString: $0) } }
     package var lensWarning: Bool { sg_raw_lens_warning(handle) }
     package var estimatedColour: Bool { sg_raw_estimated(handle) }
     package var estimatedWhiteBalance: Bool { sg_raw_estimated_white(handle) }

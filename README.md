@@ -65,7 +65,7 @@ On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This ste
 
 RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet.
 
-If a Leica Q3 file has lost its ISO, flowstate estimates sensitivity from noise in the image and flags the missing ISO under **Profile**. On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
+If a Leica Q3 file has missing, unreadable or conflicting ISO values, flowstate estimates sensitivity from noise and tells you why under **Profile**. On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 
 <details>
 <summary>Where 0.3.0 differed from Lightroom at high ISO</summary>

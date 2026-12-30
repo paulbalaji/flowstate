@@ -52,7 +52,7 @@ package struct Rendering: Codable, Hashable, Sendable {
             }
             return photo.edits.exposure < 0 || photo.edits.masks?.changesExposure(lowerOnly: true) == true
         },
-        // 9, in 0.12.0. Fine Bayer detail can change even with Colour Noise off.
+        // 9, in 0.13.0. Fine Bayer detail can change even with Colour Noise off.
         // A project cannot distinguish a linear or reduced RAW from a mosaic offline.
         { photo, _ in photo.isRaw && photo.format != "RAF" }
     ]

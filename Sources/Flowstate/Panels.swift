@@ -296,10 +296,10 @@ struct Inspector: View {
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
                     .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)").accessibilityLabel("Black and white")
             }
-            if rawPhoto, let loaded, loaded.estimatedColour || loaded.lensWarning || loaded.missingISO {
+            if rawPhoto, let loaded, loaded.estimatedColour || loaded.lensWarning || loaded.isoWarning != nil {
                 VStack(alignment: .leading, spacing: 2) {
                     if loaded.lensWarning { Text("Some lens corrections weren't applied.") }
-                    if loaded.missingISO { Text("ISO is missing. Shadow colours may differ.") }
+                    if let warning = loaded.isoWarning { Text(warning) }
                     if loaded.estimatedColour {
                         Text(loaded.estimatedWhiteBalance ? "White balance, colour and exposure are estimated." : "Colour and exposure are estimated.")
                     }
