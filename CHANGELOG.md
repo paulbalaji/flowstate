@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Import checks the space needed on each drive again when you connect or disconnect a drive.
+
 ## [0.11.1] - 2026-12-30
 
 [See what changed in 0.11.1](https://flowstate.rocks/blog/0-11-1/)

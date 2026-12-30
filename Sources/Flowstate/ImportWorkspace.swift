@@ -225,12 +225,12 @@ struct ImportWorkspace: View {
 
     /// What decides whether the copies fit.
     private struct Room: Equatable {
-        let listing: ObjectIdentifier, count: Int, bytes: Int64?, folders: [URL], subfolder: String?
+        let listing: ObjectIdentifier, mounts: Int, count: Int, bytes: Int64?, folders: [URL], subfolder: String?
     }
     private struct Listed: Equatable { let listing: ObjectIdentifier, scanning: Bool }
 
     private var room: Room {
-        Room(listing: selection.listing, count: selection.selectedCount, bytes: selection.selectedBytes,
+        Room(listing: selection.listing, mounts: draft.mounts, count: selection.selectedCount, bytes: selection.selectedBytes,
              folders: [destination, draft.second].compactMap { $0 }, subfolder: subfolder)
     }
 
@@ -294,7 +294,7 @@ struct ImportWorkspace: View {
             guard let destination else { return }
             let estimates = await CardImport.$testDrives.withValue(draft.testDrives) {
                 await selection.estimate.space(selection.files, selected: selection.selectedFiles, first: destination, second: draft.second,
-                                               photographer: subfolder, known: selection.known, library: lib.photos, engine: lib.worker)
+                                               photographer: subfolder, known: selection.known, library: lib.photos, engine: lib.worker, mounts: draft.mounts)
             }
             guard !Task.isCancelled else { return }
             space = estimates

@@ -36,6 +36,7 @@ package actor ImportEstimate {
     }
 
     private var headers = [URL: Header?]()
+    private var mounts = 0
     private var folders = [URL](), shots = [Shot]()
 
     func header(_ url: URL) -> Header? {
@@ -115,10 +116,16 @@ package actor ImportEstimate {
     }
 
     package func space(_ files: [URL], selected: [URL], first: URL, second: URL?, photographer: String?,
-                       known: [URL: ImportedPhotos.Copy], library: [Photo], engine: Imaging) async -> [URL: CardImport.Space] {
+                       known: [URL: ImportedPhotos.Copy], library: [Photo], engine: Imaging, mounts: Int = 0) async -> [URL: CardImport.Space] {
         guard !files.isEmpty else { return [:] }
         do {
             let targets = try [first, second].compactMap { $0 }.map { try CardImport.destination(in: $0, photographer: photographer) }
+            // A different drive can return at the same path, even with the same filenames.
+            if self.mounts != mounts {
+                self.mounts = mounts
+                folders = []
+                headers.removeAll()
+            }
             if targets != folders {
                 let ready = try await prepare(files, first: first, second: second, targets: targets, known: known, library: library, engine: engine)
                 try Task.checkCancellation()
