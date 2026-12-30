@@ -8,8 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Opening a RAW in Develop straight after Copy can reuse the preview it just made.
-- Copy opens batches of RAWs faster on the internal drive of Macs with at least 16 GB of memory.
+- Develop can reuse the first and last RAW previews made during Copy.
+- Copy opens batches of RAWs faster on the internal drive of Macs with at least 24 GB of memory.
 - Zooming to 100% is faster after dragging a slider in Develop when the original is already opening.
 - One file over 128 MiB no longer slows down the rest of an Add from the internal drive.
 - Add leaves room for the full picture when it has to develop a DNG or ARW to find its size.

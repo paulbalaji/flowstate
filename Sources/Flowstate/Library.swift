@@ -2804,7 +2804,10 @@ final class Library {
                 defer { opening(i + 1) }
                 let file = item.source
                 do {
-                    let photo = try await batch.open(item, viewer: viewer) { [self] photo in
+                    // Keep the first selection ready to edit while Copy runs.
+                    // The final admission can then use the same place.
+                    let keep = (!reviewing && first == nil) || i + 1 == ready.count
+                    let photo = try await batch.open(item, viewer: keep ? viewer : nil) { [self] photo in
                         if folder == nil { try await discovery?.validateAddition(file) }
                         try Task.checkCancellation()
                         // Between grid refreshes the newest copies are not indexed yet.

@@ -432,8 +432,8 @@ The R6 Mark III reads independent full-size C-RAW bands in parallel. The 5D Mark
 
 ### Adding photos and drawing Grid
 
-Copy opens the first two photos one at a time so multiple reads cannot race the first edit. From 16 GiB, up to four verified RAWs can then open together on the internal drive. Each reserves room for 64 MP plus the file, so only two fit at 16 GiB. Publish in order before reusing a reader. Readers wait for the same screen reservation as Grid, held for 200 ms after a canvas frame. Reads in flight can finish.
-After publication Copy can hand one reduced RAW to Develop in memory. Reuse it only with the same file stamp, digest, rendering version, decoder and Colour Noise settings. Skip full-size Loupe frames and coarse timestamps. Memory pressure clears the handoff.
+Copy opens the first two photos one at a time so multiple reads cannot race the first edit. From 24 GiB, up to four verified RAWs can then open together on the internal drive. Each reserves room for 64 MP plus the file. Keep one reader below 24 GiB for slider response during import. Publish in order before reusing a reader. Readers wait for the same screen reservation as Grid, held for 200 ms after a canvas frame. Reads in flight can finish.
+After publication Copy can keep the first selected RAW reduction in memory for Develop until the final photo takes its place. Reuse it only with the same file stamp, digest, rendering version, decoder and Colour Noise settings. Skip full-size Loupe frames and coarse timestamps. Memory pressure clears the handoff.
 From 16 GiB, Add prepares up to four new photos on one internal volume. It rechecks stamps and saves each family in order with its latest edits.
 When Add needs to develop a DNG or ARW to learn its size, it reserves space for at least 64 MP, as Copy does. The header can give the dimensions of a thumbnail.
 External and removable drives keep one reader. Add opens a file on another device or over 128 MiB on its own, then resumes read-ahead on the first internal volume. Known paths do not use a reader slot.

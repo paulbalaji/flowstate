@@ -1076,7 +1076,7 @@ package actor ImportBatch {
     package func forOpening(_ items: [Original],
                             visit: @MainActor @Sendable (Int, Original) async throws -> Bool) async rethrows {
         guard let first = items.first, try await visit(0, first) else { return }
-        guard destination != nil, engine.memory >= 16 << 30, items.count > 2,
+        guard destination != nil, engine.memory >= 24 << 30, items.count > 2,
               items.dropFirst().allSatisfy({
                   $0.stamp.identity.device == first.stamp.identity.device && $0.stamp.size <= 128 << 20 &&
                   Imaging.raw.contains($0.url.pathExtension.lowercased())
