@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Export, Try and Grid could get stuck on large photos with a mask limit open on an 8 GB Mac or while another drive was unresponsive on an 8 or 16 GB Mac.
 - Grid and the filmstrip no longer mark untouched RAW photos as edited.
+- In **Islands** and **Shell**, the window buttons now have as much space on the left as above them.
 
 ## [0.11.1] - 2026-12-30
 

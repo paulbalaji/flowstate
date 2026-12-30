@@ -192,18 +192,18 @@ private let windowIdentifier = "com.paulbalaji.flowstate.windowcheck"
         guard done() else { throw Failure(failure) }
     }
 
-    // The bar reaches the edges in Dark and Glow. Its inset identifies Shell even on the Projects screen.
+    // The Projects screen still has the appearance’s inset when the window is minimised.
     func expect(_ appearance: WorkspaceAppearance) async throws {
-        func grip(_ view: NSView) -> WindowGrip.Grip? {
-            if let found = view as? WindowGrip.Grip { return found }
-            for child in view.subviews { if let found = grip(child) { return found } }
+        func keys(_ view: NSView) -> WorkspaceKeys.KeyView? {
+            if let found = view as? WorkspaceKeys.KeyView { return found }
+            for child in view.subviews { if let found = keys(child) { return found } }
             return nil
         }
         try await wait("The window did not follow \(appearance.rawValue) on \(step)") {
             guard let content = window?.contentView else { return false }
             content.layoutSubtreeIfNeeded()
             return UserDefaults.standard.string(forKey: ChosenAppearance.setting) == appearance.rawValue
-                && grip(content)?.bounds.width == content.bounds.width - 2 * appearance.frame.edge
+                && keys(content)?.bounds.width == content.bounds.width - 2 * appearance.frame.edge
         }
     }
 

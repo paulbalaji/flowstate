@@ -30,9 +30,8 @@ private final class BarWindow: PointerWindow {
                            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
     window.titlebarAppearsTransparent = true
     window.titleVisibility = .hidden
-    // This row runs right to the window edge. Islands and Shell deliberately inset it by 8 and 6 points.
     let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade))
-        .environment(\.workspaceAppearance, .dark).environment(\.controlActiveState, .key), in: window)
+        .environment(\.controlActiveState, .key), in: window)
     defer { view.close() }
     window.orderBack(nil)
     let height = TopBar.height, back = "Back to " + name, forward = name + ", show projects", words = Page.allCases.map(\.rawValue)
@@ -63,7 +62,7 @@ private final class BarWindow: PointerWindow {
             return left == expected.map(\.rawValue)
         }
     }
-    func row(_ step: String, size: CGSize = WorkspaceLayout.minimum) throws {
+    func row(_ step: String, _ appearance: WorkspaceAppearance, size: CGSize = WorkspaceLayout.minimum) throws {
         // Accessibility can still report the previous row after AppKit has resized the window.
         var lights = [CGRect](), projectName = CGRect.zero, places = [CGRect]()
         try waitFor("\(step): window \(window.frame.size) (expected \(size)), bar \(top - window.contentLayoutRect.height) high (expected \(height)), " +
@@ -76,20 +75,38 @@ private final class BarWindow: PointerWindow {
             return window.frame.size == size && top - window.contentLayoutRect.height == height &&
                 lights.count == 3 && lights.allSatisfy { abs($0.midY - (top - height / 2)) <= 0.5 } &&
                 abs(projectName.midY - lights[0].midY) <= 0.5 && projectName.minX > lights[2].maxX &&
-                projectName.maxX <= width / 2 - 28 - 24 && projectName.width > 0 && projectName.width <= 320 &&
+                projectName.width > 0 && projectName.width <= 320 &&
                 zip(places, places.dropFirst()).allSatisfy { abs($0.maxX - $1.minX) < 0.5 } &&
-                abs(places[3].maxX - width) < 0.5 && places.allSatisfy { $0.width > 0 && abs($0.height - height) < 0.5 }
+                abs(places[3].maxX + appearance.frame.edge - width) < 0.5 && places.allSatisfy { $0.width > 0 && abs($0.height - height) < 0.5 }
+        }
+        let point = CGPoint(x: window.frame.width / 2, y: top - height + 2)
+        guard let grip = view.host.superview?.hitTest(point) as? WindowGrip.Grip else { throw Failure("No bar at \(point)") }
+        let bar = grip.convert(grip.bounds, to: nil)
+        let left = lights[0].minX - bar.minX, above = bar.maxY - lights[0].maxY
+        guard abs(left - above) <= 1 else { throw Failure("\(step): close button has \(left) pt on the left, \(above) above") }
+        guard abs(projectName.minX - TopBar.inset) <= 0.5, projectName.maxX <= size.width / 2 - 28 - 24 else {
+            throw Failure("\(step): the project at \(projectName) should start at \(TopBar.inset) and leave the wordmark clear")
         }
     }
 
-    try row("The smallest window")
     try shows(.library, "Opening")
     window.title = "Another title"
-    let large = CGSize(width: 1440, height: 900)
-    window.setFrame(CGRect(origin: CGPoint(x: -20000, y: -20000), size: large), display: false)
-    try row("A larger window", size: large)
-    window.setContentSize(WorkspaceLayout.minimum)
-    try row("Small again")
+    let large = CGSize(width: 1900, height: 900)
+    try inEveryAppearance { appearance in
+        try row("Changing appearance", appearance)
+        window.setFrame(CGRect(origin: CGPoint(x: -20000, y: -20000), size: large), display: false)
+        try row("A larger window", appearance, size: large)
+        window.setContentSize(WorkspaceLayout.minimum)
+        try row("Small again", appearance)
+
+        // Rebuild the title bar as on leaving full screen, without taking over the display.
+        let style = window.styleMask
+        window.styleMask = .borderless
+        try nextTurn("The title bar did not go away")
+        window.styleMask = style
+        try row("Restoring the title bar", appearance)
+    }
+    try row("Back to Dark", .dark)
 
     // The name and its symbol, as they are drawn. A message hides their frame.
     let named = try place(forward)
