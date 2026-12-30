@@ -75,6 +75,12 @@ pub const Scan = struct {
         }
     }
 
+    pub inline fn prefix(self: *Scan, comptime bits: u6) !usize {
+        try self.fill(false, bits);
+        if (self.available < bits) return error.Truncated;
+        return self.buffer >> (0 -% bits);
+    }
+
     pub inline fn difference(self: *Scan, comptime stuffed: bool, comptime max_bits: u4, comptime amplitude: u5, lut: *const [1 << max_bits]Code) !i32 {
         try self.fill(stuffed, @as(u6, max_bits) + amplitude);
         var code = lut[self.buffer >> (0 -% @as(u6, max_bits))];

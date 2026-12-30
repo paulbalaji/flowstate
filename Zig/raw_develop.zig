@@ -62,6 +62,7 @@ const Model = union(measured.Body) {
     zr,
     dng: enum { bayer, linear },
     arw: struct { red: [2]f64, standard_black: bool = true },
+    nef: zr.Exposure,
 };
 
 pub const Prepared = struct {
@@ -377,22 +378,28 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         return 0;
     } else |_| if (zr.parse(data)) |input| {
         const frame = destination orelse {
-            _ = zr.strip(input) catch return 1;
+            zr.checkHeader(input) catch return 1;
             return 0;
         };
         if (options.detail) return 8;
-        const crop = input.area.active();
-        const w, const h = input.rotation.size(crop[2], crop[3]);
+        const w, const h = input.rotation.size(input.size[0], input.size[1]);
         const iso = dng.sensitivity(input.root) catch 0;
+        const calibrated = input.codec == .info and !input.estimated and input.black == 1008 and dng.isZr(input.root);
+        if (!calibrated and options.imported) return 8;
         frame.* = .{
-            .model = .zr,
+            .model = if (calibrated) .zr else .{ .nef = input.exposure() },
+            .estimated_profile = !calibrated,
             .rotation = input.rotation,
             .width = w,
             .height = h,
             .neutral = input.neutral,
-            .baseline = sdr.zr_baseline,
+            .baseline = if (calibrated) sdr.zr_baseline else 0,
             .iso = iso,
         };
+        if (!calibrated) {
+            frame.colour.storage = zr.generalFrame(allocator, input, &frame.noise, iso) catch |err| return cameraFailure(err, 5);
+            return 0;
+        }
         const directions = sdr.zrLosslessDirections(iso, true);
         frame.colour.storage = zr.cameraFrame(allocator, input, directions, &frame.noise, iso) catch |err| return cameraFailure(err, 5);
         if (options.imported) {
@@ -929,7 +936,7 @@ fn profileTone(exposure_ev: f64, lift_shadows: bool, samples: *profile.Response)
         const x = @as(f64, @floatFromInt(i)) / (samples.len - 1);
         // Apply the calibration gain at black and converge to unity at
         // sensor white. A plain multiplier would clip the brightest stop.
-        // Estimated ARW needs light in the shadows, but its sky is
+        // Some captures need light in the shadows, but the sky is
         // already at white. Fade a quarter stop out by quarter scale.
         const shadow = @max(0, 1 - 4 * x);
         const scale = if (lift_shadows) gain * (1 + (@exp2(0.25) - 1) * shadow * shadow) else gain;
@@ -1047,6 +1054,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         measured.cameras.get(frame.model);
     const offset = switch (frame.model) {
         .r6 => |r| r.cal.levels.headroom_ev,
+        .nef => |exposure| exposure.ev,
         .arw => (frame.camera_profile orelse return error.MissingProfile).exposure_offset,
         else => 0,
     };
@@ -1055,7 +1063,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     // Only the standard black level showed a shadow deficit. Keep
     // the existing response for other sensor ranges.
     const estimated_arw = estimated and frame.model == .arw and frame.model.arw.standard_black;
-    profileTone(calibration.exposure_ev + offset, estimated_arw, response);
+    const lift_shadows = estimated_arw or (frame.model == .nef and frame.model.nef.lift_shadows);
+    profileTone(calibration.exposure_ev + offset, lift_shadows, response);
     // Only the DNG baseline comes from the file. Keep the comparison
     // profiles' exposure assumptions out of our camera calibration.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
@@ -1084,6 +1093,18 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .soften_green = estimated,
         .sony_hues = estimated_arw or frame.model == .a7iv,
     };
+    if (frame.model == .nef or frame.model == .zr) {
+        // Use capture white even when a preset supplies another white balance.
+        // The adapted ZR matrix holds blue further into the highlights.
+        const white = try @import("dcp_matrix.zig").cameraWhite(frame.neutral);
+        job.nikon_blue = .{
+            // Keep pale blues with the estimated matrix unchanged until
+            // blue exceeds green by an eighth.
+            .green = (if (frame.model == .nef) @as(f64, 1.125) else 1) / white[1],
+            .blue = 1 / white[2],
+            .start = if (frame.model == .zr) 7.0 / 16.0 else 5.0 / 16.0,
+        };
+    }
     if (frame.model == .arw) {
         // Only the original α7 needs a weaker correction in daylight.
         const strength = if (frame.estimated_profile) 1 else 0.5 + 0.5 * job.transform.share;
@@ -1174,6 +1195,7 @@ fn readProfile(frame: *const Prepared, data: []const u8) !Profile {
     const supported = switch (frame.model) {
         .dng => false,
         .r6 => |meta| std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name) and std.mem.eql(u8, p.calibration_signature, meta.cal.signature),
+        .nef => false,
         .canon5d4, .zr => std.ascii.eqlIgnoreCase(p.model, model) and sdr.supportsLook(p.name),
         .q3 => sdr.q3ProfileV2(p),
         .arw => false,
@@ -1296,6 +1318,7 @@ fn render(frame: *const Prepared, job: sdr.Render, plus: bool, gain: f64) c_int 
     switch (frame.model) {
         .r6, .canon5d4, .dng, .arw => unreachable,
         .gr3 => return sdr.finishGr3Mono(job.rgba, job.width, frame.iso, plus),
+        .nef => unreachable,
         .zr => return sdr.finishZrMono(job.rgba, job.width, frame.iso),
         .a7iv => |layout| if (frame.sony_mono) return sdr.finishSonyMono(job.rgba, job.width, layout == .lossless, plus),
         .iphone => @import("mono_projection.zig").finish(allocator, job.rgba, job.width, .iphone) catch return 7,
@@ -1583,6 +1606,7 @@ fn applyProfile(frame: *const Prepared, output: []Linear, p: Profile, selected: 
                 if (ricoh_patch) |curve| break :blk .{ .gr3_shoulder = curve };
                 break :blk .{ .gr3 = if (frame.input.detail) .detail else if (ricoh_iso500) .iso500 else .standard };
             } else if (ricoh_mono and !plus) .{ .gr3 = .standard } else .{ .gr3_shoulder = patch },
+            .nef => unreachable,
             .zr => .{ .zr = patch },
             .arw => return 4,
             .a7iv => .{ .a7iv = patch },
@@ -1971,6 +1995,7 @@ test "RAW dense exposure and white sweeps preserve lightness and neutral ramps a
             .gr3 => "RICOH GR III",
             .arw => unreachable,
             .a7iv => "Sony ILCE-7M4",
+            .nef => unreachable,
             .zr => "Nikon ZR",
             .iphone => |calibration| calibration.model,
         };
@@ -2055,6 +2080,7 @@ test "Monochrome gives an even patch the same grey in the preview and at full si
             .gr3 => "RICOH GR III",
             .arw => unreachable,
             .a7iv => "Sony ILCE-7M4",
+            .nef => unreachable,
             .zr => "Nikon ZR",
             .iphone => |calibration| calibration.model,
         }, if (model == .q3) "Adobe Standard v2" else "Adobe Standard");
@@ -2466,6 +2492,7 @@ test "RAW slider edges render at both sizes and keep a warm ProRAW capture indep
             .gr3 => "RICOH GR III",
             .arw => unreachable,
             .a7iv => "Sony ILCE-7M4",
+            .nef => unreachable,
             .zr => "Nikon ZR",
             .iphone => wb.iphone_models[0],
         };
@@ -2901,6 +2928,7 @@ test "only Q3 previews average noisy colours in linear light after the point cur
             .gr3 => "RICOH GR III",
             .arw => unreachable,
             .a7iv => "Sony ILCE-7M4",
+            .nef => unreachable,
             .zr => "Nikon ZR",
             .iphone => |cal| cal.model,
         }, if (model == .q3) "Adobe Standard v2" else "Adobe Standard");
@@ -3329,4 +3357,57 @@ test "estimated Sony shadows keep red away from orange without changing bright r
     const other = try profileJob(&frame, .{}, &lifted, &.{}, null);
     try std.testing.expectEqual(try plain.linearPixel(0), try other.linearPixel(0));
     try std.testing.expectEqualSlices(f64, &base.tone, &lifted.tone);
+}
+
+test "Nikon bright blue keeps its capture correction when Exposure changes" {
+    var samples = [_]Camera{
+        .{ 8192, 20480, 28672 },  .{ 2048, 5120, 7168 },
+        .{ 13312, 32768, 22528 }, .{ 3328, 8192, 5632 },
+    };
+    for ([_]Model{ .{ .nef = .{ .ev = 0 } }, .zr }) |model| {
+        var frame = testFrame(model, &samples, samples.len);
+        frame.camera_profile = measured.cameras.get(model).matrices;
+        frame.neutral = .{ 0.5, 1, 0.625 };
+        var tables: ProfileTables = undefined;
+        const job = try profileJob(&frame, .{}, &tables, &.{}, null);
+        const sky = try job.linearPixel(0);
+        const dim = try job.linearPixel(1);
+        try std.testing.expect(sky[1] > 4 * dim[1] + 0.03);
+        // The estimated matrix already places pale blues correctly.
+        if (model == .nef) {
+            const pale = try job.linearPixel(2);
+            const shade = try job.linearPixel(3);
+            try std.testing.expectApproxEqAbs(pale[1], 4 * shade[1], 1e-12);
+        }
+        const lifted = try profileJob(&frame, .{ .exposure_ev = 2 }, &tables, &.{}, null);
+        const lowered = try profileJob(&frame, .{ .exposure_ev = -2 }, &tables, &.{}, null);
+        for (try lifted.linearPixel(1), dim) |a, b| try std.testing.expectApproxEqAbs(a, 4 * b, 1e-12);
+        for (try lowered.linearPixel(0), sky) |a, b| try std.testing.expectApproxEqAbs(a, b / 4, 1e-12);
+    }
+}
+
+test "Nikon Active D-Lighting preserves sky brightness while recovering river shadows" {
+    var data: [32]u8 = @splat(0);
+    data[8] = 1;
+    var input: zr.Metadata = undefined;
+    input.codec = .packed12;
+    input.black = 1008;
+    var samples = [_]Camera{ @splat(1024), @splat(32768) };
+    var values: [5][2]f64 = undefined;
+    for ([_]u16{ 0, 3, 65535, 5, 7 }, &values) |adl, *pair| {
+        dng.field(&data, 10, .little, 0x22, 3, 1, adl);
+        input.records = try dng.Ifd.init(&data, .little, 8);
+        var frame = testFrame(.{ .nef = input.exposure() }, &samples, samples.len);
+        frame.camera_profile = measured.cameras.get(.nef).matrices;
+        frame.neutral = .{ 0.5, 1, 0.625 };
+        var tables: ProfileTables = undefined;
+        _ = try profileJob(&frame, .{}, &tables, &.{}, null);
+        pair.* = .{ tables.tone[64], tables.tone[2048] };
+    }
+    for (values[1..3]) |pair| {
+        try std.testing.expect(pair[0] > values[0][0]);
+        try std.testing.expectEqual(values[0][1], pair[1]);
+    }
+    try std.testing.expect(values[3][1] > values[0][1]);
+    try std.testing.expectEqual(values[3], values[4]);
 }
