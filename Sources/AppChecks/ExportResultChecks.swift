@@ -41,7 +41,14 @@ enum ExportResultRun: String { case formats, conflicts }
     var copy = solo.copyVersion()
     copy.edits.exposure = 1
     let catalogue = try Catalogue.fixture(at: base.appending(path: "Project"))
-    try catalogue.save([only, jpeg, raw, solo, copy])
+    let jpg = base.appending(path: "stem.jpg"), dng = base.appending(path: "stem.dng")
+    try manager.copyItem(at: jpeg.url, to: jpg)
+    try manager.copyItem(at: raw.url, to: dng)
+    let a = try workspacePhoto(jpg, bytes: Data(contentsOf: jpg), camera: "A", width: 768, height: 512)
+    let b = try workspacePhoto(dng, bytes: Data(contentsOf: dng), camera: "B", width: 768, height: 512)
+    try manager.createDirectory(at: base.appending(path: "Other"), withIntermediateDirectories: true)
+    let other = try photo("Other/stem.jpg", plainPicture(768, 512, white: 0.3))
+    try catalogue.save([only, jpeg, raw, solo, copy, a, b, other])
     let stage = try Stage(Library(catalogue: catalogue)), lib = stage.lib
     defer { stage.close(); lib.previousExport = nil }
 
@@ -129,6 +136,14 @@ enum ExportResultRun: String { case formats, conflicts }
             // Again into the same folder. Every file there is an earlier export and makes way.
             try check("RAW and JPEG again", [items[1].1], format, to: folder("RAW and JPEG \(format.rawValue)"))
             try check("a mixed shoot", items.map { $0.0 == "virtual copy" ? ([copy], "solo-2") : $0.1 }, format, to: folder("Mixed \(format.rawValue)"))
+        }
+        // Add can leave different camera details on two siblings. Keep both edits, but count the RAW only once.
+        let separate: [Item] = [([a], "stem"), ([b], "stem-2"), ([other], "stem-3")]
+        let written = try export(separate, .both, to: folder("Separate siblings"))
+        let summary = lib.exportSummary
+        guard written.count == 4, written.contains("stem-2.dng"), summary?.counts == "4 files exported  ·  1 photo without RAW",
+              summary?.outcomes[a.id] == .exported, summary?.outcomes[other.id]?.words == "JPEG exported, no RAW" else {
+            throw Failure("Separate siblings wrote \(written), reported \(summary?.counts ?? "")")
         }
         return try result()
     }

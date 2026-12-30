@@ -611,6 +611,7 @@ extension ExportOptions {
     private struct Output: Decodable {
         let source: Int
         let jpeg, raw: Int?
+        let raw_sibling: Bool
         let name: String
     }
 
@@ -694,7 +695,7 @@ extension ExportOptions {
             if format.includesOriginal {
                 if let raw {
                     item.outputs.append(.init(source: raw, name: plan.name + "." + raw.url.pathExtension, kind: .original))
-                } else { item.missingRaw = source }
+                } else if !plan.raw_sibling { item.missingRaw = source }
             }
             return item
         }
