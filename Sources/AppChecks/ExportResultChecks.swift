@@ -4,7 +4,7 @@ import CryptoKit
 @testable import Grain
 
 /// An even grey Bayer DNG that flowstate can develop. Its header has the fields of `Checks.syntheticDNG`.
-private func greyDNG(_ level: UInt16) throws -> Data {
+func greyDNG(_ level: UInt16) throws -> Data {
     guard let packed = Data(base64Encoded: """
         8/TUYuBgYGAQZ/jHwMLAyAAFjFA2M5AJYzMBESMzmC0AkoKyQZgNylZuYGDgZ2Ri4AKylYACAlC2DpAtCDVnAZAQQtIrisQWQ7JLHMZm4GHobWIG\
         CQExE0NfEyPQpSANjExCxyBsoFIGYRgbqEnkGMReMyBb6hgz3EzZYxAz/9szMCge42LgBLIdgAIax1hBXmXoALKjoOpFoUERXJlXkpFakpmMlTW1\
@@ -221,7 +221,9 @@ enum ExportResultRun: String { case formats, conflicts }
     }
     try waitFor("No collision plan") { planned != nil }
     guard let batch = try planned?.get() else { throw Failure("No plan") }
-    guard batch.warning?.contains("64 files already exist") == true else { throw Failure("Existing names in preview: \(batch.warning ?? "none")") }
+    guard batch.existingFiles == "64 files already exist.", batch.warning?.contains("Choose Number") == true else {
+        throw Failure("Existing names in preview: \(batch.existingFiles ?? "none"), \(batch.warning ?? "none")")
+    }
     // One more name was taken after the preview.
     try Data([2]).write(to: out.appending(path: "Frame65.jpg"))
     lib.export(batch)

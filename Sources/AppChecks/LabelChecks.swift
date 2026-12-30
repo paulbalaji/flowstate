@@ -85,6 +85,23 @@ import SwiftUI
     window.setContentSize(WorkspaceLayout.minimum)
     lib.show(.develop)
     try draw("Develop", buttons: ["Sync…", "Previous", "Reset"], panel: true)
+    lib.change {
+        $0.edits.masks = MaskRecord(json: #"{"version":1,"orientation":1,"masks":[{"id":"sky","components":[{"id":"top","shape":{"linear":{"start":[0.5,0.1],"end":[0.5,0.55]}}}]}]}"#)
+    }
+    lib.send(.mask)
+    try draw("Masks")
+    guard let scroll = lib.keyboard.rows.allObjects.first(where: { $0.window === window })?.enclosingScrollView else {
+        throw Failure("No scrolling mask controls")
+    }
+    let clip = scroll.contentView
+    let bottom = window.convertToScreen(clip.convert(clip.bounds, to: nil)).minY
+    for key in ["Masks, Amount", "Masks, Exposure", "Limit to", "Masks, Temp", "Masks, Tint", "Masks, Contrast"] {
+        let frame = view.frame(key)
+        if frame.isEmpty || frame.minY < bottom { problems.append("Masks clips " + key) }
+    }
+    let next = view.frame("Masks, Highlights")
+    if next.minY < bottom && next.maxY > bottom + 2 { problems.append("Masks clips Highlights by \(bottom - next.minY)") }
+    lib.send(.finishTool)
     for sheet in Sheet.allCases {
         lib.sheet = sheet
         switch sheet {

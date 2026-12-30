@@ -391,6 +391,7 @@ private let longerChecks = [
         check("File → Import… and ⌘I open Import in the running app, and ⌘Z during and after Try") { try checkAppMenu(root) }
         check("New drives leave the destination folder under the pointer") { try checkFolderUnderPointer(root, source: false) }
         check("New drives leave the source folder under the pointer") { try checkFolderUnderPointer(root, source: true) }
+        check("Import and Library count both files of a RAW and JPEG as one photo") { try checkImportPairs(root) }
         check("Copy keeps the chosen folder, photographer and ticks across windows") { try checkImportCopy(root) }
         check("Import refuses a copy that does not fit") { try checkImportSpace(root) }
         check("Import opens with unreadable saved destinations") { try checkDamagedDestinations(root) }
@@ -3364,6 +3365,38 @@ private struct LateField: View {
     try jpeg.write(to: first)
     for i in 1...3 { try (jpeg + Data([UInt8(i)])).write(to: card.appending(path: "DCIM/\(i).jpg")) }
     return (card, first)
+}
+
+@MainActor private func checkImportPairs(_ root: URL) throws -> Bool {
+    let base = root.resolvingSymlinksInPath().appending(path: "Pairs")
+    let card = base.appending(path: "Card"), shots = card.appending(path: "DCIM"), folder = base.appending(path: "Copies")
+    for place in [shots, folder] { try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true) }
+    try greyDNG(6000).write(to: shots.appending(path: "one.dng"))
+    try plainPicture(768, 512, white: 0.6).write(to: shots.appending(path: "one.jpg"))
+    try plainPicture(768, 512, white: 0.4).write(to: shots.appending(path: "two.jpg"))
+    let first = try cardPhoto(base.appending(path: "first.jpg"), 1)
+    let stage = try Stage(base.appending(path: "Project"), photo: first), lib = stage.lib
+    defer { stage.close() }
+    try stage.open(card, "Import 2 photos")
+    try stage.click("Copy")
+    lib.importDraft?.testDrives = [card, folder]
+    lib.importDraft?.picked = folder
+    try waitFor("No estimate") { stage.spoken.texts.contains { $0.hasPrefix("To " + folder.folderLabel + "\n2 photos") } }
+    let counts = "2 photos, 3 files"
+    let lines = stage.spoken.texts.filter { $0.contains(counts) }
+    try stage.click("one.dng + JPG")
+    guard stage.spoken.contains("Import 1 photo"), !stage.spoken.texts.contains(where: { $0.hasPrefix("Selected 1 photo, 2 files") }) else {
+        throw Failure("Unticking a pair left a file behind")
+    }
+    try stage.click("one.dng + JPG")
+    try stage.click("Import 2 photos")
+    try waitFor("Copy did not finish") { lib.job == nil && !lib.checkingOriginals }
+    lib.scope = .folder(folder.path)
+    guard lines.count == 2, lib.status.contains(counts), lib.selectionSummary.contains(counts),
+          lib.visible.count == 3, lib.tally[.all] == 3, lib.photoCount(in: folder.path) == 2 else {
+        throw Failure("Copy summary \(lines), result \(lib.status), Library \(lib.selectionSummary)")
+    }
+    return true
 }
 
 @MainActor private func checkImportCopy(_ root: URL) throws -> Bool {

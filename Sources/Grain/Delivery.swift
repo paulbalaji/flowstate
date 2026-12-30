@@ -817,19 +817,31 @@ package struct DeliveryBatch: Sendable {
 
     package var pictures: [Photo] { plans.compactMap(\.proof) }
 
+    package var existingFiles: String? {
+        existing > 1 ? "\(existing.formatted()) files already exist." : nil
+    }
+
     package var warning: String? {
+        // A conflict in the first photo must not hide a failure in a later one.
+        var skipped: String?
+        for plan in plans {
+            if let missing = plan.missingRaw, skipped == nil { skipped = missing.name + " · No RAW selected." }
+            for file in plan.outputs {
+                if let problem = file.problem { return file.name + " · " + problem }
+                if let reason = file.skip, reason != ExportConflict.skipped, skipped == nil { skipped = file.name + " · " + reason }
+            }
+        }
+        if let skipped { return skipped }
         if existing > 1 {
-            let count = "\(existing.formatted()) files already exist. "
             switch options.conflict {
-            case .skip: return count + "Choose Add a number to keep both."
-            case .number: return count + "New files will be numbered."
-            case .replace: return count + "Review before replacing."
+            case .skip: return "Choose Number to keep both."
+            case .number: return "New files will be numbered."
+            case .replace: return "Review before replacing."
             }
         }
         for plan in plans {
-            if let missing = plan.missingRaw { return missing.name + " · No RAW selected." }
             for file in plan.outputs {
-                if let problem = file.problem ?? file.skip { return file.name + " · " + problem }
+                if let skip = file.skip { return file.name + " · " + skip }
                 if let from = file.numberedFrom { return "Saving " + from + " as " + file.name + " to keep both." }
                 if file.replacing != nil { return file.name + " exists. Replace asks before overwriting." }
             }

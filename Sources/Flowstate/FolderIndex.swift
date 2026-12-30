@@ -27,6 +27,11 @@ struct FolderIndex {
     private var positions = [PathKey: Int]()
     private var expanded = Set<PathKey>()
 
+    // Copy appends to the index in batches. Only revisit a stem when another file joins it.
+    private enum Stem { case single(Int), multiple }
+    private var stems = [PathKey: Stem]()
+    private(set) var pairs = [PathKey: (raw: Photo.ID, jpeg: Photo.ID)]()
+
     var indexedCount: Int { slotGroups.count }
 
     func originalFolders(_ photos: [Photo]) -> Set<URL> {
@@ -46,8 +51,11 @@ struct FolderIndex {
             slotGroups.removeAll(keepingCapacity: true)
             groups.removeAll(keepingCapacity: true)
             counts.removeAll(keepingCapacity: true)
+            stems.removeAll(keepingCapacity: true)
+            pairs.removeAll(keepingCapacity: true)
         }
-        for photo in photos.dropFirst(indexedCount) {
+        for slot in photos.indices.dropFirst(indexedCount) {
+            let photo = photos[slot]
             let bytes = photo.url.path.utf8
             let slash = bytes.lastIndex(of: 47) ?? bytes.startIndex
             let path = PathKey(slash == bytes.startIndex ? "/" : String(decoding: bytes[..<slash], as: UTF8.self))
@@ -58,6 +66,20 @@ struct FolderIndex {
             }
             slotGroups.append(group)
             counts[group] += 1
+            guard photo.virtualCopy == nil else { continue }
+            let stem = PathKey(photo.url.deletingPathExtension().path)
+            switch stems[stem] {
+            case nil: stems[stem] = .single(slot)
+            case .single(let other):
+                stems[stem] = .multiple
+                if let pair = ImportedPhotos.pair([photos[other].url, photo.url]) {
+                    pairs[stem] = (PathKey(pair.raw.path), PathKey(pair.jpeg.path))
+                    counts[group] -= 1
+                }
+            case .multiple:
+                // Three files with the same stem are ambiguous, just as in Import.
+                if pairs.removeValue(forKey: stem) != nil { counts[group] += 1 }
+            }
         }
 
         // Keep descendants adjacent even when another folder starts with the
