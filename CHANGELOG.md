@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Import and Export tell you when they can’t read an original, including when a drive disconnects.
 - The export report opens on the first click when you come back to flowstate.
 - Bright blue skies in Sony α7 IV RAWs no longer turn violet in Develop and export. **After update** lists all RAWs from this camera.
 - Bright white signs and lamps in RAWs show fewer pink specks.

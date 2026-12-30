@@ -50,7 +50,22 @@ package struct FileStamp: Hashable, Codable {
     // Only reading an original can be abandoned. Stop and Quit still have
     // to verify and account for the copies already made.
     func recheckOriginal(_ url: URL, digest: String) async throws -> FileStamp? {
-        try await PhotoBudget.reading(url) { try refreshed(url, digest: digest) }
+        try await PhotoBudget.reading(url) {
+            if let current = try refreshed(url, digest: digest) { return current }
+            // A missing file also fails the check. Only report a change if the file is still there.
+            _ = try Self.original(at: url)
+            return nil
+        }
+    }
+
+    static func requireOriginal(_ url: URL) async throws -> FileStamp {
+        guard let stamp = try await read(url), !stamp.placeholder else { throw Failure.unreadableOriginal }
+        return stamp
+    }
+
+    static func original(at url: URL) throws -> FileStamp {
+        guard let stamp = try FileStamp(url), !stamp.placeholder else { throw Failure.unreadableOriginal }
+        return stamp
     }
 
     func verifiedDigest(_ url: URL) throws -> String {
@@ -73,7 +88,7 @@ package struct FileStamp: Hashable, Codable {
         guard try FileStamp(descriptor: file.fileDescriptor) == self else { throw Failure.changedOriginal }
         let data = try Imaging.readFile(file, limit: Int(size))
         let hash = PreviewKey.hex(SHA256.hash(data: data))
-        guard try FileStamp(url) == self else { throw Failure.changedOriginal }
+        guard try Self.original(at: url) == self else { throw Failure.changedOriginal }
         return OriginalFile(url: url, data: data, hash: hash)
     }
 

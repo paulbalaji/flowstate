@@ -3,6 +3,7 @@ import GrainZig
 import os
 
 package struct Failure: LocalizedError {
+    static let unreadableOriginal = Failure("Can’t read the original. Reconnect the drive or locate the original in Library.")
     static let changedOriginal = Failure("Original changed since import. Locate the original file in Library.")
     package let errorDescription: String?
     package init(_ message: String) { errorDescription = message }
@@ -1260,7 +1261,7 @@ extension Catalogue.Saves {
 extension Catalogue {
     fileprivate static func checkFiles(_ updates: [URL: OriginalAudit.Update]) throws {
         for update in updates.values {
-            if let stamp = update.stamp, try FileStamp(update.url) != stamp { throw Failure.changedOriginal }
+            if let stamp = update.stamp, try FileStamp.original(at: update.url) != stamp { throw Failure.changedOriginal }
         }
     }
 

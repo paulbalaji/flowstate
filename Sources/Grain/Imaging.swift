@@ -612,7 +612,7 @@ package actor Imaging {
                 engine.reductions.write(frame, for: photo, stamp: stamp)
             } else {
                 image = try await reducedOriginal(photo)
-                guard try await photo.askStamp() == stamp else { throw Failure.changedOriginal }
+                guard try await FileStamp.requireOriginal(photo.url) == stamp else { throw Failure.changedOriginal }
             }
             try Task.checkCancellation()
             try savePreview(image, for: photo, to: url)
@@ -1488,7 +1488,7 @@ package actor Imaging {
             try Task.checkCancellation()
             return (try context.convert(image, format: format, space: outputSpace), metadata, frame.estimatedColour)
         }
-        guard let stamp = try await photo.askStamp() else { throw Failure.changedOriginal }
+        let stamp = try await FileStamp.requireOriginal(photo.url)
         let data = try await Self.verifiedOriginal(photo, limit: Int(memory / 4))
         let (full, orientation) = try decodedPicture(photo.url, data: data, readOrientation: photo.exifOrientation == nil)
         let image = try develop(full, edits: photo.edits, edge: edge, nativeEdge: 0, format: format, outputSpace: outputSpace)

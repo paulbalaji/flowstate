@@ -349,7 +349,7 @@ extension Imaging {
                 return try CanvasFrame(renderer: renderer, context: display, image: CIImage(cgImage: image))
             }
         } else {
-            let stamp = try await FileStamp.read(photo.url)
+            let stamp = try await FileStamp.requireOriginal(photo.url)
             let source = try await decodePicture(photo)
             let w = Int(source.extent.width), h = Int(source.extent.height)
             try checkMemory(w, h)
@@ -357,7 +357,7 @@ extension Imaging {
             var samples = try proPhoto(source, w, h)
             try photo.edits.repairs?.apply(to: &samples, width: w, height: h, nativeEdge: max(w, h))
             let pixels = samples
-            guard try await FileStamp.read(photo.url) == stamp else { throw Failure("The original has changed since import.") }
+            guard try await FileStamp.requireOriginal(photo.url) == stamp else { throw Failure.changedOriginal }
             session = try BrushSession(photo, guide: guide, target: target)
             let picture = try PicturePreview(source, samples: pixels, nativeEdge: max(w, h), repairs: photo.edits.repairs)
             if picture.opaque {

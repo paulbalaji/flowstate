@@ -1345,7 +1345,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
               saved.dropLast().map(\.url) == Array(files.prefix(count)),
               saved.dropLast().allSatisfy({ $0.digest == hash && !$0.needsDetails }),
               saved.last?.id == last.id, saved.last?.needsDetails == true, saved.last?.rating == 4,
-              lib.unfinished == nil, cancel ? lib.error == nil : lib.error?.contains("The original changed during import.") == true else {
+              lib.unfinished == nil, cancel ? lib.error == nil : lib.error?.contains("Can’t read the original.") == true else {
             throw Failure(cancel ? "Stop lost an edit or admitted an outstanding read" : "Add accepted a disconnected photo or lost an edit")
         }
     }
