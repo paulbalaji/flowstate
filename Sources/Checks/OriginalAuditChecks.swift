@@ -155,15 +155,15 @@ extension Checks {
                        exif[kCGImagePropertyExifSubsecTimeOriginal] as? String == "071",
                        "a second correction keeps noon and fractions in \(url.pathExtension)")
         }
-        // One earlier pair and older records without picture checksums.
+        // One earlier pair, with and without picture checksums for the other photos.
         // Half share a second with no settings. The others differ in ISO.
-        func clockBytes(_ count: Int) async throws -> Int {
+        func clockBytes(_ count: Int, pictures: Bool = true, foreign: Bool = false) async throws -> Int {
             var catalogue = [version]
             var record = try JSONSerialization.jsonObject(with: JSONEncoder().encode(version)) as? [String: Any] ?? [:]
             for i in 1..<count {
                 record["url"] = elsewhere.appending(path: "Other-\(i).dng").absoluteString
                 record["digest"] = SHA256.hash(data: Data(String(i).utf8)).map { String(format: "%02x", $0) }.joined()
-                record["dngDigest"] = nil
+                record["dngDigest"] = pictures ? record["digest"] : nil
                 record["capture"] = i <= 151 ? "2026:05:01 08:00:00" : String(format: "2026:05:01 09:%02d:%02d", i / 60, i % 60)
                 var other = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: record))
                 if i > 151 { other.exif?.iso = 200 } else { other.exif = nil }
@@ -176,22 +176,51 @@ extension Checks {
             PhotoBudget.clockBytes = { n in total.withLock { $0 += n } }
             defer { PhotoBudget.clockBytes = nil }
             let plan = try await engine.prepareExport([version], catalogue: catalogue, folder: output, options: options)
-            try expect(plan.replacements.count == 2, "Replace offers both files in a project of \(count)")
+            if foreign {
+                try expect(plan.replacements.count == 1 && !plan.replacements.contains(photo.name),
+                           "Replace leaves an unknown RAW alone and still offers the JPEG")
+            } else {
+                try expect(plan.replacements.count == 2, "Replace offers both files in a project of \(count)")
+            }
             return total.withLock { $0 }
         }
         let small = try await clockBytes(2)
         let large = try await clockBytes(302)
         try expect(small == original.count && large == small,
                    "Replace hashes one restored clock in projects of 2 and 302 (\(small) and \(large) bytes)")
+        let ambiguous = try await clockBytes(302, pictures: false)
+        try expect(ambiguous == original.count * 2, "Replace verifies the other possible second without picture checksums")
         let prior = try Data(contentsOf: target)
         var unrelated = prior + [0]
         unrelated[prior.count - 16] ^= 1
         try unrelated.write(to: target, options: .atomic)
-        let foreign = try await clockBytes(302)
+        let foreign = try await clockBytes(302, pictures: false, foreign: true)
         try expect(foreign == unrelated.count * 2,
                    "Replace keeps missing settings, skips different ISO values and hashes each date once (\(foreign) bytes)")
+        let add = try await ImportBatch(engine: engine, destination: nil, photographer: "", library: linked)
+        try files.moveItem(at: target, to: file)
+        guard var rated = try await add.list([file]).first else { throw Failure("Missing unfinished Add") }
+        rated.rating = 5
+        try files.moveItem(at: file, to: target)
+        let located = try await VerifiedMove.verify([(rated, target)])
+        var replace = ExportOptions()
+        replace.format = .raw
+        replace.conflict = .replace
+        let stopped = try await engine.prepareExport([version], catalogue: linked + [rated], folder: output, options: replace)
+        try expect(located.count == 1 && stopped.replacements.isEmpty, "Replace protects an original Locate recognises after Add stopped")
         try prior.write(to: target, options: .atomic)
         let imported = try await engine.ingest(moved)
+        // A second import at 11:00, without a picture checksum. Its path is
+        // now empty, and the online master's clock is 10:00.
+        var twin = try JSONSerialization.jsonObject(with: JSONEncoder().encode(imported)) as? [String: Any] ?? [:]
+        twin["url"] = file.absoluteString
+        twin["dngDigest"] = nil
+        let missing = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: twin))
+        for candidate in [original, prior] {
+            try candidate.write(to: target, options: .atomic)
+            let plan = try await engine.prepareExport([version], catalogue: [version, missing], folder: output, options: replace)
+            try expect(plan.replacements.isEmpty, "Replace protects a second owner even when the online master matches first")
+        }
         try files.moveItem(at: moved, to: file)
         let found = try await VerifiedMove.verify([(imported, target)])
         try expect(found.count == 1, "Locate recognises a correction of an imported corrected file")
@@ -252,6 +281,21 @@ extension Checks {
         try expect(rejoined.count == 2 && reopened.count == 2 && (rejoined + reopened).allSatisfy {
             $0.digest == accepted && $0.capture == photo.capture
         }, "Locate accepts the verified DNG rewrite for both versions without changing Reset")
+        // Remove DateTimeOriginal from the fixture's four-entry EXIF directory.
+        var undated = noon
+        guard let tag = undated.range(of: Data([3, 0x90, 2, 0, 20, 0, 0, 0])) else { throw Failure("Missing EXIF date") }
+        let at = tag.lowerBound
+        undated[at - 14] = 3
+        undated.replaceSubrange(at..<at + 28, with: noon[at + 12..<at + 40])
+        try undated.write(to: target, options: .atomic)
+        let removed = try await audit.review(rejoined, verifyAll: true)
+        let acceptedDateRemoval = try db.acceptDNGUpdates(removed.updates, for: rejoined)
+        var pairOptions = ExportOptions()
+        pairOptions.format = .both
+        pairOptions.longEdge = 1024
+        let result = try await engine.deliver(pairOptions.plan([acceptedDateRemoval[0]])[0], folder: elsewhere, options: pairOptions)
+        try expect(try result.written.count == 2 && result.warnings == [photo.name + " has no capture time. Exported an unchanged copy."] &&
+                   Data(contentsOf: moved) == undated, "Export names a RAW copy missing the project's date after Check Originals")
         bytes[field.lowerBound] = 0x20
         try bytes.write(to: file, options: .atomic)
         let interrupted = try await audit.review(saved, verifyAll: true)

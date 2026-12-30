@@ -45,7 +45,7 @@ fn integers(ifd: Ifd, tag: u16, comptime n: usize) ![n]usize {
     return out;
 }
 
-fn value(ifd: Ifd, tag: u16, default: ?usize) !usize {
+pub fn value(ifd: Ifd, tag: u16, default: ?usize) !usize {
     if (ifd.find(tag) == null) return default orelse error.MissingTag;
     return (try integers(ifd, tag, 1))[0];
 }
@@ -84,14 +84,19 @@ pub fn checkedCamera(ifd: Ifd) !bool {
     return false;
 }
 
-fn rawSubIfd(root: Ifd, offset: usize) !?Ifd {
+pub fn subImage(root: Ifd, offset: usize) !Ifd {
     const child = try Ifd.init(root.data, root.order, offset);
     if (root.overlaps(offset, 6 + 12 * child.rows.len)) return error.InvalidOffset;
+    return child;
+}
+
+fn rawSubIfd(root: Ifd, offset: usize) !?Ifd {
+    const child = try subImage(root, offset);
     if (try value(child, 254, 0) != 0 or child.find(256) == null or child.find(257) == null) return null;
     return child;
 }
 
-fn rawDirectory(root: Ifd) !Ifd {
+pub fn rawDirectory(root: Ifd) !Ifd {
     if ((try root.read(50706, 1, 4))[0] != 1 or (root.find(50707) != null and
         dng.word(try root.read(50707, 1, 4), .big) > 0x01070100)) return error.UnsupportedDngVersion;
     var raw: ?Ifd = if (try value(root, 254, 0) == 0) root else null;
@@ -436,19 +441,19 @@ fn block(bytes: []const u8, w: usize, h: usize, channels: usize, bits: usize, co
 }
 
 // TIFF allows SHORT as well as LONG strip locations and byte counts.
-const Locations = struct {
+pub const Locations = struct {
     data: []const u8,
     order: std.lang.Endian,
     short: bool,
 
-    fn read(raw: Ifd, tag: u16, count: u32) !Locations {
+    pub fn read(raw: Ifd, tag: u16, count: u32) !Locations {
         const row = raw.find(tag) orelse return error.MissingTag;
         if (dng.word(row[4..], raw.order) != count) return error.TruncatedBlock;
         const small = dng.short(row[2..], raw.order) == 3;
         return .{ .data = if (small) try raw.read(tag, 3, count) else try raw.read(tag, 4, count), .short = small, .order = raw.order };
     }
 
-    fn at(self: Locations, i: usize) usize {
+    pub fn at(self: Locations, i: usize) usize {
         return if (self.short) dng.short(self.data[i * 2 ..], self.order) else dng.word(self.data[i * 4 ..], self.order);
     }
 
@@ -1425,6 +1430,23 @@ fn appendField(bytes: []u8, tag: u16, kind: u16, count: u32, offset: u32) void {
     bytes[8] += 1;
 }
 
+test "general Bayer and linear DNGs keep their picture across ratings and software changes" {
+    const digest = @import("dng_digest.zig").sg_dng_digest;
+    inline for (.{ bayerFixture(), linearFixture() }) |original| {
+        var before: [32]u8 = undefined;
+        var after: [32]u8 = undefined;
+        try std.testing.expect(digest(&original, original.len, true, &before));
+        var changed = original;
+        appendField(&changed, 18246, 3, 1, 5);
+        appendField(&changed, 305, 2, 4, 0x707061);
+        try std.testing.expect(digest(&changed, changed.len, true, &after));
+        try std.testing.expectEqual(before, after);
+        changed[changed.len - 1] ^= 1;
+        try std.testing.expect(digest(&changed, changed.len, true, &after));
+        try std.testing.expect(!std.mem.eql(u8, &before, &after));
+    }
+}
+
 test "DNG default levels match the full code range without a warning" {
     var bytes = linearFixture();
     const implicit = try prepare(try Ifd.root(&bytes));
@@ -1859,6 +1881,8 @@ test "a preview SubIFD using TIFF type 13 preserves the Bayer image" {
     dng.field(&bytes, 514, .little, 254, 4, 1, 1);
     const frame = try prepare(try Ifd.root(&bytes));
     defer allocator.free(frame.colour.storage);
+    var hash: [32]u8 = undefined;
+    try std.testing.expect(@import("dng_digest.zig").sg_dng_digest(&bytes, bytes.len, true, &hash));
     try std.testing.expectEqual(12, frame.colour.storage.len);
 }
 
@@ -1871,6 +1895,8 @@ test "a broken preview pointer leaves the full image intact" {
         appendField(&damaged, 330, 13, 1, pointer);
         const frame = try prepare(try Ifd.root(&damaged));
         defer allocator.free(frame.colour.storage);
+        var hash: [32]u8 = undefined;
+        try std.testing.expect(@import("dng_digest.zig").sg_dng_digest(&damaged, damaged.len, true, &hash));
         try std.testing.expectEqualSlices(Camera, original.colour.storage, frame.colour.storage);
         try std.testing.expectEqual(original.estimated_start, frame.estimated_start);
     }
@@ -1887,6 +1913,8 @@ test "a bad sibling cannot hide a raw SubIFD or turn directory bytes into pixels
     std.mem.writeInt(u32, bytes[564..568], 8, .little);
     const frame = try prepare(try Ifd.root(&bytes));
     defer allocator.free(frame.colour.storage);
+    var hash: [32]u8 = undefined;
+    try std.testing.expect(@import("dng_digest.zig").sg_dng_digest(&bytes, bytes.len, true, &hash));
     try std.testing.expectEqual(12, frame.colour.storage.len);
     dng.field(&bytes, 10 + 4 * 12, .little, 273, 4, 1, 512);
     try std.testing.expectError(error.InvalidOffset, prepare(try Ifd.root(&bytes)));

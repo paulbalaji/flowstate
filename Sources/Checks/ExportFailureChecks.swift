@@ -175,7 +175,7 @@ extension Checks {
 
     // A small uncompressed Bayer gradient with one matrix.
     static func syntheticDNG(model: String, at url: URL, omitting: UInt16? = nil, orientation: UInt16 = 1,
-                             pattern: [UInt8] = [0, 1, 1, 2]) throws {
+                             pattern: [UInt8] = [0, 1, 1, 2], xmp: String? = nil) throws {
         let width = 768, height = 512
         func le<T: FixedWidthInteger>(_ values: [T]) -> Data { values.reduce(into: Data()) { data, value in
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
@@ -192,6 +192,7 @@ extension Checks {
             (50717, 4, 1, le([UInt32(16383)])), (50721, 10, 9, le(matrix)), (50728, 5, 3, le([UInt32](repeating: 1, count: 6))),
             (50778, 3, 1, le([UInt16(21)]))
         ]
+        if let xmp { fields.insert((700, 1, xmp.utf8.count, Data(xmp.utf8)), at: 13) }
         if let omitting { fields.removeAll { $0.tag == omitting } }
         let start = 8 + 2 + 12 * fields.count + 4
         let pixels = start + fields.reduce(0) { $0 + ($1.data.count > 4 ? ($1.data.count + 1) & ~1 : 0) }

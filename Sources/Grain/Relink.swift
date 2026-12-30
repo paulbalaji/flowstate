@@ -113,6 +113,7 @@ package struct FileStamp: Hashable, Codable {
         do {
             guard let there = try await FileStamp.read(original.url), there.size == size || original.dngDigest != nil,
                   there.identity.inode != identity.inode else { return false }
+            if original.needsDetails { return there == original.pendingStamp }
             if redelivering { return true } // Export verifies this source before publication.
             let hash = try await there.originalDigest(original.url)
             return try await there.identity(original.url, of: original, digest: hash).verified

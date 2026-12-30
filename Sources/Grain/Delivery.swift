@@ -396,6 +396,7 @@ package struct DeliveryReport: Sendable {
         var digest = SHA256.hash(data: data)
         var expected = PreviewKey.hex(digest)
         var correcting = false
+        var missingTime = false
         if output.kind == .original {
             guard output.source.matchesAcceptedBytes(data, hash: expected) else { throw Failure.changedOriginal }
             Imaging.recordBaseline(output.source, data)
@@ -403,6 +404,10 @@ package struct DeliveryReport: Sendable {
             // then needs a write too, but repeating the same correction doesn’t.
             if let time = Photo.rawCapture(data) {
                 correcting = output.source.hasRawClock && time != output.source.displayCapture
+            } else if output.source.dngDigest != nil, output.source.hasRawClock,
+                      Photo.rawTime(data)[kCGImagePropertyExifDateTimeOriginal] == nil {
+                // A metadata rewrite removed the field. There is no date to overwrite.
+                missingTime = true
             } else {
                 correcting = output.source.correctedCapture != nil
             }
@@ -489,6 +494,7 @@ package struct DeliveryReport: Sendable {
         if case .kept = previous { retainedPrevious = true }
         replaced[url] = previous?.note
         if output.kind != .original { renderedFile = RenderedFile(url, stamp: published, digest: expected) }
+        if missingTime { warnings.append("\(output.name) has no capture time. Exported an unchanged copy.") }
         if correcting && !corrected { warnings.append("\(output.name) couldn’t take the corrected time. Exported an unchanged copy.") }
         written.append(url)
     }
@@ -793,7 +799,7 @@ private extension Photo.RawClock {
         return dates
     }
 
-    func search(_ dates: Set<String>, known: [String: [Photo]], memory: UInt64) async throws -> String? {
+    func search(_ dates: Set<String>, known: [String: [Photo]], memory: UInt64) async throws -> [String] {
         try await withThrowingTaskGroup(of: String?.self) { group in
             var remaining = dates.makeIterator()
             func enqueue(_ date: String) {
@@ -809,12 +815,13 @@ private extension Photo.RawClock {
                 guard let date = remaining.next() else { break }
                 enqueue(date)
             }
+            var matches = [String]()
             while let result = try await group.next() {
                 try Task.checkCancellation()
-                if let result { group.cancelAll(); return result }
+                if let result { matches.append(result) }
                 if let date = remaining.next() { enqueue(date) }
             }
-            return nil
+            return matches
         }
     }
 }
@@ -825,9 +832,14 @@ private struct ProjectOriginals {
     var exact = [String: [Photo]]()
     var pictures = [String: [Photo]]()
     var rewrites = [String: [Photo]]()
+    var unfinished = [String: [Photo]]()
 
     init(_ photos: [Photo]) {
         for photo in photos {
+            if photo.needsDetails {
+                unfinished[photo.name, default: []].append(photo)
+                continue
+            }
             if exact[photo.digest] == nil, photo.canRecogniseRewrite {
                 rewrites[photo.format, default: []].append(photo)
             }
@@ -844,16 +856,16 @@ private struct ProjectOriginals {
 }
 
 private extension FileStamp {
-    // A receipt and a filename only decide which date to try next. Nil
-    // means the picture matches but the date cannot be verified. Protect it.
+    // Nil means the picture matches but the date cannot be verified. Protect it.
     func replacement(_ url: URL, source: Photo, project: ProjectOriginals,
-                     journal: Catalogue.Journal?, memory: UInt64) async throws -> (String, [Photo]?) {
+                     memory: UInt64) async throws -> (String, [Photo]?) {
         guard let candidates = project.rewrites[url.pathExtension.uppercased()], size <= Imaging.originalLimit else {
             let hash = try await originalDigest(url)
             return (hash, project.owners(hash))
         }
         let turn = await PhotoBudget.start(.export, bytes: UInt64(size), memory: memory)
         let clock: Photo.RawClock, hash: String, dates: Set<String>
+        var owners: [Photo]
         do {
             defer { turn() }
             try Task.checkCancellation()
@@ -861,34 +873,29 @@ private extension FileStamp {
                 try await PhotoBudget.reading(url) { try originalFile(url) }
             }
             hash = file.hash
-            if project.exact[hash] != nil { return (hash, project.owners(hash)) }
-            let first = file.match(source)
-            if first == .uncertain { return (hash, nil) }
-            if first.verified { return (hash, project.owners(source.digest)) }
-            if let receipt = await journal?.exportSource(hash), let owner = project.exact[receipt]?.first {
-                let match = file.match(owner)
-                if match == .uncertain { return (hash, nil) }
-                if match.verified { return (hash, project.owners(receipt)) }
+            owners = project.owners(hash)
+            // A matching DNG checksum identifies every owner with that picture
+            // checksum. Records without one can still differ only in the date.
+            if owners.isEmpty, source.dngDigest != nil {
+                let first = file.match(source)
+                if first == .uncertain { return (hash, nil) }
+                if first.verified { owners = project.owners(source.digest) }
             }
-            // The DNG picture check already includes the sensor data and
-            // ignores clock edits. Only unrecognised layouts need more dates.
-            let picture = file.picture
-            if let picture, let owners = project.pictures[picture], let owner = owners.first {
-                return (hash, file.match(owner).verified ? owners : nil)
+            let picture = owners.first?.dngDigest ?? file.picture
+            if owners.first?.dngDigest == nil, let picture, let group = project.pictures[picture], let owner = group.first {
+                guard file.match(owner).verified else { return (hash, nil) }
+                owners += group
             }
-            guard let fields = file.clock else { return (hash, []) }
-            clock = fields
             let remaining = picture == nil ? candidates : candidates.filter { $0.dngDigest == nil }
-            for photo in remaining where photo.name.caseInsensitiveCompare(url.lastPathComponent) == .orderedSame {
-                try Task.checkCancellation()
-                if file.match(photo).verified { return (hash, project.owners(photo.digest)) }
-            }
+            guard !remaining.isEmpty, let fields = file.clock else { return (hash, owners) }
+            clock = fields
+            owners += file.restored.values.flatMap(project.owners)
             dates = try clock.possibleDates(remaining, at: url, excluding: Set(file.restored.keys))
         }
         // Release the reader's place before asking for workers. Under
         // pressure the budget can have just one place for the whole batch.
-        let match = try await clock.search(dates, known: project.exact, memory: memory)
-        return (hash, match.map(project.owners) ?? [])
+        let matches = try await clock.search(dates, known: project.exact, memory: memory)
+        return (hash, owners + matches.flatMap(project.owners))
     }
 }
 
@@ -920,10 +927,21 @@ extension Imaging {
             let url = folder.appending(path: output.name, directoryHint: .notDirectory)
             // Capture the baseline before confirmation. A moved original may
             // have a corrected clock or new DNG metadata.
-            guard let (digest, owners) = try? await stamp.replacement(url, source: output.source, project: project,
-                                                                      journal: journal, memory: memory) else {
+            guard let (digest, matches) = try? await stamp.replacement(url, source: output.source, project: project, memory: memory) else {
                 try Task.checkCancellation()
                 batch.plans[i].outputs[j].problem = "Cannot verify the previous file."
+                continue
+            }
+            // A rating can be saved before Add has a checksum. Use Locate's evidence.
+            var owners = matches
+            if let pending = project.unfinished[url.lastPathComponent] {
+                owners?.append(contentsOf: try await PhotoBudget.reading(url) {
+                    pending.filter { $0.pendingMatch(url, stamp) }
+                })
+            }
+            // A metadata edit may have changed the checksum of a moved RAW.
+            if output.kind == .original, owners?.isEmpty == true, await journal?.hasExported(digest) != true {
+                batch.plans[i].outputs[j].skip = "Unrecognised RAW left in place. Choose Number to keep both."
                 continue
             }
             // Only a copy if every matching original still exists on its own drive.

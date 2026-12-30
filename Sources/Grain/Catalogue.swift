@@ -1178,11 +1178,8 @@ extension Catalogue {
             }
         }
 
-        func exportSource(_ digest: String) async -> String? {
-            try? await catalogue.saves.perform { catalogue in
-                guard let record = try catalogue.records(digest: digest).first else { return nil }
-                return record.ownerDigest ?? record.photo.digest
-            }
+        func hasExported(_ digest: String) async -> Bool {
+            (try? await catalogue.saves.perform { try !$0.records(digest: digest).isEmpty }) == true
         }
 
         func record(_ source: Photo, options: ExportOptions, digest: Data,

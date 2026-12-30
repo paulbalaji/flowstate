@@ -21,13 +21,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Full-size RAW exports can use less memory while you edit at Fit. On Macs with 8 GB, this also applies at 100% on a 60 MP photo.
 - In Develop, releasing a slider and moving to the next photo are faster.
+- Bright leaves look less fluorescent in RAW photos with estimated colour.
 - **Auto** white balance reads the whole photo, even after you crop or straighten it. Existing edits keep their Temp and Tint.
 - When importing presets or catalogue edits, flowstate skips Transform settings that would move the wrong edge or leave empty corners. Presets check the photo after rotation and name up to three photos for each setting left out, with a count of any others. Existing edits keep their framing.
 - With Colour Noise on, skin and cloth have fewer coloured patches in RAW photos taken at very high ISO. Black hair and clothing look less purple. Faint colours no longer change abruptly just above ISO 1600. At 100%, the colour stays in place as you drag the slider.
 - Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
 - **After update** immediately lists photos and virtual copies that may look slightly different, even when their drive is away. For RAW photos with Colour Noise on, it uses ISO 6,400 as a guide.
 - iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different. Your adjustments and snapshots stay as you set them. Open a copy of the backup with your previous version of flowstate to see the old colours.
-- RAW copies carry the time you corrected in **Adjust Capture Time…**. Your originals don’t change. If flowstate can’t change the time, Export names the copies it left unchanged.
+- RAW copies carry the time you corrected in **Adjust Capture Time…**. Your originals don’t change. Export names any copies it left unchanged because the time was missing or couldn’t be updated.
 - **From**, **To** and **Width** respond faster while you drag a mask limit on a large photo.
 - You can keep editing and undo changes while the project saves. After half a second, **Saving…** shows how many changes are waiting. Editing pauses at eight changes or three seconds, whichever comes first. You can still browse and zoom. If you’re naming a snapshot or collection, the name stays in the field until you can save it. If saving fails during a drag, finish the drag. **Try Again** saves the changes in order, including the last drag on every photo you edited. It also keeps a new project name confirmed with **Create**.
 - Full-size RAW exports can use less memory while you edit at Fit. At 100% on a 60 MP photo, exporting can use more memory on Macs with 8 GB.
@@ -42,7 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Bright blue skies in Sony α7 IV RAW photos keep their cyan tones in Develop and export. **After update** lists all RAW photos from this camera.
 - If a save fails while you’re drawing, quitting and choosing **Keep Open** finishes the stroke so the next one starts separately.
-- **Replace** protects moved RAW originals after a clock correction or a supported DNG metadata edit. Checking an earlier export usually takes the same number of file reads in a large project as in a small one.
+- **Replace** protects moved originals even if you stopped Add after rating a photo. It also recognises RAWs after a clock correction and DNGs after a rating change. If flowstate can’t identify a RAW or confirm the project exported it, it leaves the file in place and suggests **Number**.
 - Bright white signs and lamps in RAW photos show fewer pink specks.
 - **Replace** protects a linked original if its target folder moves after you confirm the export.
 - Projects with a damaged **After update** notice open without the notice.
@@ -75,7 +76,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Bright leaves look less fluorescent in RAW photos with estimated colour.
 - ProRAW photos from the iPhone 18 Pro start closer to the phone’s picture. Bright areas keep more detail when you raise Exposure. Edited photos and snapshots keep their colours. Auto tone, Auto white balance and the eyedropper use those colours too. If Profile says **(earlier)**, choose **Colour** for the new starting point with your edits, or **Reset** to start again.
 - After **Copy** checks the files, Grid selects the first new photo as it opens. Start editing while the rest open. Import keeps multiple selections, selections you make during import and the photos shown in Export.
 - With **Second copy**, flowstate can write to the second drive while checking the first. It still reads back every file on both drives.
