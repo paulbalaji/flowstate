@@ -117,8 +117,6 @@ fn variable(tiff: Bytes, tag: u16, kind: u16) !Bytes {
     return error.MissingTag;
 }
 
-// Only the observed single-sample still layout. Consume each box inside its
-// parent in order so a duplicate track or box cannot replace a validated one.
 fn box(rest: *Bytes, name: *const [4]u8) !Bytes {
     const p = rest.*;
     if (p.len < 8 or !std.mem.eql(u8, p[4..8], name)) return invalid;
@@ -149,42 +147,27 @@ fn child(parent: Bytes, name: *const [4]u8) !Bytes {
     return found orelse error.MissingTag;
 }
 
-// The camera leaves out the padding before the RAW data when none is needed.
-fn padding(rest: *Bytes) !void {
-    if (rest.len >= 8 and std.mem.eql(u8, rest.*[4..8], "free")) _ = try box(rest, "free");
-}
-
 fn words(p: Bytes, values: []const u32) !void {
     if (p.len != values.len * 4) return invalid;
     for (values, 0..) |v, i| if (be32(p[i * 4 ..]) != v) return invalid;
 }
 
 const Track = struct { entry: Bytes, sample: Bytes };
-fn track(movie: *Bytes, id: u32, file: Bytes, lower: *usize) !Track {
-    const meta = id == 4;
-    var trak = try box(movie, "trak");
-    const header = try box(&trak, "tkhd");
-    if (header.len < 16 or header[0] != 0 or be32(header[12..]) != id) return invalid;
-    var media = try box(&trak, "mdia");
-    _ = try box(&media, "mdhd");
-    const handler = try box(&media, "hdlr");
-    if (handler.len < 12 or !std.mem.eql(u8, handler[8..12], if (meta) "meta" else "vide")) return invalid;
-    var info = try box(&media, "minf");
-    _ = try box(&info, if (meta) "nmhd" else "vmhd");
-    _ = try box(&info, "dinf");
-    var table = try box(&info, "stbl");
-    if (trak.len != 0 or media.len != 0 or info.len != 0) return invalid;
-    var desc = try box(&table, "stsd");
+fn track(trak: Bytes, meta: bool, data: Bytes, base: usize) !?Track {
+    const media = try child(trak, "mdia");
+    const table = try child(try child(media, "minf"), "stbl");
+    var desc = try child(table, "stsd");
+    // Only the primary and CTMD samples take part in development.
+    if (meta and (desc.len < 16 or !std.mem.eql(u8, desc[12..16], "CTMD"))) return null;
     if (desc.len < 8 or be64(desc) != 1) return invalid;
     desc = desc[8..];
     const entry = try box(&desc, if (meta) "CTMD" else "CRAW");
     if (desc.len != 0 or entry.len < 8 or be64(entry) != 1) return invalid;
-    const times = try box(&table, "stts");
+    const times = try child(table, "stts");
     if (times.len >= 12 and be32(times[8..]) > 1) return error.BurstRoll;
 
-    try words(try box(&table, "stsc"), &.{ 0, 1, 1, 1, 1 });
-    try padding(&table);
-    const sizes = try box(&table, "stsz");
+    try words(try child(table, "stsc"), &.{ 0, 1, 1, 1, 1 });
+    const sizes = try child(table, "stsz");
     // A single sample can have either a constant size or one table entry.
     if (sizes.len < 12 or be32(sizes) != 0) return invalid;
     if (be32(sizes[8..]) == 0) return error.DamagedFile;
@@ -193,14 +176,12 @@ fn track(movie: *Bytes, id: u32, file: Bytes, lower: *usize) !Track {
     if (sizes.len == 12 and fixed == 0) return error.DamagedFile;
     if (sizes.len != (if (fixed == 0) @as(usize, 16) else 12)) return invalid;
     const size = if (fixed == 0) be32(sizes[12..]) else fixed;
-    try padding(&table);
-    const offsets = try box(&table, "co64");
+    const offsets = try child(table, "co64");
     if (offsets.len >= 8 and be32(offsets[4..]) == 0) return error.DamagedFile;
-    if (table.len != 0 or offsets.len != 16 or be64(offsets) != 1) return invalid;
+    if (offsets.len != 16 or be64(offsets) != 1) return invalid;
     const offset = be64(offsets[8..]);
-    if (offset < lower.* or offset > file.len or size == 0 or size > file.len - offset) return error.DamagedFile;
-    const sample = try slice(file, @intCast(offset), size);
-    lower.* = @as(usize, @intCast(offset)) + size;
+    if (offset < base or size == 0) return error.DamagedFile;
+    const sample = slice(data, offset - base, size) catch return error.DamagedFile;
     return .{ .entry = entry, .sample = sample };
 }
 
@@ -209,58 +190,35 @@ fn track(movie: *Bytes, id: u32, file: Bytes, lower: *usize) !Track {
 fn makers(t: Track) ![3]Bytes {
     if (t.entry.len < 12) return invalid;
     const count = be32(t.entry[8..]);
-    if ((count != 7 and count != 8) or t.entry.len != 12 + count * 8) return invalid;
+    if (t.entry.len != 12 + @as(usize, count) * 8) return invalid;
     var out: [3]Bytes = @splat(&.{});
     var rest = t.sample;
-    const ids = [_]u16{ 1, 3, 4, 5, 7, 8, 9, 14 };
-    for (ids[0..count], 0..) |id, i| {
+    for (0..count) |i| {
         const desc = t.entry[12 + 8 * i ..];
+        const id = be32(desc) & 0xffff;
         const size = be32(desc[4..]);
         const flag: u32 = if (id >= 7 and id <= 9) 0x01010000 else 0;
-        // Older descriptors leave the high flags zero, even on maker items.
-        if ((be32(desc) != flag + id and be32(desc) != id) or size < 12 or size > 1 << 20) return invalid;
+        if (size < 12) return invalid;
         const item = try slice(rest, 0, size);
         rest = rest[size..];
+        if (id != 8 and id != 9 and id != 14) continue;
         if (le32(item) != size or le32(item[4..]) != flag + id) return invalid;
         if (id == 8 or id == 9) {
             if (size < 30 or le32(item[12..]) != size - 12 or le32(item[16..]) != 0x927c) return invalid;
+            if (out[id - 8].len != 0) return invalid;
             out[id - 8] = item[20..];
         } else if (id == 14) {
             if (size != 12 and (size != 340 or le32(item[8..]) != 0xffff0100)) return invalid;
             out[2] = item[12..];
         }
     }
-    if (rest.len != 0) return invalid;
     return out;
-}
-
-// A box that claims more bytes than the file has left was cut short.
-fn complete(file: Bytes) bool {
-    var rest = file;
-    while (rest.len >= 8) {
-        const large = be32(rest) == 1;
-        if (large and rest.len < 16) return false;
-        const size: u64 = if (large) be64(rest[8..]) else be32(rest);
-        if (size < (if (large) @as(u64, 16) else 8)) return false;
-        if (size > rest.len) return false;
-        rest = rest[@intCast(size)..];
-    }
-    return rest.len == 0;
 }
 
 fn lensTable(tiff: Bytes) !Bytes {
     if (!std.mem.startsWith(u8, tiff, "II*\x00\x08\x00\x00\x00")) return invalid;
-    if (tiff.len < 10) return invalid;
-    const count = le16(tiff[8..]);
-    if (count == 3) {
-        const block = try variable(tiff, 0x4015, 7);
-        if (block.len != 632 and block.len != 1012 and block.len != 1100 and block.len != 1334 and block.len != 1500) return invalid;
-        return block;
-    }
-    const value = try optionalField(tiff, 0x4015, 7, 1500);
-    if (le16(tiff[8..]) <= 4 and value == null) return &.{};
-    const lens = value orelse return invalid;
-    if (lens.ptr != tiff.ptr + 70) return invalid;
+    const lens = try variable(tiff, 0x4015, 7);
+    if (lens.len % 2 != 0) return invalid;
     return lens;
 }
 
@@ -335,7 +293,6 @@ fn area(cdi: Bytes, maker: Bytes, w: u32, h: u32, dimensions: u32) !Layout {
 fn sensorTrack(p: Bytes) !u32 {
     if (p.len < 12 or be64(p) != 1) return invalid;
     const count = be32(p[8..]);
-    if (count != 3 and count != 4) return invalid;
     var rows = p[12..];
     var id: u32 = 0;
     for (0..count) |_| {
@@ -346,32 +303,34 @@ fn sensorTrack(p: Bytes) !u32 {
             id = be32(row[12..]);
         }
     }
-    if (id == 0 or id > 3) return error.DamagedFile;
+    if (id == 0) return error.DamagedFile;
     if (rows.len != 0) return invalid;
     return id;
 }
 
 pub fn parse(file: Bytes) !Container {
     if (file.len < 12 or !std.mem.eql(u8, file[4..12], "ftypcrx ")) return invalid;
-    if (!complete(file)) return error.DamagedFile;
     var rest = file;
-    _ = try box(&rest, "ftyp");
-    if (rest.len == 0) return error.DamagedFile;
-    var movie = try box(&rest, "moov");
-    while (rest.len >= 8 and std.mem.eql(u8, rest[4..8], "uuid")) {
-        const item = try box(&rest, "uuid");
-        if (item.len >= 16 and be64(item) == 0x5766b829bb6a47c5 and be64(item[8..]) == 0xbcfb8b9f2260d06d) return error.BurstRoll;
+    var movie: Bytes = "";
+    var data: Bytes = "";
+    while (rest.len != 0) {
+        if (rest.len < 8) return error.DamagedFile;
+        const kind = rest[4..8];
+        const item = try box(&rest, kind);
+        if (std.mem.eql(u8, kind, "uuid") and item.len >= 16 and
+            be64(item) == 0x5766b829bb6a47c5 and be64(item[8..]) == 0xbcfb8b9f2260d06d) return error.BurstRoll;
+        if (std.mem.eql(u8, kind, "moov")) {
+            if (movie.len != 0) return invalid;
+            movie = item;
+        }
+        if (std.mem.eql(u8, kind, "mdat")) {
+            if (data.len != 0) return invalid;
+            data = item;
+        }
     }
-    if (file.len > 256 << 20) return invalid;
-    try padding(&rest);
-    // A cut exactly at the box boundary leaves no partial length to check.
-    if (rest.len == 0) return error.DamagedFile;
-    const data = try box(&rest, "mdat");
-    const media_end = file.len - rest.len;
-    while (rest.len != 0) _ = try box(&rest, "free");
-    var lower = media_end - data.len;
-
-    const uuid = try box(&movie, "uuid");
+    if (movie.len == 0 or data.len == 0) return error.DamagedFile;
+    const base = @intFromPtr(data.ptr) - @intFromPtr(file.ptr);
+    const uuid = try child(movie, "uuid");
     try words(try slice(uuid, 0, 16), &.{ 0x85c0b687, 0x820f11e0, 0x8111f4ce, 0x462b6a48 });
     const canon = uuid[16..];
     const pointers = try child(canon, "CCTP");
@@ -381,17 +340,22 @@ pub fn parse(file: Bytes) !Container {
     const cmt2 = try optional(child(canon, "CMT2")) orelse &.{};
     const cmt3 = try optional(child(canon, "CMT3")) orelse &.{};
 
-    _ = try box(&movie, "mvhd");
     var picture: ?Track = null;
-    for (1..4) |id| {
-        const t = try track(&movie, @intCast(id), file, &lower);
-        if (id == primary) picture = t;
+    var metadata: ?Track = null;
+    while (movie.len != 0) {
+        if (movie.len < 8) return error.DamagedFile;
+        const kind = movie[4..8];
+        const item = try box(&movie, kind);
+        if (!std.mem.eql(u8, kind, "trak")) continue;
+        const header = try child(item, "tkhd");
+        if (header.len < 16 or header[0] != 0) return invalid;
+        const id = be32(header[12..]);
+        const sample = try track(item, id != primary, data, base) orelse continue;
+        const target = if (id == primary) &picture else &metadata;
+        if (target.* != null) return invalid;
+        target.* = sample;
     }
-    var tables = [3]Bytes{ "", "", "" };
-    if (movie.len != 0) tables = makers(try track(&movie, 4, file, &lower)) catch return error.DamagedFile;
-    if (be32(pointers[8..]) == 4 and movie.len != 0) _ = try track(&movie, 5, file, &lower);
-    if (lower > media_end) return error.DamagedFile;
-    if (movie.len != 0) return invalid;
+    const tables = if (metadata) |t| makers(t) catch return error.DamagedFile else [3]Bytes{ "", "", "" };
     const raw = picture orelse return invalid;
     if (raw.entry.len < 82 or be32(raw.entry[78..]) != 0x10001) return invalid;
     const dimensions = be32(raw.entry[24..]);
@@ -402,13 +366,6 @@ pub fn parse(file: Bytes) !Container {
     const h = be32(cmp1[12..]);
     if (w == 0 or h == 0 or be32(cmp1[16..]) == 0 or be32(cmp1[20..]) == 0) return error.DamagedFile;
     const layout = try area(try optional(child(details, "CDI1")) orelse &.{}, cmt3, w, h, dimensions);
-    if (cmt2.len != 0) {
-        for ([_]u16{ 40962, 40963 }, [_]u16{ layout.width, layout.height }) |tag, size| {
-            if (optionalField(cmt2, tag, 3, 1) catch return error.DamagedFile) |value| {
-                if (le16(value) != size) return error.DamagedFile;
-            }
-        }
-    }
     const tiles: u32 = if (be32(cmp1[16..]) == w) 1 else 2;
     if (w % (tiles * 2) != 0) return invalid;
     // Four unbalanced RGGB planes. Other precisions need a different Rice seed and validated level records.
@@ -468,20 +425,6 @@ test "BMFF boxes cannot escape parents or be implicitly zero-sized" {
     }
 }
 
-test "CR3 padding before the RAW data is optional but stays inside the file" {
-    for ([_]Bytes{ "\x00\x00\x00\x0cfree1234\x00\x00\x00\x09mdat5", "\x00\x00\x00\x09mdat5" }) |good| {
-        var rest = good;
-        try padding(&rest);
-        try std.testing.expectEqualStrings("5", try box(&rest, "mdat"));
-        try std.testing.expectEqual(0, rest.len);
-    }
-    var cut: Bytes = "\x00\x00\x00\x0dfree1234";
-    try std.testing.expectError(error.DamagedFile, padding(&cut));
-    var other: Bytes = "\x00\x00\x00\x0cuuid1234";
-    try padding(&other);
-    try std.testing.expectError(invalid, box(&other, "mdat"));
-}
-
 test "CTMD maker values stay inside the current item and reject duplicate tags" {
     const head = "II*\x00\x08\x00\x00\x00";
     const row = "\x15\x40\x07\x00\x05\x00\x00\x00";
@@ -496,18 +439,14 @@ test "CTMD maker values stay inside the current item and reject duplicate tags" 
     }) |bad| try std.testing.expectError(invalid, field(bad, 0x4015, 7, 5));
 }
 
-test "CTMD only accepts an absent lens block with the shorter directory" {
-    var tiff: [1570]u8 = @splat(0);
+test "CTMD locates the lens record by offset and keeps it inside the item" {
+    var tiff: [1571]u8 = @splat(0);
     @memcpy(tiff[0..8], "II*\x00\x08\x00\x00\x00");
-    tiff[8] = 4;
-    try std.testing.expectEqual(0, (try lensTable(tiff[0..58])).len);
     tiff[8] = 5;
-    try std.testing.expectError(invalid, lensTable(&tiff));
-    @memcpy(tiff[10..22], "\x15\x40\x07\x00\xdc\x05\x00\x00\x46\x00\x00\x00");
+    try std.testing.expectError(error.MissingTag, lensTable(&tiff));
+    @memcpy(tiff[10..22], "\x15\x40\x07\x00\xdc\x05\x00\x00\x47\x00\x00\x00");
     try std.testing.expectEqual(1500, (try lensTable(&tiff)).len);
-    try std.testing.expectError(invalid, lensTable(tiff[0..1569]));
-    tiff[18] = 69;
-    try std.testing.expectError(invalid, lensTable(&tiff));
+    try std.testing.expectError(invalid, lensTable(tiff[0..1570]));
 }
 
 test "CR3 burst roll is never mistaken for a single still or a cut-off file" {

@@ -32,17 +32,15 @@ pub const Container = struct {
     pub fn read(data: []const u8) !Container {
         if (data.len < 112 or !std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) return invalid;
         const jpeg = if (tiff.word(data[84..], .big) == 0 and tiff.word(data[88..], .big) == 0) &.{} else try block(data, 84);
-        if (tiff.word(data[84..], .big) != 0 and !std.mem.endsWith(u8, jpeg, "\xff\xd9")) return error.DamagedFile;
         const meta = try block(data, 92);
         const section = try block(data, 100);
         const root = try tiff.Ifd.root(section);
         const sub = root.find(0xf000) orelse return invalid;
         if (root.order != .little or tiff.short(sub[2..], .little) != 13 or tiff.word(sub[4..], .little) != 1) return invalid;
-        var raw = try tiff.Ifd.init(section, .little, tiff.word(sub[8..], .little));
+        const raw = try tiff.Ifd.init(section, .little, tiff.word(sub[8..], .little));
         const offset = try long(raw, 0xf007);
         const bytes = try tiff.region(section, offset, try long(raw, 0xf008));
-        if (offset < raw.offset + 6 + raw.rows.len * 12 or bytes.len != section.len - offset) return error.DamagedFile;
-        raw.data = section[0..offset];
+        if (raw.overlaps(offset, bytes.len) or root.overlaps(offset, bytes.len)) return error.DamagedFile;
         const w: usize = try long(raw, 0xf001);
         const h: usize = try long(raw, 0xf002);
         const bits = try long(raw, 0xf003);
@@ -157,7 +155,6 @@ pub const Sensor = struct {
         var origin: ?[]const u8 = null;
         var size: ?[]const u8 = null;
         var pattern: ?[]const u8 = null;
-        var full: ?[]const u8 = null;
         var at: usize = 4;
         for (0..tiff.word(meta, .big)) |_| {
             if (meta.len - at < 4) return error.DamagedFile;
@@ -170,7 +167,6 @@ pub const Sensor = struct {
                     return error.DamagedFile,
                 0x110 => origin = if (origin == null) value else &.{},
                 0x111 => size = if (size == null) value else &.{},
-                0x112 => full = value,
                 0x131 => {
                     if (pattern != null or len != 36) return invalid;
                     pattern = value;
@@ -178,7 +174,6 @@ pub const Sensor = struct {
                 else => {},
             }
         }
-        if (at != meta.len) return error.DamagedFile;
         const sites = pattern orelse return error.UnsupportedRaf;
         var cfa: [36]u8 = undefined;
         for (&cfa, 0..) |*v, i| v.* = sites[35 - i];
@@ -197,7 +192,7 @@ pub const Sensor = struct {
                 .lossless, .lossy => try stripes.layout(file.bytes, file.mode == .lossy, file.width, file.height, cfa),
                 else => null,
             },
-            .black = try tiff.cameraSetting(pedestal(file.raw, white)) orelse 0,
+            .black = pedestal(file.raw, white) catch return error.DamagedFile,
             .white = white,
             .neutral = neutral orelse @splat(1),
             .estimated_white = neutral == null,
@@ -205,23 +200,13 @@ pub const Sensor = struct {
             .rotation = .none,
             .baseline = 0,
         };
-        if ((origin != null and origin.?.len != 4) or (size != null and size.?.len != 4)) return error.DamagedFile;
-        if (origin != null and size != null) {
-            try sensor.crop(origin.?, size.?);
-            if (full) |dimensions| {
-                // The full active rectangle is vertically centred to
-                // within a six-row filter repeat. Side borders need not match.
-                const bottom = file.height - sensor.height - sensor.top;
-                if (@max(sensor.top, bottom) - @min(sensor.top, bottom) >= 6) return error.DamagedFile;
-                if (dimensions.len != 4 or sensor.width != tiff.short(dimensions, .big) or
-                    sensor.height != tiff.short(dimensions[2..], .big)) return error.DamagedFile;
-            }
-        }
+        try sensor.crop(origin orelse return error.DamagedFile, size orelse return error.DamagedFile);
         try sensor.settings(file.jpeg);
         return sensor;
     }
 
     fn crop(sensor: *Sensor, origin: []const u8, size: []const u8) !void {
+        if (origin.len != 4 or size.len != 4) return error.DamagedFile;
         const top: usize = tiff.short(origin, .big);
         const left: usize = tiff.short(origin[2..], .big);
         const h = tiff.short(size, .big);
@@ -243,11 +228,6 @@ pub const Sensor = struct {
 
     fn balance(raw: tiff.Ifd) ![3]f64 {
         const wb = try raw.read(0xf00e, 4, 3);
-        // The first word is the gain unit shared with the automatic
-        // balance record. Red and blue may differ for a manual setting.
-        if (try tiff.cameraSetting(raw.read(0xf00d, 4, 3))) |auto| {
-            if (tiff.word(wb, .little) != tiff.word(auto, .little)) return invalid;
-        }
         const green: f64 = @floatFromInt(tiff.word(wb, .little));
         const red: f64 = @floatFromInt(tiff.word(wb[4..], .little));
         const blue: f64 = @floatFromInt(tiff.word(wb[8..], .little));
@@ -265,9 +245,8 @@ pub const Sensor = struct {
         const exif = try tiff.Ifd.root(jpeg[12..][0 .. length - 8]);
         sensor.rotation = try tiff.cameraSetting(Rotation.fromRoot(exif)) orelse .none;
         const offset = try tiff.cameraSetting(long(exif, 34665)) orelse return;
-        if (offset < exif.offset + 6 + 12 * exif.rows.len) return error.DamagedFile;
+        if (exif.overlaps(offset, 2)) return error.DamagedFile;
         const photo = try tiff.Ifd.init(exif.data, exif.order, offset);
-        if (photo.rows.len == 0) return error.DamagedFile;
         sensor.iso = try tiff.cameraIso(photo);
         sensor.baseline = try exposure(photo);
     }
@@ -333,12 +312,12 @@ test "RAF development restores only the recorded dynamic range stops" {
     try std.testing.expectError(error.DamagedFile, development(&.{row}));
 }
 
-test "RAF rejects a damaged trim or colour record and permits a missing one" {
+test "RAF needs the active rectangle and black level but can estimate missing gains" {
     var meta = [_]u8{ 0, 0, 0, 3, 1, 16, 0, 4, 0, 0, 0, 1, 1, 17, 0, 4, 0, 6, 0, 6, 1, 49, 0, 36 } ++ [_]u8{
         1, 0, 1, 1, 2, 1, 2, 1, 2, 0, 1, 0, 1, 0, 1, 1, 2, 1,
         1, 2, 1, 1, 0, 1, 0, 1, 0, 2, 1, 2, 1, 2, 1, 1, 0, 1,
     };
-    const file = Container{
+    var file = Container{
         .metadata = &meta,
         .jpeg = &.{},
         .raw = .{ .data = &.{}, .order = .little, .rows = &.{} },
@@ -357,6 +336,16 @@ test "RAF rejects a damaged trim or colour record and permits a missing one" {
             tiff.field(&rows[0], 0, .little, tag, 4, count, offset);
             try std.testing.expectError(error.DamagedFile, Sensor.read(bad));
         }
+    }
+    try std.testing.expectError(error.DamagedFile, Sensor.read(file));
+    var black: [200]u8 = @splat(0);
+    for (0..36) |i| black[56 + 4 * i] = 64;
+    tiff.field(&rows[0], 0, .little, 0xf00a, 4, 36, 56);
+    file.raw = .{ .data = &black, .order = .little, .offset = 24, .rows = &rows };
+    for ([_]usize{ 4, 12 }) |i| {
+        meta[i] = 0;
+        try std.testing.expectError(error.DamagedFile, Sensor.read(file));
+        meta[i] = 1;
     }
     const sensor = try Sensor.read(file);
     try std.testing.expect(sensor.estimated_white);

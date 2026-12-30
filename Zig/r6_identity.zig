@@ -87,24 +87,19 @@ fn calibratedPrime(exif: []const u8, maker: []const u8, lens: []const u8) !?u16 
 
 // Offsets in words, not bytes. Versions with different lengths must
 // establish the locations independently before reading any gain or level.
-const Colour = struct { words: usize, gains: usize, black: usize };
+const Colour = struct { gains: usize, black: usize };
 
 fn colourData(color: []const u8) !Colour {
     if (color.len < 2) return error.UnsupportedColorData;
     const layout: Colour = switch (short(color, 0)) {
-        16 => .{ .words = 1820, .gains = 71, .black = 792 },
-        17 => .{ .words = 1824, .gains = 71, .black = 792 },
-        18, 19 => .{ .words = 1816, .gains = 71, .black = 792 },
-        32 => .{ .words = 2024, .gains = 85, .black = 806 },
-        33 => .{ .words = 3656, .gains = 85, .black = 806 },
-        34 => .{ .words = 3973, .gains = 105, .black = 636 },
-        48 => .{ .words = 3778, .gains = 105, .black = 636 },
-        64 => .{ .words = 4528, .gains = 105, .black = 656 },
-        65, 66 => .{ .words = 3778, .gains = 105, .black = 656 },
+        16...19 => .{ .gains = 71, .black = 792 },
+        32, 33 => .{ .gains = 85, .black = 806 },
+        34, 48 => .{ .gains = 105, .black = 636 },
+        64...66 => .{ .gains = 105, .black = 656 },
         0, 0xffff => return error.UnsupportedColorData,
         else => return error.UnsupportedVersion,
     };
-    if (color.len != layout.words * 2) return error.UnsupportedColorData;
+    if (color.len < (layout.black + 6) * 2) return error.UnsupportedColorData;
     return layout;
 }
 
@@ -120,15 +115,9 @@ fn sensorLevels(color: []const u8, iso: u32) !Levels {
     const normal = short(color, i + 4);
     const white = short(color, i + 5);
     if (normal <= black or normal > white) return error.UnsupportedLevels;
-    // Version 66 has a fixed 6% margin. Earlier records vary with
-    // sensitivity, from identical whites up to a 10% margin.
-    const margin = @as(u32, white - normal) * 1000;
-    const scale: u32 = normal;
-    if (margin > scale * 101 or (strict and (margin < scale * 59 or margin > scale * 61)))
-        return error.UnsupportedLevels;
     // Earlier files contain detail above specular white. Keep every code
     // and meter against normal white. Equal whites give no headroom cue.
-    if (white > 16383 or normal - black < 8192) return error.UnsupportedLevels;
+    if (white > 16383) return error.UnsupportedLevels;
     const limit = if (strict) white else 16383;
     var levels = try Levels.init(iso, black, limit, if (white == normal) limit else normal);
     for (&levels.offsets, sites) |*offset, v| offset.* = v - black;
@@ -191,9 +180,9 @@ test "R6 version 66 retains As Shot integer gain precision and requires all four
     std.mem.writeInt(u16, bytes[1320..1322], 13200, .little);
     std.mem.writeInt(u16, bytes[1322..1324], 13995, .little);
     try std.testing.expectEqual([3]f64{ 1024.0 / 1949.0, 1, 1024.0 / 1833.0 }, try asShot(&bytes));
-    try std.testing.expectError(error.UnsupportedColorData, sensorLevels(bytes[0..1324], 100));
+    try std.testing.expectError(error.UnsupportedColorData, sensorLevels(bytes[0..1323], 100));
     try std.testing.expectEqual(0.26, (try sensorLevels(&bytes, 100)).baseline());
-    for (656..662) |i| {
+    for (656..660) |i| {
         bytes[i * 2 + 1] ^= 1;
         try std.testing.expectError(error.UnsupportedLevels, sensorLevels(&bytes, 100));
         bytes[i * 2 + 1] ^= 1;
@@ -265,7 +254,7 @@ test "CR3 meters normal white even with a smaller specular margin" {
     const levels = try sensorLevels(bytes, 100);
     try std.testing.expectEqual(16383, levels.white);
     try std.testing.expectApproxEqAbs(@as(f64, 12535 - 512), (16383 - 512) / @exp2(levels.headroom_ev), 1e-8);
-    data[640] = 10000;
+    data[640] = 512;
     try std.testing.expectError(error.UnsupportedLevels, sensorLevels(bytes, 100));
 }
 
@@ -322,7 +311,7 @@ test "CR3 checks the gain and black records independently" {
         const bytes = std.mem.sliceAsBytes(data[0..length]);
         try std.testing.expectEqual([3]f64{ 0.5, 1, 2.0 / 3.0 }, try asShot(bytes));
         try std.testing.expectError(error.UnsupportedLevels, sensorLevels(bytes, 100));
-        try std.testing.expectError(error.UnsupportedColorData, asShot(bytes[0 .. bytes.len - 2]));
+        try std.testing.expectEqual(try asShot(bytes), try asShot(bytes[0 .. bytes.len - 2]));
         data[start + 2] = 0;
         try std.testing.expectError(error.UnsupportedNeutral, asShot(bytes));
     }

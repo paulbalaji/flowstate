@@ -18,12 +18,8 @@ pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
         zr.checkHeader(input) catch |err| return err != error.UnsupportedNef;
         return false;
     } else |err| if (err == error.DamagedFile) return true;
-    if (@import("cr2_ifd.zig").parse(data)) |_| {} else |err| switch (err) {
-        error.InvalidOffset, error.DamagedFile => return true,
-        else => {},
-    }
-    inline for (.{ @import("cr2_ifd.zig").general, r6.inspect, gr3.parse, iphone.parse, @import("iphone_mosaic.zig").parse, @import("arw2_input.zig").parse }) |parse| {
-        if (parse(data)) |_| {} else |err| if (err == error.DamagedFile) return true;
+    inline for (.{ @import("cr2_ifd.zig").inspect, r6.inspect, gr3.parse, iphone.parse, @import("iphone_mosaic.zig").parse, @import("arw2_input.zig").parse }) |parse| {
+        if (parse(data)) |_| return false else |err| if (err == error.DamagedFile) return true;
     }
     return @import("dng_reader.zig").damagedStorage(data) catch |err| switch (err) {
         error.InvalidOffset, error.TruncatedBlock => true,
@@ -47,7 +43,7 @@ test "Canon damage includes zero offsets, dimensions and byte counts before deco
     const std = @import("std");
     const file = @import("cr2_ifd.zig").fixture();
     try std.testing.expect(sg_raw_damaged(&file, 1024));
-    for ([_]usize{ 12, 158, 3586, 3598 }) |offset| {
+    for ([_]usize{ 12, 3550, 3586, 3598 }) |offset| {
         var bad = file;
         @memset(bad[offset..][0..4], 0);
         try std.testing.expect(sg_raw_damaged(&bad, bad.len));
@@ -58,7 +54,7 @@ test "Canon damage includes zero offsets, dimensions and byte counts before deco
 
 // Keep the status and its explanation together. Only the status crosses
 // the boundary at preparation time, so parallel imports need no shared state.
-const dng_start = 17;
+const dng_start = 18;
 const dng_problems = [_]struct { reason: anyerror, message: [:0]const u8 }{
     .{ .reason = error.CheckedCamera, .message = "This camera’s DNG was saved in a format flowstate can’t read yet." },
     .{ .reason = error.MissingRawImage, .message = "This DNG has no full-size image." },

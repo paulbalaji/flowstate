@@ -29,11 +29,10 @@ fn word(bytes: []const u8) u32 {
 // padded to a multiple of eight bytes.
 fn lossless(data: []const u8, tiles: usize) !Strips {
     const start = if (tiles == 1) @as(usize, 112) else 216;
-    if (data.len < start or (tiles == 1 and word(data[108..]) != 0)) return error.InvalidTile;
+    if (data.len < start) return error.InvalidTile;
     var rest = data[start..];
     const first = try strip(data[0..108], &rest, 0);
     const second = if (tiles == 2) try strip(data[108..216], &rest, 1) else null;
-    if (rest.len != 0) return error.InvalidTile;
     return .{ .first = first, .second = second };
 }
 
@@ -53,7 +52,6 @@ fn strip(tile: []const u8, rest: *[]const u8, index: u32) !Lossless {
             size % 8 != 0 or size <= pad or size > payload.len) return error.InvalidComponent;
         if (flags & ~@as(u32, 7) != 0x00200000) return error.InvalidQuantiser;
         const end = size - pad;
-        for (payload[end..size]) |byte| if (byte != 0) return error.BadPadding;
         data.* = payload[0..end];
         payload = payload[size..];
     }
@@ -278,7 +276,7 @@ test "lossless CRX rejects inconsistent sizes, phases and alignment padding" {
     }
     pair[117] = 0;
     try std.testing.expectError(error.InvalidTile, lossless(&pair, 2));
-    for ([_]usize{ 1, 7, 11, 19, 20, 24, 31, 32, 108, 113, tile.len - 1 }) |i| {
+    for ([_]usize{ 1, 7, 11, 19, 20, 24, 31, 32 }) |i| {
         var altered = tile;
         altered[i] ^= 1;
         if (lossless(&altered, 1)) |_| return error.ExpectedRejection else |_| {}

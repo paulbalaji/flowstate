@@ -77,8 +77,8 @@ package final class EngineFrame: @unchecked Sendable {
         return Failure("Couldn’t finish this photo. Try again.")
     }
 
-    static func checkDamage(_ raw: Data) throws {
-        if raw.withUnsafeBytes({ sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) {
+    static func checkDamage(_ raw: Data, status: Int32 = 0) throws {
+        if status == SG_RAW_DAMAGED || raw.withUnsafeBytes({ sg_raw_damaged($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }) {
             throw Failure("This RAW file is damaged or incomplete.")
         }
     }
@@ -90,7 +90,7 @@ package final class EngineFrame: @unchecked Sendable {
 
     private static func check(_ status: Int32, _ raw: Data) throws {
         if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
-        if status != 0 { try Self.checkDamage(raw) }
+        if status != 0 { try Self.checkDamage(raw, status: status) }
         if let reason = sg_raw_problem(status) { throw UnsupportedByEngine(String(cString: reason)) }
         if status == 1 { throw UnsupportedByEngine() }
         if status == 15 { throw Failure("Extract a single photo from this RAW burst on the camera first.") }

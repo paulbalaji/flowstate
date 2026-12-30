@@ -53,7 +53,7 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 
 ### In development for 0.12.0
 
-More files can open with estimated colour and exposure. Check a few photos from your camera in Develop before you import a shoot. **Profile** also says when flowstate estimated white balance on a Canon, Fujifilm or Nikon photo. Import flags damaged colour and crop records before using the camera preview.
+More files can open with estimated colour and exposure. Check a few photos from your camera in Develop before you import a shoot. **Profile** also says when flowstate estimated white balance on a Canon, Fujifilm, Nikon or Sony photo. Import flags damaged colour and crop records before using the camera preview.
 
 - **Nikon NEF.** More 12-bit and 14-bit files open, including lossless, uncompressed and some older compressed files. Bright blue skies look less violet, including on the ZR. For High Efficiency or High Efficiency★, choose lossless compression on the camera for future photos.
 - **Canon CR2 and CR3.** More full-size RAW and C-RAW photos open, including stills from the R5, R5 C, R5 Mark II, R6 and R6 Mark II, and some reduced mRAW and sRAW CR2s. For Dual Pixel RAW, flowstate uses the main image. For a RAW burst, extract a single photo on the camera first. Check wide-angle framing and dark corners. [How Canon corrections work](docs/raw-formats.md).

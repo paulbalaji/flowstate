@@ -4,6 +4,8 @@ The app and `RenderPairs` share the [decoders](../Zig/raw_develop.zig). The app 
 
 ## Decoding by camera
 
+Import reads the same camera settings as Develop before accepting a preview. A strip ends at its declared byte count. Another preview can follow it. Both [CR2 paths](../Zig/cr2_ifd.zig) read the sensor area, slice widths and gains before choosing a calibration. An early unsliced layout has no slice tag. Other layouts need it to put the rows in order.
+
 Check samples first. A profile can hide a decoder fault.
 
 **Bayer mosaics** go through [bayer.zig](../Zig/bayer.zig), which starts from Malvar, He and Cutler's linear interpolation (ICASSP 2004). On the Q3, ZR and R6 Mark III, lens corrections run on the sensor grid with its full margins. Crop and rotation come after them.
@@ -21,7 +23,7 @@ After lens alignment, [Bayer colour reconstruction](../Zig/bayer_colour.zig) est
 
 ## X-Trans RAF
 
-[The reader](../Zig/raf.zig) takes the crop, 6 × 6 filter pattern, uniform black level and white balance from the file.
+[The reader](../Zig/raf.zig) needs the crop origin and size, 6 × 6 filter pattern and uniform black level. Without the crop, masked columns can appear in the picture. Missing gains use the same white balance estimate as other mosaics.
 [Dynamic range and D Range Priority](https://app.fujifilm-dsc.com/en/manual/x-t5/menu_shooting/image_quality_setting/index.html) can reserve one or two stops for highlights. Restore those stops from the [recorded settings](https://exiftool.sourceforge.net/TagNames/FujiFilm.html), leaving exposure unchanged if absent.
 Metal estimates green, refines it at red and blue sites and fills the missing colours in bands. Alternating colour differences pull green towards the measured sample. Two further passes revisit fine texture to reduce coloured specks on leaves and wires. Both back off where the local colour difference outweighs the detail, to preserve coloured edges. Compare with [the Zig reference](../Zig/xtrans.zig) across band edges. The shared Colour and Monochrome profiles use the general estimate. Bayer RAFs need a separate reader.
 
@@ -29,7 +31,7 @@ Metal estimates green, refines it at red and blue sites and fills the missing co
 
 - Check strip bounds, dimensions and compression together. Ignore surplus bytes after a complete fixed-size strip. Only the packet reader uses the packet curve. For a widescreen EXIF crop, check both the 3:2 margins and the right packet padding.
 - Older 12-bit strips use little-endian pairs or differences down each column, including eight hidden rows. Both use the same 14-bit scale as the file levels. See [flashraw’s Sony format notes](https://github.com/ybouane/flashraw/blob/db36861970123ab3528a3e84fab3439ba04a98f1/docs/formats/sony.md) (MIT or Apache 2.0).
-- Keep pixel placement and data bounds mandatory. If camera metadata fails, use the available sensor area, upright orientation, nominal levels, daylight balance or the shared sensor matrices as needed. Flag the estimate in Develop and skip the disk preview cache so the warning survives reopening.
+- Keep pixel placement and data bounds mandatory. If camera metadata fails, use the available sensor area, upright orientation, nominal levels or the shared sensor matrices as needed. Without gains, estimate white balance from the picture, starting from daylight. Flag the estimate in Develop and skip the disk preview cache so the warning survives reopening.
 - Lossless tiles use their own [TIFF offsets and lengths](https://www.itu.int/itudoc/itu-t/com16/tiff-fx/docs/tiff6.pdf) (TIFF 6.0, pp. 66 to 68). Full-size tiles hold Bayer groups. Reduced tiles hold balanced YCbCr with separate luma predictors and [lossless JPEG differences](https://www.w3.org/Graphics/JPEG/itu-t81.pdf) (T.81, pp. 136 to 138). Remove the capture gains before the common white balance step.
 - Compression 32766 uses a separate wavelet stream per tile. Rebuild the two greens before red and blue, then linearise the codes. The transfer curve is an estimate. Format references are [Lightcraft on ARW6](https://github.com/storytold/Lightcraft/blob/89af844400c6eb80bef837164cd4c161feb5b7b2/docs/arw6-compression.md) and [flashraw on Sony formats](https://github.com/ybouane/flashraw/blob/db36861970123ab3528a3e84fab3439ba04a98f1/docs/formats/sony.md), both Apache 2.0. No camera tables are required to choose a decoder.
 

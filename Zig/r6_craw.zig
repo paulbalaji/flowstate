@@ -12,7 +12,6 @@ fn word(data: Bytes) u32 {
 
 fn payload(rest: *Bytes, size: usize, pad: usize) !Bytes {
     if (size > rest.len or size % 8 != 0 or pad > 7 or pad >= size) return error.InvalidBand;
-    for (rest.*[size - pad .. size]) |byte| if (byte != 0) return error.BadPadding;
     const bytes = rest.*[0 .. size - pad];
     rest.* = rest.*[size..];
     return bytes;
@@ -20,9 +19,9 @@ fn payload(rest: *Bytes, size: usize, pad: usize) !Bytes {
 
 pub fn parse(data: Bytes) !Tile {
     const header = 872;
-    if (data.len < header or word(data) != 0xff110010 or word(data[4..]) != data.len - header or
-        word(data[8..]) != 0x4000 or word(data[16..]) & 0xffff != 0 or word(data[868..]) != 0) return error.InvalidTile;
-    var rest = data[header..];
+    if (data.len < header or word(data) != 0xff110010 or word(data[4..]) > data.len - header or
+        word(data[8..]) != 0x4000 or word(data[16..]) & 0xffff != 0) return error.InvalidTile;
+    var rest = data[header..][0..word(data[4..])];
     const pad = word(data[16..]) >> 16;
     var tile = Tile{ .grid = undefined, .components = undefined };
     tile.grid = try payload(&rest, @as(usize, word(data[12..])) + pad, pad);
@@ -76,11 +75,10 @@ const Strip = struct {
 
 pub fn fixed(data: Bytes, tiles: usize) !Tile {
     const header: usize = if (tiles == 1) 544 else 1080;
-    if (data.len < header or (tiles == 1 and word(data[540..]) != 0)) return error.InvalidTile;
+    if (data.len < header) return error.InvalidTile;
     var rest = data[header..];
     const first = try Strip.read(data[0..540], &rest, 0);
     const second = if (tiles == 2) try Strip.read(data[540..1080], &rest, 1) else null;
-    if (rest.len != 0) return error.InvalidTile;
     return .{ .grid = &.{}, .components = first.components, .steps = first.steps, .second = second };
 }
 
@@ -335,7 +333,7 @@ test "C-RAW rejects a truncated tile or a band consuming its padding" {
     try std.testing.expectError(error.InvalidBand, payload(&rest, 16, 0));
     try std.testing.expectError(error.InvalidBand, payload(&rest, 8, 8));
     rest = "\x00\x00\x00\x00\x00\x00\x00\x01";
-    try std.testing.expectError(error.BadPadding, payload(&rest, 8, 1));
+    try std.testing.expectEqual(7, (try payload(&rest, 8, 1)).len);
 }
 
 test "C-RAW tile reconstructs the four independent Bayer phases across three levels" {

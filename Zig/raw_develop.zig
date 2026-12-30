@@ -73,6 +73,7 @@ pub const Prepared = struct {
     camera_profile: ?Profile = null,
     // File exposure may be explicitly zero. Only the reader knows.
     estimated_start: bool = false,
+    estimated_white: bool = false,
     estimated_profile: bool = false,
     input: Input = .{},
     colour: Plane = .{},
@@ -210,7 +211,11 @@ fn cameraTransform(frame: *const Prepared, edits: Settings) !Transform {
 
 // A failed GPU command says nothing about the file or its compression.
 fn cameraFailure(err: anyerror, status: c_int) c_int {
-    return if (err == error.Metal) 14 else status;
+    return switch (err) {
+        error.Metal => 14,
+        error.InvalidStuffing, error.Truncated => 17,
+        else => status,
+    };
 }
 
 // Add already has the bytes. Follow the same camera readers as Develop,
@@ -235,7 +240,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         const w, const h = camera.rotation.size(camera.width, camera.height);
         frame.* = .{
             .model = .raf,
-            .estimated_start = camera.estimated_white,
+            .estimated_white = camera.estimated_white,
             .camera_profile = measured.all_sensors,
             .estimated_profile = true,
             .iso = camera.iso,
@@ -248,64 +253,69 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         frame.colour.storage = camera.cameraFrame(allocator, file) catch |err| return cameraFailure(err, 5);
         return 0;
     }
-    if (cr2.parse(data)) |input| {
-        if (input.multiple) return 11;
-        const frame = destination orelse {
-            input.checkHeader() catch return 5;
-            return 0;
-        };
-        if (options.imported and (!input.uprightIso100() or options.detail)) return 8;
-        if (options.detail and (input.iso < 2500 or input.iso > 8000)) return 9;
-        const w, const h = input.dimensions();
-        const pair = !options.built_in and input.uprightIso100();
-        var shadows = canon.Shadows{};
-        const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (pair) &shadows else null, sensor) catch |err| {
-            return if (err == error.ExpectedHighPedestal) 9 else cameraFailure(err, 5);
-        };
-        const curve = pair and !@import("canon_mono.zig").needsShoulder(source.pixels, w, input.neutral);
-        frame.* = .{
-            .model = .{ .canon5d4 = .{
-                .high_pedestal = source.high_pedestal,
-                .orientation = input.orientation,
-                .shadows = shadows,
-                .highlight_curve = if (curve) 1 - shadows.weight else 0,
-            } },
-            .width = w,
-            .height = h,
-            .neutral = input.neutral,
-            .reduced_raw = input.reduced != null,
-            .baseline = if (input.reduced != null) 0.20 else 0.35,
-            .rotation = (Rotation.fromTag(input.orientation) catch unreachable).afterPortrait(),
-            .iso = input.iso,
-            .noise = source.noise,
-            .colour = .{ .storage = source.pixels },
-        };
-        // Lifted high-pedestal Monochrome also reads the masked sensor.
-        if (!source.high_pedestal or options.detail or options.imported) return 0;
-    } else |_| if (cr2.general(data)) |input| {
-        const frame = destination orelse return 0;
-        if (options.imported or options.detail) return 8;
-        const w, const h = input.rotation.size(input.w, input.h);
-        frame.* = .{
-            .model = .cr2,
-            .reduced_raw = input.mosaic == null,
-            .estimated_start = input.neutral == null,
-            .estimated_profile = true,
-            .iso = input.iso,
-            .rotation = input.rotation,
-            .width = w,
-            .height = h,
-            .neutral = input.neutral orelse (canon.daylight(measured.all_sensors) catch return 4),
-            .baseline = input.baseline,
-        };
-        frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
-        frame.noise = canon.general(allocator, input, frame.neutral, frame.colour.storage) catch |err| {
-            if (err == error.UnsupportedJpeg and input.mosaic == null) return 16;
-            return cameraFailure(err, 5);
-        };
-        @import("canon_illumination.zig").correct(allocator, input.illumination, frame.colour.storage, input.w, null, .cr2) catch |err|
-            return cameraFailure(err, 5);
-        return 0;
+    if (cr2.inspect(data)) |photo| {
+        switch (photo) {
+            .five => |input| {
+                if (input.multiple) return 11;
+                const frame = destination orelse {
+                    input.checkHeader() catch return 5;
+                    return 0;
+                };
+                if (options.imported and (!input.uprightIso100() or options.detail)) return 8;
+                if (options.detail and (input.iso < 2500 or input.iso > 8000)) return 9;
+                const w, const h = input.dimensions();
+                const pair = !options.built_in and input.uprightIso100();
+                var shadows = canon.Shadows{};
+                const source = canon.cameraFrame(allocator, input, options.imported, options.detail, if (pair) &shadows else null, sensor) catch |err| {
+                    return if (err == error.ExpectedHighPedestal) 9 else cameraFailure(err, 5);
+                };
+                const curve = pair and !@import("canon_mono.zig").needsShoulder(source.pixels, w, input.neutral);
+                frame.* = .{
+                    .model = .{ .canon5d4 = .{
+                        .high_pedestal = source.high_pedestal,
+                        .orientation = input.orientation,
+                        .shadows = shadows,
+                        .highlight_curve = if (curve) 1 - shadows.weight else 0,
+                    } },
+                    .width = w,
+                    .height = h,
+                    .neutral = input.neutral,
+                    .reduced_raw = input.reduced != null,
+                    .baseline = if (input.reduced != null) 0.20 else 0.35,
+                    .rotation = (Rotation.fromTag(input.orientation) catch unreachable).afterPortrait(),
+                    .iso = input.iso,
+                    .noise = source.noise,
+                    .colour = .{ .storage = source.pixels },
+                };
+                // Lifted high-pedestal Monochrome also reads the masked sensor.
+                if (!source.high_pedestal or options.detail or options.imported) return 0;
+            },
+            .general => |input| {
+                const frame = destination orelse return 0;
+                if (options.imported or options.detail) return 8;
+                const w, const h = input.rotation.size(input.w, input.h);
+                frame.* = .{
+                    .model = .cr2,
+                    .reduced_raw = input.mosaic == null,
+                    .estimated_white = input.neutral == null,
+                    .estimated_profile = true,
+                    .iso = input.iso,
+                    .rotation = input.rotation,
+                    .width = w,
+                    .height = h,
+                    .neutral = input.neutral orelse (canon.daylight(measured.all_sensors) catch return 4),
+                    .baseline = input.baseline,
+                };
+                frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
+                frame.noise = canon.general(allocator, input, frame.neutral, frame.colour.storage) catch |err| {
+                    if (err == error.UnsupportedJpeg and input.mosaic == null) return 16;
+                    return cameraFailure(err, 5);
+                };
+                @import("canon_illumination.zig").correct(allocator, input.illumination, frame.colour.storage, input.w, null, .cr2) catch |err|
+                    return cameraFailure(err, 5);
+                return 0;
+            },
+        }
     } else |cr2_err| if (cr2_err == error.ReducedColour) {
         return 16;
     } else if (cr2_err == error.MultipleExposure) {
@@ -343,7 +353,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             else
                 .{ .r6 = .{ .cal = cal, .geometry = file.geometry } },
             .estimated_profile = general,
-            .estimated_start = cal.estimated_white,
+            .estimated_white = cal.estimated_white,
             .iso = cal.levels.iso,
             .rotation = cal.rotation,
             .width = w,
@@ -435,6 +445,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         const sony = @import("sony_frame.zig");
         frame.* = .{
             .estimated_start = input.estimated,
+            .estimated_white = input.estimated_white,
             .estimated_profile = input.estimated_profile,
             .camera_profile = if (input.profile) |p| p.matrices else null,
             .model = if (input.profile) |p| .{ .arw = .{
@@ -470,7 +481,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         frame.* = .{
             .model = if (calibrated) .zr else .{ .nef = input.exposure() },
             .estimated_profile = !calibrated,
-            .estimated_start = input.estimated_white,
+            .estimated_white = input.estimated_white,
             .reduced_raw = input.codec == .small,
             .rotation = input.rotation,
             .width = w,
@@ -503,13 +514,13 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             frame.* = reader.prepare(root) catch |reason| return status(reason);
             return 0;
         };
+        const cal = dng.q3Calibration(data) catch return 3;
         const frame = destination orelse {
             const strip = dng.q3Strip(data) catch return 1;
             return if (strip.len == 0) 5 else 0;
         };
         const rotation = Rotation.fromTag(grid.orientation) catch return 1;
         const w, const h = rotation.size(grid.crop[2], grid.crop[3]);
-        const cal = dng.q3Calibration(data) catch return 3;
         const iso = dng.q3ImportIso(data) catch 0;
         if (options.detail and (!options.imported or (!(iso >= 100 and iso <= 500) and !@import("q3_import_noise.zig").supported(iso)))) return 9;
         frame.* = .{
@@ -685,11 +696,11 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
 }
 
 pub export fn sg_raw_estimated(frame: *const Prepared) bool {
-    return frame.estimated_start or frame.estimated_profile;
+    return frame.estimated_white or frame.estimated_start or frame.estimated_profile;
 }
 
 pub export fn sg_raw_estimated_white(frame: *const Prepared) bool {
-    return frame.estimated_start and (frame.model == .cr2 or frame.model == .cr3 or frame.model == .raf or frame.model == .nef);
+    return frame.estimated_white;
 }
 
 pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {
@@ -2280,7 +2291,7 @@ test "a damaged original from any camera is not mistaken for another layout" {
     const fixtures = @import("raw_fixtures.zig");
     const allocated = [_][]u8{ try fixtures.mosaicDng(false), try fixtures.mosaicDng(true), try fixtures.arw(), try fixtures.nef(), try fixtures.linearDng() };
     defer for (allocated) |data| std.testing.allocator.free(data);
-    const cr2_file = cr2.fixture();
+    const cr2_file = cr2.fixture()[0..4311].*;
     // The movie box of this CR3 claims 64 KB.
     const cr3_file = "\x00\x00\x00\x18ftypcrx \x00\x00\x00\x01crx isom" ++ "\x00\x01\x00\x00moov" ++ "\x00\x00\x00\x08free..";
     // Complete top-level boxes up to, but not including, the picture data.
@@ -2335,6 +2346,29 @@ test "a damaged original from any camera is not mistaken for another layout" {
         var h: usize = 0;
         try std.testing.expectEqual(5, sg_raw_prepare(copy.ptr, copy.len, null, &slot, &w, &h));
     }
+}
+
+test "Sony missing gains are reported as estimated white balance" {
+    const data = try @import("raw_fixtures.zig").arw();
+    defer std.testing.allocator.free(data);
+    dng.field(data, 598, .little, 60000, 3, 1, 0);
+    var frame: ?*Prepared = null;
+    var w: usize = 0;
+    var h: usize = 0;
+    try std.testing.expectEqual(0, sg_raw_check(data.ptr, data.len));
+    try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &frame, &w, &h));
+    defer sg_raw_release(frame);
+    try std.testing.expect(sg_raw_estimated_white(frame.?));
+}
+
+test "GR III reports damage when the JPEG scan breaks inside a complete strip" {
+    const data = try @import("raw_fixtures.zig").mosaicDng(false);
+    defer std.testing.allocator.free(data);
+    @memset(data[data.len / 2 ..][0..16], 0xff);
+    var frame: ?*Prepared = null;
+    var w: usize = 0;
+    var h: usize = 0;
+    try std.testing.expectEqual(17, sg_raw_prepare(data.ptr, data.len, null, &frame, &w, &h));
 }
 
 test "GR III and Q3 with unknown sensitivity still decode the sensor pattern" {

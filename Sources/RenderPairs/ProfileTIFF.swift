@@ -126,6 +126,7 @@ extension Imaging {
             case 4 where camera == .iphone: throw Failure("Unsupported or mismatched iPhone 18 Pro camera profile.")
             case 4 where camera == .r6: throw Failure("Unsupported R6 Mark III camera profile.")
             case 4: throw Failure("Unsupported or mismatched \(camera.title) camera profile.")
+            case SG_RAW_DAMAGED: throw Failure("This RAW file is damaged or incomplete.")
             case 5: throw Failure("Could not process this \(camera.title) photo.")
             case 8: throw Failure("The Adobe profile is not supported or does not match the camera profile.")
             case 9 where camera == .canon5d4 && detail:

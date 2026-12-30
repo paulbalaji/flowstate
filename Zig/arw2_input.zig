@@ -45,6 +45,7 @@ pub const Input = struct {
     area: [4]u32 = crop,
     profile: ?@import("camera_profiles.zig").Sony = null,
     estimated: bool = false,
+    estimated_white: bool = false,
     estimated_profile: bool = false,
     pedestal: u16 = black[0],
     rotation: Rotation = .none,
@@ -413,7 +414,8 @@ pub fn parse(bytes: []const u8) !Input {
         estimated_profile = true;
         break :blk .{ .matrices = measured.arw, .red = measured.arw_red };
     };
-    const neutral = asShot(metadata) catch blk: {
+    const gains = asShot(metadata) catch null;
+    const neutral = gains orelse blk: {
         estimated = true;
         break :blk try wb.custom(if (profile) |p| p.matrices else measured.a7iv, .{ 6504, 0 }, @splat(1), @splat(1));
     };
@@ -438,6 +440,7 @@ pub fn parse(bytes: []const u8) !Input {
         .rotation = rotation,
         .neutral = neutral,
         .estimated = estimated,
+        .estimated_white = gains == null,
         .estimated_profile = estimated_profile,
         .iso = tiff.sensitivity(root) catch 0,
     };

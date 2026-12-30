@@ -240,16 +240,9 @@ pub const Ifd = struct {
         var highest: u16 = 0;
         for (rows, 0..) |*row, i| {
             const tag = short(row, order);
-            if (tag == 0 and kind != .versioned) {
-                // Some Canon MakerNotes leave an unused row between real tags.
-                if (kind == .canon and std.mem.allEqual(u8, row, 0)) continue;
-                // Some compact cameras also use tag zero for a SHORT[20] record.
-                if (kind != .canon or short(row[2..], order) != 3 or word(row[4..], order) != 20)
-                    return error.InvalidDirectory;
-                const start = word(row[8..], order);
-                if (start < offset + 6 + rows.len * 12) return error.InvalidOffset;
-                _ = try region(data, start, 40);
-            }
+            if (tag == 0 and kind == .standard) return error.InvalidDirectory;
+            // Canon uses zero for both a private tag and an unused slot.
+            if (tag == 0 and kind == .canon and std.mem.allEqual(u8, row, 0)) continue;
             if (tag <= highest) {
                 for (rows[0..i]) |*prior| if (short(prior, order) == tag) return error.InvalidDirectory;
             } else highest = tag;
@@ -665,8 +658,7 @@ pub const ZrLayout = struct { estimated: bool = false, area: ZrArea = ZrArea.fx,
 pub fn nefRaw(main: Ifd) !Ifd {
     if (main.find(50706) != null or word(try main.read(254, 4, 1), main.order) != 1)
         return error.UnsupportedNef;
-    const entry = main.find(330) orelse return error.UnsupportedNef;
-    if (word(entry[4..], main.order) > 32) return error.UnsupportedNef;
+    if (main.find(330) == null) return error.UnsupportedNef;
     const children = try main.subIfds();
     var sensor: ?Ifd = null;
     for (0..children.len / 4) |i| {
@@ -696,7 +688,7 @@ pub fn nefInfo(raw: Ifd) !Ifd {
     if (!std.mem.startsWith(u8, info, "Nikon\x00")) return error.DamagedFile;
     const version = nefVersion(info) orelse return error.UnsupportedNef;
     const records = try Ifd.root(info[10..]);
-    if (records.order != .little or records.offset != 8 or
+    if (records.order != .little or
         (version != 1 and records.find(13) == null)) return error.UnsupportedNef;
     return records;
 }

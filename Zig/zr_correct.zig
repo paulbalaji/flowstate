@@ -87,27 +87,8 @@ test "ZR profile range is independent of the ISO 100 import calibration" {
 
 fn metadata(layout: dng.ZrLayout) !Metadata {
     const records = layout.records;
-    // NEFInfo offsets are relative to the inner TIFF. The records used
-    // by this decoder must follow its directory and next-IFD pointer.
-    const first = 14 + 12 * records.rows.len;
-    for (records.rows) |*row| switch (dng.short(row, .little)) {
-        13, 14 => if (dng.word(row[8..], .little) < first) return error.DamagedFile,
-        else => {},
-    };
-
     const exif = try dng.cameraSetting(photo(layout.root));
     const maker = if (exif) |e| try dng.cameraSetting(makerRecords(e)) else null;
-    // NEFInfo duplicates the camera's gains, pedestal and active crop.
-    // An offset into another valid record can pass a range check alone.
-    if (maker) |m| {
-        inline for (.{ 9, 10, 11 }, .{ 12, 0x3d, 0x45 }, .{ 5, 3, 3 }, .{ 36, 14, 14 }) |tag, copy, kind, size| {
-            if (m.find(copy) != null and records.find(tag) != null) {
-                const a = m.read(copy, kind, 4) catch return error.DamagedFile;
-                const b = records.read(tag, 7, size) catch return error.DamagedFile;
-                if (m.order == records.order and !std.mem.eql(u8, a, b[if (tag == 9) 0 else 4..][0..a.len])) return error.DamagedFile;
-            }
-        }
-    }
     const level = try dng.cameraSetting(blackLevel(records, true, 14));
     const neutral = try dng.cameraSetting(asShot(records, true));
     const bounds = layout.area.active();
@@ -353,27 +334,20 @@ fn scaleWhite(code: f64) u16 {
 // High Efficiency NEFs share the strip and TIFF compression tag but have
 // no F0 record. Check the format without judging the compressed data.
 fn losslessRecord(input: Metadata) ![]const u8 {
-    if (dng.word(try input.raw.read(278, 4, 1), input.raw.order) != input.area.h or
-        !try input.raw.matches(284, &.{1})) return error.UnsupportedNef;
     const record = try input.records.read(14, 7, 52);
     if (!std.mem.startsWith(u8, record, "0100") or !frame.supported(record[4..50])) return error.UnsupportedNef;
     return record[4..50];
 }
 
 test "ZR preflight accepts only the lossless strip and compression record" {
-    const cases = [_]struct { rows: u32, planar: u32, tag: u16, record: []const u8, supported: bool }{
-        .{ .rows = 4040, .planar = 1, .tag = 14, .record = "0100F0", .supported = true },
-        .{ .rows = 4039, .planar = 1, .tag = 14, .record = "0100F0", .supported = false },
-        .{ .rows = 4040, .planar = 2, .tag = 14, .record = "0100F0", .supported = false },
-        .{ .rows = 4040, .planar = 1, .tag = 15, .record = "0100F0", .supported = false }, // High Efficiency
-        .{ .rows = 4040, .planar = 1, .tag = 14, .record = "0100D0", .supported = false },
-        .{ .rows = 4040, .planar = 1, .tag = 14, .record = "0200F0", .supported = false },
+    const cases = [_]struct { tag: u16, record: []const u8, supported: bool }{
+        .{ .tag = 14, .record = "0100F0", .supported = true },
+        .{ .tag = 15, .record = "0100F0", .supported = false }, // High Efficiency
+        .{ .tag = 14, .record = "0100D0", .supported = false },
+        .{ .tag = 14, .record = "0200F0", .supported = false },
     };
     for (cases) |case| {
         var data: [108]u8 = @splat(0);
-        data[8] = 2;
-        dng.field(&data, 10, .little, 278, 4, 1, case.rows);
-        dng.field(&data, 22, .little, 284, 3, 1, case.planar);
         data[38] = 1;
         dng.field(&data, 40, .little, case.tag, 7, 52, 56);
         @memcpy(data[56..62], case.record);
@@ -400,7 +374,6 @@ pub fn checkHeader(input: Metadata) !void {
 
 fn strip(input: Metadata) ![]const u8 {
     const raw = input.raw;
-    if (raw.find(284) != null and !try raw.matches(284, &.{1})) return error.InvalidStrip;
     if (input.codec == .plain) {
         const rows = dng.word(try raw.read(278, 4, 1), raw.order);
         if (rows == 0) return error.InvalidStrip;
@@ -423,9 +396,6 @@ fn strip(input: Metadata) ![]const u8 {
     const offset = dng.word(try raw.read(273, 4, 1), raw.order);
     const size = dng.word(try raw.read(279, 4, 1), raw.order);
     if (size == 0 or raw.overlaps(offset, size) or input.root.overlaps(offset, size)) return error.InvalidStrip;
-    // NEFInfo stores a single terminal strip. A shorter span can still
-    // meet the minimum bit count, but starts in the preview or ends early.
-    if (input.codec == .info and @as(usize, offset) + size != raw.data.len) return error.InvalidStrip;
     const w = input.area.w;
     const h = input.area.h;
     switch (input.codec) {
@@ -444,9 +414,7 @@ pub fn decodeStrip(input: Metadata, payload: []const u8, raw: []u16) !void {
     if (raw.len != area.w * area.h) return error.InvalidDimensions;
     switch (input.codec) {
         .info => {
-            const record = try input.records.read(14, 7, 52);
-            if (!std.mem.startsWith(u8, record, "0100F0")) return error.UnsupportedNef;
-            try frame.predictOrdered(payload, record[4..50], area.w, raw, input.white, .little, 0);
+            try frame.predictOrdered(payload, try losslessRecord(input), area.w, raw, input.white, .little, 0);
         },
         .small => return error.UnsupportedNef, // No mosaic.
         .plain => {
@@ -772,4 +740,8 @@ test "NEF strip refuses impossible lengths before opening an embedded preview" {
     try std.testing.expectEqual(32, (try strip(input)).len);
     input.codec = .small;
     try std.testing.expectError(error.InvalidStrip, strip(input));
+    input.codec = .info;
+    data[30] = 16;
+    @memcpy(data[64..66], "\xff\xd8");
+    try std.testing.expectEqual(16, (try strip(input)).len);
 }
