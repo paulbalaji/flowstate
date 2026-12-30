@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Back up each project before updating.** Opening an older project saves one dated **before v9** backup. To go back, open a copy of the backup in the version you used before. It won’t include later edits.
+
+### Added
+
+- Open more Nikon NEFs and Canon CR2 and CR3 stills, including some reduced Canon RAWs. Develop tells you when it estimated Canon white balance.
+- Import, edit and export Fujifilm X-Trans RAF photos. Check fine lines and high ISO shadows at 100%.
+
+### Changed
+
+- Fine patterns in Bayer RAW photos, such as woven cloth, wire mesh and branches against the sky, show fewer coloured specks.
+- Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections recorded in the file.
+
 ## [0.11.0] - 2026-12-30
 
 **Back up each project before updating.** This update saves one dated **before v8** backup beside the project. Older versions can open a copy of that backup. It won’t include later edits.
