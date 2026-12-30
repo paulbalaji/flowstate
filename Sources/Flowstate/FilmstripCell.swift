@@ -37,23 +37,6 @@ extension Photo {
                 rating > 0 ? "\(min(5, rating)) of 5 stars" : "", edits.cropped ? "Cropped" : "", developed && !trying ? "Developed" : ""]
             .filter { !$0.isEmpty }.joined(separator: " · ")
     }
-
-    /// Whether Develop changed anything besides the crop, which has its own mark.
-    var developed: Bool {
-        let edit = edits
-        if edit.glow != nil || edit.repairs != nil { return true }
-        if edit.exposure != 0 || edit.contrast != 1 || edit.saturation != 1 ||
-            (edit.vibrance ?? 0) != 0 { return true }
-        if isRaw ? edit.white != nil : edit.warmth != 0 || (edit.tint ?? 0) != 0 { return true }
-        if let basic = edit.basic, basic != BasicEdits() { return true }
-        if let curves = edit.curves, curves != CurveEdits() { return true }
-        if let finish = edit.finishing, finish != FinishingEdits() { return true }
-        guard let colour = edit.colour else { return false }
-        return colour.shadowTint != 0 || colour.mixer.values.contains { $0 != ColourControl() } ||
-            colour.grayMixer?.values.contains { $0 != 0 } == true ||
-            colour.primaries.values.contains { $0 != ColourControl() } ||
-            colour.grading.values.contains { $0.saturation != 0 || $0.luminance != 0 }
-    }
 }
 
 enum ExportMark {

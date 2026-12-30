@@ -128,7 +128,9 @@ struct TopBar: View {
                 }
             }
         }
+        // The native buttons stay put. Keep Export level with the panels, but let the bar reach both window edges.
         .padding(.leading, Self.inset)
+        .padding(.trailing, appearance.frame.edge)
         .frame(height: Self.height)
         .overlay {
             Group {
@@ -148,8 +150,8 @@ struct TopBar: View {
                 if appearance == .dark { Hairline().allowsHitTesting(false) }
             }
         }
-        .modifier(PanelSurface(appearance: appearance))
-        .padding(.horizontal, appearance.frame.edge)
+        // In Islands a straight title bar, not another card.
+        .modifier(PanelSurface(appearance: appearance, kind: appearance == .islands ? .bar : .panel))
     }
 
     private var project: some View {
@@ -218,14 +220,15 @@ private struct TopBarStyle: ButtonStyle {
     }
 }
 
-/// Empty space in the top bar. It moves the window, and a double-click does what System Settings says. AppKit does the
-/// second only now and then where SwiftUI fills the title bar.
+/// Empty space in the top bar. It moves the window, and a double-click does what System Settings says.
 struct WindowGrip: NSViewRepresentable {
     @MainActor static var setting = { UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") }
 
     final class Grip: NSView {
         override var mouseDownCanMoveWindow: Bool { false }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        // We act on the press. After a title bar rebuild AppKit acts again if the release reaches the frame.
+        override func mouseUp(with event: NSEvent) {}
         override func mouseDown(with event: NSEvent) {
             guard event.clickCount == 2 else {
                 if event.clickCount == 1 { window?.performDrag(with: event) }

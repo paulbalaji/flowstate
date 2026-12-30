@@ -11,6 +11,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Zooming to 100% is faster after dragging a slider in Develop when the original is already opening.
 - Add leaves room for the full picture when it has to develop a DNG or ARW to find its size.
 
+## [0.11.2] - 2026-12-30
+
+[See what changed in 0.11.2](https://flowstate.rocks/blog/0-11-2/)
+
+### Fixed
+
+- Export, Try and Grid could get stuck on large photos with **Masks** open and **Limit to** set on an 8 GB Mac, or if another drive stopped responding on an 8 or 16 GB Mac.
+- Grid and the filmstrip no longer show the edited symbol on untouched RAW photos.
+- In **Islands** and **Shell**, the window buttons now have as much room on the left as above them, and **Islands** has a straight title bar.
+- On macOS 15 and 26, double-clicking the top bar could zoom the window and immediately put it back.
+
 ## [0.11.1] - 2026-12-30
 
 [See what changed in 0.11.1](https://flowstate.rocks/blog/0-11-1/)
@@ -600,7 +611,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.11.1...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/paulbalaji/flowstate/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/paulbalaji/flowstate/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/paulbalaji/flowstate/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/paulbalaji/flowstate/compare/v0.9.0...v0.10.0
