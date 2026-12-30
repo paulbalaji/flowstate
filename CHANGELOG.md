@@ -16,6 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Second copy** warns you if you choose the same drive as the source or the first copy.
 - **Export** suggests an **Exports** folder beside the project the first time. It creates the folder when you click **Export**.
 - **Export** counts existing files before you start. If a file fails, the report opens when you’re free and you can return to it after **Show in Library**.
+- The **Colour Noise** sliders are faster on RAW photos at **Fit** and **100%**.
 - Adjusting a painted mask on a RAW is faster with **Follow edges** on.
 - Zooming to **100%** is faster after dragging a slider in Develop while the original is opening.
 - Grid and the filmstrip select photos as soon as you press the mouse button. You can hold a ⌘-click or drag several selected photos into a collection.
