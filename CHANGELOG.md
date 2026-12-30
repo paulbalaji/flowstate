@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Editing a masked photo during export uses less memory on an 8 GB Mac.
 - Adjusting a painted mask on a RAW is faster with Follow edges on.
 - Develop can reuse the first and last RAW previews made during Copy.
 - Copy opens batches of RAWs faster on the internal drive of Macs with at least 24 GB of memory.

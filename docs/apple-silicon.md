@@ -414,6 +414,7 @@ Release RGB scratch before converting the finished picture. TIFF and Find Origin
 One system call at a time per original. Requests for the same stamp or bytes share the reply. Each drive can have ten reads in flight. Further requests wait without a thread and keep their photo reservation while the drive makes progress.
 After a second of silence a read lends its place to another photo. A partial file keeps its memory reserved. When the drive wakes, the photo regains its place before processing the reply or retrying an unopened file.
 Cached planes and partial files count towards the limit for concurrent work. When nothing is running or drawing, one photo can always start because those bytes may stay in memory indefinitely.
+A filmstrip tile can need a full development. If it would exceed the budget while a draw still holds cached samples, it waits for their release or the existing 950 ms deadline between starts. Returning to Grid ends the wait.
 Stop detaches the caller. Waiting alone never fails a read. The slow drive checks hold the system calls while another drive finishes Grid, Develop and Export.
 Export uses the drive prefix to defer checks of other folders. New files claim their names exclusively. When a replacement might need another drive, new files go first.
 Before replacing a file, flowstate checks the live project, including deferred folders. A file or folder can become a link after confirmation.

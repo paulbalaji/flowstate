@@ -91,7 +91,11 @@ package struct PhotoBudget {
     }
 
     static func returnToGrid(_ viewer: Imaging) {
-        update { if $0.pause?.viewer == ObjectIdentifier(viewer) { $0.pause = nil } }
+        update {
+            if let pause = $0.pause, pause.viewer != ObjectIdentifier(viewer) { return }
+            $0.pause = nil
+            $0.nextStart = nil
+        }
     }
 
     // Pan frames and cached mask limits can outlive the draw that made them.
@@ -131,7 +135,7 @@ package struct PhotoBudget {
     private mutating func admit() -> [Request] {
         // Between draws give the oldest eligible job a turn each second.
         // Never interrupt a job or bypass the memory and worker limits.
-        if pause == nil { nextStart = nil }
+        if pause == nil && waiting.isEmpty { nextStart = nil }
         guard screens.isEmpty, !waiting.isEmpty else { return [] }
         if pause != nil {
             if nextStart == nil { waitForNextStart() }
@@ -148,10 +152,17 @@ package struct PhotoBudget {
         var count = running.values.reduce(0, +)
         while count < slots, let index = nextRequest() {
             let next = waiting[index]
-            // A cache or a silent drive can hold bytes indefinitely. Always
-            // let one photo run alone, then charge only new reservations.
+            // A cache or silent drive can hold bytes indefinitely. Let
+            // one photo run alone even when its reservation won't fit.
             let extra = places[next.id] == nil ? next.bytes : 0
-            if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit { break }
+            if max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit {
+                if count > 0 { break }
+                // The filmstrip may develop the whole original again.
+                // Keep the existing deadline for an over-budget tile
+                // while the last draw still holds memory. Never renew it here.
+                if next.work == .grid, reserved > 0, let nextStart, nextStart > .now() { break }
+            }
+            if pause == nil { nextStart = nil }
             take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
             count += 1
             ready.append(waiting.remove(at: index))
