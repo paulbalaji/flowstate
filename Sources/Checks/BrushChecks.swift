@@ -78,6 +78,65 @@ extension Checks {
         }
     }
 
+    @MainActor private static func brushReplay(_ folder: URL, engine: Imaging) async throws {
+        let url = folder.appending(path: "edges.jpg")
+        try fixture(at: url, stripes: true)
+        let original = try await engine.ingest(url)
+        var seed: UInt64 = 37191
+        func draw(_ limit: Int) -> Int {
+            seed = seed &* 6364136223846793005 &+ 1
+            return Int(seed >> 32) % limit
+        }
+        for guidedFirst in [true, false] {
+            let file = folder.appending(path: "Edges-\(guidedFirst).flowstate")
+            let live = try await engine.brush(original, target: .new)
+            let plain = try await engine.brush(original, target: .new, followEdges: false)
+            for i in 0..<12 {
+                let follow = i == 0 ? guidedFirst : i == 1 || draw(2) == 0
+                var tip = BrushTip(radius: Float(20 + draw(60)) / 900, feather: Float(draw(101)) / 100,
+                                   flow: Float(20 + draw(81)) / 100, followEdges: follow)
+                let erase = i > 1 && draw(3) == 0
+                try live.down(tip, erase: erase)
+                tip.followEdges = false
+                try plain.down(tip, erase: erase)
+                for _ in 0..<3 {
+                    let point = CGPoint(x: draw(900), y: draw(600))
+                    try live.input(point, in: size)
+                    try plain.input(point, in: size)
+                }
+                let colour: [Float]? = i.isMultiple(of: 2) ? nil : [1, 0, 0, 0.5]
+                let edge = colour == nil ? 96 : 768
+                guard let exact = live.overlay(edge: edge, colour: colour),
+                      let footprint = plain.overlay(edge: edge, colour: colour) else { throw Failure("Missing live brush") }
+                _ = try plain.lift()
+                try live.lift(in: Project.open(file, cache: folder, create: i == 0))
+                let saved = try Project.open(file, cache: folder).load()[0]
+                let frame = MaskFrame(saved)
+                guard let record = saved.edits.masks else { throw Failure("Missing saved brush") }
+                if !guidedFirst, i == 1 {
+                    // The first stroke opens a batch. Reject the second for
+                    // rendering and discard the batch without a Metal abort.
+                    let missing = BrushGuide(width: frame.width, height: frame.height, rgba: nil)
+                    try await expectError("rendering still requires the original for Follow edges") {
+                        _ = try missing.prepared(record)
+                    }
+                    let copy = try MaskSet.apply(.duplicate(mask: 0), to: record)
+                    var limit = MaskLimit()
+                    limit.low = 50
+                    guard let pair = try MaskSet.apply(.limit(mask: copy.mask, limit), to: copy.record).record,
+                          let other = frame.paint(pair, mask: 1 - copy.mask, edge: edge, colour: colour),
+                          try codes(other) == codes(footprint) else { throw Failure("Another mask’s limit hid the brush") }
+                }
+                guard let pending = frame.paint(record, mask: 0, edge: edge, colour: colour),
+                      let ready = frame.paint(record, mask: 0, edge: edge, colour: colour, guide: live.edgeGuide),
+                      try codes(pending) == codes(footprint), try codes(ready) == codes(exact) else {
+                    throw Failure("Brush replay differs at stroke \(i + 1), guided first \(guidedFirst)")
+                }
+            }
+        }
+        print("PASS reopened brush thumbnails and hover overlays before and after Follow edges loads")
+    }
+
     @MainActor static func brushChecks() async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { print("SKIP brush checks without Metal"); return }
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -86,6 +145,7 @@ extension Checks {
         let file = folder.appending(path: "Paint.flowstate")
         let source = folder.appending(path: "photo.jpg")
         let engine = Imaging(previews: folder)
+        try await brushReplay(folder, engine: engine)
         try fixture(at: source, stripes: false)
         let original = try await engine.ingest(source)
         try Project.open(file, cache: folder, create: true, rendering: 4).save([original])
