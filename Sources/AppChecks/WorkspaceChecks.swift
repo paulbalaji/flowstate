@@ -361,6 +361,10 @@ private let longerChecks = [
         } else {
             print("NOT RUN: pointer hidden by typing")
         }
+        check("Export takes the first letters and Escape cancels just the name") { try checkExportName(root) }
+        for appearance in WorkspaceAppearance.allCases {
+            check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
+        }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)

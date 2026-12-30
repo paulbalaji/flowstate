@@ -1,0 +1,132 @@
+import AppKit
+@testable import Flowstate
+import Grain
+import GrainZig
+import SwiftUI
+
+/// VoiceOver gives the full string even when SwiftUI draws only a part of it.
+/// Compare that string with the space it actually got in the window.
+@MainActor func checkLabels(_ root: URL, appearance: WorkspaceAppearance) throws -> Bool {
+    let folder = root.appending(path: "Labels " + appearance.rawValue)
+    let lib = try localLibrary(folder)
+    let projects = Projects(library: lib)
+    let window = PointerWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: WorkspaceLayout.minimum),
+                               styleMask: .borderless, backing: .buffered, defer: false)
+    let view = try SpokenView(MainView(projects: projects, canvasShade: .constant(Style.canvasShade))
+        .environment(\.workspaceAppearance, appearance), in: window)
+    defer { lib.stopMonitoring(); view.close() }
+    window.orderBack(nil)
+    try waitFor("Presets did not finish loading") { !lib.scanning }
+    var problems = [String]()
+    func draw(_ scene: String, buttons: [String] = [], grid: Bool = false, panel: Bool = false) throws {
+        try nextTurn("No layout for " + scene)
+        let host = view.host
+        host.layoutSubtreeIfNeeded()
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw Failure("Cannot draw " + scene) }
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        // The row for omitted edits sits between the settings and the buttons.
+        let footer = scene == Sheet.savePreset.rawValue ? view.frame("Cancel").maxY + 28 : nil
+        var missing = Set(buttons)
+        var sort = false
+        func check(_ text: String, _ frame: CGRect, padding: CGFloat, font: NSFont) {
+            let width = (text as NSString).size(withAttributes: [.font: font]).width
+            if frame.width + 1 < width + padding || frame.height > (scene == "Projects" ? 36 : 26) {
+                problems.append("\(scene) “\(text)” needs \(ceil(width + padding)) pt on one line, got \(frame.size)")
+            }
+        }
+        for item in view.all() {
+            guard let role = view.read(item, "accessibilityRole") as? String,
+                  let frame = (view.read(item, "accessibilityFrame") as? NSValue)?.rectValue else { continue }
+            let label = view.label(item)
+            if role == "AXCheckBox", let footer, frame.minY < footer {
+                problems.append("Save Preset clips " + label)
+            }
+            if role == "AXButton", missing.remove(label) != nil {
+                let font = NSFont.systemFont(ofSize: Style.body, weight: panel ? .medium : .regular)
+                check(label, frame, padding: grid ? 0 : panel ? 16 : 22, font: font)
+                if !window.frame.contains(frame) { problems.append("\(scene) cuts off \(label) \(window.convertFromScreen(frame))") }
+            }
+            guard role == "AXStaticText", let text = view.read(item, "accessibilityValue") as? String else { continue }
+            if text == "Sort" { sort = true }
+            // Paths can shorten in the middle. Sentences and summaries may wrap.
+            if text != "Choose a folder on the left or drop one here",
+               !text.contains("\n"), !text.contains("/"), !text.contains(". "), !text.hasSuffix("."), !text.contains(" · ") {
+                check(text, frame, padding: 0, font: .systemFont(ofSize: text == "Sort" ? Style.body : Style.small))
+            }
+        }
+        if grid {
+            if !sort { missing.insert("Sort") }
+            let layout = WorkspaceLayout(size: window.frame.size, leftVisible: true, rightVisible: true)
+            for key in ["Grid", "Right panel", "Thumbnail size"] {
+                let frame = window.convertFromScreen(view.frame(key))
+                if frame.isEmpty || frame.minX < layout.left || frame.maxX > window.frame.width - layout.right {
+                    problems.append("\(scene) clips \(key)")
+                }
+            }
+        }
+        if !missing.isEmpty { problems.append("\(scene) missing \(missing.sorted())") }
+    }
+    lib.selectAll()
+    lib.show(.library)
+    lib.personal = PersonalPresets(root: folder.appending(path: "Presets"))
+    let xmp = #"<r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><r:Description xmlns:c="http://ns.adobe.com/camera-raw-settings/1.0/" c:Exposure2012="0.2"/></r:RDF>"#
+    let preset = try Preset(url: folder.appending(path: "Winter.xmp"), data: Data(xmp.utf8), source: SG_XMP)
+    for size in [WorkspaceLayout.minimum, CGSize(width: 1100, height: 700)] {
+        window.setContentSize(size)
+        lib.presets = []
+        try draw("Grid \(size.width)", buttons: ["Compare"], grid: true)
+        lib.presets = [preset]
+        try draw("Grid with Try \(size.width)", buttons: ["Try", "Compare"], grid: true)
+    }
+    window.setContentSize(WorkspaceLayout.minimum)
+    lib.show(.develop)
+    try draw("Develop", buttons: ["Sync…", "Previous", "Reset"], panel: true)
+    for sheet in Sheet.allCases {
+        lib.sheet = sheet
+        switch sheet {
+        case .ingest:
+            guard let draft = lib.importDraft else { throw Failure("No import") }
+            draft.roots = [folder]
+            draft.source = folder
+            draft.importing.choose(copy: true)
+            draft.second = folder.appending(path: "Second drive/Glacier backup")
+            try draw("Import", buttons: ["Second copy…"])
+        case .export:
+            try draw("Export", buttons: ["Save as…"])
+        case .savePreset, .copySettings, .syncSettings:
+            try draw(sheet.rawValue, buttons: ["Check all", "Check none", "Modified", "Cancel"])
+        case .statistics:
+            try draw(sheet.rawValue, buttons: ["Done"])
+        default:
+            try draw(sheet.rawValue, buttons: ["Cancel"])
+        }
+        lib.sheet = nil
+    }
+    lib.error = "Cannot read this photo."
+    try draw("Error")
+    lib.error = nil
+    projects.showWall()
+    try waitFor("No project list") { projects.showsWall }
+    try draw("Projects", buttons: ["Open Other…"])
+    guard problems.isEmpty else { throw Failure(appearance.rawValue + ": " + problems.joined(separator: "; ")) }
+    return true
+}
+
+/// Type before SwiftUI can give the new field a turn to take the keyboard.
+@MainActor func checkExportName(_ root: URL) throws -> Bool {
+    let lib = try localLibrary(root.appending(path: "Export name"))
+    lib.show(.library)
+    let stage = try Stage(lib, whole: true)
+    defer { stage.close() }
+    try stage.click("Export")
+    try waitFor("No export presets") { stage.spoken.contains("Save as…") }
+    try stage.click("Save as…")
+    NSApp.sendEvent(try stage.keyEvent(17, "t"))
+    NSApp.sendEvent(try stage.keyEvent(1, "s"))
+    try waitFor("Export lost the first letters") { stage.typed == "ts" }
+    NSApp.sendEvent(try stage.keyEvent(53, "\u{1B}"))
+    try waitFor("Escape did not cancel just the name") { lib.page == .export && stage.spoken.contains("Save as…") }
+    NSApp.sendEvent(try stage.keyEvent(53, "\u{1B}"))
+    try waitFor("A second Escape did not close Export") { lib.page == .library }
+    return true
+}
