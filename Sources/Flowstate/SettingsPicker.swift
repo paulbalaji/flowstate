@@ -143,8 +143,7 @@ struct SettingsPicker: View {
                 if groups.contains(.masks) || groups.contains(.heal) { Text("Adds to existing masks and repairs").foregroundStyle(.secondary) }
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, saving ? 7 : 14)
+        .padding(.vertical, saving ? 5 : 14)
     }
 
     private var footer: some View {
@@ -180,7 +179,8 @@ struct SettingsPicker: View {
                                folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 }
             }
-        }.padding(Style.margin)
+        }
+        .padding(.horizontal, Style.margin).padding(.vertical, saving && !renaming ? 7 : Style.margin)
     }
 
     @ViewBuilder private var selectionButtons: some View {
@@ -251,7 +251,7 @@ struct SettingsPicker: View {
     }
 
     private func column<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 7, content: content)
+        VStack(alignment: .leading, spacing: saving ? 5 : 7, content: content)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.margin)
     }
 
@@ -261,7 +261,8 @@ struct SettingsPicker: View {
             Toggle(isOn: Binding(get: { all }, set: { on in
                 if on { groups.formUnion(fields) } else { groups.subtract(fields) }
             })) {
-                Text(title).fontWeight(.medium).frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+                Text(title).fontWeight(.medium)
+                    .frame(maxWidth: .infinity, minHeight: 17, idealHeight: 20, maxHeight: 20, alignment: .leading)
             }
             .toggleStyle(StudioToggleStyle(mixed: !all && !groups.isDisjoint(with: fields)))
             ForEach(fields, id: \.self) { group in
@@ -275,7 +276,7 @@ struct SettingsPicker: View {
             if on { groups.insert(group) } else { groups.remove(group) }
         })) {
             Text(group.title).lineLimit(1)
-                .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 17, idealHeight: 20, maxHeight: 20, alignment: .leading)
         }
     }
 }

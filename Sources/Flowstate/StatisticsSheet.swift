@@ -9,12 +9,15 @@ struct StatisticsSheet: View {
     @ViewState private var report: ShootingStats?
 
     var body: some View {
-        StudioPresentation { space in
+        GeometryReader { geometry in
+            let space = geometry.size
             let width = min(space.width, min(920, max(500, space.width * 0.72)))
             let height = min(space.height, min(820, max(360, space.height * 0.82)))
             statistics(width: width, compact: height < 400 || width < 540)
                 .frame(width: width, height: height).dialogueSurface()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .padding(12)
         .task(id: Request(field: field, total: photos.count)) {
             let selected = field
             let result = await Task.detached(priority: .userInitiated) { [photos] in
