@@ -8,8 +8,9 @@ import os
     private var drives = [UUID: String]()
     var message: String? {
         guard let drive = drives.values.first else { return nil }
-        guard drive != "/" else { return "Waiting for this Mac" }
-        return "Waiting for drive \((drive as NSString).lastPathComponent)"
+        let path = drive.split(separator: "/")
+        guard path.first == "Volumes", path.count > 1 else { return "Waiting for this Mac" }
+        return "Waiting for drive \(path[1])"
     }
 
     func update(_ id: UUID, _ drive: String?) { drives[id] = drive }

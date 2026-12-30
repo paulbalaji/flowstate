@@ -2,7 +2,6 @@ import CryptoKit
 import Darwin
 import Foundation
 import ImageIO
-import os
 import GrainZig
 
 // A large batch may take seconds to hash. Check both ends again after the
@@ -284,51 +283,6 @@ extension Photo {
         return stamp
     }
 
-    // Only the kernel's cached mount table. Resolving a link or asking the
-    // folder for its volume could block every other read on a sleeping disk.
-    package static func mountedVolumes(browsableOnly: Bool = false) -> [URL] {
-        let count = getfsstat(nil, 0, MNT_NOWAIT)
-        guard count > 0 else { return [] }
-        var mounts = Array(repeating: statfs(), count: Int(count) + 8)
-        let bytes = Int32(mounts.count * MemoryLayout<Darwin.statfs>.stride)
-        let loaded = getfsstat(&mounts, bytes, MNT_NOWAIT)
-        guard loaded > 0 else { return [] }
-        return mounts.prefix(Int(loaded)).compactMap { entry in
-            if browsableOnly && entry.f_flags & UInt32(MNT_DONTBROWSE) != 0 { return nil }
-            let path = withUnsafeBytes(of: entry.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-            return URL(filePath: path, directoryHint: .isDirectory)
-        }
-    }
-
-    private static let drives = OSAllocatedUnfairLock(initialState: roots(mountedVolumes()))
-
-    private static func roots(_ volumes: [URL]) -> [String: String] {
-        var paths = ["/": "/"]
-        for volume in volumes { paths[volume.path] = volume.path }
-        return paths
-    }
-
-    package static func updateVolumes(_ volumes: [URL]) {
-        let paths = roots(volumes)
-        drives.withLock { $0 = paths }
-    }
-
-    /// Walk up to the closest mount once per folder, including nested mounts.
-    package static func drive(_ url: URL) -> String {
-        let path = url.path
-        let folder = url.hasDirectoryPath ? path : url.deletingLastPathComponent().path
-        return drives.withLock { paths in
-            if let drive = paths[path] ?? paths[folder] { return drive }
-            var parent = folder
-            while paths[parent] == nil && !parent.isEmpty {
-                let above = (parent as NSString).deletingLastPathComponent
-                // Keep a disconnected /Volumes entry separate until it returns.
-                if above == "/Volumes" { paths[parent] = parent; break }
-                parent = above
-            }
-            let drive = paths[parent] ?? "/"
-            paths[folder] = drive
-            return drive
-        }
-    }
+    /// The part of the path that tells drives apart.
+    package static func drive(_ url: URL) -> String { url.pathComponents.prefix(3).joined(separator: "/") }
 }

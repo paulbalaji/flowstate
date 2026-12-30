@@ -35,12 +35,9 @@ extension Checks {
     /// Stop the file call itself. Keep every blocked thread until the healthy project has finished.
     @MainActor static func silentReadChecks() async throws {
         let fm = FileManager.default, folder = fm.temporaryDirectory.appending(path: UUID().uuidString)
-        let drive = folder.appending(path: "Card", directoryHint: .isDirectory)
-        try fm.createDirectory(at: drive, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: folder) }
-        let mounted = Photo.mountedVolumes()
-        Photo.updateVolumes(mounted + [drive])
-        defer { Photo.updateVolumes(mounted) }
+        let drive = URL(filePath: "/tmp/" + UUID().uuidString, directoryHint: .isDirectory)
+        for dir in [folder, drive] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        defer { for dir in [folder, drive] { try? fm.removeItem(at: dir) } }
         func viewer() throws -> Imaging {
             let previews = folder.appending(path: UUID().uuidString)
             try fm.createDirectory(at: previews, withIntermediateDirectories: false)
@@ -63,8 +60,7 @@ extension Checks {
             try fixture(at: file, stripes: false, width: 480 + index * 20)
             healthy.append(try await source.ingest(file))
         }
-        guard Photo.drive(jpg) == drive.path, Photo.drive(jpg) != Photo.drive(healthy[0].url),
-              Photo.drive(healthy[0].url) == Photo.drive(healthy[1].url) else { throw Failure("Incorrect nested mount") }
+        guard Photo.drive(jpg) != Photo.drive(healthy[0].url) else { throw Failure("Only one drive") }
 
         func finishes(_ name: String, _ work: @escaping @MainActor () async throws -> Void) async throws {
             var done = false

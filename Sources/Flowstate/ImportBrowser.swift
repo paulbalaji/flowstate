@@ -273,7 +273,22 @@ private struct BrowserPlace: Identifiable, Sendable {
         BrowserPlace(url: .downloadsDirectory, name: "Downloads")
     ]
 
-    @concurrent static func mounted() async -> [URL] { Photo.mountedVolumes(browsableOnly: true) }
+    // Ask the kernel for cached mount points only. Foundation's volume
+    // listing can wait for an unrelated drive before returning even one URL.
+    @concurrent static func mounted() async -> [URL] {
+        let count = getfsstat(nil, 0, MNT_NOWAIT)
+        guard count > 0 else { return [] }
+        var mounts = Array(repeating: statfs(), count: Int(count) + 8)
+        let bytes = Int32(mounts.count * MemoryLayout<Darwin.statfs>.stride)
+        let loaded = getfsstat(&mounts, bytes, MNT_NOWAIT)
+        guard loaded > 0 else { return [] }
+        return mounts.prefix(Int(loaded)).compactMap { entry in
+            guard entry.f_flags & UInt32(MNT_DONTBROWSE) == 0 else { return nil }
+            var name = entry.f_mntonname
+            let path = withUnsafeBytes(of: &name) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+    }
 
     @concurrent static func eject(_ volume: URL) async throws {
         try NSWorkspace.shared.unmountAndEjectDevice(at: volume)

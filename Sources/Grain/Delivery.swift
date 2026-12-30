@@ -202,7 +202,7 @@ struct OriginalFiles: Sendable {
             let parent = PathKey(start == end ? "/" : String(decoding: bytes[start..<end], as: UTF8.self))
             result.grouped[parent, default: []].append(String(decoding: bytes[bytes.index(after: end)...], as: UTF8.self))
         }
-        // The mount point is a scheduling hint, never permission to replace.
+        // A drive prefix is a scheduling hint, never permission to replace.
         // New files use exclusive publication even when two paths alias.
         let drive = Photo.drive(folder)
         var nearby = [PathKey]()
