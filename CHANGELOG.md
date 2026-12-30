@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Grid and the filmstrip select photos on mouse down. Holding a ⌘-click works, and you can still drag several selected photos into a collection.
 - **Fit**, **100%**, **200%**, **Heal** and **Clone** show the current choice with a lighter background.
 - In **Glow**, the Develop panel has the same room for headings as in **Dark**.
+- In a narrow Library window, **Before** and both panel buttons stay visible in Loupe, even with **Try** in the toolbar.
 
 ## [0.11.1] - 2026-12-30
 

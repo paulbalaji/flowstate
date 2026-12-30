@@ -683,7 +683,7 @@ struct Workspace: View {
     }
 
     func toolbar(_ layout: WorkspaceLayout) -> some View {
-        let compact = !single && layout.compactToolbar
+        let compact = !lib.develop && layout.compactToolbar
         let spacing: CGFloat = compact ? 0 : layout.compactToolbar ? 2 : 4
         let icon: CGFloat = compact ? 24 : 28
         let inset: CGFloat = compact ? 1 : 6
@@ -713,10 +713,10 @@ struct Workspace: View {
                 }
                 if single {
                     Button { lib.send(.compare) } label: { Glyph(stacked ? .compareStacked : .compare) }
-                        .buttonStyle(ToolButtonStyle(active: lib.compare)).help("Before and after (Y)").accessibilityLabel("Before and after")
+                        .buttonStyle(ToolButtonStyle(active: lib.compare, width: icon)).help("Before and after (Y)").accessibilityLabel("Before and after")
                     // Compare shows both already.
                     if !lib.compare {
-                        Button { lib.send(.before) } label: { Text("Before").padding(.horizontal, 7) }
+                        Button { lib.send(.before) } label: { Text("Before").fixedSize().padding(.horizontal, compact ? 3 : 7) }
                             .buttonStyle(ToolButtonStyle(active: lib.before, word: true, width: nil)).help("Show the photo without your edits" + (lib.develop ? " (\\)" : ""))
                     }
                 } else {
@@ -733,7 +733,7 @@ struct Workspace: View {
             .padding(.leading, inset).padding(.trailing, edge)
             .frame(height: layout.toolbarHeight)
             .modifier(PanelSurface(appearance: appearance))
-            Spacer(minLength: single ? nil : 0)
+            Spacer(minLength: single && !compact ? nil : 0)
             HStack(spacing: spacing) {
                 if single {
                     if lib.sampling && !layout.compactToolbar { Text("Click a neutral area").foregroundStyle(appearance.caption) }
@@ -741,9 +741,9 @@ struct Workspace: View {
                     HStack(spacing: 0) {
                         ForEach(0...2, id: \.self) { scale in
                             Button(["Fit", "100%", "200%"][scale]) { lib.zoom(scale) }
-                                .buttonStyle(ToolButtonStyle(active: Int(state.zoom) == scale, width: scale == 0 ? 28 : 42))
+                                .buttonStyle(ToolButtonStyle(active: Int(state.zoom) == scale, width: scale == 0 ? icon : icon + 14))
                         }
-                    }.help("Zoom (Z)").padding(.trailing, 4)
+                    }.help("Zoom (Z)").padding(.trailing, compact ? 0 : 4)
                 } else {
                     DevelopRail("Thumbnail size", value: $lib.thumbnail, range: WorkspaceLayout.Grid.thumbnailRange,
                                 neutral: WorkspaceLayout.Grid.defaultThumbnail, setting: true, unit: "points")
