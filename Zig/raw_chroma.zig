@@ -813,7 +813,7 @@ test "Metal meters the input before colour noise and lends the filtered plane" {
     }
     const reference = try @import("develop_tone.zig").estimate(allocator, source, width);
     var original: ?*gpu.CameraBuffer = null;
-    const meter = try gpu.meterCamera(&original, source, width, null);
+    const meter = try gpu.meterCamera(&original, source, width);
     defer if (original) |buffer| buffer.release();
     try std.testing.expect(original != null);
     try std.testing.expectApproxEqAbs(reference.pivot_ev, meter.pivot_ev, 0.0001);
