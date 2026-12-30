@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Zooming to **100%** is faster after dragging a slider in Develop while the original is opening.
 - Grid and the filmstrip select photos as soon as you press the mouse button. You can hold a ⌘-click or drag several selected photos into a collection.
 - **Fit**, **100%**, **200%**, **Heal** and **Clone** highlight the current choice.
-- When you update a project, you can see the backup date and version.
+- When you update a project, you can see the backup date.
 
 ### Fixed
 
