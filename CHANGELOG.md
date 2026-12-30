@@ -8,29 +8,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Masks stay above their sliders, leaving the whole photo in view. Point at a thumbnail to see what the mask covers. At Fit you can draw the first linear gradient as soon as you open Masks.
-- The first export suggests **Exports** beside the project. flowstate creates the folder only when you click **Export**.
-- Photos in **Import** and **Try** grow to fill the row, with more room for filenames.
-- Import shows **Choose files or folders…** once. A drive that keeps you waiting is named at the top of the window. Project updates show the backup date and version.
-- Adjusting a painted mask on a RAW is faster with Follow edges on.
-- Develop can reuse the first and last RAW previews made during Copy.
-- Copy opens batches of RAWs faster on the internal drive of Macs with at least 24 GB of memory.
-- Zooming to 100% is faster after dragging a slider in Develop when the original is already opening.
-- One file over 128 MiB no longer slows down the rest of an Add from the internal drive.
-- Add leaves room for the full picture when it has to develop a DNG or ARW to find its size.
+- **Masks** sit in a row above their sliders, leaving the photo clear. Point at a thumbnail to see the area it covers. At **Fit**, drag on the photo to draw your first linear gradient.
+- **Copy** opens a card’s RAW photos faster on the internal drive of Macs with at least 24 GB of memory. The first and last photos open faster in Develop too.
+- **Import** shows a RAW and JPEG pair as one photo with one tick. If the project already has one file, **Add** brings in the other.
+- Photos in **Import** and **Try** grow to fill each row, with more room for filenames.
+- **Import** shows **Choose files or folders…** once and names the drive you’re waiting for.
+- **Second copy** warns you if you choose the same drive as the source or the first copy.
+- **Export** suggests an **Exports** folder beside the project the first time. It creates the folder when you click **Export**.
+- **Export** counts existing files before you start. If a file fails, the report opens when you’re free and you can return to it after **Show in Library**.
+- Adjusting a painted mask on a RAW is faster with **Follow edges** on.
+- Zooming to **100%** is faster after dragging a slider in Develop while the original is opening.
+- Grid and the filmstrip select photos as soon as you press the mouse button. You can hold a ⌘-click or drag several selected photos into a collection.
+- **Fit**, **100%**, **200%**, **Heal** and **Clone** highlight the current choice.
+- When you update a project, you can see the backup date and version.
 
 ### Fixed
 
 - The mask overlay and pins stay visible while the full preview loads.
-- Grid and the filmstrip select photos on mouse down. Holding a ⌘-click works, and you can still drag several selected photos into a collection.
-- **Fit**, **100%**, **200%**, **Heal** and **Clone** show the current choice with a lighter background.
-- In **Glow**, the Develop panel has the same room for headings as in **Dark**.
+- In **Glow**, Develop headings have as much room as in **Dark**.
 - In a narrow Library window, **Before** and both panel buttons stay visible in Loupe, even with **Try** in the toolbar.
-- Import checks the space needed on each drive again when you connect or disconnect a drive.
-- Import warns beside **Second copy** if the folder is on the same drive as the first copy or the source folder.
-- A RAW and JPEG pair shares one tile, one count and one tick in Import. If the project already has one file, **Add** brings in the other.
-- Export counts existing files before you start. If a file fails, its report opens automatically and stays available after **Show in Library**.
-- Import recognises matching undated photos on both drives and only reports copying to two drives when both received photos.
+- **Import** checks the space needed on each drive again when you connect or disconnect a drive.
+- **Import** recognises matching undated photos on both drives and reports a second copy only when both drives received photos.
+- A file over 128 MiB no longer slows down the rest of an **Add** from the internal drive.
+- **Add** reserves enough memory to open a DNG or ARW when it needs the full photo to find its size.
 
 ## [0.11.2] - 2026-12-30
 
