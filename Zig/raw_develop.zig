@@ -1082,7 +1082,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .treatment = .prophoto,
         .response = response,
         .soften_green = estimated,
-        .estimated_arw = estimated_arw,
+        .sony_hues = estimated_arw or frame.model == .a7iv,
     };
     if (frame.model == .arw) {
         // Only the original α7 needs a weaker correction in daylight.
@@ -2639,6 +2639,19 @@ test "estimated ARW preserves orange, neutral grey and the cyan side of blue" {
     var darker = job;
     darker.ramp *= 0.5;
     for (try job.linearPixel(2), try darker.linearPixel(2)) |a, b| try std.testing.expectApproxEqAbs(a, 2 * b, 1e-10);
+}
+
+test "Sony sky stays on the cyan side of blue with either α7 IV layout" {
+    var samples = [_]Camera{.{ 10240, 26624, 25600 }};
+    for ([_]Model{ .{ .a7iv = .compressed }, .{ .a7iv = .lossless } }) |model| {
+        var frame = testFrame(model, &samples, 1);
+        frame.camera_profile = measured.a7iv;
+        frame.neutral = .{ 0.5, 1, 0.625 };
+        var tables: ProfileTables = undefined;
+        const job = try profileJob(&frame, .{}, &tables, &.{}, null);
+        const blue = @import("import_scene.zig").toLab(try job.develop(0));
+        try std.testing.expect(blue[1] < 0 and blue[2] < 0);
+    }
 }
 
 test "measured profiles preserve As Shot grey without a file or an external profile" {

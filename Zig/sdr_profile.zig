@@ -254,7 +254,7 @@ pub const Render = struct {
     pooled_black: f64 = 0,
     red: [2]f64 = @splat(0),
     soften_green: bool = false,
-    estimated_arw: bool = false,
+    sony_hues: bool = false,
     response: *const profile.Response,
 
     treatment: Treatment = .srgb,
@@ -321,10 +321,10 @@ pub const Render = struct {
             .matrix_only => blk: {
                 var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, src);
                 for (&rgb) |*c| c.* *= self.ramp * gain;
-                if (self.red[0] != 0 or self.red[1] != 0) calibrateRed(&rgb, self.red, if (self.estimated_arw) src[0] / self.transform.neutral[0] else 1);
-                // The estimated forward matrix leaves bright blues short of green.
+                if (self.red[0] != 0 or self.red[1] != 0) calibrateRed(&rgb, self.red, if (self.sony_hues) src[0] / self.transform.neutral[0] else 1);
+                // Both the α7 IV and estimated Sony matrices leave bright blues short of green.
                 // Weight by capture blue so changing Exposure cannot move the hue.
-                if (self.estimated_arw and rgb[2] > @max(rgb[0], rgb[1])) {
+                if (self.sony_hues and rgb[2] > @max(rgb[0], rgb[1])) {
                     const excess = rgb[2] - @max(rgb[0], rgb[1]);
                     const strength = @import("colour.zig").smooth(2 * src[2] / self.transform.neutral[2]);
                     rgb[1] += (3.0 / 16.0) * excess * strength;
