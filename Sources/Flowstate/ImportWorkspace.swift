@@ -118,7 +118,7 @@ struct ImportMode: Equatable {
         trackable = nil
         reviewing = false
         roots = []
-        message = "Drive disconnected. Choose another source."
+        message = "Drive disconnected."
     }
 }
 
@@ -414,14 +414,14 @@ struct ImportWorkspace: View {
             HStack(spacing: appearance.frame.divider) {
                 VStack(spacing: 0) {
                     ImportBrowser(folder: Binding(get: { draft.source }, set: { select([$0]) }), title: "Source",
-                                  importKeyboard: lib.keyboard, selected: !draft.reviewing && !draft.roots.isEmpty, other: chooseFiles, foundCard: useCard,
+                                  importKeyboard: lib.keyboard, selected: !draft.reviewing && !draft.roots.isEmpty, other: sourcePicker, foundCard: useCard,
                                   recent: lib.recentSources, sources: lib.importCards)
                     Button("Lightroom catalogue…") { projects.chooseClassic() }
                         .buttonStyle(PanelActionStyle()).padding(.horizontal, Style.edge).padding(.bottom, Style.edge)
                         .accessibilityLabel("Import Lightroom Catalogue…")
                 }
                 .frame(width: min(220, max(176, area.size.width * 0.16))).modifier(PanelSurface(appearance: appearance))
-                if draft.roots.isEmpty && draft.message == nil {
+                if sourcePicker == nil {
                     empty(area.size.height - 2 * appearance.frame.edge).modifier(PanelSurface(appearance: appearance, dark: .clear))
                 } else {
                     ImportGrid(selection: selection, project: projects.title, checking: draft.checking)
@@ -525,6 +525,12 @@ struct ImportWorkspace: View {
             return
         }
         selection.scan(roots, folderCount: folderCount, in: lib)
+    }
+
+    // The empty screen has its own chooser. Keep the sidebar one after a disconnect.
+    private var sourcePicker: (() -> Void)? {
+        if draft.roots.isEmpty && draft.message == nil { return nil }
+        return chooseFiles
     }
 
     private func chooseFiles() {

@@ -141,11 +141,13 @@ pub export fn sg_grid_layout(width: f64, preferred: f64, viewport_height: f64, s
     return gridLayout(width, preferred, viewport_height, style, null);
 }
 
-pub export fn sg_review_layout(width: f64, viewport_height: f64, style: u8, photos: usize) Grid {
-    return gridLayout(width, default_thumbnail, viewport_height, style, photos);
+const Review = struct { photos: usize, frame_width: f64, frame_height: f64 };
+
+pub export fn sg_review_layout(width: f64, viewport_height: f64, style: u8, photos: usize, frame_width: f64, frame_height: f64) Grid {
+    return gridLayout(width, defaults.thumbnail_min, viewport_height, style, .{ .photos = photos, .frame_width = frame_width, .frame_height = frame_height });
 }
 
-fn gridLayout(width: f64, preferred: f64, viewport_height: f64, style: u8, photos: ?usize) Grid {
+fn gridLayout(width: f64, preferred: f64, viewport_height: f64, style: u8, review: ?Review) Grid {
     const inset = 5;
     const gap = 3;
     const span = @max(1, dimension(width) - 2 * inset) + gap;
@@ -156,17 +158,17 @@ fn gridLayout(width: f64, preferred: f64, viewport_height: f64, style: u8, photo
         1 => 23,
         else => 23 + 19,
     };
-    // In Import and Try grow a small selection until another row would no
-    // longer fit. On a full card keep at least the usual width for the name.
-    const across = span / (preference(preferred) + gap);
-    var columns = std.math.clamp(@round(across), 1, 65535);
-    if (photos) |count| {
-        const total: f64 = @floatFromInt(@max(1, count));
-        columns = std.math.clamp(@floor(across), 1, @min(65535, total));
+    // Import and Try choose the columns before the frame takes its space,
+    // then fit them inside it. A full card starts at the smallest Library size.
+    const room = span + if (review) |r| dimension(r.frame_width) else 0;
+    var columns = std.math.clamp(@round(room / (preference(preferred) + gap)), 1, 65535);
+    if (review) |r| {
+        const total: f64 = @floatFromInt(@max(1, r.photos));
+        columns = @min(columns, total);
         while (columns > 1) {
             const rows = @ceil(total / (columns - 1));
-            const row = (span / (columns - 1) - gap) * 0.72 + labels + gap;
-            if (rows * row - gap + 2 * inset > dimension(viewport_height)) break;
+            const row = (room / (columns - 1) - gap) * 0.72 + labels + gap;
+            if (rows * row - gap + 2 * inset > dimension(viewport_height) + dimension(r.frame_height)) break;
             columns -= 1;
         }
     }

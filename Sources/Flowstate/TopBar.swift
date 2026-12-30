@@ -135,6 +135,10 @@ struct TopBar: View {
                 if onWall, !empty {
                     Text("Projects").font(.system(size: Style.heading, weight: .semibold))
                         .foregroundStyle(window == .inactive ? Color.restInk : .ink).accessibilityAddTraits(.isHeader)
+                } else if !empty, let wait = projects.library?.waitingForDrive {
+                    Label(wait, systemImage: "externaldrive")
+                        .font(.system(size: Style.heading, weight: .medium)).foregroundStyle(Color.warning)
+                        .lineLimit(1).truncationMode(.middle).frame(maxWidth: width * 0.33).help(wait)
                 } else {
                     // On the line that the words beside it stand on.
                     Text(" ").font(.system(size: Style.heading)).overlay(alignment: .centerFirstTextBaseline) {

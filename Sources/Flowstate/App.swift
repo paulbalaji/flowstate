@@ -450,7 +450,7 @@ struct Workspace: View {
                             if change.previous < 5 {
                                 Text("Photos with Distortion or Transform may crop in slightly to fill the frame. Check their edges.")
                             }
-                            Text(change.backup.lastPathComponent).font(.fileName(Style.body)).textSelection(.enabled)
+                            Text(change.backupLabel).lineLimit(1).help(change.backup.path).textSelection(.enabled)
                             Text("Older versions can’t open this project now. To go back, open a copy of the backup with your previous version of flowstate.")
                         }
                     }
@@ -803,7 +803,7 @@ struct Workspace: View {
             Spacer(minLength: 2)
             if lib.job != nil {
                 if lib.exportProgress != nil {
-                    Button(lib.progressMessage) { lib.show(.export) }.fixedSize()
+                    Button(lib.status) { lib.show(.export) }.fixedSize()
                 }
                 ProgressView().controlSize(.small)
                 Button("Stop") { lib.stopJob() }.buttonStyle(StudioButtonStyle(height: 20))
@@ -817,7 +817,7 @@ struct Workspace: View {
             }
             if let notice = lib.project.saves.notice {
                 Text(notice).fixedSize()
-            } else if lib.exportProgress == nil, lib.progressMessage != "Ready" {
+            } else if lib.exportProgress == nil, lib.waitingForDrive == nil, lib.progressMessage != "Ready" {
                 Text(lib.progressMessage).lineLimit(1).help(lib.progressMessage).layoutPriority(1)
             }
             if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
@@ -995,8 +995,8 @@ struct Workspace: View {
     private func grid<Items: RandomAccessCollection>(_ items: Items, session: PresetTrial? = nil) -> some View
         where Items.Element == Photo, Items.Index == Int {
         GeometryReader { viewport in
-            let grid = WorkspaceLayout.Grid(width: viewport.size.width, preferred: lib.thumbnail,
-                                            height: viewport.size.height, style: state.grid_style, reviewing: session?.items.count)
+            let grid = session.map { choice.reviewGrid(viewport.size, photos: $0.items.count, style: state.grid_style, importing: false) }
+                ?? WorkspaceLayout.Grid(width: viewport.size.width, preferred: lib.thumbnail, height: viewport.size.height, style: state.grid_style)
             let position = session == nil ? lib.gridPosition : session?.gridPosition, height = viewport.size.height
             let rows = (items.count + grid.columns - 1) / grid.columns
             ScrollViewReader { proxy in
@@ -1089,7 +1089,7 @@ struct Workspace: View {
                 if session.hovered == id { session.hovered = nil }
             }
             .onTapGesture { session.toggle(id) }
-            .help([excluded ? "Click to include" : session.failures[id] ?? (label.isEmpty ? "Click to leave out" : label), only].filter { !$0.isEmpty }.joined(separator: " · "))
+            .help([photo.name, excluded ? "Click to include" : session.failures[id] ?? (label.isEmpty ? "Click to leave out" : label), only].filter { !$0.isEmpty }.joined(separator: " · "))
             .accessibilityValue([label.isEmpty ? "Included" : label, only].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 

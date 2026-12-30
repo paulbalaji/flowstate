@@ -23,6 +23,10 @@ package enum ImportedPhotos {
 
         package init() {}
 
+        package func pairs(in files: Set<URL>) -> Int {
+            jpeg.count { files.contains($0.key) && files.contains($0.value) }
+        }
+
         /// A tracked review is already a fixed list. Do not read the folders again.
         package init(review files: [URL]) {
             for group in Dictionary(grouping: files, by: { PathKey($0.deletingPathExtension().path) }).values {

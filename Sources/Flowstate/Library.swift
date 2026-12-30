@@ -906,8 +906,9 @@ final class Library {
     /// something in the background updates the grid.
     private(set) var burstOffer: (photos: [Photo.ID], earlier: [Photo.ID], label: String)?
     private var driveWait = DriveWait()
+    var waitingForDrive: String? { job == nil ? nil : driveWait.message }
     var progressMessage: String {
-        if job != nil, let message = driveWait.message { return message }
+        if let waitingForDrive { return waitingForDrive }
         guard !reportedMissing.isEmpty, saveFailure == nil, !canRetryGesture else { return status }
         return status + (project.saves.hasPendingChanges ? " Saving…" : " Your edits are saved.")
     }
@@ -915,11 +916,6 @@ final class Library {
     @ObservationIgnored private var showingImportReceipt = false
 
     private func reportImport(_ receipt: ImportReceipt) {
-        var receipt = receipt
-        if let pairs = importDraft?.selection.shots.jpeg, !pairs.isEmpty, let added = incoming?.added {
-            let files = Set(added)
-            receipt.pairs = pairs.count { files.contains($0.key) && files.contains($0.value) }
-        }
         status = receipt.text
         showingImportReceipt = !receipt.cancelled && receipt.failed == 0 && receipt.added > 0
     }
@@ -2663,8 +2659,12 @@ final class Library {
                 }
             }
         }
+        var pairs = 0
+        if let shots = importDraft?.selection.shots, !shots.jpeg.isEmpty, let incoming {
+            pairs = shots.pairs(in: Set(incoming.added))
+        }
         reportImport(.init(added: queue.progress.written, skipped: queue.progress.skipped,
-                           failed: failures.count, folder: nil, cancelled: Task.isCancelled))
+                           failed: failures.count, pairs: pairs, folder: nil, cancelled: Task.isCancelled))
         if !failures.isEmpty || error != nil {
             error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
         }
@@ -2870,7 +2870,8 @@ final class Library {
                 unfinished = nil
                 if folder == nil {
                     reportImport(.init(added: added.count, skipped: completed - added.count - failures.count,
-                                       failed: failures.count, folder: nil, cancelled: Task.isCancelled))
+                                       failed: failures.count, pairs: submitted?.selection.shots.pairs(in: added) ?? 0,
+                                       folder: nil, cancelled: Task.isCancelled))
                     if !failures.isEmpty { error = ([status] + ImportReceipt.reasons(failures)).joined(separator: "\n") }
                     return
                 }
@@ -2879,15 +2880,14 @@ final class Library {
             if let backup { changed += await backup.recheck() }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
             let failed = transferFailures + changed.count
-            let new = await batch.newPhotos.union(await backup?.newPhotos ?? []), out = await batch.leftOut
+            let firstCopies = await batch.newPhotos, secondCopies = await backup?.newPhotos ?? []
+            let new = firstCopies.union(secondCopies), out = await batch.leftOut
             let sidecars = await batch.newSidecars.union(await backup?.newSidecars ?? []).count
             guard generation == jobGeneration else { return }
             // Copies from an earlier import can be on a third drive.
             let drives = backup == nil ? "" : (separate ? " on " : " in ") + (out.isEmpty ? "both " : "two ") + (separate ? "drives" : "folders")
-            let pairs = submitted?.selection.shots.jpeg ?? [:]
-            func count(_ urls: Set<URL>) -> Int {
-                urls.count - pairs.count { urls.contains($0.key) && urls.contains($0.value) }
-            }
+            let shots = submitted?.selection.shots
+            func count(_ urls: Set<URL>) -> Int { urls.count - (shots?.pairs(in: urls) ?? 0) }
             let ticked = Set(files), unticked = Set(listed).subtracting(ticked), marked = unticked.compactMap { known[$0] }
             let copied = count(new)
             let elsewhere = (backup == nil ? Array(out.values) : []) + marked
@@ -2914,7 +2914,8 @@ final class Library {
                 // What was not copied comes first, because the offer to stack a burst can cut off the end.
                 status = omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · "
                 if !new.isEmpty {
-                    status += (omitted.isEmpty && copied > 1 ? "All " : "") + photoCountLabel(copied) + " copied and checked\(drives)."
+                    status += (omitted.isEmpty && copied > 1 ? "All " : "") + photoCountLabel(copied) + " copied and checked"
+                        + (firstCopies.isEmpty || secondCopies.isEmpty ? "" : drives) + "."
                 } else if sidecars > 0 {
                     status += (sidecars == 1 ? "1 XMP file" : "\(sidecars.formatted()) XMP files") + " copied and checked."
                 } else { status += "Checked again, nothing new to copy." }

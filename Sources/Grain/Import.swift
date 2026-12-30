@@ -867,17 +867,18 @@ package actor ImportBatch {
             let originals = group.map(\.pathExtension).filter { $0.lowercased() != "xmp" }
             for file in group {
                 let ext = "." + file.pathExtension
+                let photo = ext.lowercased() != ".xmp"
                 let stamp = try? FileStamp(file)
                 let size = stamp?.size ?? 0
                 if earlier.first == nil && !here.contains(file) {
-                    firstSpace.include(file, size: size)
+                    firstSpace.include(photo: photo, size: size)
                 }
                 if other != nil && !earlier.second && !there.contains(file) {
-                    secondSpace.include(file, size: size)
+                    secondSpace.include(photo: photo, size: size)
                 }
                 var item = File(url: file, name: restore[file] ?? primary[index] + ext,
                                 backupName: restoreSecond[file] ?? backup.map { $0[index] + ext }, exact: group.count > 1,
-                                companions: file.pathExtension.lowercased() == "xmp" ? originals : [], family: index)
+                                companions: photo ? [] : originals, family: index)
                 item.earlier = earlier.first
                 item.onSecond = earlier.second
                 if earlier.first != nil || earlier.second, let stamp { item.checked = try await digest(file, stamp: stamp) }

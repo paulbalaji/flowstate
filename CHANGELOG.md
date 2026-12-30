@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The first export suggests **Exports** beside the project. flowstate creates the folder only when you click **Export**.
 - Photos in **Import** and **Try** grow to fill the row, with more room for filenames.
+- Import shows **Choose files or folders…** once. A drive that keeps you waiting is named at the top of the window. Project updates show the backup date and version.
 
 ### Fixed
 
@@ -17,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Import warns beside **Second copy** if the folder is on the same drive as the first copy or the source folder.
 - A RAW and JPEG pair shares one tile, one count and one tick in Import. If the project already has one file, **Add** brings in the other.
 - Export counts existing files before you start. If a file fails, its report opens automatically and stays available after **Show in Library**.
+- Import recognises matching undated photos on both drives and only reports copying to two drives when both received photos.
 
 ## [0.11.1] - 2026-12-30
 

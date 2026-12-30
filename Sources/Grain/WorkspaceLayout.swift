@@ -54,9 +54,12 @@ package struct WorkspaceLayout {
         package var gap: CGFloat { metrics.gap }
         package var inset: CGFloat { metrics.inset }
 
-        package init(width: CGFloat, preferred: CGFloat = defaultThumbnail, height: CGFloat = 0, style: UInt8 = 0, reviewing: Int? = nil) {
-            if let reviewing { metrics = sg_review_layout(width, height, style, reviewing) }
-            else { metrics = sg_grid_layout(width, preferred, height, style) }
+        package init(width: CGFloat, preferred: CGFloat = defaultThumbnail, height: CGFloat = 0, style: UInt8 = 0) {
+            metrics = sg_grid_layout(width, preferred, height, style)
+        }
+
+        package init(reviewing photos: Int, size: CGSize, style: UInt8, frame: CGSize) {
+            metrics = sg_review_layout(size.width, size.height, style, photos, frame.width, frame.height)
         }
     }
 

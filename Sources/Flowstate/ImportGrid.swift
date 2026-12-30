@@ -83,9 +83,11 @@ final class ImportSelection {
 
     var selectedCount: Int { included ? tiles.count - exceptions.count : exceptions.count }
     var selectedFiles: [URL] {
+        let exceptions = exceptions, included = included
         if exceptions.isEmpty { return included ? files : [] }
-        if shots.jpeg.isEmpty { return files.filter { isSelected($0) } }
-        return tiles.filter { isSelected($0) }.flatMap { file in shots.jpeg[file].map { [file, $0] } ?? [file] }
+        let selected = tiles.filter { included != exceptions.contains($0) }
+        if shots.jpeg.isEmpty { return selected }
+        return selected.flatMap { file in shots.jpeg[file].map { [file, $0] } ?? [file] }
     }
 
     func firstSelected(_ count: Int) -> [URL] {
@@ -221,6 +223,17 @@ final class ImportSelection {
     }
 }
 
+extension WorkspaceAppearance {
+    var importInset: CGFloat { self == .shell ? 9 : 0 }
+
+    @MainActor func reviewGrid(_ size: CGSize, photos: Int, style: UInt8, importing: Bool) -> WorkspaceLayout.Grid {
+        // Import has a panel on either side. Try only has the presets on the left.
+        let border = 2 * (frame.edge + (importing ? importInset : 0))
+        let width = border + frame.divider * (importing ? 2 : 1)
+        return WorkspaceLayout.Grid(reviewing: photos, size: size, style: style, frame: CGSize(width: width, height: border))
+    }
+}
+
 struct ImportGrid: View {
     @Environment(\.workspaceAppearance) private var appearance
     let selection: ImportSelection
@@ -279,7 +292,7 @@ struct ImportGrid: View {
                         .captionInk().padding()
                 } else {
                     ImportPhotos(selection: selection, project: project).id(selection.listing)
-                        .padding(appearance == .shell ? 9 : 0)
+                        .padding(appearance.importInset)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -345,6 +358,7 @@ private struct ImportPhotos: NSViewRepresentable {
         var reading: Task<Void, Never>?
         private var tiles = [Int: Tile]()
         private var range = 0..<0
+        private var enlarged = false
 
         override func reflectScrolledClipView(_ clip: NSClipView) {
             super.reflectScrolledClipView(clip)
@@ -360,7 +374,7 @@ private struct ImportPhotos: NSViewRepresentable {
                 return
             }
             let files = selection.tiles
-            let grid = WorkspaceLayout.Grid(width: rect.width, height: rect.height, style: 2, reviewing: files.count)
+            let grid = symbols.appearance.reviewGrid(rect.size, photos: files.count, style: 2, importing: true)
             let gap = grid.gap, inset = grid.inset, columns = grid.columns
             let width = grid.cell, height = grid.height + 41
             let rows = (files.count + columns - 1) / columns
@@ -388,15 +402,18 @@ private struct ImportPhotos: NSViewRepresentable {
                 tile.update(symbols, current: tile.url == selection.current, checked: selection.isSelected(tile.url),
                             inRange: selection.interval?.contains(index) == true)
             }
-            guard range != visible else { return }
+            let large = width > 320
+            guard range != visible || enlarged != large else { return }
+            let grew = large && !enlarged
             range = visible
+            enlarged = large
             reading?.cancel()
-            let pending = visible.compactMap { tiles[$0] }.filter { $0.image == nil && !$0.failed }
+            let pending = visible.compactMap { tiles[$0] }.filter { (grew || $0.image == nil) && !$0.failed }
             let previews = selection.previews
             reading = Task {
                 for tile in pending {
                     guard !Task.isCancelled else { return }
-                    let image = await previews.thumbnail(tile.url, leading: tile.url == files.first)
+                    let image = await previews.thumbnail(tile.url, leading: tile.url == files.first, enlarged: large)
                     guard !Task.isCancelled else { return }
                     tile.show(image)
                 }
@@ -518,6 +535,7 @@ private struct ImportPhotos: NSViewRepresentable {
                 let bounds = CGRect(x: photo.midX - w / 2, y: photo.midY - h / 2, width: w, height: h)
                 NSGraphicsContext.saveGraphicsState()
                 if symbols.appearance != .dark { path(bounds, symbols.appearance.thumbnailRadius).addClip() }
+                NSGraphicsContext.current?.imageInterpolation = .high
                 image.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: checked || symbols.increased ? 1 : 0.55)
                 NSGraphicsContext.restoreGraphicsState()
             } else {
@@ -542,15 +560,34 @@ private struct ImportPhotos: NSViewRepresentable {
                 box.lineWidth = 1.5
                 box.stroke()
             }
-            if already != nil { symbol(symbols.stack, at: CGPoint(x: bounds.width - 17, y: 18)) }
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingMiddle
-            func line(_ text: String, y: CGFloat, font: NSFont, colour: NSColor) {
-                (text as NSString).draw(in: CGRect(x: 32, y: y, width: bounds.width - (already == nil ? 38 : 64), height: 16),
-                                        withAttributes: [.font: font, .foregroundColor: colour, .paragraphStyle: paragraph])
+            let width = bounds.width - 38, y: CGFloat = already == nil ? 10 : 17
+            if let already {
+                symbol(symbols.stack, at: CGPoint(x: bounds.width - 17, y: 11))
+                (already as NSString).draw(in: CGRect(x: 32, y: 3, width: width - 26, height: 16),
+                    withAttributes: [.font: NSFont.systemFont(ofSize: Style.small), .foregroundColor: NSColor(checked ? Color.ink : .quietInk), .paragraphStyle: paragraph])
             }
-            line(name, y: already == nil ? 10 : 17, font: Self.nameFont, colour: ink)
-            if let already { line(already, y: 3, font: .systemFont(ofSize: Style.small), colour: NSColor(checked ? Color.ink : .quietInk)) }
+            // Middle truncation can turn both 0001 and 0101 into “…01.jpg”.
+            // Keep the frame number and extension together when shortening the stem.
+            let title = name as NSString
+            let attributes: [NSAttributedString.Key: Any] = [.font: Self.nameFont, .foregroundColor: ink, .paragraphStyle: paragraph]
+            let rect = CGRect(x: 32, y: y, width: width, height: 16)
+            if title.size(withAttributes: attributes).width > width {
+                let stem = url.deletingPathExtension().lastPathComponent
+                let digits = stem.reversed().prefix { $0.isNumber }.count
+                let prefix = String(stem.dropLast(digits))
+                let suffix = String(name.dropFirst(prefix.count)) as NSString
+                let space = ceil(suffix.size(withAttributes: attributes).width)
+                if digits > 0, space + 20 < width {
+                    let (end, start) = rect.divided(atDistance: space, from: .maxXEdge)
+                    paragraph.lineBreakMode = .byTruncatingTail
+                    (prefix as NSString).draw(in: start, withAttributes: attributes)
+                    suffix.draw(in: end, withAttributes: attributes)
+                    return
+                }
+            }
+            title.draw(in: rect, withAttributes: attributes)
         }
     }
 }

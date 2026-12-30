@@ -262,9 +262,9 @@ extension Checks {
         try Data([1]).write(to: partner)
         let pairAlone = try await imported([a], [photo]), pairMissing = try await imported([a, partner], [photo])
         try expect(pairAlone == [a] && pairMissing.isEmpty, "a photo waits for the other format of the same shot")
-        let half = try await ImportedPhotos.find([partner, a], in: [photo], audit: OriginalAudit(cache: evidence),
+        let partialPair = try await ImportedPhotos.find([partner, a], in: [photo], audit: OriginalAudit(cache: evidence),
                                                  onCard: { $0.path.hasPrefix(cardA.path) }) { _, _ in }
-        try expect(half.jpeg == [partner: a] && half.partial == [a], "Add keeps the pair ticked and adds just the missing RAW")
+        try expect(partialPair.jpeg == [partner: a] && partialPair.partial == [a], "Add keeps the pair ticked and adds just the missing RAW")
         try manager.removeItem(at: partner)
 
         let offline = root.appending(path: "Offline")

@@ -2975,7 +2975,7 @@ private struct LateField: View {
     try open()
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: shoot])
     try waitFor("Import keeps the photos of a lost drive") { spoken.contains("Import 0 photos") && !spoken.contains("Import 3 photos") }
-    guard spoken.texts.contains("Drive disconnected. Choose another source.") || spoken.contains("Drive disconnected. Choose another source.") else {
+    guard spoken.texts.contains("Drive disconnected.") || spoken.contains("Drive disconnected.") else {
         throw Failure("Import does not say that the drive is gone")
     }
     try click("Import 0 photos")
@@ -3833,7 +3833,7 @@ private enum SecondDrive: String, CaseIterable {
         return url
     }
     func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
-    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, upper: Bool = false, submit: Bool = false) throws {
+    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, submit: Bool = false) throws {
         try stage.open(source.deletingLastPathComponent(), photoCountLabel(new, verb: "Import"))
         try stage.click("Copy")
         lib.importDraft?.testDrives = [source, main, spare]
@@ -3849,7 +3849,7 @@ private enum SecondDrive: String, CaseIterable {
         @MainActor func matches(_ folder: URL, _ count: Int) -> Bool {
             guard let text = line(folder) else { return false }
             let number = photoCountLabel(count) + ", "
-            return text.contains((upper ? "\nUp to " : "\n") + number)
+            return text.contains("\n" + number)
         }
         guard matches(first, a), matches(second, b) else {
             throw Failure("Expected \(a) and \(b) copies, got \(line(first) ?? "none") and \(line(second) ?? "none")")
@@ -3911,7 +3911,7 @@ private enum SecondDrive: String, CaseIterable {
         try estimates(shots, selected: 5, new: 0, first: drop4, 0, second: spare4, 5)
         let gap = try copy(to: drop4, second: spare4, photos: 5, "The gap")
         guard try names(drop4).isEmpty, try names(spare4) == family, lib.photos.count == count,
-              gap == "All 5 photos copied and checked on two drives." else {
+              gap == "All 5 photos copied and checked." else {
             throw Failure("The gap: \(try names(drop4)), \(try names(spare4)), \(gap)")
         }
         try estimates(shots, selected: 5, new: 0, first: drop4, 0, second: spare4, 0)
@@ -3983,8 +3983,9 @@ private enum SecondDrive: String, CaseIterable {
         try waitFor("The undated photo was not checked") { !grid.scanning }
         guard grid.known[file]?.url == drop3.appending(path: "V.jpg"), grid.selectedCount == 0 else { throw Failure("The undated JPEG is offered again") }
         try prior.write(to: another.appending(path: "V.jpg"))
+        try estimates(undated, selected: 1, new: 0, first: drop4, 0, second: another, 0)
         try fresh.write(to: file, options: .atomic)
-        try estimates(undated, selected: 1, new: 1, first: drop4, 1, second: another, 1, upper: true, submit: true)
+        try estimates(undated, selected: 1, new: 1, first: drop4, 1, second: another, 1, submit: true)
         guard try Data(contentsOf: drop4.appending(path: "V.jpg")) == fresh,
               try Data(contentsOf: another.appending(path: "V-2.jpg")) == fresh,
               try Data(contentsOf: another.appending(path: "V.jpg")) == prior else { throw Failure("A same-size JPEG was skipped or replaced") }
@@ -6718,10 +6719,14 @@ private func checkImportSafety() throws -> Bool {
     lib.export(batch)
     lib.confirmReplacement()
     try waitFor("First export did not end") { lib.job == nil }
-    guard lib.exportSummary?.retry != nil else { throw Failure("Missing retry for offline source") }
+    guard lib.sheet == .export, lib.exportSummary?.retry != nil else { throw Failure("Missing retry for offline source") }
+    // Undo belongs to Library. Keep the failed batch available while restoring the original.
+    lib.showMissingExports()
     try (jpeg + [1]).write(to: source.url)
     undo.undo()
     guard try db.savedPhotos().contains(where: { $0.id == camera.id }) else { throw Failure("Undo did not restore the original") }
+    lib.showExportReport()
+    guard lib.sheet == .export, lib.exportSummary?.retry != nil else { throw Failure("Undo lost the failed batch") }
     lib.retryExport()
     lib.confirmReplacement()
     try waitFor("Retry did not end") { lib.job == nil }
