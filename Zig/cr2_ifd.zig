@@ -276,6 +276,7 @@ const Rotation = @import("raw_rotation.zig").Rotation;
 pub const General = struct {
     payload: []const u8,
     mosaic: ?Mosaic,
+    illumination: []const u8 = &.{},
     row_margin: usize,
     reduced: reduced_raw.Levels,
     neutral: ?[3]f64,
@@ -290,6 +291,13 @@ pub const General = struct {
     regular: usize,
     count: usize,
 };
+
+fn illumination(maker: Ifd) []const u8 {
+    const row = maker.find(0x4015) orelse return &.{};
+    const n = tiff.word(row[4..], .little);
+    if (n < 116 or n > 1500 or tiff.word(row[8..], .little) < maker.offset + 6 + 12 * maker.rows.len) return &.{};
+    return maker.read(0x4015, 7, n) catch &.{};
+}
 
 fn colorData(maker: Ifd) ![]const u8 {
     const row = maker.find(0x4001) orelse return error.MissingTag;
@@ -450,6 +458,7 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
     return .{
         .payload = payload,
         .mosaic = mosaic,
+        .illumination = illumination(maker),
         .row_margin = row_margin,
         .reduced = reduced,
         .neutral = asShotGains(colour) catch null,

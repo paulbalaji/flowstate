@@ -254,7 +254,7 @@ fn lensTable(tiff: Bytes) !Bytes {
     const count = le16(tiff[8..]);
     if (count == 3) {
         const block = try variable(tiff, 0x4015, 7);
-        if (block.len != 1100 and block.len != 1334 and block.len != 1500) return invalid;
+        if (block.len != 632 and block.len != 1100 and block.len != 1334 and block.len != 1500) return invalid;
         return block;
     }
     const value = try optionalField(tiff, 0x4015, 7, 1500);

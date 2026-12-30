@@ -18,6 +18,7 @@ pub const Source = struct {
     cal: mosaic.Calibration,
     geometry: geometry.Geometry,
     planes: ?crx.Planes,
+    illumination: []const u8 = &.{},
     general: ?@import("r6_container.zig").Layout = null,
 
     pub fn dimensions(self: *const Source) [2]usize {
@@ -32,7 +33,7 @@ pub fn inspect(data: []const u8) !Source {
         return .{ .cal = cal, .geometry = try geometry.read(data), .planes = null };
     }
     const file = try cr3.read(data);
-    return .{ .cal = file.cal, .geometry = file.geometry, .planes = file.planes, .general = file.general };
+    return .{ .cal = file.cal, .geometry = file.geometry, .planes = file.planes, .general = file.general, .illumination = file.illumination };
 }
 
 pub export fn sg_r6_dimensions(bytes: [*]const u8, len: usize, width: *usize, height: *usize) bool {
@@ -207,6 +208,7 @@ pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel, sha
         const raw = try crx.decodeSensor(allocator, file.planes.?, area.sensor_width, area.sensor_height);
         defer allocator.free(raw);
         try prepareGeneral(allocator, file, area, raw, pixels, shadows);
+        @import("canon_illumination.zig").apply(file.illumination, pixels, area.width);
         return 0;
     }
     const correction = if (lens) try correctionLens(try cr3.read(data)) else null;

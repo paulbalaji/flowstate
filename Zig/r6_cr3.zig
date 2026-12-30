@@ -10,6 +10,7 @@ const crx = @import("r6_crx.zig");
 pub const Frame = struct {
     cal: mosaic.Calibration,
     general: ?container.Layout = null,
+    illumination: []const u8 = &.{},
     geometry: Geometry,
     planes: crx.Planes,
     calibrated_lens: []align(1) const u16,
@@ -31,6 +32,7 @@ pub fn fromContainer(boxes: container.Container) !Frame {
     const measured = if (camera.calibrated) calibration(camera.levels, neutral, std.mem.bytesAsSlice(u16, boxes.color)) catch null else null;
     var cal = measured orelse return .{
         .general = boxes.layout,
+        .illumination = boxes.lens,
         .cal = .{
             .neutral = neutral,
             .estimated_white = camera.neutral == null,

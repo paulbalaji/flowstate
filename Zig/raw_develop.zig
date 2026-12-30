@@ -276,6 +276,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             if (err == error.UnsupportedJpeg and input.mosaic == null) return 16;
             return cameraFailure(err, 5);
         };
+        @import("canon_illumination.zig").apply(input.illumination, frame.colour.storage, input.w);
         return 0;
     } else |cr2_err| if (cr2_err == error.ReducedColour) {
         return 16;

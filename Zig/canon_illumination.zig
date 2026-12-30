@@ -1,0 +1,114 @@
+//! Peripheral illumination in Canon MakerNote 0x4015.
+const std = @import("std");
+
+// The settings, pixel pitch and dimensions move together. The older
+// six-point tables have no counts. Later ones reserve 23 or 115 slots.
+const Layout = struct { header: usize = 0, pitch: usize, strength: usize, light: usize, gap: usize };
+
+fn layout(words: []align(1) const u16) ?Layout {
+    if (words.len < 58) return null;
+    const split = words.len == 750 and words[0] == 0x5002 and words[1] == 1148;
+    if (!split and words[1] != words.len * 2) return null;
+    return switch (words[0]) {
+        0x1000, 0x2000, 0x2100, 0x2110, 0x2120 => if (words[13] == 8191)
+            .{ .pitch = 10, .strength = 6, .light = 13, .gap = 6 }
+        else if (words.len == 228)
+            .{ .pitch = 10, .strength = 6, .light = 61, .gap = 23 }
+        else
+            null,
+        0x3000, 0x3010, 0x3020 => if (words[19] == 8191)
+            .{ .pitch = 16, .strength = 8, .light = 19, .gap = 6 }
+        else
+            .{ .pitch = 16, .strength = 8, .light = 67, .gap = 23 },
+        0x3030, 0x3040, 0x3050, 0x3051, 0x3060, 0x3061 => .{ .pitch = 16, .strength = 8, .light = 67, .gap = 115 },
+        0x3100 => .{ .pitch = 18, .strength = 10, .light = 69, .gap = 115 },
+        0x5002...0x5004 => .{ .header = 176, .pitch = 194, .strength = 186, .light = 246, .gap = 115 },
+        else => null,
+    };
+}
+
+fn float(n: usize) f32 {
+    return @floatFromInt(n);
+}
+
+pub fn apply(table: []const u8, pixels: [][3]u16, width: usize) void {
+    if (table.len % 2 != 0) return;
+    const words = std.mem.bytesAsSlice(u16, table);
+    const l = layout(words) orelse return;
+    if (words.len < l.light + 2 * l.gap) return;
+    if (words[l.header + 2] != 1) return;
+    const strength = words[l.strength];
+    // 70 is the normal in-camera amount. High ISO reduces the correction.
+    if (strength == 0 or strength > 100 or words[l.pitch] == 0) return;
+    // Compact cameras can use a denser grid than the adjacent colour
+    // and distortion tables. Their first count spans the full light grid.
+    const dense = l.gap == 115 and words[l.light - 3] > 23;
+    const n: usize = if (l.gap == 6) 6 else if (dense) words[l.light - 3] else words[l.light - 2];
+    if (!dense and n > 23) return;
+    if (n < 2 or n > l.gap) return;
+    const values = words[l.light..][0..n];
+    const radii = words[l.light + l.gap ..][0..n];
+    if (values[0] != 8191 or radii[0] != 0) return;
+    for (1..n) |i| {
+        if (radii[i] <= radii[i - 1] or radii[i] > 4600 or values[i] == 0 or values[i] > 8300) return;
+    }
+
+    // Pixel pitch in nm. One radial unit is about 5.31 micrometres.
+    const w = float(words[l.pitch + 1]);
+    const h = float(words[l.pitch + 2]);
+    const corner = std.math.hypot(w, h) * float(words[l.pitch]) / 10625;
+    if (w == 0 or h == 0 or corner > float(radii[n - 1])) return;
+    // Interpolate light, then invert. Tabulate by squared radius once
+    // per picture. Limit the lift to two stops and never darken a ring.
+    var gain: [4097]u32 = undefined;
+    var j: usize = 1;
+    var previous: f32 = 1;
+    const amount = @min(1, float(strength) / 70);
+    for (&gain, 0..) |*g, i| {
+        const r = corner * @sqrt(float(i) / 4096);
+        while (j + 1 < n and r > float(radii[j])) j += 1;
+        const t = (r - float(radii[j - 1])) / float(radii[j] - radii[j - 1]);
+        const light = (1 - t) * float(values[j - 1]) + t * float(values[j]);
+        previous = @max(previous, @min(4, 1 + amount * (8191 / light - 1)));
+        g.* = @intFromFloat(@round(previous * 4096));
+    }
+    const height = pixels.len / width;
+    const scale = 4096 / float(width * width + height * height);
+    for (0..height) |y| {
+        const dy = float(2 * y + 1) - float(height);
+        for (pixels[y * width ..][0..width], 0..) |*pixel, x| {
+            const dx = float(2 * x + 1) - float(width);
+            const g = gain[@intFromFloat((dx * dx + dy * dy) * scale)];
+            for (pixel) |*v| v.* = @intCast(@min(65535, (@as(u32, v.*) * g + 2048) >> 12));
+        }
+    }
+}
+
+test "Canon corrects the corners only with enabled, complete light samples" {
+    var data: [750]u16 = @splat(0);
+    data[0] = 0x3100;
+    data[1] = 1500;
+    data[2] = 1;
+    data[10] = 70;
+    data[18] = 4400;
+    data[19] = 8192;
+    data[20] = 5464;
+    data[67] = 3;
+    @memcpy(data[69..72], &[_]u16{ 8191, 7000, 4096 });
+    @memcpy(data[184..187], &[_]u16{ 0, 2000, 4200 });
+    const table = std.mem.asBytes(&data);
+    const flat: [150][3]u16 = @splat(.{ 1000, 2000, 3000 });
+    var pixels = flat;
+    apply(table, &pixels, 15);
+    try std.testing.expect(pixels[0][0] > 1500);
+    try std.testing.expect(pixels[67][0] < 1020);
+    try std.testing.expectEqual(pixels[0], pixels[149]);
+    pixels = flat;
+    data[2] = 0;
+    apply(table, &pixels, 15);
+    try std.testing.expectEqual(flat, pixels);
+    data[2] = 1;
+    data[186] = 1900;
+    apply(table, &pixels, 15);
+    try std.testing.expectEqual(flat, pixels);
+}
