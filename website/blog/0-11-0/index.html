@@ -238,7 +238,7 @@
     <section class="prose" id="skies" aria-labelledby="skies-title">
       <h2 id="skies-title">Blue skies on the Sony α7 IV</h2>
       <div>
-        <p>Bright blue skies could turn violet. Now they keep their cyan in Develop and in the export. Exposure stays the same.</p>
+        <p>Bright blue skies could turn violet. Now they keep their cyan and may look a little lighter in Develop and in the export.</p>
         <p><strong>After update</strong> lists every RAW from this camera, so you can look through them before you export again.</p>
       </div>
     </section>
@@ -334,10 +334,13 @@
       </div>
     </section>
 
-    <section class="measured" aria-labelledby="times-title">
+    <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">How long each job took</h2>
-        <p>We ran each job once to warm up, then three times in each version, alternating the order. These are the middle times on an M5 Pro with 48 GB.</p>
+        <!-- times: colourNoise -->
+        <p>On a 60 MP RAW, the slowest steps when dragging Colour noise reduction at Fit took 21.6 ms, up from 15.8 ms.</p>
+        <!-- /times -->
+        <p>For the other jobs, we show the middle time of three runs per version after a warm-up. We alternated versions on an M5 Pro with 48 GB.</p>
       </div>
       <div>
         <!-- times: table -->
@@ -346,6 +349,7 @@
           <tbody>
             <tr><th scope="rowgroup" colspan="4">In Develop</th></tr>
             <tr><th scope="row">Release Exposure and move to the next photo<span>From letting go of the slider to seeing the next photo at Fit with the right arrow key.</span></th><td>391 ms</td><td>231 ms</td><td>1.6x faster</td></tr>
+            <tr><th scope="row">Drag Colour noise reduction, slowest steps, 60 MP<span>At Fit on a Leica Q3 RAW at ISO 100,000, we timed each redraw of the 1,920 × 1,280 preview. We left out the first step of each drag. 95% of the 50 remaining steps took this long or less.</span></th><td>15.8 ms</td><td>21.6 ms</td><td>37% more time</td></tr>
             <tr><th scope="row">Start a Brush stroke<span>From the photo at Fit to the first stroke, with Follow Edges off.</span></th><td>174 ms</td><td>165 ms</td><td>5% less time</td></tr>
           </tbody>
           <tbody>

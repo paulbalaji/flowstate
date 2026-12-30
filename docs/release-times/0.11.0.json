@@ -332,6 +332,17 @@
           "includes": "From letting go of the slider to seeing the next photo at Fit with the right arrow key."
         },
         {
+          "id": "colourNoise",
+          "name": "Drag Colour noise reduction, slowest steps, 60 MP",
+          "ms": [
+            15.769,
+            21.594
+          ],
+          "statistic": "p95",
+          "includes": "At Fit on a Leica Q3 RAW at ISO 100,000, we timed each redraw of the 1,920 × 1,280 preview. We left out the first step of each drag. 95% of the 50 remaining steps took this long or less.",
+          "sentence": "On a 60 MP RAW, the slowest steps when dragging Colour noise reduction at Fit took {1}, up from {0}."
+        },
+        {
           "id": "zoom",
           "name": "Edit at 100% during a 20-photo export",
           "ms": [

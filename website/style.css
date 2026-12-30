@@ -487,6 +487,12 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .releases ul, .posts > li > p { margin-top: 1rem }
   .measured td { padding-left: .625rem }
   .measured td:last-child { width: auto }
+  .timings :is(table, thead, tbody) { display: block }
+  .timings tr { display: grid; grid-template-columns: 1fr 1fr 1.5fr }
+  .timings thead td { display: none }
+  .timings tbody th { grid-column: 1 / -1 }
+  .timings tbody td { border: 0; padding-top: 0 }
+  .timings tr > :nth-child(2) { padding-left: 0; text-align: left }
   .posts h2 { display: block }
   .posts .when { margin-top: .25rem }
 }

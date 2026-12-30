@@ -30,7 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Ricoh GR III RAWs open faster in Develop.
 - Releasing a slider and moving to the next photo redraw less of the window.
 - Lowering Exposure in Basic or a mask deepens mid-tones and keeps more colour in bright skies on JPEG, HEIC, PNG and TIFF photos.
-- With Colour under Noise Reduction on, RAWs taken at very high ISO show fewer coloured patches on skin and cloth. Black hair and clothing look less purple. At Fit, the preview takes longer to update as you drag the Colour noise reduction sliders because it also corrects colour casts in deep shadows.
+- With Colour under Noise Reduction on, RAWs taken at very high ISO show fewer coloured patches on skin and cloth. Black hair and clothing look less purple. At Fit, the preview takes longer to update as you drag the Colour noise reduction sliders because it also corrects colour casts in deep shadows. On a 60 MP RAW, the slowest steps took 21.6 ms, up from 15.8 ms.
 - iPhone ProRAW photos edited before 0.10.0 now use the new Colour profile and will look different. Your adjustments and snapshots stay as you set them. Open a copy of the backup with your previous version of flowstate to see the old colours.
 - **After update** lists photos and virtual copies that may look different, even when their drive is away. For RAWs with Colour Noise on, it uses ISO 6,400 as a guide.
 - **Auto** white balance reads the whole photo, even after you crop or straighten it. Existing edits keep their Temp and Tint.
@@ -58,7 +58,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **JPEG + RAW** no longer counts a JPEG as missing its RAW when you export both from the same folder.
 - **Show in Library** scrolls to the photo that failed to export.
 - The export report opens on the first click when you come back to flowstate.
-- Bright blue skies in Sony α7 IV RAWs no longer turn violet in Develop and export. **After update** lists all RAWs from this camera.
+- Bright blue skies in Sony α7 IV RAWs keep their cyan and may look a little lighter in Develop and export. **After update** lists all RAWs from this camera.
 - Bright white signs and lamps in RAWs show fewer pink specks.
 - Lightroom catalogue imports follow the orientation of turned and mirrored photos, including their crops and offsets. They keep turns made in Classic when the original is available.
 - Saved presets and copied settings keep each photo’s framing when a change to Rotate, Scale or offsets would zoom in to fill the corners. Scale below 100 works when all four corners of the crop fit.

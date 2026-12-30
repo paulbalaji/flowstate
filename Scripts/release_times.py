@@ -46,7 +46,7 @@ def change(before, after, amount=False):
     if abs(after - before) < LEVEL * before:
         return "level"
     if after > before:
-        return f"{ceil(100 * (after / before - 1))}% {'more' if amount else 'longer'}"
+        return f"{ceil(100 * (after / before - 1))}% {'more' if amount else 'more time'}"
     if amount:
         return f"{floor(100 * (1 - after / before))}% less"
     times = floor(10 * before / after) / 10
@@ -147,6 +147,12 @@ def note(row):
     return f"<span>{escape(row['includes'])}</span>" if row.get("includes") else ""
 
 
+def table_times(row):
+    if row.get("statistic") == "p95":
+        return [f"{ms:.1f}\N{NO-BREAK SPACE}ms" for ms in row["ms"]]
+    return [show(ms, unit(row)) for ms in row["ms"]]
+
+
 def table(data, groups, _):
     head = "".join(f'<th scope="col">{version}</th>' for version in data["versions"])
     bodies = []
@@ -155,7 +161,7 @@ def table(data, groups, _):
         shown = [row for row in group["rows"] if row["id"] not in charted and "hidden" not in row]
         if not shown:
             continue
-        rows = "\n".join(f'            <tr><th scope="row">{escape(row["name"])}{note(row)}</th>{"".join(f"<td>{show(ms, unit(row))}</td>" for ms in row["ms"])}<td>{change(*row["ms"])}</td></tr>'
+        rows = "\n".join(f'            <tr><th scope="row">{escape(row["name"])}{note(row)}</th>{"".join(f"<td>{value}</td>" for value in table_times(row))}<td>{change(*row["ms"])}</td></tr>'
                          for row in shown)
         bodies.append(f'          <tbody>\n            <tr><th scope="rowgroup" colspan="4">{escape(group["name"])}</th></tr>\n{rows}\n          </tbody>')
     if not bodies:
@@ -172,6 +178,9 @@ def load(version):
 def parts(data):
     rows = {row["id"]: row for group in data["table"] for row in group["rows"]}
     found = {part.__name__: part(data, data[part.__name__], rows) for part in (boasts, frames, table) if part.__name__ in data}
+    for name, row in rows.items():
+        if "sentence" in row:
+            found[name] = "        <p>" + escape(row["sentence"].format(*table_times(row))) + "</p>\n"
     if not found.get("table"):
         found.pop("table", None)  # The charts already show every row.
     return found | {name: bars(data, chart, rows, amount) for name, chart, rows, amount in charts(data)}
