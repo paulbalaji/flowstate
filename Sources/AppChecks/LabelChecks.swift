@@ -119,6 +119,17 @@ import SwiftUI
     }
     let next = view.frame("Masks, Highlights")
     if next.minY < bottom && next.maxY > bottom + 2 { problems.append("Masks clips Highlights by \(bottom - next.minY)") }
+    guard let histogram = view.labels.first(where: { $0.hasPrefix("Histogram,") }) else { throw Failure("No histogram in Masks") }
+    try view.press(histogram)
+    try waitFor("The histogram did not open") {
+        view.all().contains { view.label($0) == histogram && view.read($0, "accessibilityValue") as? String == "Expanded" }
+    }
+    try nextTurn("No layout for the open histogram")
+    view.host.layoutSubtreeIfNeeded()
+    let edge = window.convertToScreen(clip.convert(clip.bounds, to: nil)).minY
+    let limit = view.frame("Limit to")
+    if limit.isEmpty || limit.minY < edge { problems.append("Masks clips Limit to by \(edge - limit.minY) with the histogram open") }
+    try view.press(histogram)
     lib.send(.finishTool)
     for sheet in Sheet.allCases {
         lib.sheet = sheet

@@ -70,7 +70,7 @@ struct Inspector: View {
         let strip = MaskStrip(appearance: appearance, session: lib.masks)
         let name = strip.nameRow.padding(.horizontal, layout.panelInset).disabled(lib.originalOffline)
         return VStack(spacing: 0) {
-            DraftContent { histogram(layout, open: shortMasks ? $shortHistogramOpen : $histogramOpen) }
+            DraftContent { histogram(layout, compact: shortMasks, open: shortMasks ? $shortHistogramOpen : $histogramOpen) }
             if lib.develop {
                 Hairline()
                 HStack(spacing: 14) {
@@ -195,13 +195,13 @@ struct Inspector: View {
     // A short Masks panel opens with the plot folded. Opening it here leaves Edit alone.
     @ViewState private var shortHistogramOpen = false
 
-    private func histogram(_ layout: WorkspaceLayout.Inspector, open: Binding<Bool>) -> some View {
+    private func histogram(_ layout: WorkspaceLayout.Inspector, compact: Bool, open: Binding<Bool>) -> some View {
         // The plot needs no title. Its shooting data stays when it is folded away.
         let settings = photo.cameraSettings.display
         let shot = settings.components(separatedBy: "  ·  ")
         return VStack(spacing: 0) {
             if open.wrappedValue {
-                Histogram(lib: lib, photo: displayed, warnings: lib.develop).frame(height: layout.histogram + 12)
+                Histogram(lib: lib, photo: displayed, warnings: lib.develop).frame(height: layout.histogram + (compact ? 6 : 12))
             }
             Button { open.wrappedValue.toggle() } label: {
                 HStack(spacing: 0) {

@@ -12,3 +12,6 @@ balance hint. Check Grid and Loupe with Try available, both side panels open and
 In Masks, keep the current thumbnail and its eye above the scrolling controls so they never cover the photo.
 Show six masks at a time. At 700 pt high, check that Exposure stays in view with the filmstrip open,
 including on a brush mask and a mask with several parts.
+
+At 500 pt, opening the histogram in Masks leaves Limit to whole so its choice is readable before scrolling.
+Keep the same layout when returning to Masks because opening the histogram was an explicit choice for short windows.
