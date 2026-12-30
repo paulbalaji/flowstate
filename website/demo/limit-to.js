@@ -27,7 +27,7 @@ const CONTROLS = `
   </form>`
 const HINTS = [
   'The whole gradient gets darker, and the sunlit rock with it.',
-  'Raise From to leave out the dark rock. The sunlit rock is as bright as the sky, so it still gets darker.',
+  'Raise From to leave out the dark rock. The sunlit rock is nearly as bright as the sky, so some of it still gets darker.',
   'Click or drag on the photo to add a colour. Click a sample to remove it.',
 ]
 
