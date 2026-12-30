@@ -18,7 +18,9 @@ For other Canon stills, [canon_illumination.zig](../Zig/canon_illumination.zig) 
 
 For earlier CR2 files, read as-shot gains from ColorData or compact [WBInfo](https://exiftool.org/TagNames/Canon.html#WBInfo). Compact ColorData -3 repeats the black level, avoiding a border sample that includes the photo. Reduced ColorData 6 and 7 store quarter-scale [JFIF chroma differences](https://www.w3.org/Graphics/JPEG/jfif.pdf#page=4) before channel gains.
 
-On general CR2 and CR3 stills, [LightingOpt](https://exiftool.org/TagNames/Canon.html#LightingOpt) identifies Highlight Tone Priority and Auto Lighting Optimizer. The former restores a full stop and takes priority. For Standard Auto Lighting Optimizer up to ISO 800 the camera preview supports a third of a stop. Other settings retain their previous exposure.
+On general CR2 and CR3 stills, [LightingOpt](https://exiftool.sourceforge.net/TagNames/Canon.html#LightingOpt) identifies Highlight Tone Priority, which reserves one stop at capture. Restore that stop before the exposure edit. Only CR2 estimates a third of a stop for Standard Auto Lighting Optimizer up to ISO 800.
+
+For CR3, use the normal and specular white levels at the recorded sensitivity. As on the R6 Mark III, meter grey against normal white after subtracting black. Apply the ratio of the usable range to that span through the shared tone curve. Earlier ColorData versions can have detail above specular white, so keep the full 14-bit range. Auto Lighting Optimizer changes the JPEG independently of the sensor levels.
 
 Read Zig/raw_develop.zig alongside camera_profiles.zig and raw_noise.zig for precedence. The readers are dng_warp, gr3_dng, iphone_dng, iphone_mosaic, r6_mosaic, r6_identity, r6_container, cr2_ifd, zr_correct and arw2_input. Exposure offsets and lens fits are separate from sensor colour. ISO alone supplies neither.
 

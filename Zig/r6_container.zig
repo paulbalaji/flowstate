@@ -83,29 +83,28 @@ pub fn shorts(tiff: Bytes, tag: u16) !Bytes {
     return variable(tiff, tag, 3);
 }
 
-pub fn exposure(maker: Bytes, iso: u32) f64 {
+pub fn exposure(maker: Bytes) f64 {
     const lighting = variable(maker, 0x4018, 4) catch return 0;
     if (lighting.len < 16) return 0;
-    return @import("canon_illumination.zig").exposure(lighting, iso);
+    return @import("canon_illumination.zig").exposure(lighting, null);
 }
 
-test "CR3 lighting checks sensitivity and gives Highlight Tone Priority precedence" {
+test "CR3 lighting restores Highlight Tone Priority and ignores Auto Lighting Optimizer" {
     var maker: [24 + 56]u8 = @splat(0);
     @memcpy(maker[0..22], "II*\x00\x08\x00\x00\x00\x01\x00\x18\x40\x04\x00\x0e\x00\x00\x00\x18\x00\x00\x00");
     maker[24] = 56;
     for (0..4) |mode| {
         maker[36] = @intCast(mode);
-        try std.testing.expectEqual(@as(f64, if (mode == 1 or mode == 2) 1 else 0), exposure(&maker, 3200));
+        try std.testing.expectEqual(@as(f64, if (mode == 1 or mode == 2) 1 else 0), exposure(&maker));
     }
     maker[36] = 0;
-    try std.testing.expectEqual(1.0 / 3.0, exposure(&maker, 100));
-    try std.testing.expectEqual(0.0, exposure(&maker, 6400));
+    try std.testing.expectEqual(0.0, exposure(&maker));
     maker[32] = 3;
-    try std.testing.expectEqual(0.0, exposure(&maker, 100));
+    try std.testing.expectEqual(0.0, exposure(&maker));
     maker[36] = 1;
-    try std.testing.expect(exposure(maker[0 .. maker.len - 1], 100) == 0);
+    try std.testing.expect(exposure(maker[0 .. maker.len - 1]) == 0);
     maker[24] = 12;
-    try std.testing.expect(exposure(&maker, 100) == 0);
+    try std.testing.expect(exposure(&maker) == 0);
 }
 
 fn variable(tiff: Bytes, tag: u16, kind: u16) !Bytes {

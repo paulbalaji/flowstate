@@ -63,7 +63,7 @@ const Model = union(measured.Body) {
     dng: enum { bayer, linear },
     arw: struct { red: [2]f64, standard_black: bool = true },
     cr2,
-    cr3,
+    cr3: struct { headroom_ev: f64 },
 };
 
 pub const Prepared = struct {
@@ -310,7 +310,10 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         const cal = file.cal;
         const general = file.general != null;
         frame.* = .{
-            .model = if (general) .cr3 else .{ .r6 = .{ .cal = cal, .geometry = file.geometry } },
+            .model = if (general)
+                .{ .cr3 = .{ .headroom_ev = cal.levels.headroom_ev } }
+            else
+                .{ .r6 = .{ .cal = cal, .geometry = file.geometry } },
             .estimated_profile = general,
             .estimated_start = cal.estimated_white,
             .iso = cal.levels.iso,
@@ -1104,6 +1107,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         measured.cameras.get(frame.model);
     const offset = switch (frame.model) {
         .r6 => |r| r.cal.levels.headroom_ev,
+        .cr3 => |r| r.headroom_ev,
         .arw => (frame.camera_profile orelse return error.MissingProfile).exposure_offset,
         else => 0,
     };
@@ -2661,6 +2665,15 @@ test "R6 specular headroom lifts grey and keeps bright steps distinct" {
     try std.testing.expect(image[0][1] > original[0][1]);
     try std.testing.expect(image[1][1] < image[2][1]);
     try std.testing.expectEqual(original[2], image[2]);
+
+    // Equal headroom must give both CR3 paths the same response.
+    var measured_tables: ProfileTables = undefined;
+    var general_tables: ProfileTables = undefined;
+    _ = try profileJob(&frame, .{}, &measured_tables, &.{}, null);
+    frame.model = .{ .cr3 = .{ .headroom_ev = 0.1 } };
+    frame.camera_profile = measured.cr3;
+    _ = try profileJob(&frame, .{}, &general_tables, &.{}, null);
+    try std.testing.expectEqualSlices(f64, &measured_tables.tone, &general_tables.tone);
 }
 
 test "estimated colour softens bright green without changing warm highlights" {
@@ -3378,7 +3391,7 @@ test "estimated Sony shadows keep red away from orange without changing bright r
 
 test "Canon Highlight Tone Priority restores one stop before the exposure edit" {
     var samples = [_]Camera{.{ 3000, 6000, 3750 }};
-    for ([_]Model{ .cr2, .cr3 }) |model| {
+    for ([_]Model{ .cr2, .{ .cr3 = .{ .headroom_ev = 0 } } }) |model| {
         var frame = testFrame(model, &samples, samples.len);
         frame.neutral = .{ 0.5, 1, 0.625 };
         frame.camera_profile = measured.cameras.get(model).matrices;

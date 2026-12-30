@@ -123,13 +123,17 @@ fn sensorLevels(color: []const u8, iso: u32) !Levels {
     const normal = short(color, i + 4);
     const white = short(color, i + 5);
     if (normal <= black or normal > white) return error.UnsupportedLevels;
-    const ratio: i32 = if (strict) 1060 else 1100;
-    var levels = try Levels.init(iso, black, white, normal);
-    if (!strict and normal == white) {
-        // Identical whites give no independent check on clipping. Keep
-        // the four black offsets but retain the full 14-bit range.
-        levels.white = 16383;
-    } else if (@abs(@as(i32, white) * 1000 - @as(i32, normal) * ratio) > normal) return error.UnsupportedLevels;
+    // Version 66 has a fixed 6% margin. Earlier records vary with
+    // sensitivity, from identical whites up to a 10% margin.
+    const margin = @as(u32, white - normal) * 1000;
+    const scale: u32 = normal;
+    if (margin > scale * 101 or (strict and (margin < scale * 59 or margin > scale * 61)))
+        return error.UnsupportedLevels;
+    // Earlier files contain detail above specular white. Keep every code
+    // and meter against normal white. Equal whites give no headroom cue.
+    if (white > 16383 or normal - black < 8192) return error.UnsupportedLevels;
+    const limit = if (strict) white else 16383;
+    var levels = try Levels.init(iso, black, limit, if (white == normal) limit else normal);
     for (&levels.offsets, sites) |*offset, v| offset.* = v - black;
     return levels;
 }
@@ -231,13 +235,25 @@ test "CR3 reads v18 As Shot and sensor levels at their own offsets" {
     const bytes = std.mem.asBytes(&data);
     const levels = try sensorLevels(bytes, 6400);
     try std.testing.expectEqual(513, levels.black);
-    try std.testing.expectEqual(14558, levels.white);
+    try std.testing.expectEqual(16383, levels.white);
     try std.testing.expectEqual([3]f64{ 0.5, 1, 2.0 / 3.0 }, try asShot(bytes));
     data[796] = 0;
     try std.testing.expectError(error.UnsupportedLevels, sensorLevels(bytes, 6400));
     data[72] = 0;
     try std.testing.expectError(error.UnsupportedNeutral, asShot(bytes));
     try std.testing.expectError(error.UnsupportedColorData, sensorLevels(bytes[0..1595], 100));
+}
+
+test "CR3 meters normal white even with a smaller specular margin" {
+    var data: [3778]u16 = @splat(0);
+    data[0] = 48;
+    data[636..642].* = .{ 512, 512, 512, 512, 12535, 13036 };
+    const bytes = std.mem.asBytes(&data);
+    const levels = try sensorLevels(bytes, 100);
+    try std.testing.expectEqual(16383, levels.white);
+    try std.testing.expectApproxEqAbs(@as(f64, 12535 - 512), (16383 - 512) / @exp2(levels.headroom_ev), 1e-8);
+    data[640] = 10000;
+    try std.testing.expectError(error.UnsupportedLevels, sensorLevels(bytes, 100));
 }
 
 test "CR3 v33 normalises individual black levels in RGGB order" {

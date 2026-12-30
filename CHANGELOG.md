@@ -38,7 +38,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Fix green shadows in some PowerShot CR2 photos and keep the camera white balance on more early Canon files.
-- Restore exposure in more Canon CR2 photos taken with Highlight Tone Priority. Brighten more CR2 and CR3 photos shot at ISO 800 or below with Auto Lighting Optimizer set to Standard.
+- Restore exposure in more Canon CR2 photos taken with Highlight Tone Priority. Brighten more CR2 photos shot at ISO 800 or below with Auto Lighting Optimizer set to Standard.
+- Set brightness from the recorded sensor levels on more Canon CR3 photos. Auto Lighting Optimizer no longer brightens these photos.
 - Reduce dark corners in more Canon CR2 and CR3 photos when the camera recorded an enabled peripheral illumination correction.
 - More Canon RAW photos keep their original white balance. If it’s missing, Develop estimates it from the photo and tells you under Profile. Dark areas in noisy CR3 photos are less likely to turn magenta.
 - If a save fails while you’re drawing, quitting and choosing **Keep Open** finishes the stroke so the next one starts separately.
