@@ -235,6 +235,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         const w, const h = camera.rotation.size(camera.width, camera.height);
         frame.* = .{
             .model = .raf,
+            .estimated_start = camera.estimated_white,
             .camera_profile = measured.all_sensors,
             .estimated_profile = true,
             .iso = camera.iso,
@@ -463,12 +464,13 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         };
         if (options.detail) return 8;
         const w, const h = input.rotation.size(input.size[0], input.size[1]);
-        const iso = dng.sensitivity(input.root) catch 0;
+        const iso = input.iso;
         const calibrated = input.codec == .info and !input.estimated and input.black == 1008 and dng.isZr(input.root);
         if (!calibrated and options.imported) return 8;
         frame.* = .{
             .model = if (calibrated) .zr else .{ .nef = input.exposure() },
             .estimated_profile = !calibrated,
+            .estimated_start = input.estimated_white,
             .reduced_raw = input.codec == .small,
             .rotation = input.rotation,
             .width = w,
@@ -687,7 +689,7 @@ pub export fn sg_raw_estimated(frame: *const Prepared) bool {
 }
 
 pub export fn sg_raw_estimated_white(frame: *const Prepared) bool {
-    return frame.estimated_start and (frame.model == .cr2 or frame.model == .cr3);
+    return frame.estimated_start and (frame.model == .cr2 or frame.model == .cr3 or frame.model == .raf or frame.model == .nef);
 }
 
 pub export fn sg_raw_camera(frame: *const Prepared) [*:0]const u8 {

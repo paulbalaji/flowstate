@@ -46,6 +46,10 @@ Proposed label for a file outside the checked cameras: “This camera hasn't bee
 
 Import, folder discovery and relinking list ARWs and DNGs by extension. Develop estimates colour for ARWs from other Sony cameras. Before counting an embedded preview, Add checks the sensor layout and data ranges in the bytes it already read. An intact preview can hide a truncated original. Unfamiliar DNGs still need the developed size. A fixed-width strip may have padding smaller than one sample, pair or packet. Any more leaves the row width ambiguous. A zero image dimension, an impossible storage offset or a short file means damage once the layout is recognised. Test a good file, then each broken field and a 1,024-byte prefix.
 
+RAF, NEF, CR2 and CR3 distinguish missing camera settings from broken records. Import rejects impossible colour values, offsets and crop bounds before accepting a camera preview. A missing white balance can be estimated from the image. Develop shows the estimate under Profile. CR2 can include an odd number of masked rows because only the active Bayer rectangle needs complete pairs.
+
+For DNG, apply these rules.
+
 | Group | What the reader finds | What happens |
 |---|---|---|
 | A | Missing or conflicting image directories, dimensions, offsets or counts. Unsupported storage, compression or sensor pattern. Truncated pixels, unsafe arithmetic or ambiguous packing. | Refuse and say why. Never retry a checked camera through another reader. |

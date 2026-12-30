@@ -198,7 +198,21 @@ const Stripe = struct {
 
 // Import needs the same stripe directory and filter placement as Develop,
 // but can stop before decompression when it has a camera thumbnail.
-pub fn decode(data: []const u8, lossy: bool, w: usize, h: usize, cfa: [36]u8, output: ?[]u16) !void {
+pub const Layout = struct {
+    map: Map,
+    parts: [(65535 + width - 1) / width]Stripe,
+    count: usize,
+    stride: usize,
+    height: usize,
+
+    pub fn decode(self: *const Layout, out: []u16) !void {
+        if (out.len != self.stride * self.height) return invalid;
+        const batch = .{ .parts = self.parts[0..self.count], .map = &self.map, .stride = self.stride, .out = out };
+        try @import("raw_blocks.zig").run(void, std.heap.page_allocator, 0, self.count, batch, Stripe.run);
+    }
+};
+
+pub fn layout(data: []const u8, lossy: bool, w: usize, h: usize, cfa: [36]u8) !Layout {
     if (w < 6 or w > 65535 or h == 0 or h > 65535 or h % 6 != 0 or data.len < 16) return invalid;
     const count = (w + width - 1) / width;
     if (!std.mem.eql(u8, data[0..2], "IS") or data[2] != @intFromBool(!lossy) or data[3] != 16 or data[4] != 14 or
@@ -217,10 +231,7 @@ pub fn decode(data: []const u8, lossy: bool, w: usize, h: usize, cfa: [36]u8, ou
         pos += n;
     }
     // A padded strip may have bytes after its final declared stripe.
-    const out = output orelse return;
-    if (out.len != w * h) return invalid;
-    const batch = .{ .parts = parts[0..count], .map = &map, .stride = w, .out = out };
-    try @import("raw_blocks.zig").run(void, std.heap.page_allocator, 0, count, batch, Stripe.run);
+    return .{ .map = map, .parts = parts, .count = count, .stride = w, .height = h };
 }
 
 test "RAF stripes allow trailing padding but never read a short final stripe" {
@@ -264,8 +275,8 @@ test "RAF stripes allow trailing padding but never read a short final stripe" {
     const len = std.mem.alignForward(usize, (pos + 7) / 8, 16);
     std.mem.writeInt(u32, data[16..20], @intCast(len - 32), .big);
     var out: [768 * 6]u16 = @splat(1);
-    try decode(data[0..len], false, 768, 6, cfa, &out);
+    try (try layout(data[0..len], false, 768, 6, cfa)).decode(&out);
     try std.testing.expect(std.mem.allEqual(u16, &out, 0));
-    try decode(data[0 .. len + 1], false, 768, 6, cfa, &out);
-    try std.testing.expectError(invalid, decode(data[0 .. len - 1], false, 768, 6, cfa, &out));
+    try (try layout(data[0 .. len + 1], false, 768, 6, cfa)).decode(&out);
+    try std.testing.expectError(invalid, layout(data[0 .. len - 1], false, 768, 6, cfa));
 }

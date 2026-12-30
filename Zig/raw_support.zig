@@ -8,9 +8,16 @@ const iphone = @import("iphone_dng.zig");
 pub export fn sg_raw_damaged(bytes: ?[*]const u8, len: usize) bool {
     const data = (bytes orelse return false)[0..len];
     if (@import("std").mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
-        _ = @import("raf.zig").Container.read(data) catch |err| return data.len < 112 or err == error.InvalidOffset;
+        const raf = @import("raf.zig");
+        const file = raf.Container.read(data) catch |err| return err != error.UnsupportedRaf;
+        _ = raf.Sensor.read(file) catch |err| return err != error.UnsupportedRaf;
         return false;
     }
+    const zr = @import("zr_correct.zig");
+    if (zr.parse(data)) |input| {
+        zr.checkHeader(input) catch return true;
+        return false;
+    } else |err| if (err == error.DamagedFile) return true;
     if (@import("cr2_ifd.zig").parse(data)) |_| {} else |err| switch (err) {
         error.InvalidOffset, error.DamagedFile => return true,
         else => {},

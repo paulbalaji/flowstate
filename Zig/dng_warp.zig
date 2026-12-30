@@ -200,6 +200,15 @@ pub fn previewTag(tag: u16) bool {
     };
 }
 
+/// An absent camera setting can be estimated. A present setting with a
+/// broken pointer, shape or value must not silently select that estimate.
+pub fn cameraSetting(result: anytype) error{DamagedFile}!?@typeInfo(@TypeOf(result)).error_union.payload {
+    return result catch |err| switch (err) {
+        error.MissingTag => null,
+        else => error.DamagedFile,
+    };
+}
+
 // The renderer accepts a narrower range of layouts than the preset conflict check.
 pub const Ifd = struct {
     data: []const u8,
@@ -432,6 +441,15 @@ pub export fn sg_q3_profile_supported(bytes: [*]const u8, len: usize, imported: 
     return iso >= 100 and iso <= @as(u16, if (imported) 500 else 50000);
 }
 
+pub fn cameraIso(exif: Ifd) !u32 {
+    if (exif.find(34855) == null and exif.find(34865) == null and
+        exif.find(34866) == null and exif.find(34867) == null) return 0;
+    if (try cameraSetting(exif.read(34855, 3, 1))) |v| {
+        if (short(v, exif.order) == 0) return error.DamagedFile;
+    }
+    return exifSensitivity(exif) catch error.DamagedFile;
+}
+
 pub fn sensitivity(root: Ifd) !u32 {
     const offset = word(try root.read(34665, 4, 1), root.order);
     return exifSensitivity(try Ifd.init(root.data, root.order, offset));
@@ -660,7 +678,8 @@ pub fn nefRaw(main: Ifd) !Ifd {
 
 pub fn nefInfo(raw: Ifd) !Ifd {
     const entry = raw.find(0xc7d5) orelse return error.OlderNef;
-    const info = try raw.read(0xc7d5, 7, word(entry[4..], raw.order));
+    const info = raw.read(0xc7d5, 7, word(entry[4..], raw.order)) catch return error.DamagedFile;
+    if (!std.mem.startsWith(u8, info, "Nikon\x00")) return error.DamagedFile;
     const version = nefVersion(info) orelse return error.UnsupportedNef;
     const records = try Ifd.root(info[10..]);
     if (records.order != .little or records.offset != 8 or
@@ -671,31 +690,34 @@ pub fn nefInfo(raw: Ifd) !Ifd {
 pub fn zrLayout(data: []const u8, purpose: enum { mandatory, profile }) !ZrLayout {
     const main = try Ifd.root(data);
     const raw = try nefRaw(main);
-    var estimated = false;
-    const rotation = Rotation.fromRoot(main) catch fallback: {
-        if (purpose == .mandatory) return error.UnsupportedNef;
-        estimated = true;
-        break :fallback Rotation.fromRoot(raw) catch .none;
-    };
-    const w = word(try raw.read(256, 4, 1), main.order);
-    const h = word(try raw.read(257, 4, 1), main.order);
     const records = try nefInfo(raw);
+    const orientation = try cameraSetting(Rotation.fromRoot(main));
+    const rotation = orientation orelse try cameraSetting(Rotation.fromRoot(raw)) orelse .none;
+    const w = word(raw.read(256, 4, 1) catch return error.DamagedFile, main.order);
+    const h = word(raw.read(257, 4, 1) catch return error.DamagedFile, main.order);
     if (records.find(13) == null and records.find(10) == null) return error.OlderNef;
-    const compression = try records.read(13, 7, 8);
-    if (!std.mem.startsWith(u8, compression, "0100")) return error.UnsupportedNef;
+    const compression = records.read(13, 7, 8) catch return error.DamagedFile;
+    if (!std.mem.startsWith(u8, compression, "0100")) return error.DamagedFile;
     switch (short(compression[4..], .little)) {
         13, 14 => return error.HighEfficiency,
         3 => if (!try raw.matches(258, &.{14})) return error.UnsupportedNef,
         else => return error.UnsupportedNef,
     }
-    const area = activeArea(records, w, h) catch |err| fallback: {
-        if (purpose == .mandatory) return err;
-        estimated = true;
-        break :fallback try ZrArea.checked(w, h, .{ 0, 0, w, h });
-    };
+    const crop = try cameraSetting(activeArea(records, w, h));
+    var estimated = orientation == null or crop == null;
+    if (purpose == .mandatory and estimated) return error.UnsupportedNef;
+    const area = crop orelse try ZrArea.checked(w, h, .{ 0, 0, w, h });
+    for ([_]u16{ 5, 6, 7, 8 }, [_]u32{ 84, 116, 104, 24 }) |tag, size| {
+        const record = try cameraSetting(records.read(tag, 7, size)) orelse {
+            estimated = true;
+            continue;
+        };
+        if (!std.mem.startsWith(u8, record, "0100")) return error.DamagedFile;
+    }
     const policy: LensPolicy = if (purpose == .mandatory) .mandatory else if (isZr(main)) .zr_profile else .capture;
     const lens = zrOptics(records, policy) catch |err| {
         if (policy == .mandatory) return err;
+        if (err != error.MissingTag and err != error.UnsupportedNef) return error.DamagedFile;
         return .{ .estimated = estimated, .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .skipped_lens = true, .lens = .{ .shift = @splat(0), .radial = .{ 1, 0, 0, 0 }, .red = @splat(0), .blue = @splat(0) } };
     };
     return .{ .estimated = estimated, .area = area, .rotation = rotation, .root = main, .raw = raw, .records = records, .lens = lens };
@@ -862,8 +884,8 @@ test "NEF selects the mosaic by tags and validates its own active area" {
     try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .profile));
     put(&data, 80, 100, .little);
     put(info, 300, 5504 * 65536 + 8258, .little);
-    try std.testing.expect((try zrLayout(&data, .profile)).estimated);
-    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .mandatory));
+    try std.testing.expectError(error.DamagedFile, zrLayout(&data, .profile));
+    try std.testing.expectError(error.DamagedFile, zrLayout(&data, .mandatory));
     for ([_]u8{ 13, 14 }) |mode| {
         info[310] = mode;
         try std.testing.expectError(error.HighEfficiency, zrLayout(&data, .profile));
@@ -875,6 +897,10 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
     const info = data[258..];
     var result: [17]f64 = undefined;
     try std.testing.expect(sg_zr_rectilinear(&data, data.len, &result));
+    // Without the lateral record, the map becomes an estimate.
+    info[22] = 12;
+    try std.testing.expect((try zrLayout(&data, .profile)).estimated);
+    info[22] = 7;
     for ([_]u8{ 2, 3, 4, 5, 6, 7, 8 }) |tag| {
         data[42] = tag;
         try std.testing.expectEqual(tag, (try zrLayout(&data, .profile)).rotation.tag());
@@ -884,8 +910,8 @@ test "ZR geometry requires upright lossless capture and bounded per-channel map"
     // A full-size active crop on a DX strip would overrun its last row.
     put(&data, 142, 4000, .little);
     put(&data, 154, 2672, .little);
-    try std.testing.expectEqual([4]usize{ 0, 0, 4000, 2672 }, (try zrLayout(&data, .profile)).area.active());
-    try std.testing.expectError(error.UnsupportedNef, zrLayout(&data, .mandatory));
+    try std.testing.expectError(error.DamagedFile, zrLayout(&data, .profile));
+    try std.testing.expectError(error.DamagedFile, zrLayout(&data, .mandatory));
     put(info, 296, 0x00080008, .little);
     put(info, 300, 2656 * 65536 + 3984, .little);
     info[84] = 1;
@@ -1471,17 +1497,13 @@ test "TIFF roots reject truncated and self-referencing camera directories" {
     try std.testing.expectError(error.InvalidOffset, q3Geometry(&q3));
 }
 
-test "NEF a bad crop or orientation leaves a bounded full sensor available" {
+test "NEF rejects a broken crop or orientation before reading the strip" {
     var data = zrFixture();
-    data[71] = '8';
     data[42] = 0;
-    for (0..500) |n| {
-        put(data[258..], 300, @intCast(0xffffffff - n), .little);
-        const layout = try zrLayout(&data, .profile);
-        try std.testing.expectEqual(Rotation.none, layout.rotation);
-        try std.testing.expect(layout.estimated);
-        try std.testing.expectEqual([4]usize{ 0, 0, 6064, 4040 }, layout.area.active());
-    }
+    try std.testing.expectError(error.DamagedFile, zrLayout(&data, .profile));
+    data = zrFixture();
+    put(data[258..], 300, 0xffffffff, .little);
+    try std.testing.expectError(error.DamagedFile, zrLayout(&data, .profile));
 }
 
 test "NEF permits green-first Bayer only on older sensor records" {

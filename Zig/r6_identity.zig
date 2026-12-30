@@ -65,10 +65,6 @@ fn short(bytes: []const u8, index: usize) u16 {
     return std.mem.readInt(u16, bytes[index * 2 ..][0..2], .little);
 }
 
-fn long(tiff: []const u8, tag: u16) !u32 {
-    return std.mem.readInt(u32, (try cr3.field(tiff, tag, 4, 1))[0..4], .little);
-}
-
 fn calibratedPrime(exif: []const u8, maker: []const u8, lens: []const u8) !?u16 {
     if (lens.len == 0) return null;
     if (lens.len != 1500) return error.UnsupportedLens;
@@ -147,18 +143,21 @@ fn asShot(color: []const u8) ![3]f64 {
     return .{ 1024 / @as(f64, @floatFromInt(red)), 1, 1024 / @as(f64, @floatFromInt(blue)) };
 }
 
-pub fn read(boxes: cr3.Container) Identity {
+pub fn read(boxes: cr3.Container) !Identity {
     const dng = @import("dng_warp.zig");
     const exif = boxes.cmt2;
     const maker = boxes.cmt3;
-    const iso = if (dng.Ifd.init(exif, .little, 8)) |directory| dng.exifSensitivity(directory) catch 0 else |_| 0;
-    const orientation = if (dng.Ifd.root(boxes.cmt1)) |root| Rotation.fromRoot(root) catch null else |_| null;
-    const levels = sensorLevels(boxes.color, iso) catch null;
-    const neutral = asShot(boxes.color) catch null;
+    const iso = if (exif.len == 0) 0 else try dng.cameraIso(dng.Ifd.init(exif, .little, 8) catch return error.DamagedFile);
+    const orientation = if (boxes.cmt1.len == 0) null else try dng.cameraSetting(Rotation.fromRoot(dng.Ifd.root(boxes.cmt1) catch return error.DamagedFile));
+    const levels = if (boxes.color.len == 0) null else sensorLevels(boxes.color, iso) catch return error.DamagedFile;
+    const neutral = if (boxes.color.len == 0) null else asShot(boxes.color) catch return error.DamagedFile;
+    const model = if (maker.len == 0) null else cr3.optionalField(maker, 0x10, 4, 1) catch return error.DamagedFile;
+    const id = if (model) |v| dng.word(v, .little) else null;
+    if (id == 0 or id == 0xffffffff) return error.DamagedFile;
     const full = cr3.Layout{ .masked = 160, .sensor_width = 7144, .sensor_height = 4760, .top = 108, .left = 172, .width = 6960, .height = 4640 };
     const calibrated = levels != null and neutral != null and orientation != null and
         std.meta.eql(boxes.layout, full) and short(boxes.color, 0) == 66 and
-        (long(maker, 0x10) catch 0) == model_id;
+        id == model_id;
     return .{
         .calibrated = calibrated,
         .prime = if (calibrated) calibratedPrime(exif, maker, boxes.lens) catch null else null,
@@ -276,7 +275,7 @@ test "CR3 v33 normalises individual black levels in RGGB order" {
 }
 
 test "CR3 missing maker records leave As Shot for estimation" {
-    const file = read(.{
+    const file = try read(.{
         .layout = .{ .masked = 0, .sensor_width = 80, .sensor_height = 64, .left = 0, .top = 0, .width = 80, .height = 64 },
         .compressed = false,
         .tiles = 1,
@@ -295,7 +294,7 @@ test "CR3 missing maker records leave As Shot for estimation" {
     try std.testing.expectEqual(.none, file.rotation);
 }
 
-test "CR3 keeps As Shot when the black and white levels cannot be used" {
+test "CR3 checks the gain and black records independently" {
     const layouts = [_][3]u16{
         .{ 16, 1820, 71 },  .{ 17, 1824, 71 },  .{ 18, 1816, 71 },  .{ 19, 1816, 71 },
         .{ 32, 2024, 85 },  .{ 33, 3656, 85 },  .{ 34, 3973, 105 }, .{ 48, 3778, 105 },

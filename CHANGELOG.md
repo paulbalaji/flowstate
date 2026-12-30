@@ -10,13 +10,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Open more Nikon NEFs and Canon CR2 and CR3 stills, including some reduced Canon RAWs. Develop tells you when it estimated Canon white balance.
+- Open more Nikon NEFs and Canon CR2 and CR3 stills, including some reduced Canon RAWs. Develop tells you when it estimated white balance on a Canon, Fujifilm or Nikon photo.
 - Import, edit and export Fujifilm X-Trans RAF photos. Check fine lines and high ISO shadows at 100%.
 
 ### Changed
 
 - Fine patterns in Bayer RAW photos, such as woven cloth, wire mesh and branches against the sky, show fewer coloured specks.
 - Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections recorded in the file.
+
+### Fixed
+
+- Import catches damaged RAW colour and crop records that could leave a photo green, washed out or incorrectly framed.
 
 ## [0.11.1] - 2026-12-30
 

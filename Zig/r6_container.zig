@@ -83,9 +83,10 @@ pub fn shorts(tiff: Bytes, tag: u16) !Bytes {
     return variable(tiff, tag, 3);
 }
 
-pub fn exposure(maker: Bytes) f64 {
-    const lighting = variable(maker, 0x4018, 4) catch return 0;
-    if (lighting.len < 16) return 0;
+pub fn exposure(maker: Bytes) !f64 {
+    if (maker.len == 0) return 0;
+    const lighting = try @import("dng_warp.zig").cameraSetting(variable(maker, 0x4018, 4)) orelse return 0;
+    if (lighting.len < 16 or le32(lighting) != lighting.len) return error.DamagedFile;
     return @import("canon_illumination.zig").exposure(lighting, null);
 }
 
@@ -95,16 +96,16 @@ test "CR3 lighting restores Highlight Tone Priority and ignores Auto Lighting Op
     maker[24] = 56;
     for (0..4) |mode| {
         maker[36] = @intCast(mode);
-        try std.testing.expectEqual(@as(f64, if (mode == 1 or mode == 2) 1 else 0), exposure(&maker));
+        try std.testing.expectEqual(@as(f64, if (mode == 1 or mode == 2) 1 else 0), try exposure(&maker));
     }
     maker[36] = 0;
-    try std.testing.expectEqual(0.0, exposure(&maker));
+    try std.testing.expectEqual(0.0, try exposure(&maker));
     maker[32] = 3;
-    try std.testing.expectEqual(0.0, exposure(&maker));
+    try std.testing.expectEqual(0.0, try exposure(&maker));
     maker[36] = 1;
-    try std.testing.expect(exposure(maker[0 .. maker.len - 1]) == 0);
+    try std.testing.expectError(error.DamagedFile, exposure(maker[0 .. maker.len - 1]));
     maker[24] = 12;
-    try std.testing.expect(exposure(&maker) == 0);
+    try std.testing.expectError(error.DamagedFile, exposure(&maker));
 }
 
 fn variable(tiff: Bytes, tag: u16, kind: u16) !Bytes {
@@ -113,7 +114,7 @@ fn variable(tiff: Bytes, tag: u16, kind: u16) !Bytes {
     while (i < rows.len) : (i += 12) {
         if (le16(rows[i..]) == tag) return field(tiff, tag, kind, le32(rows[i + 4 ..]));
     }
-    return invalid;
+    return error.MissingTag;
 }
 
 // Only the observed single-sample still layout. Consume each box inside its
@@ -124,9 +125,9 @@ fn box(rest: *Bytes, name: *const [4]u8) !Bytes {
     const size = be32(p);
     const large = size == 1;
     const start: usize = if (large) 16 else 8;
-    if (p.len < start) return invalid;
+    if (p.len < start) return error.DamagedFile;
     const end: u64 = if (large) be64(p[8..]) else size;
-    if (end < start or end > p.len) return invalid;
+    if (end < start or end > p.len) return error.DamagedFile;
     rest.* = p[@intCast(end)..];
     return p[start..@intCast(end)];
 }
@@ -137,7 +138,7 @@ fn child(parent: Bytes, name: *const [4]u8) !Bytes {
     var rest = parent;
     var found: ?Bytes = null;
     while (rest.len != 0) {
-        if (rest.len < 8) return invalid;
+        if (rest.len < 8) return error.DamagedFile;
         const kind = rest[4..8];
         const item = try box(&rest, kind);
         if (std.mem.eql(u8, kind, name)) {
@@ -145,7 +146,7 @@ fn child(parent: Bytes, name: *const [4]u8) !Bytes {
             found = item;
         }
     }
-    return found orelse invalid;
+    return found orelse error.MissingTag;
 }
 
 // The camera leaves out the padding before the RAW data when none is needed.
@@ -267,8 +268,7 @@ fn be16(p: Bytes) u16 {
     return std.mem.readInt(u16, p[0..2], .big);
 }
 
-// Both IAD1 and SensorInfo store inclusive crop ends. Keep the whole
-// decoded RGGB rectangle if neither gives a safe phase-preserving crop.
+// Both IAD1 and SensorInfo store inclusive crop ends.
 fn crop(full: Layout, left: u16, top: u16, right: u16, bottom: u16) !Layout {
     if (left >= right or right >= full.sensor_width or top >= bottom or bottom >= full.sensor_height or
         (left | top) & 1 != 0 or (right & bottom) & 1 == 0 or right - left < 31 or bottom - top < 31) return invalid;
@@ -295,11 +295,16 @@ fn imageCrop(full: Layout, cdi: Bytes) !Layout {
     if (cdi.len >= 60) {
         // A cropped frame can store the auxiliary mask at another origin.
         const x = be16(cdi[52..]);
+        const y = be16(cdi[54..]);
         const end = be16(cdi[56..]);
-        if (x >= 24 and x <= result.left and x <= end) {
-            const masked = x + (right -| end);
-            if (masked <= result.left) result.masked = masked;
-        }
+        const base = be16(cdi[58..]);
+        // Origins may differ, but the mask must accommodate the active
+        // image. Padded rows can end below the last coded row.
+        if (x < 24 or x > result.left or y > result.top or end >= full.sensor_width or
+            end -| x < result.width - 1 or base -| y < result.height - 1 or base -| y >= full.sensor_height)
+            return invalid;
+        const masked = x + (right -| end);
+        if (masked <= result.left) result.masked = masked;
     }
     return result;
 }
@@ -307,7 +312,19 @@ fn imageCrop(full: Layout, cdi: Bytes) !Layout {
 fn area(cdi: Bytes, maker: Bytes, w: u32, h: u32, dimensions: u32) !Layout {
     if (w < 64 or h < 64 or w > 12288 or h > 12288 or w * h > 64_000_000 or (w | h) & 1 != 0) return invalid;
     const full = Layout{ .masked = 0, .sensor_width = @intCast(w), .sensor_height = @intCast(h), .left = 0, .top = 0, .width = @intCast(w), .height = @intCast(h) };
-    const layout = imageCrop(full, cdi) catch sensorCrop(full, maker) catch full;
+    const sensor = if (maker.len != 0 and
+        (optionalField(maker, 0xe0, 3, 17) catch return error.DamagedFile) != null)
+        sensorCrop(full, maker) catch return error.DamagedFile
+    else
+        null;
+    var layout = sensor orelse full;
+    if (cdi.len != 0) {
+        layout = imageCrop(full, cdi) catch return error.DamagedFile;
+        if (sensor) |s| {
+            if (s.left != layout.left or s.top != layout.top or s.width != layout.width or
+                s.height != layout.height) return error.DamagedFile;
+        }
+    }
     // The track can describe the coded sensor or the visible rectangle.
     const width = dimensions >> 16;
     const height = dimensions & 0xffff;
@@ -359,15 +376,11 @@ pub fn parse(file: Bytes) !Container {
     const canon = uuid[16..];
     const pointers = try child(canon, "CCTP");
     const primary = try sensorTrack(pointers);
-    const cmt1 = child(canon, "CMT1") catch &.{};
-    const cmt2 = child(canon, "CMT2") catch &.{};
-    const cmt3 = child(canon, "CMT3") catch &.{};
+    const optional = @import("dng_warp.zig").cameraSetting;
+    const cmt1 = try optional(child(canon, "CMT1")) orelse &.{};
+    const cmt2 = try optional(child(canon, "CMT2")) orelse &.{};
+    const cmt3 = try optional(child(canon, "CMT3")) orelse &.{};
 
-    for ([_]u16{ 40962, 40963 }) |tag| {
-        if (field(cmt2, tag, 3, 1) catch null) |value| {
-            if (le16(value) == 0) return error.DamagedFile;
-        }
-    }
     _ = try box(&movie, "mvhd");
     var picture: ?Track = null;
     for (1..4) |id| {
@@ -375,7 +388,7 @@ pub fn parse(file: Bytes) !Container {
         if (id == primary) picture = t;
     }
     var tables = [3]Bytes{ "", "", "" };
-    if (movie.len != 0) tables = makers(try track(&movie, 4, file, &lower)) catch tables;
+    if (movie.len != 0) tables = makers(try track(&movie, 4, file, &lower)) catch return error.DamagedFile;
     if (be32(pointers[8..]) == 4 and movie.len != 0) _ = try track(&movie, 5, file, &lower);
     if (lower > media_end) return error.DamagedFile;
     if (movie.len != 0) return invalid;
@@ -388,7 +401,14 @@ pub fn parse(file: Bytes) !Container {
     const w = be32(cmp1[8..]);
     const h = be32(cmp1[12..]);
     if (w == 0 or h == 0 or be32(cmp1[16..]) == 0 or be32(cmp1[20..]) == 0) return error.DamagedFile;
-    const layout = try area(child(details, "CDI1") catch &.{}, cmt3, w, h, dimensions);
+    const layout = try area(try optional(child(details, "CDI1")) orelse &.{}, cmt3, w, h, dimensions);
+    if (cmt2.len != 0) {
+        for ([_]u16{ 40962, 40963 }, [_]u16{ layout.width, layout.height }) |tag, size| {
+            if (optionalField(cmt2, tag, 3, 1) catch return error.DamagedFile) |value| {
+                if (le16(value) != size) return error.DamagedFile;
+            }
+        }
+    }
     const tiles: u32 = if (be32(cmp1[16..]) == w) 1 else 2;
     if (w % (tiles * 2) != 0) return invalid;
     // Four unbalanced RGGB planes. Other precisions need a different Rice seed and validated level records.
@@ -417,8 +437,8 @@ pub fn parse(file: Bytes) !Container {
         0x01010000,
     });
 
-    const color = shorts(tables[0], 0x4001) catch &.{};
-    const lens = lensTable(tables[1]) catch &.{};
+    const color = if (tables[0].len == 0) &.{} else try optional(shorts(tables[0], 0x4001)) orelse &.{};
+    const lens = if (tables[1].len == 0) &.{} else try optional(lensTable(tables[1])) orelse &.{};
     return .{
         .layout = layout,
         .tiles = tiles,
@@ -444,7 +464,7 @@ test "BMFF boxes cannot escape parents or be implicitly zero-sized" {
         "\x00\x00\x00\x01mdat" ++ "\xff\xff\xff\xff\xff\xff\xff\xff",
     }) |bad| {
         var rest = bad;
-        try std.testing.expectError(invalid, box(&rest, "mdat"));
+        try std.testing.expectError(if (bad.len == 0) invalid else error.DamagedFile, box(&rest, "mdat"));
     }
 }
 
@@ -456,7 +476,7 @@ test "CR3 padding before the RAW data is optional but stays inside the file" {
         try std.testing.expectEqual(0, rest.len);
     }
     var cut: Bytes = "\x00\x00\x00\x0dfree1234";
-    try std.testing.expectError(invalid, padding(&cut));
+    try std.testing.expectError(error.DamagedFile, padding(&cut));
     var other: Bytes = "\x00\x00\x00\x0cuuid1234";
     try padding(&other);
     try std.testing.expectError(invalid, box(&other, "mdat"));
@@ -507,14 +527,20 @@ test "CR3 damaged optional rectangles never extend the decoded sensor" {
     std.mem.writeInt(u32, cdi[16..20], 256 << 16 | 128, .big);
     std.mem.writeInt(u32, cdi[28..32], 32 << 16 | 8, .big);
     std.mem.writeInt(u32, cdi[32..36], 223 << 16 | 119, .big);
+    std.mem.writeInt(u32, cdi[52..56], 24 << 16 | 4, .big);
+    std.mem.writeInt(u32, cdi[56..60], 231 << 16 | 123, .big);
     try std.testing.expectEqual(192, (try area(&cdi, "", 256, 128, 256 << 16 | 128)).width);
     try std.testing.expectEqual(192, (try area(&cdi, "", 256, 128, 192 << 16 | 112)).width);
+    const mask = cdi[52..60].*;
+    for ([_]u32{ 0, 0xffffffff, 12 << 16 | 2, 48 << 16 | 8 }) |origin| {
+        std.mem.writeInt(u32, cdi[52..56], origin, .big);
+        try std.testing.expectError(error.DamagedFile, area(&cdi, "", 256, 128, 256 << 16 | 128));
+    }
+    cdi[52..60].* = mask;
     try std.testing.expectError(error.DamagedFile, area(&cdi, "", 256, 128, 254 << 16 | 128));
     for (0..512) |i| {
         std.mem.writeInt(u16, cdi[32..34], @intCast(256 + i), .big);
-        const full = try area(&cdi, "", 256, 128, 256 << 16 | 128);
-        try std.testing.expectEqual(0, full.left);
-        try std.testing.expectEqual(256, full.width);
+        try std.testing.expectError(error.DamagedFile, area(&cdi, "", 256, 128, 256 << 16 | 128));
     }
     try std.testing.expectError(invalid, area(&cdi, "", 12288, 12288, 0));
     try std.testing.expectError(invalid, area(&cdi, "", 255, 128, 0));

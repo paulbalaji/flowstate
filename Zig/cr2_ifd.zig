@@ -76,7 +76,7 @@ fn canonNotes(exif: Ifd) !Ifd {
         const maker = try Ifd.canonMakerNote(exif.data[0 .. start + note.len], .little, start);
         const first = start + 6 + 12 * maker.rows.len;
         for (maker.rows) |*entry| switch (tiff.short(entry, .little)) {
-            0x9a, 0xe0, 0x4001, 0x4021 => if (tiff.word(entry[8..], .little) < first) return error.InvalidOffset,
+            0x9a, 0xe0, 0x4001, 0x4015, 0x4018, 0x4021 => if (tiff.word(entry[8..], .little) < first) return error.InvalidOffset,
             else => {},
         };
         return maker;
@@ -259,7 +259,7 @@ pub fn parse(data: []const u8) !Input {
     var input = Input{
         .payload = primary.bytes,
         .neutral = undefined,
-        .iso = tiff.exifSensitivity(exif) catch 0,
+        .iso = try tiff.cameraIso(exif),
         .orientation = orientation,
         .dual = dual,
     };
@@ -294,25 +294,29 @@ pub const General = struct {
     count: usize,
 };
 
-fn exposure(maker: Ifd, iso: u32) f64 {
+fn exposure(maker: Ifd, iso: u32) !f64 {
     const row = maker.find(0x4018) orelse return 0;
     const n = tiff.word(row[4..], .little);
-    if (n < 3 or n > 16 or tiff.word(row[8..], .little) < maker.offset + 6 + 12 * maker.rows.len) return 0;
-    const lighting = maker.read(0x4018, 4, n) catch return 0;
+    if (n < 3 or n > 16) return error.DamagedFile;
+    const lighting = try maker.read(0x4018, 4, n);
+    if (tiff.word(lighting, .little) != lighting.len) return error.DamagedFile;
     return @import("canon_illumination.zig").exposure(lighting, iso);
 }
 
-fn illumination(maker: Ifd) []const u8 {
+fn illumination(maker: Ifd) ![]const u8 {
     const row = maker.find(0x4015) orelse return &.{};
     const n = tiff.word(row[4..], .little);
-    if (n < 116 or n > 1500 or tiff.word(row[8..], .little) < maker.offset + 6 + 12 * maker.rows.len) return &.{};
-    return maker.read(0x4015, 7, n) catch &.{};
+    if (n < 4 or n > 1500) return error.DamagedFile;
+    const lens = try maker.read(0x4015, 7, n);
+    const size = tiff.short(lens[2..], .little);
+    if (size != 0 and size != n) return error.DamagedFile;
+    return lens;
 }
 
 fn colorData(maker: Ifd) ![]const u8 {
     const row = maker.find(0x4001) orelse return error.MissingTag;
     const n = tiff.word(row[4..], .little);
-    if (n < 2) return error.MissingTag;
+    if (n < 2) return error.InvalidDirectory;
     if (tiff.short(row[2..], .little) == 7) return maker.read(0x4001, 7, n);
     return maker.read(0x4001, 3, n);
 }
@@ -361,6 +365,11 @@ fn asShotGains(colour: []const u8) ![3]f64 {
         1...15 => 63,
         else => return error.InvalidNeutral,
     };
+    if (colour.len < 2 * (offset + 4)) return error.InvalidNeutral;
+    const gains = std.mem.bytesAsSlice(u16, colour)[offset..][0..4];
+    // A manual white balance can move the green unit either side of 1024.
+    if (gains[1] < 512 or gains[1] > 2048) return error.InvalidNeutral;
+    if ((offset != 25 and gains[1] != gains[2]) or @max(gains[0], gains[1], gains[2], gains[3]) > 16383) return error.InvalidNeutral;
     return balance(colour, offset);
 }
 
@@ -430,9 +439,6 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
             !std.mem.startsWith(u8, bytes, "\xff\xd8") or !std.mem.endsWith(u8, bytes, "\xff\xd9")) return error.DamagedFile;
     }
     const exif = try Ifd.init(root.data, .little, try long(root, 34665));
-    for ([_]u16{ 40962, 40963 }) |tag| {
-        if (exif.find(tag)) |row| if (tiff.word(row[8..], .little) == 0) return error.DamagedFile;
-    }
     const maker = try canonNotes(exif);
     if (maker.find(0x4021) != null and tiff.word((try maker.read(0x4021, 4, 5))[4..], .little) != 0) return error.MultipleExposure;
     const info = try maker.read(0xe0, 3, 17);
@@ -443,11 +449,18 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
     const right: usize = tiff.short(info[14..], .little);
     const bottom: usize = tiff.short(info[16..], .little);
     if (stride == 0 or rows == 0 or x >= right or y >= bottom or right >= stride or bottom >= rows) return error.DamagedFile;
+    for ([_]u16{ 40962, 40963 }, [_]usize{ right - x + 1, bottom - y + 1 }) |tag, size| {
+        if (exif.find(tag)) |row| {
+            const actual = if (tiff.short(row[2..], .little) == 3) tiff.short(try exif.read(tag, 3, 1), .little) else try long(exif, tag);
+            if (actual != size) return error.DamagedFile;
+        }
+    }
     if (stride > 12288 or rows > 12288 or stride * rows > 64_000_000 or right - x < 31 or bottom - y < 31) return error.UnsupportedCr2;
     for ([_]u16{ 256, 257 }, [_]usize{ stride, rows }) |tag, size| {
         if (raw.find(tag) != null and tiff.short(try raw.read(tag, 3, 1), .little) != size) return error.DamagedFile;
     }
-    const colour = colorData(maker) catch &.{};
+    const colour = try tiff.cameraSetting(colorData(maker)) orelse &.{};
+    const neutral = if (colour.len == 0) try tiff.cameraSetting(compactBalance(maker)) else try asShotGains(colour);
     const mode = if (raw.find(0xc6c5) != null) try long(raw, 0xc6c5) else 1;
     var mosaic: ?Mosaic = null;
     var reduced: reduced_raw.Levels = .{};
@@ -456,7 +469,9 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
     switch (mode) {
         1 => {
             const m = try Mosaic.read(payload);
-            if ((stride | rows | (right - x + 1) | (bottom - y + 1)) & 1 != 0) return error.UnsupportedCr2;
+            // Masked rows need not form pairs. Only the active crop and
+            // its interpolation margins enter the Bayer reconstruction.
+            if ((stride | (right - x + 1) | (bottom - y + 1)) & 1 != 0) return error.UnsupportedCr2;
             row_margin = try rowMargin(try long(raw, 0xc5e0), y, bottom, rows);
             mosaic = m;
         },
@@ -501,18 +516,18 @@ fn readGeneral(data: []const u8, dirs: Directories) !General {
         if (mode == 4 and regular % 2 != 0) return error.ReducedColour;
     }
     if (mosaic) |m| try checkMosaic(m, stride, rows, regular);
-    const iso = tiff.exifSensitivity(exif) catch 0;
+    const iso = try tiff.cameraIso(exif);
     return .{
         .payload = payload,
         .mosaic = mosaic,
-        .illumination = illumination(maker),
+        .illumination = try illumination(maker),
         .row_margin = row_margin,
         .reduced = reduced,
-        .neutral = if (colour.len == 0) compactBalance(maker) catch null else asShotGains(colour) catch null,
+        .neutral = neutral,
         .black = compactBlack(colour),
         .iso = iso,
-        .baseline = exposure(maker, iso),
-        .rotation = Rotation.fromRoot(root) catch .none,
+        .baseline = try exposure(maker, iso),
+        .rotation = try tiff.cameraSetting(Rotation.fromRoot(root)) orelse .none,
         .stride = stride,
         .rows = rows,
         .x = x,
@@ -786,6 +801,9 @@ test "Canon CR2 reads early EOS and compact as-shot gains" {
         words[0] = version;
         @memcpy(words[offset..][0..4], &[_]u16{ 1800, 900, 900, 1200 });
         try std.testing.expectEqual([3]f64{ 0.5, 1, 0.75 }, try asShotGains(std.mem.asBytes(&words)));
+        // A pointer into another array can have valid ratios in the wrong units.
+        words[offset..][0..4].* = .{ 8, 1, 1, 9 };
+        try std.testing.expectError(error.InvalidNeutral, asShotGains(std.mem.asBytes(&words)));
     }
 }
 
@@ -827,11 +845,11 @@ test "Canon CR2 LightingOpt accepts the short ALO record and restores priority h
     tiff.field(&data, 10, .little, 0x4018, 4, 3, 32);
     const maker = try Ifd.canonMakerNote(&data, .little, 8);
     data[32] = 12;
-    try std.testing.expectEqual(1.0 / 3.0, exposure(maker, 400));
-    try std.testing.expectEqual(0.0, exposure(maker, 2000));
+    try std.testing.expectEqual(1.0 / 3.0, try exposure(maker, 400));
+    try std.testing.expectEqual(0.0, try exposure(maker, 2000));
     data[14] = 7;
     data[44] = 1;
-    try std.testing.expectEqual(0.0, exposure(maker, 400));
+    try std.testing.expectError(error.DamagedFile, exposure(maker, 400));
     data[32] = 28;
-    try std.testing.expectEqual(1.0, exposure(maker, 400));
+    try std.testing.expectEqual(1.0, try exposure(maker, 400));
 }

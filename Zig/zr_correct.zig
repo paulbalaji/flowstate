@@ -19,6 +19,9 @@ pub const Exposure = struct {
 pub const Metadata = struct {
     codec: Codec = .info,
     estimated: bool = false,
+    estimated_white: bool = false,
+    maker: ?dng.Ifd = null,
+    iso: u32 = 0,
     size: [2]usize,
     white: u16 = 16383,
     area: frame.Area,
@@ -35,7 +38,7 @@ pub const Metadata = struct {
     pub fn exposure(self: Metadata) Exposure {
         // Earlier files without a measured black can already be too bright.
         const base = Exposure{ .ev = if (self.black == 0) 0 else @import("camera_profiles.zig").nef_exposure };
-        const maker = if (self.codec == .info) makerRecords(self.root) catch return base else self.records;
+        const maker = if (self.codec == .info) self.maker orelse return base else self.records;
         const adl = maker.read(0x22, 3, 1) catch return base;
         // High and Extra High Active D-Lighting reserve highlight room
         // at capture. Restore a stop through the white-anchored curve.
@@ -88,45 +91,61 @@ fn metadata(layout: dng.ZrLayout) !Metadata {
     // by this decoder must follow its directory and next-IFD pointer.
     const first = 14 + 12 * records.rows.len;
     for (records.rows) |*row| switch (dng.short(row, .little)) {
-        13, 14 => if (dng.word(row[8..], .little) < first) return error.InvalidOffset,
+        13, 14 => if (dng.word(row[8..], .little) < first) return error.DamagedFile,
         else => {},
     };
 
-    var estimated = layout.estimated;
-    const level = blackLevel(records, true, 14) catch fallback: {
-        estimated = true;
-        break :fallback 0;
-    };
-    const neutral = asShot(records, true) catch fallback: {
-        estimated = true;
-        break :fallback [3]f64{ 1, 1, 1 };
-    };
+    const exif = try dng.cameraSetting(photo(layout.root));
+    const maker = if (exif) |e| try dng.cameraSetting(makerRecords(e)) else null;
+    // NEFInfo duplicates the camera's gains, pedestal and active crop.
+    // An offset into another valid record can pass a range check alone.
+    if (maker) |m| {
+        inline for (.{ 9, 10, 11 }, .{ 12, 0x3d, 0x45 }, .{ 5, 3, 3 }, .{ 36, 14, 14 }) |tag, copy, kind, size| {
+            if (m.find(copy) != null and records.find(tag) != null) {
+                const a = m.read(copy, kind, 4) catch return error.DamagedFile;
+                const b = records.read(tag, 7, size) catch return error.DamagedFile;
+                if (m.order == records.order and !std.mem.eql(u8, a, b[if (tag == 9) 0 else 4..][0..a.len])) return error.DamagedFile;
+            }
+        }
+    }
+    const level = try dng.cameraSetting(blackLevel(records, true, 14));
+    const neutral = try dng.cameraSetting(asShot(records, true));
     const bounds = layout.area.active();
+    const iso = if (exif) |e| try dng.cameraIso(e) else 0;
     return .{
         .size = .{ bounds[2], bounds[3] },
-        .black = level,
-        .estimated = estimated,
+        .black = level orelse 0,
+        .maker = maker,
+        .iso = iso,
+        .estimated = layout.estimated or level == null or neutral == null or iso == 0,
+        .estimated_white = neutral == null,
         .area = layout.area,
         .rotation = layout.rotation,
         .root = layout.root,
         .raw = layout.raw,
         .records = records,
         .lens = layout.lens,
-        .neutral = neutral,
+        .neutral = neutral orelse @splat(1),
         .skipped_lens = layout.skipped_lens,
-        .vignette = vignetteInfo(records) catch null,
+        .vignette = vignetteInfo(records) catch |err| switch (err) {
+            error.MissingTag, error.UnsupportedNef => null,
+            else => return error.DamagedFile,
+        },
     };
 }
 
 // Cameras before NEFInfo 1.2 put sensor levels, crop and compression
 // in the EXIF MakerNote. Its TIFF offsets are relative to its own header.
-fn makerRecords(root: dng.Ifd) !dng.Ifd {
-    const exif = try dng.Ifd.init(root.data, root.order, dng.word(try root.read(34665, 4, 1), root.order));
-    const note = exif.find(37500) orelse return error.UnsupportedNef;
+fn photo(root: dng.Ifd) !dng.Ifd {
+    return dng.Ifd.init(root.data, root.order, dng.word(try root.read(34665, 4, 1), root.order));
+}
+
+fn makerRecords(exif: dng.Ifd) !dng.Ifd {
+    const note = exif.find(37500) orelse return error.MissingTag;
     const payload = try exif.read(37500, 7, dng.word(note[4..], exif.order));
     // The original MakerNote is an IFD with file-relative offsets.
     if (payload.len >= 6 and !std.mem.startsWith(u8, payload, "Nikon") and exif.order == .big and 6 + 12 * @as(usize, dng.short(payload, exif.order)) <= payload.len) {
-        const dir = try dng.Ifd.init(root.data, root.order, dng.word(note[8..], exif.order));
+        const dir = try dng.Ifd.init(exif.data, exif.order, dng.word(note[8..], exif.order));
         if (!std.mem.eql(u8, try dir.read(1, 7, 4), "0101")) return error.UnsupportedNef;
         return dir;
     }
@@ -148,24 +167,25 @@ fn blackLevel(records: dng.Ifd, info: bool, precision: u16) !u16 {
 }
 
 fn olderArea(maker: dng.Ifd, w: usize, h: usize) !frame.Area {
-    if (maker.read(0x45, 3, 4)) |crop| {
+    if (try dng.cameraSetting(maker.read(0x45, 3, 4))) |crop| {
         var active: [4]usize = undefined;
         for (&active, 0..) |*v, i| v.* = dng.short(crop[i * 2 ..], maker.order);
-        if (frame.Area.checked(w, h, active)) |area| return area else |_| {}
-    } else |_| {}
+        return frame.Area.checked(w, h, active) catch error.DamagedFile;
+    }
     return frame.Area.checked(w, h, @import("camera_profiles.zig").nefCrop(w, h));
 }
 
-fn outputSize(maker: dng.Ifd, area: frame.Area) [2]usize {
+fn outputSize(maker: dng.Ifd, area: frame.Area) ![2]usize {
     const bounds = area.active();
     const size = [2]usize{ bounds[2], bounds[3] };
-    const smaller = maker.read(0x46, 3, 2) catch return size;
+    const smaller = try dng.cameraSetting(maker.read(0x46, 3, 2)) orelse return size;
     const sw = dng.short(smaller, maker.order);
     const sh = dng.short(smaller[2..], maker.order);
     // Rounding both active edges to Bayer cells can change the aspect by a pixel.
     const x = sw * size[1];
     const y = sh * size[0];
-    if (sw < 64 or sh < 64 or sw > size[0] or sh > size[1] or @max(x, y) - @min(x, y) > @max(size[0], size[1])) return size;
+    if (sw == 0 and sh == 0) return size;
+    if (sw < 64 or sh < 64 or sw > size[0] or sh > size[1] or @max(x, y) - @min(x, y) > @max(size[0], size[1])) return error.DamagedFile;
     return .{ sw, sh };
 }
 
@@ -227,7 +247,8 @@ fn olderCodec(raw: dng.Ifd, maker: dng.Ifd, precision: u16, w: usize, h: usize) 
 fn older(data: []const u8) !Metadata {
     const root = try dng.Ifd.root(data);
     const raw = try dng.nefRaw(root);
-    const maker = try makerRecords(root);
+    const exif = try photo(root);
+    const maker = try makerRecords(exif);
     const precision = dng.short(try raw.read(258, 3, 1), raw.order);
     const w = dng.word(try raw.read(256, 4, 1), raw.order);
     const h = dng.word(try raw.read(257, 4, 1), raw.order);
@@ -245,7 +266,7 @@ fn older(data: []const u8) !Metadata {
     else
         try olderArea(maker, w, h);
     // Mode 8 already contains the final raster, not a sensor crop.
-    var size = if (codec == .small) [2]usize{ w, h } else outputSize(maker, area);
+    var size = if (codec == .small) [2]usize{ w, h } else try outputSize(maker, area);
     if (codec == .predictive and codec.predictive.len == 3290) {
         // Two columns per row at the same physical distance.
         const x = try raw.read(282, 5, 1);
@@ -258,20 +279,23 @@ fn older(data: []const u8) !Metadata {
             size[1] > 6000 or size[0] * size[1] > 32000000) return error.UnsupportedNef;
         size[1] *= 2;
     }
+    const neutral = try dng.cameraSetting(asShot(maker, false));
     const optics = dng.nefInfo(raw) catch null;
     const lens = if (optics) |info| dng.zrOptics(info, .capture) catch null else null;
     return .{
         .area = area,
         .size = size,
-        .rotation = Rotation.fromRoot(root) catch Rotation.fromRoot(raw) catch .none,
+        .rotation = try dng.cameraSetting(Rotation.fromRoot(root)) orelse try dng.cameraSetting(Rotation.fromRoot(raw)) orelse .none,
         .root = root,
         .raw = raw,
         .records = maker,
+        .iso = try dng.cameraIso(exif),
         .codec = codec,
         .lens = lens orelse .{ .shift = @splat(0), .radial = .{ 1, 0, 0, 0 }, .red = @splat(0), .blue = @splat(0) },
         .skipped_lens = lens == null,
-        .neutral = asShot(maker, false) catch .{ 1, 1, 1 },
-        .black = blackLevel(maker, false, precision) catch 0,
+        .neutral = neutral orelse @splat(1),
+        .estimated_white = neutral == null,
+        .black = try dng.cameraSetting(blackLevel(maker, false, precision)) orelse 0,
         .white = if (precision == 12) 4095 else 16383,
         .vignette = if (optics) |info| vignetteInfo(info) catch null else null,
     };
@@ -399,6 +423,9 @@ fn strip(input: Metadata) ![]const u8 {
     const offset = dng.word(try raw.read(273, 4, 1), raw.order);
     const size = dng.word(try raw.read(279, 4, 1), raw.order);
     if (size == 0 or raw.overlaps(offset, size) or input.root.overlaps(offset, size)) return error.InvalidStrip;
+    // NEFInfo stores a single terminal strip. A shorter span can still
+    // meet the minimum bit count, but starts in the preview or ends early.
+    if (input.codec == .info and @as(usize, offset) + size != raw.data.len) return error.InvalidStrip;
     const w = input.area.w;
     const h = input.area.h;
     switch (input.codec) {
@@ -640,7 +667,7 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     // Unknown gains and black levels cannot use the calibrated path.
     for ([_]usize{ 190, 212 }) |offset| {
         info[offset] ^= 1;
-        try std.testing.expect((try metadata(layout)).estimated);
+        try std.testing.expectError(error.DamagedFile, metadata(layout));
         info[offset] ^= 1;
     }
     for ([_]usize{ 54, 66, 78, 94, 110, 126, 134 }) |offset| {
@@ -653,10 +680,12 @@ test "ZR controls require matched levels, gains and active even-power shading" {
     try std.testing.expectError(error.UnsupportedNef, vignetteInfo(records));
     dng.zrPair(v, 96, 1, 0);
     try std.testing.expectError(error.InvalidWarp, vignetteInfo(records));
+    dng.zrPair(v, 96, 3, 8);
     info[18] = 49;
-    try std.testing.expect((try metadata(layout)).vignette == null);
+    try std.testing.expectError(error.DamagedFile, metadata(layout));
+    info[18] = 50;
     info[30] = 49;
-    try std.testing.expect((try metadata(layout)).estimated);
+    try std.testing.expectError(error.DamagedFile, metadata(layout));
 }
 
 test "NEF small pairs share chroma across columns only and undo capture gains once" {

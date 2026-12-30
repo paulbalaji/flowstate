@@ -21,7 +21,7 @@ pub fn read(data: []const u8) !Frame {
 }
 
 pub fn fromContainer(boxes: container.Container) !Frame {
-    const camera = identity.read(boxes);
+    const camera = try identity.read(boxes);
     // CMP1 already established the coding and tile layout. A broken
     // component length inside that sample is damage to a known picture.
     const planes = crx.parse(boxes) catch |err| switch (err) {
@@ -29,7 +29,7 @@ pub fn fromContainer(boxes: container.Container) !Frame {
         else => return error.DamagedFile,
     };
     const neutral = camera.neutral orelse try @import("canon_frame.zig").daylight(@import("camera_profiles.zig").cr3);
-    const measured = if (camera.calibrated) calibration(camera.levels, neutral, std.mem.bytesAsSlice(u16, boxes.color)) catch null else null;
+    const measured = if (camera.calibrated) calibration(camera.levels, neutral, std.mem.bytesAsSlice(u16, boxes.color)) catch return error.DamagedFile else null;
     var cal = measured orelse return .{
         .general = boxes.layout,
         .illumination = boxes.lens,
@@ -38,7 +38,7 @@ pub fn fromContainer(boxes: container.Container) !Frame {
             .estimated_white = camera.neutral == null,
             .levels = camera.levels,
             .rotation = camera.rotation,
-            .baseline = container.exposure(boxes.cmt3),
+            .baseline = try container.exposure(boxes.cmt3),
             .diagonal = @splat(1),
             .signature = "",
         },
