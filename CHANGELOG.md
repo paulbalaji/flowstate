@@ -10,7 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Three new appearances in **View → Appearance** and **Settings**. **Islands** keeps the panels apart. **Shell** puts the controls on one continuous frame. **Glow** lights the edges of the panels with the photo’s colours. **Dark** stays the default. Photos and exports don’t change.
+- Three new appearances in **View → Appearance** and **Settings**. **Islands** keeps the panels apart. **Shell** puts the controls on one continuous frame. In **Glow** the photo lights the panels. **Dark** stays the default. Photos and exports don’t change.
 - **Limit to** narrows a Brush, linear gradient, radial gradient or Subject mask by brightness or colour. Set two brightness limits or sample up to five colours on the photo. Choose **Off** to keep the mask without the limit.
 - Open Bayer and linear DNGs from more cameras. Metadata says when we haven’t checked the camera.
 - Open compressed RAWs from the original Sony α7, including APS-C crops. Its colour is provisional. ARWs from more Sony cameras open with estimated colour.

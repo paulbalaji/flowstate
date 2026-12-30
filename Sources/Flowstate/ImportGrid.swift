@@ -74,6 +74,10 @@ final class ImportSelection {
         return files.filter { isSelected($0) }
     }
 
+    func firstSelected(_ count: Int) -> [URL] {
+        selectedCount == 0 ? [] : Array(files.lazy.filter { self.isSelected($0) }.prefix(count))
+    }
+
     func isSelected(_ url: URL) -> Bool { included != exceptions.contains(url) }
 
     /// The photo clicked last. With Shift, everything from there to the next click gets the same tick.

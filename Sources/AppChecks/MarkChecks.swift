@@ -7,12 +7,16 @@ import SwiftUI
 /// A picture of one colour, so that everything else in a drawing is a mark.
 @MainActor func plainPicture(_ width: Int, _ height: Int, white: CGFloat) throws -> Data { try plainPicture(width, height, colour: NSColor(deviceWhite: white, alpha: 1)) }
 
-@MainActor func plainPicture(_ width: Int, _ height: Int, colour: NSColor) throws -> Data {
+@MainActor func plainPicture(_ width: Int, _ height: Int, colour: NSColor, middle: NSColor? = nil) throws -> Data {
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                                         isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
           let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext else { throw Failure("No picture") }
     context.setFillColor(colour.cgColor)
     context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    if let middle {
+        context.setFillColor(middle.cgColor)
+        context.fill(CGRect(x: width / 3, y: height / 3, width: width / 3, height: height / 3))
+    }
     guard let jpeg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 1]) else { throw Failure("No JPEG") }
     return jpeg
 }
@@ -59,6 +63,17 @@ import SwiftUI
     private static let linear = (0...255).map { code -> Double in
         let value = Double(code) / 255
         return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+
+    /// How coloured a place is on average: the strongest channel less the weakest, of 255.
+    func colour(in place: CGRect) -> Double {
+        var sum = 0, count = 0
+        for y in max(0, Int(place.minY * 2))..<min(height, Int(place.maxY * 2)) { for x in max(0, Int(place.minX * 2))..<min(width, Int(place.maxX * 2)) {
+            let pixel = pixels[(y * width + x) * 4..<(y * width + x) * 4 + 3]
+            sum += Int(pixel.max()!) - Int(pixel.min()!)
+            count += 1
+        } }
+        return Double(sum) / Double(max(1, count))
     }
 
     func luminance(_ i: Int) -> Double {
@@ -199,12 +214,12 @@ import SwiftUI
     }
     try inEveryAppearance { appearance in
         var weak = [String]()
-        // The darkest and the lightest that sg_panel_light draws.
+        // The darkest and the lightest that sg_shell_light and sg_glow_light draw.
         let backdrops: [Color] = switch appearance {
         case .dark: [.well]
         case .islands: [.panel]
         case .shell: [Color(white: 39 / 255), Color(white: 46 / 255)]
-        case .glow: [Color(white: 17 / 255), Color(white: 39 / 255)]
+        case .glow: [Color(white: 17 / 255), Color(white: 50 / 255)]
         }
         for (name, plain) in greys { for (place, side, strip) in places {
             var photo = plain
