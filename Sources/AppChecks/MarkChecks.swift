@@ -77,7 +77,8 @@ import SwiftUI
         guard let behind = count.max(by: { $0.value < $1.value })?.key else { return 1 }
         guard let ink = inks.max(by: { Self.contrast($0, behind) < Self.contrast($1, behind) }) else { return 1 }
         guard everywhere else { return Self.contrast(ink, behind) }
-        return (Int(place.minX * 2)..<Int(place.maxX * 2)).map { Self.contrast(ink, colour((Int(place.minY * 2) * width + $0) * 4)) }.min() ?? 1
+        // A caret can stand at the start.
+        return (Int(place.minX * 2) + 4..<Int(place.maxX * 2)).map { Self.contrast(ink, colour((Int(place.minY * 2) * width + $0) * 4)) }.min() ?? 1
     }
 
     func colour(_ i: Int) -> Int { Int(pixels[i]) << 16 | Int(pixels[i + 1]) << 8 | Int(pixels[i + 2]) }

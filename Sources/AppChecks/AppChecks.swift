@@ -26,7 +26,6 @@ import Grain
         case "piece" where arguments.count == 3 && arguments[1] == "workspace":
             endWithParent()
             exit(checkMacHost(controls: false, packaged: URL(fileURLWithPath: arguments[2])))
-        case "four" where arguments.count == 2: exit(runFour(arguments[1])) // TEMP
         case "workspace" where arguments.count == 2: exit(sideBySide([workspace(arguments[1])]))
         case "controls" where arguments.count == 1: exit(sideBySide([controls]))
         case "everything" where arguments.count == 2:
@@ -118,26 +117,4 @@ private func endWithParent() {
     source.setEventHandler { _exit(1) }
     source.resume()
     parent = source
-}
-
-@MainActor private func runFour(_ name: String) -> Int32 { // TEMP
-    reportCrashesHere()
-    Watchdog.shared.start()
-    setvbuf(stdout, nil, _IOLBF, 0)
-    let root = FileManager.default.temporaryDirectory.appending(path: "four-" + UUID().uuidString)
-    try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: root) }
-    guard keepSettings(in: root) else { print("FAIL settings"); return 1 }
-    setenv("FLOWSTATE_HOME", root.appending(path: "Home").path, 1)
-    let start = ContinuousClock.now
-    do {
-        switch name {
-        case "text": _ = try checkAppearancePanels(root)
-        case "talk": _ = try checkAppearanceDialogues(root)
-        case "marks": _ = try checkMarkCorners(root)
-        default: print("?"); return 2
-        }
-        print("PASS \(name) in \(start.duration(to: .now))")
-        return 0
-    } catch { print("FAIL \(name) in \(start.duration(to: .now)): \(error.localizedDescription)"); return 1 }
 }

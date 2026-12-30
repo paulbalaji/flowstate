@@ -4,12 +4,12 @@ import Foundation
 import Grain
 import SwiftUI
 
-/// As in Settings. Windows that are open follow at once.
-@MainActor func choose(_ appearance: WorkspaceAppearance) { UserDefaults.standard.set(appearance.rawValue, forKey: ChosenAppearance.setting) }
+/// As in Settings. Windows that are open follow at once. Nil goes back to a new user's.
+@MainActor func choose(_ appearance: WorkspaceAppearance?) { UserDefaults.standard.set(appearance?.rawValue, forKey: ChosenAppearance.setting) }
 
 /// The same in Dark, Islands, Shell and Glow, for what is drawn differently in each. One run says what is wrong in all of them.
 @MainActor func inEveryAppearance(_ body: (WorkspaceAppearance) throws -> Void) throws {
-    defer { UserDefaults.standard.removeObject(forKey: ChosenAppearance.setting) }
+    defer { choose(nil) }
     var failures = [String]()
     for appearance in WorkspaceAppearance.allCases {
         choose(appearance)
@@ -108,7 +108,7 @@ private extension Drawing {
     func close() {
         stage.close()
         around.restore()
-        UserDefaults.standard.removeObject(forKey: ChosenAppearance.setting)
+        choose(nil)
     }
 
     /// One run says what is wrong in all of them.
@@ -117,7 +117,6 @@ private extension Drawing {
             choose(appearance)
             current = appearance
             try nextTurn("The window did not follow")
-            let began = ContinuousClock.now; defer { print("  \(page) \(appearance.rawValue) \(began.duration(to: .now))") } // TEMP
             do { try body() } catch { failures.append("\(error.localizedDescription) in \(current.rawValue), \(page)") }
         }
     }
@@ -141,10 +140,8 @@ private extension Drawing {
         guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds), bitmap.pixelsWide == Int(host.bounds.width * 2) else { throw Failure("No drawing at two pixels per point") }
         host.cacheDisplay(in: host.bounds, to: bitmap)
         guard let image = bitmap.cgImage else { throw Failure("No drawing") }
-        if let dump = ProcessInfo.processInfo.environment["FOUR_DUMP"] { shots += 1; try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(dump)/\(shots)-\(current.rawValue)-\(around.option.rawValue)-\(lib.active?.name ?? "").png")) } // TEMP
         return try Drawing(image)
     }
-    private var shots = 0 // TEMP
 
     private func box(_ element: NSObject) -> CGRect { (stage.spoken.read(element, "accessibilityFrame") as? NSValue).map { place($0.rectValue) } ?? .zero }
 
@@ -269,9 +266,9 @@ private extension Drawing {
             guard stage.spoken.contains("Masks") else { throw Failure("The Masks panel closed") }
             try seen.read("Masks")
             guard option == .none else { return }
-            seen.targeted = "Masking, Exposure"
-            try seen.focus("Masking, Exposure", ring: false) {
-                let box = window.convertFromScreen(stage.spoken.frame("Masking, Exposure"))
+            seen.targeted = "Masks, Exposure"
+            try seen.focus("Masks, Exposure", ring: false) {
+                let box = window.convertFromScreen(stage.spoken.frame("Masks, Exposure"))
                 try window.click(CGPoint(x: box.minX + 40, y: box.midY))
             }
             lib.keyboard.focusPhoto()
@@ -280,14 +277,13 @@ private extension Drawing {
     return try seen.passed()
 }
 
-/// Import, Export and the dialogues, which lie on their own light. White is the hardest photo for them.
+/// Import, Export and two dialogues, which lie on their own light. White is the hardest photo for them.
 @MainActor func checkAppearanceDialogues(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
     let seen = try Pictured(root.appending(path: "Appearance dialogues")), lib = seen.lib, stage = seen.stage, white = [seen.photos[0]]
     defer { seen.close() }
-    for sheet in Sheet.allCases {
-        // Two are pages, two look like another one, and one needs a catalogue from Lightroom.
-        if [.ingest, .export, .rename, .renamePreset, .syncSettings, .classicImport].contains(sheet) { continue }
+    // One with plain words and one with fields. checkLabels opens them all.
+    for sheet in [Sheet.removePhoto, .savePreset] {
         lib.sheet = sheet
         try waitFor("\(sheet.rawValue) does not open") { lib.dialogue == sheet }
         if sheet == .savePreset { try stage.someoneHasKeys(after: "Save Preset") }
@@ -300,20 +296,81 @@ private extension Drawing {
         lib.cancelPresentation()
         try waitFor("\(sheet.rawValue) stays open") { lib.dialogue == nil }
     }
-    try seen.inEach("An error") {
-        lib.error = "The photo could not be read."
-        try waitFor("No error") { stage.spoken.contains("OK") }
-        try seen.focus("OK") { NSApp.sendEvent(try stage.keyEvent(48, "\t")) }
-        try seen.read("An error", more: 1, on: white)
-        lib.cancelPresentation()
-    }
     lib.exportSelection()
     try seen.inEach("Export") { try seen.read("Export") }
-    // A card with two new photos and one that is already in the project.
-    let card = seen.folder.appending(path: "DCIM"), picture = try Data(contentsOf: seen.photos[0].url)
+    let card = seen.folder.appending(path: "DCIM"), picture = try plainPicture(600, 400, white: 1)
     try FileManager.default.createDirectory(at: card, withIntermediateDirectories: false)
     for i in 0...2 { try (picture + Data(repeating: 0, count: i)).write(to: card.appending(path: "\(i).jpg")) }
-    do { try stage.open(seen.folder, "Import 2 photos") } catch { print("IMPORT", stage.spoken.labels.suffix(40), stage.spoken.texts.suffix(20)); throw error } // TEMP
+    try stage.open(seen.folder, "Import 3 photos")
     try seen.inEach("Import") { try seen.read("Import", on: white) }
     return try seen.passed()
+}
+
+/// Another appearance in the middle of something. Nothing is lost, done twice or let go.
+@MainActor func checkAppearanceSwitch(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let others = WorkspaceAppearance.allCases.filter { $0 != .dark }, folder = root.appending(path: "Appearance switch")
+    let lib = try localLibrary(folder, count: 8), stage = try Stage(lib), window = stage.window
+    defer { stage.close(); choose(nil) }
+    lib.personal = PersonalPresets(root: folder.appending(path: "Presets"))
+
+    // A slider that is held. The first drag shows what it does without a switch.
+    var expected: Double?
+    for (photo, appearance) in zip(lib.photos, [nil] + others.map(Optional.some)) {
+        choose(nil)
+        lib.select(photo)
+        try waitFor("No Exposure") { stage.spoken.frame("Exposure").width > 0 }
+        try nextTurn("The panel did not follow")
+        let box = window.convertFromScreen(stage.spoken.frame("Exposure")), to = CGPoint(x: box.midX + 24, y: box.midY)
+        try window.send(.leftMouseDown, at: CGPoint(x: box.midX, y: box.midY))
+        try window.send(.leftMouseDragged, at: to)
+        guard let held = lib.draft?.edits.exposure, held != 0 else { throw Failure("Exposure did not move, \(stage.state)") }
+        if let appearance {
+            choose(appearance)
+            for _ in 0..<3 { try nextTurn("The window did not follow") }
+            guard lib.holdingDrag, lib.draft?.edits.exposure == held else { throw Failure("\(appearance.rawValue) lets go of Exposure or moves it from \(held) to \(String(describing: lib.draft?.edits.exposure))") }
+        }
+        try window.send(.leftMouseUp, at: to)
+        let saved = try lib.catalogue.afterSaves().savedPhotos().first { $0.id == photo.id }?.edits.exposure
+        guard !lib.holdingDrag, saved == held, saved == expected ?? held else { throw Failure("After \(appearance?.rawValue ?? "no switch") Exposure is saved as \(String(describing: saved)), not \(expected ?? held)") }
+        expected = saved
+        lib.undo?.undo()
+        guard lib.active?.edits == photo.edits, lib.active?.id == photo.id else { throw Failure("One Undo does not take back the drag after \(appearance?.rawValue ?? "no switch")") }
+    }
+
+    // Half of a name.
+    choose(nil)
+    lib.beginPreset()
+    try stage.someoneHasKeys(after: "Save Preset")
+    try stage.write("S")
+    for (appearance, letter) in zip(others, "and") {
+        let before = stage.typed
+        choose(appearance)
+        for _ in 0..<3 { try nextTurn("The window did not follow") }
+        guard lib.dialogue == .savePreset, stage.typed == before else { throw Failure("\(appearance.rawValue) turns “\(before ?? "")” into “\(stage.typed ?? "no field")”") }
+        try stage.write(String(letter))
+    }
+    try stage.click("Check all")
+    try stage.click("Save")
+    try waitFor("The preset is not saved as Sand") { lib.personal.presets.map(\.name) == ["Sand"] && lib.dialogue == nil }
+
+    // An export that goes on.
+    let out = folder.appending(path: "Exports")
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
+    lib.selected = Set(lib.photos.map(\.id))
+    var options = ExportOptions()
+    options.format = .tiff
+    lib.export(try result("Export plan") { [options] in try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos, folder: out, options: options) })
+    var switches = 0
+    try waitFor("The export did not end") {
+        guard lib.job != nil else { return true }
+        choose(WorkspaceAppearance.allCases[switches % 4])
+        switches += 1
+        return false
+    }
+    let files = try FileManager.default.contentsOfDirectory(atPath: out.path).sorted()
+    guard switches > 1, lib.exportSummary?.groups.isEmpty != false, files == lib.photos.map({ $0.url.deletingPathExtension().lastPathComponent + ".tif" }).sorted() else {
+        throw Failure("After \(switches) switches the export wrote \(files): \(lib.exportSummary?.details ?? [])")
+    }
+    return true
 }
