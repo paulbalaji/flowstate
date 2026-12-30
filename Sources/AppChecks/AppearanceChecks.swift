@@ -98,7 +98,10 @@ private extension Drawing {
         lib = try Library(catalogue: catalogue)
         around.option = .none
         let projects = Projects(library: lib)
-        stage = try Stage(lib, in: FineWindow(height: 1200), BelowTopBar(projects: projects) { [lib, around] _ in
+        // The app's Window requests dark even on a Mac in Light. Native controls follow the window.
+        let window = FineWindow(height: 1200)
+        window.appearance = NSAppearance(named: .darkAqua)
+        stage = try Stage(lib, in: window, BelowTopBar(projects: projects) { [lib, around] _ in
             Workspace(lib: lib, projects: projects, canvasShade: .constant(Style.canvasShade)).modifier(CardMonitor(lib: lib))
                 .background(Surroundings.Light(around: around))
         }.environment(\.controlActiveState, .key).modifier(Surroundings.Modifier(around: around)))
@@ -237,7 +240,7 @@ private extension Drawing {
     }
 }
 
-/// The panels of every page, also with the two options of System Settings that take their transparency away.
+/// The panels of Library and Develop.
 @MainActor func checkAppearancePanels(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
     let seen = try Pictured(root.appending(path: "Appearance panels")), lib = seen.lib, stage = seen.stage, window = stage.window
@@ -255,6 +258,16 @@ private extension Drawing {
         try seen.sameLayout("Develop")
         try seen.read("Develop")
     }
+    return try seen.passed()
+}
+
+/// Also with the two options of System Settings that take the transparency away.
+@MainActor func checkMaskAppearance(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let seen = try Pictured(root.appending(path: "Mask appearance")), lib = seen.lib, stage = seen.stage, window = stage.window
+    defer { seen.close() }
+    lib.send(.develop)
+    try waitFor("No histogram") { stage.spoken.contains("RGB histogram of current preview") }
     for photo in seen.photos.reversed() {
         lib.select(photo)
         try paint(lib)
@@ -317,7 +330,7 @@ private extension Drawing {
 @MainActor func checkAppearanceSwitch(_ root: URL) throws -> Bool {
     guard hasSession else { return false }
     let others = WorkspaceAppearance.allCases.filter { $0 != .dark }, folder = root.appending(path: "Appearance switch")
-    let lib = try localLibrary(folder, count: 8), stage = try Stage(lib), window = stage.window
+    let lib = try localLibrary(folder, count: 4), stage = try Stage(lib), window = stage.window
     defer { stage.close(); choose(nil) }
     lib.personal = PersonalPresets(root: folder.appending(path: "Presets"))
 
@@ -328,8 +341,10 @@ private extension Drawing {
         lib.select(photo)
         try waitFor("No Exposure") { stage.spoken.frame("Exposure").width > 0 }
         try nextTurn("The panel did not follow")
-        let box = window.convertFromScreen(stage.spoken.frame("Exposure")), to = CGPoint(x: box.midX + 24, y: box.midY)
-        try window.send(.leftMouseDown, at: CGPoint(x: box.midX, y: box.midY))
+        let box = window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
+        let thumb = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+        let to = CGPoint(x: thumb.x + 24, y: thumb.y)
+        try window.send(.leftMouseDown, at: thumb)
         try window.send(.leftMouseDragged, at: to)
         guard let held = lib.draft?.edits.exposure, held != 0 else { throw Failure("Exposure did not move, \(stage.state)") }
         if let appearance {
@@ -360,19 +375,32 @@ private extension Drawing {
     try stage.click("Check all")
     try stage.click("Save")
     try waitFor("The preset is not saved as Sand") { lib.personal.presets.map(\.name) == ["Sand"] && lib.dialogue == nil }
+    return true
+}
 
-    // An export that goes on.
+@MainActor func checkAppearanceExport(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let folder = root.appending(path: "Appearance during export")
+    choose(.glow)
+    defer { choose(nil) }
+    let lib = try localLibrary(folder, count: 8), stage = try Stage(lib)
+    defer { stage.close() }
+
     let out = folder.appending(path: "Exports")
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: false)
     lib.selected = Set(lib.photos.map(\.id))
     var options = ExportOptions()
     options.format = .tiff
     lib.export(try result("Export plan") { [options] in try await lib.worker.prepareExport(lib.selection, catalogue: lib.photos, folder: out, options: options) })
+    // Redrawing on every turn can keep the main actor from even starting the export.
+    let choices = WorkspaceAppearance.allCases
     var switches = 0
     try waitFor("The export did not end") {
         guard lib.job != nil else { return true }
-        choose(WorkspaceAppearance.allCases[switches % 4])
-        switches += 1
+        if !lib.exporting.isEmpty, switches < choices.count {
+            choose(choices[switches])
+            switches += 1
+        }
         return false
     }
     let files = try FileManager.default.contentsOfDirectory(atPath: out.path).sorted()

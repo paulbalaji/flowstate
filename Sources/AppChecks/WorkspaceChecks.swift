@@ -418,6 +418,7 @@ private let longerChecks = [
     check("Photographer filter while some photos have no name") { try checkCreditFilter(root) }
     check("Shift-click in Filters shows the whole ISO range") { try checkFilterRange(root) }
     check("the panels stand at the same place in every appearance, and their words stay readable on any photo") { try checkAppearancePanels(root) }
+    check("Masks stays readable in every appearance with and without transparency") { try checkMaskAppearance(root) }
     check("a changed folder cannot redirect an export or retry") { try checkExportDestination(root, replace: false) }
     check("Undo during removal keeps restored copies with their original") { try checkRemovalAfterUndo(root) }
     check("Find Exported Edit shows the current edit after Undo") { try checkCurrentMatch(root) }
@@ -468,7 +469,8 @@ private let longerChecks = [
     check("every mark on a photo has its own corner and stays readable, whatever the photo and the size") { try checkMarkCorners(root) }
     check("Import and Export stay readable in every appearance") { try checkImportExportAppearance(root) }
     check("dialogues stay readable in every appearance, and fields show the keyboard") { try checkAppearanceDialogues(root) }
-    check("another appearance keeps a held slider, half a name and a running export") { try checkAppearanceSwitch(root) }
+    check("another appearance keeps a held slider and half a name") { try checkAppearanceSwitch(root) }
+    check("a running export finishes across changes of appearance") { try checkAppearanceExport(root) }
     check("a click on the stack count opens and closes the stack, in Grid and the filmstrip and in the smallest window") { try checkStackCount(root) }
 }
 
