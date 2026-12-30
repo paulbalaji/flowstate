@@ -254,6 +254,8 @@ def problems(pages):
         # <p data-gap="What is missing"> marks something nobody can write yet, so the page can't go out without it.
         for gap in re.findall(r'\bdata-gap(?:="([^"]*)")?', page.text):
             yield f"{page.path} still has a gap: {gap or 'nobody said what is missing'}"
+        if left := page.text.count("TODO"):
+            yield f"{page.path} still says TODO {left} times"
         for name in ("title", "description", "main"):
             if not getattr(page, name):
                 yield f"{page.path} has no {name}"

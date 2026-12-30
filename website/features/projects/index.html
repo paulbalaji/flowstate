@@ -50,6 +50,8 @@
       <div>
         <p>Choose New Project… or drop photos, a folder or a card on Projects. Pick a name and where to save it, then press Return to check what you dropped in Import. Your originals stay in place.</p>
         <p> Next time, flowstate reopens your last project. Press ⌥⌘N to make another. flowstate saves edits as you work. There’s no Save command and ⌘S writes nothing beside your photos.</p>
+        <p>Since 0.11.0, edits save in the background. You can keep editing and undo while they do. If a drive is slow, <strong>Saving…</strong> shows how many changes are waiting. Editing pauses at eight changes or after three seconds, but you can still browse and zoom.</p>
+        <p>If a save fails, reconnect the drive or make space and choose <strong>Try Again</strong>. Quit Without Saving loses the changes that weren’t saved.</p>
         <p>When you open a project again on the same Mac, you’re back at the same photo with your filters, sort order and place in the grid. Close a project before you move its file.</p>
       </div>
     </section>
@@ -89,14 +91,14 @@
       <div>
         <p>Updating a project keeps your selected photo and target collection. The notice returns after a restart until you dismiss it. <strong>After update</strong> follows moved originals and includes ProRAW photos identified later. Removing a photo no longer stops the project reopening.</p>
         <p>File → Restore Project… opens a backup as a new project and leaves the backup alone. Don’t open it with ⌘O, because then you’d be working in the backup itself.</p>
-        <p>Back up your project before updating. 0.10.0 also saves a dated backup beside it automatically. 0.9.0 can’t open the updated project. To go back to 0.9.0, open a copy of the <strong>before v7</strong> backup. It won’t include later edits. If a project update stops partway through, flowstate reuses the backup on the next attempt if it still matches the project.</p>
+        <p>Back up your project before updating. 0.11.0 also saves a dated <strong>before v8</strong> backup beside it automatically. Older versions can’t open the updated project. To go back, open a copy of that backup in the version you used before. It won’t include later edits. If a project update stops partway through, flowstate reuses the backup on the next attempt if it still matches the project.</p>
       </div>
     </section>
 
     <section class="prose" id="drives" aria-labelledby="drives-title">
       <h2 id="drives-title">If the drive is disconnected</h2>
       <div>
-        <p>Export checks every folder in the project to protect your originals. It waits for a sleeping drive even if you haven’t selected any photos on it. Add, Export, Locate Original and Try show <strong>Waiting for</strong> and the drive’s name. Leave it connected and the job carries on when it answers. Ejecting a drive ends waits for photos opened through a symbolic link or before you renamed the drive.</p>
+        <p>Since 0.11.0, Export can save new files while another drive in the project sleeps. It can still wait if a file with the same name exists, and Replace checks every folder in the project to protect your originals. Add, Export, Locate Original and Try show <strong>Waiting for</strong> and the drive’s name. Leave it connected and the job carries on when it answers. Ejecting a drive ends waits for photos opened through a symbolic link or before you renamed the drive.</p>
         <p>If the project file is on the drive, reconnect it to open the project. The <a href="/features/project-wall/">Projects screen</a> still shows its picture and the name of the drive.</p>
         <p>If only the photos are on the drive, you can still browse and rate them using saved previews. Reconnect the drive to edit or export.</p>
         <p>If you’ve moved or renamed files, File → Find Originals… searches for the photos you’ve selected. flowstate compares what’s in the files, so new names don’t matter, and your edits stay attached.</p>

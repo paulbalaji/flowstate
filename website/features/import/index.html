@@ -53,9 +53,9 @@
     <section class="prose" id="add" aria-labelledby="add-title">
       <h2 id="add-title">Add or Copy</h2>
       <div>
-        <p><strong>Add</strong> leaves photos where they are. Use it for files already on the right drive. You can rate photos as they arrive. In 0.10.0, if you return to Import straight away, the photos you just added are unticked.</p>
+        <p><strong>Add</strong> leaves photos where they are. Use it for files already on the right drive. You can rate photos as they arrive. If you return to Import straight away, the photos you just added are unticked.</p>
         <p><strong>Copy</strong> is the default for cards and USB sticks. flowstate compares every copy with the original, skips files that are already there and keeps a RAW with its JPEG and XMP file. If two names clash, the new file gets a number.</p>
-        <p>In 0.10.0, large JPEGs open faster at Fit. Grid fills sooner with JPEGs and HEICs. It limits how many originals it reads ahead. With Copy, you can edit the first new photo while the others open. Second copy can start writing to the second drive while the first copy is still being checked. With Add, earlier shots may appear at the end of Grid. Choose Capture time again to sort them.</p>
+        <p>Since 0.10.0, large JPEGs open faster at Fit. Grid fills sooner with JPEGs and HEICs. It limits how many originals it reads ahead. With Copy, you can edit the first new photo while the others open. Second copy can start writing to the second drive while the first copy is still being checked. With Add, earlier shots may appear at the end of Grid. Choose Capture time again to sort them.</p>
         <p>During Add, a photo you open at Fit no longer waits behind a busy export. If a drive disconnects during Add, flowstate retries failed reads when the drive returns.</p>
         <p>Add doesn’t read edits that Lightroom saved in XMP files. <a href="/features/lightroom-import/">Import the Lightroom catalogue</a> for supported edits.</p>
       </div>
@@ -67,10 +67,18 @@
         <li><strong>A second copy</strong> Click Second copy… and choose another drive. That copy is checked against the card too.</li>
         <li><strong>Several photographers</strong> Click a photographer in Import and their folder is back. If only one of them has used this camera in the project before, the list says so. From 0.6.0, the project remembers the folder and whether to use a subfolder. You can filter by photographer later.</li>
         <li><strong>Free space</strong> Before you copy, check the destination in Import. From 0.6.0 you can compare the size of your selection with the free space on the drive. If the photos won’t fit, the copy won’t start.</li>
-        <li><strong>Photos you already have</strong> In 0.6.0, Import leaves photos already in the project unticked and shows which folder they’re in. Tick them if you want them in the new folder too.</li>
         <li><strong>Stopping early</strong> If you stop a copy, flowstate 0.6.0 tells you how many photos it copied but hasn’t added to the project yet. Import again to add them without making another copy.</li>
         <li><strong>New photos</strong> In 0.6.0 you can tick Track this folder when adding a folder. For a card or USB stick, use File → Track Folder… New photos wait for your review.</li>
       </ul>
+    </section>
+
+    <section class="beside" id="already" aria-labelledby="already-title">
+      <div>
+        <h2 id="already-title">What you already have</h2>
+        <p>Photos already in the project start without a tick. Since 0.11.0, a stack marks them and the ticks are easier to see.</p>
+        <p>To copy them to a new folder as well, tick them or click Select them.</p>
+      </div>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/import-ticks-tall.avif"><source type="image/avif" srcset="/photos/import-ticks.avif"><img src="/photos/import-ticks.jpg" loading="lazy" width="1600" height="510" alt="Twelve photos in Import. Six are ticked. The others are dimmed, with a stack beside the words In Glacier"></picture>
     </section>
 
     <section class="beside" id="photographers" aria-labelledby="photographers-title">
@@ -87,7 +95,7 @@
         <h2 id="time-title">When a camera clock is wrong</h2>
         <p>If two cameras were an hour apart, sorting by time mixes up the shoot. Select the photos from the camera with the wrong time, right-click and choose Adjust Capture Time…</p>
         <p>Enter the difference in minutes, or give one photo the right time and the others move with it. If you don’t know the difference, match two or more moments that both cameras caught.</p>
-        <p>Exported JPEGs and TIFFs carry the corrected time. From 0.11.0, <a href="/features/export/">RAW copies</a> will too.</p>
+        <p>Exported JPEGs and TIFFs carry the corrected time. Since 0.11.0, <a href="/features/export/#formats">RAW copies</a> do too.</p>
         <p id="originals">Your originals keep the time the camera wrote. To change it safely, flowstate would need a second copy of every file, repair after a crash and a separate Undo. It would be the only feature that could damage an original.</p>
       </div>
       <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/capture-time-tall.avif"><source type="image/avif" srcset="/photos/capture-time.avif"><img src="/photos/capture-time.jpg" data-card="none" loading="lazy" width="1500" height="1000" alt="Adjust Capture Time shifts three photos by 60 minutes without changing the originals"></picture>

@@ -71,11 +71,12 @@
       <h2 id="formats-title">Formats and files</h2>
       <ul>
         <li><strong>TIFF</strong> 16-bit with your edits, in ProPhoto RGB, Display P3 or sRGB.</li>
-        <li><strong>Original RAW and JPEG + RAW</strong> From 0.11.0, RAW copies carry the time you corrected. Your originals don’t change. If a copy keeps the camera’s time, Export tells you which one. Location data stays in the copy.</li>
-        <li><strong>Virtual copies</strong> In 0.10.0, export a RAW and its copies together, one after another. New JPEG and TIFF files can share the work of opening the RAW if Colour under Noise Reduction is the same and none has brush strokes.</li>
+        <li><strong>Original RAW and JPEG + RAW</strong> Since 0.11.0, RAW copies carry the time you corrected in <a href="/features/import/#time">Adjust Capture Time…</a> Your originals don’t change. If a copy couldn’t be corrected, Export tells you which one. Location data stays in the copy.</li>
+        <li><strong>Virtual copies</strong> Export a RAW and its copies together, one after another. New JPEG and TIFF files can share the work of opening the RAW if Colour under Noise Reduction is the same and none has brush strokes.</li>
         <li><strong>Long edge</strong> Set the size in pixels. flowstate doesn’t enlarge smaller photos.</li>
         <li><strong>Names</strong> Keep the original names or add a prefix and a number. You see an example as you type.</li>
-        <li><strong>If a file exists</strong> Skip it, add a number or replace it. flowstate asks before it replaces anything. Replace skips a moved or linked original if its contents still match the project.</li>
+        <li><strong>If a file exists</strong> Skip it, add a number or replace it. flowstate asks before it replaces anything. Replace skips a moved or linked original if its contents still match the project. If it can’t identify a RAW, it leaves the file alone.</li>
+        <li><strong>Finishing in Lightroom</strong> 0.10.0 was the last version with Include edits for Lightroom. Export a TIFF instead.</li>
         <li><strong>Private details</strong> JPEGs and TIFFs leave out location, camera details and Develop settings. You choose whether they include credit, copyright and keywords.</li>
       </ul>
     </section>
@@ -83,8 +84,8 @@
     <section class="prose" id="after" aria-labelledby="after-title">
       <h2 id="after-title">After the export</h2>
       <div>
-        <p>Export checks every folder in the project to protect your originals. It <a href="/features/projects/#drives">waits for a sleeping drive</a> even if you haven’t selected any photos on it.</p>
-        <p>You can keep editing while flowstate exports. The line under Export shows how far it is. Click Export to see more or to stop.</p>
+        <p>You can keep editing while flowstate exports. The line under Export shows how far it is. Click Export to see more or to stop. Each thumbnail shows its result, and an eye marks the photo you’re checking.</p>
+        <p>Since 0.11.0, Export can save new files while another drive in the project sleeps. If a file with the same name is there already, it may <a href="/features/projects/#drives">wait for that drive</a>. Before Replace overwrites anything, it checks every folder to protect your originals.</p>
         <p>Under After export, choose Finder or any app. It gets all finished JPEGs or TIFFs together. Check how that app saves, because it may change the files.</p>
         <p>To repeat an export with other photos, choose File → Export Again or press ⌥⇧⌘E. It uses the same folder, settings and app.</p>
       </div>

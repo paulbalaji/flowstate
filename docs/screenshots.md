@@ -146,9 +146,32 @@ The files ending in `-sketch.svg` are drawings. Say so under any picture of some
 Both use Golden Valley, National Park Service. The iPhone example illustrates the change with a test DNG made from the public JPEG, a sample tone curve and a brightness map. It is not a camera test.
 Capture Colour at Fit without edits for `start-090` and `start-0100`. For `drag-090`, add a linear gradient in 0.9.0 at −1 EV from 20% to 60% down the picture. For `drag-0100`, open a copy of that edited project in 0.10.0. Zoom to 100% for both. Capture the canvas while dragging Exposure at +0.65 EV. Enlarge 480 × 320 at (170, 240) from the 1524 × 1240 view to 1500 × 1000.
 
+### 0.11.0
+
+The four appearances come from full window captures at 2640 × 1660, with the twelve samples and one capture of each view per appearance.
+
+| File | Workspace | Crop |
+|---|---|---|
+| `dark-zoom`, `islands-zoom`, `shell-zoom`, `glow-zoom` | Golden Valley at 100% in Develop | None. A copy at 1320 wide. Phone 1100 × 1100 at (0, 0) |
+| `dark-library`, `islands-library`, `shell-library`, `glow-library` | Library with four photos selected and Grinnell current | The same |
+| `looks-row` | The four `zoom` captures | 642 × 1100 at (300, 0) of each in sRGB, side by side on #0e0e0e with 24 between them, resized to 1320 × 550 |
+| `export-results` | Export in Dark after a batch with one photo skipped | 1900 × 180 at (0, 1486). Phone the first 720 |
+| `import-ticks` | Import in Dark with six samples already in the project | 1600 × 510 at (420, 206). Phone the first 800 |
+| `limit-panel` | Golden Valley in Dark with a linear gradient, the overlay and **Limit to** on Brightness | 1240 × 840 at (1400, 68) |
+
+[limit_demo.zig](../Scripts/limit_demo.zig) draws the live **Limit to** demo. It uses [mask_range.zig](../Zig/mask_range.zig) from the app and its own copy of how [rgb_develop.zig](../Zig/rgb_develop.zig) lowers Exposure on a finished photo. If either changes, change the copy too and build the demo again:
+
+```sh
+.build/toolchain/bin/python-zig build-exe -target wasm32-freestanding -mcpu=generic -O ReleaseFast -fstrip \
+    -fno-entry -rdynamic --stack 4194304 --dep mask_range -Mroot=Scripts/limit_demo.zig \
+    -Mmask_range=Zig/mask_range.zig -femit-bin=website/demo/limit-to.wasm
+```
+
+`limit-demo-original` is Golden Valley at 1200 × 800 in sRGB and `limit-demo` shows the demo as it opens. `limit-original`, `limit-gradient` and `limit-brightness` are Many Glacier at 1500 × 1000, drawn by the same code at that size: a linear gradient from 10% to 80% down the picture, Exposure −1.6, then Brightness from 72 to 100.
+
 ### Pictures on the roadmap and releases pages
 
-Show one change per version at 12∶5, from a working build, at 1320 × 550. Leave the picture out while there is nothing real to show. Save the crop as a PNG outside the site and use `sips` as above. Keep both files below 120 KB and put their size in pixels on the image.
+Show one change per version at 12∶5, from a working build, at 1320 × 550. Leave the picture out while there is nothing real to show. Save the crop as a PNG outside the site and use `sips` as above. Keep both files below 120 KB and put their size in pixels on the image. Git ignores JPEGs so that private photos stay out. Add a new public one with `git add -f` and its full name.
 
 ## Preview and publish the website
 
