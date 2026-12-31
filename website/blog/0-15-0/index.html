@@ -93,60 +93,8 @@
       <div>
         <p>For most edits, 0.14.0 made a working copy of the whole photo and took each adjustment across all of it. For a 60 MP Leica Q3 RAW that copy alone needs 724 MB, before the finished picture.</p>
         <p>0.15.0 works on a strip of up to 256 rows. It reads the strip and the rows around it from the RAW, makes every adjustment, puts the strip into the finished picture and moves on. Some adjustments need to know the whole photo. flowstate measures it for them first.</p>
-        <figure class="raw-map">
-          <svg viewBox="0 0 480 474" role="img" aria-labelledby="strip-map strip-desc">
-            <title id="strip-map">How a full-size RAW export works in 0.14.0 and 0.15.0</title>
-            <desc id="strip-desc">For most edits, 0.14.0 made a working copy of the whole photo and took each adjustment across all of it before it wrote the finished picture. 0.15.0 measures the photo once, then makes every adjustment on one strip, places it in the finished picture and moves on to the next strip. A slider you move gets its turn between two strips.</desc>
-            <text class="head mid" x="112" y="20">0.14.0</text>
-            <text class="head mid" x="368" y="20">0.15.0</text>
-
-            <rect class="card" x="32" y="34" width="160" height="36" rx="7"/>
-            <text class="mid" x="112" y="57">RAW</text>
-            <path class="wire" d="M112 70v72"/>
-            <path class="tip" d="m112 150-6-10h12z"/>
-            <rect class="old" x="32" y="150" width="160" height="106"/>
-            <text class="on mid" x="112" y="198">Working copy of</text>
-            <text class="on mid" x="112" y="219">the whole photo</text>
-            <path class="wire" d="M192 234h22v-62h-12"/>
-            <path class="tip" d="m192 172 10-6v12z"/>
-            <text class="mid" x="112" y="282">Each adjustment covers</text>
-            <text class="mid" x="112" y="302">the whole photo in turn</text>
-            <path class="wire" d="M112 314v18"/>
-            <path class="tip" d="m112 340-6-10h12z"/>
-            <rect class="old" x="32" y="340" width="160" height="60"/>
-            <text class="on mid" x="112" y="375">Finished picture</text>
-            <path class="wire" d="M112 400v20"/>
-            <path class="tip" d="m112 428-6-10h12z"/>
-            <rect class="card" x="32" y="428" width="160" height="36" rx="7"/>
-            <text class="mid" x="112" y="451">JPEG or TIFF</text>
-
-            <rect class="card" x="288" y="34" width="160" height="36" rx="7"/>
-            <text class="mid" x="368" y="57">RAW</text>
-            <path class="wire" d="M368 70v10"/>
-            <path class="tip" d="m368 88-6-10h12z"/>
-            <rect class="card" x="288" y="88" width="160" height="36" rx="7"/>
-            <text class="mid" x="368" y="111">Measure the photo</text>
-            <path class="wire" d="M368 124v18"/>
-            <path class="tip" d="m368 150-6-10h12z"/>
-            <rect class="frame" x="288" y="150" width="160" height="106"/>
-            <rect class="near" x="288" y="180" width="160" height="46"/>
-            <rect class="new" x="288" y="188" width="160" height="30"/>
-            <text class="on mid" x="368" y="209">One strip</text>
-            <path class="wire" d="M448 203h22v42h-12"/>
-            <path class="tip" d="m448 245 10-6v12z"/>
-            <text class="mid" x="368" y="282">All adjustments at once,</text>
-            <text class="mid" x="368" y="302">then the next strip</text>
-            <path class="wire" d="M368 314v18"/>
-            <path class="tip" d="m368 340-6-10h12z"/>
-            <rect class="frame" x="288" y="340" width="160" height="60"/>
-            <rect class="old" x="288" y="340" width="160" height="22"/>
-            <rect class="new" x="288" y="362" width="160" height="12"/>
-            <text class="mid" x="368" y="392">Finished picture</text>
-            <path class="wire" d="M368 400v20"/>
-            <path class="tip" d="m368 428-6-10h12z"/>
-            <rect class="card" x="288" y="428" width="160" height="36" rx="7"/>
-            <text class="mid" x="368" y="451">JPEG or TIFF</text>
-          </svg>
+        <figure class="drag-map">
+          <picture><source media="(max-width: 40rem)" srcset="/photos/strip-map-tall.svg"><img src="/photos/strip-map.svg" loading="lazy" width="696" height="374" alt="For most edits, 0.14.0 made a working copy of the whole photo and took each adjustment across all of it before it wrote the finished picture. 0.15.0 measures the photo once, then makes every adjustment on one strip, places it in the finished picture and moves on to the next strip. A slider you move gets its turn between two strips."></picture>
           <figcaption>Dark red marks the rows around a strip that sharpening, Texture and other adjustments have to see. If you move a slider in Develop, flowstate finishes drawing it before it sends the next strip.</figcaption>
         </figure>
       </div>

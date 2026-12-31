@@ -158,70 +158,8 @@
         <p>Until now a RAW only opened if we knew the camera. 0.11.0 reads what the file says about its own sensor, so DNGs from other cameras and ARWs from more Sony cameras can open too.</p>
         <p>For cameras on <a href="/features/raw/#cameras">our list</a>, colour comes from a measured sensor or the calibration in the file. If a file has none we can use, flowstate estimates it, and Develop tells you. Metadata says when we haven’t checked the camera.</p>
       </div>
-      <figure class="raw-map">
-        <svg viewBox="0 0 480 606" role="img" aria-labelledby="map-title map-text">
-          <title id="map-title">How flowstate opens a RAW in 0.11.0</title>
-          <desc id="map-text">A DNG or ARW says what it knows about its sensor: colour pattern, black and white levels, white balance, crop and orientation. Its colour then comes from a measured sensor, from calibration in the file or, new in 0.11.0, from an average of measured sensors. All three lead to one picture in Develop and Export.</desc>
-          <defs>
-            <pattern id="map-sensor" width="28" height="28" patternUnits="userSpaceOnUse" x="26" y="60">
-              <path fill="#777" d="M1 1h12v12H1zM15 15h12v12H15z"/><path fill="#444" d="M15 1h12v12H15z"/><path fill="#aaa" d="M1 15h12v12H1z"/>
-            </pattern>
-            <linearGradient id="map-levels"><stop stop-color="#000"/><stop offset="1" stop-color="#fff"/></linearGradient>
-          </defs>
-          <path class="card" d="M8 24a8 8 0 0 1 8-8h84l28 28v136a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8z"/>
-          <path class="wire" d="M100 16v28h28"/>
-          <path fill="url(#map-sensor)" d="M26 60h84v84H26z"/>
-          <text class="head mid" x="68" y="173">RAW</text>
-          <text class="mid" x="68" y="212">DNG or ARW</text>
-          <path class="wire" d="M128 102h34"/><path class="tip" d="m170 102-10-6v12z"/>
-
-          <text class="head" x="184" y="34">What the file says</text>
-          <path fill="#777" d="M184 53h11v11h-11zM195 64h11v11h-11zM206 53h11v11h-11zM217 64h11v11h-11z"/>
-          <path fill="#444" d="M195 53h11v11h-11zM217 53h11v11h-11zM184 64h11v11h-11zM206 64h11v11h-11z"/>
-          <text x="242" y="70">Sensor pattern</text>
-          <path fill="url(#map-levels)" stroke="#555" d="M184.500 89.500h43v21h-43z"/>
-          <text x="242" y="106">Black and white levels</text>
-          <circle cx="206" cy="136" r="11.500" fill="#eee"/><path fill="#666" d="M206 124.500a11.500 11.500 0 0 1 0 23z"/>
-          <text x="242" y="142">White balance</text>
-          <path class="frame" d="M184.500 161.500h43v23h-43z"/><path fill="#777" d="m193.500 168 26-3 2 14-26 3z"/>
-          <text x="242" y="178">Crop and orientation</text>
-
-          <path class="wire" d="M240 200v22"/>
-          <text class="head mid" x="240" y="246">Where the colour comes from</text>
-          <path class="wire" d="M240 258v14M75 288v-16h330v16M240 272v16"/>
-
-          <rect class="card" x="1" y="288" width="148" height="112" rx="8"/>
-          <text class="head mid" x="75" y="317">Measured</text>
-          <text class="mid" x="75" y="343">Canon, Nikon</text>
-          <text class="mid" x="75" y="363">and Sony cameras</text>
-          <text class="mid" x="75" y="383">on our list</text>
-          <rect class="card" x="166" y="288" width="148" height="112" rx="8"/>
-          <text class="head mid" x="240" y="317">In the DNG</text>
-          <text class="mid" x="240" y="343">Calibration</text>
-          <text class="mid" x="240" y="363">saved in the file</text>
-          <rect class="new" x="331" y="288" width="148" height="112" rx="8"/>
-          <text class="head mid on" x="405" y="317">Estimated</text>
-          <text class="mid on" x="405" y="343">Average of</text>
-          <text class="mid on" x="405" y="363">measured sensors</text>
-          <text class="mid on" x="405" y="383">New</text>
-
-          <path class="wire" d="M75 400v22h165v14M240 400v36"/>
-          <path class="wire red" d="M405 400v22H242"/>
-          <path class="tip" d="m240 446-6-10h12z"/>
-
-          <path class="frame" d="M158 450h164v110H158z"/>
-          <path fill="#262626" d="M162 454h156v102H162z"/>
-          <path fill="#555" d="m162 530 40-48 24 26 26-38 66 74v12H162z"/>
-          <path fill="#8a8a8a" d="m202 482 12 13-8 10-12-13zM252 470l16 18-14 12-14-12z"/>
-          <path fill="#3a3a3a" d="M162 540q70-18 156 4v12H162z"/>
-          <text class="mid" x="75" y="488">Metadata says</text>
-          <text class="mid" x="75" y="508">if we haven’t</text>
-          <text class="mid" x="75" y="528">checked a camera</text>
-          <text class="mid" x="405" y="488">Develop says</text>
-          <text class="mid" x="405" y="508">when colour is</text>
-          <text class="mid" x="405" y="528">estimated</text>
-          <text class="head mid" x="240" y="592">One picture in Develop and Export</text>
-        </svg>
+      <figure class="drag-map">
+        <picture><source media="(max-width: 40rem)" srcset="/photos/format-map-tall.svg"><img src="/photos/format-map.svg" loading="lazy" width="696" height="532" alt="A DNG or ARW says what it knows about its sensor: colour pattern, black and white levels, white balance, crop and orientation. Its colour then comes from a measured sensor, from calibration in the file or, new in 0.11.0, from an average of measured sensors. All three lead to one picture in Develop and Export."></picture>
         <figcaption>In 0.10.0, only RAWs from seven cameras could start down this path. If the pixels are missing or unclear, flowstate doesn’t open the RAW and says why.</figcaption>
       </figure>
     </section>

@@ -121,22 +121,8 @@
       <div>
         <p>Wait until Copy finishes. A photo appears in Grid once flowstate has checked its files against the card in each folder you chose. A RAW waits for its matching JPEG and XMP if you selected those too.</p>
         <p>If you stop early or a drive disconnects, the report tells you how many photos made it into the project and which checked copies are still waiting. Run Copy again to finish. You keep your edits, even if you swap the drives around. If you stopped halfway through adding a RAW and JPEG pair, choose the original folder to keep the files together. If that folder is gone or the filename is taken, the other file can come in as a separate photo.</p>
-        <figure class="raw-map">
-          <svg viewBox="0 0 480 246" role="img" aria-labelledby="copy-map copy-desc">
-            <title id="copy-map">Copy with a second drive</title>
-            <desc id="copy-desc">Both drives check the first photo against the card. You can rate that photo in Grid while the next one copies.</desc>
-            <rect class="card" x="130" y="6" width="220" height="44" rx="7"/>
-            <text class="head mid" x="240" y="34">First photo on the card</text>
-            <path class="wire" d="M240 50v20H116v18M240 70h124v18"/>
-            <rect class="card" x="6" y="88" width="220" height="48" rx="7"/>
-            <rect class="card" x="254" y="88" width="220" height="48" rx="7"/>
-            <text class="mid" x="116" y="118">Check the first copy</text>
-            <text class="mid" x="364" y="118">Check the second copy</text>
-            <path class="wire" d="M116 136v20h248v-20M240 156v16"/>
-            <path class="tip" d="m240 180-6-10h12z"/>
-            <text class="head mid" x="240" y="204">Rate the first photo in Grid</text>
-            <text class="mid" x="240" y="230">Copy continues with the rest</text>
-          </svg>
+        <figure class="drag-map">
+          <picture><source media="(max-width: 40rem)" srcset="/photos/copy-map-tall.svg"><img src="/photos/copy-map.svg" loading="lazy" width="696" height="218" alt="Both drives check the first photo against the card. You can rate that photo in Grid while the next one copies."></picture>
         <figcaption>Copy with a second drive.</figcaption>
       </figure>
       </div>
