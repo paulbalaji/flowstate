@@ -72,8 +72,8 @@ pub fn main(init: std.process.Init) !void {
     const pixels = try allocator.alloc([3]u16, cr2.active_width * cr2.active_height);
     defer allocator.free(pixels);
     const rows = sensor[cr2.top * cr2.sensor_width ..];
-    const black = if (mono)
-        try frame.developMono(detail, allocator, rows, cr2.sensor_width, cr2.left, pixels, input.neutral)
+    const levels: frame.Levels = if (mono)
+        .{ .black = try frame.developMono(detail, allocator, rows, cr2.sensor_width, cr2.left, pixels, input.neutral) }
     else
         try frame.develop(rows, cr2.sensor_width, cr2.left, pixels, input.neutral, relative);
     const meta = try std.json.Stringify.valueAlloc(arena, .{
@@ -86,8 +86,8 @@ pub fn main(init: std.process.Init) !void {
         .left = cr2.left,
         .top = cr2.top,
         .crop = [4]usize{ cr2.crop_x, cr2.crop_y, cr2.width, cr2.height },
-        .black = black,
-        .white = cr2.white,
+        .black = levels.black,
+        .white = levels.white,
         .neutral = input.neutral,
         .iso = input.iso,
         .rawCount = @as(u8, if (input.dual) 2 else 1),

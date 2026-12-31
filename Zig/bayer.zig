@@ -98,9 +98,9 @@ pub fn gr3EdgeGreen(raw: []const u16, width: usize, height: usize, output: [][3]
 }
 
 /// The 5D IV probe subtracts plane differences before interpolation.
-pub fn canon5d4(black: u16, relative: bool, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
+pub fn canon5d4(black: u16, white: u16, relative: bool, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
     // A shadow can reach zero at high gain or during phase alignment.
-    return interpolate(.{ .black = black, .relative = relative, .allow_zero = true }, raw, width, height, output, neutral, .{});
+    return interpolate(.{ .black = black, .white = white, .relative = relative, .allow_zero = true }, raw, width, height, output, neutral, .{});
 }
 
 /// Controlled EOS R6 Mark III. The caller clips the mosaic at

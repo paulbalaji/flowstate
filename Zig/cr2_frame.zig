@@ -3,6 +3,7 @@
 const std = @import("std");
 const noise = @import("cr2_noise.zig");
 const bayer = @import("bayer.zig");
+const clip = @import("raw_clip.zig");
 const Camera = [3]u16;
 const white = 16383;
 
@@ -88,34 +89,39 @@ fn blendBlue(full: Camera, reduced: Camera) Camera {
     return result;
 }
 
-pub fn develop(raw: []u16, stride: usize, left: usize, rgb: []Camera, neutral: [3]f64, relative: bool) ![4]u16 {
+pub const Levels = struct { black: [4]u16, white: u16 = white };
+
+pub fn develop(raw: []u16, stride: usize, left: usize, rgb: []Camera, neutral: [3]f64, relative: bool) !Levels {
     try validate(raw, stride, left);
     const width = stride - left;
     const height = raw.len / stride;
     const black = try blackLevels(raw, stride, left);
     const common = std.mem.min(u16, &black);
+    const limit = clip.level(.{ .raw = raw, .stride = stride, .first = left, .width = width, .height = height }, common, white);
     // Compact the active area forward. Keep the common pedestal until
     // the Bayer kernel has reconstructed the missing neighbours.
     for (0..height) |y| {
         for (0..width) |x| {
             const value = raw[y * stride + left + x];
             if (value > white) return error.InvalidSample;
-            // All native white sites must trigger the clipped-centre
-            // fallback even when their optical black is one code higher.
-            raw[y * width + x] = if (value == white) white else value -| (black[plane(x, y)] - common);
+            // All blown sites must trigger the clipped-centre fallback
+            // even when their optical black is one code higher.
+            raw[y * width + x] = if (value >= limit) limit else value -| (black[plane(x, y)] - common);
         }
     }
     const active = raw[0 .. width * height];
-    try interpolate(active, width, height, rgb, neutral, black, relative);
-    return black;
+    const levels = Levels{ .black = black, .white = limit };
+    try interpolate(active, width, height, rgb, neutral, levels, relative);
+    return levels;
 }
 
 /// The primary mosaic is already compacted and aligned to a common pedestal.
 /// A second reconstruction can reuse those samples without decoding again.
-pub fn interpolate(active: []const u16, width: usize, height: usize, rgb: []Camera, neutral: [3]f64, black: [4]u16, relative: bool) !void {
+pub fn interpolate(active: []const u16, width: usize, height: usize, rgb: []Camera, neutral: [3]f64, levels: Levels, relative: bool) !void {
+    const black = levels.black;
     const common = try noise.commonBlack(black);
-    try bayer.canon5d4(common, relative, active, width, height, rgb, neutral);
-    bayer.restore(active, rgb, width, .{ black[0], black[1], black[3], black[2] }, white, null);
+    try bayer.canon5d4(common, levels.white, relative, active, width, height, rgb, neutral);
+    bayer.restore(active, rgb, width, .{ black[0], black[1], black[3], black[2] }, levels.white, null);
 }
 
 test "masked RGBG averages ignore the guard columns and preserve both green planes" {
@@ -129,8 +135,8 @@ test "masked RGBG averages ignore the guard columns and preserve both green plan
     inline for (.{ false, true }) |relative| {
         var raw = fixture;
         var rgb: [width * 2]Camera = undefined;
-        const black = try develop(&raw, stride, left, &rgb, .{ 0.5, 1, 0.75 }, relative);
-        try std.testing.expectEqual([4]u16{ 512, 511, 511, 512 }, black);
+        const levels = try develop(&raw, stride, left, &rgb, .{ 0.5, 1, 0.75 }, relative);
+        try std.testing.expectEqual(Levels{ .black = .{ 512, 511, 511, 512 } }, levels);
         for (rgb, [_]u16{ 4, 4, 65530, 65535, 4, 4, 65530, 65535 }, 0..) |pixel, code, i| {
             try std.testing.expectEqual(code, pixel[(i % 2) + (i / width)]);
         }
@@ -173,7 +179,7 @@ fn checkClipped(comptime common: comptime_int, comptime pos: usize, comptime cha
         var rows = native;
         var expected: [width * width]Camera = undefined;
         var actual: [width * width]Camera = undefined;
-        try bayer.canon5d4(common, relative, &aligned, width, width, &expected, neutral);
+        try bayer.canon5d4(common, white, relative, &aligned, width, width, &expected, neutral);
         _ = try develop(&rows, stride, left, &actual, neutral, relative);
         try std.testing.expectEqual(@as(u16, white), rows[centre]);
         try std.testing.expectEqual(@as(u16, 65530), actual[centre][channel]);
@@ -194,8 +200,8 @@ test "low pedestal maps native white through both measured black levels" {
     const neutral = [3]f64{ 0.5, 1, 0.75 };
     var rgb: [8]Camera = undefined;
     try std.testing.expectError(error.ExpectedHighPedestal, developMono(true, std.testing.allocator, &rows, 12, 8, &rgb, neutral));
-    const black = try develop(&rows, 12, 8, &rgb, neutral, false);
-    try std.testing.expectEqual([4]u16{ 510, 510, 511, 510 }, black);
+    const levels = try develop(&rows, 12, 8, &rgb, neutral, false);
+    try std.testing.expectEqual(Levels{ .black = .{ 510, 510, 511, 510 } }, levels);
     for (rgb, [_]u16{ 65535, 65535, 0, 0, 65535, 65530, 0, 0 }, 0..) |pixel, code, i|
         try std.testing.expectEqual(code, pixel[i % 2 + i / 4]);
 }
@@ -208,8 +214,8 @@ test "the high pedestal rescales all channels and preserves clipped blue" {
     inline for (.{ false, true }) |relative| {
         var raw = fixture;
         var rgb: [8]Camera = undefined;
-        const black = try develop(&raw, 12, 8, &rgb, .{ 0.5, 1, 0.75 }, relative);
-        try std.testing.expectEqual([4]u16{ 2047, 2047, 2048, 2047 }, black);
+        const levels = try develop(&raw, 12, 8, &rgb, .{ 0.5, 1, 0.75 }, relative);
+        try std.testing.expectEqual(Levels{ .black = .{ 2047, 2047, 2048, 2047 } }, levels);
         for (rgb, [_]u16{ 0, 4, 32767, 65535, 0, 4, 65535, 65530 }, 0..) |pixel, code, i| {
             try std.testing.expectEqual(code, pixel[i % 2 + i / 4]);
         }
@@ -253,8 +259,8 @@ test "uniform 2048 pedestal uses the measured range on each plane" {
     inline for (.{ false, true }) |relative| {
         var raw = fixture;
         var rgb: [8]Camera = undefined;
-        const black = try develop(&raw, 12, 8, &rgb, .{ 0.5, 1, 0.75 }, relative);
-        try std.testing.expectEqual([4]u16{ 2048, 2048, 2048, 2048 }, black);
+        const levels = try develop(&raw, 12, 8, &rgb, .{ 0.5, 1, 0.75 }, relative);
+        try std.testing.expectEqual(Levels{ .black = .{ 2048, 2048, 2048, 2048 } }, levels);
         for (rgb, [_]u16{ 0, 0, 4, 32765, 32769, 65530, 65535, 4 }, 0..) |pixel, code, i|
             try std.testing.expectEqual(code, pixel[(i % 2) + (i / 4)]);
     }
@@ -322,4 +328,22 @@ test "a black clipped site survives pedestal alignment on the primary mosaic" {
     var rgb: [16]Camera = undefined;
     _ = try develop(&raw, 12, 8, &rgb, .{ 1, 1, 1 }, false);
     try std.testing.expectEqual(@as(u16, 0), rgb[0][0]);
+}
+
+test "a blown area below the last code reaches white in every channel" {
+    const left = 8;
+    const width = 64;
+    const stride = left + width;
+    var raw: [stride * width]u16 = @splat(2048);
+    for (0..width) |y| for (0..width) |x| {
+        const blown = x >= 16 and x < 48 and y >= 16 and y < 48;
+        raw[y * stride + left + x] = if (blown) 13422 else @intCast(3000 + 37 * x + 29 * y);
+    };
+    // A defective site can lie above the pile.
+    raw[30 * stride + left + 31] = 13793;
+    var rgb: [width * width]Camera = undefined;
+    const levels = try develop(&raw, stride, left, &rgb, .{ 0.5, 1, 0.75 }, false);
+    try std.testing.expectEqual(13422, levels.white);
+    for (20..44) |y| for (20..44) |x|
+        try std.testing.expectEqual(Camera{ 65535, 65535, 65535 }, rgb[y * width + x]);
 }
