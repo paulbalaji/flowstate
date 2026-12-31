@@ -31,7 +31,8 @@ func turningRAW(yaw: Double, pitch: Double = 0, scene: UInt64 = 1) throws -> Dat
 }
 
 /// The same RAW with what a camera writes about a shot. The directory moves behind the pixels.
-private func shot(_ raw: Data, shutter: UInt32, time: String) -> Data {
+/// A `shared` time belongs to two entries, so nobody can change just one of them.
+private func shot(_ raw: Data, shutter: UInt32, time: String, shared: Bool = false) -> Data {
     func bytes<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
     func number(_ at: Int, _ size: Int) -> Int { raw[at..<at + size].reversed().reduce(0) { $0 << 8 | Int($1) } }
     func entry(_ tag: UInt16, _ type: UInt16, _ count: Int, _ value: Data) -> Data {
@@ -42,8 +43,9 @@ private func shot(_ raw: Data, shutter: UInt32, time: String) -> Data {
         defer { file.append(data) }
         return bytes(UInt32(file.count))
     }
+    let taken = keep(Data((time + "\0").utf8))
     let entries = [entry(33434, 5, 1, keep(bytes(UInt32(1)) + bytes(shutter))), entry(33437, 5, 1, keep(bytes(UInt32(8)) + bytes(UInt32(1)))),
-                   entry(34855, 3, 1, bytes(UInt16(200))), entry(36867, 2, 20, keep(Data((time + "\0").utf8)))]
+                   entry(34855, 3, 1, bytes(UInt16(200))), entry(36867, 2, 20, taken)] + (shared ? [entry(36868, 2, 20, taken)] : [])
     let block = entry(34665, 4, 1, keep(bytes(UInt16(entries.count)) + entries.reduce(Data(), +) + Data(count: 4)))
     let start = number(4, 4) + 2, all = (0..<number(start - 2, 2)).map { raw.subdata(in: start + 12 * $0..<start + 12 * $0 + 12) }
     let after = all.firstIndex { Int($0[0]) | Int($0[1]) << 8 > 34665 } ?? all.count
@@ -53,7 +55,8 @@ private func shot(_ raw: Data, shutter: UInt32, time: String) -> Data {
 }
 
 enum PanoramaRun: String {
-    case merge = "Panorama", trouble = "Panorama trouble", stops = "Panorama stops", limits = "Panorama limits", afterwards = "Panorama afterwards"
+    case merge = "Panorama", trouble = "Panorama trouble", stops = "Panorama stops", limits = "Panorama limits"
+    case afterwards = "Panorama afterwards", time = "Panorama time"
 }
 
 /// PANORAMA_PHOTOS and PANORAMA_PICTURES try real photos and keep what the window shows.
@@ -67,8 +70,12 @@ enum PanoramaRun: String {
     _ = list.opened(project.file, identity: ProjectIdentity(at: project.file), bookmark: nil)
     for i in 0..<3 {
         var raw = try turningRAW(yaw: Double(i) * 0.5, pitch: i == 1 ? 0.03 : 0)
-        if run == .limits { raw = shot(raw, shutter: i == 1 ? 250 : 200, time: "2026:05:01 10:00:0\(i)") }
+        if run == .limits || run == .time { raw = shot(raw, shutter: i == 1 ? 250 : 200, time: "2026:05:01 10:00:0\(i)") }
         try raw.write(to: shoot.appending(path: "turn-\(i).dng"))
+    }
+    for i in 0..<2 where run == .time {
+        try shot(turningRAW(yaw: Double(i) * 0.5, scene: 7), shutter: 200, time: "2026:05:01 12:00:0\(i)", shared: true)
+            .write(to: shoot.appending(path: "fixed-\(i).dng"))
     }
     if run == .trouble {
         try turningRAW(yaw: 0.2, scene: 7).write(to: shoot.appending(path: "other.dng"))
@@ -181,6 +188,7 @@ enum PanoramaRun: String {
     case .stops: try stopEverywhere(shoot)
     case .limits: try meetLimits(shoot)
     case .afterwards: try editAndExport(shoot)
+    case .time: try correctTimes(shoot)
     }
 }
 
@@ -574,5 +582,74 @@ enum PanoramaRun: String {
         guard stage.spoken.texts.contains(where: { $0.hasPrefix("3 photos · ") }) else { throw Failure("A virtual copy counts twice: \(stage.spoken.texts)") }
         try stage.key(53, "\u{1b}")
         try waitFor("Escape left the window open") { lib.sheet == nil }
+    }
+}
+
+@MainActor private func correctTimes(_ shoot: PanoramaShoot) throws {
+    let stage = shoot.stage, lib = shoot.lib, raws = ["turn-0.dng", "turn-1.dng", "turn-2.dng"], name = "turn-0-Panorama.dng"
+    let originals = try raws.map { try Data(contentsOf: shoot.folder.appending(path: $0)) }, corrected = "2026:05:01 11:00:00"
+    /// Adds the 60 minutes that Adjust Capture Time suggests.
+    func adjust(_ names: [String]) throws {
+        try shoot.pick(names)
+        let before = try names.map { try shoot.photo($0).displayCapture }
+        guard let shown = lib.active?.displayCapture else { throw Failure("No active photo") }
+        try stage.click(CaptureLabel.text(shown))
+        try waitFor("Adjust Capture Time did not open") { lib.sheet == .time && stage.spoken.contains("Save") }
+        try stage.click("Save")
+        try waitFor("The times of \(names) did not change") { try lib.sheet == nil && zip(names, before).allSatisfy { try shoot.photo($0).displayCapture != $1 } }
+    }
+    func check(_ step: String, _ photos: [Photo]) throws {
+        let file = shoot.folder.appending(path: name)
+        let read = try shoot.finished("Cannot read the panorama") { [lib] in try await lib.viewer.ingest(file).capture }
+        let tags = CGImageSourceCreateWithURL(file as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }
+        let said = (tags?[kCGImagePropertyExifDictionary] as? [CFString: Any])?[kCGImagePropertyExifDateTimeOriginal] as? String
+        let shown = photos.first { $0.name == name }?.displayCapture
+        guard shown == corrected, read == corrected, said == corrected else {
+            throw Failure("\(step): Library says \(shown ?? "nothing"), the file \(read) and \(said ?? "nothing")")
+        }
+        menuStep("\(step): \(corrected)")
+    }
+
+    try adjust(raws)
+    guard try raws.map({ try shoot.photo($0).displayCapture }) == ["2026:05:01 11:00:00", "2026:05:01 11:00:01", "2026:05:01 11:00:02"] else { throw Failure("The clock moved by something else") }
+    try shoot.preview(raws)
+    try shoot.merge()
+    try check("Merge", lib.photos)
+    guard lib.status == "Saved \(name)", stage.spoken.contains("1 May 2026, 11:00:00") else { throw Failure("Library says \(lib.status), \(stage.spoken.texts)") }
+    try check("Restart", Library(project: lib.project.afterSaves()).photos)
+
+    // Another app changes what the file says about itself.
+    let panorama = try shoot.photo(name)
+    var bytes = try Data(contentsOf: panorama.url)
+    guard let software = bytes.prefix(4096).range(of: Data("flowstate\0".utf8)) else { throw Failure("No software name in the panorama") }
+    bytes.replaceSubrange(software, with: Data("elsewhere\0".utf8))
+    try bytes.write(to: panorama.url, options: .atomic)
+    try shoot.menu("Check Originals")
+    try waitFor("Check Originals did not accept the panorama: \(lib.originalIssues)") { try !lib.checkingOriginals && shoot.photo(name).digest != panorama.digest }
+    try check("Check Originals", lib.photos)
+    try check("Restart after Check Originals", Library(project: lib.project.afterSaves()).photos)
+
+    // A turned copy with an earlier time doesn't replace its photo.
+    try shoot.pick([raws[0]])
+    try shoot.menu("Create Virtual Copy")
+    guard let copy = lib.active, copy.virtualCopy != nil else { throw Failure("No virtual copy") }
+    lib.change([copy.id]) { $0.edits.turns = 1; TimeCorrection.shift(seconds: -7200).apply(to: &$0) }
+    guard let now = lib.active, now.displayCapture < corrected, now.edits.turns == 1 else { throw Failure("The copy did not change") }
+    _ = lib.select(Set(lib.photos.filter { raws.contains($0.name) }.map(\.id)))
+    try nextTurn("The menu follows the selection")
+    try shoot.menu("Merge to Panorama…")
+    try waitFor("No preview with a virtual copy: \(stage.spoken.texts)") { stage.spoken.contains("Preview of the panorama") }
+    try shoot.merge()
+    let second = try shoot.photo("turn-0-Panorama-2.dng")
+    guard second.width > second.height, second.capture == corrected else { throw Failure("With a virtual copy: \(second.width) × \(second.height), \(second.capture)") }
+    guard try raws.map({ try Data(contentsOf: shoot.folder.appending(path: $0)) }) == originals else { throw Failure("An original changed") }
+
+    // A file that keeps its time in an odd way can't be corrected, and nobody hides that.
+    let odd = ["fixed-0.dng", "fixed-1.dng"]
+    try adjust(odd)
+    try shoot.preview(odd)
+    try shoot.merge()
+    guard lib.status == "Saved fixed-0-Panorama.dng. Couldn’t update the capture time.", try shoot.photo("fixed-0-Panorama.dng").capture == "2026:05:01 12:00:00" else {
+        throw Failure("A time that can’t change says \(lib.error ?? lib.status)")
     }
 }

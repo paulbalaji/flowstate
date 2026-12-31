@@ -422,6 +422,7 @@ private let longerChecks = [
     check("Cancel and Stop end a panorama at any moment, and other apps don’t") { try checkPanoramas(root, .stops) }
     check("A panorama that is too large is refused before a photo is read, and two can merge at once") { try checkPanoramas(root, .limits) }
     check("A panorama takes edits like its photos and survives Check Originals and Try Again") { try checkPanoramas(root, .afterwards) }
+    check("A panorama keeps the time that Library shows for its first photo") { try checkPanoramas(root, .time) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
     check("Transform keeps each recipient’s crop through versions, turns, Auto Sync and import") { try checkAppMenu(root, transform: .versions) }

@@ -2774,7 +2774,8 @@ final class Library {
             let batch = try await ImportBatch(engine: worker, destination: nil, photographer: panorama.photos[0].photographer, library: photos)
             try await addReferences([file], batch: batch) { false }
             guard generation == jobGeneration, let place = model.find(PathKey(file.path)) else { return }
-            if error == nil { status = "Saved \(file.lastPathComponent)" }
+            let dated = photos[place].capture == panorama.photos[0].displayCapture
+            if error == nil { status = "Saved \(file.lastPathComponent)" + (dated ? "" : ". Couldn’t update the capture time.") }
             if revision == selectionRevision, model.find(photos[place].id, visible: true) != nil { select(photos[place]) }
         }
     }

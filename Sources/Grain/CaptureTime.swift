@@ -196,30 +196,38 @@ extension Photo {
         }
     }
 
-    // Only called on the exclusive temporary file, never on a source URL.
-    // Keep the verified original in memory until the copy passes readback.
-    func writeCorrectedRAW(in file: FileHandle, original: Data) throws -> Data? {
+    /// What the time in a new file made from this photo's verified original has to become.
+    enum NewTime {
+        /// The original with the time that Library shows. Every other byte is the same.
+        case corrected(Data)
+        case right, missing, refused
+    }
+
+    func newTime(_ original: Data) -> NewTime {
+        // Locate may have reconnected a previously corrected copy. Reset
+        // then needs a change too, but repeating the same correction doesn’t.
+        if let time = Self.rawCapture(original) {
+            if !hasRawClock || time == displayCapture { return .right }
+        } else if dngDigest != nil, hasRawClock, Self.rawTime(original)[kCGImagePropertyExifDateTimeOriginal] == nil {
+            // A metadata rewrite removed the field. There is no date to overwrite.
+            return .missing
+        } else if correctedCapture == nil { return .right }
+        return corrected(original).map(NewTime.corrected) ?? .refused
+    }
+
+    private func corrected(_ original: Data) -> Data? {
         var target = displayCapture
-        let fields = Self.clockFields(original)
-        guard !fields.isEmpty, target.withUTF8({ sg_capture_valid($0.baseAddress, $0.count) }) else { return nil }
-        try file.write(contentsOf: original)
-        let correction = Data(target.utf8)
-        for field in fields {
-            try file.seek(toOffset: UInt64(field.offset))
-            try file.write(contentsOf: correction)
-        }
-        try Imaging.flush(file.fileDescriptor)
-        try file.seek(toOffset: 0)
-        let copy = try Imaging.readFile(file, limit: original.count)
-        guard copy.count == original.count else { return nil }
+        let fields = Self.clockFields(original), count = original.count
+        guard !fields.isEmpty, let pages = try? Imaging.allocatePages(count) else { return nil }
+        let copy = Data(bytesNoCopy: pages, count: count, deallocator: .unmap)
         let verified = original.withUnsafeBytes { source in
-            copy.withUnsafeBytes { result in
-                target.withUTF8 { time in
-                    fields.withUnsafeBufferPointer { ranges in
-                        sg_capture_verified(source.bindMemory(to: UInt8.self).baseAddress,
-                                            result.bindMemory(to: UInt8.self).baseAddress, result.count,
-                                            ranges.baseAddress, ranges.count, time.baseAddress, time.count)
-                    }
+            pages.copyMemory(from: source.baseAddress!, byteCount: count)
+            return target.withUTF8 { time in
+                guard sg_capture_valid(time.baseAddress, time.count) else { return false }
+                for field in fields { (pages + field.offset).copyMemory(from: time.baseAddress!, byteCount: time.count) }
+                return fields.withUnsafeBufferPointer { ranges in
+                    sg_capture_verified(source.bindMemory(to: UInt8.self).baseAddress, pages.assumingMemoryBound(to: UInt8.self), count,
+                                        ranges.baseAddress, ranges.count, time.baseAddress, time.count)
                 }
             }
         }

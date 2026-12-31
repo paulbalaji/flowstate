@@ -459,21 +459,19 @@ package struct DeliveryReport: Sendable {
         guard !data.isEmpty else { throw Failure("The exported file is empty.") }
         var digest = SHA256.hash(data: data)
         var expected = PreviewKey.hex(digest)
-        var correcting = false
-        var missingTime = false
+        var unchangedTime: String?
         if output.kind == .original {
             guard output.source.matchesAcceptedBytes(data, hash: expected) else { throw Failure.changedOriginal }
             Imaging.recordBaseline(output.source, data)
-            // Locate may have reconnected a previously corrected copy. Reset
-            // then needs a write too, but repeating the same correction doesn’t.
-            if let time = Photo.rawCapture(data) {
-                correcting = output.source.hasRawClock && time != output.source.displayCapture
-            } else if output.source.dngDigest != nil, output.source.hasRawClock,
-                      Photo.rawTime(data)[kCGImagePropertyExifDateTimeOriginal] == nil {
-                // A metadata rewrite removed the field. There is no date to overwrite.
-                missingTime = true
-            } else {
-                correcting = output.source.correctedCapture != nil
+            switch output.source.newTime(data) {
+            case .right: break
+            case .missing: unchangedTime = "No capture time. Copied unchanged."
+            case .refused: unchangedTime = "Couldn’t update the capture time. Copied unchanged."
+            case .corrected(let copy):
+                // The journal and replacement checks must describe the published bytes.
+                data = copy
+                digest = SHA256.hash(data: data)
+                expected = PreviewKey.hex(digest)
             }
         }
         try Task.checkCancellation()
@@ -494,24 +492,10 @@ package struct DeliveryReport: Sendable {
             }
             try? file.close()
         }
-        let corrected: Bool
-        if correcting, let copy = try? output.source.writeCorrectedRAW(in: file, original: data) {
-            // The journal and replacement checks must describe the published bytes.
-            digest = SHA256.hash(data: copy)
-            expected = PreviewKey.hex(digest)
-            corrected = true
-        } else {
-            try Task.checkCancellation()
-            if correcting {
-                try file.truncate(atOffset: 0)
-                try file.seek(toOffset: 0)
-            }
-            try file.write(contentsOf: data)
-            try Imaging.flush(fd)
-            try file.seek(toOffset: 0)
-            guard try Imaging.digest(file) == expected else { throw Failure("File changed during export.") }
-            corrected = false
-        }
+        try file.write(contentsOf: data)
+        try Imaging.flush(fd)
+        try file.seek(toOffset: 0)
+        guard try Imaging.digest(file) == expected else { throw Failure("File changed during export.") }
         // Allocating the first cluster can change the file number on a card.
         guard fstat(fd, &info) == 0, let stamp = try FileStamp(temporary),
               stamp.identity == .init(device: info.st_dev, inode: info.st_ino) else {
@@ -558,8 +542,7 @@ package struct DeliveryReport: Sendable {
         if case .kept = previous { retainedPrevious = true }
         replaced[url] = previous?.note
         if output.kind != .original { renderedFile = RenderedFile(url, stamp: published, digest: expected) }
-        if missingTime { warnings.append(Notice(output.name, "No capture time. Copied unchanged.")) }
-        if correcting && !corrected { warnings.append(Notice(output.name, "Couldn’t update the capture time. Copied unchanged.")) }
+        if let unchangedTime { warnings.append(Notice(output.name, unchangedTime)) }
         if output.kind == .jpeg { skippedRaw = output.skippedRaw }
         written.append(url)
         exported.append(output.kind)

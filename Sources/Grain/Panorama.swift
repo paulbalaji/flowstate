@@ -220,9 +220,12 @@ extension Imaging {
             for (index, photo) in panorama.photos.enumerated() {
                 try Task.checkCancellation()
                 try await withPhoto(photo, .importing) {
-                    let original = try await Self.verifiedOriginal(photo)
+                    var original = try await Self.verifiedOriginal(photo)
                     try Task.checkCancellation()
-                    try panorama.write(EngineFrame(original), at: index, original: original, to: fd)
+                    let frame = try EngineFrame(original)
+                    // The panorama copies its time from here.
+                    if index == 0, case .corrected(let copy) = photo.newTime(original) { original = copy }
+                    try panorama.write(frame, at: index, original: original, to: fd)
                 }
             }
             try Self.flush(fd)
