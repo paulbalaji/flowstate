@@ -304,6 +304,7 @@ enum PanoramaRun: String {
         try shoot.menu("Merge to Panorama…")
         try waitFor("While the originals are read the window says \(stage.spoken.texts)") { held() && stage.spoken.texts.contains("3 photos · Reading originals…") }
         guard !stage.spoken.contains("First look") else { throw Failure("A first look without saved pictures") }
+        menuStep("Reading originals…")
         try manager.moveItem(at: shoot.folder, to: away)
         gate.signal()
         try waitFor("Without its photos the window says \(stage.spoken.texts)") { stage.spoken.texts.contains(gone) && stage.spoken.texts.contains("3 photos") }
@@ -422,6 +423,7 @@ enum PanoramaRun: String {
             try await Task.sleep(for: moment)
             merge.cancel()
             merges += 1
+            guard merges < 48 else { throw Failure("Only \(stopped) of \(merges) merges stopped") }
             do {
                 let (file, time) = try await merge.value
                 try FileManager.default.removeItem(at: file)
