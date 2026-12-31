@@ -96,7 +96,7 @@ struct Dialog: View {
                         .lineLimit(1).truncationMode(.middle).foregroundStyle(appearance.caption)
                 }
             } else if sheet == .album || sheet == .credit {
-                Text(photoCountLabel(lib.sheetSelection.count)).font(.figures(Style.body)).foregroundStyle(appearance.caption)
+                Text(PhotoCount(lib.sheetSelection).label).font(.figures(Style.body)).foregroundStyle(appearance.caption)
             }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
@@ -108,8 +108,8 @@ struct Dialog: View {
 
     /// Photos without a time are left out, so say how many of the selection that leaves.
     private func affected(_ plan: TimePlan?) -> String {
-        let count = plan?.targets.count ?? 0, all = lib.sheetSelection.count
-        return count == all ? photoCountLabel(count) : "\(count.formatted()) of \(photoCountLabel(all))"
+        let count = lib.count(plan?.targets ?? []), all = PhotoCount(lib.sheetSelection)
+        return count == all ? count.label : "\(count.files.formatted()) of " + PhotoCount.fileLabel(all.files)
     }
 
     private func timeSummary(_ plan: TimePlan?) -> some View {
@@ -120,7 +120,7 @@ struct Dialog: View {
                                    seconds / 3600, seconds / 60 % 60, seconds % 60)
                 Text("\(shift)  ·  \(suggestion.support) supporting events  ·  \(suggestion.residual) s max. drift")
                     .font(.figures(Style.body)).foregroundStyle(Color.ink)
-                Text("Adjust \(photoCountLabel(plan?.targets.count ?? 0)) from \(suggestion.targetSerial) only.")
+                Text("Adjust \(lib.count(plan?.targets ?? []).label) from \(suggestion.targetSerial) only.")
                     .lineLimit(1).truncationMode(.middle)
             } else if mode == .events {
                 Text("Match at least two distinct events. Only the camera under Adjust will change.")

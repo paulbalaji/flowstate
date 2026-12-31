@@ -38,11 +38,7 @@ package struct Rendering: Codable, Hashable, Sendable {
             guard photo.isRaw, let record = photo.edits.masks, let book = record.book, let set = try? MaskSet(record),
                   withExtendedLifetime((book, set), { sg_brush_changes_edges(book.handle, set.handle) }) else { return false }
             if photo.edits.rawColour.amount > 0 { return true }
-            guard let repairs = photo.edits.repairs else { return false }
-            return (try? repairs.withSpots { spots in
-                var item = sg_repair()
-                return (0..<repairs.count).contains { sg_spots_item(spots, $0, &item) && item.opacity > 0 }
-            }) == true
+            return photo.edits.repairs?.active == true
         },
         // 8, in 0.11.0. The project knows the camera even offline, but cannot tell which photos have bright blues.
         { photo, _ in
@@ -52,7 +48,7 @@ package struct Rendering: Codable, Hashable, Sendable {
             }
             return photo.edits.exposure < 0 || photo.edits.masks?.changesExposure(lowerOnly: true) == true
         },
-        // 9, in 0.12.0. Fine Bayer detail can change even with Colour Noise off.
+        // 9, in 0.13.0. Fine Bayer detail can change even with Colour Noise off.
         // A project cannot distinguish a linear or reduced RAW from a mosaic offline.
         { photo, _ in photo.isRaw && photo.format != "RAF" }
     ]
@@ -107,7 +103,7 @@ extension Photo {
         var rest = self
         (rest.edits.turns, rest.edits.crop, rest.edits.exposure) = (0, .original, max(0, edits.exposure))
         if edits.framing?.angle == 0 { rest.edits.framing = nil }
-        return rest.hasDeliveryEdits
+        return rest.hasEdits
     }
 
     /// Transform, Distortion and the crop no longer show what they did in this photo's version.
@@ -145,6 +141,15 @@ extension Photo {
         var history = rendering?.history
         if let last = rendering?.earlier { history = (history ?? []) + [last] }
         rendering = Rendering(version: version, earlier: earlier, history: history)
+        // From v4 Add set Colour Noise to 25. Through v8, turning it off
+        // could omit finishing entirely. Older imports started without it.
+        if version >= 9, earlier.version < 9, isRaw, rendering?.previous.allSatisfy({ $0.version >= 4 }) == true {
+            if edits.finishing == nil { edits.finishing = FinishingEdits() }
+            if var saved = snapshots {
+                for i in saved.indices where saved[i].edits.finishing == nil { saved[i].edits.finishing = FinishingEdits() }
+                snapshots = saved
+            }
+        }
         guard previousProfile != nil else { return }
         if isRaw {
             // A relative adjustment stays pending until this original is available.

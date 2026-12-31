@@ -54,9 +54,8 @@ extension Imaging {
                 if let failed { throw failed }
             } else { insert(root) }
         }
-        func stem(_ url: URL) -> String { url.deletingPathExtension().path.lowercased() }
-        let stems = Set(others.isEmpty ? [] : paths.map(stem))
-        return (paths.sorted { $0.path < $1.path }, others.filter { $0.pathExtension.lowercased() != "xmp" || !stems.contains(stem($0)) })
+        let stems = Set(others.isEmpty ? [] : paths.map(ImportedPhotos.family))
+        return (paths.sorted { $0.path < $1.path }, others.filter { $0.pathExtension.lowercased() != "xmp" || !stems.contains(ImportedPhotos.family($0)) })
     }
 
     /// The name of a file, and the one it had if Copy numbered it.
@@ -697,47 +696,41 @@ package actor ImportBatch {
         }
 
         /// How many photos are missing from the copies. One without its XMP file counts as missing.
-        package func missing(_ copied: Set<URL>) -> Int {
+        package func missing(_ copied: Set<URL>) -> PhotoCount {
             let open = Set(items.lazy.filter { !copied.contains($0.url) }.map(\.family))
-            return items.count { !$0.sidecar && open.contains($0.family) }
+            return PhotoCount(urls: items.compactMap { !$0.sidecar && open.contains($0.family) ? $0.url : nil })
         }
     }
 
-    // Ask the directory itself whether two spellings denote the same
-    // file. This handles case and Unicode without guessing its collation.
+    // Pair originals by name even on a case-sensitive card. Only the file
+    // system can tell us whether an XMP belongs to one of those originals.
     static func families(_ files: [URL], failures: inout [String]) throws -> [[URL]] {
-        var groups = [[URL]]()
-        let folders = Dictionary(grouping: files, by: { $0.deletingLastPathComponent() })
-        var visited = Set<URL>()
+        var groups = [[URL]](), indices = [PathKey: Int]()
+        var folders = Set<URL>()
         for file in files {
-            let folder = file.deletingLastPathComponent()
-            guard visited.insert(folder).inserted, let originals = folders[folder] else { continue }
+            let key = ImportedPhotos.family(file)
+            if let i = indices[key] { groups[i].append(file) }
+            else {
+                indices[key] = groups.count
+                groups.append([file])
+            }
+            folders.insert(file.deletingLastPathComponent())
+        }
+        for folder in folders {
             try Task.checkCancellation()
-            var indices = [String: [Int]]()
-            func sameFile(_ alias: URL, _ original: URL) -> Bool {
-                guard let entry = try? FileStamp(alias), let current = try? FileStamp(original) else { return false }
-                return entry.identity == current.identity
-            }
-            func insert(_ url: URL, sidecar: Bool) {
-                let stem = url.deletingPathExtension().lastPathComponent
-                let key = stem.folding(options: .caseInsensitive, locale: nil)
-                for index in indices[key] ?? [] {
-                    let first = groups[index][0]
-                    let alias = folder.appending(component: stem + "." + first.pathExtension)
-                    guard alias == first || sameFile(alias, first) else { continue }
-                    groups[index].append(url)
-                    return
-                }
-                if !sidecar {
-                    indices[key, default: []].append(groups.count)
-                    groups.append([url])
-                }
-            }
-            for original in originals { insert(original, sidecar: false) }
             do {
                 for name in try FileManager.default.contentsOfDirectory(atPath: folder.path)
                 where (name as NSString).pathExtension.lowercased() == "xmp" {
-                    insert(folder.appending(component: name), sidecar: true)
+                    let xmp = folder.appending(component: name)
+                    guard let i = indices[ImportedPhotos.family(xmp)] else { continue }
+                    let stem = xmp.deletingPathExtension()
+                    if groups[i].contains(where: { file in
+                        guard file.pathExtension.lowercased() != "xmp" else { return false }
+                        let alias = stem.appendingPathExtension(file.pathExtension)
+                        if alias == file { return true }
+                        guard let entry = try? FileStamp(alias), let current = try? FileStamp(file) else { return false }
+                        return entry.identity == current.identity
+                    }) { groups[i].append(xmp) }
                 }
             } catch { failures.append("\(folder.path) · Cannot check for sidecars. \(error.localizedDescription)") }
         }
@@ -866,7 +859,17 @@ package actor ImportBatch {
                 File(url: $1, name: $1.lastPathComponent, backupName: nil, exact: false, companions: [], family: $0)
             }, failures: [])
         }
-        let groups = try Self.families(files, failures: &failures)
+        // Never give A.JPG and a.JPG the same destination. Keep each exact
+        // spelling with its own sidecar when the folded family is ambiguous.
+        let groups = try Self.families(files, failures: &failures).flatMap { family -> [[URL]] in
+            guard family.count > 1, Set(family.map { $0.pathExtension.lowercased() }).count < family.count else { return [family] }
+            let exact = Dictionary(grouping: family, by: { PathKey($0.deletingPathExtension().path) })
+            var seen = Set<PathKey>()
+            return family.compactMap { file in
+                let key = PathKey(file.deletingPathExtension().path)
+                return seen.insert(key).inserted ? exact[key] : nil
+            }
+        }
         var firstSpace = CardImport.Space(), secondSpace = CardImport.Space()
         let other = second?.destination
         var here = Set<URL>(), there = Set<URL>(), restore = [URL: String](), restoreSecond = [URL: String]()

@@ -139,7 +139,7 @@ private struct DevelopPhoto: View {
     @ViewState private var whole: (image: CGImage, turns: Int)?
     @ViewState private var display = Display()
     @ViewState private var shown = false
-    @ViewState private var opening: (image: CGImage, size: CGSize)?
+    @ViewState private var savedOpening: (edits: Edits, preview: (image: CGImage, size: CGSize))?
     @ViewState private var drafts: AsyncStream<Photo>.Continuation?
     @ViewState private var size: CGSize?
     @ViewState private var source = Imaging.Preview.Source.rendered
@@ -147,6 +147,13 @@ private struct DevelopPhoto: View {
     @ViewState private var loading = false
     @ViewState private var placeholder: CGImage?
     @ViewState private var provisional: Imaging.Preview?
+
+    // Only a preview of this photo's current edits may cover its canvas.
+    // A hidden window can finish rendering without ever presenting a drawable.
+    private var opening: (image: CGImage, size: CGSize)? {
+        guard let savedOpening, savedOpening.edits == photo.edits else { return nil }
+        return savedOpening.preview
+    }
 
     // A camera JPEG can be smaller than the original. Keep the same centre
     // and magnification while the full-size tile replaces it.
@@ -277,10 +284,10 @@ private struct DevelopPhoto: View {
                             // Keep the saved picture until the first drawable
                             // presents, even if preparation has just finished.
                             if preview == nil, engine.hasEngineFrame(request) { return }
-                            opening = preview
+                            savedOpening = preview.map { (request.edits, $0) }
                         }
                     }
-                    .onDisappear { drafts = nil; opening = nil }
+                    .onDisappear { drafts = nil; savedOpening = nil }
             }
             if let reason = broken ?? failure {
                 Label(reason, systemImage: "exclamationmark.triangle")
@@ -530,7 +537,7 @@ private struct Thumbnail: View {
                 let result: Imaging.Preview
                 let settle = ContinuousClock.now + Self.settleDelay
                 // A copy that finds its picture in memory needs the saved file too. The grid notes that.
-                if let ready { result = trial == nil && (photo.isRaw || photo.edits != photo.initialEdits) ? (try? await engine.thumbnail(photo)) ?? ready : ready }
+                if let ready { result = trial == nil && (photo.isRaw || photo.hasEdits) ? (try? await engine.thumbnail(photo)) ?? ready : ready }
                 else if let trial { result = try await draw(trial, request: request) }
                 else {
                     if camera == nil, photo.needsDetails, let camera = await ImportPreviews.pending(photo, viewer: engine) {
@@ -549,7 +556,7 @@ private struct Thumbnail: View {
                 try? await trial?.prepare(photo)
                 // Leave embedded thumbnails alone while browsing. Once edited
                 // or opened in Develop, share the settled picture when idle.
-                if trial == nil, !result.settled, result.source == .rendered, photo.edits != photo.initialEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
+                if trial == nil, !result.settled, result.source == .rendered, photo.hasEdits || engine.hasEngineFrame(photo), engine.needsFit(photo) {
                     try await Task.sleep(until: settle)
                     if let settled = try await engine.settledThumbnail(photo, after: result) {
                         try Task.checkCancellation()

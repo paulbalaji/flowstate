@@ -1,11 +1,51 @@
 import Foundation
 
+/// Count the files in the action, pairing only when both originals take part.
+/// Each virtual copy is a separate version even when it shares a path.
+package struct PhotoCount: Equatable, Sendable {
+    package var files, pairs: Int
+    package var photos: Int { files - pairs }
+
+    package init(files: Int, pairs: Int) {
+        self.files = files
+        self.pairs = pairs
+    }
+
+    package init(urls: [URL]) {
+        self.init(files: urls.count, pairs: ImportedPhotos.Listing(review: urls).jpeg.count)
+    }
+
+    package init(_ items: some Collection<Photo>) {
+        let canPair = items.count > 1 && items.contains { $0.virtualCopy == nil && $0.isRaw }
+        self.init(files: items.count, pairs: canPair ? Self.listing(items).jpeg.count : 0)
+    }
+
+    package static func listing(_ items: some Collection<Photo>) -> ImportedPhotos.Listing {
+        ImportedPhotos.Listing(review: items.compactMap { $0.virtualCopy == nil ? $0.url : nil })
+    }
+
+    package static func fileLabel(_ files: Int) -> String { files == 1 ? "1 file" : "\(files.formatted()) files" }
+
+    package static let zero = PhotoCount(files: 0, pairs: 0)
+}
+
 /// Which photos on a card the project already has. The marks, the ticks and the counts in Import all come from here.
 /// It says where a photo is, not that the card is no longer needed.
 package enum ImportedPhotos {
     /// Camera files whose size changes with the picture. An edited TIFF or PNG can match another one in size, time and
     /// camera, so Import only leaves it out once it has read both.
     private static let telling = Set(Imaging.raw + ["jpg", "jpeg", "heic"])
+
+    static func foldedStem(_ stem: some StringProtocol) -> String {
+        stem.folding(options: .caseInsensitive, locale: nil).precomposedStringWithCanonicalMapping
+    }
+
+    /// Keep the parent path byte-exact. Only the camera's filename can differ in case.
+    package static func family(_ url: URL) -> PathKey {
+        let path = url.deletingPathExtension().path
+        guard let slash = path.lastIndex(of: "/") else { return PathKey(path) }
+        return PathKey(String(path[...slash]) + foldedStem(path[path.index(after: slash)...]))
+    }
 
     /// Only an unambiguous RAW and JPEG share a tick. Other files with that stem stay independent.
     package static func pair(_ files: [URL]) -> (raw: URL, jpeg: URL)? {
@@ -23,13 +63,19 @@ package enum ImportedPhotos {
 
         package init() {}
 
-        package func pairs(in files: Set<URL>) -> Int {
-            jpeg.count { files.contains($0.key) && files.contains($0.value) }
+        package func count(_ files: Set<URL>) -> PhotoCount {
+            PhotoCount(files: files.count, pairs: jpeg.count { files.contains($0.key) && files.contains($0.value) })
+        }
+
+        package func partner(of photo: Photo) -> Photo.ID? {
+            guard photo.virtualCopy == nil else { return nil }
+            let other = photo.isRaw ? jpeg[photo.url] : jpeg.first { $0.value == photo.url }?.key
+            return other.map { PathKey($0.path) }
         }
 
         /// A tracked review is already a fixed list. Do not read the folders again.
         package init(review files: [URL]) {
-            for group in Dictionary(grouping: files, by: { PathKey($0.deletingPathExtension().path) }).values {
+            for group in Dictionary(grouping: files, by: ImportedPhotos.family).values {
                 if let pair = ImportedPhotos.pair(group) { jpeg[pair.raw] = pair.jpeg }
             }
         }

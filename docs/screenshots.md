@@ -182,6 +182,12 @@ For `blog/0-12-0/before` and `after`, open Golden Valley at Fit in Dark, 1100 ×
 
 For `limit-panel`, use Golden Valley in Dark at 2640 × 1660. Draw a linear gradient down from the sky, set Exposure to −0.62 and turn on Show Overlay. Set Limit to Brightness, From 63, To 100. Take 1240 × 840 at (1400, 188).
 
+### 0.13.0
+
+The [Nikon D5600](https://rawdb.dnglab.org/sets/Nikon/D5600) at ISO 12800 and [Fujifilm X-S20](https://rawdb.dnglab.org/sets/Fujifilm/X-S20) at ISO 160 are from RawDB (CC0). Both use Colour, As Shot and Colour Noise 25. Resize the imports to 1200 × 800. For the release lists, centre a 1320 × 550 crop on the garden after reducing its width to 1320.
+
+For the branches, use [MaySeikatsu’s Nikon ZR FX L](https://rawdb.dnglab.org/sets/Nikon/ZR) at ISO 400 (CC0). From each 6048 × 4032 import, save the same 512 × 360 pixels starting at (5264, 1180) as sRGB PNG, without resizing. Use 0.12.0 for the first picture and 0.13.0 for the second.
+
 ### Pictures on the roadmap and releases pages
 
 Show one change per version at 12∶5, from a working build, at 1320 × 550. Leave the picture out while there is nothing real to show. Save the crop as a PNG outside the site and use `sips` as above. Keep both files below 120 KB and put their size in pixels on the image. Git ignores JPEGs so that private photos stay out. Add a new public one with `git add -f` and its full name.

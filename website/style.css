@@ -248,6 +248,10 @@ main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .panel p + p:not(.bar, .note) { margin-top: 1rem }
 .panel h2 + p:not(.bar) { margin-top: 1rem }
 figure { margin: 0; padding: var(--gap) var(--side) 0 }
+.raw-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gutter); padding: 2rem var(--side) 0 }
+.raw-pair figure { padding: 0 }
+.raw-pair.detail { grid-template-columns: repeat(2, minmax(0, 512px)); justify-content: center }
+@media (max-width: 46rem) { .raw-pair, .raw-pair.detail { grid-template-columns: minmax(0, 1fr) } .raw-pair.detail figure { max-width: 512px; margin-inline: auto } }
 figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
 /* Paragraphs, or steps that follow each other. */
 .prose, .steps { display: grid; gap: 1.75rem var(--gutter); grid-template-columns: 1fr 2.6fr }
@@ -475,7 +479,8 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .releases > li { grid-template-rows: auto 1fr }
 }
 @media (max-width: 40rem) {
-  .app .bar { gap: 1.125rem }
+  .app .bar { flex-wrap: wrap; gap: 0 1.125rem }
+  .more { flex-wrap: wrap; row-gap: .5rem }
   /* The footer has this link too. */
   .hub { display: none }
   .slide img { aspect-ratio: 4 / 5; max-height: 62svh; object-position: 50% 50% }

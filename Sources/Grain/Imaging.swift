@@ -44,7 +44,7 @@ package struct ExportOptions: Sendable, Codable, Equatable {
 
 extension Photo {
     var canPreviewInLoupe: Bool {
-        !needsDetails && edits == initialEdits && (isRaw || format == "JPG" || format == "JPEG")
+        !needsDetails && !hasEdits && (isRaw || format == "JPG" || format == "JPEG")
     }
 
     package func retryPreviewOnReconnect(edge: Int, original: Bool = false) -> Bool { isRaw }
@@ -340,7 +340,7 @@ package actor Imaging {
 
     // Grid's finished picture of an edited photo, so that the next start doesn't draw it again.
     nonisolated func keepTile(_ preview: Preview, for photo: Photo, drawn: Bool = true) {
-        guard preview.settled, photo.edits != photo.initialEdits, !photo.needsDetails, !photo.pendingBalance,
+        guard preview.settled, photo.hasEdits, !photo.needsDetails, !photo.pendingBalance,
               let url = try? file(gridKey(photo)) else { return }
         saved.keep(preview.image, at: url, for: photo, drawn: drawn) { [self] in try jpeg($0, quality: 0.94) }
     }
@@ -451,7 +451,7 @@ package actor Imaging {
         // their reduction without evicting a different photo's native detail.
         // A RAW drawn before is drawn again rather than showing the camera's picture.
         if photo.isRaw, prepared == nil,
-           try photo.edits != photo.initialEdits || !Self.exists(file(Self.key(photo, "embedded"))) ||
+           try photo.hasEdits || !Self.exists(file(Self.key(photo, "embedded"))) ||
                Self.exists(previousRAWFile(Self.engineKey(photo))),
            !Self.exists(engineProxy(photo)) {
             (prepared, tile) = try await engine.prepareThumbnail(photo, imaging: self, refine: refine)
@@ -477,7 +477,7 @@ package actor Imaging {
         // The earlier picture of an offline RAW is drawn again once its original is back.
         guard try url == file(gridKey(photo)) else { return Preview(image, source: .outdated) }
         // Without edits, a noisy RAW can have a quicker picture here.
-        preview.settled = photo.edits != photo.initialEdits
+        preview.settled = photo.hasEdits
         let frame = Frame(source: neutralKey(photo, lens: photo.edits.lens), edits: photo.edits, image: image, tones: preview.tones,
                           settled: preview.settled)
         remember(frame, at: .display(640), limit: 24)
@@ -561,7 +561,7 @@ package actor Imaging {
     }
 
     private nonisolated func loupeKey(_ photo: Photo) throws -> PreviewKey? {
-        if photo.edits != photo.initialEdits { return try finishedKey(photo) }
+        if photo.hasEdits { return try finishedKey(photo) }
         return photo.isRaw ? try Self.engineKey(photo) : neutralKey(photo, lens: true)
     }
 
@@ -570,7 +570,7 @@ package actor Imaging {
     // The camera thumbnail remains available until this exact picture is ready.
     // The rendering version identifies the defaults. Other edits need their own key.
     nonisolated func gridKey(_ photo: Photo) throws -> PreviewKey? {
-        photo.edits == photo.initialEdits ? Self.key(photo, "grid") : try finishedKey(photo, grid: true)
+        !photo.hasEdits ? Self.key(photo, "grid") : try finishedKey(photo, grid: true)
     }
 
     package func savePreview(_ image: CGImage, for photo: Photo, to url: URL) throws {
@@ -609,7 +609,7 @@ package actor Imaging {
               !FileManager.default.fileExists(atPath: url.path),
               let stamp = try? await photo.askStamp(), !stamp.placeholder else { return }
         try Task.checkCancellation()
-        if photo.needsCropFit || (!photo.isRaw && photo.edits != photo.initialEdits) { return try await keepPreview(photo) }
+        if photo.needsCropFit || (!photo.isRaw && photo.hasEdits) { return try await keepPreview(photo) }
         do {
             let image: CGImage
             if photo.isRaw {
@@ -1255,7 +1255,7 @@ package actor Imaging {
                 // stand in for edited pixels, metering or a failed online decode.
                 // The one from before an update comes last, after every picture flowstate drew.
                 let camera = Self.key(photo, "embedded")
-                if !geometryOnly, original || photo.edits == photo.initialEdits, edge == 2048 || edge == 640 || edge == 512,
+                if !geometryOnly, original || !photo.hasEdits, edge == 2048 || edge == 640 || edge == 512,
                    engineFailure(photo) == nil, (try? await photo.askStamp())?.placeholder ?? true,
                    let image = file(camera).flatMap({ Self.read($0, edge: edge) }) ?? older(camera, edge: edge) {
                     return Preview(image, source: edge != 640 ? .offline : photo.isRaw ? .camera : .rendered)
@@ -1328,7 +1328,7 @@ package actor Imaging {
         }
         // Add saves a quick thumbnail. A prepared RAW or its saved rendering
         // takes precedence, including after the prepared frame is evicted.
-        if edge == 640, !geometryOnly, photo.edits == photo.initialEdits,
+        if edge == 640, !geometryOnly, !photo.hasEdits,
            (!photo.isRaw || !showsProfile(photo)),
            let url = file(Self.key(photo, "embedded")), let image = Self.read(url, edge: edge) {
             return Preview(image, source: photo.isRaw ? .camera : .rendered)

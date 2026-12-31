@@ -73,7 +73,7 @@ pub const Prepared = struct {
     camera_profile: ?Profile = null,
     // File exposure may be explicitly zero. Only the reader knows.
     lens_warning: bool = false,
-    missing_iso: bool = false,
+    iso_warning: ?enum { missing, conflicting, unreadable } = null,
     estimated_start: bool = false,
     estimated_white: bool = false,
     estimated_profile: bool = false,
@@ -531,12 +531,17 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
         };
         const rotation = Rotation.fromTag(grid.orientation) catch return 1;
         const w, const h = rotation.size(grid.crop[2], grid.crop[3]);
-        const iso = dng.q3ImportIso(data) catch 0;
+        const reading = dng.q3ImportIso(data);
+        const iso = reading catch 0;
         if (options.detail and (!options.imported or (!(iso >= 100 and iso <= 500) and !@import("q3_import_noise.zig").supported(iso)))) return 9;
         frame.* = .{
             .model = .q3,
             .lens_warning = grid.lens_warning,
-            .missing_iso = iso == 0,
+            .iso_warning = if (reading) |_| null else |err| switch (err) {
+                error.MissingTag => .missing,
+                error.ConflictingIso => .conflicting,
+                error.InvalidHeader, error.InvalidDirectory, error.InvalidOffset, error.UnsupportedType, error.UnsupportedDng => .unreadable,
+            },
             .camera_profile = cal.profile,
             .noise = cal.noise,
             .rotation = rotation,
@@ -546,7 +551,7 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             .baseline = 0,
             .iso = if (iso == 0) raw_noise.q3Iso(cal.noise) else iso,
         };
-        const infer = frame.missing_iso and cal.noise == null;
+        const infer = iso == 0 and cal.noise == null;
         const model = if (infer) &frame.noise else frame.unmeasured();
         const colour = sdr.q3Noise(if (options.srgb) .srgb else if (options.imported) .imported else .prophoto, !options.srgb, if (options.srgb) 0 else frame.iso, true);
         frame.colour.storage = sdr.corrected(allocator, data, grid.grid, cal.neutral, grid.crop[2], grid.crop[3], !options.srgb, colour, model, sensor) catch |err| return cameraFailure(err, 5);
@@ -718,8 +723,12 @@ pub export fn sg_raw_lens_warning(frame: *const Prepared) bool {
     return frame.lens_warning;
 }
 
-pub export fn sg_raw_missing_iso(frame: *const Prepared) bool {
-    return frame.missing_iso;
+pub export fn sg_raw_iso_warning(frame: *const Prepared) ?[*:0]const u8 {
+    return switch (frame.iso_warning orelse return null) {
+        .missing => "ISO is missing.",
+        .conflicting => "The two ISO values don’t agree.",
+        .unreadable => "ISO couldn’t be read.",
+    };
 }
 
 pub export fn sg_raw_estimated(frame: *const Prepared) bool {
@@ -2419,6 +2428,27 @@ test "GR III reports damage when the JPEG scan breaks inside a complete strip" {
     try std.testing.expectEqual(17, sg_raw_prepare(data.ptr, data.len, null, &frame, &w, &h));
 }
 
+test "Q3 with conflicting ISO values does not report a missing ISO" {
+    const data = try @import("raw_fixtures.zig").mosaicDng(true);
+    defer std.testing.allocator.free(data);
+    // Use the space left by the relocated raw directory for a larger EXIF directory.
+    dng.field(data, 570, .little, 34665, 4, 1, 682);
+    data[682] = 3;
+    dng.field(data, 684, .little, 34855, 3, 1, 20000);
+    dng.field(data, 696, .little, 34864, 3, 1, 1);
+    dng.field(data, 708, .little, 34865, 4, 1, 25000);
+    @memset(data[720..724], 0);
+    for ([_][]const u8{ "The two ISO values don’t agree.", "ISO is missing." }, 0..) |expected, i| {
+        if (i == 1) @memset(data[682..688], 0); // Empty EXIF directory.
+        var slot: ?*Prepared = null;
+        var w: usize = 0;
+        var h: usize = 0;
+        try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &slot, &w, &h));
+        defer sg_raw_release(slot);
+        try std.testing.expectEqualStrings(expected, std.mem.span(sg_raw_iso_warning(slot.?) orelse return error.MissingWarning));
+    }
+}
+
 test "GR III and Q3 with unknown sensitivity still decode the sensor pattern" {
     const fixtures = @import("raw_fixtures.zig");
     for ([_]bool{ false, true }, [_]u16{ 0, 65535 }) |q3, iso| {
@@ -2430,7 +2460,9 @@ test "GR III and Q3 with unknown sensitivity still decode the sensor pattern" {
         var h: usize = 0;
         try std.testing.expectEqual(0, sg_raw_prepare(data.ptr, data.len, null, &slot, &w, &h));
         defer sg_raw_release(slot);
-        try std.testing.expectEqual(q3, sg_raw_missing_iso(slot.?));
+        if (q3) {
+            try std.testing.expectEqualStrings("ISO couldn’t be read.", std.mem.span(sg_raw_iso_warning(slot.?) orelse return error.MissingWarning));
+        } else try std.testing.expect(sg_raw_iso_warning(slot.?) == null);
         try std.testing.expectEqual(0, slot.?.iso);
         const pixels = slot.?.pixels(slot.?.colour);
         for (pixels) |pixel| {

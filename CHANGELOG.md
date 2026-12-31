@@ -6,17 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-**Back up each project before updating.** Opening an older project saves one dated **before v9** backup. To go back, open a copy of the backup in the version you used before. It won’t include later edits.
-
 ### Added
 
 - Open larger uncompressed, tiled linear DNGs when memory allows.
-- Open more Nikon NEFs and Canon CR2 and CR3 stills, including some reduced Canon RAWs. Develop tells you when it estimated white balance on a Canon, Fujifilm, Nikon or Sony photo.
-- Import, edit and export Fujifilm X-Trans RAF photos. Check fine lines and high ISO shadows at 100%.
 
 ### Changed
 
-- flowstate is now under the [GNU General Public License](LICENSE), version 3 or later, so it can build on other free photo software and stays free itself. Versions up to 0.12.0 keep the MIT licence.
 - Full-size RAW exports start writing sooner and Develop maps colours faster.
 - Exporting two RAWs as JPEGs uses less memory.
 - Edited RAWs appear sooner in **Grid** on Macs with 16 GB of memory.
@@ -24,19 +19,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Rate and edit the first checked photo while **Copy** continues with the rest of the card.
 - **Copy** opens RAW photos faster on the internal drive of Macs with at least 16 GB of memory, even when the card includes JPEGs. The first and last photos open faster in Develop too.
 - JPEGs appear sooner in **Grid** when you add a folder.
-- Fine patterns in Bayer RAW photos, such as woven cloth, wire mesh and branches against the sky, show fewer coloured specks.
-- Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections recorded in the file, reducing red and cyan fringes near the edges of some CR3s.
+
+## [0.13.0] - 2026-12-31
+
+[See what changed in 0.13.0](https://flowstate.rocks/blog/0-13-0/)
+
+**Back up each project before updating.** Your edits stay as you saved them, but some RAW photos look slightly different. Choose **Show photos** to review them in **After update**. To go back to 0.12.0, open a copy of the dated **before v9** backup. It won’t include later edits.
+
+### Added
+
+- Import, edit and export Fujifilm X-Trans RAF photos.
+- Open more Nikon NEFs and Canon CR2s and CR3s, including some smaller mRAW and sRAW photos and EOS 90D C-RAWs.
+- Check **Profile** in Develop to see when flowstate estimated white balance or skipped a lens correction.
+
+### Changed
+
+- flowstate is now under the [GNU General Public License](LICENSE), version 3 or later, so it can build on other free photo software and stays free itself. Versions up to 0.12.0 keep the MIT licence.
+- At 100%, fine branches, wire mesh and woven cloth show fewer coloured specks in Bayer RAWs.
+- Checking the colour of nearby pixels takes longer. On an M5 Pro, preparing a Sony α7 IV RAW went from 94 to 102 ms and a Leica Q3 RAW from 118 to 126 ms. At ISO 100,000 the Q3 went from 137 to 146 ms.
+- After we let go of Exposure, the photo at Fit took 176 ms to sharpen, up from 163 ms. Including the move to the next photo, the wait went from 185 to 198 ms.
+- Redrawing six edited RAWs in Grid took 931 ms, down from 1,027 ms. Opening a RAW at Fit and exporting JPEGs took about as long as before.
+- Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections in the file, reducing red and cyan fringes near the edges of some CR3s.
 
 ### Fixed
 
-- At **Fit**, the photo sharpens sooner after an edit, even if flowstate checks the original as you let go.
-- Reduce purple shadows when ISO is missing from a Leica Q3 file. Develop tells you when the ISO is missing.
-- Open RAWs with extra or moved metadata or omitted TIFF defaults. Canon files can use the camera name when the model number is missing. Fujifilm files keep their orientation and white balance when the preview has extra JPEG padding.
-- Develop warns under Profile when it skips an enabled lens correction. The photo still opens and the warning stays when you return to it.
-- Import catches damaged RAW colour and crop records that could leave a photo green, washed out or incorrectly framed.
-- Develop two-tile Canon C-RAWs that previously failed to open, including EOS 90D files.
-- Prevent bright colours from turning dark at extreme gains in reduced Canon CR2s.
-- A Develop failure no longer suggests the RAW is damaged unless a file check found a problem.
+- Develop no longer shows an older edit over the latest one when you uncover the window.
+- Shadows look less purple in Leica Q3 photos with missing ISO. Develop leaves out the ISO number when it can’t read it or two readings disagree.
+- More RAWs open after another app saves changes to the file. Some Fujifilm photos that opened sideways or with the wrong white balance now open correctly.
+- Import catches damaged RAWs that could look green, washed out or wrongly cropped. Develop only suggests a file is damaged if a check found a problem.
+- Bright colours no longer turn dark in some reduced Canon CR2s.
+- A RAW and JPEG count as one photo even if the names differ in case. Try counts skipped files separately.
+- If you edited just the RAW, Export uses it for the JPEG, even if all you did was turn Colour Noise off. A hidden effect on the camera JPEG no longer changes that choice.
+- If you edited both files, Export and Export Again count the photos that will use the JPEG and skip the RAW edits. Choose **Show in Library** in the results to find them.
+- If you change either file after a failed export, **Try Again** uses the latest edits to choose between the RAW and the JPEG.
+- **Try Again** follows photos you reconnect and skips photos you’ve removed from the project.
+- The line below the Export preview shows which file gets each name. Removing a file updates the count and names.
+- In a small window, the full Limit to menu in Masks and the note about what’s saved with each JPEG in Export stay in view.
+- In Detail, the Colour slider stays visible at zero when Noise Reduction is folded.
+
 
 ## [0.12.0] - 2026-12-30
 
@@ -670,7 +690,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.12.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/paulbalaji/flowstate/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/paulbalaji/flowstate/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/paulbalaji/flowstate/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/paulbalaji/flowstate/compare/v0.11.0...v0.11.1

@@ -56,7 +56,7 @@ extension Checks {
         try expect(try files.map { try Data(contentsOf: $0) } == before && plan.photos.count == 2 &&
                    plan.photos.map(\.rating) == [5, 0] && plan.photos.map(\.flag) == [.pick, .reject] &&
                    plan.photos.map(\.albums) == [["Coast"], []] && report.offline == 1 && report.broken_links == 1 && report.copies == 0 &&
-                   report.labels == 1 && report.edits == 1 && report.rules == 1 && plan.left == 1 &&
+                   report.labels == 1 && report.edits == 1 && report.rules == 1 && plan.left.photos == 1 &&
                    plan.photos.allSatisfy { $0.edits == Edits() } && plan.photos[0].classicNote?.skipped.isEmpty == false,
                    "Classic reads committed WAL ratings and separates folders, copies and unsupported edits without touching source files")
 
@@ -146,7 +146,7 @@ extension Checks {
         let aliases = try await destination.reviewClassic(source, existing: [])
         try sql("DELETE FROM AgLibraryFile WHERE id_local=9; DELETE FROM Adobe_images WHERE id_local=9; DELETE FROM Adobe_imageDevelopSettings WHERE image=9")
         try expect(aliases.report.duplicates == 1 && aliases.photos.count == 2 && aliases.photos.last?.rating == 4 &&
-                   aliases.photos.last?.edits.exposure == 2 && aliases.left == 0,
+                   aliases.photos.last?.edits.exposure == 2 && aliases.left.photos == 0,
                    "Classic counts one file once and keeps the later entry’s edits and rating")
 
         try sql("""
@@ -253,7 +253,7 @@ extension Checks {
         try await destination.importClassic(repeatPlan) { _ in }
         let final = try Project.open(project, cache: root).loadUpdated()
         try expect(repeatPlan.report.skipped == 1 && repeatPlan.report.updated == 1 && final.count == 3 && final[0].rating == 2 &&
-                   final[0].edits.exposure == 1 && final[2].name == "extra.jpg" && repeatPlan.partial == 1 &&
+                   final[0].edits.exposure == 1 && final[2].name == "extra.jpg" && repeatPlan.partial.photos == 1 &&
                    final[1].edits.exposure == -1 && final[1].edits.framing == CropFraming.fromSensor(
                     rect: [0.211, 0.121, 0.541, 0.742], angle: -4.25, width: 900, height: 600, orientation: 6) &&
                    final[1].edits.framing?.angle == -4.25 && final[1].classicNote?.skipped.count == 2 &&

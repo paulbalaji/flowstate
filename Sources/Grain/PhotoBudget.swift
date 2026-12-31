@@ -36,6 +36,7 @@ package struct PhotoBudget {
 
     private struct Request {
         let id: UUID
+        let ticket: UUID
         let work: Work
         let bytes, limit: UInt64
         let turn: CheckedContinuation<Bool, Never>
@@ -56,12 +57,14 @@ package struct PhotoBudget {
     private var screens = Set<UUID>()
     private var places = [UUID: Place]()
 
-    fileprivate struct Place {
+    private struct Place {
         let work: Work
         let limit: UInt64
         var cost: UInt64
-        var holdsBytes = false
+        enum Buffer { case none, requested, reserved }
+        var buffer = Buffer.none
         var paused = false
+        var charge: UInt64 { paused && buffer != .reserved ? 0 : cost }
     }
 
     // For checks.
@@ -175,13 +178,19 @@ package struct PhotoBudget {
         var count = running.values.reduce(0, +)
         while count < slots, let index = nextRequest() {
             let next = waiting[index]
-            // A cache or a silent drive can hold bytes indefinitely. Always
-            // let one photo run alone, then charge only new reservations.
-            let extra = places[next.id] == nil ? next.bytes : 0
+            // A cache or silent drive can hold bytes indefinitely. Let
+            // one photo run alone even when its reservation won't fit.
+            let extra = places[next.id].map { $0.cost - $0.charge } ?? next.bytes
             if count > 0 && max(reserved + Self.headroom, usage.ri_phys_footprint) + extra > next.limit { break }
             take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
             count += 1
-            ready.append(waiting.remove(at: index))
+            // Sibling reads can finish together. Reacquire their one
+            // photo place once, even when pressure permits only one.
+            waiting.removeAll { request in
+                guard request.id == next.id else { return false }
+                ready.append(request)
+                return true
+            }
             if pause != nil {
                 waitForNextStart()
                 break
@@ -194,12 +203,14 @@ package struct PhotoBudget {
         if place.work == .screen {
             screens.insert(id)
         } else { running[place.work, default: 0] += 1 }
-        if places[id] != nil {
-            places[id]?.paused = false
-            return
-        }
-        places[id] = place
-        reserved += place.cost
+        reserved -= places[id]?.charge ?? 0
+        var active = places[id] ?? place
+        // A silent sibling can lend this place again immediately. Charge
+        // the pending file here, before the reader leaves the queue.
+        if active.buffer == .requested { active.buffer = .reserved }
+        active.paused = false
+        places[id] = active
+        reserved += active.cost
     }
 
     /// A photo's place in the queue. Whoever gets one defers its release immediately, including on cancellation.
@@ -207,26 +218,25 @@ package struct PhotoBudget {
         fileprivate let id: UUID?
         @TaskLocal fileprivate static var current: UUID?
 
-        package func callAsFunction() { _ = pause(finishing: true) }
+        package func callAsFunction() { pause(finishing: true) }
 
-        fileprivate func pause(finishing: Bool = false) -> Place? {
-            guard let id else { return nil }
-            return update {
-                guard let place = $0.places[id] else { return nil }
+        fileprivate func pause(finishing: Bool = false) {
+            guard let id else { return }
+            update {
+                guard var place = $0.places[id], finishing || !place.paused else { return }
                 if place.work == .screen {
                     $0.screens.remove(id)
                 } else if !place.paused {
                     $0.running[place.work, default: 0] -= 1
                 }
-                // Lend the worker to another drive, keeping the buffer
-                // charged until the read resumes or is cancelled.
-                if !finishing, place.holdsBytes {
-                    $0.places[id]?.paused = true
-                    return place
+                $0.reserved -= place.charge
+                if finishing {
+                    $0.places[id] = nil
+                } else {
+                    place.paused = true
+                    $0.places[id] = place
+                    $0.reserved += place.charge
                 }
-                $0.places[id] = nil
-                $0.reserved -= place.cost
-                return place
             }
         }
 
@@ -235,18 +245,23 @@ package struct PhotoBudget {
         }
     }
 
-    private struct NeedsReservation: Error { let bytes: UInt64 }
+    private struct NeedsReservation: Error {}
 
     // A small picture can be in a large file. Its buffer is allocated after fstat, before the first read.
     static func readingFile(bytes: UInt64) throws {
         guard let id = Turn.current else { return }
         try shared.withLock { queue in
-            // An open can wake up long after we lent its slot to another drive.
-            guard let place = queue.places[id] else { throw NeedsReservation(bytes: bytes) }
-            queue.places[id]?.holdsBytes = true
-            guard bytes > place.cost else { return }
-            queue.reserved += bytes - place.cost
-            queue.places[id]?.cost = bytes
+            guard var place = queue.places[id] else { throw NeedsReservation() }
+            let previous = place.charge
+            place.cost = max(place.cost, bytes)
+            if place.paused && place.buffer != .reserved {
+                place.buffer = .requested
+                queue.places[id] = place
+                throw NeedsReservation()
+            }
+            place.buffer = .reserved
+            queue.places[id] = place
+            queue.reserved += place.cost - previous
         }
     }
 
@@ -293,19 +308,15 @@ package struct PhotoBudget {
                                     _ read: @escaping @Sendable () throws -> T) async throws -> T {
         let turn = Turn(id: Turn.current)
         while true {
-            let (reply, paused) = await OriginalReads.shared.ask(url, kind, turn, read)
+            let reply = await OriginalReads.shared.ask(url, kind, turn, read)
             try Task.checkCancellation()
-            if let paused, let id = turn.id {
+            // Siblings share one place. A reply can reclaim it and a still
+            // silent sibling can lend it again on the next silence check.
+            if let id = turn.id, let paused = shared.withLock({ $0.places[id] }), paused.paused {
                 _ = await start(paused.work, cost: paused.cost, limit: paused.limit, id: id)
                 try Task.checkCancellation()
             }
-            // No bytes were read. Leave the drive queue free while waiting for memory.
-            if case .failure(let retry as NeedsReservation) = reply {
-                // Charge the buffer before reopening. Even a drive that takes
-                // over a second on every open must be able to make progress.
-                try readingFile(bytes: retry.bytes)
-                continue
-            }
+            if case .failure(is NeedsReservation) = reply { continue }
             return try reply.get()
         }
     }
@@ -326,10 +337,12 @@ package struct PhotoBudget {
 
     static func start(_ work: Work, bytes: UInt64, memory: UInt64) async -> Turn {
         let limit = limit(memory)
-        return await start(work, cost: min(bytes, limit), limit: limit, id: UUID())
+        return await start(work, cost: min(bytes, limit), limit: limit)
     }
 
-    private static func start(_ work: Work, cost: UInt64, limit: UInt64, id: UUID) async -> Turn {
+    private static func start(_ work: Work, cost: UInt64, limit: UInt64, id original: UUID? = nil) async -> Turn {
+        let ticket = UUID()
+        let id = original ?? ticket
         if work == .screen {
             shared.withLock {
                 $0.take(id, Place(work: work, limit: limit, cost: cost))
@@ -337,16 +350,17 @@ package struct PhotoBudget {
         } else {
             let admitted = await withTaskCancellationHandler {
                 await withCheckedContinuation { turn in
-                    let queued = update { queue in
+                    let immediate = update { queue -> Bool? in
                         guard !Task.isCancelled else { return false }
-                        queue.waiting.append(Request(id: id, work: work, bytes: cost, limit: limit, turn: turn))
-                        return true
+                        if queue.places[id]?.paused == false { return true }
+                        queue.waiting.append(Request(id: id, ticket: ticket, work: work, bytes: cost, limit: limit, turn: turn))
+                        return nil
                     }
-                    if !queued { turn.resume(returning: false) }
+                    if let immediate { turn.resume(returning: immediate) }
                 }
             } onCancel: {
                 let cancelled = update { queue -> Request? in
-                    guard let i = queue.waiting.firstIndex(where: { $0.id == id }) else { return nil }
+                    guard let i = queue.waiting.firstIndex(where: { $0.ticket == ticket }) else { return nil }
                     return queue.waiting.remove(at: i)
                 }
                 cancelled?.turn.resume(returning: false)
@@ -411,8 +425,7 @@ private actor OriginalReads {
     private struct Listener {
         let turn: PhotoBudget.Turn
         let notice: (@MainActor @Sendable (UUID, String?) -> Void)?
-        let finish: (Reply, PhotoBudget.Place?) -> Void
-        var paused: PhotoBudget.Place?
+        let finish: (Reply) -> Void
         var notified = false
     }
 
@@ -444,7 +457,7 @@ private actor OriginalReads {
         func finish(_ id: UUID, _ result: Reply) {
             guard let listener = listeners.removeValue(forKey: id) else { return }
             if listener.notified, let notice = listener.notice { DispatchQueue.main.async { notice(id, nil) } }
-            listener.finish(result, listener.paused)
+            listener.finish(result)
         }
     }
 
@@ -456,11 +469,11 @@ private actor OriginalReads {
     func count(_ url: URL) -> Int { drives[Photo.drive(url)]?.filter(\.running).count ?? 0 }
 
     func ask<T: Sendable>(_ url: URL, _ kind: PhotoBudget.Read, _ turn: PhotoBudget.Turn,
-                          _ read: @escaping @Sendable () throws -> T) async -> (Result<T, Error>, PhotoBudget.Place?) {
+                          _ read: @escaping @Sendable () throws -> T) async -> Result<T, Error> {
         let drive = Photo.drive(url), id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                guard !Task.isCancelled else { return continuation.resume(returning: (.failure(CancellationError()), nil)) }
+                guard !Task.isCancelled else { return continuation.resume(returning: .failure(CancellationError())) }
                 let request: Request
                 if let shared = drives[drive]?.first(where: { $0.url == url && $0.kind == kind && $0.renamedVolume == nil && !$0.listeners.isEmpty }) {
                     request = shared
@@ -472,12 +485,12 @@ private actor OriginalReads {
                     }
                     drives[drive, default: []].append(request)
                 }
-                request.listeners[id] = Listener(turn: turn, notice: PhotoBudget.waitingForDrive) { reply, paused in
+                request.listeners[id] = Listener(turn: turn, notice: PhotoBudget.waitingForDrive) { reply in
                     let typed = reply.flatMap { value -> Result<T, Error> in
                         guard let result = value as? T else { return .failure(Failure("Could not read the original.")) }
                         return .success(result)
                     }
-                    continuation.resume(returning: (typed, paused))
+                    continuation.resume(returning: typed)
                 }
                 // A busy drive can start the read as soon as another finishes.
                 // Keep its memory reserved until the silence check says otherwise.
@@ -576,7 +589,7 @@ private actor OriginalReads {
             for request in requests where request.running || !moving {
                 guard let last = request.activity.withLock({ $0 }), now - last >= .seconds(1) else { continue }
                 for (id, listener) in request.listeners {
-                    if listener.paused == nil { request.listeners[id]?.paused = listener.turn.pause() }
+                    listener.turn.pause()
                     if now - last >= .seconds(3), !listener.notified, let notice = listener.notice {
                         request.listeners[id]?.notified = true
                         DispatchQueue.main.async { notice(id, drive) }

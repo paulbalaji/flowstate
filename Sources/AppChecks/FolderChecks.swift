@@ -3,7 +3,7 @@ import Foundation
 import Grain
 
 @MainActor func checkFolders(root: URL) throws {
-    guard photoCountLabel(0) == "0 photos", photoCountLabel(1) == "1 photo", photoCountLabel(2) == "2 photos" else {
+    guard PhotoCount(files: 0, pairs: 0).short == "0 photos", PhotoCount(files: 1, pairs: 0).short == "1 photo", PhotoCount(files: 2, pairs: 0).short == "2 photos" else {
         throw Failure("Incorrect photo count label")
     }
     let home = root.appending(path: "Folder checks")
@@ -30,8 +30,8 @@ import Grain
     index.update([direct, master])
     index.toggle(shoot.path)
     index.update([direct, master, proof])
-    guard index.rows(recursive: true).map(\.count) == [3, 2],
-          index.rows(recursive: false).map(\.count) == [1, 2] else {
+    guard index.rows(recursive: true).map(\.count.photos) == [3, 2],
+          index.rows(recursive: false).map(\.count.photos) == [1, 2] else {
         throw Failure("Folder counts drifted while appending frames")
     }
     let malformed = try workspacePhoto(URL(filePath: "/bad/../folder/old.dng", directoryHint: .notDirectory), bytes: bytes)
@@ -90,7 +90,7 @@ import Grain
     try expandAll()
     let parent = try row(shoot.path)
     let child = try row(night.path)
-    guard parent.count == 3, parent.hasChildren, child.count == 2, child.depth == parent.depth + 1,
+    guard parent.count.photos == 3, parent.hasChildren, child.count.photos == 2, child.depth == parent.depth + 1,
           Set(lib.folderRows.map(\.id)).count == lib.folderRows.count else {
         throw Failure("Folder hierarchy lost offline versions or confused path prefixes")
     }
@@ -100,12 +100,12 @@ import Grain
         let folder = try row(path.path)
         lib.scope = .folder(volume.path)
         lib.includeSubfolders = false
-        guard try row(volume.path).count == 0, lib.visible.isEmpty, lib.selected.isEmpty, lib.current == nil else {
+        guard try row(volume.path).count.photos == 0, lib.visible.isEmpty, lib.selected.isEmpty, lib.current == nil else {
             throw Failure("Empty parent folder exposed a nested original")
         }
         lib.includeSubfolders = true
         lib.scope = .folder(folder.path)
-        guard folder.name == "Shoot", folder.count == 1, lib.visible.map(\.id) == [photo.id] else {
+        guard folder.name == "Shoot", folder.count.photos == 1, lib.visible.map(\.id) == [photo.id] else {
             throw Failure("Same-named folders merged across volumes")
         }
     }
@@ -122,14 +122,14 @@ import Grain
     }
     lib.toggleFolder(shoot.path)
     lib.includeSubfolders = false
-    guard try row(shoot.path).count == 1, lib.visible.map(\.id) == [direct.id],
+    guard try row(shoot.path).count.photos == 1, lib.visible.map(\.id) == [direct.id],
           lib.selected == [direct.id], lib.current == direct.id else {
         throw Failure("Direct children did not reconcile selection and counts")
     }
     lib.includeSubfolders = true
     lib.filter.stars = 4
     lib.metadata.select(.camera, value: .text("Nikon"))
-    guard try row(shoot.path).count == 3, lib.visible.map(\.id) == [proof.id],
+    guard try row(shoot.path).count.photos == 3, lib.visible.map(\.id) == [proof.id],
           lib.counts(for: .camera) == [.text("Leica"): 1, .text("Nikon"): 1] else {
         throw Failure("Folder, rating and metadata filters disagree")
     }
@@ -149,7 +149,7 @@ import Grain
     guard lib.scope == .folder(destination), lib.active?.virtualCopy == "Proof",
           lib.selected == Set(family.map(\.id)), lib.visible.map(\.id) == family.map(\.id),
           !lib.folderRows.contains(where: { $0.path == night.path }),
-          try row(shoot.path).count == 1, try row(destination).count == 2 else {
+          try row(shoot.path).count.photos == 1, try row(destination).count.photos == 2 else {
         throw Failure("Verified move failed to follow the active copy into its new folder")
     }
 }

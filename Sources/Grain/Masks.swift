@@ -10,6 +10,11 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     var brushFailure: String?
     var incomplete: Bool { brushFailure != nil || book.map { sg_brush_incomplete($0.handle) } == true }
     package var hasSubject: Bool { book.map { sg_has_subject($0.handle) } ?? false }
+    var active: Bool {
+        guard brushFailure == nil, let set = try? MaskSet(self), !set.newer else { return true }
+        return withExtendedLifetime(set) { sg_masks_active(set.handle) }
+    }
+
     func changesExposure(lowerOnly: Bool = false) -> Bool {
         guard let set = try? MaskSet(self) else { return false }
         return withExtendedLifetime(set) { sg_masks_change_exposure(set.handle, lowerOnly) }
@@ -27,16 +32,12 @@ package struct MaskRecord: Codable, Hashable, Sendable {
     package func hash(into hasher: inout Hasher) { hasher.combine(json) }
 
     let limited: Bool
-    let isEmpty: Bool
     var needsPlane: Bool { limited || book != nil }
 
     package init(json: String) {
         self.json = json
-        struct Mask: Decodable {}
-        struct Header: Decodable { let version: UInt32, masks: [Mask]? }
-        let header = try? JSONDecoder().decode(Header.self, from: Data(json.utf8))
-        limited = header?.version == 2
-        isEmpty = (header?.version == 1 || limited) && header?.masks?.isEmpty == true
+        struct Header: Decodable { let version: UInt32 }
+        limited = (try? JSONDecoder().decode(Header.self, from: Data(json.utf8)))?.version == 2
     }
 
     // A book changes the resolution used for painting. Missing brush

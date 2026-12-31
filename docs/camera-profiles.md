@@ -4,9 +4,11 @@ flowstate has two profiles, Colour and Monochrome. Both start from camera data i
 
 On linear ProRAW with the embedded Apple profile, the file’s map and curve replace the usual colour response. Read the map after white balance and baseline exposure, before Exposure and masks. Keep half the local variation to soften contrast. When adding light, ease each channel towards white separately so a blue sky can still brighten. A Bayer DNG has no such profile.
 
-The X-Trans RAF estimate keeps the recorded white balance and the general matrix. The measurement set has no Fujifilm sensor. For strong reds the estimate uses a quarter of the ARW correction, fading towards magenta and yellow. The full correction turns dark red paint brown.
+The X-Trans RAF estimate uses the recorded white balance when available and the general matrix. The measurement set has no Fujifilm sensor. For strong reds the estimate uses a quarter of the ARW correction, fading towards magenta and yellow. The full correction turns dark red paint brown.
 
-A missing Bayer colour transform can use the general pair. Develop says “Colour and exposure are estimated.” under Profile when the reader estimated a starting value.
+A missing Bayer colour transform can use the general pair. In Develop, **Profile** says “Colour and exposure are estimated.” when the camera profile or a starting value is an estimate. This can be as little as a missing orientation. The longer notice names white balance when flowstate estimated it from a Canon, Fujifilm, Nikon or Sony photo. A general DNG can use the shorter notice for missing white balance too.
+
+A separate warning says when an enabled lens correction couldn’t be applied. It stays with the preview so returning to a photo gives the same warning. A missing or disabled correction doesn’t trigger it. Check the corners and straight lines before exporting.
 
 ## Other Nikon stills
 

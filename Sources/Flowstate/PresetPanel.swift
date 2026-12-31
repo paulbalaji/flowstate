@@ -133,7 +133,7 @@ struct PresetPanel: View {
                     if personal { folded.formSymmetricDifference([name]) }
                     else { opened.formSymmetricDifference([name]) }
                 }
-                SidebarRow(title: name, count: items.count, open: open, toggle: toggle, action: toggle)
+                SidebarRow(title: name, presets: items.count, open: open, toggle: toggle, action: toggle)
                     .help(name).accessibilityValue((items.count == 1 ? "1 preset" : "\(items.count.formatted()) presets") + (open ? ", open" : ", closed"))
                 if open { rows(items, inset: Style.indent) }
             }
@@ -167,11 +167,11 @@ struct PresetPanel: View {
                 }
                 .onHover { if usable { lib.hover(.preset(preset), inside: $0) } }
                 .onDisappear { lib.hover(.preset(preset), inside: false) }
-                .help(preset.name + (session == nil && several > 1 && !lib.autoSync ? "\nChanges this photo only. Control-click to apply it to all \(several)." : ""))
+                .help(preset.name + (session == nil && several > 1 && !lib.autoSync ? "\nChanges this photo only. Control-click to apply it to all \(lib.selectionCount.label)." : ""))
                 .contextMenu {
                     if session == nil {
                         Button(several > 1 ? "Apply to This Photo" : "Apply") { if let id = lib.current { lib.apply(preset, to: [id]) } }.disabled(!usable || lib.current == nil)
-                        if several > 1 { Button("Apply to \(several) Photos") { lib.apply(preset, to: lib.selected) }.disabled(!usable) }
+                        if several > 1 { Button(lib.selectionCount.photos == 1 ? "Apply to Both Files" : "Apply to \(lib.selectionCount.photos) Photos") { lib.apply(preset, to: lib.selected) }.disabled(!usable) }
                         Button(open ? "Hide What It Changes" : "Show What It Changes") { explain(preset, !open) }
                         if preset.saved != nil {
                             Divider()

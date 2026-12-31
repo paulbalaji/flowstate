@@ -121,7 +121,8 @@ package struct MetadataFilter: Codable, Sendable, Equatable {
     package func counts(for field: MetadataField, in photos: [Photo]) -> [MetadataValue: Int] {
         let model = PhotoModel()
         model.update(photos, at: Array(photos.indices))
-        let result = model.query(SavedFilter(name: "", metadata: self), facet: field)
+        let pairs = PhotoCount.listing(photos).jpeg.map { (PathKey($0.key.path), PathKey($0.value.path)) }
+        let result = model.query(SavedFilter(name: "", metadata: self), facet: field, pairs: pairs)
         return Dictionary(uniqueKeysWithValues: zip(result.slots, result.counts).map { (field.value(of: photos[$0]), $1) })
     }
 

@@ -19,9 +19,9 @@ struct PanoramaSheet: View {
     @ViewState private var failure = ""
 
     private var detail: String {
-        guard let panorama else { return photoCountLabel(shots.count) }
+        guard let panorama else { return PhotoCount(files: shots.count, pairs: 0).label }
         let width = Int(panorama.size.width), height = Int(panorama.size.height)
-        return "\(photoCountLabel(shots.count)) · \(width.formatted()) × \(height.formatted())"
+        return "\(PhotoCount(files: shots.count, pairs: 0).label) · \(width.formatted()) × \(height.formatted())"
     }
 
     var body: some View {

@@ -281,7 +281,7 @@ package struct Photo: Equatable, Identifiable, Codable, Sendable {
     package var needsDetails: Bool { pending != nil }
     package var hasPendingEdits: Bool {
         guard let pending else { return false }
-        return classicID != nil || edits != initialEdits || flag != .none || rating != 0 || !albums.isEmpty
+        return classicID != nil || hasSavedSettings || flag != .none || rating != 0 || !albums.isEmpty
             || correctedCapture != nil || photographer != pending.credit || copyright != nil || !keywords.isEmpty
     }
     package internal(set) var digest: String { get { record[0].digest } set { record[0].digest = newValue } }
@@ -656,7 +656,7 @@ package final class Project {
                     if photo.isRaw, let detail = edits?["finishing"] as? [String: Any],
                        ["disableRawSharpening", "disableRawLuminanceNoiseReduction", "disableRawColorNoiseReduction"]
                         .contains(where: { detail[$0] as? Bool == true }), photo.virtualCopy == nil {
-                        formerPairs.insert(PathKey(photo.url.deletingPathExtension().path))
+                        formerPairs.insert(ImportedPhotos.family(photo.url))
                     }
                     profile = (edits?["basic"] as? [String: Any])?["profile"] as? String ?? "Standard"
                 }
@@ -671,7 +671,7 @@ package final class Project {
         if !changes.isEmpty {
             if !formerPairs.isEmpty {
                 for (id, item) in photos where item.virtualCopy == nil && item.isJPEG &&
-                    formerPairs.contains(PathKey(item.url.deletingPathExtension().path)) {
+                    formerPairs.contains(ImportedPhotos.family(item.url)) {
                     affected.insert(id)
                 }
             }
@@ -903,7 +903,7 @@ package final class Project {
         }
         let defaults = Array(try encoder.encode(Edits.neutralGroups))
         let order = importOrder.isEmpty ? [] : photos.map { importOrder[$0.id] ?? 0 }
-        let edited = photos.compactMap { $0.classicID != nil && $0.edits != $0.initialEdits ? $0.classicID : nil }
+        let edited = photos.compactMap { $0.classicID != nil && $0.hasSavedSettings ? $0.classicID : nil }
         let ids = edited.isEmpty ? nil : String(decoding: try encoder.encode(edited), as: UTF8.self)
         let message = try notice.map { String(decoding: try encoder.encode($0), as: UTF8.self) }
         try order.withUnsafeBufferPointer { rows in

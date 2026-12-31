@@ -26,7 +26,7 @@ import Foundation
     library.scope = .unavailable
     try step { library.createCopy() }
     guard let copy = library.active, copy.virtualCopy != nil, copy.url == url, copy.edits == photo.edits,
-          library.visible.map(\.id) == [photo.id, copy.id], library.unavailableCount == 2,
+          library.visible.map(\.id) == [photo.id, copy.id], library.unavailableCount.files == 2,
           !FileManager.default.fileExists(atPath: url.path) else { throw Failure("Offline virtual copy") }
     // Even a direct call bypassing the disabled menu must leave the group intact.
     library.ingest([url], destination: nil, photographer: "")
@@ -48,7 +48,7 @@ import Foundation
         throw Failure("Undo during Add did not preserve the unmarked copy")
     }
     undo.undo()
-    guard library.unavailableCount == 1, try project.savedPhotos().count == 2 else { throw Failure("Undo virtual copy") }
+    guard library.unavailableCount.files == 1, try project.savedPhotos().count == 2 else { throw Failure("Undo virtual copy") }
     library.sheet = .export
     undo.redo()
     guard try project.savedPhotos().count == 2 else { throw Failure("Redo added a copy during export confirmation") }

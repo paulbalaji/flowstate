@@ -94,11 +94,11 @@ extension Checks {
         let copying = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: [])
         let order = try await copying.plan([a, next])
         try expect(order.items.map(\.url) == [a, xmp, next], "an XMP file is copied right after its photo")
-        var done = Set<URL>(), steps = [order.missing(done)]
+        var done = Set<URL>(), steps = [order.missing(done).photos]
         for item in order.items {
             guard try await copying.copy(item, second: nil).failures.isEmpty else { throw Failure("Copy failed") }
             done.insert(item.url)
-            steps.append(order.missing(done))
+            steps.append(order.missing(done).photos)
         }
         try expect(steps == [2, 2, 1, 0], "a photo without its XMP file counts as not copied")
         try manager.removeItem(at: next)
@@ -126,7 +126,7 @@ extension Checks {
             }
             failures += await primary.recheck().map(\.path)
             if let backup { failures += await backup.recheck().map(\.path) }
-            guard plan.missing(done) == (failures.isEmpty ? 0 : 1) else { throw Failure("Wrong count of missing photos") }
+            guard plan.missing(done).photos == (failures.isEmpty ? 0 : 1) else { throw Failure("Wrong count of missing photos") }
             return (failures, opened)
         }
         func names(_ folder: URL) throws -> [String] { try manager.contentsOfDirectory(atPath: folder.path).sorted() }

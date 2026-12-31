@@ -2,15 +2,15 @@ import SwiftUI
 import Grain
 import GrainZig
 
-func photoCountLabel(_ count: Int) -> String {
-    count == 1 ? "1 photo" : "\(count.formatted()) photos"
-}
+extension PhotoCount {
+    static func skippedRaw(_ count: Int) -> String {
+        "RAW edits skipped for " + PhotoCount(files: count, pairs: 0).short
+    }
 
-func photoCountLabel(_ count: Int, files: Int) -> String {
-    photoCountLabel(count) + (files > count ? ", \(files.formatted()) files" : "")
+    /// Buttons can omit the detail when the full count is alongside.
+    var short: String { photos.formatted() + (photos == 1 ? " photo" : " photos") }
+    var label: String { pairs == 0 ? short : short + ", " + Self.fileLabel(files) }
 }
-
-func photoCountLabel(_ count: Int, verb: String) -> String { verb + " " + photoCountLabel(count) }
 
 @_cdecl("sg_macos_run")
 @MainActor public func runMacHost() {
@@ -196,7 +196,7 @@ struct Flowstate: App {
                     .disabled(projects.busy || library == nil)
                 Button("Export…") { library?.exportSelection() }.keyboardShortcut("e")
                     .disabled(projects.busy || library?.current == nil)
-                let count = library?.selected.count ?? 0
+                let count = library?.selectionCount.photos ?? 0
                 Button(count > 1 ? "Export \(count.formatted()) Photos Again" : "Export Again") { library?.exportAgain() }
                     .keyboardShortcut("e", modifiers: [.option, .shift, .command])
                     .disabled(projects.busy || library?.current == nil)
@@ -516,19 +516,36 @@ struct Workspace: View {
             if let batch = lib.replacement {
                 let names = batch.replacements
                 VStack(alignment: .leading, spacing: Style.margin) {
-                    Text("Replace existing files?").font(.system(size: Style.title, weight: .medium))
+                    Text(names.isEmpty ? "Export using camera JPEGs?" : "Replace existing files?")
+                        .font(.system(size: Style.title, weight: .medium))
                     StudioForm {
-                        Text("\(names.count.formatted()) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
-                             (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
-                        if batch.replacedEdits > 0 {
-                            Text("\(photoCountLabel(batch.replacedEdits)) with edits for Lightroom inside. The edits are replaced too.")
-                                .foregroundStyle(Color.active).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 6) {
+                            let skipped = batch.skippedRaw
+                            if !skipped.isEmpty {
+                                Text(PhotoCount.skippedRaw(skipped.count)).foregroundStyle(Color.warning)
+                                Text("Both files have edits. Export each separately to keep both.")
+                            }
+                            if !names.isEmpty {
+                                Text("\(names.count.formatted()) in \(batch.folder.path)").lineLimit(1).truncationMode(.middle)
+                                ForEach(names.prefix(5), id: \.self) { name in
+                                    Text(name).lineLimit(1).truncationMode(.middle)
+                                }
+                                if names.count > 5 { Text("… and \(names.count - 5) more") }
+                            }
+                            if batch.replacedEdits > 0 {
+                                Text("\(PhotoCount.fileLabel(batch.replacedEdits)) with edits for Lightroom inside. The edits are replaced too.")
+                                    .foregroundStyle(Color.active)
+                            }
                         }
                     }
                     HStack {
                         Spacer()
                         Button("Cancel") { lib.replacement = nil }.keyboardShortcut(.cancelAction)
-                        Button("Replace", role: .destructive) { lib.confirmReplacement() }
+                        if names.isEmpty {
+                            Button("Export JPEGs") { lib.confirmReplacement() }
+                        } else {
+                            Button("Replace", role: .destructive) { lib.confirmReplacement() }
+                        }
                     }.buttonStyle(StudioButtonStyle())
                 }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
             }
@@ -978,7 +995,7 @@ struct Workspace: View {
                             VStack(alignment: .leading) {
                                 Text(photo.name).font(.fileName(Style.heading, weight: .medium))
                                 Text(state.info == 1 ? photo.displayCapture : photo.displayCamera + "  " + photo.lens).font(.fileName(Style.heading))
-                                Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : photo.cameraSettings.display)
+                                Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : lib.shootingSettings(photo))
                             }
                             .lineLimit(1).truncationMode(.middle)
                             .foregroundStyle(Color.active).photoPlate(6).padding(4).allowsHitTesting(false)
@@ -1012,7 +1029,7 @@ struct Workspace: View {
                 Button("Show all photos") { lib.scope = .all }
             }
         } else {
-            let checked = lib.scope == .unavailable && lib.unavailableCount == 0
+            let checked = lib.scope == .unavailable && lib.unavailableCount.files == 0
             EmptyMessage(title: !checked ? "No matching photos" : lib.checkingOriginals ? "Checking originals…" : "Every original is available") {
                 Button("Show all photos") { lib.clearFilters(); lib.scope = .all }
             }
@@ -1093,7 +1110,7 @@ struct Workspace: View {
         if reason == nil, let change { photo.edits = change.edits }
         let label = reason ?? (missing.isEmpty ? "" : "Without " + missing.joined(separator: ", "))
         let shown = reason == nil && missing == session.missingEverywhere ? "" : label
-        let hidden = lib.hidden(behind: photo.id), only = hidden == 0 ? "" : "Top of a closed stack, \(photoCountLabel(hidden)) hidden"
+        let hidden = lib.hidden(behind: photo.id), only = hidden.isEmpty ? "" : "Top of a closed stack, \(PhotoCount(hidden).label) hidden"
         return tile(photo, grid: grid, trial: session) {
             HStack(spacing: 5) {
                 if !shown.isEmpty { Text(shown).lineLimit(1) }
@@ -1189,7 +1206,7 @@ struct Workspace: View {
                     Stars(count: item.rating, size: grid.cell >= 190 ? 10 : 8)
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
-                    let settings = item.cameraSettings.display
+                    let settings = lib.shootingSettings(item)
                     Text(settings.isEmpty ? item.displayCamera : settings)
                         .lineLimit(1).font(.figures(Style.small)).foregroundStyle(current || selected ? text : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)

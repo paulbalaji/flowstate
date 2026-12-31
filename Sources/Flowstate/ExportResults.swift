@@ -11,8 +11,8 @@ struct ExportProgress: View {
         let batch = lib.exportSummary?.batch ?? lib.exportBatch
         HStack(spacing: appearance.frame.divider) {
             if let batch {
-                ExportPicture(lib: lib, photos: batch.pictures, current: $current, options: batch.options,
-                              names: batch.names, remove: nil, undo: nil,
+                ExportPicture(lib: lib, photos: batch.pictures, selection: PhotoCount.listing(batch.pictures), current: $current, options: batch.options,
+                              names: batch.preview.names, remove: nil, undo: nil,
                               outcomes: lib.exportSummary?.outcomes ?? lib.exportOutcomes, finished: lib.exportSummary != nil)
                     .modifier(PanelSurface(appearance: appearance, dark: .well, kind: .stage))
             } else {
@@ -49,6 +49,8 @@ struct ExportResults: View {
     let summary: Library.ExportSummary
 
     var body: some View {
+        let canRetry = lib.canRetry(summary)
+        let canShow = canRetry || !lib.remainingSkippedRaw(in: summary).isEmpty
         VStack(alignment: .leading, spacing: Style.groupGap) {
             Text(summary.title).font(.system(size: Style.title, weight: .medium))
             Text(summary.counts).font(.figures(Style.body))
@@ -68,7 +70,7 @@ struct ExportResults: View {
                     VStack(alignment: .leading, spacing: Style.margin) {
                         ForEach(summary.groups, id: \.reason) { group in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(group.items.count == 1 ? group.reason : "\(group.items.count.formatted()) files  ·  \(group.reason)")
+                                Text(group.items.count == 1 ? group.reason : "\(PhotoCount.fileLabel(group.items.count))  ·  \(group.reason)")
                                     .fontWeight(.medium).foregroundStyle(Color.active)
                                 ForEach(group.items.indices, id: \.self) { i in
                                     let item = group.items[i]
@@ -90,16 +92,19 @@ struct ExportResults: View {
                 Hairline()
             }
             Spacer(minLength: 0)
-            if summary.retry != nil {
+            if summary.retry != nil && !canRetry {
+                Text("No photos left to retry in this project.")
+            }
+            if canShow {
                 HStack {
                     Button("Show in Finder") { Finder.show(summary.folder) }
                     Button("Show in Library", action: lib.showMissingExports)
                 }
             }
             HStack {
-                if summary.retry == nil { Button("Show in Finder") { Finder.show(summary.folder) } }
+                if !canShow { Button("Show in Finder") { Finder.show(summary.folder) } }
                 Spacer()
-                if summary.retry != nil {
+                if canRetry {
                     Button("Try Again", action: lib.retryExport).disabled(lib.job != nil)
                 }
                 Button("Done") { lib.sheet = nil }.keyboardShortcut(.defaultAction)

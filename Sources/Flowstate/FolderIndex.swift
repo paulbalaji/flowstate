@@ -6,7 +6,7 @@ struct FolderRow: Identifiable {
     let path: String
     let name: String
     let depth: Int
-    let count: Int
+    let count: PhotoCount
     let expanded: Bool
     let hasChildren: Bool
     var id: PathKey { PathKey(path) }
@@ -20,7 +20,8 @@ struct FolderRow: Identifiable {
 struct FolderIndex {
     private var slotGroups = [Int]()
     private var groups = [PathKey: Int]()
-    private var counts = [Int]()
+    private var counts = [PhotoCount]()
+    private var pairsBefore = [Int]()
     private var groupNodes = [Int]()
     private var nodes = [sg_folder_node]()
     private var paths = [String]()
@@ -31,6 +32,12 @@ struct FolderIndex {
     private enum Stem { case single(Int), multiple }
     private var stems = [PathKey: Stem]()
     private(set) var pairs = [PathKey: (raw: Photo.ID, jpeg: Photo.ID)]()
+
+    func partner(of photo: Photo) -> Photo.ID? {
+        guard !pairs.isEmpty, photo.virtualCopy == nil,
+              let pair = pairs[ImportedPhotos.family(photo.url)] else { return nil }
+        return photo.id == pair.raw ? pair.jpeg : pair.raw
+    }
 
     var indexedCount: Int { slotGroups.count }
 
@@ -62,23 +69,23 @@ struct FolderIndex {
             let group = groups[path] ?? counts.count
             if group == counts.count {
                 groups[path] = group
-                counts.append(0)
+                counts.append(.zero)
             }
             slotGroups.append(group)
-            counts[group] += 1
+            counts[group].files += 1
             guard photo.virtualCopy == nil else { continue }
-            let stem = PathKey(photo.url.deletingPathExtension().path)
+            let stem = ImportedPhotos.family(photo.url)
             switch stems[stem] {
             case nil: stems[stem] = .single(slot)
             case .single(let other):
                 stems[stem] = .multiple
                 if let pair = ImportedPhotos.pair([photos[other].url, photo.url]) {
                     pairs[stem] = (PathKey(pair.raw.path), PathKey(pair.jpeg.path))
-                    counts[group] -= 1
+                    counts[group].pairs += 1
                 }
             case .multiple:
                 // Three files with the same stem are ambiguous, just as in Import.
-                if pairs.removeValue(forKey: stem) != nil { counts[group] += 1 }
+                if pairs.removeValue(forKey: stem) != nil { counts[group].pairs -= 1 }
             }
         }
 
@@ -96,7 +103,7 @@ struct FolderIndex {
             guard path.first == UInt8(ascii: "/"), !path.contains(0) else { continue }
             if path.count > 1 && path.dropFirst().split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
                 .contains(where: { $0.isEmpty || $0.elementsEqual(".".utf8) || $0.elementsEqual("..".utf8) }) { continue }
-            inputs.append(sg_folder_input(offset: bytes.count, length: item.path.count, direct: counts[item.group]))
+            inputs.append(sg_folder_input(offset: bytes.count, length: item.path.count, direct: counts[item.group].files))
             bytes.append(contentsOf: item.path)
         }
         let size = sg_folder_tree(bytes, bytes.count, inputs, inputs.count, nil, 0)
@@ -108,6 +115,11 @@ struct FolderIndex {
         positions = Dictionary(uniqueKeysWithValues: paths.enumerated().map { (PathKey($1), $0) })
         groupNodes = Array(repeating: -1, count: groups.count)
         for (path, group) in groups { groupNodes[group] = positions[path] ?? -1 }
+        // Nodes in a subtree are adjacent. Count their pairs in constant
+        // time even when the parent itself has no photos.
+        pairsBefore = Array(repeating: 0, count: nodes.count + 1)
+        for (group, node) in groupNodes.enumerated() where node >= 0 { pairsBefore[node + 1] = counts[group].pairs }
+        for i in nodes.indices { pairsBefore[i + 1] += pairsBefore[i] }
         expanded = expanded.filter { positions[$0] != nil }
     }
 
@@ -116,8 +128,15 @@ struct FolderIndex {
         return index..<(recursive ? nodes[index].end : index + 1)
     }
 
-    func count(_ path: String, recursive: Bool) -> Int {
-        positions[PathKey(path)].map { recursive ? nodes[$0].total : nodes[$0].direct } ?? 0
+    func count(_ path: String, recursive: Bool) -> PhotoCount {
+        guard let index = positions[PathKey(path)] else { return .zero }
+        return count(index, recursive: recursive)
+    }
+
+    private func count(_ index: Int, recursive: Bool) -> PhotoCount {
+        let node = nodes[index]
+        return PhotoCount(files: recursive ? node.total : node.direct,
+                          pairs: pairsBefore[recursive ? node.end : index + 1] - pairsBefore[index])
     }
 
     func contains(slot: Int, in range: Range<Int>) -> Bool {
@@ -145,7 +164,7 @@ struct FolderIndex {
             let branch = node.end > index + 1
             let open = branch && expanded.contains(PathKey(path))
             result.append(FolderRow(path: path, name: FolderRow.label(path), depth: node.depth,
-                                    count: recursive ? node.total : node.direct, expanded: open, hasChildren: branch))
+                                    count: count(index, recursive: recursive), expanded: open, hasChildren: branch))
             index = open ? index + 1 : node.end
         }
         return result

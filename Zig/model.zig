@@ -532,7 +532,7 @@ fn groupCopies(m: *Model, slots: []usize) !void {
     std.debug.assert(n == slots.len);
 }
 
-export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]const Constraint, count: usize, slots: [*]usize, facet: i32, frequencies: [*]usize, search: [*]const u8, offsets: [*]const usize, indexed: usize) usize {
+export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]const Constraint, count: usize, slots: [*]usize, facet: i32, frequencies: [*]usize, groups: ?[*]usize, search: [*]const u8, offsets: [*]const usize, indexed: usize) usize {
     var texts: std.StringHashMapUnmanaged(usize) = .empty;
     var numbers: std.AutoHashMapUnmanaged(u64, usize) = .empty;
     defer texts.deinit(alloc);
@@ -557,6 +557,7 @@ export fn sg_model_query(m: *Model, q: Query, bytes: [*]const u8, ranges: [*]con
                 if (!entry.found_existing) entry.value_ptr.* = n;
                 break :blk entry.value_ptr.*;
             };
+            if (groups) |matched| matched[i] = index;
             frequencies[index] += 1;
             if (index != n) continue;
         }

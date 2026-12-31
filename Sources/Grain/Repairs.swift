@@ -27,6 +27,13 @@ package struct RepairRecord: Codable, Hashable, Sendable {
     private var entries: [Entry]
     private var width = 0
     private var height = 0
+    var active: Bool {
+        (try? withSpots { spots in
+            var item = sg_repair()
+            return (0..<count).contains { sg_spots_item(spots, $0, &item) && item.opacity > 0 }
+        }) ?? true
+    }
+
     package var count: Int { entries.count }
     package static let empty = RepairRecord(entries: [])
 

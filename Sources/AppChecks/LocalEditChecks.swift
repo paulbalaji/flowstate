@@ -597,6 +597,86 @@ private let drawingSize = CGSize(width: 480, height: 320)
     guard stale.isEmpty else { throw Failure("Without the late subject: " + stale.joined(separator: ", ")) }
 }
 
+@MainActor private func mainSurface(_ view: NSView) -> PhotoSurface? {
+    if let found = view as? PhotoSurface, found.bounds.width > 400 { return found }
+    for child in view.subviews {
+        if let found = mainSurface(child) { return found }
+    }
+    return nil
+}
+
+// A covered window never presents a drawable. Put the captured texture in its
+// place so the sample includes anything SwiftUI draws over the edited photo.
+@MainActor func checkOpeningEdit(_ root: URL) throws -> Bool {
+    let project = try Project.fixture(at: root.appending(path: "Opening"))
+    let first = root.appending(path: "First.jpg"), second = root.appending(path: "Second.dng")
+    let jpeg = try plainPicture(768, 512, white: 0.5), raw = try greyDNG(4000)
+    try jpeg.write(to: first)
+    try raw.write(to: second)
+    let photo = try workspacePhoto(second, bytes: raw, width: 768, height: 512)
+    try project.save([workspacePhoto(first, bytes: jpeg, width: 768, height: 512), photo])
+    let lib = try Library(project: project)
+    guard let proxy = lib.viewer.engineProxy(photo) else { throw Failure("No preview path") }
+    try jpeg.write(to: proxy)
+    let stage = try Stage(lib), window = stage.window, host = stage.spoken.host
+    defer { stage.close() }
+    try stage.key(2, "d")
+    try waitFor("No Exposure") { lib.develop && stage.spoken.frame("Exposure").width > 0 }
+    // Keep the original behind its saved preview, including on a warm cache.
+    let gate = DispatchSemaphore(value: 0)
+    let reading = Task { try await PhotoBudget.reading(second) { gate.wait() } }
+    defer { gate.signal() }
+    try waitFor("No pending read") {
+        try result("Checking the read") { await PhotoBudget.subscribers(second) } > 0
+    }
+    try stage.key(124, "\u{f703}")
+    func sample(_ main: PhotoSurface) throws -> Int {
+        let centre = main.convert(CGRect(x: main.bounds.midX, y: main.bounds.midY, width: 2, height: 2), to: host)
+        guard let bitmap = host.bitmapImageRepForCachingDisplay(in: centre) else { throw Failure("No picture of Fit") }
+        host.cacheDisplay(in: centre, to: bitmap)
+        guard let shown = bitmap.cgImage else { throw Failure("No Fit pixels") }
+        return try Int(Drawing(shown).pixels[0])
+    }
+    try waitFor("No saved picture") {
+        guard lib.current == photo.id, let main = mainSurface(host) else { return false }
+        return try abs(sample(main) - 128) < 5
+    }
+    gate.signal()
+    try result("Reading the original") { try await reading.value }
+    try waitFor("No RAW at Fit") { try lib.viewer.hasEngineFrame(photo) && mainSurface(host)?.captureTexture() != nil }
+    guard let main = mainSurface(host) else { throw Failure("No main picture") }
+    let box = window.convertFromScreen(stage.spoken.frame("Exposure")), row = SliderScale.row
+    let from = CGPoint(x: box.midX + (row.label_width - row.field_width) / 2, y: box.midY)
+    let to = CGPoint(x: from.x + 48, y: from.y)
+    try window.send(.leftMouseDown, at: from)
+    try window.send(.leftMouseDragged, at: to)
+    try window.send(.leftMouseUp, at: to)
+    guard !lib.holdingDrag, let saved = try project.afterSaves().savedPhotos().first(where: { $0.id == photo.id }),
+          saved.edits.exposure > 0, saved.edits == lib.active?.edits else {
+        throw Failure("No edited RAW")
+    }
+    let expected = try result("Reopening the edit") {
+        try await Imaging(previews: project.previews).canvas(saved, revision: 0).image()
+    }
+    let wanted = try Int(Drawing(expected).pixels[0])
+    // Allow for colour conversion through the window. The fixture is an even grey.
+    let context = CIContext()
+    let standIn = NSImageView(frame: main.bounds)
+    standIn.imageScaling = .scaleAxesIndependently
+    try waitFor("No matching Exposure texture") {
+        guard let texture = try main.captureTexture(), let image = CIImage(mtlTexture: texture),
+              let pixels = context.createCGImage(image, from: image.extent),
+              try abs(Int(Drawing(pixels).pixels[0]) - wanted) < 8 else { return false }
+        standIn.image = NSImage(cgImage: pixels, size: main.bounds.size)
+        return true
+    }
+    main.addSubview(standIn)
+    defer { standIn.removeFromSuperview() }
+    let actual = try sample(main)
+    guard abs(actual - wanted) < 8 else { throw Failure("Fit shows grey \(actual) after Exposure \(saved.edits.exposure), reopened \(wanted)") }
+    return true
+}
+
 // A covered window can finish rendering without presenting a single Metal drawable.
 // While the slider is held the filmstrip still shows the saved edits.
 @MainActor func checkCanvasDuringDrag(_ root: URL) throws {
@@ -689,14 +769,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         lib.endTools()
         lib.select(photo)
         try nextTurn("Selecting the photo for \(name)")
-        func surface(_ view: NSView) -> PhotoSurface? {
-            if let found = view as? PhotoSurface, found.bounds.width > 400 { return found }
-            for child in view.subviews {
-                if let found = surface(child) { return found }
-            }
-            return nil
-        }
-        func fit() throws -> MTLTexture? { try surface(stage.spoken.host)?.captureTexture() }
+        func fit() throws -> MTLTexture? { try mainSurface(stage.spoken.host)?.captureTexture() }
         if name == "Colour" {
             window.setContentSize(CGSize(width: 1320, height: 1120))
             lib.panels.open = ["Basic": false, "Grain": false, "Detail": true]
@@ -705,7 +778,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
             try stage.key(13, "w", .shift)
         }
         try waitFor("No cropped Fit before \(name)") { try fit()?.width == 2048 }
-        guard let main = surface(stage.spoken.host) else { throw Failure("No main picture") }
+        guard let main = mainSurface(stage.spoken.host) else { throw Failure("No main picture") }
         let centre = main.convert(CGPoint(x: main.bounds.midX, y: main.bounds.midY), to: nil)
         var from = centre, to = CGPoint(x: centre.x + 30, y: centre.y + 24)
         switch name {
