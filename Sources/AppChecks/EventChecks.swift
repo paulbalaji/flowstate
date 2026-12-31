@@ -97,9 +97,13 @@ import Grain
     let undo = try stage.keyEvent(6, "z", .command)
     if try !stage.window.handles(undo, in: lib) { lib.undo?.undo() }
     try verify([0, 0], "Undo mixed Grid turn")
+    guard lib.active?.url == url, lib.selected.count == 2 else { throw Failure("Undo changed the Grid selection") }
     try FileManager.default.moveItem(at: away, to: url)
     lib.monitor?.request()
-    try waitFor("Original did not return") { !lib.originalOffline }
+    // The audit can finish before Grid has replaced the failed read.
+    try waitFor("Both originals did not become readable") {
+        lib.photos.allSatisfy { lib.issue(for: $0) == nil && lib.viewer.canEdit($0, issue: nil) }
+    }
     try stage.key(33, "[", .command)
     try verify([3, 3], "Grid after reconnect")
     try stage.key(2, "d")
