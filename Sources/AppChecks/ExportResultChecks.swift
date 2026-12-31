@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import os
 import SwiftUI
 @testable import Flowstate
 @testable import Grain
@@ -16,7 +17,7 @@ func greyDNG(_ level: UInt16) throws -> Data {
     return file
 }
 
-enum ExportResultRun: String { case formats, conflicts }
+enum ExportResultRun: String { case formats, conflicts, stops }
 
 /// The mark on a photo, the summary and VoiceOver say what a look into the folder shows.
 @MainActor func checkExportResults(_ root: URL, _ run: ExportResultRun) throws -> Bool {
@@ -149,6 +150,56 @@ enum ExportResultRun: String { case formats, conflicts }
         return try result()
     }
 
+    if run == .stops {
+        // Stop lands when a file is in its folder and nobody has heard of it yet, once for each file.
+        // Before it can go to the Trash, the previous file has already made way.
+        let photos = [jpeg, raw, solo], out = try folder("Stops")
+        let outputs = [(jpeg, "pair.jpg"), (raw, "pair.dng"), (solo, "solo.jpg"), (solo, "solo.dng")]
+        guard try export([items[1].1, items[2].1], .both, to: out).count == outputs.count else { throw Failure("Expected four files") }
+        lib.cancelPresentation()
+        var options = ExportOptions()
+        (options.format, options.conflict) = (.both, .replace)
+        for stop in 1...outputs.count {
+            let before = try files(out), replaced = OSAllocatedUnfairLock(initialState: 0), settings = options
+            let batch = try finished("No export plan") {
+                try await lib.worker.prepareExport(photos, project: lib.photos, folder: out, options: settings, journal: Project.Journal(lib.project)) { previous in
+                    if replaced.withLock({ $0 += 1; return $0 }) == stop {
+                        for _ in 0..<30_000 where !Task.isCancelled { usleep(1000) }
+                        // Slow to stop, as while a large photo opens. No drive is waiting.
+                        if stop == 1 { usleep(2_000_000) }
+                    }
+                    try FileManager.default.removeItem(at: previous)
+                }
+            }
+            lib.export(batch)
+            lib.confirmReplacement()
+            try waitFor("The export did not reach file \(stop)") { replaced.withLock { $0 } == stop }
+            try stage.click("Stop")
+            if stop == 1 {
+                try waitFor("Stop says \(lib.progressMessage)") { stage.spoken.contains("Stopping…") }
+                try stage.click("Stop")
+            }
+            try waitFor("The export did not stop") { lib.job == nil }
+            try nextTurn("The marks did not finish drawing")
+            let after = try files(out), left = outputs.filter { before[$0.1] == after[$0.1] }
+            let labels = stage.spoken.labels, marked = Set(photos.map(\.name).filter { name in labels.contains { $0.contains(name + " · Not exported") } })
+            let row = "Stop at file \(stop), without a new file \(left.map(\.1))"
+            if left.count != outputs.count - stop { problems.append("\(row): one file at a time") }
+            if marked != Set(left.map(\.0.name)) { problems.append("\(row): Not exported is on \(marked.sorted())") }
+            // After the last file nothing was left to stop.
+            let counts = left.isEmpty ? PhotoCount.fileLabel(stop) + " exported" : "Cancelled  ·  " + PhotoCount.fileLabel(stop) + " exported  ·  \(left.count) unfinished"
+            if lib.status != counts || stage.spoken.contains("Export cancelled") == left.isEmpty {
+                problems.append("\(row): the window says \(lib.status)")
+            }
+            if !left.isEmpty {
+                try stage.click("Export cancelled")
+                try waitFor("The report did not open") { stage.spoken.contains("Done") }
+                try stage.click("Done")
+            }
+        }
+        return try result()
+    }
+
     // Replace with one of the two files protected, then with both.
     let unknown = try folder("Unknown RAW"), linked = try folder("Linked JPEG"), both = try folder("Both protected")
     func stranger(_ folder: URL) throws { try Data([2]).write(to: folder.appending(path: "pair.dng")) }
@@ -257,8 +308,14 @@ enum ExportResultRun: String { case formats, conflicts }
     guard let replacement = lib.photos.first(where: { $0.id == only.id }), replacement.digest != only.digest,
           let report = lib.exportSummary else { throw Failure("Expected a different photo and the original report") }
     if lib.canRetry(report) { problems.append("Try Again offered a different photo at the same path") }
+    func inherits(_ name: String) throws -> Bool {
+        try waitFor("No \(name) in Library") { stage.spoken.labels.contains { $0.contains(name) } }
+        return stage.spoken.labels.contains { $0.contains(name + " · Not exported") }
+    }
+    if try inherits(replacement.name) { problems.append("A different photo at the same path says Not exported") }
     try manager.moveItem(at: replacement.url, to: moved)
     lib.applyRelinks([replacement.url: try project.relinkForCheck(replacement, to: moved)])
+    if try inherits(moved.lastPathComponent) { problems.append("Locate Original gave Not exported to a different photo") }
     try stage.click("Export incomplete")
     try waitFor("The original report did not reopen") { stage.spoken.contains("Done") }
     if stage.spoken.contains("Try Again") || !stage.spoken.texts.contains("No photos left to retry in this project.")
@@ -294,6 +351,10 @@ enum ExportResultRun: String { case formats, conflicts }
     }
     try stage.click("Export incomplete")
     try waitFor("No retry for the two DNGs") { stage.spoken.contains("Try Again") }
+    try waitFor("The report did not finish its picture") { stage.spoken.views(NSProgressIndicator.self).isEmpty }
+    if stage.spoken.texts.contains(Failure.changedOriginal.localizedDescription) {
+        problems.append("The report asks to locate a DNG that Check Originals accepted")
+    }
     try stage.click("Try Again")
     try waitFor("Retry after Check Originals did not finish") { lib.job == nil }
     let written = try files(returned).keys.sorted()

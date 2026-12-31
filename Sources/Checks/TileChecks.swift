@@ -1,8 +1,36 @@
 import CoreGraphics
 import Foundation
 import Grain
+import GrainZig
 
 extension Checks {
+    /// Grid draws edits one after another without leaving its loop, so what one picture needed has to go before the next.
+    static func gridMemoryChecks() async throws {
+        guard sg_metal_warm() else { print("SKIP Grid memory without Metal"); return }
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), source = folder.appending(path: "wide.dng")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try syntheticDNG(model: "Wide", at: source, width: 3072, height: 2048)
+        let engine = Imaging(previews: folder, alone: { true }), photo = try await engine.ingest(source)
+        func megabytes() throws -> Double {
+            var info = rusage_info_v4()
+            let status = withUnsafeMutablePointer(to: &info) { pointer in
+                pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
+            }
+            guard status == 0 else { throw Failure("Cannot measure memory use") }
+            return Double(info.ri_phys_footprint) / 1e6
+        }
+        var early = 0.0
+        for i in 1...30 {
+            var edited = photo.copyVersion()
+            edited.edits.exposure = Double(i) / 100
+            guard try await engine.thumbnail(edited).source == .rendered else { throw Failure("Grid did not draw the edit") }
+            if i == 5 { early = try megabytes() }
+        }
+        let more = try megabytes() - early
+        try expect(more < 150, "25 more edits in Grid leave \(Int(more)) MB behind, at most 150")
+    }
+
     /// Grid saves the finished picture of an edited photo. The next start shows it without the original.
     static func savedTileChecks(_ root: URL) async throws {
         let files = FileManager.default

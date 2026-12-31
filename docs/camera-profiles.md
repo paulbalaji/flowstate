@@ -115,7 +115,7 @@ py=.build/matrices/bin/python
 
 Monochrome is the luminance of Colour. B&W Mix uses the original hues. It has no local contrast of its own.
 
-Edits run on linear ProPhoto. Delivery happens once, after the last edit, and only there does the picture become sRGB, Display P3, Adobe RGB, ProPhoto or the screen's own space. Colours up to 80% of the way to the edge stay as they are. The rest is compressed along a line of constant hue in Lab, as `t / (1 + t)`. Close to white the lightness may drop by up to one L*, because a fixed L* erased yellow all at once. [develop.h](../Zig/include/develop.h) and [grain.h](../Zig/include/grain.h) describe the calls. LUT display profiles aren't handled in this stage.
+Edits run in linear ProPhoto. The [export preview and file](../Sources/Grain/Delivery.swift) use the same 16-bit ProPhoto image conversion. ProPhoto TIFF keeps those values. For JPEG (sRGB) and TIFF (sRGB or Display P3), [exportRGB](../Zig/preview.metal) converts to linear destination RGB and clips each channel to 0–1 before applying the transfer curve. This can flatten detail and shift the hue of strong colours. The Lab compression used to fit colours into ProPhoto does not run again at the sRGB or Display P3 boundary.
 
 ### Rejected for Colour
 

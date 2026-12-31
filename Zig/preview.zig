@@ -36,6 +36,7 @@ const Effects = extern struct {
     start: u32 = 0,
     left: u32 = 0,
     top: u32 = 0,
+    pitch: u32 = 0,
 };
 const Grain = extern struct { width: u32, left: u32, top: u32, whole: [2][2]f32, seeds: [2]u32 };
 const Geometry = extern struct {
@@ -64,7 +65,7 @@ pub const CameraBuffer = opaque {
 };
 extern fn sg_metal_camera(*Metal, bool) *CameraBuffer;
 extern fn sg_metal_prepare(usize, usize, ?*anyopaque, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables, ?*CameraBuffer) ?*Metal;
-extern fn sg_metal_render(*Metal, *const [11]usize, [*]const Pass, usize, [*]const u8, usize, [*]const *anyopaque, usize, *f64, ?*anyopaque) bool;
+extern fn sg_metal_render(*Metal, *const [19]usize, [*]const Pass, usize, [*]const u8, usize, [*]const *anyopaque, usize, *f64, ?*anyopaque) bool;
 extern fn sg_metal_lend(*Metal, *const Metal) void;
 extern fn sg_metal_release(*Metal) void;
 comptime {
@@ -78,10 +79,15 @@ const Pass = extern struct {
     width: u32,
     height: u32,
     slots: [4]u32,
-    guide_offset: u32 = 0,
+    second_offset: u32 = 0,
     parameters: [64]u32 = @splat(0),
     origin: [2]u32 = .{ 0, 0 },
     extent: [2]u32,
+
+    fn noiseGrid(self: *Pass) void {
+        self.features |= 1 << 20;
+        self.extent = .{ 64, 64 };
+    }
 
     fn limit(self: *Pass, r: Region, dx: u32, dy: u32) void {
         self.origin = .{ r.x / dx, r.y / dy };
@@ -109,13 +115,17 @@ const Plan = struct {
     // A native scene has one linear plane (slot 1). Slider previews
     // keep the colour result separate for the next edit.
     native: bool = false,
+    banded: bool = false,
 
     masks: @import("mask_preview.zig").Commands = .{},
     // 0 is the shared input, 1 delivery and 2 the shared lookup tables.
     // 3 and 5 alternate, 4 saves colour, 6 holds horizontal means, 7 and
     // 8 the reduced guides, 9 the transformed frame and 10 the grain.
     // 11 is the light lent by the whole photo to a section.
-    sizes: [11]usize = @splat(0),
+    // 12..14 hold the measured surrounds across export submissions,
+    // 15 the tone pyramid and 16 the unmasked scene key.
+    // 17 retains scattered light, 18 the noise floor while Grain reuses 7.
+    sizes: [19]usize = @splat(0),
     overwrites_source: bool = false,
     // Five distinct glows can each add 24 passes.
     passes: [224]Pass = undefined,
@@ -128,7 +138,7 @@ const Plan = struct {
     // immutable for the duration of the command buffer.
     fn bind(self: *Plan, field: anytype) void {
         const pass = &self.passes[self.count - 1];
-        pass.guide_offset = @intCast(@intFromPtr(field.ptr) - @intFromPtr(self.section.?.guides.storage.buffer.ptr));
+        pass.second_offset = @intCast(@intFromPtr(field.ptr) - @intFromPtr(self.section.?.guides.storage.buffer.ptr));
     }
 
     fn limit(self: *Plan) void {
@@ -164,7 +174,7 @@ const Plan = struct {
     }
 
     fn light(self: *const Plan) u32 {
-        return if (self.native) 1 else 3;
+        return if (self.banded) 4 else if (self.native) 1 else 3;
     }
 
     fn sceneStep(w: usize, h: usize) usize {
@@ -181,16 +191,17 @@ const Plan = struct {
         const step = if (compact) 1 else sceneStep(w, h);
         const rows = sceneCount(h, step);
         const samples = [4]u32{ @intCast(w), @intCast(h), @intCast(step), @intCast(rows) };
-        self.sizes[8] = (rows + 1) * 16;
-        self.add("sceneRows", 0, rows, 1, .{ if (compact) 7 else self.light(), 8, 0, 0 }, samples);
-        self.add("sceneKey", @intFromBool(camera), 1, 1, .{ 8, 0, 0, 0 }, samples);
+        const slot: u32 = if (self.banded) 16 else 8;
+        self.sizes[slot] = (rows + 1) * 16;
+        self.add("sceneRows", 0, rows, 1, .{ if (compact) 7 else self.light(), slot, 0, 0 }, samples);
+        self.add("sceneKey", @intFromBool(camera), 1, 1, .{ slot, 0, 0, 0 }, samples);
     }
 
-    fn local(self: *Plan, w: usize, h: usize, s: d.Settings, meter: ?tone.Meter) !void {
+    fn local(self: *Plan, w: usize, h: usize, s: d.Settings, meter: ?tone.Meter, strip: ?Strip) !void {
         const gain = try local_tone.strengths(s, meter);
         const Level = extern struct { width: u32, height: u32, offset: u32 };
         const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32, x: u32 = 0, y: u32 = 0, mean: f32 = 0, shadow: f32 = 0, floor: f32 = 0, factors: local_tone.Factors = .{} };
-        var levels: [11]Level = undefined;
+        var levels: [24]Level = undefined;
         levels[0] = .{ .width = @intCast(w), .height = @intCast(h), .offset = 0 };
         if (self.section) |tile| {
             const g = tile.guides;
@@ -209,6 +220,30 @@ const Plan = struct {
             self.bind(g.tone.values);
             return;
         }
+        const pyramid: u32 = if (strip != null) 15 else 7;
+        if (strip) |band| {
+            const cols = (band.size[0] + 1) / 2;
+            const rows = (band.size[1] + 1) / 2;
+            const coarse = Level{ .width = @intCast(cols), .height = @intCast(rows), .offset = 0 };
+            if (band.measure == null) {
+                self.add("expandGuide", 1, w, h, .{ self.light(), pyramid, 16, 0 }, Pair{
+                    .fine = levels[0],
+                    .coarse = coarse,
+                    .highlights = gain.highlights,
+                    .shadows = gain.shadows,
+                    .factors = local_tone.factors(meter),
+                    .x = @intCast(band.source.x),
+                    .y = @intCast(band.source.y),
+                });
+                return;
+            }
+            // Each strip covers complete pairs of rows except at the bottom.
+            var base = coarse;
+            base.offset = @intCast((band.source.y / 2) * cols);
+            self.add("reduceGuide", 1, cols, (h + 1) / 2, .{ self.light(), pyramid, 0, 0 }, [2]Level{ levels[0], base });
+            levels[0].height = @intCast(band.size[1]);
+        }
+        const complete = if (strip) |band| band.source.y + h == band.size[1] else true;
         var count: usize = 0;
         var offset: u32 = 0;
         while (true) {
@@ -217,17 +252,18 @@ const Plan = struct {
             offset += c.width * c.height;
             count += 1;
             levels[count] = c;
-            if (self.dirty == null) self.add("reduceGuide", @intFromBool(count == 1), c.width, c.height, .{ self.light(), 7, 0, 0 }, [2]Level{ l, c });
+            if (complete and self.dirty == null and (strip == null or count > 1)) self.add("reduceGuide", @intFromBool(count == 1), c.width, c.height, .{ self.light(), pyramid, 0, 0 }, [2]Level{ l, c });
             if (@max(c.width, c.height) <= 24) break;
         }
-        self.sizes[7] = @max(self.sizes[7], offset * 4);
+        self.sizes[pyramid] = @max(self.sizes[pyramid], offset * 4);
+        if (!complete) return;
         while (count > 0) {
             count -= 1;
             // A warm stroke reuses the pyramid. Only the final level
             // reads the local amounts and writes to the picture.
-            if (self.dirty != null and count != 0) continue;
+            if (self.dirty != null and count != 0 or strip != null and count == 0) continue;
             const f = levels[count];
-            self.add("expandGuide", @intFromBool(count == 0), f.width, f.height, .{ self.light(), 7, 8, 0 }, Pair{
+            self.add("expandGuide", @intFromBool(count == 0), f.width, f.height, .{ self.light(), pyramid, if (strip != null) 16 else 8, 0 }, Pair{
                 .fine = f,
                 .coarse = levels[count + 1],
                 .highlights = gain.highlights,
@@ -252,7 +288,8 @@ const Plan = struct {
         const Layer = extern struct { width: u32, field: u32, target: u32, tint: [3]f32, crossing: f32 };
         var mix = GlowMix{ .shape = shape, .pitch = @splat(@floatFromInt(step)), .radial = glow.radialShare(entries, camera), .count = 0, .diffuse = undefined };
         self.sizes[6] = @max(self.sizes[6], area * 12);
-        self.add("glowSource", 0, w, h, .{ 3, 6, 0, 0 }, shape);
+        if (!self.banded) self.add("glowSource", 0, w, h, .{ 3, 6, 0, 0 }, shape);
+        const fields: u32 = if (self.banded) 17 else 8;
         var levels: [16]Level = undefined;
         var length: u32 = 0;
         var cols = w;
@@ -306,13 +343,13 @@ const Plan = struct {
                 .crossing = g.crossing(entries),
                 .tint = if (diffuse) @splat(1) else g.tint() * @as(@Vector(3, f32), @splat(amount)),
             };
-            self.add("glowAccumulate", @intFromBool(added), w, h, .{ 7, 8, 6, 0 }, layer);
+            self.add("glowAccumulate", @intFromBool(added), w, h, .{ 7, fields, 6, 0 }, layer);
             if (diffuse) {
                 mix.diffuse[mix.count] = .{ .tint = g.tint(), .amount = amount * (1.07 - 0.07 * amount), .lo = band.lo, .width = band.width, .wide = band.wide };
                 mix.count += 1;
             } else added = true;
         }
-        self.sizes[8] = @max(self.sizes[8], (@as(usize, mix.count) + @intFromBool(added)) * area * 12);
+        self.sizes[fields] = @max(self.sizes[fields], (@as(usize, mix.count) + @intFromBool(added)) * area * 12);
         mix.added = @intFromBool(added);
         return mix;
     }
@@ -321,7 +358,7 @@ const Plan = struct {
         var data = mix;
         data.shape.width = @intCast(width);
         data.shape.height = @intCast(height);
-        self.add("glowFinish", mix.added, width, height, .{ 3, fields, 0, 0 }, data);
+        self.add("glowFinish", mix.added, width, height, .{ self.light(), fields, 0, 0 }, data);
     }
 
     // The two spatial passes never read and write the same Metal
@@ -331,7 +368,11 @@ const Plan = struct {
         return if (src == 5) 3 else 5;
     }
 
-    fn window(self: *Plan, src: u32, w: usize, h: usize, kind: u32, radius: f32, amount: f32, detail: f32, extra: f32) void {
+    const encode_window: u32 = 16;
+
+    fn window(self: *Plan, src: u32, w: usize, h: usize, mode: u32, radius: f32, amount: f32, detail: f32, extra: f32) void {
+        const kind = mode & ~encode_window;
+        const output = mode & encode_window != 0;
         const r: f64 = radius;
         const inverse = 1 / (2 * r + 1);
         const factor: f32 = @floatCast(inverse);
@@ -386,11 +427,11 @@ const Plan = struct {
             else => 8,
         };
 
-        const noise: u32 = if (kind == 1 or kind == 4) 7 else 0;
+        const noise: u32 = if (kind == 1 or kind == 4) self.noiseSlot() else 0;
         // Coarse grain follows framing. Reuse the local maps without
         // overwriting the cached spatial result or geometry.
-        const dst: u32 = if (kind == 3) (if (src == 7) 8 else 7) else next(src);
-        self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
+        const dst: u32 = if (output) 1 else if (kind == 3) (if (src == 7) 8 else 7) else next(src);
+        if (!output) self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
         if (self.section) |tile| {
             const g = tile.guides;
             const reuse = switch (kind) {
@@ -416,7 +457,7 @@ const Plan = struct {
             return;
         }
         self.add("across", kind, (w + 7) / 8, h, .{ src, 6, 0, noise }, data);
-        self.add("down", kind, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
+        self.add("down", mode, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
         if (self.dirty) |rgn| {
             // Running sums restart every eight pixels. Include the rest
             // of the block and regenerate the vertical taps in slot 6.
@@ -430,8 +471,13 @@ const Plan = struct {
 
     const Surround = enum(u32) { soften, dehaze, enhance };
 
-    fn surround(self: *Plan, src: u32, w: usize, h: usize, amount: f32, effect: Surround) void {
-        const size = if (self.section) |tile| tile.size else [2]usize{ w, h };
+    const Strip = struct {
+        size: [2]usize,
+        source: region.Rect,
+        measure: ?region.Rect = null,
+    };
+    fn surround(self: *Plan, src: u32, w: usize, h: usize, amount: f32, effect: Surround, strip: ?Strip) void {
+        const size = if (strip) |b| b.size else if (self.section) |tile| tile.size else [2]usize{ w, h };
         const step = @max(1, (@max(size[0], size[1]) + 128) / 256);
         const cols = (size[0] + step - 1) / step;
         const rows = (size[1] + step - 1) / step;
@@ -462,106 +508,140 @@ const Plan = struct {
             }
             return;
         }
-        self.sizes[7] = @max(self.sizes[7], rows * cols * 16);
-        self.sizes[8] = @max(self.sizes[8], rows * cols * 16);
-        const guide: u32 = if (effect == .enhance) 8 else 7;
-        // Only the amount varies on a warm stroke. The small map is
-        // still resident, including the rounding of its running sums.
+        const guide: u32 = if (strip != null) 12 + flag else if (effect == .enhance) 8 else 7;
+        const temp: u32 = if (guide == 8) 7 else 8;
+        const raw_map: u32 = if (effect == .enhance) temp else guide;
+        self.sizes[guide] = @max(self.sizes[guide], rows * cols * 16);
+        self.sizes[temp] = @max(self.sizes[temp], rows * cols * 16);
+        if (strip) |band| {
+            if (band.measure) |r| {
+                map.width = @intCast(size[0]);
+                map.height = @intCast(size[1]);
+                map.x = @intCast(band.source.y);
+                map.y = @intCast(r.y);
+                self.add("measureMap", flag, cols, (r.height + step - 1) / step, .{ src, raw_map, 0, 0 }, map);
+                if (r.y + r.height != size[1]) return;
+            } else {
+                map.x = @intCast(band.source.x);
+                map.y = @intCast(band.source.y);
+                self.add("adjustMap", flag | 8, w, h, .{ src, guide, 0, 0 }, map);
+                return;
+            }
+        }
         if (self.dirty == null) {
-            self.add("measureMap", flag, cols, rows, .{ src, 7, 0, 0 }, map);
+            if (strip == null) self.add("measureMap", flag, cols, rows, .{ src, raw_map, 0, 0 }, map);
             if (effect == .dehaze) {
-                self.add("erode", 0, cols, rows, .{ 7, 8, 0, 0 }, map);
-                self.add("erode", 1, cols, rows, .{ 8, 7, 0, 0 }, map);
+                self.add("erode", 0, cols, rows, .{ guide, temp, 0, 0 }, map);
+                self.add("erode", 1, cols, rows, .{ temp, guide, 0, 0 }, map);
             }
-            if (effect == .enhance) {
-                self.add("clarityDetail", 0, cols, rows, .{ 7, 8, 0, 0 }, map);
-            }
-            const temp: u32 = if (effect == .enhance) 7 else 8;
+            if (effect == .enhance) self.add("clarityDetail", 0, cols, rows, .{ temp, guide, 0, 0 }, map);
             map.radius = @intFromFloat(sigma * @as(f32, @floatFromInt(@max(rows, cols))));
             for (0..3) |_| {
                 self.add("blurMap", 0, rows, 1, .{ guide, temp, 0, 0 }, map);
                 self.add("blurMap", 1, cols, 1, .{ temp, guide, 0, 0 }, map);
             }
         }
+        if (strip != null) return;
         self.add("adjustMap", if (self.native) flag | 8 else flag, w, h, .{ src, guide, next(src), 0 }, map);
         self.limit();
+    }
+
+    // Coarse grain overwrites slot 7 between bands. The scene key is
+    // still in use, so keep the measured windows in their own slot.
+    fn noiseSlot(self: *const Plan) u32 {
+        return if (self.banded) 18 else 7;
+    }
+
+    fn noiseFloor(self: *Plan, src: u32, w: usize, h: usize, scale: f32, s: d.Settings) !void {
+        if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
+        const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32, floor: f32 };
+        const slot = self.noiseSlot();
+        self.sizes[slot] = @max(self.sizes[slot], 2 * 9 * 4);
+        self.add("noiseFloor", @intFromBool(self.section != null), 32, 4, .{ src, slot, 0, 0 }, Noise{
+            .width = @intCast(w),
+            .height = @intCast(h),
+            .scale = scale,
+            .chroma = s.chroma,
+            .detail = s.chroma_detail,
+            .smoothness = s.smoothness,
+            .luma = s.luminance,
+            .luma_detail = s.luma_detail,
+            .contrast = s.luma_contrast,
+            .floor = if (self.section) |tile| tile.floor else 0,
+        });
+    }
+
+    fn surrounds(self: *Plan, input: u32, w: usize, h: usize, s: d.Settings, stages: Stages, strip: ?Strip, stop: Stages.Key) u32 {
+        var src = input;
+        inline for (.{ Stages.Key.soften, Stages.Key.enhance, Stages.Key.dehaze }) |key| {
+            if (stages.has(key)) {
+                const amount = switch (key) {
+                    .soften => @import("clarity.zig").softening(@min(s.clarity, 0) / 100),
+                    .enhance => @max(s.clarity, 0) / 100,
+                    .dehaze => s.dehaze / 100,
+                    else => unreachable,
+                };
+                var field = strip;
+                if (field) |*band| if (key != stop) {
+                    band.measure = null;
+                };
+                self.surround(src, w, h, amount, @field(Surround, @tagName(key)), field);
+                if (key == stop) return src;
+                if (!self.banded) {
+                    src = next(src);
+                    self.sizes[src] = @max(self.sizes[src], w * h * 12);
+                }
+            }
+        }
+        return src;
     }
 
     fn spatial(self: *Plan, w: usize, h: usize, edge: usize, s: d.Settings) !u32 {
         const full: f32 = @floatFromInt(edge);
         const scale = if (self.section != null) 1 else @as(f32, @floatFromInt(@max(w, h))) / full;
         var src: u32 = if (self.native) 1 else 4;
-        const active = self.masks.active;
-        if (s.texture != 0 or active.texture != 0) {
-            self.window(src, w, h, 0, 21 * scale, @import("texture.zig").strength(s.texture), 0, 0);
+        const stages = Stages.init(s, &self.masks, false, 0);
+        if (stages.has(.texture)) {
+            self.window(src, w, h, 0, @import("texture.zig").radius * scale, @import("texture.zig").strength(s.texture), 0, 0);
             src = next(src);
-            self.sizes[src] = w * h * 12;
         }
-        const signs = if (active.clarity != 0) self.masks.list.items[0].clarity_signs else 0;
-        const a = s.clarity / 100;
-        if (a < 0 or signs & 1 != 0) {
-            self.surround(src, w, h, @import("clarity.zig").softening(a), .soften);
-            src = next(src);
-            self.sizes[src] = w * h * 12;
-        }
-        if (a > 0 or signs & 2 != 0) {
-            self.surround(src, w, h, a, .enhance);
-            src = next(src);
-            self.sizes[src] = w * h * 12;
-        }
-        if (s.dehaze != 0 or active.dehaze != 0) {
-            self.surround(src, w, h, s.dehaze / 100, .dehaze);
-            src = next(src);
-            self.sizes[src] = w * h * 12;
-        }
-        // Native detail, geometry and finishing run after the scene
-        // has been extracted for the viewport or retained for export.
+        src = self.surrounds(src, w, h, s, stages, null, .output);
         if (self.native) return src;
-        if (s.chroma != 0 or s.luminance != 0 or active.noise != 0) {
-            if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
-            const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32, floor: f32 };
-            self.sizes[7] = @max(self.sizes[7], 2 * 9 * 4);
-            self.add("noiseFloor", @intFromBool(self.section != null), 32, 4, .{ src, 7, 0, 0 }, Noise{
-                .width = @intCast(w),
-                .height = @intCast(h),
-                .scale = scale,
-                .chroma = s.chroma,
-                .detail = s.chroma_detail,
-                .smoothness = s.smoothness,
-                .luma = s.luminance,
-                .luma_detail = s.luma_detail,
-                .contrast = s.luma_contrast,
-                .floor = if (self.section) |tile| tile.floor else 0,
-            });
-            if (s.chroma != 0) {
-                self.window(src, w, h, 1, 0, 0, 0, 0);
-                src = next(src);
-            }
-            if (s.luminance != 0 or active.noise != 0) {
-                self.window(src, w, h, 4, 0, 0, 0, 0);
-                src = next(src);
-            }
+        if (stages.noise()) try self.noiseFloor(src, w, h, scale, s);
+        if (stages.has(.chroma)) {
+            self.window(src, w, h, 1, 0, 0, 0, 0);
+            src = next(src);
         }
+        if (stages.has(.luminance)) {
+            self.window(src, w, h, 4, 0, 0, 0, 0);
+            src = next(src);
+        }
+        return self.sharpen(src, w, h, scale, s);
+    }
+
+    fn sharpen(self: *Plan, src: u32, w: usize, h: usize, scale: f32, s: d.Settings) !u32 {
+        const active = self.masks.active;
         if (s.sharpen != 0 or active.sharpness != 0) {
             var base = s;
             if (active.sharpness != 0) base.sharpen = 50;
             const Parameters = @import("sharpen.zig").Parameters;
             const Sharpen = extern struct { width: u32, height: u32, parameters: Parameters };
             const data = Sharpen{ .width = @intCast(w), .height = @intCast(h), .parameters = try Parameters.init(base, scale) };
-            self.sizes[next(src)] = w * h * 12;
+            const dst = if (self.native) src else next(src);
+            self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
             if (self.section) |tile| if (tile.guides.reuse.sharpen) {
-                self.add("sharpenColumns", 1, w, h, .{ src, 0, next(src), 0 }, data);
+                self.add("sharpenColumns", 1, w, h, .{ src, 0, dst, 0 }, data);
                 self.bind(tile.guides.sharpen);
-                return next(src);
+                return dst;
             };
             self.sizes[6] = @max(self.sizes[6], w * h * 12);
             const radius: u32 = @intFromFloat(@ceil(2 * data.parameters.spacing));
             if (self.dirty) |r| self.dirty = r.grow(radius);
             self.add("sharpenRows", 0, w, h, .{ src, 6, 0, 0 }, data);
             if (self.dirty) |r| self.passes[self.count - 1].limit(r.grow(radius), 1, 1);
-            self.add("sharpenColumns", 0, w, h, .{ src, 6, next(src), 0 }, data);
+            self.add("sharpenColumns", 0, w, h, .{ src, 6, dst, 0 }, data);
             self.limit();
-            src = next(src);
+            return dst;
         }
         return src;
     }
@@ -1067,14 +1147,14 @@ pub const Preview = struct {
             data.exposure = 1;
             data.contrast = 0;
         }
-        const local = s.highlights != 0 or s.shadows != 0 or active.highlights != 0 or active.shadows != 0;
+        const local = Stages.init(s, &plan.masks, false, 0).has(.tone);
         if (local or s.glow.on()) {
             // Camera, RGB lighting and profiles, masks, Calibration, Contrast and endpoints.
             const early = 2 | 4 | 8 | 16 | in_place | packed_sensor | (1 << 26) | (1 << 17) | (3 << 29);
             if (!plan.native) plan.sizes[3] = self.width * self.height * 12;
             // Highlights and Shadows measure the scene as it is without masks.
             const masked: u32 = flags & (1 << 17);
-            if (local and masked != 0 and !cached and plan.dirty == null) {
+            if (local and !plan.banded and masked != 0 and !cached and plan.dirty == null) {
                 const step = Plan.sceneStep(self.width, self.height);
                 data.spacing = @intCast(step);
                 const cols = Plan.sceneCount(self.width, step);
@@ -1088,12 +1168,12 @@ pub const Preview = struct {
             }
             plan.add("colour", flags & early, self.width, self.height, .{ src, plan.light(), 0, 0 }, data);
             plan.limit();
-            if (local and masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, self.frame != null, false);
-            if (local) {
-                try plan.local(self.width, self.height, s, if (self.frame) |frame| frame.meter else null);
+            if (local and !plan.banded and masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, self.frame != null, false);
+            if (local and !plan.banded) {
+                try plan.local(self.width, self.height, s, if (self.frame) |frame| frame.meter else null, null);
                 plan.limit();
             }
-            if (s.glow.on()) {
+            if (s.glow.on() and !plan.banded) {
                 var storage: [5]glow.Glow = undefined;
                 const entries = try s.glow.active(&storage);
                 const part = if (self.frame) |frame| !frame.reduced else false;
@@ -1196,6 +1276,7 @@ pub const Preview = struct {
             .width = @intCast(r.width),
             .height = @intCast(r.height),
             .stride = @intCast(bounds.width),
+            .pitch = if (plan.banded) @intCast(g.width) else 0,
             .start = @intCast((r.y - bounds.y) * bounds.width + r.x - bounds.x),
             .left = @intCast(r.x),
             .top = @intCast(r.y),
@@ -1233,10 +1314,14 @@ pub const Preview = struct {
             const fine, const coarse = grain.layers;
             const key = FieldKey.init(g.width, g.height, g.grain_edge, native, s);
             plan.sizes[10] = r.width * r.height * 8;
-            if (self.grain_key == null or !std.meta.eql(self.grain_key.?, key)) {
+            const fresh = self.grain_key == null or !std.meta.eql(self.grain_key.?, key);
+            if (fresh) {
                 for (0..@max(g.width, g.height)) |i| {
                     inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, grain.layers[k]);
                 }
+                self.grain_key = key;
+            }
+            if (fresh or plan.banded) {
                 plan.add("grainField", 0, r.width, r.height, .{ 10, 0, 0, 0 }, Grain{
                     .width = data.width,
                     .left = data.left,
@@ -1244,7 +1329,6 @@ pub const Preview = struct {
                     .whole = .{ fine.whole(), coarse.whole() },
                     .seeds = .{ fine.seed, coarse.seed },
                 });
-                self.grain_key = key;
             }
             data.amplitude = .{ fine.amplitude, coarse.amplitude };
             data.taper = grain.taper;
@@ -1302,7 +1386,6 @@ pub const Preview = struct {
         const h = self.height;
         defer plan.masks.deinit();
         try plan.masks.encode(s, w, h, if (self.frame) |frame| frame.meter else .{});
-        const active = plan.masks.active;
         if (reuse) |out| out.* = .{};
         if (s.masks) |set| if (set.brushes.get(@import("brush_stroke.zig").pending)) |canvas| {
             if (canvas.dirty) |r| {
@@ -1312,7 +1395,7 @@ pub const Preview = struct {
             }
         };
         // With no later controls, specialise away the intermediate.
-        if (active.texture == 0 and active.clarity == 0 and active.dehaze == 0 and active.noise == 0 and active.sharpness == 0 and colourOnly(w, h, s)) {
+        if (Stages.init(s, &plan.masks, !geometry.unchanged(w, h, s), 0).endsAtColour()) {
             self.previous = null;
             try self.colour(&plan, options, s, 1, true);
             try self.submit(&plan, seconds, target);
@@ -1344,8 +1427,11 @@ pub const Preview = struct {
         var plan = Plan{};
         defer plan.masks.deinit();
         try plan.masks.encode(s, canvas[0], canvas[1], frame.meter);
-        const active = plan.masks.active;
-        if (active.texture == 0 and active.sharpness == 0 and colourOnly(canvas[0], canvas[1], s)) {
+        var filters = s;
+        // Keep the colour cache valid as Radius grows during a drag.
+        filters.radius = 3;
+        const stages = Stages.init(filters, &plan.masks, moved, 0);
+        if (stages.endsAtColour()) {
             self.previous = null;
             if (!std.meta.eql(self.source, rect)) try self.load(rect, rect);
             try self.borrow(options, s, canvas);
@@ -1353,11 +1439,7 @@ pub const Preview = struct {
             return self.submit(&plan, seconds, target);
         }
         const target_rect = try rect.withGrain(g, @max(frame.width, frame.height), s);
-        // Local and global filters have the same reach.
-        var filters = s;
-        if (active.texture != 0) filters.texture = 1;
-        if (active.sharpness != 0) filters.sharpen = 1;
-        const need = (if (moved) target_rect.reach(g, canvas) else target_rect).expanded(canvas, region.support(filters));
+        const need = (if (moved) target_rect.source(g, canvas) else target_rect).expanded(canvas, stages.support());
         // Leave room for the next steps of a slider that moves the photo.
         const loaded = self.source.holds(need);
         if (!loaded) try self.load(if (moved) need.expanded(canvas, 64) else need, rect);
@@ -1488,16 +1570,12 @@ pub const Preview = struct {
     }
 };
 
-fn colourOnly(w: usize, h: usize, s: d.Settings) bool {
-    return s.texture == 0 and s.clarity == 0 and s.dehaze == 0 and s.luminance == 0 and s.chroma == 0 and
-        s.sharpen == 0 and s.lens_amount == 0 and s.vignette == 0 and s.grain == 0 and geometry.unchanged(w, h, s);
-}
-
 // A section can start from the camera's samples when no control needs the
 // whole photo. A scene key, pyramid, noise floor or surround must never be
 // measured on a section.
 pub export fn sg_preview_local(s: *const d.Settings) bool {
-    if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or s.luminance != 0 or s.chroma != 0) return false;
+    const stages = Stages.init(s.*, &.{}, false, 0);
+    if (stages.wide() or stages.noise()) return false;
     if (s.masks) |masks| {
         // The light borrowed from Fit has no mask coverage.
         if (s.glow.on()) return false;
@@ -1507,44 +1585,457 @@ pub export fn sg_preview_local(s: *const d.Settings) bool {
     return true;
 }
 
-// The caller owns the upright output pages. A RAW section still reads
-// the original sensor plane. RGB starts in decoded working light.
-// Keep the original intact for a second submission if the first fails.
-pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
-    const w = pic.width;
-    const h = pic.height;
-    const frame = if (source) |src| src.frame else null;
+fn nativePicture(frame: ?*const raw.Prepared, rect: region.Rect, edge: usize, destination: []u8) !Preview {
     const samples = if (frame) |f| std.mem.sliceAsBytes(f.colour.storage[0 .. f.width * f.height]) else null;
     var input: [*]f32 = undefined;
     var pixels: [*]Pixel = undefined;
     var tables: *Tables = undefined;
-    const metal = sg_metal_prepare(w * h * 12, tableBytes(frame), if (samples) |v| v.ptr else null, if (samples) |v| v.len else 0, pic.rows(0, h).ptr, &input, &pixels, &tables, if (frame) |f| f.colour.buffer else null) orelse return error.Metal;
-    defer sg_metal_release(metal);
+    const metal = sg_metal_prepare(destination.len, tableBytes(frame), if (samples) |v| v.ptr else null, if (samples) |v| v.len else 0, @ptrCast(@alignCast(destination.ptr)), &input, &pixels, &tables, if (frame) |f| f.colour.buffer else null) orelse return error.Metal;
+    return .{ .metal = metal, .tables = tables, .output = pixels, .width = rect.width, .height = rect.height, .edge = edge, .frame = frame, .linear = false, .source = rect };
+}
+
+// A colour-only command can write directly to its destination. Keep the
+// original coordinates even when the destination belongs to a viewport.
+fn colourBands(picture: *Preview, plan: *Plan, cancelled: @FieldType(raw.Settings, "cancelled")) !void {
+    if (plan.count != 1) return error.InvalidPicture;
+    const pass = &plan.passes[0];
+    var y: usize = 0;
+    while (y < picture.height) : (y += 256) {
+        if (cancelled) |ask| if (ask()) return error.Cancelled;
+        pass.origin[1] = @intCast(y);
+        pass.extent[1] = @intCast(@min(picture.height - y, 256));
+        var seconds: f64 = 0;
+        try picture.submit(plan, &seconds, null);
+    }
+}
+
+// Each measurement sees the results of the stages before it, never
+// a crop or a different scale. Its field survives to the last output band.
+// A row reads the previous active row at the same scale. A measurement
+// reads that input across the scene once. Its key is the prefix ending
+// just before the row, within this immutable frame and settings snapshot.
+// Finite windows restart their sums on eight-pixel boundaries.
+pub const Stages = struct {
+    const Key = enum { tone, glow, texture, soften, enhance, dehaze, chroma, luminance, sharpen, lens, geometry, vignette, grain, output };
+    const Row = struct {
+        enabled: bool,
+        radius: usize = 0,
+        measure: bool = false,
+        blocked: bool = false,
+    };
+    rows: std.EnumArray(Key, Row),
+
+    pub fn init(s: d.Settings, masks: *const @import("mask_preview.zig").Commands, moved: bool, grain: usize) Stages {
+        const active = masks.active;
+        const signs = if (active.clarity != 0) masks.list.items[0].clarity_signs else 0;
+        const luma = s.luminance != 0 or active.noise != 0;
+        return .{ .rows = .init(.{
+            .tone = .{ .enabled = s.highlights != 0 or s.shadows != 0 or active.highlights != 0 or active.shadows != 0, .measure = true },
+            .glow = .{ .enabled = s.glow.on(), .measure = true },
+            .texture = .{ .enabled = s.texture != 0 or active.texture != 0, .radius = @import("texture.zig").radius, .blocked = true },
+            .soften = .{ .enabled = s.clarity < 0 or signs & 1 != 0, .measure = true },
+            .enhance = .{ .enabled = s.clarity > 0 or signs & 2 != 0, .measure = true },
+            .dehaze = .{ .enabled = s.dehaze != 0 or active.dehaze != 0, .measure = true },
+            .chroma = .{ .enabled = s.chroma != 0, .radius = 43, .blocked = true, .measure = true },
+            .luminance = .{ .enabled = luma, .radius = 6, .blocked = true, .measure = s.chroma == 0 },
+            .sharpen = .{ .enabled = s.sharpen != 0 or active.sharpness != 0, .radius = @import("sharpen.zig").support(s.radius) },
+            .lens = .{ .enabled = s.lens_amount != 0 },
+            .geometry = .{ .enabled = moved },
+            .vignette = .{ .enabled = s.vignette != 0 },
+            .grain = .{ .enabled = s.grain != 0, .radius = grain },
+            .output = .{ .enabled = true },
+        }) };
+    }
+
+    pub fn wide(self: *const Stages) bool {
+        return self.has(.tone) or self.surrounds();
+    }
+
+    pub fn surrounds(self: *const Stages) bool {
+        return self.has(.soften) or self.has(.enhance) or self.has(.dehaze);
+    }
+
+    pub fn noise(self: *const Stages) bool {
+        return self.has(.chroma) or self.has(.luminance);
+    }
+
+    pub fn has(self: *const Stages, key: Key) bool {
+        return self.rows.get(key).enabled;
+    }
+
+    // The preview colour command includes the tone and Glow passes.
+    fn endsAtColour(self: *const Stages) bool {
+        return @backingInt(self.last() orelse return true) <= @backingInt(Key.glow);
+    }
+
+    pub fn support(self: *const Stages) usize {
+        var margin: usize = 0;
+        for (self.rows.values[0..@backingInt(Key.geometry)]) |row| {
+            if (row.enabled) margin += row.radius;
+        }
+        return margin;
+    }
+
+    fn last(self: *const Stages) ?Key {
+        var last_key: ?Key = null;
+        for (std.enums.values(Key), self.rows.values) |key, row| {
+            if (key == .output) break;
+            if (row.enabled) last_key = key;
+        }
+        return last_key;
+    }
+
+    fn source(self: *const Stages, size: [2]usize, target: region.Rect, stop: Key) region.Rect {
+        var r = target;
+        var i: usize = @min(@backingInt(stop), @backingInt(Key.geometry));
+        while (i > 0) {
+            i -= 1;
+            const row = self.rows.values[i];
+            if (!row.enabled or row.radius == 0) continue;
+            r = r.expanded(size, row.radius);
+            if (row.blocked) {
+                r.width += r.x % 8;
+                r.x -= r.x % 8;
+                r.height += r.y % 8;
+                r.y -= r.y % 8;
+            }
+        }
+        return r;
+    }
+};
+
+const Bands = struct {
+    picture: *Preview,
+    plan: *Plan,
+    profile: Pass,
+    cancelled: @FieldType(raw.Settings, "cancelled"),
+    settings: d.Settings,
+    size: [2]usize,
+    stages: Stages,
+    copy_to: ?[*]Pixel,
+    geometry_plan: geometry.Plan,
+    late: ?Pass,
+    cache: ?TextureCache = null,
+    const Measure = Stages.Key;
+    const texture_rows = 128;
+
+    // The output is idle until delivery. Keep the first part of the
+    // textured RGB there and the rest in the unused projection slot.
+    // Leave the first delivery band and its halo untouched. Every
+    // subsequent band consumes 12 bytes per pixel before replacing 8,
+    // so the gap to the next unread row can only grow.
+    const TextureCache = struct {
+        offset: u32,
+        split: u32,
+        spill: usize,
+        ready: bool = false,
+
+        fn init(b: *Bands) ?TextureCache {
+            if (b.copy_to != null or b.stages.has(.geometry) or !b.stages.surrounds()) return null;
+            const w, const h = b.size;
+            const pad = texture_rows + b.stages.support() + b.stages.rows.get(.grain).radius;
+            if (pad >= h) return null;
+            const offset = pad * w * @sizeOf(Pixel);
+            const split = (h - pad) * w * @sizeOf(Pixel) / 12;
+            const spill = (w * h - split) * 12;
+            if (spill > 256 * 1024 * 1024) return null;
+            // Bind one RGB pixel until the first band that needs the tail.
+            b.plan.sizes[9] = 12;
+            return .{ .offset = @intCast(offset), .split = @intCast(split), .spill = spill };
+        }
+
+        fn transfer(c: TextureCache, plan: *Plan, src: u32, r: region.Rect, first: usize) void {
+            // The first map band already creates all the window buffers.
+            // Allocate the tail only when a band crosses into it.
+            if ((r.y + r.height) * r.width > c.split) plan.sizes[9] = c.spill;
+            plan.add("textureCache", @intFromBool(c.ready), r.width, r.height, .{ src, 1, 9, 0 }, [4]u32{
+                @intCast(r.width), @intCast(r.y), @intCast(first), c.split,
+            });
+            plan.passes[plan.count - 1].second_offset = c.offset;
+        }
+    };
+
+    fn run(b: *Bands) !void {
+        const plan = b.plan;
+        const w, const h = b.size;
+        var spatial = false;
+        for (std.enums.values(Measure), b.stages.rows.values) |key, row| {
+            if (!row.enabled) continue;
+            if (key == .texture) b.cache = TextureCache.init(b);
+            if (key == .tone) {
+                // The scene key ignores local adjustments. Pack only
+                // sceneRows' samples ahead of the masked half-size level.
+                const step = Plan.sceneStep(w, h);
+                const cols = Plan.sceneCount(w, step);
+                const rows = Plan.sceneCount(h, step);
+                var sample = b.profile;
+                sample.features = (sample.features & ~@as(u32, 1 << 17)) | (1 << 19) | (1 << 24);
+                sample.slots[1] = 7;
+                sample.extent = .{ @intCast(cols), @intCast(rows) };
+                const colour: *Colour = @ptrCast(&sample.parameters);
+                colour.spacing = @intCast(step);
+                plan.passes[0] = sample;
+                plan.count = 1;
+                plan.sizes[7] = cols * rows * 12;
+                plan.scene(cols, rows, true, true);
+            }
+            if (row.measure and (key == .chroma or key == .luminance) and !spatial) {
+                plan.passes[0] = b.profile;
+                plan.passes[0].noiseGrid();
+                plan.count = 1;
+                plan.sizes[4] = 64 * 64 * 12;
+                try plan.noiseFloor(4, 64, 64, 1, b.settings);
+            } else if (row.measure or key == .output) try b.sweep(key);
+            if (key == .soften or key == .enhance or key == .dehaze) {
+                if (b.cache) |*c| c.ready = true;
+            }
+            spatial = true;
+        }
+    }
+
+    fn sweep(b: *Bands, stage: Measure) !void {
+        const g = b.geometry_plan;
+        const w = if (stage == .output) g.width else b.size[0];
+        const h = if (stage == .output) g.height else b.size[1];
+        const step = if (stage == .glow) glow.dimensions(w, h)[2] else @max(1, (@max(w, h) + 128) / 256);
+        const reduction = @max(1, @as(usize, @intFromFloat(@ceil(@max(g.step[0], g.step[1])))));
+        const rows = switch (stage) {
+            .output => @max(1, @as(usize, if (b.stages.has(.texture) or b.stages.has(.chroma)) texture_rows else if (b.stages.has(.luminance)) 64 else 256) / reduction),
+            .chroma, .luminance, .tone => 256,
+            else => @max(1, 256 / step) * step,
+        };
+        const plan = b.plan;
+        // The noise floor only reads two rows per diagonal pair.
+        // On a short image those windows overlap, so traverse it once.
+        const sparse = (stage == .chroma or stage == .luminance) and h >= 2048;
+        // Start the Texture map with one cell. Its first submission
+        // also sets up the picture and should yield promptly for Stop.
+        const first = if (b.cache != null and !b.cache.?.ready) @min(h, step) else @min(h, rows);
+        const count = if (sparse) 32 else 1 + (h - first + rows - 1) / rows;
+        for (0..count) |i| {
+            const y = if (sparse) (2 * i + 1) * (h - 1) / 64 else if (i == 0) 0 else first + (i - 1) * rows;
+            const height = if (sparse) 2 else if (i == 0) first else @min(h - y, rows);
+            // A rotated row can span most of the sensor. Bound the
+            // width too, so its circumscribed rectangle stays small.
+            const moved = stage == .output and b.stages.has(.geometry);
+            const columns = if (moved) @min(w, @max(1, 1024 / reduction)) else w;
+            var x: usize = 0;
+            while (x < w) : (x += columns) {
+                if (b.cancelled) |ask| if (ask()) return error.Cancelled;
+                const r = region.Rect{ .width = @min(w - x, columns), .x = x, .y = y, .height = height };
+                const target = if (stage == .output) r.expanded(.{ g.width, g.height }, b.stages.rows.get(.grain).radius) else r;
+                const projected = if (moved) target.source(g, b.size).expanded(b.size, 1) else target;
+                // Start the first Texture window at the same eight-row
+                // boundary as the delivery band, even when map cells
+                // are not a multiple of eight rows tall.
+                var need = projected;
+                if (b.cache) |c| if (!c.ready) {
+                    need.height += need.y % 8;
+                    need.y -= need.y % 8;
+                };
+                const source = b.stages.source(b.size, need, stage);
+                try b.encode(stage, r, target, source, i + 1 == count);
+                var seconds: f64 = 0;
+                try b.picture.submit(plan, &seconds, null);
+                plan.count = 0;
+            }
+            if (stage == .output) {
+                if (b.copy_to) |dest| {
+                    @memcpy(dest[y * w ..][0 .. w * height], b.picture.output[0 .. w * height]);
+                }
+            }
+        }
+    }
+
+    fn prepare(b: *Bands, stage: Measure, r: region.Rect, source: region.Rect, row: usize) !?u32 {
+        const plan = b.plan;
+        const s = b.settings;
+        const w = source.width;
+        const h = source.height;
+        if (b.cache) |c| {
+            if (c.ready) {
+                plan.sizes[4] = @max(plan.sizes[4], w * h * 12);
+                c.transfer(plan, 4, source, 0);
+                return 4;
+            }
+        }
+        const pass = &plan.passes[plan.count];
+        pass.* = b.profile;
+        plan.count += 1;
+        const colour: *Colour = @ptrCast(&pass.parameters);
+        colour.sensor[0] = @intCast(b.picture.frame.?.sensorIndex(source.x, source.y));
+        b.picture.tables.map.first = colour.sensor[0];
+        colour.width = @intCast(w);
+        colour.count = @intCast(w * h);
+        pass.extent = .{ @intCast(w), @intCast(h) };
+        var src: u32 = 4;
+        if (b.stages.last() == null) {
+            pass.second_offset = @intCast(row * w * @sizeOf(Pixel));
+            return null;
+        }
+        plan.sizes[4] = @max(plan.sizes[4], w * h * 12);
+        if (b.stages.has(.tone)) {
+            try plan.local(w, h, s, b.picture.frame.?.meter, .{ .size = b.size, .source = source, .measure = if (stage == .tone) r else null });
+            if (stage == .tone) return null;
+        }
+        if (stage == .glow) {
+            const cols, const rows, const step, _ = glow.dimensions(b.size[0], b.size[1]);
+            plan.sizes[6] = @max(plan.sizes[6], cols * rows * 12);
+            plan.add("glowSource", 0, cols, (h + step - 1) / step, .{ src, 6, 0, 0 }, GlowShape{
+                .width = @intCast(w),
+                .height = @intCast(h),
+                .step = @intCast(step),
+                .cols = @intCast(cols),
+                .rows = @intCast(rows),
+            });
+            plan.passes[plan.count - 1].second_offset = @intCast((r.y / step) * cols * 12);
+            if (r.y + h == b.size[1]) {
+                var storage: [5]glow.Glow = undefined;
+                b.picture.lent = plan.scatter(w, b.size[1], try s.glow.active(&storage), true);
+            }
+            return null;
+        }
+        if (b.picture.lent) |mix| {
+            var field = mix;
+            field.origin = .{ @intCast(source.x), @intCast(source.y) };
+            plan.glowFinish(w, h, field, 17);
+        }
+        if (b.late) |late| {
+            const adjust = &plan.passes[plan.count];
+            adjust.* = late;
+            adjust.extent = .{ @intCast(w), @intCast(h) };
+            const params: *Colour = @ptrCast(&adjust.parameters);
+            params.width = @intCast(w);
+            plan.count += 1;
+        }
+        const last = b.stages.last();
+        if (b.stages.has(.texture)) {
+            const fused = stage == .output and last == .texture and b.copy_to == null;
+            plan.window(src, w, h, if (fused) Plan.encode_window else 0, @import("texture.zig").radius, @import("texture.zig").strength(s.texture), 0, 0);
+            if (fused) {
+                b.centre(r, source);
+                return null;
+            }
+            src = Plan.next(src);
+        }
+        if (b.cache) |c| c.transfer(plan, src, r, r.y - source.y);
+        return src;
+    }
+
+    fn encode(b: *Bands, stage: Measure, r: region.Rect, target: region.Rect, source: region.Rect, final: bool) !void {
+        const plan = b.plan;
+        const s = b.settings;
+        const w = source.width;
+        const h = source.height;
+        if (plan.masks.list.items.len != 0) plan.masks.list.items[0].origin = .{ @intCast(source.x), @intCast(source.y) };
+        const row = if (b.copy_to == null) r.y else 0;
+        const last = b.stages.last();
+        var src = try b.prepare(stage, r, source, row) orelse return;
+        src = plan.surrounds(src, w, h, s, b.stages, .{ .size = b.size, .source = source, .measure = r }, stage);
+        if (stage == .soften or stage == .enhance or stage == .dehaze) return;
+        if (stage == .chroma or stage == .luminance) {
+            plan.sizes[10] = 64 * 64 * 12;
+            plan.add("collectNoise", 0, 64, 64, .{ src, 10, 0, 0 }, [5]u32{ @intCast(w), @intCast(b.size[1]), @intCast(source.y), @intCast(r.y), @intCast(r.y + r.height) });
+            if (final) try plan.noiseFloor(10, 64, 64, 1, s);
+            return;
+        }
+        if (b.stages.has(.chroma)) {
+            plan.window(src, w, h, 1, 0, 0, 0, 0);
+            src = Plan.next(src);
+        }
+        if (b.stages.has(.luminance)) {
+            const direct = last == .luminance and b.copy_to == null;
+            plan.window(src, w, h, if (direct) 4 | Plan.encode_window else 4, 0, 0, 0, 0);
+            if (direct) return b.centre(r, source);
+            src = Plan.next(src);
+        }
+        src = try plan.sharpen(src, w, h, 1, s);
+        const g = b.geometry_plan;
+        src = Preview.lens(plan, s, src, source, b.size, false);
+        var bounds = source;
+        if (b.stages.has(.geometry)) {
+            Preview.project(plan, g, b.size, source, target, src);
+            bounds = target;
+            src = 9;
+        }
+        try b.picture.deliver(plan, s, src, g, r, bounds);
+        plan.passes[plan.count - 1].second_offset = @intCast((row * g.width + r.x) * @sizeOf(Pixel));
+    }
+
+    fn centre(b: *Bands, r: region.Rect, source: region.Rect) void {
+        const down = &b.plan.passes[b.plan.count - 1];
+        down.origin = .{ @intCast(source.y), @intCast((r.y - source.y) / 8) };
+        down.extent[1] = @intCast((r.height + 7) / 8);
+    }
+};
+
+pub fn exportBands(source: raw.Source, s: d.Settings, output: [*]Pixel) !void {
+    const frame = source.frame;
+    const w = frame.width;
+    const h = frame.height;
+    const g = try geometry.Plan.init(w, h, s);
+    // Metal can borrow only whole pages. For a caller with an offset
+    // destination, copy the completed band before the next submission.
+    const aligned = @intFromPtr(output) % std.heap.pageSize() == 0;
+    const destination = if (aligned) output[0 .. g.width * g.height] else try allocator.alloc(Pixel, g.width * @min(256, g.height));
+    defer if (!aligned) allocator.free(destination);
+    var picture = try nativePicture(frame, .{ .width = w, .height = h }, @max(w, h), std.mem.sliceAsBytes(destination));
+    defer sg_metal_release(picture.metal);
+    picture.tables.delivery = delivery_codes;
+    var plan = Plan{ .native = true, .banded = true };
+    defer plan.masks.deinit();
+    try plan.masks.encode(s, w, h, frame.meter);
+    const grain = if (s.grain != 0) try @import("grain.zig").Plan.init(g.grain_edge, @max(w, h), s) else null;
+    const radius = if (grain) |v| 2 * @as(usize, @intFromFloat(@ceil(v.radius))) else 0;
+    const stages = Stages.init(s, &plan.masks, !geometry.unchanged(w, h, s), radius);
+    const direct = stages.last() == null;
+    try picture.colour(&plan, source.settings, s, if (direct) 1 else 4, direct);
+    var bands = Bands{
+        .picture = &picture,
+        .plan = &plan,
+        .profile = plan.passes[0],
+        .late = if (plan.count > 1) plan.passes[1] else null,
+        .stages = stages,
+        .geometry_plan = g,
+        .copy_to = if (aligned) null else output,
+        .cancelled = source.settings.cancelled,
+        .settings = s,
+        .size = .{ w, h },
+    };
+    plan.count = 0;
+    try bands.run();
+}
+
+// The caller owns the upright output pages. A RAW section still reads
+// the original sensor plane. RGB starts in decoded working light.
+// Keep the original intact for a second submission if the first fails.
+pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !restart.Stage {
+    const w = pic.width;
+    const h = pic.height;
+    const frame = if (source) |src| src.frame else null;
+    const rect = region.Rect{ .x = pic.origin[0], .y = pic.origin[1], .width = w, .height = h };
+    var picture = try nativePicture(frame, rect, pic.full_long_edge, std.mem.sliceAsBytes(pic.pixels));
+    defer sg_metal_release(picture.metal);
 
     var plan = Plan{ .native = true };
     defer plan.masks.deinit();
     try plan.masks.encode(s, w, h, if (frame) |f| f.meter else .{});
-    var picture = Preview{ .metal = metal, .tables = tables, .output = pixels, .width = w, .height = h, .edge = pic.full_long_edge, .frame = frame, .linear = false };
-    picture.source = .{ .x = pic.origin[0], .y = pic.origin[1], .width = w, .height = h };
     try picture.colour(&plan, if (source) |src| src.settings else .{}, s, 1, false);
     var seconds: f64 = 0;
-    // A single RAW colour pass reads independent samples. Submit it in
-    // bands so a screen draw can run before the full plane is ready.
     if (frame != null and plan.count == 1) {
-        const pass = &plan.passes[0];
-        var y: usize = 0;
-        while (y < h) : (y += 256) {
-            if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
-            pass.origin[1] = @intCast(y);
-            pass.extent[1] = @intCast(@min(h - y, 256));
-            try picture.submit(&plan, &seconds, null);
-        }
+        try colourBands(&picture, &plan, pic.cancelled);
         plan.count = 0;
     }
-    _ = try plan.spatial(w, h, @max(w, h), s);
-    if (plan.count == 0) return;
-    if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
-    try picture.submit(&plan, &seconds, null);
+    const src = try plan.spatial(w, h, @max(w, h), s);
+    // Only a local section already has its final margin. Whole scenes
+    // can still be cropped, cached or denoised before sharpening.
+    const sharpen = pic.canvas != null and s.sharpen != 0 and s.masks == null and sg_preview_local(&s);
+    if (sharpen) _ = try plan.sharpen(src, w, h, 1, s);
+    if (plan.count != 0) {
+        if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
+        try picture.submit(&plan, &seconds, null);
+    }
+    return if (sharpen) .distortion else .luminance;
 }
 
 pub fn nativeMetal() bool {
@@ -2662,6 +3153,39 @@ test "live brush matches a full redraw after every random stroke across tile sea
     }
 }
 
+test "native sharpening matches the full RAW across a section boundary" {
+    if (!sg_metal_available()) return error.SkipZigTest;
+    const w = 173;
+    const h = 89;
+    const samples = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(samples);
+    for (samples, 0..) |*pixel, i| {
+        const v: u16 = @intCast(3000 + i * 59 % 22000);
+        pixel.* = .{ v / 2, v, v / 2 };
+    }
+    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = samples }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+    var full = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = try allocator.alloc(f32, w * h * 3) };
+    defer allocator.free(full.pixels);
+    for ([_]f32{ 0.5, 3 }) |radius| {
+        const s = d.Settings{ .sharpen = 85, .radius = radius };
+        const options = raw.Settings{ .develop = &s };
+        try profileNative(&frame, options, full.rows(0, h));
+        try d.apply(&full, s, allocator);
+        for ([_]usize{ 0, 43, w - 43 }) |x| {
+            const rect = region.Rect{ .x = x, .y = 17, .width = 43, .height = 53 };
+            const r = rect.expanded(.{ w, h }, region.support(s));
+            var pic = d.Picture{ .width = r.width, .height = r.height, .full_long_edge = w, .canvas = .{ w, h }, .origin = .{ r.x, r.y }, .pixels = try allocator.alloc(f32, r.width * r.height * 3) };
+            defer allocator.free(pic.pixels);
+            _ = try nativeScene(&pic, s, .{ .frame = &frame, .settings = options });
+            for (rect.y..rect.y + rect.height) |y| {
+                const actual = pic.rows(y - r.y, y - r.y + 1)[x - r.x ..][0..rect.width];
+                for (actual, full.rows(y, y + 1)[x..][0..rect.width]) |a, b|
+                    for (a, b) |u, v| try std.testing.expectApproxEqAbs(v, u, 0.0001);
+            }
+        }
+    }
+}
+
 test "native Texture preserves the overlap through a wrap and a short last band" {
     if (!sg_metal_available()) return error.SkipZigTest;
     const w = 73;
@@ -2687,7 +3211,7 @@ test "native Texture preserves the overlap through a wrap and a short last band"
         }
         @memcpy(expected, plane);
         try d.apply(&reference, s, allocator);
-        try nativeScene(&pic, s, null);
+        _ = try nativeScene(&pic, s, null);
         const tolerance: f32 = if (s.masks == null) 0.00001 else 0.00015;
         for (plane, expected) |x, y| try std.testing.expectApproxEqAbs(y, x, tolerance);
     }
@@ -2795,4 +3319,48 @@ test "live colour noise uses the same sensor neighbourhood and guide as the whol
             }
         }
     }
+}
+
+test "native noise sample keeps all diagonal pairs after grading and rotation" {
+    if (!sg_metal_available()) return error.SkipZigTest;
+    const w = 391;
+    const h = 573;
+    const samples = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(samples);
+    for (samples, 0..) |*pixel, i| pixel.* = .{ @truncate(i * 181), @truncate(i * 373), @truncate(i * 233) };
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .colour = .{ .storage = samples },
+        .width = w,
+        .height = h,
+        .rotation = .left,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+    };
+    const settings = d.Settings{ .contrast = 45, .whites = 25, .vibrance = 50 };
+    const options = raw.Settings{ .develop = &settings, .exposure_ev = 0.75 };
+    const rect = region.Rect{ .width = w, .height = h };
+    const full = try allocator.alloc(sdr.Linear, w * h);
+    defer allocator.free(full);
+    const grid = try allocator.alloc(sdr.Linear, 64 * 64);
+    defer allocator.free(grid);
+    for ([_][]sdr.Linear{ full, grid }, 0..) |pixels, i| {
+        var picture = try nativePicture(&frame, rect, h, std.mem.sliceAsBytes(pixels));
+        defer sg_metal_release(picture.metal);
+        var plan = Plan{ .native = true };
+        try picture.colour(&plan, options, settings, 1, false);
+        if (i == 0) {
+            try colourBands(&picture, &plan, null);
+        } else {
+            plan.passes[0].noiseGrid();
+            var seconds: f64 = 0;
+            try picture.submit(&plan, &seconds, null);
+        }
+    }
+    for (0..64) |j| for (0..64) |i| {
+        const x = (i | 1) * (w - 1) / 64 + i % 2;
+        const y = (j | 1) * (h - 1) / 64 + j % 2;
+        try std.testing.expectEqual(full[y * w + x], grid[j * 64 + i]);
+    };
 }
