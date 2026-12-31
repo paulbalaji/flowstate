@@ -291,6 +291,14 @@ extension Checks {
             PhotoBudget.drag(engine, held: false)
             next = min(next, await clock.measure { await PhotoBudget.rowDuringEdit() })
         }
+        // Somebody who only looks at photos doesn’t hold it up, but a brush stroke’s last picture does.
+        PhotoBudget.drew(ObjectIdentifier(engine), interactive: true)
+        let stroke = await clock.measure { await PhotoBudget.afterEdits() }
+        PhotoBudget.drew(ObjectIdentifier(engine), interactive: false)
+        let looking = await clock.measure { await PhotoBudget.afterEdits() }
+        guard stroke > .milliseconds(900), looking < .milliseconds(500) else {
+            throw Failure("FAIL a check waits \(stroke) after a stroke and \(looking) after another photo")
+        }
         guard row > .milliseconds(900), next > .milliseconds(150), next < .milliseconds(700), wait > .milliseconds(1200),
               longest > .milliseconds(1900), longest < .seconds(6) else {
             throw Failure("FAIL a drag during Copy: rows after \(row) and \(next), a check after \(wait) and \(longest)")

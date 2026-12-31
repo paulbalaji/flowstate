@@ -78,23 +78,23 @@ package struct PhotoBudget {
 
     private var nextStart: DispatchTime?
 
-    // A held slider or brush can go quiet between draws. A second
-    // reader must wait a full second after the last edit or release.
+    // A held slider or brush can go quiet between draws. Its last draw and its
+    // release count, not a photo that somebody only looks at.
     private var editing = Set<ObjectIdentifier>()
-    private var lastDraw = DispatchTime(uptimeNanoseconds: 1)
+    private var lastEdit = DispatchTime(uptimeNanoseconds: 1)
 
     package static func drag(_ viewer: Imaging, held: Bool) {
         shared.withLock {
             let id = ObjectIdentifier(viewer)
             if held { $0.editing.insert(id) }
-            else if $0.editing.remove(id) != nil { $0.lastDraw = .now() }
+            else if $0.editing.remove(id) != nil { $0.lastEdit = .now() }
         }
     }
 
-    /// No slider is held, and the last picture or release was that long ago.
-    private func quiet(for pause: DispatchTimeInterval) -> Bool { editing.isEmpty && lastDraw + pause <= .now() }
+    /// Nobody has edited for that long.
+    private func quiet(for pause: DispatchTimeInterval) -> Bool { editing.isEmpty && lastEdit + pause <= .now() }
 
-    /// Give way to somebody who edits, until nothing has been drawn for `pause`. After `limit` it’s this work’s turn anyway,
+    /// Give way to somebody who edits, until `pause` after the last change. After `limit` it’s this work’s turn anyway,
     /// also if the end of a drag got lost.
     package static func giveWay(for pause: DispatchTimeInterval, atMost limit: DispatchTimeInterval) async {
         let latest = DispatchTime.now() + limit
@@ -131,8 +131,7 @@ package struct PhotoBudget {
         // from Export) needs its turn, but no gap for another pointer sample.
         let until = interactive ? DispatchTime.now() + .milliseconds(200) : nil
         shared.withLock {
-            if let until { $0.pause = (viewer, until) }
-            $0.lastDraw = .now()
+            if let until { ($0.pause, $0.lastEdit) = ((viewer, until), .now()) }
         }
         guard let until else { return }
         DispatchQueue.global().asyncAfter(deadline: until) {
