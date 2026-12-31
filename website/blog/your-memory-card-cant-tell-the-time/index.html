@@ -138,7 +138,7 @@
 #tick fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
 #tick label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.5rem; color: var(--bright) }
 #tick label.tick-wide { display: flow-root; margin: var(--half) 0 0 }
-#tick table { width: 100%; margin-top: var(--step) }
+#tick table { table-layout: fixed; width: 100%; margin-top: var(--step) }
 #tick td, #tick th { text-align: left; vertical-align: top }
 #tick td.bad { color: var(--red) }
 #tick .tick-times { margin-top: var(--step); font-variant-numeric: tabular-nums; }
@@ -147,7 +147,7 @@
 <label><input type="radio" name="tick-step" value="2000" checked disabled> Steps of 2&nbsp;s, FAT32</label>
 <label><input type="radio" name="tick-step" value="10" disabled> Steps of 10&nbsp;ms, exFAT</label>
 </fieldset>
-<label class="tick-wide" data-longest="Another program rewrites the copy, same size: 290 ms after we wrote it" for="tick-gap">Another program rewrites the copy, same size: <output id="tick-out" for="tick-gap">0.4&nbsp;s</output> after we wrote it</label>
+<label class="tick-wide" data-longest="Another program rewrites the copy, same size: 290&nbsp;ms after we wrote it" for="tick-gap">Another program rewrites the copy, same size: <output id="tick-out" for="tick-gap">0.4&nbsp;s</output> after we wrote it</label>
 <input id="tick-gap" type="range" min="0" max="30" step="1" value="2" hidden>
 <label><input type="checkbox" id="tick-late" disabled> We noted the time after the drive had rounded it</label>
 <p data-longest="We wrote at 14:10:21.337 and noted 14:10:20.000, after the drive had rounded it. The drive kept 14:10:20.000. The rewrite at 14:10:21.737 is kept as 14:10:20.000 too." class="tick-times" id="tick-times" role="status">We wrote at 14:10:21.337 and noted that. The drive kept 14:10:20.000. The rewrite at 14:10:21.737 is kept as 14:10:20.000 too.</p>
@@ -171,7 +171,7 @@
     const step = +steps.find(input => input.checked).value, delay = gap.value * step / 10
     const round = time => Math.floor(time / step) * step
     const noted = late.checked ? round(wrote) : wrote, cases = { a: round(wrote), b: round(wrote + delay) }
-    document.getElementById('tick-out').textContent = step === 2000 ? (delay / 1000).toFixed(1) + ' s' : delay + ' ms'
+    document.getElementById('tick-out').textContent = step === 2000 ? (delay / 1000).toFixed(1) + '\u00a0s' : delay + '\u00a0ms'
     document.getElementById('tick-times').textContent = 'We wrote at ' + clock(wrote) + ' and noted ' + (late.checked ? clock(noted) + ', after the drive had rounded it' : 'that') + '. The drive kept ' + clock(cases.a) + '. The rewrite at ' + clock(wrote + delay) + ' is kept as ' + clock(cases.b) + (cases.a === cases.b ? ' too.' : '.')
     for (const which of ['a', 'b']) {
       const now = cases[which], changed = which === 'b', equal = now === noted, near = Math.abs(now - noted) < step

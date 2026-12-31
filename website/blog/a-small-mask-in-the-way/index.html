@@ -57,7 +57,7 @@
       <article class="story">
       <div class="topic">
         <h1>A small mask stood in the way of every large photo</h1>
-        <p class="line">A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone.</p>
+        <p class="line">A photo too big for the memory limit may run alone. A cached 24&nbsp;MB mask meant it was never alone.</p>
       </div>
       <!-- story -->
 <p>We could export a 60 megapixel photo on its own. Leave Masks open with a brightness limit set and the same export sat in the queue until we closed the panel. We could reproduce that wait with just 24&nbsp;MB held by a mask and no worker busy.</p>
@@ -147,7 +147,7 @@
     <li><b style="background:#6b6b6b"></b>The export that’s running</li>
     <li><b style="outline:2px dashed var(--bright);outline-offset:-2px"></b>The export that’s asking</li>
   </ul>
-  <p data-longest="It waits while the mask stays open.400 MB + 24 MB + 2,112 MB = 2,536 MB is over 2,500 MB by 36 MB. Nothing is running, so nothing will end and call admit() with less reserved. The 24 MB go when you leave Masks." class="bg-say" role="status" hidden></p>
+  <p data-longest="It waits while the mask stays open.400&nbsp;MB + 24&nbsp;MB + 2,112&nbsp;MB = 2,536&nbsp;MB is over 2,500&nbsp;MB by 36&nbsp;MB. Nothing is running, so nothing will end and call admit() with less reserved. The 24&nbsp;MB go when you leave Masks." class="bg-say" role="status" hidden></p>
   <table class="bg-static">
     <thead><tr><th>Export on the 8&nbsp;GB limit, 0.11.1</th><th>Nothing kept</th><th>24&nbsp;MB kept</th></tr></thead>
     <tbody>
@@ -170,7 +170,7 @@
       const limit = gb => gb >= 36 ? 12e9 : gb >= 24 ? 8e9 : gb >= 16 ? 5e9 : 2.5e9
       // Imaging.startPhoto and PhotoBudget.start: at least 64 MB, at most the limit.
       const cost = (megapixels, most) => Math.min(Math.max(64e6, megapixels * 1e6 * 64), most)
-      const mb = bytes => Math.round(bytes / 1e6).toLocaleString('en-GB') + ' MB'
+      const mb = bytes => Math.round(bytes / 1e6).toLocaleString('en-GB') + '\u00a0MB'
       const draw = () => {
         const most = limit(+field('memory').value), rule = field('rule').value
         const kept = field('kept').checked ? 24e6 : 0
