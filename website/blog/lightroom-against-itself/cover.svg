@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>The same picture of mountains twice, with one small spot that differs in the second</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+<rect x="24" y="90" width="264" height="220" fill="#333"/><circle cx="84" cy="142" r="24" fill="#8f8f8f"/><path d="M24 280 L108 196 L156 240 L214 166 L288 250 V310 H24 Z" fill="#8f8f8f"/>
+<rect x="312" y="90" width="264" height="220" fill="#333"/><circle cx="372" cy="142" r="24" fill="#8f8f8f"/><path d="M312 280 L396 196 L444 240 L502 166 L576 250 V310 H312 Z" fill="#8f8f8f"/>
+<rect x="486" y="236" width="34" height="34" fill="#f01d10"/>
+</svg>

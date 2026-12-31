@@ -80,7 +80,7 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>How the canvas learns that a frame reached the screen. Only then does the rest of the view hear “success”.</figcaption>
   </figure>
-  <p><code>add<wbr>Presented<wbr>Handler</code> tells us when a drawable was displayed. Apple documents <a href="https://developer.apple.com/documentation/metal/mtldrawable/presentedtime"><code>presentedTime</code></a> as “0.0 if the drawable hasn’t been presented or if its associated frame was dropped”. We wait for a time above zero. Otherwise we could fade out the placeholder over nothing.</p>
+  <p><code>addPresentedHandler</code> tells us when a drawable was displayed. Apple documents <a href="https://developer.apple.com/documentation/metal/mtldrawable/presentedtime"><code>presentedTime</code></a> as “0.0 if the drawable hasn’t been presented or if its associated frame was dropped”. We wait for a time above zero. Otherwise we could fade out the placeholder over nothing.</p>
   <p>Until then Develop tries to keep a saved 640 pixel preview above the canvas.</p>
   <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="172-180" data-commit="c86e614d4b4bbb1a0d579dc07f8d850bf384843b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c86e614d4b4bbb1a0d579dc07f8d850bf384843b/Sources/Flowstate/FrameView.swift#L172-L180">Sources/Flowstate/FrameView.swift</a> <span>Lines 172 to 180</span></p><!-- /drawn -->
@@ -115,7 +115,7 @@
 
   <h2 id="what-did-the-128-checks-actually-see">What did the 128 checks actually see?</h2>
   <p>The clicks and keypresses go into a real window. We keep it off screen or behind everything else so you can still use the Mac. To check the picture we read the app’s state and the texture the canvas has prepared. A texture check could pass without presentation. We still couldn’t tell whether the window had displayed it.</p>
-  <p>We caught the blank canvas on a slower pass through the packaged candidate in a background window. After exporting 16 photos we dragged Exposure on a sky gradient from 0 to +1.14&nbsp;EV. Once in three attempts both the canvas and Navigator showed spinners for over 20 seconds while the histogram kept updating. Return brought both pictures back. The edit survived quitting. We don’t know whether the window was fully covered on that first run.</p>
+  <p>We caught the blank canvas on a slower pass through the packaged candidate in a background window. After exporting 16 photos we dragged Exposure on a sky gradient from 0 to +1.14&nbsp;EV. On that pass, once in three attempts, both the canvas and Navigator showed spinners for over 20 seconds while the histogram kept updating. Return brought both pictures back. The edit survived quitting. We don’t know whether the window was fully covered on that first run.</p>
 
   <h2 id="two-ways-to-lose-the-picture">Two ways to lose the picture</h2>
   <p>Reproducing it turned up two faults. The first is the one above: both spinners came up on 3 of 24 drags in a covered window. The second didn’t need a drag. When flowstate finishes checking an original on disk, the photo’s revision changes, and the view was keyed on that revision, so SwiftUI replaced the canvas and the Navigator with new, empty ones. Forcing that refresh lost both pictures 24 of 24 times.</p>
@@ -240,7 +240,7 @@
   <p>Our new check drags a mask’s Exposure off screen, forces the refresh mid-drag and waits 1.2 seconds. It fails if a spinner replaces either picture. It failed on the candidate and passes now. But what it checks is the view tree. We still hadn’t looked at the window.</p>
 
   <aside>
-    <p><strong>Since then</strong> While testing for 0.13.0 on 31 December we compared the composited window with the saved edit. We got grey 128 where we expected 255 in 10 of 10 tries. This time we’d kept a picture up for too long. An older saved preview sat over the finished texture waiting for presentation in a hidden window. Visible windows were right in 20 of 20 tries. Uncovering the window we could see the old picture for one sample. By the next sample half a second later it had cleared on its own. We never saw it stick.</p>
+    <p><strong>Since then, 31 December, 0.13.0.</strong> While testing we compared the composited window with the saved edit. We got grey 128 where we expected 255 in 10 of 10 tries. This time we’d kept a picture up for too long. An older saved preview sat over the finished texture waiting for presentation in a hidden window. Visible windows were right in 20 of 20 tries. Uncovering the window we could see the old picture for one sample. By the next sample half a second later it had cleared on its own. We never saw it stick.</p>
     <p>We now only let a preview cover the canvas if it matches the current edits. The check passed 40 of 40 times. We didn’t test Spaces, display sleep or closing the lid.</p>
   </aside>
   <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="151-156" data-commit="89451e2192760c61a4e0473c8bd3f304b4892067">
@@ -258,7 +258,7 @@
     </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/a-burst-is-shorter-than-you-think/" rel="prev"><span>Previous</span> <strong>A burst is shorter than you think</strong></a>
-      <a class="next" href="/blog/five-stars-a-flag-and-a-number/" rel="next"><span>Next</span> <strong>Five stars, a flag and a number walk into a filmstrip</strong></a>
+      <a class="next" href="/blog/black-and-white-came-back-in-colour/" rel="next"><span>Next</span> <strong>We sent Lightroom a black and white photo. It came back in colour</strong></a>
     </nav>
   </main>
 

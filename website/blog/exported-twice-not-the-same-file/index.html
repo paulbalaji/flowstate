@@ -89,7 +89,7 @@
   <p>ImageIO put a restart marker between rows of 420 squares. That let us compare the 280 rows as bytes.</p>
   <p>We could skip 259 rows. They were identical. In the other 21 we read back the coefficients. We found 22 blocks that differed, 16 in Cr and 6 in Cb. In all, 31 numbers had moved by one step each. None in brightness.</p>
   <figure class="table">
-    <table>
+    <table class="few">
       <thead><tr><th>Block (column, row)</th><th>Coefficient</th><th>Usual</th><th>Odd</th></tr></thead>
       <tbody>
         <tr><th>Cr 166, 78</th><td>0</td><td>−212</td><td>−213</td></tr>
@@ -128,7 +128,7 @@
   <p>According to Apple’s header, with <code>deferred</code> set to true the render waits until the <code>CGImage</code> is drawn. Set it to false and it happens straight away. What does the short call we use do? The header doesn’t say.</p>
   <p>We tried our call against <code>deferred: false</code> 2,000 times each, two fresh processes at a time, in alternating order.</p>
   <figure class="table">
-    <table>
+    <table class="few">
       <thead><tr><td></td><th>Usual file</th><th>Odd file</th><th>A third file</th></tr></thead>
       <tbody>
         <tr><th>The short call</th><td>1,997</td><td>3</td><td>0</td></tr>
@@ -146,9 +146,9 @@
       <!-- drawn --><div class="times wordy" style="--version: 7.75rem; --label: 5rem" aria-hidden="true">
         <div>
           <p>200 JPEGs</p>
-          <div><span>Short call</span><svg class="new" width="85.389%"><rect width="100%" height="100%"/></svg><span>61.145 s</span></div>
-          <div><span>Rendered first</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>71.608 s</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="27.930%" x2="27.930%" y2="100%"/><text x="27.930%" y="100%" dy="1.4em">20</text><line x1="55.860%" x2="55.860%" y2="100%"/><text x="55.860%" y="100%" dy="1.4em">40</text><line x1="83.790%" x2="83.790%" y2="100%"/><text x="83.790%" y="100%" dy="1.4em">60 s</text></svg>
+          <div><span>Short call</span><svg class="new" width="76.431%"><rect width="100%" height="100%"/></svg><span>61.145 s</span></div>
+          <div><span>Rendered first</span><svg class="old" width="89.510%"><rect width="100%" height="100%"/></svg><span>71.608 s</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.000%" x2="25.000%" y2="100%"/><text x="25.000%" y="100%" dy="1.4em">20</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">40</text><line x1="75.000%" x2="75.000%" y2="100%"/><text x="75.000%" y="100%" dy="1.4em">60</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">80 s</text></svg>
         </div>
       </div><!-- /drawn -->
     <table>
@@ -162,7 +162,9 @@
   <p>It took 17.1% longer for the batch. For one 60&nbsp;MP Leica Q3 RAW the median of five runs went from 1.037 to 1.274&nbsp;s, up 23%. On one photo from each camera the files grew by 2.1 to 12.7% with the same tables at the same quality setting. That was more than we wanted to pay on every export for a difference we’d seen three times in 2,000. We left it out.</p>
 
   <aside>
-    <p><strong>Since then</strong> 0.9.0 took a different way. Below quality 100 it copies the pixels out of the image once and <a href="https://github.com/paulbalaji/flowstate/commit/9d41433aa9c8181e137018423e7c8f3e364473b3">writes the JPEG with its own encoder</a>, using ImageIO for a one-pixel sample to get the metadata. On 31 December we exported the same photo again at quality 90, in a fresh process each time. We ran it 1,206 times with 0.4.0 and 1,200 times with 0.15.0. 0.4.0 gave 1,205 usual files and one odd one, byte for byte the two files from four days before. The same 1,296 pixels differed. 0.15.0 gave one file 1,200 times. That alone proves little, since at a constant, independent chance of one in 1,206 you’d see none in 37 of 100 such runs. Quality 100 still goes through ImageIO with the short call, and we haven’t repeated the test there.</p>
+    <p><strong>Since then, 29 December, 0.9.0.</strong> Below quality 100, flowstate now copies the pixels out of the image once and <a href="https://github.com/paulbalaji/flowstate/commit/9d41433aa9c8181e137018423e7c8f3e364473b3">writes the JPEG with its own encoder</a>, using ImageIO for a one-pixel sample to get the metadata.</p>
+    <p>On 31 December we exported the same photo again at quality 90, in a fresh process each time. We ran it 1,206 times with 0.4.0 and 1,200 times with 0.15.0. 0.4.0 gave 1,205 usual files and one odd one, byte for byte the two files from four days before. The same 1,296 pixels differed. 0.15.0 gave one file 1,200 times. That alone proves little, since at a constant, independent chance of one in 1,206 you’d see none in 37 of 100 such runs.</p>
+    <p>Quality 100 still goes through ImageIO with the short call, and we haven’t repeated the test there.</p>
   </aside>
       <!-- /story -->
       </article>

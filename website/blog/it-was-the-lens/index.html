@@ -110,7 +110,7 @@
     <div class="lens-second"><p>Moved back first. Measured on this picture, to about 0.1&nbsp;px: blue lies 0.07&nbsp;px to the side of green, red 0.08&nbsp;px.</p><img src="/blog/it-was-the-lens/planes-aligned.png" width="576" height="360" alt="The same strokes in white"></div>
   </div>
   <p class="lens-say" data-longest="Measured on this picture, to about 0.1&nbsp;px: blue lies 2.49&nbsp;px to the side of green, red −2.05&nbsp;px." hidden></p>
-  <figcaption>Drawn strokes, not a photo, seen through a six by six filter pattern and shown with each colour smoothed over its own pixels: no reconstruction. Red is moved the other way in the proportion we measured. “Moved back first” runs the alignment from our code on the red and blue pixels. The page measures its own picture, and at a shift of zero that ruler still reads about 0.1&nbsp;px.</figcaption>
+  <figcaption>Drawn strokes, not a photo, seen through a six by six filter pattern and shown with each colour smoothed over its own pixels: no reconstruction. Red is moved the other way in the proportion we measured. The slider starts at 2.43&nbsp;px, what we measured on the blue sign after reconstruction, not the 1.81&nbsp;px in the RAW. “Moved back first” runs the alignment from our code on the red and blue pixels. The page measures its own picture, and at a shift of zero that ruler still reads about 0.1&nbsp;px.</figcaption>
   <script>
   {
     // A made-up patch of small print, seen through the 6 x 6 filter pattern of our tests (testPattern in Zig/xtrans.zig).
@@ -249,7 +249,7 @@
 <p>On <a href="https://discuss.pixls.us/t/63412">a flower at ISO 8000</a> our grain is coarser. After matching brightness the variation in lightness between a pixel and its neighbours was 3.313 in ours and 2.241 in Lightroom’s.</p>
 <p>One thing we haven’t tried on the wire is reconstructing all three colours together, allowing for how much the lens blurs each one.</p>
 <aside>
-  <p><strong>Since then</strong> The alignment in 0.13.0 isn’t the code shown here any more. It moves each red or blue sample as a ratio to green, to keep fine lines sharp. The picture at the top is from 0.15.0.</p>
+  <p><strong>Since then, 31 December, 0.13.0.</strong> The alignment code has changed since this example. It moves each red or blue sample as a ratio to green, to keep fine lines sharp. The picture at the top is from 0.15.0.</p>
 </aside>
       <!-- /story -->
       </article>

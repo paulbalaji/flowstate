@@ -253,9 +253,20 @@ class Links(HTMLParser):
                 self.links.append(value)
 
 
+def number(version):
+    return tuple(map(int, version.split(".")))
+
+
+# The first version that opens the projects of today. /install/ says so too, and problems() compares the two.
+OPENS = "0.13.0"
+# Until 0.9.0 the menu had this name, and people who update from there have to find it.
+FORMER = "Back Up Catalogue… in 0.8.1 and earlier"
+
+
 def download(page, newest):
     """The button of every release post offers the newest version. Its own version stays as a link, with the full list of
-    changes. So the day a release comes out no older post offers something older any more."""
+    changes. So the day a release comes out no older post offers something older any more. What a post says about going back
+    was true for its version. The way back from the newest one is another, so the button says it."""
     file = "{0}/releases/download/v{1}/flowstate-{1}.zip"
     changes = f'{HUB}/releases/tag/v{page.version}'
     if page is newest:
@@ -263,6 +274,8 @@ def download(page, newest):
         words = f'Free and open source. {update}See <a href="{changes}">every change in {page.version}</a>'
     else:
         words = f'The newest version. <a href="{file.format(HUB, page.version)}">Download {page.version}</a> or see <a href="{changes}">every change in it</a>'
+        if number(page.version) < number(OPENS):
+            words += f'. Once the newest version updates your project, versions before {OPENS} can’t open it. flowstate keeps a dated backup beside it. <a href="/install/#update">How to go&nbsp;back</a>'
     return f'<p class="get"><a class="button" href="{file.format(HUB, newest.version)}">Download {newest.version}</a> <span>{words}</span></p>'
 
 
@@ -311,6 +324,11 @@ def problems(pages):
     wanted = [path for _, path in sorted(((page.published, page.path) for page in pages if page.is_story), reverse=True)]
     if re.findall(r'<h2><a href="([^"]+)">', blog.main) != wanted:
         yield f"/blog/ should list these once each, newest first: {', '.join(wanted)}"
+    # A rule for the switches of a picture that doesn't say so also reaches a slider in a demo that has labels behind it.
+    for rule in re.findall(r"[^{}]*(?=\{)", re.sub(r"/\*.*?\*/", "", (ROOT / "style.css").read_text(), flags=re.S)):
+        for selector in rule.split(","):
+            if re.match(r"\s*input\b[^ ]* ~", selector):
+                yield f"website/style.css: “{' '.join(selector.split())}” reaches every input. Start it with .pick >"
     minutes = {}
     for page in pages:
         if page.published:
@@ -345,6 +363,8 @@ def problems(pages):
         for name in ("title", "description"):
             if any(getattr(page, name) == getattr(other, name) for other in pages if other is not page):
                 yield f"{page.path} has the same {name} as another page"
+        if page.path == "/install/" and f"Versions before {OPENS} can’t open an updated project" not in page.main:
+            yield f"/install/ and OPENS in Scripts/website.py name different versions that open today’s projects"
         if page.version:
             yield from release_times.problems(page.version, page.main)
             if page.main.count('<p class="get">') != 1:
@@ -386,14 +406,16 @@ def problems(pages):
         # Names of menu items and the ISO settings we checked come from the app and the README.
         if page.path.startswith(("/features/", "/lightroom/", "/install/")):
             words = re.sub("<[^>]+>", " ", text)
-            for end in re.finditer("…", words):
+            for end in re.finditer("…", words := words.replace(FORMER, "")):
                 if not words[:end.end()].endswith(MENU_ITEMS):
                     yield f"{page.path} names a menu item the app doesn’t have: {words[:end.end()][-40:]}"
         if page.path == "/features/raw/":
             for camera, about in re.findall(r"<li><strong>(.*?)</strong>(.*?)</li>", re.search(r'id="cameras".*?</section>', text, re.S)[0]):
                 rows = " ".join(line for line in README.splitlines() if line.startswith(f"| {camera} |"))
-                for number in set(re.findall(r"\d+", about)) - set(re.findall(r"\d+", rows)):
+                for number in set(re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3})", "", about))) - set(re.findall(r"\d+", rows)):
                     yield f"{page.path} says {number} for the {camera}, but the README doesn’t"
+        for value in re.findall(r"ISO (?:[\d,]+(?:, | and | or | to ))*(\d{5,}|\d,\d{3})(?![\d,]*\d)", re.sub("<[^>]+>", " ", text)):
+            yield f"{page.path} says ISO {value}. From five digits on it takes a separator, ISO 12,800, below that none, ISO 6400"
         if FEEDBACK.search(re.sub("<[^>]+>", " ", text)):
             yield f"{page.path} mentions someone’s feedback. Give the reason itself"
         for heading in re.findall(r'<section[^>]* id="next".*?<h2[^>]*>(.*?)</h2>', page.main, re.S):
@@ -442,6 +464,11 @@ def problems(pages):
     leads = [next(iter(re.findall(r'<img [^>]*?src="([^"]+)"', page.main)), None) for page in pages if page.path.count("/") == 3]
     for picture in {lead for lead in leads if lead and leads.count(lead) > 2}:
         yield f"{picture} comes first on more than two pages"
+    for file in ROOT.rglob("*.png"):
+        head = file.read_bytes().partition(b"IDAT")[0]
+        # Chrome draws dark tones lighter or darker for a plain gamma than for sRGB. sips writes one when it crops.
+        if b"gAMA" in head and b"sRGB" not in head and b"iCCP" not in head:
+            yield f"{file.relative_to(ROOT.parent)} has a gamma and no sRGB mark, so Chrome shifts its colours. Take gAMA and cHRM out"
     for file in ROOT.rglob("*.avif"):
         # Browsers can leave a picture from sips empty when its width or height is odd.
         sizes = re.findall(rb"ispe\0{4}(.{4})(.{4})", file.read_bytes(), re.S)
@@ -460,7 +487,7 @@ def project_words():
         for file in root.glob(pattern):
             if "blog" in file.parts:
                 continue
-            for number, line in enumerate(file.read_text().splitlines(), 1):
+            for number, line in enumerate(file.read_text().replace(FORMER, "").splitlines(), 1):
                 if not word.search(line):
                     continue
                 if file.suffix in (".swift", ".zig"):

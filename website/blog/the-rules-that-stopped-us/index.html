@@ -59,7 +59,7 @@
         <p class="line">Five limits that held up good work, who made each one up, and four questions to put to any rule.</p>
       </div>
       <!-- story -->
-<p>We got the graphics chip’s memory down from 1,607 to 955&nbsp;MB on an export change. We held the change. Why? Drag a slider meanwhile and the app’s peak went from 904 to 922&nbsp;MB. A round later we decided that was too strict and lifted the hold.</p>
+<p>We got the graphics chip’s memory down from 1,607 to 955&nbsp;MB on an export change. We held the change. Why? With the memory limits for a 16&nbsp;GB Mac, the app peaked at 904&nbsp;MB during a slider drag before the change and 922&nbsp;MB after it. In the next brief we decided that was too strict and lifted the hold.</p>
 
 <p>I build flowstate with AI agents. Claude Code coordinates the work, writes the briefs, merges and releases. Codex agents build most of the engine. A reviewer gets the commit without the story of how we got there. Most of the rules that cost us time were Claude’s, there to protect something. Some came from me. An agent drafts these posts from the logs, another checks them and I fill in what only I can know.</p>
 
@@ -84,7 +84,7 @@
         <tr><td>The camera’s picture</td><td>One round on Canon’s CR3 files, lost</td></tr>
         <tr><td>Byte for byte</td><td>At least ten speed ideas, then six fast divisions</td></tr>
         <tr><td>Another window</td><td>A click-through, with nobody at the Mac</td></tr>
-        <tr><td>You can’t see it</td><td>An export change until 0.9.0 and a commit for 18 minutes, but not a grid we could see</td></tr>
+        <tr><td>You can’t see it</td><td>An export change until 0.9.0 and a commit for 18 minutes</td></tr>
       </tbody>
     </table>
   </div>
@@ -107,7 +107,7 @@
 
 <p>The first memory rule was “at most 5% more”. The second was 1,200&nbsp;MB for one 60&nbsp;MP photo. <a href="/blog/one-question-at-0904/">The app we already had took 2,607&nbsp;MB above idle to write one TIFF</a>. We hadn’t checked that limit against what we had. Claude put both down as its own mistakes. By its count that second limit was the fourth number it had picked that stopped good work. For that engine it became “at most 10% above today’s peak for the same job”.</p>
 
-<p>On 29 December we had a faster RAW export that used less memory on its own. It passed its checks. Why hadn’t we merged it? Zoom a 60&nbsp;MP photo to 100% during export with the 8&nbsp;GB limits and we peaked at 2,834&nbsp;MB. In 0.10.0 it was 2,496. Claude’s rule that day was that nothing could use more memory than the last release in any case. I said to log the regression and look into it, not to hold the change for it. It went in that minute. Five hours later another change took the same case from 2.79 to 2.06&nbsp;GB.</p>
+<p>On 29 December we had a faster RAW export that used less memory on its own. It passed its checks. Why hadn’t we merged it? Zoom a 60&nbsp;MP photo to 100% during export with the 8&nbsp;GB limits and we peaked at 2,834&nbsp;MB. In 0.10.0 it was 2,496. Claude’s rule that day was that nothing could use more memory than the last release in any case. I said to log the regression and look into it, not to hold the change for it. It went in that minute. Five hours later another change took the same case, measured again, from 2.79 to 2.06&nbsp;GB.</p>
 
 <p>Does flowstate have to run well on an 8&nbsp;GB Mac? It just needs to run. I imagine most people aren’t going to handicap themselves with 8&nbsp;GB.</p>
 

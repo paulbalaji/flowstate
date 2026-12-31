@@ -183,7 +183,7 @@
       <button type="button" aria-pressed="false" aria-label="After the write">After</button>
       <span class="now"></span>
     </div>
-    <p class="run"><button type="button">Run it slowly</button><span data-longest="Or try to hit the gap yourself.">Or try to hit the gap yourself.</span></p>
+    <p class="run"><button type="button">Run it slowly</button><span data-longest="Or run it and save while the mark is under In the gap.">Or run it and save while the mark is under In the gap.</span></p>
   </div>
   <table aria-label="What stands at bytes 3,928 and 5,242 after each step">
     <thead><tr><th scope="col">Step</th><th scope="col">Byte 3,928</th><th scope="col">Byte 5,242</th></tr></thead>
@@ -195,7 +195,7 @@
   </table>
   <p data-longest="We correct the date at 5,242. Your save then moves it to 3,928 with everything else. The stars and the right time are both in the file." class="result" role="status" aria-atomic="true">We wrote to 5,242. The date, now at 3,928, still says 14:10:20, and 19 bytes of Sony’s maker note say 15:10:20.</p>
   <p class="alternatives">Rate before the check, and our check sees that the file has changed and stops. Rate after the write, and ExifTool moves the corrected date to 3,928 along with the rest.</p>
-  <figcaption>Each column shows bytes starting at that offset, with dates shortened to the time. <code>cc 4e 00 …</code> is part of Sony’s maker note. We forced the gap. “Before the check” follows from the code. We didn’t run that order. The timer just selects an order.</figcaption>
+  <figcaption>Each column shows bytes starting at that offset, with dates shortened to the time. <code>cc 4e 00 …</code> is part of Sony’s maker note. Before your rating, byte 3,928 lies in the spaces that fill out the block the stars are saved in. Click “Run it slowly” to move a mark under the three choices. Click “Save the stars now” when it reaches the one you want. We forced the gap. “Before the check” follows from the code. We didn’t run that order. The timer just selects an order.</figcaption>
 <script>
 {
   const figure = document.getElementById('clock-race');
@@ -246,9 +246,12 @@
     const start = performance.now();
     run.textContent = 'Save the stars now';
     hint.textContent = 'Choose when to save.';
+    choices.forEach(button => button.setAttribute('aria-pressed', 'false'));
+    for (const row of body.rows) for (const cell of row.cells) { cell.textContent = '\u00a0'; cell.className = ''; }
+    result.textContent = 'Nothing is saved yet.';
     now.style.visibility = 'visible';
     const tick = time => {
-      at = Math.max(0, time - start) / 1000 / seconds;
+      at = Math.max(0, performance.now() - start) / 1000 / seconds;
       if (at >= 1) { stop('You missed the gap. Showing a save after the write.'); choose(2); return; }
       now.style.left = at * 100 + '%';
       frame = requestAnimationFrame(tick);
@@ -281,9 +284,9 @@
 
 <p>In the original tests, setting the artist’s name instead of a rating moved the first date from 358 to 370. Our first write hit part of the firmware version.</p>
 
-<p>We also tried <code class="option">-overwrite_<wbr>original</code>. ExifTool renamed a new file into place. Our second write went to the unlinked file. The visible file kept the old capture time.</p>
+<p>We also tried <code class="option">-overwrite_original</code>. ExifTool renamed a new file into place. Our second write went to the unlinked file. The visible file kept the old capture time.</p>
 
-<p>We ran the race separately under <a href="https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/flock.2.html"><code>flock</code></a>, <code>fcntl</code> with <code>F_SETLK</code> and <code>NSFile<wbr>Coordinator</code>. Each covered the check and the write.</p>
+<p>We ran the race separately under <a href="https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/flock.2.html"><code>flock</code></a>, <code>fcntl</code> with <code>F_SETLK</code> and <code>NSFileCoordinator</code>. Each covered the check and the write.</p>
 
 <figure class="table words">
   <table>

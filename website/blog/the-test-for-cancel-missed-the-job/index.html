@@ -75,7 +75,7 @@
 <figcaption>The test before the change. It runs on the main actor and turns the run loop by hand so that the export can make progress.</figcaption>
   </figure>
 <p>The test sets up two 24 by 16 pixel JPEGs but only writes the first original. We export once to check the missing original leaves exactly one unfinished mark.</p>
-<p>On the second export we run the main loop for 1&nbsp;ms, then up to 200 more turns of 0.5&nbsp;ms while the job exists and we see fewer than two marks. We try to cancel, wait for completion and check the marks are nonempty and all unfinished.</p>
+<p>On the second export we run the main loop for 1&nbsp;ms, then up to 200 more turns of 0.5&nbsp;ms while the job exists and we see fewer than two marks. We try to cancel, wait for completion and check there are marks and all are unfinished.</p>
 
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="978-983" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/Library.swift#L978-L983">Sources/Flowstate/Library.swift</a> <span>Lines 978 to 983</span></p><!-- /drawn -->
@@ -108,17 +108,17 @@
   <figure class="diagram">
     <svg data-card height="250" role="img" aria-label="Before, cancel arrives after the export job has ended. Now, cancel arrives as the queue is published and delivery never starts">
       <text class="head" x="0" y="14">Before, 19 runs of 20</text>
-      <rect class="fill" x="0" y="26" width="44.412%" height="30"/>
-      <text x="22.353%" y="46" text-anchor="middle">export job</text>
-      <line class="wire" x1="44.412%" y1="41" x2="70.588%" y2="41"/>
-      <line class="wire on" x1="70.588%" y1="20" x2="70.588%" y2="62"/>
-      <text x="70.588%" y="80" text-anchor="middle">job is nil</text>
+      <rect class="fill" x="0" y="26" width="62%" height="30"/>
+      <text x="31%" y="46" text-anchor="middle">export job</text>
+      <line class="wire" x1="62%" y1="41" x2="99%" y2="41"/>
+      <line class="wire on" x1="99%" y1="20" x2="99%" y2="62"/>
+      <text x="100%" y="80" text-anchor="end">job is nil</text>
       <text class="dim" x="0" y="80">both files handled</text>
       <text class="head" x="0" y="128">Now</text>
-      <rect class="box" x="0" y="140" width="44.412%" height="30"/>
-      <rect class="fill" x="0" y="140" width="10.294%" height="30"/>
-      <line class="wire on" x1="10.294%" y1="134" x2="10.294%" y2="176"/>
-      <text class="dim" x="27.353%" y="160" text-anchor="middle">no delivery</text>
+      <rect class="box" x="0" y="140" width="62%" height="30"/>
+      <rect class="fill" x="0" y="140" width="14.4%" height="30"/>
+      <line class="wire on" x1="14.4%" y1="134" x2="14.4%" y2="176"/>
+      <text class="dim" x="38.2%" y="160" text-anchor="middle">no delivery</text>
       <text x="0" y="194">cancel() as the queue is published</text>
       <text class="dim" x="0" y="222">Order of events only.</text>
       <text class="dim" x="0" y="242">Durations weren’t measured.</text>
@@ -162,10 +162,10 @@
         <tr><td>As the queue is published</td><td>both photos unfinished, 0 files</td><td>passes</td><td>passes</td></tr>
         <tr><td>Between the two files</td><td>photo two unfinished, 1 file</td><td>passes</td><td>fails</td></tr>
         <tr><td>After the job has ended</td><td>photo two unfinished, 1 file</td><td>passes</td><td>fails</td></tr>
-        <tr><td>As the queue is published, with the marks dropped on cancel</td><td>no marks, 0 files</td><td>fails</td><td>fails</td></tr>
+        <tr><td>As the queue is published, with waiting marks dropped on exit</td><td>no marks, 0 files</td><td>fails</td><td>fails</td></tr>
       </tbody>
     </table>
-    <figcaption>This model applies both assertions to the same export into an empty folder. The old test reused its first folder. Cancelling between deliveries is hypothetical. With the fault off, it leaves the same marks as a completed job.</figcaption>
+    <figcaption>This model applies both assertions to the same export into an empty folder. The old test reused its first folder. Cancelling between deliveries is hypothetical. With the fault off, it leaves the same marks as a completed job. A result in red is a check giving the wrong answer for that cancel.</figcaption>
     <script>
       {
         const figure = document.getElementById('cancel-at')
@@ -230,9 +230,9 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>The same step after the change.</figcaption>
   </figure>
-<p><code>Library</code> is <code>@Observable</code>. Reading <code>lib.exporting</code> inside <code>with<wbr>Observation<wbr>Tracking</code> registers interest in the <a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0395-observability.md">first change</a> to that property. Here that’s the assignment that publishes the queue.</p>
+<p><code>Library</code> is <code>@Observable</code>. Reading <code>lib.exporting</code> inside <code>withObservationTracking</code> registers interest in the <a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0395-observability.md">first change</a> to that property. Here that’s the assignment that publishes the queue.</p>
 <p>We depend on a detail of Swift’s <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/Observation/Sources/Observation/ObservationTracking.swift">implementation</a> here. It installs a <code>willSet</code> observer, so the <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/Observation/Sources/Observation/ObservationRegistrar.swift">registrar</a> calls us synchronously before storing the value. The assignment runs on the main actor. That lets us use <code>MainActor.assumeIsolated</code> to access <code>lib</code> in the callback. On the wrong executor it would trap.</p>
-<p>The callback cancels the task while it’s still assigning the queue. The assignment completes and the task installs its <code>defer</code>. On the first iteration <code>Task.check<wbr>Cancellation()</code> throws before <code>deliver</code>. The deferred cleanup changes both waiting marks to <code>.unfinished</code>.</p>
+<p>The callback cancels the task while it’s still assigning the queue. The assignment completes and the task installs its <code>defer</code>. On the first iteration <code>Task.checkCancellation()</code> throws before <code>deliver</code>. The deferred cleanup changes both waiting marks to <code>.unfinished</code>.</p>
 <p>We now require both photo IDs. We also check that a fresh destination folder stays empty. We’d been reusing the folder with the first export in it.</p>
 
   <h2 id="why-we-still-poll-for-completion">Why we still poll for completion</h2>

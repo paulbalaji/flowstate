@@ -99,14 +99,15 @@
 <figcaption><a href="https://github.com/dnglab/dnglab/blob/1da3b50034e37aa57b6d15a16d9567ae15234d50/rawler/src/decoders/arw.rs#L440-L441">rawler 0.9.0 (dnglab), arw.rs, lines 440 and 441</a>. LGPL 2.1 only.</figcaption>
 </figure>
 <p>There’s a test to go with that comment. It gives rawler 70,000 zero bytes for an image of 128 by 130 and expects the decode to succeed.</p>
-<p>What happens when the sum gets too big to fit? Ordinary addition in Rust can stop there if overflow checks are on. The explicit <code>wrapping_add</code> lets the sum wrap. For the zero bytes it’s the <code>wrapping_sub</code> two lines later that does the subtraction. That answers a different question from whether the value fits in 12 bits.</p>
+<p>What happens when the sum gets too big to fit? Ordinary addition in Rust can stop there if overflow checks are on. The explicit <code>wrapping_add</code> lets the sum wrap. For the zero bytes a <code>wrapping_sub</code> two lines below this box does the subtraction. That answers a different question from whether the value fits in 12 bits.</p>
 <p>When rawler writes a sample it keeps the low 16 bits. Subtracting 131,071 is the same as subtracting two lots of 65,536 and adding one. Keep just those bits and all you see is the one we added. So in decode order we get 1, 2, 3, 4.</p>
 <figure class="own" id="sum">
 <style>
 #sum fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
 #sum label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.25rem; color: var(--bright) }
 #sum button { min-width: 8rem; margin: .5rem .5rem 0 0 }
-#sum table { width: 100%; margin-top: .75rem; font-variant-numeric: tabular-nums }
+#sum table { width: 100%; margin-top: .75rem; table-layout: fixed; font-variant-numeric: tabular-nums }
+#sum thead td { width: 55% }
 #sum p { font-variant-numeric: tabular-nums; margin-top: .75rem }
 #sum [hidden] { display: none !important }
 </style>
@@ -115,16 +116,16 @@
 <label><input type="radio" name="sum-file" value="flip"> A photo with one damaged sample</label>
 </fieldset>
 <button type="button" id="sum-next" hidden>Next sample</button><button type="button" id="sum-again" hidden>Start again</button>
-<p data-longest="Sample 1: difference −131,071, sum −131,071, outside 0 to 4,095." id="sum-say" role="status">After the first sample of the all-zero data the sum is −131,071.</p>
+<p data-longest="Sample 100: difference −131,071, sum −13,107,100, outside 0 to 4,095." id="sum-say" role="status">After the first sample of the all-zero data the sum is −131,071.</p>
 <table>
 <thead><tr><td></td><th>After this sample</th></tr></thead>
 <tbody>
 <tr><th>Stop at the first value outside 12 bits</th><td id="sum-stop">Stopped at sample 1</td></tr>
-<tr><th>Report it, store it, go on</th><td id="sum-flag">1 error, stored 1</td></tr>
-<tr><th>Wrap and store the low 16 bits</th><td id="sum-wrap">Stored 1</td></tr>
+<tr><th>Report it, store it, go on</th><td id="sum-flag">1 error, stored the value 1</td></tr>
+<tr><th>Wrap and store the low 16 bits</th><td id="sum-wrap">Stored the value 1</td></tr>
 </tbody>
 </table>
-<figcaption>The three answers, as three lines of logic in the page. They are our model of the lines quoted above, not the decoders themselves. <span class="play">Step through the all-zero data, then through a made-up photo in which the fourth sample is damaged, and see what each answer leaves you with.</span> The made-up photo is the kindest case: the damage shifts the sum and the bit stream stays in step.</figcaption>
+<figcaption>The three answers, as three lines of logic in the page. They are our model of the lines quoted above, not the decoders themselves. <span class="play">Step through the all-zero data, then through a made-up photo in which the fourth sample is damaged, and see what each answer leaves you with.</span> The made-up photo has twelve samples and then starts over. It is the kindest case: the damage shifts the sum and the bit stream stays in step.</figcaption>
 <script>
 {
   const files = { zeros: () => -131071, flip: i => [812, 3, -2, 4096, 5, -1, 2, -4, 6, 1, -3, 2][i % 12] }
@@ -138,9 +139,9 @@
     if (outside && !stopped) stopped = count
     errors += outside
     say.textContent = 'Sample ' + count + ': difference ' + number(diff) + ', sum ' + number(sum) + (outside ? ', outside 0 to 4,095.' : ', a possible sensor value.')
-    cell('stop').textContent = stopped ? 'Stopped at sample ' + stopped + ', no picture' : 'Stored ' + number(sum)
-    cell('flag').textContent = (errors ? errors + (errors === 1 ? ' error' : ' errors') + ', stored ' : 'Stored ') + number(stored)
-    cell('wrap').textContent = 'Stored ' + number(stored)
+    cell('stop').textContent = stopped ? 'Stopped at sample ' + stopped + ', no picture' : 'Stored the value ' + number(sum)
+    cell('flag').textContent = (errors ? errors + (errors === 1 ? ' error' : ' errors') + ', stored the value ' : 'Stored the value ') + number(stored)
+    cell('wrap').textContent = 'Stored the value ' + number(stored)
   }
   const again = () => { count = sum = stopped = errors = 0; step() }
   document.getElementById('sum-next').addEventListener('click', step)

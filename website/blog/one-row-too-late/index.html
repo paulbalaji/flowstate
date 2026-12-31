@@ -59,7 +59,7 @@
         <p class="line">Our Canon RAW decoder agreed with LibRaw on every sensor value in both files.</p>
       </div>
       <!-- story -->
-<p>Our new decoder agreed with <a href="https://www.libraw.org/">LibRaw</a> on all 18,789,504 sensor values in each of two Canon CR2 files. The field of flowers from the <a href="https://discuss.pixls.us/t/61452">EOS 60D</a> came out magenta. So did the leaf from the <a href="https://discuss.pixls.us/t/60068">Rebel T5</a>.</p>
+<p>The field of flowers from the <a href="https://discuss.pixls.us/t/61452">EOS 60D</a> came out magenta. So did the leaf from the <a href="https://discuss.pixls.us/t/60068">Rebel T5</a>. Our new decoder had agreed with <a href="https://www.libraw.org/">LibRaw</a> on all 18,789,504 sensor values in each of these two Canon CR2 files.</p>
 
 <h2 id="what-did-we-actually-compare">What did we actually compare?</h2>
 <p>Each of these CR2 files stores the sensor values as a <a href="http://lclevy.free.fr/cr2/">lossless JPEG cut into vertical slices</a>. To check we’d put the slices back together properly, we decoded each file again with rawpy 0.27.1 on LibRaw 0.22.1 and subtracted the results. The difference was zero everywhere on the 5,344 by 3,516 sensor, right out to the masked border.</p>
@@ -164,6 +164,8 @@
       sensor.globalAlpha = 1
       sensor.strokeStyle = '#fff'; sensor.lineWidth = 3
       sensor.strokeRect(cx * s, cy * s, 360, 216)
+      // Where the interpolation starts when it starts earlier than the crop.
+      if (dx || dy) { sensor.setLineDash([5, 4]); sensor.lineWidth = 2; sensor.strokeRect((cx - dx) * s, (cy - dy) * s, 360, 216); sensor.setLineDash([]) }
       const first = filter(cx - dx, cy - dy), row = (cy - dy) & 1 ? 'red' : 'blue'
       const where = 'The crop starts at column ' + cx + ', row ' + cy + '. '
       const start = margin && (dx || dy) ? 'The interpolation starts ' + (dy ? 'one row' : '') + (dx && dy ? ' and ' : '') + (dx ? 'one column' : '') + ' earlier, on a red site, and the extra is cut off afterwards. ' : ''
@@ -235,7 +237,7 @@
 <p>We’ve inferred what 1 and 3 mean from the files themselves. They’re the only values we’ve seen. For now we refuse any other value in a full RAW mosaic.</p>
 
 <aside>
-<p><strong>Since then, 31 December.</strong> We shipped the fix in 0.13.0. Going by the code, 0.12.0 would’ve refused both files. The magenta never made it into a release. To show you what it looked like we rebuilt 0.15.0 with the extra row switched off.</p>
+<p><strong>Since then, 31 December, 0.13.0.</strong> We shipped the fix. Going by the code, 0.12.0 would’ve refused both files. The magenta never made it into a release. To show you what it looked like we rebuilt 0.15.0 with the extra row switched off.</p>
 <figure class="toggle">
   <div><p>One row late</p><img src="/blog/one-row-too-late/flowers-one-row-late.jpg" width="1344" height="896" alt="A field of flowers with a stream, hills and sky, all of it in shades of magenta"></div>
   <div><p>With the extra row</p><img src="/blog/one-row-too-late/flowers.jpg" width="1344" height="896" alt="The same field with yellow daffodils, green stems, a muddy stream and a pale grey sky"></div>

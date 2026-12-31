@@ -69,11 +69,11 @@
 <li>a damaged table in an iPhone file that promises more codes than it holds, so the decoder tries to read past the end of the table</li>
 <li>a file swapped for another between checking it and linking it, when you tell flowstate where moved photos are</li>
 <li>an original that changed on disk and stopped being flagged at the next start</li>
-<li>location data left in an export, going by the test we added. We no longer have the exact change we made to break it</li>
+<li>location data left in an export, going by the test we added (we no longer have the exact change we made to break it)</li>
 <li>a damaged copy of a test photo, accepted by the tool that prepares our comparisons</li>
 <li>a Lightroom Classic catalogue that changed while a separate script was taking a copy</li>
 </ul>
-<p>Each got a test that day, in <a href="https://github.com/paulbalaji/flowstate/commit/8a44d00995f086a403ca640e161d786d22ad6877">three</a> <a href="https://github.com/paulbalaji/flowstate/commit/08246391faded1026429060efede8094b7fbd27d">public</a> <a href="https://github.com/paulbalaji/flowstate/commit/7513e2e0985d4b80ddf0df88ccace7a457d99188">commits</a>. This is the first:</p>
+<p>Each got a test that day, in three public commits: <a href="https://github.com/paulbalaji/flowstate/commit/8a44d00995f086a403ca640e161d786d22ad6877">one</a>, <a href="https://github.com/paulbalaji/flowstate/commit/08246391faded1026429060efede8094b7fbd27d">two</a> and <a href="https://github.com/paulbalaji/flowstate/commit/7513e2e0985d4b80ddf0df88ccace7a457d99188">three</a>. This is the first:</p>
 <figure class="code" data-file="Zig/iphone_jpeg.zig" data-lines="155-161" data-commit="8a44d00995f086a403ca640e161d786d22ad6877">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/8a44d00995f086a403ca640e161d786d22ad6877/Zig/iphone_jpeg.zig#L155-L161">Zig/iphone_jpeg.zig</a> <span>Lines 155 to 161</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">test</span> <span class="s">"iPhone table that promises more codes than it holds stops at its end"</span> {
@@ -89,14 +89,14 @@
 <p>On 26 December we’d also written down five more possible gaps, one line each. We had the list and no log of the five changes. On 31 December, 21 commits after 0.15.0, we picked the lines we thought each note meant.</p>
 <p>We changed one thing at a time for the Python and Zig unit tests. For the app checks we grouped the changes. In the first run we tried the first three rows together with the cyan factor at 0.35. In the second we tried just the first two with cyan at zero.</p>
 <figure class="table words">
-  <table>
+  <table class="tall">
     <thead><tr><th>What we changed</th><th>What it’s for</th><th>Tests</th></tr></thead>
     <tbody>
-      <tr><td>Old B&amp;W mix: cyan held back by 0.45, set to 0.35 and to 0</td><td>Saturated greens and blues that go too dark when you pull a colour down in black and white</td><td>No failures</td></tr>
-      <tr><td>GR III comparison: the Monochrome shadow guard at ISO 320 and 400</td><td>Noise in the shadows that a small shift makes bigger</td><td>No failures</td></tr>
-      <tr><td>R6 Mark III comparison: “weakest step of 1 or less” in the Monochrome ridge lift</td><td>Faint edges next to a bright line</td><td>No failures</td></tr>
-      <tr><td>Nikon ZR lens data: the length check</td><td>Our lens diagnostics, given a cut-off record</td><td>Python only, no failures</td></tr>
-      <tr><td>Reference capture: the form of a profile’s ID</td><td>Our comparison tool, given a profile with a malformed ID</td><td>Python only, no failures</td></tr>
+      <tr><td>Old B&amp;W mix: cyan held back by 0.45, set to 0.35 and to 0</td><td data-head="What it’s for">Saturated greens and blues that go too dark when you pull a colour down in black and white</td><td data-head="Tests">No failures</td></tr>
+      <tr><td>GR III comparison: the Monochrome shadow guard at ISO 320 and 400</td><td data-head="What it’s for">Noise in the shadows that a small shift makes bigger</td><td data-head="Tests">No failures</td></tr>
+      <tr><td>R6 Mark III comparison: “weakest step of 1 or less” in the Monochrome ridge lift</td><td data-head="What it’s for">Faint edges next to a bright line</td><td data-head="Tests">No failures</td></tr>
+      <tr><td>Nikon ZR lens data: the length check</td><td data-head="What it’s for">Our lens diagnostics, given a cut-off record</td><td data-head="Tests">Python only, no failures</td></tr>
+      <tr><td>Reference capture: the form of a profile’s ID</td><td data-head="What it’s for">Our comparison tool, given a profile with a malformed ID</td><td data-head="Tests">Python only, no failures</td></tr>
     </tbody>
   </table>
   <figcaption>For each change the Python suite counted 459 tests from 57 files, 14 skipped. Only the first three rows also went through 1,074 Zig unit tests. Each combined app run logged 2,130 passes. We rebuilt the comparison tool for the second combination and repeated 58 more Python tests, 33 skipped for missing inputs. We left out two Python files. One drives the app and one needs a git checkout.</figcaption>
@@ -126,7 +126,7 @@
 <p>Now take out <code>smooth(weakest - 1)</code> as well. <a href="https://github.com/paulbalaji/flowstate/blob/560cf1bd0543688d8ee7d5677871c4af3efef79f/Zig/mono_contrast.zig#L206-L209">The test for faint edges</a> fails. It puts a pixel at 70 next to one at 69. It expected no lift and got 0.125.</p>
 <p>We’d had a test for it all along. The condition we took out was redundant.</p>
 <h2 id="what-did-the-app-checks-actually-exercise">What did the app checks actually exercise?</h2>
-<p>We test the eight colour bands of the old black and white mix. Change the factor we tuned for cyan to 0.35 and the tests still pass. Set it to 0 and turn it off altogether and they still pass. Both times the app checks gave us 2,130 passes.</p>
+<p>We test the eight colour bands of the old black and white mix. Change the factor we tuned for cyan to 0.35 and the tests still pass. Set it to 0, which turns it off altogether, and they still pass. Both times the app checks gave us 2,130 passes.</p>
 <p>Why would the app checks fail? On 27 December we <a href="https://github.com/paulbalaji/flowstate/commit/223e574f28a9c4abbbd3bf44cf0a05527f7eecfe">removed the call to that code</a>. From 0.3.0, B&amp;W Mix in Develop uses a different calculation.</p>
 <p>The GR III and R6 changes are in the <a href="https://github.com/paulbalaji/flowstate/blob/560cf1bd0543688d8ee7d5677871c4af3efef79f/Sources/RenderPairs/ProfileTIFF.swift#L147-L157">offline comparison with Adobe profiles</a>. The app uses its own profiles. On the GR III we even test that the shadow guard comes on for the two combinations of ISO and white level we measured. Would we notice if it came on and did nothing?</p>
 <figure class="code" data-file="Zig/gr3_mono.zig" data-lines="30-101" data-commit="560cf1bd0543688d8ee7d5677871c4af3efef79f">

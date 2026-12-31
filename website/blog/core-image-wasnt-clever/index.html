@@ -82,21 +82,21 @@
 <figcaption>One setting for every shader in the file, the last conversion included.</figcaption>
 </figure>
 <p>That includes the last conversion, where we round to 256 levels. The <a href="https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf">Metal shading language</a> lets us ask for <code>fast::powr</code> just where we want it. It needs non-negative inputs. The source is unsigned and we clamp the result of the matrix, so we could try it on either curve.</p>
-<p>We timed one change at a time on the same texture using the command buffer’s GPU start and end times. The record for this test only gives the memory.</p>
+<p>We timed one change at a time on the same texture using the command buffer’s GPU start and end times. Our record of this test names the Mac only by its memory, 48&nbsp;GB.</p>
 <figure class="bars" data-unit="ms" data-change="no" data-card>
       <!-- drawn --><div class="times" style="--version: 0rem; --label: 5rem" aria-hidden="true">
         <div>
           <p>Core Image</p>
-          <div><svg class="new" width="12.248%"><rect width="100%" height="100%"/></svg><span>1.70 ms</span></div>
+          <div><svg class="new" width="11.333%"><rect width="100%" height="100%"/></svg><span>1.70 ms</span></div>
           <p>Ours, two exact curves</p>
-          <div><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>13.88 ms</span></div>
+          <div><svg class="old" width="92.533%"><rect width="100%" height="100%"/></svg><span>13.88 ms</span></div>
           <p>Ours, two fast curves</p>
-          <div><svg class="old" width="23.559%"><rect width="100%" height="100%"/></svg><span>3.27 ms</span></div>
+          <div><svg class="old" width="21.800%"><rect width="100%" height="100%"/></svg><span>3.27 ms</span></div>
           <p>Fast, opaque, no 16-bit rounding</p>
-          <div><svg class="old" width="10.159%"><rect width="100%" height="100%"/></svg><span>1.41 ms</span></div>
+          <div><svg class="old" width="9.400%"><rect width="100%" height="100%"/></svg><span>1.41 ms</span></div>
           <p>Copy only, no conversion</p>
-          <div><svg class="old" width="9.366%"><rect width="100%" height="100%"/></svg><span>1.30 ms</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="36.023%" x2="36.023%" y2="100%"/><text x="36.023%" y="100%" dy="1.4em">5</text><line x1="72.046%" x2="72.046%" y2="100%"/><text x="72.046%" y="100%" dy="1.4em">10 ms</text></svg>
+          <div><svg class="old" width="8.667%"><rect width="100%" height="100%"/></svg><span>1.30 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">5</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">10</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">15 ms</text></svg>
         </div>
       </div><!-- /drawn -->
   <table>

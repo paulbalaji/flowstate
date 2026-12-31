@@ -78,14 +78,16 @@
 <p>Now take just the noise out. We’ve removed some of the contrast that got those pixels picked in the first place. Leave some noise behind and we get credit for keeping detail.</p>
 <figure class="own" id="noisy">
 <style>
-#noisy canvas { display: block; width: 100%; max-width: 18rem; height: auto; image-rendering: pixelated }
+#noisy canvas { display: block; width: 100%; max-width: 24rem; height: auto; image-rendering: pixelated }
+#noisy .noisy-pair > div > button { margin-block: .5rem }
 #noisy label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.5rem; color: var(--bright) }
 #noisy label.noisy-wide { display: block; min-height: 0; margin: var(--half) 0 0 }
 #noisy fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
 #noisy p { font-variant-numeric: tabular-nums; }
 #noisy [hidden] { display: none !important }
 @media (min-width: 48rem) {
-  #noisy .noisy-pair { display: grid; grid-template-columns: 18rem minmax(0, 1fr); gap: 0 1.5rem; align-items: center }
+  #noisy .noisy-pair { display: grid; grid-template-columns: 18rem minmax(0, 1fr); gap: 0 1.5rem; align-items: start }
+  #noisy canvas { max-width: 18rem; margin-top: .375rem }
   #noisy .noisy-pair label.noisy-wide { margin-top: 0 }
 }
 </style>
@@ -177,7 +179,7 @@
 <p>Now switch back to Strands and pick the edges in a second picture. On a patch this small the score wanders. Over 21 draws of noise it ended between 8 points lower and 8 higher with all the noise left than with none, 0.6 higher on average. If the same noise picks the edges and gets scored, it climbs by about 37.</p>
 
 <h2 id="what-if-we-pick-the-edges-in-a-different-picture">What if we pick the edges in a different picture?</h2>
-<p>Later that day we repeated the experiment for this post on eight CC0 scenes from <a href="https://doi.org/10.14428/DVN/DEQCIM">RawNIND</a>. We took a clean frame of each and made three draws of noise at each of three strengths. We didn’t even need a filter. We could put back 0, 25, 50, 75 or 100% of the noise and leave every detail of the original alone.</p>
+<p>Later on 31 December we repeated the experiment for this post on eight CC0 scenes from <a href="https://doi.org/10.14428/DVN/DEQCIM">RawNIND</a>. We took a clean frame of each and made three draws of noise at each of three strengths. We didn’t even need a filter. We could put back 0, 25, 50, 75 or 100% of the noise and leave every detail of the original alone.</p>
 <figure class="toggle pixels" style="--across: 224">
 <div><p>Clean, 12</p><img src="/blog/our-score-was-counting-the-noise/fur-clean.png" width="672" height="672" alt="Fur of a stuffed animal, every hair clean"></div>
 <div><p>Half the noise, 56</p><img src="/blog/our-score-was-counting-the-noise/fur-half-the-noise.png" width="672" height="672" alt="The same fur with a light grain over it"></div>

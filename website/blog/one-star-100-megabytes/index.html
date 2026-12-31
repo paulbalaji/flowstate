@@ -84,7 +84,7 @@
 
 <h2 id="where-did-the-six-milliseconds-go">Where did the six milliseconds go?</h2>
 <p>At the 265&nbsp;GB a second we’d measured copying RGB values with about eight workers, reading and writing 100.4&nbsp;MB each way comes to 201&nbsp;MB, or 0.76&nbsp;ms. The first pass put a star at 11.87&nbsp;ms. The roughly 6&nbsp;ms we later saved is about eight times that estimate. We didn’t measure the bandwidth of a single thread copying photos.</p>
-<p>Sampling every 2&nbsp;ms during a run of star keys caught us in <code>initialize<wbr>With<wbr>Copy for Photo</code>. A <code>Photo</code> holds strings, a URL, optional data, arrays and a set. Copying those can involve retaining their storage, then releasing it when the old buffer goes away. Across 50,000 records we’d expect that to cost more than a <code>memcpy</code>. The sample doesn’t tell us how many retains actually ran.</p>
+<p>Sampling every 2&nbsp;ms during a run of star keys caught us in <code>initializeWithCopy for Photo</code>. A <code>Photo</code> holds strings, a URL, optional data, arrays and a set. Copying those can involve retaining their storage, then releasing it when the old buffer goes away. Across 50,000 records we’d expect that to cost more than a <code>memcpy</code>. The sample doesn’t tell us how many retains actually ran.</p>
 <p>Making the rating smaller would still leave us copying every record.</p>
 
 <h2 id="why-an-array-of-one">Why an array of one?</h2>
@@ -111,7 +111,7 @@
 #star dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; margin: var(--step) 0 0 }
 #star dt { margin-top: var(--half) }
 #star dd { margin: 0; color: var(--bright); font-variant-numeric: tabular-nums }
-#star .star-bar { display: block; height: .75rem; margin-top: .375rem; background: #5a5a5a; min-width: 3px }
+#star .star-bar { display: block; height: .75rem; margin-top: .375rem; background: #5a5a5a; min-width: 1px }
 #star .star-bar.on { background: var(--red) }
 </style>
 <label for="star-in">Photos in the project: <output id="star-out" for="star-in">50,000</output></label>
@@ -119,10 +119,10 @@
 <dl role="status">
 <dt>Before: every record, 2,008 bytes each</dt>
 <dd><span id="star-old">100.4&nbsp;MB</span><span class="star-bar" id="star-old-bar" style="width: 50%"></span></dd>
-<dt>After: every reference, 8 bytes each, and one record</dt>
+<dt>After: 8 bytes per reference and one record</dt>
 <dd><span id="star-new">402&nbsp;KB</span><span class="star-bar on" id="star-new-bar" style="width: .2%"></span></dd>
 </dl>
-<figcaption>Bytes copied to change one rating, from the two measured strides, assuming the new record is still 2,008 bytes. The bars share one scale, 200.8&nbsp;MB wide, and red is what flowstate copies now. That bar is never drawn thinner than 3&nbsp;px, or you wouldn’t see it. It says nothing about time: we didn’t time the retains and releases separately.</figcaption>
+<figcaption>Bytes copied to change one rating, from the two measured strides, assuming the new record is still 2,008 bytes. The bars share one scale, 200.8&nbsp;MB wide, and red is what flowstate copies now. That bar is never drawn thinner than 1&nbsp;px, or you wouldn’t see it. It says nothing about time: we didn’t time the retains and releases separately.</figcaption>
 <script>
 {
   const input = document.getElementById('star-in'), set = (id, text) => { document.getElementById(id).textContent = text }
@@ -144,16 +144,16 @@
 <figure class="bars" data-unit="ms" data-card>
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
-          <p>Rating in the model, saved <strong>5.7x faster</strong></p>
-          <div><span>Before</span><svg class="old" width="58.333%"><rect width="100%" height="100%"/></svg><span>6.86 ms</span></div>
-          <div><span>After</span><svg class="new" width="10.374%"><rect width="100%" height="100%"/></svg><span>1.22 ms</span></div>
+          <p>Rating in the model, saved <strong>5.6x faster</strong></p>
+          <div><span>Before</span><svg class="old" width="45.733%"><rect width="100%" height="100%"/></svg><span>6.86 ms</span></div>
+          <div><span>After</span><svg class="new" width="8.133%"><rect width="100%" height="100%"/></svg><span>1.22 ms</span></div>
           <p>Rating key, with layout <strong>2x faster</strong></p>
-          <div><span>Before</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>11.76 ms</span></div>
-          <div><span>After</span><svg class="new" width="49.830%"><rect width="100%" height="100%"/></svg><span>5.86 ms</span></div>
-          <p>Exposure on one photo, saved <strong>6.4x faster</strong></p>
-          <div><span>Before</span><svg class="old" width="49.660%"><rect width="100%" height="100%"/></svg><span>5.84 ms</span></div>
-          <div><span>After</span><svg class="new" width="7.228%"><rect width="100%" height="100%"/></svg><span>0.85 ms</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="42.517%" x2="42.517%" y2="100%"/><text x="42.517%" y="100%" dy="1.4em">5</text><line x1="85.034%" x2="85.034%" y2="100%"/><text x="85.034%" y="100%" dy="1.4em">10 ms</text></svg>
+          <div><span>Before</span><svg class="old" width="78.400%"><rect width="100%" height="100%"/></svg><span>11.76 ms</span></div>
+          <div><span>After</span><svg class="new" width="39.067%"><rect width="100%" height="100%"/></svg><span>5.86 ms</span></div>
+          <p>Exposure on one photo, saved <strong>6.8x faster</strong></p>
+          <div><span>Before</span><svg class="old" width="38.933%"><rect width="100%" height="100%"/></svg><span>5.84 ms</span></div>
+          <div><span>After</span><svg class="new" width="5.667%"><rect width="100%" height="100%"/></svg><span>0.85 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">5</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">10</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">15 ms</text></svg>
         </div>
       </div><!-- /drawn -->
 <table>
@@ -170,12 +170,12 @@
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
           <p>Paste to 1,000 selected <strong>level</strong></p>
-          <div><span>Before</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>44.41 ms</span></div>
-          <div><span>After</span><svg class="new" width="87.368%"><rect width="100%" height="100%"/></svg><span>38.80 ms</span></div>
+          <div><span>Before</span><svg class="old" width="74.017%"><rect width="100%" height="100%"/></svg><span>44.41 ms</span></div>
+          <div><span>After</span><svg class="new" width="64.667%"><rect width="100%" height="100%"/></svg><span>38.80 ms</span></div>
           <p>Read picks and dates of all <strong>105% more time</strong></p>
-          <div><span>Before</span><svg class="old" width="8.917%"><rect width="100%" height="100%"/></svg><span>3.96 ms</span></div>
-          <div><span>After</span><svg class="new" width="18.239%"><rect width="100%" height="100%"/></svg><span>8.10 ms</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="45.035%" x2="45.035%" y2="100%"/><text x="45.035%" y="100%" dy="1.4em">20</text><line x1="90.070%" x2="90.070%" y2="100%"/><text x="90.070%" y="100%" dy="1.4em">40 ms</text></svg>
+          <div><span>Before</span><svg class="old" width="6.600%"><rect width="100%" height="100%"/></svg><span>3.96 ms</span></div>
+          <div><span>After</span><svg class="new" width="13.500%"><rect width="100%" height="100%"/></svg><span>8.10 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">20</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">40</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">60 ms</text></svg>
         </div>
       </div><!-- /drawn -->
 <table>
@@ -187,7 +187,7 @@
 </table>
 <figcaption>Many photos changed, or all of them read. Shorter is better in both charts. 50,000 generated records with distinct paths and one shared JPEG digest. M5 Pro with 48&nbsp;GB, macOS 27.3.1, medians of five alternating pairs after a warm-up, each in its own process. We alternated two ratings 20 times per run. The key row includes laying out a 1,320&nbsp;×&nbsp;830 point window kept in the background, not putting it on screen.</figcaption>
 </figure>
-<p>A star took 11.36 to 11.95&nbsp;ms before and 5.55 to 6.02&nbsp;ms after. We still have to save and lay out the window. Paste now needs 1,000 separate records as well as the new list. The ranges overlap, so we’d call that level.</p>
+<p>A star took 11.36 to 11.95&nbsp;ms before and 5.55 to 6.02&nbsp;ms after. We still have to save and lay out the window. Paste now needs 1,000 separate records as well as the new list. The times for Paste before and after the change fell in overlapping ranges, so we’d call that level.</p>
 <p>The last row of the second chart is the price. Walking all 50,000 photos to count picks and read dates used to run through one block of memory in order. Now every photo is a pointer to a record somewhere on the heap, and the walk takes twice as long, 8.10&nbsp;ms against 3.96. It happens once when a project opens, and opening as a whole stayed within noise, 344 against 336&nbsp;ms. A star happens at every keypress of a cull.</p>
 
 <h2 id="what-if-we-only-have-one-list">What if we only have one list?</h2>

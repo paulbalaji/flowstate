@@ -89,7 +89,7 @@
 </ol>
 <div class="queue-keys"><button type="button" id="queue-back" hidden>Back</button><button type="button" id="queue-next" hidden>Publish the next photo</button></div>
 <p data-longest="Rule of 0.12.0, with the JPEG: the guard passes. 1 published, 1 file in the window (the first two are always read alone)." class="queue-say" id="queue-say" role="status">Rule of 0.11.2, with the JPEG: three photos are published, the fourth is being read, nothing is read ahead. That stays so to the end of the card.</p>
-<figcaption>R is a RAW and J is a JPEG. Grey files have appeared in Grid. Red outlines mark the window, including files waiting for memory or for their turn in Grid. Each step publishes one file. We assume the drive, memory and size checks pass.</figcaption>
+<figcaption>R is a RAW and J is a JPEG, which also has a dashed outline. Grey files have appeared in Grid. Red outlines mark the window, including files waiting for memory or for their turn in Grid. Each step publishes one file. We assume the drive, memory and size checks pass.</figcaption>
 <script>
 {
   const figure = document.getElementById('queue')
@@ -188,12 +188,12 @@
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
           <p>First photo at Fit <strong>level</strong></p>
-          <div><span>0.11.2</span><svg class="old" width="24.388%"><rect width="100%" height="100%"/></svg><span>6.943 s</span></div>
-          <div><span>0.12.0</span><svg class="new" width="23.826%"><rect width="100%" height="100%"/></svg><span>6.783 s</span></div>
+          <div><span>0.11.2</span><svg class="old" width="23.143%"><rect width="100%" height="100%"/></svg><span>6.943 s</span></div>
+          <div><span>0.12.0</span><svg class="new" width="22.610%"><rect width="100%" height="100%"/></svg><span>6.783 s</span></div>
           <p>Last photo at Fit <strong>1.9x faster</strong></p>
-          <div><span>0.11.2</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>28.469 s</span></div>
-          <div><span>0.12.0</span><svg class="new" width="52.366%"><rect width="100%" height="100%"/></svg><span>14.908 s</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="35.126%" x2="35.126%" y2="100%"/><text x="35.126%" y="100%" dy="1.4em">10</text><line x1="70.252%" x2="70.252%" y2="100%"/><text x="70.252%" y="100%" dy="1.4em">20 s</text></svg>
+          <div><span>0.11.2</span><svg class="old" width="94.897%"><rect width="100%" height="100%"/></svg><span>28.469 s</span></div>
+          <div><span>0.12.0</span><svg class="new" width="49.693%"><rect width="100%" height="100%"/></svg><span>14.908 s</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="33.333%" x2="33.333%" y2="100%"/><text x="33.333%" y="100%" dy="1.4em">10</text><line x1="66.667%" x2="66.667%" y2="100%"/><text x="66.667%" y="100%" dy="1.4em">20</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">30 s</text></svg>
         </div>
       </div><!-- /drawn -->
 <table>
@@ -211,9 +211,9 @@
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
           <p>Peak memory of the app during Copy</p>
-          <div><span>0.11.2</span><svg class="old" width="64.423%"><rect width="100%" height="100%"/></svg><span>1,570 MB</span></div>
-          <div><span>0.12.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>2,437 MB</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="82.068%" x2="82.068%" y2="100%"/><text x="82.068%" y="100%" dy="1.4em">2,000 MB</text></svg>
+          <div><span>0.11.2</span><svg class="old" width="39.250%"><rect width="100%" height="100%"/></svg><span>1,570 MB</span></div>
+          <div><span>0.12.0</span><svg class="new" width="60.925%"><rect width="100%" height="100%"/></svg><span>2,437 MB</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">2,000</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">4,000 MB</text></svg>
         </div>
       </div><!-- /drawn -->
 <table>
@@ -231,7 +231,7 @@
 <p>We haven’t timed a physical card. It’s the drive holding the copies that we check, so a card copied to internal storage can qualify. We still open files one at a time on an external destination.</p>
 <p>The RAW samples came from <a href="https://rawdb.dnglab.org/">RawDB</a>, <a href="https://www.fotopolis.pl/">Fotopolis</a>, <a href="https://www.heise.de/">Heise</a>, <a href="https://froknowsphoto.com/">FroKnowsPhoto</a>, <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Lightcraft</a>, <a href="https://www.photographyblog.com/">Photography Blog</a>, <a href="https://discuss.pixls.us/">PIXLS.US</a>, <a href="https://www.prophotos.ru/">Prophotos</a> and <a href="https://www.dkamera.de/">dkamera</a>. The matching JPEG came from Heise.</p>
 <aside>
-<p><strong>Since then</strong> 0.14.0 lets Macs with 16&nbsp;GB of memory read ahead too.</p>
+<p><strong>Since then, 31 December, 0.14.0.</strong> Macs with 16&nbsp;GB of memory can read ahead too.</p>
 </aside>
       <!-- /story -->
       </article>

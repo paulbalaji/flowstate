@@ -67,7 +67,7 @@
   <figure class="walk">
     <ol>
       <li>
-        <svg height="110" role="img" aria-label="In memory 0°, queue empty, on disk 0°"><text class="dim" x="0" y="12">In memory</text><text class="dim" x="35.294%" y="12">Queue</text><text class="dim" x="70.294%" y="12">On disk</text><rect class="box" x="0" y="22" width="29.706%" height="60"/><line class="wire" x1="4.412%" y1="52" x2="25.588%" y2="52" style="rotate: 0deg; transform-box: fill-box; transform-origin: center"/><text x="15%" y="102" text-anchor="middle">0°</text><rect class="box" x="35.294%" y="22" width="29.412%" height="60"/><text class="dim" x="50%" y="58" text-anchor="middle">empty</text><rect class="box" x="70.294%" y="22" width="29.706%" height="60"/><line class="wire" x1="74.412%" y1="52" x2="95.588%" y2="52" style="rotate: 0deg; transform-box: fill-box; transform-origin: center"/><text x="85%" y="102" text-anchor="middle">0°</text></svg>
+        <svg height="110" role="img" aria-label="In memory 0° with 4° pending in Crop, queue empty, on disk 0°"><text class="dim" x="0" y="12">In memory</text><text class="dim" x="35.294%" y="12">Queue</text><text class="dim" x="70.294%" y="12">On disk</text><rect class="box" x="0" y="22" width="29.706%" height="60"/><line class="wire" x1="4.412%" y1="52" x2="25.588%" y2="52" style="rotate: 0deg; transform-box: fill-box; transform-origin: center"/><line class="wire on" stroke-dasharray="4 3" x1="4.412%" y1="52" x2="25.588%" y2="52" style="rotate: -4deg; transform-box: fill-box; transform-origin: center"/><text x="15%" y="102" text-anchor="middle">0°, 4° pending</text><rect class="box" x="35.294%" y="22" width="29.412%" height="60"/><text class="dim" x="50%" y="58" text-anchor="middle">empty</text><rect class="box" x="70.294%" y="22" width="29.706%" height="60"/><line class="wire" x1="74.412%" y1="52" x2="95.588%" y2="52" style="rotate: 0deg; transform-box: fill-box; transform-origin: center"/><text x="85%" y="102" text-anchor="middle">0°</text></svg>
         <p><strong>Turn the photo by 4° in Crop.</strong> While the tool is open the crop is only pending. The photo’s record and the project still say 0°.</p>
       </li>
       <li>
@@ -87,7 +87,7 @@
         <p><strong>Quit.</strong> The queue replays. 4° isn’t what the photo has now, so it’s written. The save succeeds, the queue is empty, and Quit goes ahead without a question.</p>
       </li>
     </ol>
-    <figcaption>A drawing of the three places a crop angle lives, in the build with only the first fix. The line is the horizon. Red is what the step changed.</figcaption>
+    <figcaption>A drawing of the three places a crop angle lives, in the build with only the first fix. The line is the horizon, dashed while a crop is only pending. Red is what the step changed.</figcaption>
   </figure>
 
   <h2 id="wed-already-agreed-to-quit">We’d already agreed to quit</h2>
@@ -99,7 +99,7 @@
 </span><span class="l" style="--in:4"><mark><span class="in">    </span>_ = <b>library?.keepEverything()</b></mark></span></code></pre>
 <figcaption>Before any fix. The marked line saves what’s pending and throws the answer away.</figcaption>
   </figure>
-<p>AppKit <a href="https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/AppArchitecture/Tasks/GracefulAppTermination.html">asks the delegate</a> whether to quit in <code>application<wbr>Should<wbr>Terminate(_:)</code>. We can cancel there or ask for more time. We were saving later, in the handler for <code>NSApplication.will<wbr>Terminate<wbr>Notification</code>. By then the app had already agreed to quit, and we discarded the return value of <code>keepEverything()</code>.</p>
+<p>AppKit <a href="https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/AppArchitecture/Tasks/GracefulAppTermination.html">asks the delegate</a> whether to quit in <code>applicationShouldTerminate(<wbr>_:)</code>. We can cancel there or ask for more time. We were saving later, in the handler for <code>NSApplication<wbr>.willTerminateNotification</code>. By then the app had already agreed to quit, and we discarded the return value of <code>keepEverything()</code>.</p>
 <p>We made a test project unwritable three ways. We set its folder to read-only with <code>chmod</code>, moved the folder away or started a <a href="https://www.sqlite.org/lang_transaction.html">write transaction</a> on a second SQLite connection with <code>BEGIN IMMEDIATE</code>. For each fault we tried quitting with a pending crop, a slider still held down, a brush stroke on a mask and a number typed without pressing Return. The app allowed Quit in all 12 cases.</p>
 
   <h2 id="whats-left-to-save-if-you-keep-the-app-open">What’s left to save if you keep the app open?</h2>
@@ -112,7 +112,7 @@
 </span><span class="l">…
 </span><span class="l"><span class="k">private</span> <span class="k">func</span> <b><span class="f">save</span>(_ library: <span class="t">Library</span>)</b> <b>-&gt;</b> <span class="t">Bool</span> {
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> library<wbr>.keepEverything() <b>{ <span class="k">return</span> <span class="k">true</span> }</b></span></code></pre>
-<figcaption>The save moves into <code>application<wbr>Should<wbr>Terminate</code>, where a failure can still cancel.</figcaption>
+<figcaption>The save moves into <code>applicationShouldTerminate</code>, where a failure can still cancel.</figcaption>
   </figure>
 <p>If <code>keepEverything()</code> fails, flowstate now shows “Couldn’t save the project”. Return chooses Keep Open. The other button is Quit Without Saving.</p>
 <p>For Keep Open to help, we need to hang on to the edit. We already queued pending crops when you left a photo, but <code>leftCrops.removeFirst()</code> took the crop out before we knew whether we’d saved it. A failed save lost the entry.</p>

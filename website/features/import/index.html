@@ -94,9 +94,10 @@
     <section class="beside" id="already" aria-labelledby="already-title">
       <div>
         <h2 id="already-title">What you already have</h2>
-        <p>Photos already in the project start without a tick. A stack below the picture marks them. A pair stays ticked if either file is missing.</p>
-        <p>From 0.16.0, photos on a drive that isn’t connected are marked Offline and start without a tick too. If the camera leaves out its serial number, flowstate compares the contents first. If anything differs, the photo stays ticked.</p>
+        <p>Photos flowstate recognises in the project normally start without a tick. Choose <strong>Second copy…</strong> and flowstate ticks them to add any missing copies. A stack below the picture marks them. A pair stays ticked if either file is missing.</p>
+        <p>From 0.16.0, photos on a drive that isn’t connected are marked Offline and start without a tick too, also with a second copy. If the camera leaves out its serial number, flowstate compares the contents first. If anything differs, the photo stays ticked.</p>
         <p>To copy them to a new folder as well, tick them or click <strong>Select them</strong>.</p>
+        <p>A photo stays ticked if its original has changed or flowstate hasn’t checked it yet, and before 0.16.0 if its drive is away. It also stays ticked if an XMP file on the card has no matching copy beside the original. A TIFF or PNG from a card always starts with a tick, because an edited one can look the same from the outside.</p>
         <p>If an original goes missing, choose Copy and select its old folder to restore it from the card. Your edits stay with the photo.</p>
       </div>
       <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/import-ticks-tall.avif"><source type="image/avif" srcset="/photos/import-ticks.avif"><img src="/photos/import-ticks.jpg" loading="lazy" width="1600" height="510" alt="Twelve photos in Import. Six are ticked. The others are dimmed, with a stack beside the words In Glacier"></picture>

@@ -68,7 +68,7 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4a22e13f62af8f3de74e2ece4b3cac35c38383cb/Sources/Flowstate/FolderEvents.swift#L35-L58">Sources/Flowstate/FolderEvents.swift</a> <span>Lines 35 to 58</span></p><!-- /drawn -->
 <pre><code><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> stream = <span class="t">FSEventStreamCreate</span>(<span class="k"><wbr>nil</span>, { _, info, count, rawPaths, flags, _ <span class="k">in</span>
 </span><span class="l" style="--in:8"><span class="in">        </span>…
-</span><span class="l" style="--in:8"><mark><span class="in">        </span><b>},</b> <b>&amp;context,</b> paths<wbr>.union(<wbr>roots)<wbr>.map(<wbr>\.value) <span class="k">as</span> <span class="t">CFArray</span>, <span class="t">FSEventStreamEventId</span>(<wbr>k<wbr>FSEvent<wbr>Stream<wbr>Event<wbr>Id<wbr>Since<wbr>Now),</mark>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><b>},</b> <b>&amp;context,</b> paths<wbr>.union(<wbr>roots)<wbr>.map(<wbr>\.value) <span class="k">as</span> <span class="t">CFArray</span>, <span class="t">FSEventStreamEventId</span>(<wbr>kFSEvent<wbr>Stream<wbr>Event<wbr>Id<wbr>Since<wbr>Now),</mark>
 </span><span class="l" style="--in:7"><mark><span class="in">       </span><span class="n">0.35</span>, FSEventStreamCreateFlags(<wbr>options)) <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></mark>
 </span><span class="l" style="--in:4"><span class="in">    </span>…
 </span><span class="l"><span class="k">deinit</span> {
@@ -100,7 +100,7 @@
         <tr><th>A request for a watch starts</th><td>−1.22</td></tr>
         <tr><th>The scan returns with one photo</th><td>0.00</td></tr>
         <tr><th>The check starts the write step</th><td>1.96</td></tr>
-        <tr><th>A watch call returns uncancelled</th><td>14.76</td></tr>
+        <tr><th>A watch call returns without being cancelled</th><td>14.76</td></tr>
       </tbody>
     </table>
     <figcaption>One failing run with a generated 24&nbsp;×&nbsp;16 JPEG. We timed the start of the write step, not when the file reached the folder. The logs don’t name the Mac.</figcaption>
@@ -111,7 +111,7 @@
   <h2 id="drop-a-file-onto-the-timeline">Drop a file onto the timeline</h2>
   <figure class="own" id="drop">
     <style>
-      #drop svg { display: block; width: 100%; height: auto }
+      #drop svg { display: block; width: 100%; height: auto; overflow: visible }
       #drop fieldset { min-width: 0; margin: 0 0 var(--step); padding: 0; border: 0 }
       #drop legend { padding: 0; color: var(--bright); font-weight: 600 }
       #drop label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }

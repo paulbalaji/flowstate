@@ -66,13 +66,13 @@
 <h2 id="how-much-time-fits-in-five-bits">How much time fits in five bits?</h2>
 <p>On FAT32 and exFAT memory cards the basic timestamp packs the date and time into 32 bits. Seven go to the year since 1980, four to the month, five to the day, five to the hour and six to the minute. That leaves five for seconds. We can only count to 31, so the field stores seconds divided by two.</p>
 <figure class="table words">
-<table>
+<table class="tall">
 <thead><tr><td></td><th>FAT32</th><th>exFAT</th></tr></thead>
 <tbody>
-<tr><th>Last&nbsp;written</th><td>date and time, 2&nbsp;s</td><td>date and time, 2&nbsp;s, plus one byte of 10&nbsp;ms steps, 0 to 199</td></tr>
-<tr><th>Created</th><td>2&nbsp;s, plus one byte of <a href="https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times">10&nbsp;ms steps</a></td><td>the same as last written</td></tr>
-<tr><th>Last read</th><td>date only</td><td>date and time, 2&nbsp;s</td></tr>
-<tr><th>Time zone</th><td>none</td><td>one byte per time, in quarter hours</td></tr>
+<tr><th>Last&nbsp;written</th><td data-head="FAT32">date and time, 2&nbsp;s</td><td data-head="exFAT">date and time, 2&nbsp;s, plus one byte of 10&nbsp;ms steps, 0 to 199</td></tr>
+<tr><th>Created</th><td data-head="FAT32">2&nbsp;s, plus one byte of <a href="https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times">10&nbsp;ms steps</a></td><td data-head="exFAT">the same as last written</td></tr>
+<tr><th>Last read</th><td data-head="FAT32">date only</td><td data-head="exFAT">date and time, 2&nbsp;s</td></tr>
+<tr><th>Time zone</th><td data-head="FAT32">none</td><td data-head="exFAT">one byte per time, in quarter hours</td></tr>
 </tbody>
 </table>
 <figcaption>The time fields of a directory entry, from Microsoft’s <a href="https://www.scs.stanford.edu/~zyedidia/docs/_other/fat.pdf#page=23">FAT32</a> and <a href="https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification">exFAT</a> specifications. In exFAT the extra bytes are called <code>Create10ms<wbr>Increment</code> and <code>Last<wbr>Modified10ms<wbr>Increment</code>.</figcaption>
@@ -94,7 +94,7 @@
 </table>
 <figcaption>What we observed on four disk images, not what the formats promise. No physical card or card reader was tested.</figcaption>
 </figure>
-<p>We hadn’t expected the last column to change too. We normally use the device and inode number to tell whether two names refer to one file. On both FAT images we saw this with an empty file. Give it some content or rename it while empty and the number changed. If we’d taken the number when we created the file it would already be out of date after the first write.</p>
+<p>We hadn’t expected the file number to change as well. We normally use the device and inode number to tell whether two names refer to one file. On both FAT images we saw this with an empty file. Give it some content or rename it while empty and the number changed. If we’d taken the number when we created the file it would already be out of date after the first write.</p>
 
 <h2 id="which-copy-can-we-reuse">Which copy can we reuse?</h2>
 <figure class="code" data-file="Sources/Grain/Relink.swift" data-lines="6-14" data-commit="968526b435a3199c87df749adb661bf5b8644bb7">
@@ -157,7 +157,7 @@
 <tr><th>Times must be equal (0.3.0)</th><td class="bad" id="tick-1a">“Changed”. Wrong</td><td id="tick-1b">Changed</td></tr>
 <tr><th>Less than one step apart</th><td id="tick-2a">Same</td><td class="bad" id="tick-2b">“Same”. Wrong</td></tr>
 <tr><th>If the time differs, read it (0.3.1)</th><td id="tick-3a">Read, same</td><td id="tick-3b">Read, changed</td></tr>
-<tr><th>On a coarse clock, read it anyway</th><td id="tick-4a">Read, same</td><td id="tick-4b">Read, changed</td></tr>
+<tr><th>On a coarse clock, read it anyway (0.4.0)</th><td id="tick-4a">Read, same</td><td id="tick-4b">Read, changed</td></tr>
 </tbody>
 </table>
 <figcaption>A made-up write time, rounded down to the drive’s step the way our test does it. Only the write time varies here. We’ve kept the change time on a whole millisecond. Move the rewrite, change the step, or tick the box, and see which rule gets which file wrong.</figcaption>
@@ -211,9 +211,9 @@
 </figure>
 <p>On retry the number and size still have to match. If the times match too, we’re done. Otherwise we take the open file, or open it ourselves, and use <code>fstat</code> to compare its device and number with what <code>stat</code> saw. That checks for a swap between the two calls. We hash the contents and check the name again in case the file changed during the read. Only if all that agrees do we keep the rounded times for next time.</p>
 <p>That extra read can cost tens of megabytes for a RAW. Once we’ve updated the stamp, the same rounded time won’t trigger another read.</p>
-<p>We forced write times to round to 10&nbsp;ms and 2&nbsp;s on an ordinary drive. The old comparison failed six times. We used disk images for the table above and haven’t tried a card in a reader.</p>
+<p>We forced write times to round to 10&nbsp;ms and 2&nbsp;s on an ordinary drive. We reproduced six failures with the old comparison. We used disk images for the table above and haven’t tried a card in a reader.</p>
 <aside>
-<p><strong>Since then</strong> 0.3.1 fixed retried imports. In 0.4.0 we extended the check to export and reconnecting a drive. Before replacing an export whose write and change times both fall on whole milliseconds we read the old file even if the stamp matches. That’s the fourth rule above. All 14 test cases passed with the 0.4.0 check, including a same-size rewrite with the old time put back.</p>
+<p><strong>Since then, 27 December, 0.3.1 and 0.4.0.</strong> 0.3.1 fixed retried imports. In 0.4.0 we extended the check to export and reconnecting a drive. Before replacing an export whose write and change times both fall on whole milliseconds we read the old file even if the stamp matches. That’s the fourth rule above. All 14 test cases passed with the 0.4.0 check, including a same-size rewrite with the old time put back.</p>
 </aside>
       <!-- /story -->
       </article>
