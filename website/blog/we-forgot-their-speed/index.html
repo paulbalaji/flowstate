@@ -68,12 +68,12 @@
 <p>flowstate reads how much memory the Mac has and sets a budget for the process: 2.5 GB below 16 GB of memory, 5 GB from 16, 8 GB from 24 and 12 GB from 36. Below 16 GB a few more rules apply. A rendered export releases cached samples from the original. And since 0.8.0 this one:</p>
 <figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="517-523" data-commit="d1b51b709479e6b8ddee2cb296283de993ec444c">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d1b51b709479e6b8ddee2cb296283de993ec444c/Sources/Grain/Engine.swift#L517-L523">Sources/Grain/Engine.swift</a> <span>Lines 517 to 523</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">func</span> <b class="w"><span class="f">prepare</span>(_ photo: <span class="t">Photo</span>, memory: <span class="t">UInt64</span>)</b> <span class="k">throws</span> <b>-></b> <span class="t">EngineState</span> {
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Fit only needs the reduced frame. On smaller Macs leave room for</i>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> the export instead of holding a second full original for a zoom.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> keep = memory <b>&gt;=</b> <span class="n">16</span> &lt;&lt; <span class="n">30</span></mark>
-</span><span class="l" style="--in:4">    <span class="k">if</span> <b>!keep</b> { retainOnly(photo.digest) }
-</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="k">try</span> reduce(photo, keep: keep).state
+<pre><code><span class="l"><span class="k">func</span> <b class="w"><span class="f">prepare</span>(<wbr>_ photo: <span class="t">Photo</span>, memory: <span class="t">UInt64</span>)</b> <span class="k">throws</span> <b>-></b> <span class="t">EngineState</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Fit only needs the reduced frame. On smaller Macs leave room for</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> the export instead of holding a second full original for a zoom.</i>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> keep = memory <b>&gt;=</b> <span class="n">16</span> &lt;&lt; <span class="n">30</span></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <b>!keep</b> { retainOnly(<wbr>photo<wbr>.digest) }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <span class="k">try</span> reduce(<wbr>photo, keep: keep)<wbr>.state
 </span><span class="l">}</span></code></pre>
 <figcaption>Fit is the whole photo scaled to the window. The reduced frame is the RAW scaled down for that, a few megapixels instead of 60.</figcaption>
 </figure>
@@ -88,7 +88,7 @@
 <p>We don't have a Mac with 8 GB. The limits all hang on one number, and that number is a parameter:</p>
 <figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="229-229" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Grain/Imaging.swift#L229-L229">Sources/Grain/Imaging.swift</a> <span>Lines 229 to 229</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">package</span> <span class="k">init</span>(previews: <span class="t">URL</span>, memory: <span class="t">UInt64</span> = <span class="t">ProcessInfo</span>.processInfo.physicalMemory,</span></code></pre>
+<pre><code><span class="l"><span class="k">package</span> <span class="k">init</span>(<wbr>previews: <span class="t">URL</span>, memory: <span class="t">UInt64</span> = <span class="t">ProcessInfo</span><wbr>.processInfo<wbr>.physicalMemory,</span></code></pre>
 <figcaption>A test passes <code>8 &lt;&lt; 30</code> here and selects the rules that depend on this memory value.</figcaption>
 </figure>
 <p>We get the rules for 8 GB with the processor, graphics chip, drive and 48 GB of an M5 Pro. That tells us which code ran and what it cost here. It can’t tell us how long the drag would take on a slower chip or with macOS compressing memory or swapping under pressure.</p>
@@ -129,11 +129,11 @@
 <p>Keeping it whenever you’re at Fit would cost us the memory we’d just saved. In 0.9.0 we keep it for the duration of a Colour Noise drag.</p>
 <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="562-567" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Flowstate/Library.swift#L562-L567">Sources/Flowstate/Library.swift</a> <span>Lines 562 to 567</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">if</span> viewer.memory &lt; <span class="n">16</span> &lt;&lt; <span class="n">30</span>, <b>oldValue?.digest</b> <b>!=</b> <b>draft?.digest</b> {
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Only a live change to RAW colour noise needs another reduction from the original.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> changing = <b>keyboard.drag?.cancelled</b> <b>==</b> <span class="k">false</span> <b>&amp;&amp;</b> <b>draft?.isRaw</b> <b>==</b> <span class="k">true</span> <b>&amp;&amp;</b></mark>
-</span><span class="l" style="--in:8"><mark>        <b>draft?.edits.rawColour</b> <b>!=</b> <b>active?.edits.rawColour</b></mark>
-</span><span class="l" style="--in:4"><b>    v</b>iewer.engine.trackDrag(changing <b>&amp;&amp;</b> job <b>==</b> <span class="k">nil</span> <b>&amp;&amp;</b> <b>!conserveMemory</b> ? <b>draft?.digest</b> : <span class="k">nil</span>)
+<pre><code><span class="l"><span class="k">if</span> viewer<wbr>.memory &lt; <span class="n">16</span> &lt;&lt; <span class="n">30</span>, <b>oldValue?.digest</b> <b>!=</b> <b>draft?.digest</b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Only a live change to RAW colour noise needs another reduction from the original.</i>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> changing = <b>keyboard.drag?.cancelled</b> <b>==</b> <span class="k">false</span> <b>&amp;&amp;</b> <b>draft?.isRaw</b> <b>==</b> <span class="k">true</span> <b>&amp;&amp;</b></mark>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><b>draft?.edits.rawColour</b> <b>!=</b> <b>active?.edits.rawColour</b></mark>
+</span><span class="l" style="--in:4"><b><span class="in">    </span>v</b>iewer<wbr>.engine<wbr>.trackDrag(<wbr>changing <b>&amp;&amp;</b> job <b>==</b> <span class="k">nil</span> <b>&amp;&amp;</b> <b>!conserveMemory</b> ? <b>draft?.digest</b> : <span class="k">nil</span>)
 </span><span class="l">}</span></code></pre>
 <figcaption>A job such as an export, or a request to conserve memory, stops us keeping the RAW for the drag. Letting go of the mouse lets go of the RAW.</figcaption>
 </figure>

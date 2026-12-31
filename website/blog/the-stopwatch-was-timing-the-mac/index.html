@@ -80,11 +80,11 @@
 <p>If the Mac gets busy for a few minutes we’d like both versions to see it. We’d also like to know how much their timings can change when we haven’t changed any code.</p>
 <figure class="code" data-language="text">
 <pre><code><span class="l">def result(rows):
-</span><span class="l" style="--in:4">    x, y, control = <b>(stats(rows, i)</b> for i in range(3))
-</span><span class="l" style="--in:4"><mark>    votes = <b class="w">sum(over(stats([row], 0)[2],</b> <b>stats([row], 1)[2])</b> for row in rows)</mark>
-</span><span class="l" style="--in:4">    delta, noise = y[2] - x[2], <b>abs(control[2] - x[2])</b>
-</span><span class="l" style="--in:4">    flag = <b>over(x[2], y[2])</b> and votes * 2 &gt; len(rows)
-</span><span class="l" style="--in:4">    return x, y, control, votes, delta, noise, flag</span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span>x, y, control = <b>(stats(rows, i)</b> for i in range(<wbr>3))
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>votes = <b class="w">sum(<wbr>over(<wbr>stats([<wbr>row], 0)[<wbr>2],</b> <b>stats([row], 1)[2])</b> for row in rows)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>delta, noise = y[<wbr>2] - x[<wbr>2], <b>abs(control[2] - x[2])</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>flag = <b>over(x[2], y[2])</b> and votes * 2 &gt; len(<wbr>rows)
+</span><span class="l" style="--in:4"><span class="in">    </span>return x, y, control, votes, delta, noise, flag</span></code></pre>
 <figcaption>From the comparison script, which isn’t in the repository. <code>x</code> is the old version, <code>y</code> the new one, <code>control</code> the old one again. Index 2 is the 95th percentile.</figcaption>
 </figure>
 <p>We ran four rounds per slider, alternating which version went first and including a second run of the old version as a control. Each slice took less than a minute. Our queue paused the other jobs it knew about while we timed it.</p>
@@ -107,9 +107,9 @@
 </span><span class="l"><b><i>//</i></b><i> macOS can treat a path used as a bundle identifier as managed preferences.</i>
 </span><span class="l"><b><i>//</i></b><i> Give every test process its own ordinary domain, before anything reads a setting.</i>
 </span><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <b><span class="f">keepSettings</span>(<span class="k">in</span> folder: <span class="t">URL</span>)</b> <b>-&gt;</b> <span class="t">Bool</span> {
-</span><span class="l" style="--in:4">    <span class="k">try</span>? <span class="t">FileManager</span>.default.createDirectory(at: folder, withIntermediateDirectories: <span class="k">true</span>)
-</span><span class="l" style="--in:4">    <span class="k">let</span> bundle = CFBundleGetMainBundle(), name = checkIdentifier(getpid())
-</span><span class="l" style="--in:4"><b>    (</b>CFBundleGetInfoDictionary(bundle) <span class="k">as</span> <span class="t">NSDictionary</span> <span class="k">as</span>? <span class="t">NSMutableDictionary</span>)?[<span class="s">"CFBundleIdentifier"</span>] = name</span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span>? <span class="t">FileManager</span><wbr>.default<wbr>.createDirectory(<wbr>at: folder, withIntermediateDirectories: <span class="k">true</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> bundle = CFBundleGetMainBundle(), name = checkIdentifier(<wbr>getpid())
+</span><span class="l" style="--in:4"><b><span class="in">    </span>(</b><wbr>CFBundleGetInfoDictionary(<wbr>bundle) <span class="k">as</span> <span class="t">NSDictionary</span> <span class="k">as</span>? <span class="t">NSMutableDictionary</span>)?[<span class="s"><wbr>"CFBundleIdentifier"</span>] = name</span></code></pre>
 <figcaption>Every test process calls itself something new, so that its settings can’t touch yours.</figcaption>
 </figure>
 <p>With a new name macOS took 85 and 30 ms to build two graphics programs. With a familiar name it took 0.2 and 0.2.</p>

@@ -110,8 +110,7 @@
 #paint canvas { display: block; width: 100%; max-width: 480px; height: auto; image-rendering: pixelated; touch-action: none; cursor: crosshair }
 #paint canvas:focus-visible { outline: 2px solid var(--red); outline-offset: 2px }
 #paint div { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem }
-#paint button { min-height: 2.75rem }
-#paint p { font-variant-numeric: tabular-nums; min-height: 4.5em; margin-top: .75rem }
+#paint p { font-variant-numeric: tabular-nums; margin-top: .75rem }
 #paint [hidden] { display: none !important }
 </style>
 <canvas id="paint-sky" width="240" height="160" tabindex="0" role="img" aria-label="A small drawn sky over dark ground, the sky one stop darker except where the mask is missing. Drag, or use the arrow keys, to move the missing pixels" hidden></canvas>
@@ -120,7 +119,7 @@
 <button type="button" data-start="hole">One hole</button>
 <button type="button" data-start="scattered">Scattered</button>
 </div>
-<p id="paint-say" role="status">At 2,400 by 1,600 pixels: one row missing scores 0.99875, a square hole of about the same area 0.99880, about as many scattered pixels 0.99879.</p>
+<p data-longest="240 of 19,226 pixels of sky are missing from the mask. Overlap 0.98752. Of the missing pixels, 240 touch the land." id="paint-say" role="status">At 2,400 by 1,600 pixels: one row missing scores 0.99875, a square hole of about the same area 0.99880, about as many scattered pixels 0.99879.</p>
 <figcaption><span class="play">The same number of missing pixels in three places. A small sky of 240 by 160 pixels, one stop darker through a mask that is 240 pixels short. Drag across the sky to take pixels out of the mask, or focus the picture and use the arrow keys. Every pixel you take out gives the oldest missing one back, so 240 stay missing. Only the last number, how many of them touch the land, knows where they are.</span></figcaption>
 <script>
 {

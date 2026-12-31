@@ -85,10 +85,9 @@
 #rolls canvas { display: block; width: 100%; height: auto; image-rendering: pixelated }
 #rolls fieldset { min-width: 0; margin: .5rem 0 0; padding: 0; border: 0 }
 #rolls label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.25rem; color: var(--bright) }
-#rolls button { min-height: 2.75rem; min-width: 8rem }
+#rolls button { min-width: 8rem }
 #rolls button { margin-top: .5rem }
-#rolls p { font-variant-numeric: tabular-nums; min-height: 5em; margin-top: .75rem }
-@media (max-width: 40rem) { #rolls p { min-height: 9em } }
+#rolls p { font-variant-numeric: tabular-nums; margin-top: .75rem }
 #rolls [hidden] { display: none !important }
 </style>
 <canvas id="rolls-chart" width="288" height="48" role="img" aria-label="The 36 patches of the chart. The left half of each is the true colour, the right half the average of its noisy tile" hidden></canvas>
@@ -104,7 +103,7 @@
 <label><input type="radio" name="rolls-light" value="-3" checked> 3 stops under</label>
 </fieldset>
 <button type="button" id="rolls-roll" hidden>Roll new noise</button>
-<p id="rolls-say" role="status">ISO 6400, three stops under, four rolls of ours: the perfect filter scores 1.86, 1.87, 2.06 and 1.95. The limit is 2.</p>
+<p data-longest="ISO 51200, 3 stops under: the perfect filter scores 16.26 and fails. With noise that averages to zero in every tile: 14.49. Passed 0 of 10 rolls at this setting." id="rolls-say" role="status">ISO 6400, three stops under, four rolls of ours: the perfect filter scores 1.86, 1.87, 2.06 and 1.95. The limit is 2.</p>
 <figcaption>The chart, the sensor and the rule, computed in your browser. <span class="play">Choose ISO and light, then roll new noise a few times.</span> Each roll photographs the chart again and scores the perfect filter. The first roll is one we picked because it fails. In each patch the left half is the true colour and the right half the average of its noisy tile. We show both lighter by as many stops as the chart is underexposed, or you couldn’t see them. The second number is the same roll with the noise adjusted so that it averages to exactly zero in every tile and channel. Here we compare the score with the limit after rounding to two decimal places.</figcaption>
 <script>
 {

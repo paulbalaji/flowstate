@@ -115,15 +115,15 @@
 <p>What if we’re sharing that inode? A separate test program compared the whole file with the original. Before writing each date it checked the inode at the path, the length and the 19 bytes plus 64 either side.</p>
 
 <figure class="code" data-language="c">
-<pre><code><span class="l"><b>C</b>HECK(pread(base,a,<span class="n">147</span>,here-<span class="n">64</span>)==<span class="n">147</span>);
+<pre><code><span class="l"><b>C</b>HECK(<wbr>pread(<wbr>base,<wbr>a,<span class="n"><wbr>147</span>,<wbr>here-<span class="n">64</span>)==<span class="n"><wbr>147</span>);
 </span><span class="l">…
 </span><span class="l"><b>CHECK(!fstat(f,&amp;x)</b> <b>&amp;&amp;</b> <b>!stat(path,&amp;y)</b> <b>&amp;&amp;</b> <b>x.st_ino==y.st_ino</b> <b>&amp;&amp;</b> <b>x.st_size==at);</b>
-</span><span class="l"><b>C</b>HECK(pread(f,b,<span class="n">147</span>,here-<span class="n">64</span>)==<span class="n">147</span> <b>&amp;&amp;</b> <b>!memcmp(a,b,<span class="n">147</span>));</b>
+</span><span class="l"><b>C</b>HECK(<wbr>pread(<wbr>f,<wbr>b,<span class="n"><wbr>147</span>,<wbr>here-<span class="n">64</span>)==<span class="n"><wbr>147</span> <b>&amp;&amp;</b> <b>!memcmp(a,b,<span class="n">147</span>));</b>
 </span><span class="l"><mark><span class="k">if</span>(j==field) {</mark>
-</span><span class="l" style="--in:4"><mark>    puts(<span class="s">"checked"</span>);</mark>
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span>(getchar()!=<span class="s">'w'</span>) exit(<span class="n">2</span>);</mark>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>puts(<span class="s">"checked"</span>);</mark>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span>(getchar()!=<span class="s">'w'</span>) exit(<span class="n">2</span>);</mark>
 </span><span class="l"><mark>}</mark>
-</span><span class="l"><b>C</b>HECK(pwrite(f,new,<span class="n">19</span>,here)==<span class="n">19</span>);</span></code></pre>
+</span><span class="l"><b>C</b>HECK(<wbr>pwrite(<wbr>f,<wbr>new,<span class="n"><wbr>19</span>,<wbr>here)==<span class="n"><wbr>19</span>);</span></code></pre>
 <figcaption>From the test program. The marked lines let us pause between the last read and the write.</figcaption>
 </figure>
 
@@ -132,22 +132,22 @@
 <p>The rating lives in the XMP packet, a block of text between the first two dates. The packet shrank from 4,096 to 2,781 bytes. The date moved back 1,314 bytes, one fewer than the packet lost. TIFF values stored at an offset start on an even byte.</p>
 
 <figure class="diagram">
-  <svg data-card viewBox="0 0 340 172" role="img" aria-label="Before, the block for ratings takes 4,096 bytes and the date starts at byte 5,242. After five stars the block takes 2,781 bytes, the date starts at 3,928, and byte 5,242, where we write, lies inside Sony’s maker note.">
+  <svg data-card height="172" role="img" aria-label="Before, the block for ratings takes 4,096 bytes and the date starts at byte 5,242. After five stars the block takes 2,781 bytes, the date starts at 3,928, and byte 5,242, where we write, lies inside Sony’s maker note.">
     <text class="head" x="0" y="14">Before</text>
-    <text x="331" y="14" text-anchor="end">Date, 5,242</text>
-    <rect class="fill" x="29.100" y="22" width="256" height="34"/>
-    <text x="37" y="44">Room for ratings, 4,096 bytes</text>
-    <rect class="tip" x="326" y="22" width="3" height="34"/>
-    <path class="wire on" d="M327.500 60V103"/>
-    <path class="tip on" d="M327.500 111l-6-10h12z"/>
-    <text x="317" y="86" text-anchor="end">We write here</text>
+    <text x="97.353%" y="14" text-anchor="end">Date, 5,242</text>
+    <rect class="fill" x="8.559%" y="22" width="75.294%" height="34"/>
+    <text x="8.559%" y="44" dx="7.9">Room for ratings, 4,096 bytes</text>
+    <rect class="tip" x="96.324%" y="22" width="3" height="34" transform="translate(-1.5)"/>
+    <line class="wire on" x1="96.324%" y1="60" x2="96.324%" y2="103"/>
+    <svg x="96.324%" overflow="visible"><path class="tip on" d="M0 111L-6 101L6 101z"/></svg>
+    <text x="93.235%" y="86" text-anchor="end">We write here</text>
     <text class="head" x="0" y="102">After five stars</text>
-    <rect class="fill" x="29.100" y="112" width="173.800" height="34"/>
-    <text x="37" y="134">2,781 bytes</text>
-    <rect class="tip" x="244" y="112" width="3" height="34"/>
-    <rect class="box" x="252" y="112.500" width="83.400" height="33"/>
-    <text x="256" y="134" textLength="73" lengthAdjust="spacingAndGlyphs">Maker note</text>
-    <text x="247" y="166" text-anchor="end">Date, 3,928</text>
+    <rect class="fill" x="8.559%" y="112" width="51.118%" height="34"/>
+    <text x="8.559%" y="134" dx="7.9">2,781 bytes</text>
+    <rect class="tip" x="72.206%" y="112" width="3" height="34" transform="translate(-1.5)"/>
+    <rect class="box" x="74.118%" y="112.5" width="24.529%" height="33"/>
+    <text x="74.118%" y="134" textLength="73" lengthAdjust="spacingAndGlyphs" dx="4">Maker note</text>
+    <text x="72.647%" y="166" text-anchor="end">Date, 3,928</text>
   </svg>
   <figcaption>The first 5,400 bytes of the file, drawn to scale.</figcaption>
 </figure>
@@ -163,9 +163,6 @@
 #clock-race {border-block:1px solid var(--line);padding:1.25rem 0}
 #clock-race [hidden] {display:none}
 #clock-race .choices {position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:var(--half) 0 0;padding-bottom:.5rem}
-#clock-race .choices button {padding:.5rem .25rem;line-height:1.25;min-height:3rem}
-#clock-race button[aria-pressed=true] {box-shadow:inset 0 -3px var(--red);font-weight:600}
-#clock-race button:focus-visible {outline:2px solid var(--bright);outline-offset:2px}
 #clock-race .now {position:absolute;bottom:0;left:0;width:2px;height:.5rem;background:var(--bright);visibility:hidden}
 #clock-race .run {display:grid;grid-template-columns:auto 1fr;gap:1rem;align-items:center;min-height:3.25rem;margin:var(--half) 0 var(--step);font-size:.875rem;line-height:1.35}
 #clock-race .run button {min-width:11.5rem}
@@ -177,7 +174,7 @@
 #clock-race td.time {color:var(--bright);background:var(--line)}
 #clock-race td.ours {color:var(--bright);background:var(--line);box-shadow:inset 0 -3px var(--red)}
 #clock-race td.hit {color:var(--bright);background:var(--line);box-shadow:inset 0 0 0 2px var(--red);font-weight:600}
-#clock-race .result {min-height:4.5em;margin-top:var(--step);color:var(--bright)}
+#clock-race .result {margin-top:var(--step);color:var(--bright)}
 @media (prefers-reduced-motion: reduce) { #clock-race .run {display:none} }
 </style>
   <div class="play" hidden>
@@ -188,7 +185,7 @@
       <button type="button" aria-pressed="false" aria-label="After the write">After</button>
       <span class="now"></span>
     </div>
-    <p class="run"><button type="button">Run it slowly</button><span>Or try to hit the gap yourself.</span></p>
+    <p class="run"><button type="button">Run it slowly</button><span data-longest="Or try to hit the gap yourself.">Or try to hit the gap yourself.</span></p>
   </div>
   <table aria-label="What stands at bytes 3,928 and 5,242 after each step">
     <thead><tr><th scope="col">Step</th><th scope="col">Byte 3,928</th><th scope="col">Byte 5,242</th></tr></thead>
@@ -198,7 +195,7 @@
       <tr><th scope="row">We write</th><td class="time">14:10:20</td><td class="hit">15:10:20</td></tr>
     </tbody>
   </table>
-  <p class="result" role="status" aria-atomic="true">We wrote to 5,242. The date, now at 3,928, still says 14:10:20, and 19 bytes of Sony’s maker note say 15:10:20.</p>
+  <p data-longest="We correct the date at 5,242. Your save then moves it to 3,928 with everything else. The stars and the right time are both in the file." class="result" role="status" aria-atomic="true">We wrote to 5,242. The date, now at 3,928, still says 14:10:20, and 19 bytes of Sony’s maker note say 15:10:20.</p>
   <p class="alternatives">Rate before the check, and our check sees that the file has changed and stops. Rate after the write, and ExifTool moves the corrected date to 3,928 along with the rest.</p>
   <figcaption>Each column shows bytes starting at that offset, with dates shortened to the time. <code>cc 4e 00 …</code> is part of Sony’s maker note. We forced the gap. “Before the check” follows from the code. We didn’t run that order. The timer just selects an order.</figcaption>
 <script>
@@ -312,20 +309,20 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Grain/CaptureTime.swift#L200-L215">Sources/Grain/CaptureTime.swift</a> <span>Lines 200 to 215</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Only called on the exclusive temporary file, never on a source URL.</i>
 </span><span class="l"><b><i>//</i></b><i> Keep the verified original in memory until the copy passes readback.</i>
-</span><span class="l"><span class="k">func</span> <span class="f">writeCorrectedRAW</span>(<span class="k">in</span> file: <span class="t">FileHandle</span>, original: <span class="t">Data</span>) <span class="k">throws</span> <b>-></b> <span class="t">Data</span>? {
-</span><span class="l" style="--in:4">    <span class="k">var</span> target = displayCapture
-</span><span class="l" style="--in:4">    <span class="k">let</span> fields = <span class="t">Self</span>.clockFields(original)
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    <span class="k">try</span> file.write(contentsOf: original)
-</span><span class="l" style="--in:4">    <span class="k">let</span> correction = <span class="t">Data</span>(target.utf8)
-</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> field <span class="k">in</span> fields {</mark>
-</span><span class="l" style="--in:8"><mark>        <span class="k">try</span> file.seek(toOffset: <span class="t">UInt64</span>(field.offset))</mark>
-</span><span class="l" style="--in:8"><mark>        <span class="k">try</span> file.write(contentsOf: correction)</mark>
-</span><span class="l" style="--in:4"><mark>    }</mark>
-</span><span class="l" style="--in:4">    <span class="k">try</span> <span class="t">Imaging</span>.flush(file.fileDescriptor)
-</span><span class="l" style="--in:4">    <span class="k">try</span> file.seek(toOffset: <span class="n">0</span>)
-</span><span class="l" style="--in:4">    <span class="k">let</span> copy = <span class="k">try</span> <span class="t">Imaging</span>.readFile(file, limit: original.count)
-</span><span class="l" style="--in:4">    <span class="k">guard</span> copy.count <b>==</b> original.count <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></span></code></pre>
+</span><span class="l"><span class="k">func</span> <span class="f">writeCorrectedRAW</span>(<span class="k"><wbr>in</span> file: <span class="t">FileHandle</span>, original: <span class="t">Data</span>) <span class="k">throws</span> <b>-></b> <span class="t">Data</span>? {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> target = displayCapture
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> fields = <span class="t">Self</span><wbr>.clockFields(<wbr>original)
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> file<wbr>.write(<wbr>contentsOf: original)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> correction = <span class="t">Data</span>(<wbr>target<wbr>.utf8)
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">for</span> field <span class="k">in</span> fields {</mark>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">try</span> file<wbr>.seek(<wbr>toOffset: <span class="t">UInt64</span>(<wbr>field<wbr>.offset))</mark>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">try</span> file<wbr>.write(<wbr>contentsOf: correction)</mark>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>}</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> <span class="t">Imaging</span><wbr>.flush(<wbr>file<wbr>.fileDescriptor)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> file.seek(toOffset: <span class="n">0</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> copy = <span class="k">try</span> <span class="t">Imaging</span><wbr>.readFile(<wbr>file, limit: original<wbr>.count)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> copy<wbr>.count <b>==</b> original<wbr>.count <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></span></code></pre>
 <figcaption>We find the offsets in the same buffer we write to the temporary file.</figcaption>
 </figure>
 
@@ -334,15 +331,15 @@
 <figure class="code" data-file="Zig/capture.zig" data-lines="174-183" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Zig/capture.zig#L174-L183">Zig/capture.zig</a> <span>Lines 174 to 183</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">var</span> start: <span class="t">usize</span> = <span class="n">0</span>;
-</span><span class="l"><span class="k">for</span> <b class="w">((fields <span class="k">orelse</span> <span class="k">return</span> <span class="k">false</span>)[<span class="n">0</span>..count])</b> <b>|field|</b> {
-</span><span class="l" style="--in:4">    <span class="k">const</span> p = field.offset;
-</span><span class="l" style="--in:4">    <span class="k">if</span> (p &lt; start <span class="k">or</span> p &gt; len <span class="k">or</span> len - p &lt; <span class="n">20</span>) <span class="k">return</span> <span class="k">false</span>;
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> original[start..p], result[start..p]) <span class="k">or</span></mark>
-</span><span class="l" style="--in:8">        <b>!std.mem.eql(<span class="t">u8</span>,</b> original[p..][<span class="n">0</span>..<span class="n">19</span>], <b>&amp;field.old)</b> <span class="k">or</span>
-</span><span class="l" style="--in:8">        <b>!std.mem.eql(<span class="t">u8</span>,</b> result[p..][<span class="n">0</span>..<span class="n">19</span>], time)) <span class="k">return</span> <span class="k">false</span>;
-</span><span class="l" style="--in:4">    start = p + <span class="n">19</span>;
+</span><span class="l"><span class="k">for</span> <b class="w">((<wbr>fields <span class="k">orelse</span> <span class="k">return</span> <span class="k">false</span>)[<span class="n"><wbr>0</span>..count])</b> <b>|field|</b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> p = field.offset;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> (<wbr>p &lt; start <span class="k">or</span> p &gt; len <span class="k">or</span> len - p &lt; <span class="n">20</span>) <span class="k">return</span> <span class="k">false</span>;
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> original[<wbr>start..p], result[<wbr>start..p]) <span class="k">or</span></mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><b>!std.mem.eql(<span class="t">u8</span>,</b> original[<wbr>p..][<span class="n"><wbr>0</span>..<span class="n">19</span>], <b>&amp;field.old)</b> <span class="k">or</span>
+</span><span class="l" style="--in:8"><span class="in">        </span><b>!std.mem.eql(<span class="t">u8</span>,</b> result[<wbr>p..][<span class="n"><wbr>0</span>..<span class="n">19</span>], time)) <span class="k">return</span> <span class="k">false</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span>start = p + <span class="n">19</span>;
 </span><span class="l">}
-</span><span class="l"><span class="k">if</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> original[start..], result[start..])) <span class="k">return</span> <span class="k">false</span>;</span></code></pre>
+</span><span class="l"><span class="k">if</span> <b>(!std.mem.eql(<span class="t">u8</span>,</b> original[<wbr>start..], result[<wbr>start..])) <span class="k">return</span> <span class="k">false</span>;</span></code></pre>
 <figcaption>Every byte outside the dates has to be the original’s, including each closing zero.</figcaption>
 </figure>
 

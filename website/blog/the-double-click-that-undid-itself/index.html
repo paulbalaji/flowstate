@@ -66,32 +66,32 @@
 <p>Did two things answer the same double-click? We recorded the call stack for each zoom request on macOS 15 and 26.</p>
 <figure class="code" data-language="text">
 <pre><code><span class="l">zoom  LMouseDown  click=2
-</span><span class="l" style="--in:2"><b>  F</b>lowstate.WindowGrip.Grip.mouseDown(with:)
+</span><span class="l" style="--in:2"><b><span class="in">  </span>F</b>lowstate<wbr>.WindowGrip<wbr>.Grip<wbr>.mouseDown(<wbr>with:)
 </span><span class="l">
 </span><span class="l">zoom  LMouseUp    click=2
-</span><span class="l" style="--in:2">  <b>-[NSTitledFrame</b> _handlePossibleDoubleClickForEvent:onlyZoomInDragRegion:]
-</span><span class="l" style="--in:2">  -[NSTitledFrame mouseUp:]
-</span><span class="l" style="--in:2">  -[NSThemeFrame mouseUp:]
-</span><span class="l" style="--in:2"><b>  S</b>wiftUI.NSHostingView.mouseUp(with:)</span></code></pre>
+</span><span class="l" style="--in:2"><span class="in">  </span><b>-[NSTitledFrame</b> _handlePossibleDoubleClickForEvent:<wbr>onlyZoomInDragRegion:]
+</span><span class="l" style="--in:2"><span class="in">  </span>-[NSTitledFrame mouseUp:]
+</span><span class="l" style="--in:2"><span class="in">  </span>-[NSThemeFrame mouseUp:]
+</span><span class="l" style="--in:2"><b><span class="in">  </span>S</b>wiftUI<wbr>.NSHostingView<wbr>.mouseUp(<wbr>with:)</span></code></pre>
 <figcaption>The two requests of one double-click on macOS 26.7.3, shortened to the frames that say who it was. The same on macOS 15.8.3.</figcaption>
 </figure>
 <p>They weren’t even answering the same half of the click. We asked for a zoom on the second press. AppKit waited for the release.</p>
 <figure class="diagram">
-  <svg viewBox="0 0 340 222" role="img" aria-label="A timeline of 31 milliseconds. Press at 0, release at 2.1 ms, second press at 18.2 ms, where our bar asks for a zoom, and second release at 27.2 ms, where AppKit asks for a zoom again." data-card>
-    <text class="dim" x="200" y="14" text-anchor="middle">18.2 ms</text>
+  <svg height="222" role="img" aria-label="A timeline of 31 milliseconds. Press at 0, release at 2.1 ms, second press at 18.2 ms, where our bar asks for a zoom, and second release at 27.2 ms, where AppKit asks for a zoom again." data-card>
+    <text class="dim" x="58.824%" y="14" text-anchor="middle">18.2 ms</text>
     <text x="0" y="36">press</text>
-    <text x="200" y="36" text-anchor="middle">press</text>
-    <path class="wire" d="M0 60H340"/>
-    <path class="wire" d="M1 48V72M24 48V72"/>
-    <path class="wire on" d="M200 48V124M299 48V178"/>
-    <text x="30" y="92">release</text>
-    <text class="dim" x="30" y="110">2.1 ms</text>
-    <text x="292" y="92" text-anchor="end">release</text>
-    <text class="dim" x="292" y="110" text-anchor="end">27.2 ms</text>
-    <rect class="box" x="130" y="124" width="140" height="40"/>
-    <text class="head" x="200" y="149" text-anchor="middle">Our bar: zoom</text>
-    <rect class="box on" x="199" y="178" width="140" height="40"/>
-    <text class="head" x="269" y="203" text-anchor="middle">AppKit: zoom</text>
+    <text x="58.824%" y="36" text-anchor="middle">press</text>
+    <line class="wire" x1="0" y1="60" x2="100%" y2="60"/>
+    <line class="wire" x1="0" y1="48" x2="0" y2="72"/><line class="wire" x1="7.059%" y1="48" x2="7.059%" y2="72"/>
+    <line class="wire on" x1="58.824%" y1="48" x2="58.824%" y2="124"/><line class="wire on" x1="87.941%" y1="48" x2="87.941%" y2="178"/>
+    <text x="8.824%" y="92">release</text>
+    <text class="dim" x="8.824%" y="110">2.1 ms</text>
+    <text x="85.882%" y="92" text-anchor="end">release</text>
+    <text class="dim" x="85.882%" y="110" text-anchor="end">27.2 ms</text>
+    <rect class="box" x="38.235%" y="124" width="41.176%" height="40"/>
+    <text class="head" x="58.824%" y="149" text-anchor="middle">Our bar: zoom</text>
+    <rect class="box on" x="58.529%" y="178" width="41.471%" height="40"/>
+    <text class="head" x="79.118%" y="203" text-anchor="middle">AppKit: zoom</text>
   </svg>
   <figcaption>One double-click on macOS 26.7.3, to scale. The check lets go 9 ms after the second press. That’s when AppKit asks for the second zoom, in red.</figcaption>
 </figure>
@@ -103,23 +103,23 @@
 </span><span class="l"><del><b><i>///</i></b><i> second only now and then where SwiftUI fills the title bar.</i></del>
 </span><span class="l"><ins><b><i>///</i></b><i> Empty space in the top bar. It moves the window, and a </i><b><i>double-click</i></b><i> does what System Settings says.</i></ins>
 </span><span class="l"><span class="k">struct</span> <span class="t">WindowGrip</span>: <span class="t">NSViewRepresentable</span> {
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    <span class="k">final</span> <span class="k">class</span> <span class="t">Grip</span>: <span class="t">NSView</span> {
-</span><span class="l" style="--in:8">        <span class="k">override</span> <span class="k">var</span> mouseDownCanMoveWindow: <span class="t">Bool</span> <b>{ <span class="k">false</span> }</b>
-</span><span class="l" style="--in:8">        <span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">acceptsFirstMouse</span>(<span class="k">for</span> event: <b><span class="t">NSEvent</span>?)</b></b> <b>-&gt;</b> <span class="t">Bool</span> <b>{ <span class="k">true</span> }</b>
-</span><span class="l" style="--in:8"><ins>        <b><i>//</i></b><i> We act on the press. After a title bar rebuild AppKit acts again if the release reaches the frame.</i></ins>
-</span><span class="l" style="--in:8"><ins>        <span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">mouseUp</span>(with event: <span class="t">NSEvent</span>)</b> <b>{}</b></ins>
-</span><span class="l" style="--in:8">        <span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">mouseDown</span>(with event: <span class="t">NSEvent</span>)</b> {
-</span><span class="l" style="--in:12">            <span class="k">guard</span> event.clickCount <b>==</b> <span class="n">2</span> <span class="k">else</span> {
-</span><span class="l" style="--in:16">                <span class="k">if</span> event.clickCount <b>==</b> <span class="n">1</span> { <b class="w">window?.performDrag(with: event)</b> }
-</span><span class="l" style="--in:16">                <span class="k">return</span>
-</span><span class="l" style="--in:12">            }
-</span><span class="l" style="--in:12">            <span class="k">switch</span> <span class="t">WindowGrip</span>.setting() {
-</span><span class="l" style="--in:12">            <span class="k">case</span> <span class="s">"None"</span>: <span class="k">break</span>
-</span><span class="l" style="--in:12">            <span class="k">case</span> <span class="s">"Minimize"</span>: window?.performMiniaturize(<span class="k">nil</span>)
-</span><span class="l" style="--in:12">            <span class="k">default</span>: window?.performZoom(<span class="k">nil</span>)
-</span><span class="l" style="--in:12">            }
-</span><span class="l" style="--in:8">        }</span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">final</span> <span class="k">class</span> <span class="t">Grip</span>: <span class="t">NSView</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">override</span> <span class="k">var</span> mouseDownCanMoveWindow: <span class="t">Bool</span> <b>{ <span class="k">false</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">acceptsFirstMouse</span>(<span class="k"><wbr>for</span> event: <b><span class="t">NSEvent</span>?)</b></b> <b>-&gt;</b> <span class="t">Bool</span> <b>{ <span class="k">true</span> }</b>
+</span><span class="l" style="--in:8"><ins><span class="in">        </span><b><i>//</i></b><i> We act on the press. After a title bar rebuild AppKit acts again if the release reaches the frame.</i></ins>
+</span><span class="l" style="--in:8"><ins><span class="in">        </span><span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">mouseUp</span>(<wbr>with event: <span class="t">NSEvent</span>)</b> <b>{}</b></ins>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">mouseDown</span>(<wbr>with event: <span class="t">NSEvent</span>)</b> {
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">guard</span> event<wbr>.clickCount <b>==</b> <span class="n">2</span> <span class="k">else</span> {
+</span><span class="l" style="--in:16"><span class="in">                </span><span class="k">if</span> event<wbr>.clickCount <b>==</b> <span class="n">1</span> { <b class="w">window?.performDrag(<wbr>with: event)</b> }
+</span><span class="l" style="--in:16"><span class="in">                </span><span class="k">return</span>
+</span><span class="l" style="--in:12"><span class="in">            </span>}
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">switch</span> <span class="t">WindowGrip</span><wbr>.setting() {
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">case</span> <span class="s">"None"</span>: <span class="k">break</span>
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">case</span> <span class="s">"Minimize"</span>: window?.performMiniaturize(<span class="k"><wbr>nil</span>)
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">default</span>: window?.performZoom(<span class="k"><wbr>nil</span>)
+</span><span class="l" style="--in:12"><span class="in">            </span>}
+</span><span class="l" style="--in:8"><span class="in">        </span>}</span></code></pre>
 <figcaption>The fix is the empty <code>mouseUp</code>. The release ends in our view and never reaches AppKit’s frame.</figcaption>
 </figure>
 <p>“Only now and then” was why we took over. What did we think would happen on the “then”? We don’t know if what we saw in 0.9.0 had anything to do with rebuilding the title bar. But we’d left AppKit free to answer as well.</p>
@@ -132,9 +132,9 @@
 <pre><code><span class="l"><b><i>//</i></b><i> Rebuild the title bar as on leaving full screen, without taking over the display.</i>
 </span><span class="l"><span class="k">let</span> style = window.styleMask
 </span><span class="l"><mark>window.styleMask = .borderless</mark>
-</span><span class="l"><span class="k">try</span> nextTurn(<span class="s">"The title bar did not go away"</span>)
+</span><span class="l"><span class="k">try</span> nextTurn(<span class="s"><wbr>"The title bar did not go away"</span>)
 </span><span class="l"><mark>window.styleMask = style</mark>
-</span><span class="l"><span class="k">try</span> row(<span class="s">"Restoring the title bar"</span>, appearance)</span></code></pre>
+</span><span class="l"><span class="k">try</span> row(<span class="s"><wbr>"Restoring the title bar"</span>, appearance)</span></code></pre>
 <figcaption>Added to the check on the same day, with a change to the window’s buttons. The fault turned up in CI on macOS 26 and not on our Mac.</figcaption>
 </figure>
 <p>On macOS 15 and 26 we got two requests every time with the rebuild in 0.11.1. Without it we never did.</p>

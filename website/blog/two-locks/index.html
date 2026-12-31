@@ -67,21 +67,21 @@
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="65-109" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Grain/PhotoBudget.swift#L65-L109">Sources/Grain/PhotoBudget.swift</a> <span>Lines 65 to 109</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">private</span> <span class="k">mutating</span> <span class="k">func</span> <span class="f">admit</span>() {
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    <span class="k">while</span> running &lt; slots, <span class="k">let</span> next = waiting.first {
-</span><span class="l" style="--in:8">        …
-</span><span class="l" style="--in:8">        running += <span class="n">1</span>
-</span><span class="l" style="--in:8">        reserved += next.bytes
-</span><span class="l" style="--in:8"><mark><b>        w</b>aiting.removeFirst().turn.resume(returning: <span class="k">true</span>)</mark>
-</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">while</span> running &lt; slots, <span class="k">let</span> next = waiting<wbr>.first {
+</span><span class="l" style="--in:8"><span class="in">        </span>…
+</span><span class="l" style="--in:8"><span class="in">        </span>running += <span class="n">1</span>
+</span><span class="l" style="--in:8"><span class="in">        </span>reserved += next.bytes
+</span><span class="l" style="--in:8"><mark><b><span class="in">        </span>w</b>aiting<wbr>.removeFirst()<wbr>.turn<wbr>.resume(<wbr>returning: <span class="k">true</span>)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}
 </span><span class="l">…
 </span><span class="l">} onCancel: {
-</span><span class="l" style="--in:4"><mark>    shared.withLock { queue <span class="k">in</span></mark>
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> i = queue.waiting.firstIndex(where: <b>{ $0.id == id })</b> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:8"><b>        q</b>ueue.waiting.remove(at: <b class="w">i).turn.resume(returning: <span class="k">false</span>)</b>
-</span><span class="l" style="--in:8">        queue.admit()
-</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>shared.withLock { queue <span class="k">in</span></mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> i = queue<wbr>.waiting<wbr>.firstIndex(<wbr>where: <b>{ $0.id == id })</b> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><b><span class="in">        </span>q</b>ueue<wbr>.waiting<wbr>.remove(<wbr>at: <b class="w">i)<wbr>.turn<wbr>.resume(<wbr>returning: <span class="k">false</span>)</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>queue.admit()
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>0.8.0. <code>admit()</code> is only ever called inside <code>shared.withLock</code>, so the first marked line wakes a task while the budget lock is held. The second marked line takes the budget lock inside a cancellation handler.</figcaption>
 </figure>
@@ -91,7 +91,6 @@
   <style>
   #locks [hidden] { display: none !important }
   #locks .lk-pick { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: 0 0 var(--step); padding: 0; border: 0 }
-  #locks .lk-pick label { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; color: var(--bright); cursor: pointer }
   #locks .lk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .375rem 1rem }
   #locks .lk-col { display: grid; grid-template-rows: subgrid; grid-row: 1 / span 6; margin: 0; padding: .75rem; border: 1px solid var(--line) }
   #locks .lk-col p { margin: 0 0 var(--half); font-size: .8125rem }
@@ -108,9 +107,7 @@
   #locks .lk-held b { display: block; color: var(--bright); font-weight: 600 }
   #locks .lk-go { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 1rem; margin-top: var(--step) }
   #locks .lk-go[hidden] { display: none }
-  #locks button { min-height: 2.75rem; padding: .5rem .75rem; font: inherit; font-weight: 600; cursor: pointer }
-  #locks button[aria-disabled=true] { opacity: .6; cursor: default }
-  #locks .lk-say { margin: var(--step) 0 0; min-height: 5.5em; color: var(--bright) }
+  #locks .lk-say { margin: var(--step) 0 0; color: var(--bright) }
   #locks .lk-say.frozen { color: var(--red) }
   #locks.live .lk-static { display: none }
   #locks .lk-static { margin-top: var(--step) }
@@ -121,9 +118,7 @@
     #locks .lk-col { padding: .5rem }
     #locks li { padding: .375rem .25rem .375rem .5rem }
     #locks li code { font-size: .6875rem }
-    #locks button { min-height: 4rem }
     #locks .lk-held p { padding: .5rem; min-height: 4.8em }
-    #locks .lk-say { min-height: 11.5em }
   }
   </style>
   <fieldset class="lk-pick" hidden>
@@ -161,7 +156,7 @@
     <button type="button" data-go="release">Release goes next</button>
     <button type="button" data-go="again">Start again</button>
   </div>
-  <p class="lk-say" role="status" hidden></p>
+  <p data-longest="Both finished. Release got there first. It hands over the slot. If the task sees the cancellation on waking it can give the slot back. Try every order: in 0.8.1 Release never waits for the task’s lock while holding the budget lock." class="lk-say" role="status" hidden></p>
   <table class="lk-static">
     <thead><tr><th>Order in 0.8.0</th><th>What happens</th></tr></thead>
     <tbody>
@@ -263,11 +258,11 @@
 <figure class="code" data-language="text">
 <pre><code><span class="l">FAIL … The main thread has been stuck for 60 s, here:
 </span><span class="l">3   _os_unfair_lock_lock_slow
-</span><span class="l"><mark>4   closure <b>#3</b> in static Grain.PhotoBudget.start(_:bytes:memory:)</mark>
-</span><span class="l">5   function_ref&lt;…&gt;::callback_fn&lt;swift_task_cancelImpl(AsyncTask*)::$_0&gt;
-</span><span class="l"><mark>6   withStatusRecordLock(AsyncTask*, ActiveTaskStatus, <b>…)</b></mark>
-</span><span class="l">7   swift_task_cancelImpl(AsyncTask*)
-</span><span class="l">8   closure <b>#2</b> in SwiftUI._TaskValueModifier.InnerModifier.body(content:)
+</span><span class="l"><mark>4   closure <b>#3</b> in static Grain<wbr>.PhotoBudget<wbr>.start(<wbr>_:<wbr>bytes:<wbr>memory:)</mark>
+</span><span class="l">5   function_ref&lt;…&gt;::<wbr>callback_fn&lt;swift_task_cancelImpl(<wbr>AsyncTask*)::<wbr>$_0&gt;
+</span><span class="l"><mark>6   withStatusRecordLock(<wbr>AsyncTask*, ActiveTaskStatus, <b>…)</b></mark>
+</span><span class="l">7   swift_task_cancelImpl(<wbr>AsyncTask*)
+</span><span class="l">8   closure <b>#2</b> in SwiftUI<wbr>._TaskValueModifier<wbr>.InnerModifier<wbr>.body(<wbr>content:)
 </span><span class="l">…
 </span><span class="l">15  __CFRUNLOOP_IS_CALLING_OUT_TO_AN_OBSERVER_CALLBACK_FUNCTION__</span></code></pre>
 <figcaption>Frames 3 to 8 and 15 of the main thread, from the log of that run. Addresses are left out, and the names are demangled and cut short. Read upwards: SwiftUI cancels a view’s task, the runtime takes the task’s lock, our handler waits for the budget lock.</figcaption>
@@ -279,20 +274,20 @@
 <pre><code><span class="l"><b><i>//</i></b><i> Cancellation takes the Swift task lock before ours. Resuming a task</i>
 </span><span class="l"><b><i>//</i></b><i> can take its lock, so always release ours before waking any waiter.</i>
 </span><span class="l"><span class="k">private</span> <span class="k">static</span> <span class="k">func</span> <span class="f">update</span>&lt;<span class="t">T</span>: <b><span class="t">Sendable</span>&gt;(_</b> change: <b><span class="k">@Sendable</span></b> <b>(<span class="k">inout</span> <span class="t">PhotoBudget</span>)</b> <b>-&gt;</b> <span class="t">T</span>) <b>-&gt;</b> <span class="t">T</span> {
-</span><span class="l" style="--in:4">    <span class="k">let</span> <b>(result, ready)</b> = shared.withLock { queue <span class="k">in</span>
-</span><span class="l" style="--in:8">        <span class="k">let</span> result = <b>change(&amp;queue)</b>
-</span><span class="l" style="--in:8">        <span class="k">return</span> <b>(result, queue.admit())</b>
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> request <span class="k">in</span> ready { <b class="w">request.turn.resume(returning: <span class="k">true</span>)</b> }</mark>
-</span><span class="l" style="--in:4">    <span class="k">return</span> result
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> <b>(result, ready)</b> = shared<wbr>.withLock { queue <span class="k">in</span>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> result = <b>change(&amp;queue)</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">return</span> <b>(result, queue.admit())</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">for</span> request <span class="k">in</span> ready { <b class="w">request<wbr>.turn<wbr>.resume(<wbr>returning: <span class="k">true</span>)</b> }</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> result
 </span><span class="l">}
 </span><span class="l">…
 </span><span class="l">} onCancel: {
-</span><span class="l" style="--in:4">    <span class="k">let</span> cancelled = update { queue <b>-&gt;</b> <span class="t">Request</span>? <span class="k">in</span>
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> i = queue.waiting.firstIndex(where: <b>{ $0.id == id })</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:8">        <span class="k">return</span> queue.waiting.remove(at: i)
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4"><mark><b>    c</b>ancelled?.turn.resume(returning: <span class="k">false</span>)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> cancelled = update { queue <b>-&gt;</b> <span class="t">Request</span>? <span class="k">in</span>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> i = queue<wbr>.waiting<wbr>.firstIndex(<wbr>where: <b>{ $0.id == id })</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">return</span> queue<wbr>.waiting<wbr>.remove(<wbr>at: i)
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><mark><b><span class="in">    </span>c</b>ancelled?.turn<wbr>.resume(<wbr>returning: <span class="k">false</span>)</mark>
 </span><span class="l">}</span></code></pre>
 <figcaption>0.8.1. <code>admit()</code> now returns the requests it let in, and every caller goes through <code>update</code>, which wakes them after the closure has returned and the lock is free.</figcaption>
 </figure>
@@ -304,12 +299,12 @@
 <figure class="code" data-file="Sources/Checks/PhotoBudgetChecks.swift" data-lines="21-28" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Checks/PhotoBudgetChecks.swift#L21-L28">Sources/Checks/PhotoBudgetChecks.swift</a> <span>Lines 21 to 28</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">let</span> batch = <span class="t">Task</span> {
-</span><span class="l" style="--in:4">    <span class="k">let</span> release = <span class="k">await</span> <b class="w">viewer.startPhoto(photo, .batch)</b>
-</span><span class="l" style="--in:4">    <span class="k">defer</span> { release() }
-</span><span class="l" style="--in:4">    started = !<span class="t">Task</span>.isCancelled
-</span><span class="l" style="--in:4">    returned = <span class="k">true</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> release = <span class="k">await</span> <b class="w">viewer<wbr>.startPhoto(<wbr>photo, .batch)</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">defer</span> { release() }
+</span><span class="l" style="--in:4"><span class="in">    </span>started = !<span class="t">Task</span>.isCancelled
+</span><span class="l" style="--in:4"><span class="in">    </span>returned = <span class="k">true</span>
 </span><span class="l">}
-</span><span class="l"><mark><span class="k">try</span> <span class="k">await</span> <span class="t">Task</span>.sleep(for: .milliseconds(<span class="n">30</span>))</mark>
+</span><span class="l"><mark><span class="k">try</span> <span class="k">await</span> <span class="t">Task</span><wbr>.sleep(<wbr>for: .milliseconds(<span class="n"><wbr>30</span>))</mark>
 </span><span class="l">batch.cancel()</span></code></pre>
 <figcaption>The cancellation check in 0.8.0: one task, cancelled after a 30 ms sleep with the screen slot held. Nothing gives a slot back while it runs.</figcaption>
 </figure>

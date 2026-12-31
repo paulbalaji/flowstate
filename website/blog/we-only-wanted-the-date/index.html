@@ -71,10 +71,10 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e4ae5056cbfbc5427463fbfef3ed08500f8b62cd/Sources/Grain/Relink.swift#L68-L74">Sources/Grain/Relink.swift</a> <span>Lines 68 to 74</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Only an interrupted Add lacks a fingerprint. Without an EXIF date,</i>
 </span><span class="l"><b><i>//</i></b><i> require the original modification time too. The user confirms the match.</i>
-</span><span class="l"><span class="k">func</span> <span class="f">pendingMatch</span>(_ file: <span class="t">URL</span>, _ stamp: <span class="t">FileStamp</span>) <b>-&gt;</b> <span class="t">Bool</span> {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> pending, name <b>==</b> file.lastPathComponent, stamp.size <b>==</b> pending.stamp.size,
-</span><span class="l" style="--in:10"><mark>          <b>!stamp.placeholder,</b> <span class="k">let</span> date = pending.capture, date <b>==</b> <b class="w"><span class="t">Self</span>.captureTime(at: file)</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">false</span> }</b></mark>
-</span><span class="l" style="--in:4">    <span class="k">return</span> <b>!date.isEmpty</b> <b>||</b> (stamp.seconds <b>==</b> pending.stamp.seconds <b>&amp;&amp;</b> stamp.nanos <b>==</b> pending.stamp.nanos)
+</span><span class="l"><span class="k">func</span> <span class="f">pendingMatch</span>(<wbr>_ file: <span class="t">URL</span>, _ stamp: <span class="t">FileStamp</span>) <b>-&gt;</b> <span class="t">Bool</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> pending, name <b>==</b> file<wbr>.lastPathComponent, stamp<wbr>.size <b>==</b> pending<wbr>.stamp<wbr>.size,
+</span><span class="l" style="--in:10"><mark><span class="in">          </span><b>!stamp.placeholder,</b> <span class="k">let</span> date = pending<wbr>.capture, date <b>==</b> <b class="w"><span class="t">Self</span><wbr>.captureTime(<wbr>at: file)</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">false</span> }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <b>!date.isEmpty</b> <b>||</b> (<wbr>stamp<wbr>.seconds <b>==</b> pending<wbr>.stamp<wbr>.seconds <b>&amp;&amp;</b> stamp<wbr>.nanos <b>==</b> pending<wbr>.stamp<wbr>.nanos)
 </span><span class="l">}</span></code></pre>
 <figcaption>Name and size aren’t enough. Without a stored capture time, <code>let date = pending.capture</code> fails and nothing matches.</figcaption>
 </figure>
@@ -84,14 +84,14 @@
   <p>That’s where we started. We only opened files you’d edited before Add got to them.</p>
   <figure class="code" data-file="Sources/Grain/Catalogue.swift" data-lines="546-554" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Grain/Catalogue.swift#L546-L554">Sources/Grain/Catalogue.swift</a> <span>Lines 546 to 554</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">if</span> <b>!photo.needsDetails</b> <b>||</b> photo.hasPendingEdits {
-</span><span class="l" style="--in:4">    <span class="k">var</span> record = photo
-</span><span class="l" style="--in:4"><mark>    <b><i>//</i></b><i> Read the capture time only for an edit saved before Add has</i></mark>
-</span><span class="l" style="--in:4"><mark>    <b><i>//</i></b><i> finished. Listing a shoot must not open every original.</i></mark>
-</span><span class="l" style="--in:4">    <span class="k">if</span> <span class="k">let</span> pending = photo.pending, pending.capture <b>==</b> <span class="k">nil</span>, <span class="k">try</span> <span class="t">FileStamp</span>(photo.url) <b>==</b> pending.stamp {
-</span><span class="l" style="--in:8">        <b>record.pending?.capture</b> = <b class="w"><span class="t">Photo</span>.captureTime(at: photo.url)</b>
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    data.append(contentsOf: <span class="k">try</span> encoder.encode(record))
+<pre><code><span class="l"><span class="k">if</span> <b>!photo.needsDetails</b> <b>||</b> photo<wbr>.hasPendingEdits {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> record = photo
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><b><i>//</i></b><i> Read the capture time only for an edit saved before Add has</i></mark>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><b><i>//</i></b><i> finished. Listing a shoot must not open every original.</i></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <span class="k">let</span> pending = photo<wbr>.pending, pending<wbr>.capture <b>==</b> <span class="k">nil</span>, <span class="k">try</span> <span class="t">FileStamp</span>(<wbr>photo<wbr>.url) <b>==</b> pending<wbr>.stamp {
+</span><span class="l" style="--in:8"><span class="in">        </span><b>record.pending?.capture</b> = <b class="w"><span class="t">Photo</span><wbr>.captureTime(<wbr>at: photo<wbr>.url)</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>data<wbr>.append(<wbr>contentsOf: <span class="k">try</span> encoder<wbr>.encode(<wbr>record))
 </span><span class="l">}</span></code></pre>
 <figcaption>The version before: one file opened per early edit, at the moment the edit is written.</figcaption>
 </figure>
@@ -101,19 +101,19 @@
   <p>While fixing Compare and Undo during import we moved the read into the loop that builds the list.</p>
   <figure class="code" data-file="Sources/Grain/Import.swift" data-lines="372-385" data-commit="202061d130de2b51ab86b18c4507bb43d1b6fa62" data-before="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/202061d130de2b51ab86b18c4507bb43d1b6fa62/Sources/Grain/Import.swift#L372-L385">Sources/Grain/Import.swift</a> <span>Lines 372 to 385</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">for</span> url <span class="k">in</span> urls <span class="k">where</span> known[<span class="t">PathKey</span>(url.path)] <b>==</b> <span class="k">nil</span> <b>&amp;&amp;</b> seen.insert(<span class="t">PathKey</span>(url.path)).inserted {
-</span><span class="l" style="--in:4">    <span class="k">try</span> <span class="t">Task</span>.checkCancellation()
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> stamp = <span class="k">try</span>? <span class="t">FileStamp</span>(url), <b>!stamp.placeholder</b> <span class="k">else</span> <b>{ <span class="k">continue</span> }</b>
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4"><del>    photo.pending = <b class="w"><span class="t">Photo</span>.<span class="t">Pending</span>(stamp: stamp, credit: credit)</b></del>
-</span><span class="l" style="--in:4"><ins>    <b><i>//</i></b><i> An edit may be saved after the drive has gone away. Collect</i></ins>
-</span><span class="l" style="--in:4"><ins>    <b><i>//</i></b><i> matching evidence here, on the import actor, while it is local.</i></ins>
-</span><span class="l" style="--in:4"><ins>    <span class="k">let</span> capture = autoreleasepool <b class="w">{ <b><span class="t">Photo</span>.captureTime(at: url)</b> }</b></ins>
-</span><span class="l" style="--in:4"><ins>    <span class="k">guard</span> <b>(<span class="k">try</span>? <span class="t">FileStamp</span>(url))</b> <b>==</b> stamp <span class="k">else</span> <b>{ <span class="k">continue</span> }</b></ins>
-</span><span class="l" style="--in:4"><ins>    photo.pending = <span class="t">Photo</span>.<span class="t">Pending</span>(stamp: stamp, credit: credit, capture: capture)</ins>
-</span><span class="l" style="--in:4">    photo.photographer = credit
-</span><span class="l" style="--in:4">    photo.rendering = <span class="t">Rendering</span>()
-</span><span class="l" style="--in:4">    result.append(photo)
+<pre><code><span class="l"><span class="k">for</span> url <span class="k">in</span> urls <span class="k">where</span> known[<span class="t"><wbr>PathKey</span>(<wbr>url<wbr>.path)] <b>==</b> <span class="k">nil</span> <b>&amp;&amp;</b> seen<wbr>.insert(<span class="t"><wbr>PathKey</span>(<wbr>url<wbr>.path))<wbr>.inserted {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> <span class="t">Task</span><wbr>.checkCancellation()
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> stamp = <span class="k">try</span>? <span class="t">FileStamp</span>(<wbr>url), <b>!stamp.placeholder</b> <span class="k">else</span> <b>{ <span class="k">continue</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><del><span class="in">    </span>photo<wbr>.pending = <b class="w"><span class="t">Photo</span><wbr>.<span class="t">Pending</span>(<wbr>stamp: stamp, credit: credit)</b></del>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><b><i>//</i></b><i> An edit may be saved after the drive has gone away. Collect</i></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><b><i>//</i></b><i> matching evidence here, on the import actor, while it is local.</i></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">let</span> capture = autoreleasepool <b class="w">{ <b><span class="t">Photo</span>.captureTime(at: url)</b> }</b></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">guard</span> <b>(<span class="k">try</span>? <span class="t">FileStamp</span>(url))</b> <b>==</b> stamp <span class="k">else</span> <b>{ <span class="k">continue</span> }</b></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span>photo<wbr>.pending = <span class="t">Photo</span><wbr>.<span class="t">Pending</span>(<wbr>stamp: stamp, credit: credit, capture: capture)</ins>
+</span><span class="l" style="--in:4"><span class="in">    </span>photo.photographer = credit
+</span><span class="l" style="--in:4"><span class="in">    </span>photo<wbr>.rendering = <span class="t">Rendering</span>()
+</span><span class="l" style="--in:4"><span class="in">    </span>result.append(photo)
 </span><span class="l">}</span></code></pre>
 <figcaption>The slow version. Until here the loop cost one <code>stat</code> per file. Now it costs a <code>stat</code>, an open and a second <code>stat</code>.</figcaption>
 </figure>
@@ -122,14 +122,14 @@
   <figure class="code" data-file="Sources/Grain/Relink.swift" data-lines="57-66" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e4ae5056cbfbc5427463fbfef3ed08500f8b62cd/Sources/Grain/Relink.swift#L57-L66">Sources/Grain/Relink.swift</a> <span>Lines 57 to 66</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">properties</span>(at url: <span class="t">URL</span>)</b> <b>-&gt;</b> <b>[<span class="t">CFString</span>: <span class="t">Any</span>]?</b> {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> source = CGImageSourceCreateWithURL(url <span class="k">as</span> <span class="t">CFURL</span>, <span class="k">nil</span>) <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:4"><mark>    <span class="k">return</span> CGImageSourceCopyPropertiesAtIndex(source, <span class="n">0</span>, <span class="k">nil</span>) <span class="k">as</span>? <b>[<span class="t">CFString</span>: <span class="t">Any</span>]</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> source = CGImageSourceCreateWithURL(<wbr>url <span class="k">as</span> <span class="t">CFURL</span>, <span class="k">nil</span>) <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">return</span> CGImageSourceCopyPropertiesAtIndex(<wbr>source, <span class="n">0</span>, <span class="k">nil</span>) <span class="k">as</span>? <b>[<span class="t">CFString</span>: <span class="t">Any</span>]</b></mark>
 </span><span class="l">}
 </span><span class="l">
 </span><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">captureTime</span>(at url: <span class="t">URL</span>)</b> <b>-&gt;</b> <span class="t">String</span>? {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> properties = <b>properties(at: url)</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:4">    <span class="k">let</span> exif = properties[kCGImagePropertyExifDictionary] <span class="k">as</span>? <b>[<span class="t">CFString</span>: <span class="t">Any</span>]</b>
-</span><span class="l" style="--in:4">    <span class="k">return</span> exif?[kCGImagePropertyExifDateTimeOriginal] <span class="k">as</span>? <span class="t">String</span> <b>??</b> <span class="s">""</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> properties = <b>properties(at: url)</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> exif = properties[<wbr>kCGImagePropertyExifDictionary] <span class="k">as</span>? <b>[<span class="t">CFString</span>: <span class="t">Any</span>]</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> exif?[<wbr>kCGImagePropertyExifDateTimeOriginal] <span class="k">as</span>? <span class="t">String</span> <b>??</b> <span class="s">""</span>
 </span><span class="l">}</span></code></pre>
 <figcaption>An image source per file, the whole properties dictionary of its first image, and one string taken out of it.</figcaption>
 </figure>
@@ -198,40 +198,40 @@
   <p>We restored the cheap loop. The same actor now reads the capture time separately, checking the stamp on either side of the read.</p>
   <figure class="code" data-file="Sources/Grain/Import.swift" data-lines="377-392" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd" data-before="202061d130de2b51ab86b18c4507bb43d1b6fa62">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e4ae5056cbfbc5427463fbfef3ed08500f8b62cd/Sources/Grain/Import.swift#L377-L392">Sources/Grain/Import.swift</a> <span>Lines 377 to 392</span></p><!-- /drawn -->
-<pre><code><span class="l" style="--in:4"><del>    <span class="k">let</span> capture = autoreleasepool <b class="w">{ <b><span class="t">Photo</span>.captureTime(at: url)</b> }</b></del>
-</span><span class="l" style="--in:4"><del>    <span class="k">guard</span> <b>(<span class="k">try</span>? <span class="t">FileStamp</span>(url))</b> <b>==</b> stamp <span class="k">else</span> <b>{ <span class="k">continue</span> }</b></del>
-</span><span class="l" style="--in:4"><del>    photo.pending = <span class="t">Photo</span>.<span class="t">Pending</span>(stamp: stamp, credit: credit, capture: capture)</del>
-</span><span class="l" style="--in:4"><ins>    <b><i>//</i></b><i> Listing a shoot must not open every original.</i></ins>
-</span><span class="l" style="--in:4"><ins>    photo.pending = <b class="w"><span class="t">Photo</span>.<span class="t">Pending</span>(stamp: stamp, credit: credit)</b></ins>
-</span><span class="l" style="--in:4">    …
+<pre><code><span class="l" style="--in:4"><del><span class="in">    </span><span class="k">let</span> capture = autoreleasepool <b class="w">{ <b><span class="t">Photo</span>.captureTime(at: url)</b> }</b></del>
+</span><span class="l" style="--in:4"><del><span class="in">    </span><span class="k">guard</span> <b>(<span class="k">try</span>? <span class="t">FileStamp</span>(url))</b> <b>==</b> stamp <span class="k">else</span> <b>{ <span class="k">continue</span> }</b></del>
+</span><span class="l" style="--in:4"><del><span class="in">    </span>photo<wbr>.pending = <span class="t">Photo</span><wbr>.<span class="t">Pending</span>(<wbr>stamp: stamp, credit: credit, capture: capture)</del>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><b><i>//</i></b><i> Listing a shoot must not open every original.</i></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span>photo<wbr>.pending = <b class="w"><span class="t">Photo</span><wbr>.<span class="t">Pending</span>(<wbr>stamp: stamp, credit: credit)</b></ins>
+</span><span class="l" style="--in:4"><span class="in">    </span>…
 </span><span class="l"><ins><span class="k">package</span> <span class="k">func</span> <b><span class="f">captureTime</span>(<span class="k">for</span> photo: <span class="t">Photo</span>)</b> <b>-&gt;</b> <span class="t">String</span>? {</ins>
-</span><span class="l" style="--in:4"><ins>    <span class="k">guard</span> <span class="k">let</span> stamp = photo.pendingStamp, <b>(<span class="k">try</span>? <span class="t">FileStamp</span>(photo.url))</b> <b>==</b> stamp <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></ins>
-</span><span class="l" style="--in:4"><ins>    <span class="k">let</span> capture = autoreleasepool { <b class="w"><span class="t">Photo</span>.captureTime(at: photo.url)</b> }</ins>
-</span><span class="l" style="--in:4"><ins>    <span class="k">return</span> <b>(<span class="k">try</span>? <span class="t">FileStamp</span>(photo.url))</b> <b>==</b> stamp ? capture : <span class="k">nil</span></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> stamp = photo<wbr>.pendingStamp, <b>(<span class="k">try</span>? <span class="t">FileStamp</span>(photo.url))</b> <b>==</b> stamp <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">let</span> capture = autoreleasepool { <b class="w"><span class="t">Photo</span><wbr>.captureTime(<wbr>at: photo<wbr>.url)</b> }</ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">return</span> <b>(<span class="k">try</span>? <span class="t">FileStamp</span>(photo.url))</b> <b>==</b> stamp ? capture : <span class="k">nil</span></ins>
 </span><span class="l"><ins>}</ins></span></code></pre>
 <figcaption>A file that changed during the read gives no evidence, where the slow version dropped it from the list.</figcaption>
 </figure>
   <p>Once the rows are visible a child task reads the dates alongside the work on fingerprints and previews.</p>
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1249-1286" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e4ae5056cbfbc5427463fbfef3ed08500f8b62cd/Sources/Flowstate/Library.swift#L1249-L1286">Sources/Flowstate/Library.swift</a> <span>Lines 1249 to 1286</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">collectCaptureTimes</span>(_ files: [<span class="t">URL</span>], batch: <span class="t">ImportBatch</span>) <span class="k">async</span> <b>-&gt;</b> [<span class="t">String</span>] {
-</span><span class="l" style="--in:4">    <span class="k">var</span> remaining = files.makeIterator()
-</span><span class="l" style="--in:4">    <span class="k">var</span> failures = [<span class="t">String</span>]()
-</span><span class="l" style="--in:4"><mark>    <span class="k">while</span> <b>!<span class="t">Task</span>.isCancelled,</b> <span class="k">let</span> id = capturePriority.popFirst() <b>??</b> <b class="w">remaining.next().map({ <b><span class="t">PathKey</span>($0.path)</b> <b>})</b></b> {</mark>
-</span><span class="l" style="--in:8">        …
-</span><span class="l" style="--in:8"><b>        p</b>hotos[live].pendingCapture = capture
-</span><span class="l" style="--in:8">        <span class="k">if</span> <b>draft?.id</b> <b>==</b> id { <b>draft?.pendingCapture</b> = capture }
-</span><span class="l" style="--in:8">        <span class="k">if</span> photos[live].hasPendingEdits {
-</span><span class="l" style="--in:12">            <span class="k">do</span> { <span class="k">try</span> catalogue.admit(photos[live], completing: pending) }
-</span><span class="l" style="--in:12">            …
-</span><span class="l" style="--in:8">        }
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">return</span> failures
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">collectCaptureTimes</span>(<wbr>_ files: [<span class="t"><wbr>URL</span>], batch: <span class="t">ImportBatch</span>) <span class="k">async</span> <b>-&gt;</b> [<span class="t"><wbr>String</span>] {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> remaining = files<wbr>.makeIterator()
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> failures = [<span class="t">String</span>]()
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">while</span> <b>!<span class="t">Task</span>.isCancelled,</b> <span class="k">let</span> id = capturePriority<wbr>.popFirst() <b>??</b> <b class="w">remaining<wbr>.next()<wbr>.map(<wbr>{ <b><span class="t">PathKey</span>($0.path)</b> <b>})</b></b> {</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span>…
+</span><span class="l" style="--in:8"><b><span class="in">        </span>p</b>hotos[<wbr>live]<wbr>.pendingCapture = capture
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> <b>draft?.id</b> <b>==</b> id { <b>draft?.pendingCapture</b> = capture }
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> photos[<wbr>live]<wbr>.hasPendingEdits {
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">do</span> { <span class="k">try</span> catalogue<wbr>.admit(<wbr>photos[<wbr>live], completing: pending) }
+</span><span class="l" style="--in:12"><span class="in">            </span>…
+</span><span class="l" style="--in:8"><span class="in">        </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> failures
 </span><span class="l">}
 </span><span class="l">…
-</span><span class="l" style="--in:4">    photos.append(contentsOf: listed)
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4"><mark>    <span class="k">async</span> <span class="k">let</span> captureFailures = <b class="w">collectCaptureTimes(files, batch: batch)</b></mark></span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span>photos<wbr>.append(<wbr>contentsOf: listed)
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">async</span> <span class="k">let</span> captureFailures = <b class="w">collectCaptureTimes(<wbr>files, batch: batch)</b></mark></span></code></pre>
 <figcaption><code>capturePriority</code> holds the photo you’ve highlighted and any you’ve just edited. Those are read first, and an edit that was already saved gets its capture time written after it.</figcaption>
 </figure>
   <p>We know which rows are most likely to need a date soon. You’ve just edited them or you’re looking at one. Why make that photo wait for the rest of the folder?</p>

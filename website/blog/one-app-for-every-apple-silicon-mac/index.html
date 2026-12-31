@@ -67,11 +67,11 @@
 <h2 id="what-did-zig-change">What did Zig change?</h2>
 <figure class="code" data-file="build.zig" data-lines="5-10" data-commit="197b5559eda29751a2f9bb46ad97410f56700e8d">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/197b5559eda29751a2f9bb46ad97410f56700e8d/build.zig#L5-L10">build.zig</a> <span>Lines 5 to 10</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">const</span> target = b.resolveTargetQuery(.{
-</span><span class="l" style="--in:4">    .cpu_arch = .aarch64,
-</span><span class="l" style="--in:4"><mark>    .cpu_model = .{ .explicit = &amp;std.<span class="t">Target</span>.aarch64.cpu.apple_m1 <b>},</b></mark>
-</span><span class="l" style="--in:4">    .os_tag = .macos,
-</span><span class="l" style="--in:4">    .os_version_min = .{ .semver = .{ .major = <span class="n">14</span>, .minor = <span class="n">0</span>, .patch = <span class="n">0</span> } <b>},</b>
+<pre><code><span class="l"><span class="k">const</span> target = b<wbr>.resolveTargetQuery(<wbr>.{
+</span><span class="l" style="--in:4"><span class="in">    </span>.cpu_arch = .aarch64,
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>.cpu_model = .{ .explicit = &amp;std<wbr>.<span class="t">Target</span><wbr>.aarch64<wbr>.cpu<wbr>.apple_m1 <b>},</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>.os_tag = .macos,
+</span><span class="l" style="--in:4"><span class="in">    </span>.os_version_min = .{ .semver = .{ .major = <span class="n">14</span>, .minor = <span class="n">0</span>, .patch = <span class="n">0</span> } <b>},</b>
 </span><span class="l">});</span></code></pre>
 <figcaption>The line in question. The CPU model tells the compiler which instructions it may use and which chip to tune for.</figcaption>
 </figure>

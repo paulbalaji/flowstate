@@ -96,46 +96,46 @@
   <figure class="code" data-file="Sources/Flowstate/OpeningField.swift" data-lines="47-57" data-commit="d2c6f23538a0fe1849a25e39571b70bf463539ea">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d2c6f23538a0fe1849a25e39571b70bf463539ea/Sources/Flowstate/OpeningField.swift#L47-L57">Sources/Flowstate/OpeningField.swift</a> <span>Lines 47 to 57</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">func</span> <span class="f">takeKeys</span>() {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> window <b>!=</b> <span class="k">nil</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:4"><mark>    <span class="t">DispatchQueue</span>.main.async { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> <span class="k">in</span></mark>
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, <span class="k">let</span> window, isEnabled, <b>owner?.requested</b> <b>==</b> <span class="k">true</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:8">        <span class="k">if</span> currentEditor() <b>==</b> <span class="k">nil</span> {
-</span><span class="l" style="--in:12">            <span class="k">guard</span> !(window.firstResponder <span class="k">is</span> <span class="t">NSTextView</span>), window.makeFirstResponder(<span class="k">self</span>) <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:8">        }
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> editor = currentEditor() <span class="k">as</span>? <span class="t">NSTextView</span>, editor <b>===</b> window.firstResponder <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:8">        owner?.ready?(editor)
-</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> window <b>!=</b> <span class="k">nil</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="t">DispatchQueue</span><wbr>.main<wbr>.async { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> <span class="k">in</span></mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, <span class="k">let</span> window, isEnabled, <b>owner?.requested</b> <b>==</b> <span class="k">true</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> currentEditor() <b>==</b> <span class="k">nil</span> {
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">guard</span> !(<wbr>window<wbr>.firstResponder <span class="k">is</span> <span class="t">NSTextView</span>), window<wbr>.makeFirstResponder(<span class="k"><wbr>self</span>) <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>}
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> editor = currentEditor() <span class="k">as</span>? <span class="t">NSTextView</span>, editor <b>===</b> window<wbr>.firstResponder <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>owner?.ready?(editor)
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>0.10.0. The field becomes first responder in a block queued on the main thread, after it has a window.</figcaption>
 </figure>
   <p>That leaves at least one view update and another trip through the main queue between Return and a field you can type into. In the meantime our keyboard monitor asks the window a perfectly reasonable question. Does a text view have the keyboard?</p>
   <figure class="code" data-file="Sources/Flowstate/WorkspaceKeys.swift" data-lines="131-157" data-commit="d2c6f23538a0fe1849a25e39571b70bf463539ea">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d2c6f23538a0fe1849a25e39571b70bf463539ea/Sources/Flowstate/WorkspaceKeys.swift#L131-L157">Sources/Flowstate/WorkspaceKeys.swift</a> <span>Lines 131 to 157</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">guard</span> <span class="k">let</span> view, <span class="k">let</span> window = view.window, view.acceptsKeys, event.window <b>===</b> window <span class="k">else</span> <b>{ <span class="k">return</span> event }</b>
+<pre><code><span class="l"><span class="k">guard</span> <span class="k">let</span> view, <span class="k">let</span> window = view<wbr>.window, view<wbr>.acceptsKeys, event<wbr>.window <b>===</b> window <span class="k">else</span> <b>{ <span class="k">return</span> event }</b>
 </span><span class="l">…
-</span><span class="l"><mark><span class="k">if</span> <span class="k">let</span> editor = window.firstResponder <span class="k">as</span>? <span class="t">NSTextView</span> {</mark>
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    <span class="k">guard</span> view.presenting, event.keyCode <b>==</b> <span class="n">53</span>, <b>!editor.hasMarkedText()</b> <span class="k">else</span> <b>{ <span class="k">return</span> event }</b>
+</span><span class="l"><mark><span class="k">if</span> <span class="k">let</span> editor = window<wbr>.firstResponder <span class="k">as</span>? <span class="t">NSTextView</span> {</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> view<wbr>.presenting, event<wbr>.keyCode <b>==</b> <span class="n">53</span>, <b>!editor.hasMarkedText()</b> <span class="k">else</span> <b>{ <span class="k">return</span> event }</b>
 </span><span class="l">}
 </span><span class="l"><mark><span class="k">return</span> <b>view.handle?(event)</b> <b>==</b> <span class="k">true</span> ? <span class="k">nil</span> : event</mark></span></code></pre>
 <figcaption>0.10.0. If a text view has the keyboard the key is left to it. Otherwise it goes to the photo’s shortcuts.</figcaption>
 </figure>
   <figure class="diagram">
-    <svg viewBox="0 0 340 200" role="img" aria-label="Return is followed by three steps before the name field has the keyboard. A Backspace that arrives during them goes to the photo and deletes the mask">
-      <path class="wire" d="M1 40H339"/>
-      <path class="wire" d="M1 30V50M114 30V50M226 30V50M339 30V50"/>
+    <svg height="200" role="img" aria-label="Return is followed by three steps before the name field has the keyboard. A Backspace that arrives during them goes to the photo and deletes the mask">
+      <line class="wire" x1="0" y1="40" x2="100%" y2="40"/>
+      <line class="wire" x1="0" y1="30" x2="0" y2="50"/><line class="wire" x1="33.529%" y1="30" x2="33.529%" y2="50"/><line class="wire" x1="66.471%" y1="30" x2="66.471%" y2="50"/><line class="wire" x1="100%" y1="30" x2="100%" y2="50"/>
       <text class="head" x="0" y="20">Return</text>
-      <text class="dim" x="114" y="20" text-anchor="middle">row redrawn</text>
-      <text class="dim" x="226" y="20" text-anchor="middle">block runs</text>
-      <text class="head" x="340" y="20" text-anchor="end">field</text>
-      <path class="wire on" d="M60 40V96"/>
-      <path class="tip on" d="M54 96l6 10 6-10z"/>
-      <rect class="box on" x="1" y="108" width="150" height="40"/>
-      <text class="head" x="76" y="133" text-anchor="middle">photo: delete</text>
-      <path class="wire" d="M332 50V96"/>
-      <path class="tip" d="M326 96l6 10 6-10z"/>
-      <rect class="box" x="189" y="108" width="150" height="40"/>
-      <text class="head" x="264" y="133" text-anchor="middle">name: erase</text>
+      <text class="dim" x="33.529%" y="20" text-anchor="middle">row redrawn</text>
+      <text class="dim" x="66.471%" y="20" text-anchor="middle">block runs</text>
+      <text class="head" x="100%" y="20" text-anchor="end">field</text>
+      <line class="wire on" x1="17.647%" y1="40" x2="17.647%" y2="96"/>
+      <svg x="17.647%" overflow="visible"><path class="tip on" d="M-6 96L0 106L6 96z"/></svg>
+      <rect class="box on" x="0" y="108" width="44.412%" height="40"/>
+      <text class="head" x="22.353%" y="133" text-anchor="middle">photo: delete</text>
+      <line class="wire" x1="97.647%" y1="50" x2="97.647%" y2="96"/>
+      <svg x="97.647%" overflow="visible"><path class="tip" d="M-6 96L0 106L6 96z"/></svg>
+      <rect class="box" x="55.588%" y="108" width="44.412%" height="40"/>
+      <text class="head" x="77.647%" y="133" text-anchor="middle">name: erase</text>
       <text x="0" y="176">A Backspace before the last mark</text>
       <text x="0" y="196">met the photo. Order only, no times.</text>
     </svg>
@@ -152,24 +152,24 @@
 <pre><code><span class="l"><b><i>///</i></b><i> Created by the action that opens a field, before SwiftUI can build it.</i>
 </span><span class="l"><b><i>///</i></b><i> Only the same request can collect its keys, even if another field opens.</i>
 </span><span class="l"><span class="k">@MainActor</span> <span class="k">final</span> <span class="k">class</span> <span class="t">Typing</span> {
-</span><span class="l" style="--in:4">    <span class="k">private</span> <span class="k">weak</span> <span class="k">var</span> focus: <span class="t">Focus</span>?
-</span><span class="l" style="--in:4">    <span class="k">fileprivate</span> <span class="k">var</span> keys = [<span class="t">NSEvent</span>]()
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">private</span> <span class="k">weak</span> <span class="k">var</span> focus: <span class="t">Focus</span>?
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">fileprivate</span> <span class="k">var</span> keys = [<span class="t"><wbr>NSEvent</span>]()
 </span><span class="l">
-</span><span class="l" style="--in:4">    <span class="k">init</span>(_ focus: <span class="t">Focus</span>) {
-</span><span class="l" style="--in:8">        <span class="k">self</span>.focus = focus
-</span><span class="l" style="--in:8"><mark>        focus.opening = <span class="k">self</span></mark>
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    <span class="k">func</span> <span class="f">deliver</span>(to field: <span class="t">NSTextField</span>) {
-</span><span class="l" style="--in:8">        <span class="k">guard</span> pending, <span class="k">let</span> window = field.window, <span class="k">let</span> editor = field.currentEditor() <span class="k">as</span>? <span class="t">NSTextView</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:8">        cancel()
-</span><span class="l" style="--in:8">        <span class="k">defer</span> <b>{ keys.removeAll() }</b>
-</span><span class="l" style="--in:8">        <span class="k">for</span> event <span class="k">in</span> keys {
-</span><span class="l" style="--in:12">            <span class="k">guard</span> window <b>===</b> event.window, window.firstResponder <b>===</b> editor, field.currentEditor() <b>===</b> editor <span class="k">else</span> <b>{ <span class="k">break</span> }</b>
-</span><span class="l" style="--in:12">            …
-</span><span class="l" style="--in:12">            } <span class="k">else</span> <b class="w">{ editor.keyDown(with: event) }</b>
-</span><span class="l" style="--in:8">        }
-</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">init</span>(_ focus: <span class="t">Focus</span>) {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">self</span>.focus = focus
+</span><span class="l" style="--in:8"><mark><span class="in">        </span>focus.opening = <span class="k">self</span></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">func</span> <span class="f">deliver</span>(<wbr>to field: <span class="t">NSTextField</span>) {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> pending, <span class="k">let</span> window = field<wbr>.window, <span class="k">let</span> editor = field<wbr>.currentEditor() <span class="k">as</span>? <span class="t">NSTextView</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>cancel()
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">defer</span> <b>{ keys.removeAll() }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">for</span> event <span class="k">in</span> keys {
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">guard</span> window <b>===</b> event<wbr>.window, window<wbr>.firstResponder <b>===</b> editor, field<wbr>.currentEditor() <b>===</b> editor <span class="k">else</span> <b>{ <span class="k">break</span> }</b>
+</span><span class="l" style="--in:12"><span class="in">            </span>…
+</span><span class="l" style="--in:12"><span class="in">            </span>} <span class="k">else</span> <b class="w">{ editor<wbr>.keyDown(<wbr>with: event) }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>0.11.0. A <code>Typing</code> stands for “a field is about to open here”. It holds the original key events and plays them into the field’s editor, in order.</figcaption>
 </figure>
@@ -178,9 +178,9 @@
   <figure class="code" data-file="Sources/Flowstate/WorkspaceKeys.swift" data-lines="166-170" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/WorkspaceKeys.swift#L166-L170">Sources/Flowstate/WorkspaceKeys.swift</a> <span>Lines 166 to 170</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">if</span> <span class="k">let</span> typing = <b>focus?.opening,</b> <b>!(window.firstResponder</b> <span class="k">is</span> <span class="t">NSTextView</span>) <b>||</b> <b>!typing.keys.isEmpty</b> {
-</span><span class="l" style="--in:4">    <span class="k">if</span> event.modifierFlags.contains(.command), event.characters(byApplyingModifiers: .command) <b>==</b> <span class="s">"q"</span> <b>{ <span class="k">return</span> event }</b>
-</span><span class="l" style="--in:4"><mark>    typing.keys.append(event)</mark>
-</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="k">nil</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> event<wbr>.modifierFlags<wbr>.contains(<wbr>.command), event<wbr>.characters(<wbr>byApplyingModifiers: .command) <b>==</b> <span class="s">"q"</span> <b>{ <span class="k">return</span> event }</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>typing.keys.append(event)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <span class="k">nil</span>
 </span><span class="l">}</span></code></pre>
 <figcaption>0.11.0. While a field is opening, keys are kept for it. Only ⌘Q passes.</figcaption>
 </figure>
@@ -193,13 +193,13 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/AppChecks/WorkspaceChecks.swift#L2557-L2566">Sources/AppChecks/WorkspaceChecks.swift</a> <span>Lines 2557 to 2566</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>///</i></b><i> Deliver the whole burst before SwiftUI gets a turn to put a field in the window.</i>
 </span><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">private</span> <span class="k">func</span> <b><span class="f">queued</span>(_ events: [<span class="t">NSEvent</span>])</b> <span class="k">throws</span> {
-</span><span class="l" style="--in:4">    <span class="k">for</span> event <span class="k">in</span> events.reversed() { <b class="w"><span class="t">NSApp</span>.postEvent(event, atStart: <span class="k">true</span>)</b> }
-</span><span class="l" style="--in:4">    <span class="k">let</span> burst = <span class="k">try</span> events.map { key <span class="k">in</span>
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> event = <span class="t">NSApp</span>.nextEvent(matching: .keyDown, until: <span class="k">nil</span>, inMode: .default, dequeue: <span class="k">true</span>),
-</span><span class="l" style="--in:14">              event.window <b>===</b> key.window, event.keyCode <b>==</b> key.keyCode <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s">"Lost a queued key"</span>)</b> }
-</span><span class="l" style="--in:8">        <span class="k">return</span> event
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> event <span class="k">in</span> burst <b>{ <span class="t">NSApp</span>.sendEvent(event) }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> event <span class="k">in</span> events<wbr>.reversed() { <b class="w"><span class="t">NSApp</span><wbr>.postEvent(<wbr>event, atStart: <span class="k">true</span>)</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> burst = <span class="k">try</span> events<wbr>.map { key <span class="k">in</span>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> event = <span class="t">NSApp</span><wbr>.nextEvent(<wbr>matching: .keyDown, until: <span class="k">nil</span>, inMode: .default, dequeue: <span class="k">true</span>),
+</span><span class="l" style="--in:14"><span class="in">              </span>event<wbr>.window <b>===</b> key<wbr>.window, event<wbr>.keyCode <b>==</b> key<wbr>.keyCode <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s"><wbr>"Lost a queued key"</span>)</b> }
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">return</span> event
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">for</span> event <span class="k">in</span> burst <b>{ <span class="t">NSApp</span>.sendEvent(event) }</b></mark>
 </span><span class="l">}</span></code></pre>
 <figcaption>0.11.0, added with the fix. Key events through the application, with no turn of the run loop between them.</figcaption>
 </figure>

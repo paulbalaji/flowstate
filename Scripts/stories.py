@@ -396,6 +396,10 @@ def listing(stories):
 """
 
 
+CONTROL = re.compile(r"(?:input|select|button|\[type=[^\]]*\])(?::[\w-]+(?:\([^)]*\))?|\[aria[^\]]*\])*$")
+LOOK = re.compile(r"(?:^|;)\s*(?:background|border|box-shadow|outline|appearance|accent-color|color|opacity|height|min-height|padding|font)[\w-]*\s*:")
+
+
 def problems(story, releases):
     """What is wrong with one story, apart from what every page has to keep to."""
     place, body = story.path, DRAWN.sub("", story.body)
@@ -422,6 +426,10 @@ def problems(story, releases):
         near |= {min(later, key=lambda release: release.published).version} if later else set()
         if story.release not in near:
             yield f"{place} belongs to {story.release}, but at {story.published} it lies next to {' and '.join(sorted(near))}"
+    for css in re.findall(r"<style>(.*?)</style>", body, re.S):
+        for selector, rules in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"@media[^{]*\{", "", css)):
+            if CONTROL.search(selector.strip()) and LOOK.search(rules):
+                yield f"{place}: “{' '.join(selector.split())}” changes how a control looks. style.css draws all of them, so only place them"
     figures = FIGURE.findall(body)
     if not figures:
         yield f"{place} needs at least one figure"
@@ -457,11 +465,11 @@ def problems(story, releases):
     for image in re.findall(r"<img\b[^>]*>", body):
         if not re.search(r'\salt="[^"]+"', image) or not re.search(r' width="\d*[02468]" height="\d*[02468]"', image):
             yield f"{place} needs a description in alt and an even width and height on {image}"
-    for svg in re.findall(r"<svg\b[^>]*>", body):
+    for svg in re.findall(r"<svg\b(?! x=)[^>]*>", body):
         if "aria-label=" not in svg and "aria-hidden=" not in svg:
             yield f"{place} needs an aria-label on {svg}"
-        if "viewBox=" not in svg:
-            yield f"{place} needs a viewBox on {svg}"
+        if "viewBox=" not in svg and " height=" not in svg:
+            yield f"{place} needs a height on {svg}, or a viewBox if it has to keep its proportions"
     for note in re.findall(r"<aside\b.*?</aside>", body, re.S):
         if not words(note).startswith("Since then") or not re.search(r"\d+\.\d+\.\d+|\d{1,2} [A-Z][a-z]+", note):
             yield f"{place} has an aside that doesn’t start with “Since then” or names no version or date"
