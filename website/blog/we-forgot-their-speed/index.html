@@ -68,12 +68,12 @@
 <p>flowstate reads how much memory the Mac has and sets a budget for the process: 2.5 GB below 16 GB of memory, 5 GB from 16, 8 GB from 24 and 12 GB from 36. Below 16 GB a few more rules apply. A rendered export releases cached samples from the original. And since 0.8.0 this one:</p>
 <figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="517-523" data-commit="d1b51b709479e6b8ddee2cb296283de993ec444c" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d1b51b709479e6b8ddee2cb296283de993ec444c/Sources/Grain/Engine.swift#L517-L523">Sources/Grain/Engine.swift</a> <span>Lines 517 to 523</span></p><!-- /drawn -->
-<pre tabindex="0"><code>func prepare(_ photo: Photo, memory: UInt64) throws -> EngineState {
+<pre tabindex="0"><code><span class="k">func</span> <span class="f">prepare</span>(_ photo: <span class="t">Photo</span>, memory: <span class="t">UInt64</span>) <span class="k">throws</span> -> <span class="t">EngineState</span> {
     <i>// Fit only needs the reduced frame. On smaller Macs leave room for</i>
     <i>// the export instead of holding a second full original for a zoom.</i>
-<mark>    let keep = memory &gt;= 16 &lt;&lt; 30</mark>
-    if !keep { retainOnly(photo.digest) }
-    return try reduce(photo, keep: keep).state
+<mark>    <span class="k">let</span> keep = memory &gt;= <span class="n">16</span> &lt;&lt; <span class="n">30</span></mark>
+    <span class="k">if</span> !keep { retainOnly(photo.digest) }
+    <span class="k">return</span> <span class="k">try</span> reduce(photo, keep: keep).state
 }</code></pre>
 <figcaption>Fit is the whole photo scaled to the window. The reduced frame is the RAW scaled down for that, a few megapixels instead of 60.</figcaption>
 </figure>
@@ -88,7 +88,7 @@
 <p>We don't have a Mac with 8 GB. The limits all hang on one number, and that number is a parameter:</p>
 <figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="229-229" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Grain/Imaging.swift#L229-L229">Sources/Grain/Imaging.swift</a> <span>Lines 229 to 229</span></p><!-- /drawn -->
-<pre tabindex="0"><code>package init(previews: URL, memory: UInt64 = ProcessInfo.processInfo.physicalMemory,</code></pre>
+<pre tabindex="0"><code><span class="k">package</span> <span class="k">init</span>(previews: <span class="t">URL</span>, memory: <span class="t">UInt64</span> = <span class="t">ProcessInfo</span>.processInfo.physicalMemory,</code></pre>
 <figcaption>A test passes <code>8 &lt;&lt; 30</code> here and selects the rules that depend on this memory value.</figcaption>
 </figure>
 <p>We get the rules for 8 GB with the processor, graphics chip, drive and 48 GB of an M5 Pro. That tells us which code ran and what it cost here. It can’t tell us how long the drag would take on a slower chip or with macOS compressing memory or swapping under pressure.</p>
@@ -129,11 +129,11 @@
 <p>Keeping it whenever you’re at Fit would cost us the memory we’d just saved. In 0.9.0 we keep it for the duration of a Colour Noise drag.</p>
 <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="562-567" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Flowstate/Library.swift#L562-L567">Sources/Flowstate/Library.swift</a> <span>Lines 562 to 567</span></p><!-- /drawn -->
-<pre tabindex="0"><code>if viewer.memory &lt; 16 &lt;&lt; 30, oldValue?.digest != draft?.digest {
+<pre tabindex="0"><code><span class="k">if</span> viewer.memory &lt; <span class="n">16</span> &lt;&lt; <span class="n">30</span>, oldValue?.digest != draft?.digest {
     <i>// Only a live change to RAW colour noise needs another reduction from the original.</i>
-<mark>    let changing = keyboard.drag?.cancelled == false &amp;&amp; draft?.isRaw == true &amp;&amp;</mark>
+<mark>    <span class="k">let</span> changing = keyboard.drag?.cancelled == <span class="k">false</span> &amp;&amp; draft?.isRaw == <span class="k">true</span> &amp;&amp;</mark>
 <mark>        draft?.edits.rawColour != active?.edits.rawColour</mark>
-    viewer.engine.trackDrag(changing &amp;&amp; job == nil &amp;&amp; !conserveMemory ? draft?.digest : nil)
+    viewer.engine.trackDrag(changing &amp;&amp; job == <span class="k">nil</span> &amp;&amp; !conserveMemory ? draft?.digest : <span class="k">nil</span>)
 }</code></pre>
 <figcaption>A job such as an export, or a request to conserve memory, stops us keeping the RAW for the drag. Letting go of the mouse lets go of the RAW.</figcaption>
 </figure>

@@ -11,6 +11,7 @@ from html import escape, unescape
 from html.parser import HTMLParser
 from math import floor, log10
 
+import code_colours
 import release_times
 
 HUB = "https://github.com/paulbalaji/flowstate"
@@ -22,6 +23,7 @@ SCRIPT = "/blog/story.js"
 # These blocks can be played with. Without the script they are pictures, lists and tables.
 PLAYS = ("compare", "walk", "toggle", "bytes")
 BLOCKS = {*PLAYS, "bars", "lines", "diagram", "code", "table", "own", "wide", "pixels", "words"}
+CODE = re.compile(r"(<pre[^>]*><code>)(.*?)(</code></pre>)", re.S)
 DRAWN = re.compile(r"\s*<!-- drawn -->.*?<!-- /drawn -->", re.S)
 FIGURE = re.compile(r'(<figure(?: class="([^"]*)")?(?: [^>]*)?>)(.*?)(</figure>)', re.S)
 HEADING = re.compile(r"<h2\b[^>]*>(.*?)</h2>", re.S)
@@ -234,6 +236,11 @@ def dump(tag, body):
     return f'<div class="dump" aria-hidden="true">{"".join(cells)}</div>'
 
 
+def written_in(tag):
+    """The language of a figure with code."""
+    return code_colours.language(attribute(tag, "data-language"), attribute(tag, "data-file"))
+
+
 def source(tag, body):
     file, places, commit = (attribute(tag, f"data-{name}") for name in ("file", "lines", "commit"))
     if not file:
@@ -280,6 +287,8 @@ def fill(body):
         part = next((DRAW[name](tag, inside) for name in names.split() if name in DRAW), "")
         if part:
             inside = f"\n      <!-- drawn -->{part}<!-- /drawn -->{inside}"
+        if "code" in names.split():
+            inside = CODE.sub(lambda code: code[1] + code_colours.colour(code[2], written_in(tag)) + code[3], inside)
         if "lines" in names.split():
             inside = re.sub(r"<table>.*?</table>", lambda table: f"<!-- drawn --><details><summary>The numbers</summary><!-- /drawn -->{table[0]}<!-- drawn --></details><!-- /drawn -->", inside, count=1, flags=re.S)
         return tag + inside + end
@@ -322,6 +331,12 @@ def broken(tag, names, inside):
             total, ends = total + len(row[1].split()), int(row[0], 0) + len(row[1].split())
         if total > 128:
             yield f"A figure “bytes” shows {total} bytes. Use at most 128"
+    if kind == "code" and not written_in(tag):
+        yield f"A figure “code” needs data-language: {', '.join(code_colours.KEYWORDS)}, or text for output and everything without colours"
+    if kind == "code" and len(CODE.findall(inside)) != 1:
+        yield "A figure “code” needs one <pre><code> … </code></pre>"
+    if kind == "code" and (odd := set(re.findall(r"</?(\w+)", code_colours.OURS.sub("", "".join(part[1] for part in CODE.findall(inside))))) - {"mark", "del", "ins", "i"}):
+        yield f"A figure “code” has <{'>, <'.join(sorted(odd))}> in its code. Use only <mark>, <del> and <ins>"
     if kind == "code" and ("<del>" in inside) != bool(attribute(tag, "data-before")):
         yield "A figure “code” with <del> needs data-before with the commit where those lines stood, and the other way round"
     if kind == "code" and re.search(r"\sdata-(file|lines|commit)=", tag):
@@ -411,6 +426,8 @@ def listing(stories):
 def problems(story, releases):
     """What is wrong with one story, apart from what every page has to keep to."""
     place, body = story.path, DRAWN.sub("", story.body)
+    if body.count("<pre") != sum(inside.count("<pre") for _, names, inside, _ in FIGURE.findall(body) if "code" in names.split()):
+        yield f"{place} has a <pre> outside a figure “code”, where nothing colours it"
     for name, given in (("title", story.name), ("description, the line below the headline", story.description), ("topic", story.topic), ("release", story.release)):
         if not given:
             yield f"{place} has no {name}"

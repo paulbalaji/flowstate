@@ -68,15 +68,15 @@
 <p>To get the weight of one random number along one axis, we take the difference between the values of <code>integral</code> at the edges of the pixel and divide by its width. <code>x</code> is the position in cells.</p>
 <figure class="code" data-file="Zig/grain.zig" data-lines="59-68" data-commit="1aee054925560ebaf1afa1b4fb736b35f6fdcbbc" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/1aee054925560ebaf1afa1b4fb736b35f6fdcbbc/Zig/grain.zig#L59-L68">Zig/grain.zig</a> <span>Lines 59 to 68</span></p><!-- /drawn -->
-<pre tabindex="0"><code>fn integral(layer: Layer, x: f64) f64 {
-    const start = @max(0, 0.5 - @abs(x));
-    const end = @max(0, 0.5 - @abs(x - 1));
-    return std.math.clamp(x, 0, 1) + 0.5 * layer.softness * (start * start - end * end) -
-<mark>        layer.reject * (std.math.clamp(x + 1, 0, 1) + std.math.clamp(x - 1, 0, 1));</mark>
+<pre tabindex="0"><code><span class="k">fn</span> <span class="f">integral</span>(layer: <span class="t">Layer</span>, x: <span class="t">f64</span>) <span class="t">f64</span> {
+    <span class="k">const</span> start = <span class="f">@max</span>(<span class="n">0</span>, <span class="n">0.5</span> - <span class="f">@abs</span>(x));
+    <span class="k">const</span> end = <span class="f">@max</span>(<span class="n">0</span>, <span class="n">0.5</span> - <span class="f">@abs</span>(x - <span class="n">1</span>));
+    <span class="k">return</span> std.math.clamp(x, <span class="n">0</span>, <span class="n">1</span>) + <span class="n">0.5</span> * layer.softness * (start * start - end * end) -
+<mark>        layer.reject * (std.math.clamp(x + <span class="n">1</span>, <span class="n">0</span>, <span class="n">1</span>) + std.math.clamp(x - <span class="n">1</span>, <span class="n">0</span>, <span class="n">1</span>));</mark>
 }
 
-fn tap(layer: Layer, a: f64, b: f64, i: f64) f32 {
-    return @floatCast((layer.integral(b - i) - layer.integral(a - i)) / (b - a));
+<span class="k">fn</span> <span class="f">tap</span>(layer: <span class="t">Layer</span>, a: <span class="t">f64</span>, b: <span class="t">f64</span>, i: <span class="t">f64</span>) <span class="t">f32</span> {
+    <span class="k">return</span> <span class="f">@floatCast</span>((layer.integral(b - i) - layer.integral(a - i)) / (b - a));
 }</code></pre>
 <figcaption>Before. A number counts +1 over its own cell and <code class="option">−reject</code> over the cell on either side. <code>a</code> and <code>b</code> are the edges of the pixel.</figcaption>
 </figure>
@@ -116,11 +116,11 @@ fn tap(layer: Layer, a: f64, b: f64, i: f64) f32 {
 <h2 id="subtract-after-both-passes">Subtract after both passes</h2>
 <figure class="code" data-file="Zig/grain.zig" data-lines="72-78" data-commit="fbbac1e31466d567f855d2e786e9a22fa7c62ed8" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fbbac1e31466d567f855d2e786e9a22fa7c62ed8/Zig/grain.zig#L72-L78">Zig/grain.zig</a> <span>Lines 72 to 78</span></p><!-- /drawn -->
-<pre tabindex="0"><code>fn tap(layer: Layer, a: f64, b: f64, i: f64) Weight {
-<mark>    const overlap = @max(0, @min(b, i + 2) - @max(a, i - 1));</mark>
-    return .{
-        @floatCast((layer.integral(b - i) - layer.integral(a - i)) / (b - a)),
-<mark>        @floatCast(layer.surround * overlap / (b - a)),</mark>
+<pre tabindex="0"><code><span class="k">fn</span> <span class="f">tap</span>(layer: <span class="t">Layer</span>, a: <span class="t">f64</span>, b: <span class="t">f64</span>, i: <span class="t">f64</span>) <span class="t">Weight</span> {
+<mark>    <span class="k">const</span> overlap = <span class="f">@max</span>(<span class="n">0</span>, <span class="f">@min</span>(b, i + <span class="n">2</span>) - <span class="f">@max</span>(a, i - <span class="n">1</span>));</mark>
+    <span class="k">return</span> .{
+        <span class="f">@floatCast</span>((layer.integral(b - i) - layer.integral(a - i)) / (b - a)),
+<mark>        <span class="f">@floatCast</span>(layer.surround * overlap / (b - a)),</mark>
     };
 }</code></pre>
 <figcaption>After. <code>Weight</code> is a vector of two floats. The second weight is a flat box three cells wide.</figcaption>
@@ -383,15 +383,15 @@ fn tap(layer: Layer, a: f64, b: f64, i: f64) f32 {
 <p>The live preview computes the field in a Metal kernel that mirrors the Zig code. To keep both sums in the same loop, <code>float</code> became <code>float2</code>.</p>
 <figure class="code" data-file="Zig/preview.metal" data-lines="1084-1093" data-commit="fbbac1e31466d567f855d2e786e9a22fa7c62ed8">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fbbac1e31466d567f855d2e786e9a22fa7c62ed8/Zig/preview.metal#L1084-L1093">Zig/preview.metal</a> <span>Lines 1084 to 1093</span></p><!-- /drawn -->
-<pre tabindex="0"><code>float grain(Span xs, Span ys, float2 whole, uint seed) {
-<mark>    float2 total = 0;</mark>
-    for (uint y = ys.first; y &lt;= ys.last; ++y) {
-        float2 row = 0;
-        for (uint x = xs.first; x &lt;= xs.last; ++x)
+<pre tabindex="0"><code><span class="t">float</span> <span class="f">grain</span>(<span class="t">Span</span> xs, <span class="t">Span</span> ys, <span class="t">float2</span> whole, <span class="t">uint</span> seed) {
+<mark>    <span class="t">float2</span> total = <span class="n">0</span>;</mark>
+    <span class="k">for</span> (<span class="t">uint</span> y = ys.first; y &lt;= ys.last; ++y) {
+        <span class="t">float2</span> row = <span class="n">0</span>;
+        <span class="k">for</span> (<span class="t">uint</span> x = xs.first; x &lt;= xs.last; ++x)
             row += weight(xs, x, whole) * noise(x, y, seed);
         total += row * weight(ys, y, whole);
     }
-<mark>    return total.x - total.y;</mark>
+<mark>    <span class="k">return</span> total.x - total.y;</mark>
 }</code></pre>
 <figcaption>Both products share one loop and one call to <code>noise</code> per cell. The table of end weights per row and column grew from 32 to 56 bytes for each field.</figcaption>
 </figure>

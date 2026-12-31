@@ -67,9 +67,9 @@
   <h2 id="wed-already-agreed-to-quit">We’d already agreed to quit</h2>
   <figure class="code" data-file="Sources/Flowstate/Projects.swift" data-lines="62-65" data-commit="037ce20bb234c1cc337fa7417d8dbdcc886977f5" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/037ce20bb234c1cc337fa7417d8dbdcc886977f5/Sources/Flowstate/Projects.swift#L62-L65">Sources/Flowstate/Projects.swift</a> <span>Lines 62 to 65</span></p><!-- /drawn -->
-<pre tabindex="0"><code>@objc private func willTerminate(_ notification: Notification) {
+<pre tabindex="0"><code><span class="k">@objc</span> <span class="k">private</span> <span class="k">func</span> <span class="f">willTerminate</span>(_ notification: <span class="t">Notification</span>) {
     <i>// A number typed without Return counts too, even if another app is in front.</i>
-    if let entry = library?.keyboard.entry { entry.window?.makeFirstResponder(nil) }
+    <span class="k">if</span> <span class="k">let</span> entry = library?.keyboard.entry { entry.window?.makeFirstResponder(<span class="k">nil</span>) }
 <mark>    _ = library?.keepEverything()</mark></code></pre>
 <figcaption>Before any fix. The marked line saves what’s pending and throws the answer away.</figcaption>
   </figure>
@@ -79,13 +79,13 @@
   <h2 id="whats-left-to-save-if-you-keep-the-app-open">What’s left to save if you keep the app open?</h2>
   <figure class="code" data-file="Sources/Flowstate/Quitting.swift" data-lines="65-82" data-commit="cc51600f86ba62b792cce804dbbefe881efa8979" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/cc51600f86ba62b792cce804dbbefe881efa8979/Sources/Flowstate/Quitting.swift#L65-L82">Sources/Flowstate/Quitting.swift</a> <span>Lines 65 to 82</span></p><!-- /drawn -->
-<pre tabindex="0"><code>guard let job = library.job, let work = library.unfinished, work.left &gt; 0 else {
-    defer { pending = nil }
-<mark>    return save(library) ? .terminateNow : .terminateCancel</mark>
+<pre tabindex="0"><code><span class="k">guard</span> <span class="k">let</span> job = library.job, <span class="k">let</span> work = library.unfinished, work.left &gt; <span class="n">0</span> <span class="k">else</span> {
+    <span class="k">defer</span> { pending = <span class="k">nil</span> }
+<mark>    <span class="k">return</span> save(library) ? .terminateNow : .terminateCancel</mark>
 }
 …
-private func save(_ library: Library) -&gt; Bool {
-    if library.keepEverything() { return true }</code></pre>
+<span class="k">private</span> <span class="k">func</span> <span class="f">save</span>(_ library: <span class="t">Library</span>) -&gt; <span class="t">Bool</span> {
+    <span class="k">if</span> library.keepEverything() { <span class="k">return</span> <span class="k">true</span> }</code></pre>
 <figcaption>The save moves into <code>applicationShouldTerminate</code>, where a failure can still cancel.</figcaption>
   </figure>
 <p>If <code>keepEverything()</code> fails, flowstate now shows “Couldn’t save the project”. Return chooses Keep Open. The other button is Quit Without Saving.</p>
@@ -93,24 +93,24 @@ private func save(_ library: Library) -&gt; Bool {
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="311-340" data-commit="dde29f7f4af68d251426e4e7e4ea2d052b80f70a" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dde29f7f4af68d251426e4e7e4ea2d052b80f70a/Sources/Flowstate/Library.swift#L311-L340">Sources/Flowstate/Library.swift</a> <span>Lines 311 to 340</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>/// Crops of photos that were left a moment ago.</i>
-@ObservationIgnored private var leftCrops = [(edits: Edits, photo: Photo.ID)]()
+<span class="k">@ObservationIgnored</span> <span class="k">private</span> <span class="k">var</span> leftCrops = [(edits: <span class="t">Edits</span>, photo: <span class="t">Photo</span>.<span class="t">ID</span>)]()
 …
-private func saveLeftCrops() -&gt; Bool {
-    while !leftCrops.isEmpty {
-        let crop = leftCrops[0]
-        guard save(crop.edits, to: crop.photo) else { return false }
+<span class="k">private</span> <span class="k">func</span> <span class="f">saveLeftCrops</span>() -&gt; <span class="t">Bool</span> {
+    <span class="k">while</span> !leftCrops.isEmpty {
+        <span class="k">let</span> crop = leftCrops[<span class="n">0</span>]
+        <span class="k">guard</span> save(crop.edits, to: crop.photo) <span class="k">else</span> { <span class="k">return</span> <span class="k">false</span> }
         leftCrops.removeFirst()
     }
-    return true
+    <span class="k">return</span> <span class="k">true</span>
 }
 …
-private func save(_ pending: Edits, to id: Photo.ID) -&gt; Bool {
-    guard let photo = photos.first(where: { $0.id == id }) else { return true }
-<mark>    var updated = photo.edits</mark>
+<span class="k">private</span> <span class="k">func</span> <span class="f">save</span>(_ pending: <span class="t">Edits</span>, to id: <span class="t">Photo</span>.<span class="t">ID</span>) -&gt; <span class="t">Bool</span> {
+    <span class="k">guard</span> <span class="k">let</span> photo = photos.first(where: { $0.id == id }) <span class="k">else</span> { <span class="k">return</span> <span class="k">true</span> }
+<mark>    <span class="k">var</span> updated = photo.edits</mark>
 <mark>    updated.apply(pending, groups: [.crop])</mark>
-    guard updated != photo.edits else { return true }
+    <span class="k">guard</span> updated != photo.edits <span class="k">else</span> { <span class="k">return</span> <span class="k">true</span> }
     commitGesture(photo, updated)
-    return error == nil
+    <span class="k">return</span> error == <span class="k">nil</span>
 }</code></pre>
 <figcaption>The queue after the first fix. An entry now stays until its save has worked.</figcaption>
   </figure>
@@ -152,23 +152,23 @@ private func save(_ pending: Edits, to id: Photo.ID) -&gt; Bool {
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/9d74e1b730f96bb566e2230c16032630c2327021/Sources/Flowstate/Library.swift#L348-L357">Sources/Flowstate/Library.swift</a> <span>Lines 348 to 357</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Keep the actual edits for each photo, including Auto Sync recipients.</i>
 <i>// A retry must not depend on the current collection, selection or tool.</i>
-@ObservationIgnored private var savingGesture = false
-<mark>private var waitingEdits = [Photo.ID: Edits]()</mark>
-var canRetryGesture: Bool { !waitingEdits.isEmpty }
+<span class="k">@ObservationIgnored</span> <span class="k">private</span> <span class="k">var</span> savingGesture = <span class="k">false</span>
+<mark><span class="k">private</span> <span class="k">var</span> waitingEdits = [<span class="t">Photo</span>.<span class="t">ID</span>: <span class="t">Edits</span>]()</mark>
+<span class="k">var</span> canRetryGesture: <span class="t">Bool</span> { !waitingEdits.isEmpty }
 
-private func supersedeWaitingEdit(on id: Photo.ID) {
-    guard !waitingEdits.isEmpty, waitingEdits.removeValue(forKey: id) != nil else { return }
-    if waitingEdits.isEmpty { error = nil }
+<span class="k">private</span> <span class="k">func</span> <span class="f">supersedeWaitingEdit</span>(on id: <span class="t">Photo</span>.<span class="t">ID</span>) {
+    <span class="k">guard</span> !waitingEdits.isEmpty, waitingEdits.removeValue(forKey: id) != <span class="k">nil</span> <span class="k">else</span> { <span class="k">return</span> }
+    <span class="k">if</span> waitingEdits.isEmpty { error = <span class="k">nil</span> }
 }</code></pre>
 <figcaption>Both retries replaced by one dictionary.</figcaption>
   </figure>
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1940-1966" data-commit="9d74e1b730f96bb566e2230c16032630c2327021" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/9d74e1b730f96bb566e2230c16032630c2327021/Sources/Flowstate/Library.swift#L1940-L1966">Sources/Flowstate/Library.swift</a> <span>Lines 1940 to 1966</span></p><!-- /drawn -->
 <pre tabindex="0"><code>        <i>// The new save wins, including Undo, even on a photo that is no longer visible.</i>
-<mark>        if photos[i].edits != p.edits { supersedeWaitingEdit(on: p.id) }</mark>
+<mark>        <span class="k">if</span> photos[i].edits != p.edits { supersedeWaitingEdit(on: p.id) }</mark>
 …
-    if savingGesture {
-        for photo in changed { waitingEdits[photo.id] = photo.edits }
+    <span class="k">if</span> savingGesture {
+        <span class="k">for</span> photo <span class="k">in</span> changed { waitingEdits[photo.id] = photo.edits }
     }</code></pre>
 <figcaption>Two places in the function every save goes through: where it has worked, and in its <code>catch</code>.</figcaption>
   </figure>

@@ -66,17 +66,17 @@
   <p>Move a slider in Develop and we render the edit into a texture. We draw that into a drawable, a buffer the system can put on screen, then ask Metal to present it. At which point can we take the previous picture down?</p>
   <figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="394-408" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/PhotoCanvas.swift#L394-L408">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 394 to 408</span></p><!-- /drawn -->
-<pre tabindex="0"><code>let shown: @MainActor @Sendable (Bool) -&gt; Void = { [weak self] visible in
-    guard let self, generation.withLock({ $0 == batch }), presented &lt; draw else { return }
-    if submission == draw { awaitingPresentation = nil }
-    guard visible else { retry(draw); return }
+<pre tabindex="0"><code><span class="k">let</span> shown: <span class="k">@MainActor</span> <span class="k">@Sendable</span> (<span class="t">Bool</span>) -&gt; <span class="t">Void</span> = { [<span class="k">weak</span> <span class="k">self</span>] visible <span class="k">in</span>
+    <span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, generation.withLock({ $0 == batch }), presented &lt; draw <span class="k">else</span> { <span class="k">return</span> }
+    <span class="k">if</span> submission == draw { awaitingPresentation = <span class="k">nil</span> }
+    <span class="k">guard</span> visible <span class="k">else</span> { retry(draw); <span class="k">return</span> }
 …
     presented = draw
     request.changed(.success((frame, sharp)))
 }
-drawable.addPresentedHandler { @Sendable result in
-<mark>    let visible = result.presentedTime &gt; 0</mark>
-    DispatchQueue.main.async { shown(visible) }
+drawable.addPresentedHandler { <span class="k">@Sendable</span> result <span class="k">in</span>
+<mark>    <span class="k">let</span> visible = result.presentedTime &gt; <span class="n">0</span></mark>
+    <span class="t">DispatchQueue</span>.main.async { shown(visible) }
 }</code></pre>
 <figcaption>How the canvas learns that a frame reached the screen. Only then does the rest of the view hear “success”.</figcaption>
   </figure>
@@ -85,14 +85,14 @@ drawable.addPresentedHandler { @Sendable result in
   <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="172-180" data-commit="c86e614d4b4bbb1a0d579dc07f8d850bf384843b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c86e614d4b4bbb1a0d579dc07f8d850bf384843b/Sources/Flowstate/FrameView.swift#L172-L180">Sources/Flowstate/FrameView.swift</a> <span>Lines 172 to 180</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Hold the saved picture above the canvas until the exact Fit is visible.</i>
-if broken == nil, failure == nil, !shown, zoom == 0, whole == nil, quick == nil {
-<mark>    if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) {</mark>
-        Image(thumbnail, scale: 1, label: Text(photo.name)).resizable().scaledToFit().accessibilityHidden(true)
-            .allowsHitTesting(false)
-            .zIndex(opening == nil ? 0 : 1)
+<span class="k">if</span> broken == <span class="k">nil</span>, failure == <span class="k">nil</span>, !shown, zoom == <span class="n">0</span>, whole == <span class="k">nil</span>, quick == <span class="k">nil</span> {
+<mark>    <span class="k">if</span> <span class="k">let</span> thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: <span class="n">640</span>) {</mark>
+        <span class="t">Image</span>(thumbnail, scale: <span class="n">1</span>, label: <span class="t">Text</span>(photo.name)).resizable().scaledToFit().accessibilityHidden(<span class="k">true</span>)
+            .allowsHitTesting(<span class="k">false</span>)
+            .zIndex(opening == <span class="k">nil</span> ? <span class="n">0</span> : <span class="n">1</span>)
             .transition(.asymmetric(insertion: .identity, removal: .opacity))
-    } else {
-        Color.clear.overlay { if loading &amp;&amp; !previewing { ProgressView().controlSize(.small) } }</code></pre>
+    } <span class="k">else</span> {
+        <span class="t">Color</span>.clear.overlay { <span class="k">if</span> loading &amp;&amp; !previewing { <span class="t">ProgressView</span>().controlSize(.small) } }</code></pre>
 <figcaption>The candidate. <code>shown</code> becomes true on the “success” above.</figcaption>
   </figure>
   <p>Look at what we ask <code>cachedPreview(photo, edge: 640)</code> for during a drag. We want a saved preview with the edit you’re in the middle of making. There isn’t one. In a visible window the drawable can be presented within a frame or two and <code>shown</code> takes that branch away. With the window covered, <code>shown</code> can stay false. The lookup fails and the <code>else</code> puts up a spinner in an empty view. We saw this on 3 of 24 covered drags, so covering the window alone wasn’t enough to trigger it every time.</p>
@@ -123,13 +123,13 @@ if broken == nil, failure == nil, !shown, zoom == 0, whole == nil, quick == nil 
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/FrameView.swift#L174-L188">Sources/Flowstate/FrameView.swift</a> <span>Lines 174 to 188</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// The next slider sample has no matching thumbnail. A covered window</i>
 <i>// can wait indefinitely for Metal to present its first drawable.</i>
-<mark>if let thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: 640) ?? placeholder {</mark>
-    Image(thumbnail, scale: 1, label: Text(photo.name)).resizable().scaledToFit().accessibilityHidden(true)
-        .allowsHitTesting(false)
+<mark><span class="k">if</span> <span class="k">let</span> thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: <span class="n">640</span>) ?? placeholder {</mark>
+    <span class="t">Image</span>(thumbnail, scale: <span class="n">1</span>, label: <span class="t">Text</span>(photo.name)).resizable().scaledToFit().accessibilityHidden(<span class="k">true</span>)
+        .allowsHitTesting(<span class="k">false</span>)
 <mark>        .onAppear { placeholder = thumbnail }</mark>
 …
             <i>// No saved preview either. Use the finished pixels once, until presentation.</i>
-            placeholder = try? display.frame?.picture.image()</code></pre>
+            placeholder = <span class="k">try</span>? display.frame?.picture.image()</code></pre>
 <figcaption>The fix for the first fault. The last picture that was on top stays there until something better has been presented.</figcaption>
   </figure>
   <p>In both cases we wanted to keep the picture until its replacement was presented. The drag uses the <code>placeholder</code> above. For the refresh we took the revision out of the view’s identity, so the canvas can redraw in place with its last frame still up.</p>
@@ -230,10 +230,10 @@ if broken == nil, failure == nil, !shown, zoom == 0, whole == nil, quick == nil 
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/PhotoCanvas.swift#L425-L432">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 425 to 432</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// A dropped drawable normally reports a zero time. If Metal never calls</i>
 <i>// back, the last slider sample has no later draw to take its place.</i>
-DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-    guard let self, submission == draw, awaitingPresentation == draw, generation.withLock({ $0 == batch }),
-<mark>          rendering == nil, window?.occlusionState.contains(.visible) == true else { return }</mark>
-    Logger().notice("No presentation after one second. Retrying the prepared photo.")
+<span class="t">DispatchQueue</span>.main.asyncAfter(deadline: .now() + <span class="n">1</span>) { [<span class="k">weak</span> <span class="k">self</span>] <span class="k">in</span>
+    <span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, submission == draw, awaitingPresentation == draw, generation.withLock({ $0 == batch }),
+<mark>          rendering == <span class="k">nil</span>, window?.occlusionState.contains(.visible) == <span class="k">true</span> <span class="k">else</span> { <span class="k">return</span> }</mark>
+    <span class="t">Logger</span>().notice(<span class="s">"No presentation after one second. Retrying the prepared photo."</span>)
     retry(draw)
 }</code></pre>
 <figcaption>A watchdog for the callback. It only fires for a window the system says is visible.</figcaption>
@@ -249,9 +249,9 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/89451e2192760c61a4e0473c8bd3f304b4892067/Sources/Flowstate/FrameView.swift#L151-L156">Sources/Flowstate/FrameView.swift</a> <span>Lines 151 to 156</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Only a preview of this photo's current edits may cover its canvas.</i>
 <i>// A hidden window can finish rendering without ever presenting a drawable.</i>
-private var opening: (image: CGImage, size: CGSize)? {
-<mark>    guard let savedOpening, savedOpening.edits == photo.edits else { return nil }</mark>
-    return savedOpening.preview
+<span class="k">private</span> <span class="k">var</span> opening: (image: <span class="t">CGImage</span>, size: <span class="t">CGSize</span>)? {
+<mark>    <span class="k">guard</span> <span class="k">let</span> savedOpening, savedOpening.edits == photo.edits <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }</mark>
+    <span class="k">return</span> savedOpening.preview
 }</code></pre>
 <figcaption>0.13.0. The first fix said when a picture may leave. This one says which picture may stay.</figcaption>
   </figure>

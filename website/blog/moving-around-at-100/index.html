@@ -70,17 +70,17 @@
 <pre tabindex="0"><code><i>// A pyramid or surround map depends on the whole scene. A pan</i>
 <i>// can reuse that work up to the first finite detail filter.</i>
 <i>// The 64 by 64 noise sample would exceed a tiny original.</i>
-const whole_noise = denoise and (s.texture != 0 or @max(size[0], size[1]) &lt; 64);
-<mark>if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or s.glow.on() or whole_noise) {</mark></code></pre>
+<span class="k">const</span> whole_noise = denoise <span class="k">and</span> (s.texture != <span class="n">0</span> <span class="k">or</span> <span class="f">@max</span>(size[<span class="n">0</span>], size[<span class="n">1</span>]) &lt; <span class="n">64</span>);
+<mark><span class="k">if</span> (s.highlights != <span class="n">0</span> <span class="k">or</span> s.shadows != <span class="n">0</span> <span class="k">or</span> s.clarity != <span class="n">0</span> <span class="k">or</span> s.dehaze != <span class="n">0</span> <span class="k">or</span> s.glow.on() <span class="k">or</span> whole_noise) {</mark></code></pre>
 <figcaption>The test for “this edit needs the whole scene”. We may already have the maps we need.</figcaption>
 </figure>
 <p>The filters that follow read a fixed number of neighbours. For those we can get away with a border around the view.</p>
 <figure class="code" data-file="Zig/region.zig" data-lines="396-400" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Zig/region.zig#L396-L400">Zig/region.zig</a> <span>Lines 396 to 400</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Maximum native filter supports, in application order.</i>
-pub fn support(s: d.Settings) usize {
-    return @as(usize, if (s.texture != 0) @import("texture.zig").radius else 0) + @as(usize, if (s.chroma != 0) 43 else 0) +
-        @as(usize, if (s.luminance != 0) 6 else 0) + @as(usize, if (s.sharpen != 0) 6 else 0);
+<span class="k">pub</span> <span class="k">fn</span> <span class="f">support</span>(s: d.<span class="t">Settings</span>) <span class="t">usize</span> {
+    <span class="k">return</span> <span class="f">@as</span>(<span class="t">usize</span>, <span class="k">if</span> (s.texture != <span class="n">0</span>) <span class="f">@import</span>(<span class="s">"texture.zig"</span>).radius <span class="k">else</span> <span class="n">0</span>) + <span class="f">@as</span>(<span class="t">usize</span>, <span class="k">if</span> (s.chroma != <span class="n">0</span>) <span class="n">43</span> <span class="k">else</span> <span class="n">0</span>) +
+        <span class="f">@as</span>(<span class="t">usize</span>, <span class="k">if</span> (s.luminance != <span class="n">0</span>) <span class="n">6</span> <span class="k">else</span> <span class="n">0</span>) + <span class="f">@as</span>(<span class="t">usize</span>, <span class="k">if</span> (s.sharpen != <span class="n">0</span>) <span class="n">6</span> <span class="k">else</span> <span class="n">0</span>);
 }</code></pre>
 <figcaption>Pixels of border per filter: 21 for Texture, 43 for colour noise, 6 for luminance noise, 6 for sharpening. They add up because each filter reads the output of the one before.</figcaption>
 </figure>
@@ -91,19 +91,19 @@ pub fn support(s: d.Settings) usize {
 <p>Give that area a quarter of the photo’s pixels and on the Q3 we’re keeping 15.1 megapixels at 12 bytes each, or 181 MB. Here’s how we choose the shape.</p>
 <figure class="code" data-file="Zig/region.zig" data-lines="123-141" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Zig/region.zig#L123-L141">Zig/region.zig</a> <span>Lines 123 to 141</span></p><!-- /drawn -->
-<pre tabindex="0"><code>fn nearby(size: Size, r: Rect, local: bool) ?Rect {
-<mark>    const budget = size[0] * size[1] / 4;</mark>
-    if (r.width * r.height &gt;= budget) return null;
+<pre tabindex="0"><code><span class="k">fn</span> <span class="f">nearby</span>(size: <span class="t">Size</span>, r: <span class="t">Rect</span>, local: <span class="t">bool</span>) ?<span class="t">Rect</span> {
+<mark>    <span class="k">const</span> budget = size[<span class="n">0</span>] * size[<span class="n">1</span>] / <span class="n">4</span>;</mark>
+    <span class="k">if</span> (r.width * r.height &gt;= budget) <span class="k">return</span> <span class="k">null</span>;
     …
-    const next = r.expanded(size, @min(r.width, r.height) / 2);
-    if (local and next.width * next.height &lt;= budget) return next;
+    <span class="k">const</span> next = r.expanded(size, <span class="f">@min</span>(r.width, r.height) / <span class="n">2</span>);
+    <span class="k">if</span> (local <span class="k">and</span> next.width * next.height &lt;= budget) <span class="k">return</span> next;
     <i>// Leave space to pan horizontally even on a wide display. Shift</i>
     <i>// unused margin back into the picture when close to an edge.</i>
-    const w = @min(size[0], @max(size[0] / 2, 2 * r.width), budget / r.height);
-    const h = @min(size[1], budget / w);
-    return .{
-        .x = @min(size[0] - w, r.x -| ((w - r.width) / 2)),
-        .y = @min(size[1] - h, r.y -| ((h - r.height) / 2)),
+    <span class="k">const</span> w = <span class="f">@min</span>(size[<span class="n">0</span>], <span class="f">@max</span>(size[<span class="n">0</span>] / <span class="n">2</span>, <span class="n">2</span> * r.width), budget / r.height);
+    <span class="k">const</span> h = <span class="f">@min</span>(size[<span class="n">1</span>], budget / w);
+    <span class="k">return</span> .{
+        .x = <span class="f">@min</span>(size[<span class="n">0</span>] - w, r.x -| ((w - r.width) / <span class="n">2</span>)),
+        .y = <span class="f">@min</span>(size[<span class="n">1</span>] - h, r.y -| ((h - r.height) / <span class="n">2</span>)),
         .width = w,
         .height = h,
     };
@@ -171,7 +171,7 @@ pub fn support(s: d.Settings) usize {
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d2243daee55b5ac841ccd7098125b05151027cf3/Sources/Grain/Engine.swift#L298-L300">Sources/Grain/Engine.swift</a> <span>Lines 298 to 300</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Unmapping a large section on the detail queue delays live edits.</i>
 <i>// Drop its key now and free the pixels at the next settled request.</i>
-<mark>package func invalidatePan() { pan?.id = nil }</mark></code></pre>
+<mark><span class="k">package</span> <span class="k">func</span> <span class="f">invalidatePan</span>() { pan?.id = <span class="k">nil</span> }</mark></code></pre>
 <figcaption>The second version. When an edit begins, the kept area loses the photo it belongs to and nothing else happens.</figcaption>
 </figure>
 <p>So we tried marking the pixels unusable straight away and hanging on to the memory through the drag. The next settled detail request releases it. Only then do we fill a new area, and only for the current photo without masks.</p>

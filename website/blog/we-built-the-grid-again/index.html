@@ -67,16 +67,16 @@
 <h2 id="how-grid-draws">How Grid draws</h2>
 <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="881-901" data-commit="f0154b6dfd365863b75f9110586a2d7e2f2bc673" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f0154b6dfd365863b75f9110586a2d7e2f2bc673/Sources/Flowstate/App.swift#L881-L901">Sources/Flowstate/App.swift</a> <span>Lines 881 to 901</span></p><!-- /drawn -->
-<pre tabindex="0"><code>ScrollViewReader { proxy in
-    ScrollView {
+<pre tabindex="0"><code><span class="t">ScrollViewReader</span> { proxy <span class="k">in</span>
+    <span class="t">ScrollView</span> {
         <i>// Looking up a distant row must not ask every preceding photo for its identity.</i>
-<mark>        LazyVStack(alignment: .leading, spacing: grid.gap) {</mark>
-            ForEach(0..&lt;rows, id: \.self) { row in
-                let start = row * grid.columns
-                HStack(spacing: grid.gap) {
+<mark>        <span class="t">LazyVStack</span>(alignment: .leading, spacing: grid.gap) {</mark>
+            <span class="t">ForEach</span>(<span class="n">0</span>..&lt;rows, id: \.self) { row <span class="k">in</span>
+                <span class="k">let</span> start = row * grid.columns
+                <span class="t">HStack</span>(spacing: grid.gap) {
                     <i>// Reuse the cells when filtering. Each thumbnail keys its work by photo.</i>
-                    ForEach(start..&lt;min(start + grid.columns, items.count), id: \.self) { index in
-                        let item = items[index]
+                    <span class="t">ForEach</span>(start..&lt;min(start + grid.columns, items.count), id: \.self) { index <span class="k">in</span>
+                        <span class="k">let</span> item = items[index]
                         …
                             interactiveTile(item) { tile(item, grid: grid) } count: { gridCount(item, grid: grid) }
                                 .frame(width: grid.cell)
@@ -106,26 +106,26 @@
 </figure>
 <p>The last row leaves the filmstrip and panels in place and takes 6.51 ms. That gives Grid about 3 ms of the original 9.59. To reach 8.3 ms we’d have to find 1.3 of those 3 while still moving a selection frame and scrolling.</p>
 <h2 id="what-did-we-actually-replace">What did we actually replace?</h2>
-<figure class="code" data-long>
-<pre tabindex="0"><code>final class Viewport: NSScrollView {
-    var cells = [Int:NSHostingView&lt;AnyView&gt;]()
+<figure class="code" data-language="swift" data-long>
+<pre tabindex="0"><code><span class="k">final</span> <span class="k">class</span> <span class="t">Viewport</span>: <span class="t">NSScrollView</span> {
+    <span class="k">var</span> cells = [<span class="t">Int</span>:<span class="t">NSHostingView</span>&lt;<span class="t">AnyView</span>&gt;]()
     …
-    func fill() {
-        guard let a = config else { return }
-        let g = a.grid, cols = g.columns, stride = …
-        let first = max(0,Int((contentView.bounds.minY-g.inset)/stride)-1)*cols
-        let end = min(a.items.count,(Int((contentView.bounds.maxY-g.inset)/stride)+2)*cols)
-        guard end &gt; first else { return }
-        let span = first..&lt;end
-<mark>        for i in cells.keys where !span.contains(i) { cells.removeValue(forKey:i)?.removeFromSuperview() }</mark>
-        for i in span where cells[i] == nil {
-            let cell = NSHostingView(rootView:content(i,a))
+    <span class="k">func</span> <span class="f">fill</span>() {
+        <span class="k">guard</span> <span class="k">let</span> a = config <span class="k">else</span> { <span class="k">return</span> }
+        <span class="k">let</span> g = a.grid, cols = g.columns, stride = …
+        <span class="k">let</span> first = max(<span class="n">0</span>,<span class="t">Int</span>((contentView.bounds.minY-g.inset)/stride)-<span class="n">1</span>)*cols
+        <span class="k">let</span> end = min(a.items.count,(<span class="t">Int</span>((contentView.bounds.maxY-g.inset)/stride)+<span class="n">2</span>)*cols)
+        <span class="k">guard</span> end &gt; first <span class="k">else</span> { <span class="k">return</span> }
+        <span class="k">let</span> span = first..&lt;end
+<mark>        <span class="k">for</span> i <span class="k">in</span> cells.keys <span class="k">where</span> !span.contains(i) { cells.removeValue(forKey:i)?.removeFromSuperview() }</mark>
+        <span class="k">for</span> i <span class="k">in</span> span <span class="k">where</span> cells[i] == <span class="k">nil</span> {
+            <span class="k">let</span> cell = <span class="t">NSHostingView</span>(rootView:content(i,a))
             cell.sizingOptions = []
-            cell.frame = NSRect(x:g.inset+CGFloat(i%cols)*(g.cell+g.gap),y:g.inset+CGFloat(i/cols)*stride, …)
+            cell.frame = <span class="t">NSRect</span>(x:g.inset+<span class="t">CGFloat</span>(i%cols)*(g.cell+g.gap),y:g.inset+<span class="t">CGFloat</span>(i/cols)*stride, …)
             page.addSubview(cell); cells[i] = cell
         }
     }
-    override func reflectScrolledClipView(_ c: NSClipView) { super.reflectScrolledClipView(c);fill() }
+    <span class="k">override</span> <span class="k">func</span> <span class="f">reflectScrolledClipView</span>(_ c: <span class="t">NSClipView</span>) { <span class="k">super</span>.reflectScrolledClipView(c);fill() }
     …
 }</code></pre>
 <figcaption>From the unreleased AppKit prototype, shortened.</figcaption>

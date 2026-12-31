@@ -67,13 +67,13 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/606fbfe4c31e08621692ae0aab5a7c146877168c/Sources/Grain/Imaging.swift#L783-L792">Sources/Grain/Imaging.swift</a> <span>Lines 783 to 792</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// A separate embedded thumbnail can survive a truncated main scan.</i>
 <i>// Validate that scan at one eighth size. Develop keeps full pixels.</i>
-static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -&gt; CGImage {
-<mark>    let options = [kCGImageSourceShouldCacheImmediately: true, kCGImageSourceSubsampleFactor: subsample] as CFDictionary</mark>
-    guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
-          CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
-        throw Failure("The JPEG is damaged or incomplete.")
+<span class="k">static</span> <span class="k">func</span> <span class="f">checkedJPEG</span>(_ source: <span class="t">CGImageSource</span>, subsample: <span class="t">Int</span>) <span class="k">throws</span> -&gt; <span class="t">CGImage</span> {
+<mark>    <span class="k">let</span> options = [kCGImageSourceShouldCacheImmediately: <span class="k">true</span>, kCGImageSourceSubsampleFactor: subsample] <span class="k">as</span> <span class="t">CFDictionary</span></mark>
+    <span class="k">guard</span> <span class="k">let</span> image = CGImageSourceCreateImageAtIndex(source, <span class="n">0</span>, options),
+          CGImageSourceGetStatusAtIndex(source, <span class="n">0</span>) == .statusComplete <span class="k">else</span> {
+        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"The JPEG is damaged or incomplete."</span>)
     }
-    return image
+    <span class="k">return</span> image
 }</code></pre>
 <figcaption>Before. “Immediately” means: decode now, inside this call, so that the status afterwards speaks about the whole scan.</figcaption>
 </figure>
@@ -94,17 +94,17 @@ static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -&gt; CG
 <p>That was our best explanation when we made the change. With six callers, eager decoding kept about one core busy and lazy decoding kept nearly all six busy.</p>
 <figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="785-796" data-commit="1140f0351ba204273db66f6e8249b73cfc351318" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/1140f0351ba204273db66f6e8249b73cfc351318/Sources/Grain/Imaging.swift#L785-L796">Sources/Grain/Imaging.swift</a> <span>Lines 785 to 796</span></p><!-- /drawn -->
-<pre tabindex="0"><code>static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -&gt; CGImage {
+<pre tabindex="0"><code><span class="k">static</span> <span class="k">func</span> <span class="f">checkedJPEG</span>(_ source: <span class="t">CGImageSource</span>, subsample: <span class="t">Int</span>) <span class="k">throws</span> -&gt; <span class="t">CGImage</span> {
     <i>// Request the small scan lazily. Reading its pixels here lets</i>
     <i>// several Grid readers decode at once. Check status only afterwards.</i>
-<mark>    let options = [kCGImageSourceShouldCacheImmediately: subsample == 1,</mark>
-                   kCGImageSourceSubsampleFactor: subsample] as CFDictionary
-    guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
-<mark>          subsample == 1 || image.dataProvider?.data != nil,</mark>
-          CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
-        throw Failure("The JPEG is damaged or incomplete.")
+<mark>    <span class="k">let</span> options = [kCGImageSourceShouldCacheImmediately: subsample == <span class="n">1</span>,</mark>
+                   kCGImageSourceSubsampleFactor: subsample] <span class="k">as</span> <span class="t">CFDictionary</span>
+    <span class="k">guard</span> <span class="k">let</span> image = CGImageSourceCreateImageAtIndex(source, <span class="n">0</span>, options),
+<mark>          subsample == <span class="n">1</span> || image.dataProvider?.data != <span class="k">nil</span>,</mark>
+          CGImageSourceGetStatusAtIndex(source, <span class="n">0</span>) == .statusComplete <span class="k">else</span> {
+        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"The JPEG is damaged or incomplete."</span>)
     }
-    return image
+    <span class="k">return</span> image
 }</code></pre>
 <figcaption>After. The order inside the <code>guard</code> matters: the status is asked for once the pixels have been read. Before that, we can’t rely on the scan having run. Full-size decodes for Develop and Export (<code>subsample == 1</code>) stay as they were.</figcaption>
 </figure>
@@ -142,7 +142,7 @@ static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -&gt; CG
 <h2 id="since-then-31-december-12-40-utc">Since then, 31 December, 12:40 UTC</h2>
 <p>Five hours after 0.14.0 we repeated the comparison on pictures anyone can generate. That’s where the queue name in the <code>sample</code> output and the four-way comparison below come from.</p>
 <p>The input was 24 JPEGs of 6,000 by 4,000 pixels, 210 MB in all, made from gradients, blocks and noise with a fixed seed at quality 0.8. Here’s a 3-second <code>sample</code> of the old call on six threads on macOS 27.3.1.</p>
-<figure class="code" data-long>
+<figure class="code" data-language="text" data-long>
 <pre tabindex="0"><code><mark>1674 Thread_&lt;multiple&gt;  DispatchQueue_39: CacheImmediatelyQueue  (serial)</mark>
   1674 CGImageSourceCreateImageAtIndexEx  (in ImageIO)
     1674 IIOImageSource::createImageAtIndex(…)  (in ImageIO)
