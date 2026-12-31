@@ -73,7 +73,7 @@ pub export fn sg_masks_json(ptr: ?*m.Set, len: ?*usize) ?[*]const u8 {
 }
 
 /// A frame with Noise belongs to these masks and to no others.
-pub export fn sg_masks_noise(ptr: ?*const m.Set) u64 {
+pub export fn sg_masks_noise(ptr: ?*const m.Set, amount: f32) u64 {
     const set = ptr orelse return 0;
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
@@ -81,7 +81,8 @@ pub export fn sg_masks_noise(ptr: ?*const m.Set) u64 {
     var any = false;
     for (set.masks) |mask| {
         if (!mask.active() or mask.edits.noise == 0) continue;
-        any = true;
+        // A mask can take away only what the photo or another mask adds.
+        any = any or amount > 0 or mask.edits.noise > 0;
         var only = mask;
         only.id = "";
         only.name = "";

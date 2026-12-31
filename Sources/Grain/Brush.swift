@@ -347,7 +347,7 @@ extension Imaging {
             session = try BrushSession(photo, guide: source, target: target)
             // Paint with Noise changes the camera frame with every dab. Nothing
             // but the paint itself says so, and each dab starts from the original.
-            let local = photo.edits.masks.map { $0.noise != 0 } == true
+            let local = photo.edits.masksNoise != 0
             if local { try camera.prepareCleaned(photo.edits, data: data) }
             let repaired = try local ? nil : camera.applying(photo.edits, .init(data: data))
             session.draw = { edits, set, edge in

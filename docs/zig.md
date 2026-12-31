@@ -73,6 +73,8 @@ Version 9 covers the Nikon, Canon and Fujifilm readers and Bayer colour reconstr
 
 Version 10 rebuilds the colour of clipped highlights. A project can’t tell offline whether anything in a photo clipped, so the list is the same as for version 9.
 
+Version 11 moves Noise onto the mosaic. It lists Bayer photos where the photo or a mask adds Noise. A mask that could only take Noise away changes nothing.
+
 ### Saved previews
 
 `PreviewKey` names a preview by the hash of the original, the rendering version, the kind of source and the edits. Edits at their defaults don't count, so **add a new group of settings to `PreviewKey.defaults`**. The grid saves a quicker picture of a noisy RAW as `quick_`, because the exact one takes up to ten times as long.

@@ -315,6 +315,13 @@ extension Checks {
         add(9, raw, "lower Exposure", true) { $0.exposure = -1 }
         add(9, jpeg, "no edits", false)
         add(9, jpeg, "lower Exposure", false) { $0.exposure = -1 }
+        // Only saved by a build between two releases.
+        add(10, raw, "Noise", true, finish([\.luminance: 10]))
+        add(10, raw, "Noise in a mask", true, mask(#""noise":30"#))
+        add(10, raw, "a mask that could only take Noise away", false, mask(#""noise":-30"#))
+        add(10, raw, "Colour Noise", false, finish([\.chroma: 100]))
+        add(10, raw, "Exposure in a mask", false, mask(#""exposure":1"#))
+        add(10, jpeg, "Noise", false, finish([\.luminance: 10]))
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")

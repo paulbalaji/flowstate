@@ -15,10 +15,10 @@ package struct MaskRecord: Codable, Hashable, Sendable {
         return withExtendedLifetime(set) { sg_masks_active(set.handle) }
     }
 
-    /// Zero without a mask that uses Noise. Two records with the same value need the same camera frame.
-    var noise: UInt64 {
+    /// Zero if the masks leave the photo's own Noise as it is. Two records with the same value need the same camera frame.
+    func noise(over amount: Double) -> UInt64 {
         guard brushFailure == nil, let set = try? MaskSet(self), !set.newer else { return 0 }
-        let key = withExtendedLifetime(set) { sg_masks_noise(set.handle) }
+        let key = withExtendedLifetime(set) { sg_masks_noise(set.handle, Float(amount)) }
         // Paint that is found again changes no word of the record.
         return key != 0 && incomplete ? ~key : key
     }

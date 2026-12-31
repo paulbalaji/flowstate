@@ -53,7 +53,9 @@ package struct Rendering: Codable, Hashable, Sendable {
         { photo, _ in photo.isRaw && photo.format != "RAF" },
         // 10, in 0.16.0. Clipped colours are rebuilt on every Bayer mosaic.
         // A project cannot tell offline whether anything in a photo clipped.
-        { photo, _ in photo.isRaw && photo.format != "RAF" }
+        { photo, _ in photo.isRaw && photo.format != "RAF" },
+        // 11, in 0.16.0. Noise works on the mosaic, before the profile.
+        { photo, _ in photo.isRaw && photo.format != "RAF" && photo.edits.cameraNoise.mixed }
     ]
 
     /// Whether to list the photo in After update.

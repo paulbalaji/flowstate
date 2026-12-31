@@ -39,12 +39,15 @@ extension Checks {
             next.edits.masks = MaskRecord(json: #"{"version":1,"masks":[\#(list.joined(separator: ","))]}"#)
             return next
         }
+        var turned = set(15, [(0.4, 0.6, 50)])
+        turned.edits.framing = CropFraming(rect: [0.1, 0.1, 0.9, 0.9], angle: 7)
         let steps: [(String, Photo)] = [
             ("no Noise", set(0)), ("the first step", set(40)), ("a mask", set(40, [(0.4, 0.5, 50)])),
             ("a moved mask", set(40, [(0.42, 0.52, 50)])), ("a second mask that takes Noise away", set(40, [(0.42, 0.52, 50), (0.45, 0.6, -80)])),
             ("moving that one", set(40, [(0.42, 0.52, 50), (0.35, 0.5, -80)])), ("Colour Noise", set(40, chroma: 60, [(0.42, 0.52, 50), (0.35, 0.5, -80)])),
             ("Undo", set(40)), ("a mask alone", set(0, [(0.4, 0.5, 70)])), ("Reset", set(0)), ("Redo", set(75)),
-            ("Noise 1", set(1)), ("Noise 15", set(15)), ("a hard mask edge", set(15, [(0.4999, 0.5001, 60)]))
+            ("Noise 1", set(1)), ("Noise 15", set(15)), ("a hard mask edge", set(15, [(0.4999, 0.5001, 60)])),
+            ("a turned crop", turned)
         ]
         // Where the masks end, and far from the edges of the photo.
         let rect = CGRect(x: 2500, y: 1500, width: 480, height: 320)
@@ -66,6 +69,11 @@ extension Checks {
             // The profile corrects reduced pixels for the spread of the whole photo's
             // noise. A drag knows it without the masks. At rest it is measured.
             try expect(drag.most <= (photo.edits.masks == nil ? 3 : 12) && drag.mean < (photo.edits.masks == nil ? 0.1 : 2), "Fit follows \(name) during a drag (\(drag))")
+            // The filter after the profile must not run again on the same frame.
+            guard let reduced = live.engine.frame(photo) else { throw Failure("No camera frame with \(name)") }
+            let plain = try CanvasFrame(renderer: fit.renderer, context: fit.context, image: CIImage(cgImage: live.develop(reduced, edits: photo.edits, edge: 2048)))
+            let once = far(try await pixels(plain), try await pixels(fit))
+            try expect(once.most <= 2, "Fit reduces noise once with \(name) (\(once))")
             guard let settled = try await live.settledCanvas(photo, over: fit, main: true),
                   let expected = try await fresh.settledCanvas(photo, over: first, main: true) else { throw Failure("Missing settled Fit") }
             let rest = try await pixels(settled)
@@ -91,6 +99,29 @@ extension Checks {
             let export = far(try await pixels(file), native)
             try expect(export.most <= 1, "the exported file has \(name) (\(export))")
         }
+
+        // Copies next to each other share the original, not each other's Noise.
+        var copies = [set(0), set(60), set(60, [(0.4, 0.5, 40)]), set(60, [(0.4, 0.5, 40)]), set(0)]
+        for i in copies.indices.dropFirst() {
+            var copy = photo.copyVersion()
+            copy.edits = copies[i].edits
+            copies[i] = copy
+        }
+        func export(_ photos: [Photo], _ name: String) async throws -> [Data] {
+            let target = folder.appending(path: name), engine = try start()
+            try files.createDirectory(at: target, withIntermediateDirectories: false)
+            let reports = try await engine.export(engine.prepareExport(photos, project: copies, folder: target, options: ExportOptions()))
+            return try reports.map { report in
+                guard let file = report.written.first else { throw Failure("No file from \(name)") }
+                return try Data(contentsOf: file)
+            }
+        }
+        var single = [Data]()
+        for (index, copy) in copies.enumerated() { single += try await export([copy], "Alone \(index)") }
+        let together = try await export(copies, "Together"), reversed = try await export(copies.reversed(), "Reversed")
+        try expect(together == single && reversed == single.reversed(),
+                   "copies with and without Noise export the same together, in either order, and one by one")
+        try expect(Set(single).count == 3, "copies with other Noise are other files")
 
         // Texture and Clarity read the finished frame. Noise keeps moving under them,
         // and Clarity reads the whole photo again at rest.

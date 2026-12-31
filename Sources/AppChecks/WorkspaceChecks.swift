@@ -463,6 +463,7 @@ private let longerChecks = [
     check("Mask names survive alerts and a late field never steals the keyboard") { try checkMaskFocus(root) }
     check("Fit and Navigator keep the photo during a mask drag") { try checkCanvasDuringDrag(root); return true }
     check("Exposure after stepping to a RAW appears above its saved preview") { try checkOpeningEdit(root) }
+    check("Noise on a RAW follows its slider, Undo and a missing original") { try checkNoise(root) }
     try checkReleasedFit(root, check)
     check("panels and tabs outlive Crop and folding, and VoiceOver reaches the eye") { try checkPanelMemory(root) }
     check("small targets reach into the empty space around them") { try checkTargets() }

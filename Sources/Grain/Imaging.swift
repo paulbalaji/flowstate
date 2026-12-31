@@ -1370,7 +1370,7 @@ package actor Imaging {
             }
             if photo.isRaw {
                 // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
-                if edge == 640, !geometryOnly, let masks = edits.masks, masks.changesExposure() || masks.noise != 0 {
+                if edge == 640, !geometryOnly, let masks = edits.masks, masks.changesExposure() || edits.masksNoise != 0 {
                     if let frame = prepared ?? engine.frame(photo) { return try develop(frame, edits: edits, edge: edge) }
                     if let stamp = try? await photo.askStamp(), !stamp.placeholder {
                         return try develop(await tileOriginal(photo).repaired(edits.repairs), edits: edits, edge: edge)

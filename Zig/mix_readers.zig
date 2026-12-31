@@ -259,15 +259,18 @@ test "a mask's Noise has its own key" {
     weaker.amount = 50;
     var none = base;
     none.edits.noise = 0;
-    var keys: [5]u64 = undefined;
-    for (&keys, [_]masks.Mask{ base, other, moved, weaker, none }) |*key, mask| {
+    var less = base;
+    less.edits.noise = -40;
+    var keys: [6]u64 = undefined;
+    for (&keys, [_]masks.Mask{ base, other, moved, weaker, none, less }) |*key, mask| {
         var set = try masks.Set.init(&.{ mask, none });
         defer set.deinit();
-        key.* = @import("mask_record.zig").sg_masks_noise(&set);
+        key.* = @import("mask_record.zig").sg_masks_noise(&set, 0);
+        if (mask.edits.noise < 0) try t.expect(@import("mask_record.zig").sg_masks_noise(&set, 10) != 0);
     }
     try t.expectEqual(keys[0], keys[1]);
     try t.expect(keys[0] != keys[2] and keys[0] != keys[3] and keys[0] != 0);
-    try t.expectEqual(0, keys[4]);
+    try t.expectEqualSlices(u64, &.{ 0, 0 }, keys[4..]);
 }
 
 test "a section follows every step of Noise and its masks like a fresh draw" {

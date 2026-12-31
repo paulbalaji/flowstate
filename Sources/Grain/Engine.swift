@@ -57,9 +57,11 @@ extension Edits {
 
     /// For a Bayer mosaic. Ask `EngineFrame.wanted` about one photo.
     package var cameraNoise: CameraNoise {
-        let amount = Float(finishing?.luminance ?? 0), local = masks?.noise ?? 0
+        let amount = Float(finishing?.luminance ?? 0), local = masksNoise
         return CameraNoise(colour: rawColour, mix: amount == 0 && local == 0 ? nil : .init(amount: amount, masks: local))
     }
+
+    var masksNoise: UInt64 { masks?.noise(over: finishing?.luminance ?? 0) ?? 0 }
 
     package var profile: Profile {
         get { basic?.profile ?? .colour }
@@ -782,7 +784,7 @@ package actor EngineQueue {
         guard let frame = decoded(photo.digest) else { return nil }
         if frame.suits(photo.edits) { return frame }
         // Each step of Noise in a painted mask needs another frame, but not another decode.
-        guard let record = photo.edits.masks, record.noise != 0, !frame.needsBytes(photo.edits) else { return nil }
+        guard let record = photo.edits.masks, photo.edits.masksNoise != 0, !frame.needsBytes(photo.edits) else { return nil }
         let masks = try maskGuide.flatMap { $0.matches(photo) ? try $0.prepared(record) : nil }
         return try frame.applying(photo.edits, .init(imaging: imaging, masks: masks))
     }
@@ -931,7 +933,7 @@ package actor EngineQueue {
 
     /// Paint follows Fit's own pixels during a drag, as in `Imaging.drawCanvas`.
     private nonisolated static func reducedMasks(_ edits: Edits, on frame: EngineFrame) throws -> MaskSet? {
-        guard let record = edits.masks, record.noise != 0 else { return nil }
+        guard let record = edits.masks, edits.masksNoise != 0 else { return nil }
         guard !record.limited else { throw Failure("Could not match the mask to the original photo.") }
         return try BrushGuide(width: frame.width, height: frame.height, rgba: nil).prepared(record)
     }

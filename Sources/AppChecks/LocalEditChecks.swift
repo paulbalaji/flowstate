@@ -677,6 +677,76 @@ private let drawingSize = CGSize(width: 480, height: 320)
     return true
 }
 
+// Noise on the mosaic, from the slider in the panel to the picture and back.
+@MainActor func checkNoise(_ root: URL) throws -> Bool {
+    let folder = root.appending(path: "Noise")
+    let project = try Project.fixture(at: folder)
+    let names = ["first.dng", "away.dng", "print.jpg"]
+    let photos = try names.map { name in
+        let url = folder.appending(path: name)
+        let bytes = try name.hasSuffix("jpg") ? plainPicture(768, 512, white: 0.5) : greyDNG(name == "away.dng" ? 5000 : 4000)
+        try bytes.write(to: url)
+        return try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
+    }
+    try project.save(photos)
+    let lib = try Library(project: project)
+    lib.panels.open = ["Basic": false, "Grain": false, "Detail": true]
+    let stage = try Stage(lib), window = stage.window, undo = UndoManager()
+    defer { stage.close() }
+    lib.undo = undo
+    window.setContentSize(CGSize(width: 1320, height: 1120))
+    lib.select(photos[0])
+    try stage.key(2, "d")
+    let slider = "Luminance Noise Reduction, Amount", tuning = ["Detail", "Contrast"].map { "Luminance Noise Reduction, " + $0 }
+    try waitFor("No Noise slider") { lib.develop && stage.spoken.frame(slider).width > 0 }
+    if stage.spoken.frame("Colour Noise Reduction, Smoothness").width == 0 { try stage.click("Noise Reduction") }
+    try waitFor("No RAW at Fit") { lib.viewer.hasEngineFrame(photos[0]) && stage.spoken.frame("Colour Noise Reduction, Smoothness").width > 0 }
+    guard tuning.allSatisfy({ stage.spoken.frame($0).width == 0 }) else { throw Failure("Noise on the mosaic still offers Detail or Contrast") }
+    func shown() throws -> MTLTexture? { try mainSurface(stage.spoken.host)?.captureTexture() }
+    func bytes(_ texture: MTLTexture) throws -> [UInt8] {
+        guard let image = CIImage(mtlTexture: texture), let still = CIContext().createCGImage(image, from: image.extent) else { throw Failure("No Fit pixels") }
+        return try Drawing(still).pixels
+    }
+    func matches(_ photo: Photo, _ when: String) throws {
+        let reopened = try result("Reopening the photo") { try await Imaging(previews: project.previews).canvas(photo, revision: 0) }
+        let wanted = try bytes(reopened.texture)
+        try waitFor("Fit isn't the reopened photo \(when)") { try shown().map { try bytes($0) == wanted } == true }
+    }
+    func drag(by x: CGFloat, held: () throws -> Void) throws {
+        let box = window.convertFromScreen(stage.spoken.frame(slider)), from = CGPoint(x: box.midX, y: box.midY)
+        try window.send(.leftMouseDown, at: from)
+        try window.send(.leftMouseDragged, at: CGPoint(x: from.x + x, y: from.y))
+        try held()
+        try window.send(.leftMouseUp, at: CGPoint(x: from.x + x, y: from.y))
+        try waitFor("Noise stayed held") { !lib.holdingDrag }
+    }
+    try drag(by: 20) {
+        try waitFor("Noise doesn't move with the slider") { lib.draft.map { ($0.edits.finishing?.luminance ?? 0) > 0 && lib.viewer.hasEngineFrame($0) } == true }
+        guard lib.engineRequest?.mixed == true else { throw Failure("A held Noise slider can't say that it is cleaning the photo") }
+    }
+    guard let edited = try project.afterSaves().savedPhotos().first(where: { $0.id == photos[0].id }), edited.edits.cameraNoise.mixed,
+          edited.edits == lib.active?.edits else { throw Failure("Noise wasn't saved") }
+    try matches(edited, "after Noise")
+    // The Edit menu runs Undo unless a control wants the key.
+    if try !window.handles(stage.keyEvent(6, "z", .command), in: lib) { undo.undo() }
+    try waitFor("Undo kept Noise") { lib.active?.edits.cameraNoise.mixed == false }
+    guard let undone = lib.active else { throw Failure("No photo after Undo") }
+    try matches(undone, "after Undo")
+
+    lib.select(photos[1])
+    try waitFor("No second RAW") { lib.viewer.hasEngineFrame(photos[1]) }
+    // Without room for the original Noise has to read it again. It's gone by then.
+    try result("Closing the original") { await lib.viewer.engine.retainOnly(nil) }
+    try FileManager.default.removeItem(at: photos[1].url)
+    try drag(by: 20) {}
+    try waitFor("Nothing says that Noise is approximate") { lib.engineState?.state == .offline && lib.engineState?.cleaning == true || lib.originalOffline }
+    guard lib.active?.edits.cameraNoise.mixed == true, try shown() != nil else { throw Failure("Noise without an original lost the edit or the picture") }
+
+    lib.select(photos[2])
+    try waitFor("Noise on a JPEG lost Detail and Contrast") { tuning.allSatisfy { stage.spoken.frame($0).width > 0 } }
+    return true
+}
+
 // A covered window can finish rendering without presenting a single Metal drawable.
 // While the slider is held the filmstrip still shows the saved edits.
 @MainActor func checkCanvasDuringDrag(_ root: URL) throws {

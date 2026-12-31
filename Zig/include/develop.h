@@ -32,9 +32,9 @@ void sg_masks_release(struct sg_masks *set);
 
 // Optional warm-up. Reuse the previous snapshot's unchanged weights.
 // width and height are the uncropped upright input, in pixels.
-// Zero without a mask that uses Noise. Otherwise it changes with anything that
-// moves the Noise of one pixel, and only with that.
-uint64_t sg_masks_noise(const struct sg_masks *set);
+// Zero if no mask moves the Noise of a pixel away from the photo's own amount.
+// Otherwise it changes with anything that does, and only with that.
+uint64_t sg_masks_noise(const struct sg_masks *set, float amount);
 int32_t sg_masks_prepare(struct sg_masks *set, const struct sg_masks *previous,
                          size_t width, size_t height);
 
