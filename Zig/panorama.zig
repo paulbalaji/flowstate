@@ -66,11 +66,37 @@ pub const Source = struct {
         return .{ .features = self.features, .width = self.width, .height = self.height, .focal = self.focal };
     }
 
-    /// From a ray of the panorama to a pixel of this photo at the given size.
-    pub fn view(self: *const Source, w: usize, h: usize) Matrix {
+    pub fn view(self: *const Source, w: usize, h: usize) View {
         const f = self.camera.focal * number(w) / number(self.width);
-        const k = Matrix{ f, 0, (number(w) - 1) / 2, 0, f, (number(h) - 1) / 2, 0, 0, 1 };
-        return perspective.product(k, align_.transpose(self.camera.turn));
+        const x = (number(w) - 1) / 2;
+        const y = (number(h) - 1) / 2;
+        return .{
+            .matrix = perspective.product(.{ f, 0, 0, 0, f, 0, 0, 0, 1 }, align_.transpose(self.camera.turn)),
+            .middle = .{ x, y },
+            .corner = 1 / (x * x + y * y),
+            .bend = self.camera.bend,
+        };
+    }
+};
+
+/// One photo at a certain size, seen from the panorama.
+pub const View = struct {
+    matrix: Matrix,
+    middle: [2]f64,
+    corner: f64,
+    bend: f64,
+
+    /// Where a ray of the panorama meets the photo. Null behind it or far outside,
+    /// where a bend would lead back in.
+    pub inline fn at(self: *const View, ray: Vec) ?[2]f64 {
+        const q = align_.times(self.matrix, ray);
+        if (q[2] <= 0) return null;
+        const u = q[0] / q[2];
+        const v = q[1] / q[2];
+        const r = (u * u + v * v) * self.corner;
+        if (r > 2) return null;
+        const out = 1 + self.bend * r;
+        return .{ self.middle[0] + u * out, self.middle[1] + v * out };
     }
 };
 
@@ -207,8 +233,8 @@ pub const Panorama = struct {
         var edges: std.ArrayList(align_.Edge) = .empty;
         for (self.sources, photos, cameras) |s, p, c| for (s.uprights) |line| {
             try edges.append(temporary, .{
-                align_.times(c.turn, p.ray(line[0][0], line[0][1], c.focal)),
-                align_.times(c.turn, p.ray(line[1][0], line[1][1], c.focal)),
+                align_.times(c.turn, p.ray(line[0][0], line[0][1], c)),
+                align_.times(c.turn, p.ray(line[1][0], line[1][1], c)),
             });
         };
         const turns = try temporary.alloc(u2, cameras.len);
@@ -493,7 +519,7 @@ fn Compose(comptime Pixel: type) type {
         panorama: *const Panorama,
         photo: Picture(Pixel),
         index: usize,
-        view: Matrix,
+        view: View,
         gain: f32,
         scale: f32,
         neutral: RGB,
@@ -548,10 +574,9 @@ fn Compose(comptime Pixel: type) type {
                 for (out[row * stride ..][0..box.width], places[0..box.width], turns[0..box.width]) |*o, x, turn| {
                     const share = seams.share(self.panorama.owners, canvas.width, canvas.height, x, y, @intCast(self.index));
                     if (share == 0) continue;
-                    const q = align_.times(self.view, .{ turn[0] * up[1], up[0], turn[1] * up[1] });
-                    if (q[2] <= 0) continue;
-                    const u: f32 = @floatCast(q[0] / q[2]);
-                    const v: f32 = @floatCast(q[1] / q[2]);
+                    const at = self.view.at(.{ turn[0] * up[1], up[0], turn[1] * up[1] }) orelse continue;
+                    const u: f32 = @floatCast(at[0]);
+                    const v: f32 = @floatCast(at[1]);
                     const r = ((u - cx) * (u - cx) + (v - cy) * (v - cy)) * corner;
                     const code = self.photo.sample(u, v) * @as(RGB, @splat(self.scale));
                     const px = x + self.panorama.crop[0];
@@ -574,14 +599,14 @@ fn extent(s: *const Source) ?[2]@Vector(2, f64) {
     var high = -low;
     const p = s.photo();
     for ([_]f64{ -1, 1 }) |pole| {
-        const q = align_.times(s.view(s.width, s.height), .{ 0, pole, 0 });
-        if (q[2] > 0 and @abs(q[0] / q[2] - number(s.width) / 2) < number(s.width) / 2 and @abs(q[1] / q[2] - number(s.height) / 2) < number(s.height) / 2) return null;
+        const at = s.view(s.width, s.height).at(.{ 0, pole, 0 }) orelse continue;
+        if (@abs(at[0] - number(s.width) / 2) < number(s.width) / 2 and @abs(at[1] - number(s.height) / 2) < number(s.height) / 2) return null;
     }
     const around = 2 * (s.width + s.height);
     for (0..around) |i| {
         const x = if (i < s.width) i else if (i < s.width + s.height) s.width - 1 else if (i < 2 * s.width + s.height) i - s.width - s.height else 0;
         const y = if (i < s.width) 0 else if (i < s.width + s.height) i - s.width else if (i < 2 * s.width + s.height) s.height - 1 else i - 2 * s.width - s.height;
-        const ray = align_.times(s.camera.turn, p.ray(number(x), number(y), s.camera.focal));
+        const ray = align_.times(s.camera.turn, p.ray(number(x), number(y), s.camera));
         const at = @Vector(2, f64){ std.math.atan2(ray[0], ray[2]), std.math.atan2(ray[1], @sqrt(ray[0] * ray[0] + ray[2] * ray[2])) };
         low = @min(low, at);
         high = @max(high, at);

@@ -29,7 +29,6 @@
 const std = @import("std");
 const panorama = @import("panorama.zig");
 const align_ = @import("panorama_align.zig");
-const perspective = @import("perspective.zig");
 const max_flow = @import("max_flow.zig");
 const strips = @import("develop.zig").strips;
 const Allocator = std.mem.Allocator;
@@ -85,16 +84,13 @@ pub fn light(arena: Allocator, sources: []Source) !f64 {
     const Sample = struct { i: usize, j: usize, spread: f64, target: f64 };
     var samples: std.ArrayList(Sample) = .empty;
     for (sources, 0..) |*a, i| for (sources[0..i], 0..) |*b, j| {
-        const back = perspective.product(b.view(b.width, b.height), a.camera.turn);
+        const back = b.view(b.width, b.height);
         const before = samples.items.len;
         var y: usize = 4;
         while (y < a.height) : (y += 10) {
             var x: usize = 4;
             while (x < a.width) : (x += 10) {
-                const q = align_.times(back, a.photo().ray(number(x), number(y), a.camera.focal));
-                if (q[2] <= 0) continue;
-                const u = q[0] / q[2];
-                const v = q[1] / q[2];
+                const u, const v = back.at(align_.times(a.camera.turn, a.photo().ray(number(x), number(y), a.camera))) orelse continue;
                 if (!(u >= 0 and v >= 0 and u < number(b.width - 1) and v < number(b.height - 1))) continue;
                 const p = a.small[y * a.width + x];
                 const o = bilinear(b.small, b.width, u, v);
@@ -172,10 +168,7 @@ const Roll = struct {
             self.layer.cover[i] = 0;
             self.layer.blown[i] = false;
             self.layer.pixels[i] = @splat(0);
-            const q = align_.times(view, self.canvas.ray(number(self.layer.left + x), number(self.layer.top + y)));
-            if (q[2] <= 0) continue;
-            const u = q[0] / q[2];
-            const v = q[1] / q[2];
+            const u, const v = view.at(self.canvas.ray(number(self.layer.left + x), number(self.layer.top + y))) orelse continue;
             const inside = @min(u, right - u, v, bottom - v);
             if (inside < -0.5) continue;
             self.layer.cover[i] = if (inside < 1.5) 1 else 2;

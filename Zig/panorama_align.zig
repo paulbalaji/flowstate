@@ -1,5 +1,6 @@
 //! Finds where the camera pointed for each photo of a panorama. The camera
-//! turns about one place, so a photo is a rotation and a focal length.
+//! turns about one place, so a photo is a rotation and a focal length. One lens
+//! took them all, so they share its bend.
 //! Ported from opencv modules/stitching/src/matchers.cpp e4f78fbcf1a773fbed69e14500e8b734963eb585
 //! Ported from opencv modules/stitching/src/autocalib.cpp e4f78fbcf1a773fbed69e14500e8b734963eb585
 //! Ported from opencv modules/stitching/src/motion_estimators.cpp e4f78fbcf1a773fbed69e14500e8b734963eb585
@@ -44,13 +45,31 @@ pub const Photo = struct {
     /// In pixels of this small picture, when all files say so.
     focal: ?f64 = null,
 
-    pub fn ray(self: Photo, x: f64, y: f64, focal: f64) Vec {
-        const v = Vec{ x - (number(self.width) - 1) / 2, y - (number(self.height) - 1) / 2, focal };
+    pub fn ray(self: Photo, x: f64, y: f64, camera: Camera) Vec {
+        const v = self.straight(x, y, camera)[0];
         return v / @as(Vec, @splat(length(v)));
+    }
+
+    // Undoes the bend, by Newton's method. Also how the ray moves with it.
+    fn straight(self: Photo, x: f64, y: f64, camera: Camera) [2]Vec {
+        const cx = (number(self.width) - 1) / 2;
+        const cy = (number(self.height) - 1) / 2;
+        const at = Vec{ x - cx, y - cy, 0 };
+        const r = dot(at, at) / (cx * cx + cy * cy);
+        var share: f64 = 1;
+        if (camera.bend != 0) for (0..4) |_| {
+            const s = camera.bend * r * share * share;
+            share -= (share * (1 + s) - 1) / (1 + 3 * s);
+        };
+        const grow = -r * share * share * share / (1 + 3 * camera.bend * r * share * share);
+        return .{ at * @as(Vec, @splat(share)) + Vec{ 0, 0, camera.focal }, at * @as(Vec, @splat(grow)) };
     }
 };
 /// `turn` takes a ray of this camera (right, down, forward) to the panorama.
-pub const Camera = struct { focal: f64, turn: Matrix = perspective.identity };
+/// The lens moves a point outwards by `bend` times its squared distance from the
+/// middle, in half diagonals.
+pub const Camera = struct { focal: f64, bend: f64 = 0, turn: Matrix = perspective.identity };
+pub const most_bend = 0.1;
 pub const Result = union(enum) {
     cameras: []Camera,
     /// This photo shares too little with the others.
@@ -363,26 +382,34 @@ const Bundle = struct {
     photos: []const Photo,
     pairs: []const Pair,
     cameras: []Camera,
+    /// Looks for the bend of the lens too.
+    bends: bool = false,
 
-    const Terms = struct { gap: Vec, a: [4]Vec, b: [4]Vec };
+    const Terms = struct { gap: Vec, a: [4]Vec, b: [4]Vec, bend: Vec };
 
-    fn side(photo: Photo, camera: Camera, x: f64, y: f64) struct { Vec, Vec } {
-        const p = photo.ray(x, y, camera.focal);
-        // How the ray moves when the focal length grows by a small share.
-        const n = camera.focal / p[2];
-        const grow = (Vec{ 0, 0, 1 } - p * @as(Vec, @splat(p[2]))) * @as(Vec, @splat(camera.focal / n));
-        return .{ times(camera.turn, p), times(camera.turn, grow) };
+    // The ray, and how it moves when the focal length grows by a small share
+    // and when the lens bends more.
+    fn side(photo: Photo, camera: Camera, x: f64, y: f64) [3]Vec {
+        const v, const moved = photo.straight(x, y, camera);
+        const n: Vec = @splat(length(v));
+        const p = v / n;
+        const zoomed = Vec{ 0, 0, camera.focal };
+        return .{
+            times(camera.turn, p),
+            times(camera.turn, (zoomed - p * @as(Vec, @splat(dot(p, zoomed)))) / n),
+            times(camera.turn, (moved - p * @as(Vec, @splat(dot(p, moved)))) / n),
+        };
     }
 
     fn terms(self: *const Bundle, pair: *const Pair, m: Match) Terms {
         const p = self.photos[pair.a].features.points[m.a];
         const q = self.photos[pair.b].features.points[m.b];
-        const u, const du = side(self.photos[pair.a], self.cameras[pair.a], p.x, p.y);
-        const v, const dv = side(self.photos[pair.b], self.cameras[pair.b], q.x, q.y);
+        const u, const du, const ub = side(self.photos[pair.a], self.cameras[pair.a], p.x, p.y);
+        const v, const dv, const vb = side(self.photos[pair.b], self.cameras[pair.b], q.x, q.y);
         const scale: Vec = @splat(@sqrt(self.cameras[pair.a].focal * self.cameras[pair.b].focal));
         const gap = (u - v) * scale;
         const half: Vec = @splat(0.5);
-        var out: Terms = .{ .gap = gap, .a = undefined, .b = undefined };
+        var out: Terms = .{ .gap = gap, .a = undefined, .b = undefined, .bend = (ub - vb) * scale };
         out.a[0] = du * scale + gap * half;
         out.b[0] = gap * half - dv * scale;
         for ([_]Vec{ .{ 1, 0, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 1 } }, 0..) |axis, k| {
@@ -411,12 +438,14 @@ const Bundle = struct {
         };
         const mean = self.tie();
         for (0..self.cameras.len) |i| sum += (self.zoom(i) - mean) * (self.zoom(i) - mean) * hold;
-        return sum;
+        return sum + self.cameras[0].bend * self.cameras[0].bend * straighten;
     }
 
     // One lens took all photos, and the file knows about a zoom between them.
     // A difference of 1% counts as much as ten matches that miss by a pixel.
     const hold = 1e5;
+    // Most files are corrected already.
+    const straighten = 1e4;
 
     // A few matches sit on something near the camera or in motion.
     fn weigh(square: f64) struct { cost: f64, weight: f64 } {
@@ -425,7 +454,8 @@ const Bundle = struct {
     }
 
     fn refine(self: *Bundle, arena: Allocator) !f64 {
-        const n = self.cameras.len * 4;
+        const last = self.cameras.len * 4;
+        const n = last + @intFromBool(self.bends);
         const normal = try arena.alloc(f64, n * n);
         const right = try arena.alloc(f64, n);
         const trial = try arena.alloc(f64, n * n);
@@ -444,12 +474,24 @@ const Bundle = struct {
                     const row = (if (i < 4) pair.a else pair.b) * 4 + i % 4;
                     right[row] -= weight * dot(ci, t.gap);
                     for (columns, 0..) |cj, j| normal[row * n + (if (j < 4) pair.a else pair.b) * 4 + j % 4] += weight * dot(ci, cj);
+                    if (self.bends) {
+                        normal[row * n + last] += weight * dot(ci, t.bend);
+                        normal[last * n + row] += weight * dot(ci, t.bend);
+                    }
+                }
+                if (self.bends) {
+                    right[last] -= weight * dot(t.bend, t.gap);
+                    normal[last * n + last] += weight * dot(t.bend, t.bend);
                 }
             };
             const mean = self.tie();
             for (0..self.cameras.len) |i| {
                 right[i * 4] -= hold * (self.zoom(i) - mean);
                 for (0..self.cameras.len) |j| normal[i * 4 * n + j * 4] += hold * (@as(f64, if (i == j) 1 else 0) - 1 / number(self.cameras.len));
+            }
+            if (self.bends) {
+                right[last] -= straighten * self.cameras[0].bend;
+                normal[last * n + last] += straighten;
             }
             @memcpy(before, self.cameras);
             const better = while (damping < 1e9) : (damping *= 8) {
@@ -459,6 +501,7 @@ const Bundle = struct {
                 if (!cholesky(trial, step)) continue;
                 for (self.cameras, before, 0..) |*c, old, i| {
                     c.focal = old.focal * @exp(std.math.clamp(step[i * 4], -0.5, 0.5));
+                    if (self.bends) c.bend = std.math.clamp(old.bend + step[last], -most_bend, most_bend);
                     c.turn = product(rotation(step[i * 4 + 1 ..][0..3].*), old.turn);
                 }
                 const energy_next = self.energy();
@@ -487,6 +530,8 @@ const Tree = struct {
         return k;
     }
 };
+
+const worth = 0.9;
 
 /// Turns every camera about the panorama's own centre photo. The arena keeps the result.
 pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () callconv(.c) bool) !Result {
@@ -579,7 +624,12 @@ pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () c
     }
 
     var bundle = Bundle{ .photos = photos, .pairs = pairs.items, .cameras = cameras };
-    _ = try bundle.refine(temporary);
+    const energy = try bundle.refine(temporary);
+    // Near things that move between the photos can look like a bent lens. A real
+    // one explains far more of the matches.
+    const unbent = try temporary.dupe(Camera, cameras);
+    bundle.bends = true;
+    if (try bundle.refine(temporary) > energy * worth or @abs(cameras[0].bend) >= most_bend) @memcpy(cameras, unbent);
     for (cameras, photos, 0..) |c, photo, i| {
         const side = number(@max(photo.width, photo.height));
         if (!(c.focal > side * 0.2 and c.focal < side * 12)) return .{ .alone = i };
@@ -746,6 +796,20 @@ test "photos of a turning camera find their turns and focal length" {
         const wanted = product(transpose(truth[0].turn), want.turn);
         for (across, wanted) |u, v| try t.expectApproxEqAbs(v, u, 0.003);
     }
+    // The same through a lens that bends lines.
+    for (photos[0..4]) |*photo| for (@constCast(photo.features.points)) |*p| {
+        const x = p.x - 383.5;
+        const y = p.y - 255.5;
+        const out = 1 + 0.04 * (x * x + y * y) / (383.5 * 383.5 + 255.5 * 255.5);
+        p.x = x * out + 383.5;
+        p.y = y * out + 255.5;
+    };
+    const bent = (try solve(a, photos[0..4], null)).cameras;
+    for (bent) |c| {
+        try t.expectApproxEqAbs(0.04, c.bend, 0.003);
+        try t.expectApproxEqRel(@as(f64, 700), c.focal, 0.006);
+    }
+    for (found) |c| try t.expect(@abs(c.bend) < 0.002);
     // The fifth photo shows none of these points.
     try t.expectEqual(@as(usize, 4), (try solve(a, &photos, null)).alone);
 }
