@@ -448,7 +448,7 @@ private func changes(_ before: Edits, _ after: Edits) throws -> [String: String]
             var export: CheckedContinuation<Void, Never>?
             lib.run { await withCheckedContinuation { export = $0 } }
             try waitFor("No export") { export != nil }
-            lib.unfinished = UnfinishedWork(left: 1, total: 1)
+            lib.unfinished = UnfinishedWork(left: 1, total: PhotoCount(files: 1, pairs: 0))
             let quitting = Quitting()
             quitting.projects = projects
             quitting.ask = { _ in

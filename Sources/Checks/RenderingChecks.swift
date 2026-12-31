@@ -269,6 +269,30 @@ extension Checks {
         var fields = try JSONSerialization.jsonObject(with: JSONEncoder().encode(finished)) as? [String: Any] ?? [:]
         fields["url"] = folder.appending(path: "listed.dng").absoluteString
         let camera = try JSONDecoder().decode(Photo.self, from: JSONSerialization.data(withJSONObject: fields))
+        // Saved by 0.12.0 after moving Colour Noise from 25 to zero by hand.
+        let saved = #"{"centerY":0.5,"crop":"Original","lens":true,"centerX":0.5,"contrast":1,"turns":0,"exposure":0,"warmth":0,"saturation":1}"#
+        var off = camera
+        off.edits = try JSONDecoder().decode(Edits.self, from: Data(saved.utf8))
+        off.rendering = Rendering(version: 8)
+        off.snapshots = [.init(name: "Off", edits: off.edits)]
+        var old = off.copyVersion()
+        old.rendering = Rendering(version: 3)
+        old.updateRendering(to: 5)
+        old.updateRendering(to: 8)
+        var untouched = off.copyVersion()
+        untouched.edits = untouched.initialEdits
+        let project = folder.appending(path: "Zero.flowstate")
+        try Project.open(project, cache: folder, create: true, rendering: 8).save([off, old, untouched])
+        _ = try Project.open(project, cache: folder).loadUpdated()
+        let reopened = try Project.open(project, cache: folder).load()
+        let pair = try ExportOptions().plan([reopened[0], finished])
+        try expect(reopened[0].edits.finishing?.chroma == 0 && reopened[0].developed &&
+                   reopened[0].snapshots?.first?.edits.finishing?.chroma == 0 &&
+                   reopened[0].copyGroups == [.colorNoise] && pair.first?.photoIDs == [off.id] &&
+                   reopened[1].edits.finishing == nil && !reopened[1].developed &&
+                   reopened[2].edits == untouched.edits && !reopened[2].developed,
+                   "version 9 restores a saved zero without marking RAWs added before Colour Noise or left at 25")
+
         // 0.7.0 to 0.9.0. Replay sampled the filtered, repaired RAW.
         let guided = try paintedMask(finished, follow: true)
         let unguided = try paintedMask(finished, follow: false)

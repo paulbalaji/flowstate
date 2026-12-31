@@ -2,11 +2,11 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.11.2](https://github.com/paulbalaji/flowstate/releases/tag/v0.11.2)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.13.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.13.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-Export, Try and Grid could get stuck on large photos. [0.11.2 fixes this](https://flowstate.rocks/blog/0-11-2/). You can open the same projects in 0.11.0 and 0.11.1.
+[0.13.0](https://flowstate.rocks/blog/0-13-0/) opens more Nikon NEFs and Canon CR2s and CR3s, plus Fujifilm X-Trans RAFs. Fine patterns in Bayer RAWs show fewer coloured specks at 100%.
 
-**Updating from before 0.11.0?** [Read the 0.11.0 notes](https://flowstate.rocks/blog/0-11-0/) and [back up each project first](https://flowstate.rocks/blog/0-11-0/#before). Use **File → Back Up Project…** and back up the original photos separately. Versions before 0.11.0 can’t open the updated project. Before the update, flowstate automatically saves a dated **before v8** backup in the same folder as the project. [How to go back](#projects-and-backups)
+**Back up each project before updating.** Use **File → Back Up Project…** and back up your originals separately. Your edits stay, but some RAW photos can look different. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -51,9 +51,9 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 | Ricoh GR III | 100 to 51200 | Original DNG. Excludes the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | 20, 25 and 80 in ProRAW with lossless JPEG, 1250 in ProRAW with JPEG XL, 800 to 12500 in Bayer DNG | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
 
-### In development for 0.12.0
+### Other RAW files that open
 
-More files can open with estimated colour and exposure. Check a few photos from your camera in Develop before you import a shoot. **Profile** also says when flowstate estimated white balance on a Canon, Fujifilm, Nikon or Sony photo. Import flags damaged colour and crop records before using the camera preview. If flowstate skips an enabled lens correction, the photo opens with a warning under **Profile**. Missing or disabled corrections need no warning.
+Opening a file doesn’t mean we’ve checked every setting on that camera. Colour and exposure can be estimates. Check a few photos from your camera in Develop before you import a shoot. **Profile** also says when flowstate estimated white balance on a Canon, Fujifilm, Nikon or Sony photo. Import flags damaged colour and crop records before using the camera preview. If flowstate skips an enabled lens correction, the photo opens with a warning under **Profile**. There’s no warning if the file has no correction or the camera switched it off.
 
 - **Nikon NEF.** More 12-bit and 14-bit files open, including lossless, uncompressed and some older compressed files. Bright blue skies look less violet, including on the ZR. For High Efficiency or High Efficiency★, choose lossless compression on the camera for future photos.
 - **Canon CR2 and CR3.** More full-size RAW and C-RAW photos open, including stills from the R5, R5 C, R5 Mark II, R6 and R6 Mark II, and some reduced mRAW and sRAW CR2s. For Dual Pixel RAW, flowstate uses the main image. For a RAW burst, extract a single photo on the camera first. Check wide-angle framing and dark corners. [How Canon corrections work](docs/raw-formats.md).
@@ -65,7 +65,7 @@ On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This ste
 
 RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet.
 
-If a Leica Q3 file has lost its ISO, flowstate estimates sensitivity from noise in the image and flags the missing ISO under **Profile**. On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
+If a Leica Q3 file has missing, unreadable or conflicting ISO values, flowstate estimates sensitivity from noise and tells you why under **Profile**. On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 
 <details>
 <summary>Where 0.3.0 differed from Lightroom at high ISO</summary>
@@ -105,7 +105,7 @@ In **Basic**, choose **Colour** or **Monochrome** under **Profile**. New photos 
 - **Lens Corrections** says which corrections the file carries and which are applied.
 - RAW photos use As Shot or your own Temp in Kelvin and Tint. For JPEG, HEIC, PNG and TIFF photos, 6500 and 0 mean As Shot.
 - JPEG and [TIFF](#export-tiffs) export use the same profile with your edits, at full size.
-- New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. Reset restores these defaults. Existing photos keep their settings. At Fit, let go of the slider to see Sharpening applied before the photo is reduced, as it is on export.
+- New RAW photos start with **Noise Reduction → Colour** at 25 and no sharpening. The Colour slider stays visible in Detail even at zero. Reset restores these defaults. Existing photos keep their settings. At Fit, let go of the slider to see Sharpening applied before the photo is reduced, as it is on export.
 - Lens corrections are automatic. You can still adjust distortion and vignetting manually.
 - Copy, Sync and Paste carry the profile.
 - When the original is offline, Loupe, Compare and Develop can show the preview saved by Add. Grid can show saved pictures of edited photos. **Preview out of date** on Projects means the saved picture doesn’t yet show your edits. Grid and the filmstrip mark camera previews until your RAW colours are ready.
@@ -131,7 +131,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.11.2 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.13.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -158,7 +158,7 @@ Import shows the number and size of the selected photos, then estimates how much
 
 If an original goes missing, use **Copy** to restore it from the card to its old folder. Your edits stay with the photo.
 
-You can rate and edit the first photo while **Copy** continues. Each photo waits for its selected files, including any matching JPEG and XMP, to pass their checks in both folders if you chose a second copy. Leave the card connected until copying finishes. If you stop early, Copy again to finish. The ratings and edits you made stay with the photos already in the project. Grid selects the first new photo when it arrives unless you already selected several photos, changed your selection, scrolled or started working elsewhere, including in Export. After the first two photos, **Copy** can open two RAWs at once from the internal drive on Macs with 16 GB to less than 24 GB of memory. The second reader pauses when you start an edit and waits a second after you finish. With at least 24 GB, Copy can open up to four at once under the shared memory limit. Photos still appear in import order.
+You can rate and edit the first photo while **Copy** continues. Each photo waits for its selected files, including any matching JPEG and XMP, to pass their checks in both folders if you chose a second copy. Leave the card connected until copying finishes. If you stop early, the report lists checked copies still waiting to join the project. Copy again to finish. The ratings and edits you made stay with the photos already in the project. Grid selects the first new photo when it arrives unless you already selected several photos, changed your selection, scrolled or started working elsewhere, including in Export. After the first two photos, **Copy** can open two RAWs at once from the internal drive on Macs with 16 GB to less than 24 GB of memory. The second reader pauses when you start an edit and waits a second after you finish. With at least 24 GB, Copy can open up to four at once under the shared memory limit. Photos still appear in import order.
 
 Switching back to a folder restores **Add** unless you chose Copy for folders. From 0.10.0, you can rate the first photo right away. Add checks the original while reading the dates of later photos. In **Capture time**, new photos stay at the end in import order so earlier shots don’t move the one you’re looking at. Choose **Capture time** again to sort them in, or switch collections. If Add stops, photos you rated or edited keep their place. Reconnect the drive or reopen the project to finish.
 
@@ -169,6 +169,8 @@ In Grid and the filmstrip, press to select a photo, ⌘-click to add or remove o
 Sort by import order, capture time or highest rating. Filter by rating, camera, lens, exposure or time. Press ⌘N in Library to make a collection from the selection, or save the search as a smart collection.
 
 In Loupe or Develop, choose **Fit**, **100%** or **200%**. At Fit, pause after dragging to see the detail in a tight crop. From 0.8.0, uncropped high ISO RAWs can appear sooner in Develop while finer detail fades in. With clipping warnings or Reduce Motion on, the opening preview stays until the finer detail is ready. At 100%, one photo pixel fills one screen pixel, including on Retina. As you step through photos at 100% or 200% in Loupe, flowstate can prepare the next two photos on Macs with at least 16 GB of memory. Click to zoom in on a detail, then drag to pan. From 0.8.0, on Macs with at least 16 GB of memory, nearby detail appears faster as you pan at 100% after an edit, including a gradient. With 24 GB or more, this can extend across the photo and work with Brush and Subject masks too. Z or Space switches between the last two sizes. The same area stays in view when you step through photos or switch between Loupe and Develop. Reconnect offline originals to check focus.
+
+In Compare and Develop, the first zoom to **100%** can start at the single focus area recorded in a Canon EOS CR2 or CR3. This works on an upright, uncropped original once its camera details are ready. Click the photo to choose your own spot.
 
 At 100% or 200% in Develop, wait for the photo to sharpen before dragging Noise Reduction, Colour Noise, Sharpening, Grain or Texture. On a RAW with light edits you can judge the result as you drag. You can also judge Exposure, colour, Texture and Sharpness in linear and radial gradients as you drag. With Brush, Subject or edits that need the whole photo, let go to check the fine detail.
 
@@ -283,7 +285,7 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - JPEGs are sRGB. JPEGs and TIFFs leave out location, camera details and Develop settings. They include the capture time shown in Library, including any correction. If the time is unknown, it stays blank.
 - From 0.11.0, **Original RAW** and **JPEG + RAW** put the time shown in Library in the RAW copy, even after you change or reset a correction. Each virtual copy carries its own time. Location and embedded edits stay in the file. If the capture time has been removed from the file or flowstate can’t verify the change, it exports an exact copy and names the photo in the summary. If the time already matches, the copy is identical to the original.
 - JPEGs put transparent areas on white and keep full colour resolution even with a file size limit. New exports start at 80%. Saved settings and presets keep their quality. Double-click the slider to reset it. Try 70% for smaller files or 92% for fine detail. At 100%, flowstate still uses the Mac’s highest JPEG quality.
-- For JPEG export of a RAW and JPEG pair, the JPEG is developed unless only the RAW has edits.
+- When a RAW and JPEG pair makes one JPEG, Export uses the camera JPEG unless only the RAW has edits. Turning Colour Noise down from 25 to 0 changes a RAW. Hidden effects and settings that leave the picture unchanged don’t count. If you edited both, the filename line says “JPEG (RAW edits skipped)”. Export and Export Again count the photos this affects. Choose Show in Library in the results to find them. Export each file separately to keep both edits. If the camera or capture times differ, both files become JPEGs. The line below the preview shows the source and filename, including any number added to keep an existing file.
 - In **After export**, show the new JPEGs or TIFFs in Finder or open them together in an app you choose. Check its save settings first. It may change those files.
 
 Export counts existing files before you start. If an export fails, the report opens automatically unless you’re busy editing or answering a dialogue. After **Show in Library**, click **Export incomplete** to return to the report. The summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. Quitting during an export or a copy asks first.
@@ -310,9 +312,9 @@ If the move takes a moment, flowstate shows a message while it makes the backup.
 
 If the earlier file is read-only, flowstate leaves it in place. Work in **Photos.flowstate** from then on. If the move stops partway through, open flowstate again to finish it.
 
-Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v8 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
+Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v9 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
-In 0.11.0, projects from 0.9.0 and 0.10.0 update in one step, with one **before v8** backup. **After update** lists darkened JPEG, HEIC, PNG and TIFF photos and RAW photos with Colour Noise on at ISO 6,400 or higher. This estimate can include photos that barely change and miss others, especially when ISO is unknown. The list also includes every Sony α7 IV RAW photo because bright blues can change. The list is ready even if the drive is away. Each virtual copy counts separately.
+0.13.0 uses rendering version 9. Your saved adjustments stay the same. From 0.12.0, **After update** lists every RAW except RAF, including offline photos. Some won’t look different. The project can’t always tell which files have a Bayer pattern without opening the originals. Each virtual copy counts separately. [Changes in earlier versions](https://flowstate.rocks/blog/0-11-0/#different)
 
 If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. If the notice itself is damaged, the project opens without it. The review follows moved originals and keeps the remaining photos if you remove one. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
@@ -334,7 +336,7 @@ Reopening a project on this Mac brings back your photo, folder or collection, fi
 
 From 0.6.0, open the project and click **Import photos…** when you insert the card. Import starts on the photos and loads the visible previews first so you can scroll through a large card while it reads. Under **Photographer**, click whoever took them or press Tab and use ↑ and ↓. With Keyboard navigation on, press Tab to reach a name and Space to choose it. The list has everyone in the project, whoever imported last first. If only one person has used this camera in the project, they come first and it says so. Click **Someone new…** to type a name. **From the photo** uses the artist in each photo. In a project without names there is only the field to type in. Click a folder to choose it, or use **Other…** and press ⇧⌘G to type a path. Under **Destination**, check the destination, selection size and free space before you click **Import**. If the copies don’t fit, Import says how much space is missing and doesn’t start. Photos already in the folder don’t count. If a photo is already in another folder in the project, Import leaves it unticked and shows which folder it’s in. Tick it if you want it in the new folder too. Afterwards flowstate says how many photos it copied and checked, and what it didn’t copy: photos that are already somewhere else, unselected ones, and videos and other files it can’t import.
 
-A RAW and JPEG with the same name in one folder share a tile and a tick in Import. Import and Library count them as one photo and two files. If the project has only one, the pair stays ticked. **Add** adds the missing file. **Copy** checks both files at each destination. You can still edit each file separately in Library.
+A RAW and JPEG with the same name in one folder share a tile and a tick in Import, even if the capitalisation differs. A third file with the same name keeps all three separate. They count as one photo and two files whenever both take part, including in Picked, Try and Export. Select only one and it counts as one photo. If the project has only one, the pair stays ticked. **Add** adds the missing file. **Copy** checks both files at each destination. You can still edit each file separately in Library.
 
 You can use the same card again for another folder. Photos already in the project start without a tick. A stack below each picture names the project. The current photo has a white outline if ticked, or a thin grey outline if left out. Hold the pointer over it to see the file path. Shift-click to copy the last tick or empty square across a range. Click **Select them** to copy them to the new folder as well. A photo stays ticked if its drive is away, if its original or XMP file there has changed, or if flowstate hasn’t checked the original yet. TIFF and PNG files always start with a tick, because an edited one can look the same from the outside. Import still compares contents, so it doesn’t copy identical files twice. If you choose a second copy, photos that the project already has are only copied to the drive that lacks them. Shift-click ticks or unticks every photo from the last one you clicked. **Select none** unticks them all. Returning to this project from Projects or reopening the window keeps the source, ticks, photographer and destination. Choosing another source starts a new selection.
 
@@ -410,7 +412,9 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.11.2](https://flowstate.rocks/blog/0-11-2/), latest** · 30 December 2026 · Export, Try and Grid no longer get stuck on large photos with a mask limit. Untouched RAWs no longer show as edited. The window buttons have more room in Islands and Shell.
+- **[0.13.0](https://flowstate.rocks/blog/0-13-0/), latest** · 31 December 2026 · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail. Back up your projects first.
+- **[0.12.0](https://flowstate.rocks/blog/0-12-0/)** · 30 December 2026 · Masks sit above the sliders. Import groups a RAW with its JPEG. Export counts existing files and lets you reopen a failure report.
+- **[0.11.2](https://flowstate.rocks/blog/0-11-2/)** · 30 December 2026 · Export, Try and Grid no longer get stuck on large photos with a mask limit. Untouched RAWs no longer show as edited. The window buttons have more room in Islands and Shell.
 - **[0.11.1](https://flowstate.rocks/blog/0-11-1/)** · 30 December 2026 · Fixed a rare crash in Shell and Glow. If a preview fails to load, the panels try again.
 - **[0.11.0](https://flowstate.rocks/blog/0-11-0/)** · 30 December 2026 · Three new [appearance choices](https://github.com/paulbalaji/flowstate/issues/142) beside Dark. [Limit to](https://github.com/paulbalaji/flowstate/issues/52) keeps a mask to one brightness or colour. [Opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127) covers DNGs from other cameras and more Sony ARWs, and the [original Sony α7](https://github.com/paulbalaji/flowstate/issues/157) joins the [cameras we’ve checked](#required-raw-cameras). Check the colour on a few photos before editing a whole shoot.
 - **[0.10.0](https://flowstate.rocks/blog/0-10-0/)** · 29 December 2026 · Start editing the first photo after Copy while the rest open. [Check fine detail](https://github.com/paulbalaji/flowstate/issues/140) at 100% as you drag Grain or Colour Noise on a RAW. [ProRAW photos from the iPhone 18 Pro](https://github.com/paulbalaji/flowstate/issues/149) start closer to the phone’s picture. Export shows which [drive](https://github.com/paulbalaji/flowstate/issues/144) it’s waiting for.
@@ -430,8 +434,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[0.12.0, in progress](https://flowstate.rocks/roadmap/#next)** · Masks in a row above the sliders. A RAW and its JPEG appear as one photo in Import. Start editing sooner when you copy RAWs from a card to the internal drive of a Mac with at least 24 GB of memory.
-- **After that** · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[Planned for 0.14.0](https://flowstate.rocks/roadmap/#next)** · Work on the first photo while the rest of the card copies. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[After that](https://flowstate.rocks/roadmap/)** · Shadows that keep depth in dark photos, crisper edges with Noise turned up, and opening the first photo while a card still copies.
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
@@ -442,6 +446,17 @@ There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md
 
 [App structure, data and tests](docs/zig.md) · [Compare with Lightroom](docs/lightroom-rendering.md#compare-with-lightroom-locally) · [Reference tests](docs/reference-rendering.md) · [RAW processing](docs/raw-profiles.md) · [Apple silicon](docs/apple-silicon.md) · [Screenshots and website](docs/screenshots.md)
 
-JPEG export uses quantisation tables from [jpegli](https://github.com/google/jpegli) under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
+## Licence
 
-[Issues](https://github.com/paulbalaji/flowstate/issues) · [MIT licence](LICENSE)
+Copyright © 2026 Paul Balaji
+
+flowstate is free software. You can use, change and share it under the [GNU General Public License](LICENSE), version 3 or any later version. It comes without any warranty. Your photos, edits and exports stay yours.
+
+Versions up to 0.12.0 came out under the MIT licence and keep it.
+
+flowstate includes work by others:
+
+- Quantisation tables for JPEG export from [jpegli](https://github.com/google/jpegli), under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
+- Camera colour from [rawtoaces-data](https://github.com/AcademySoftwareFoundation/rawtoaces-data), under the [Apache License 2.0](docs/rawtoaces-LICENSE.txt), and colour-matching functions from the CIE, under CC BY 4.0. [Sources](docs/camera-profiles.md#sources-and-licences)
+
+[Issues](https://github.com/paulbalaji/flowstate/issues)

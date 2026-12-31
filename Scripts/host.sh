@@ -15,6 +15,11 @@ if [[ $action == library && $3 == FlowstateMac ]]; then
             print FILENAME ":" FNR ": derive nested corners from Style"
             bad = 1
         }
+        # File and row totals are not photo counts. Keep the noun with PhotoCount.
+        /\\[(][^"\\]*[)] (other |new )?photos?([^[:alpha:]]|$)/ {
+            print FILENAME ":" FNR ": use PhotoCount for photo labels"
+            bad = 1
+        }
         # Only the surface and control styles decide what sits behind a view.
         FILENAME !~ /\/(Style|Appearance)\.swift$/ && /\.(background|backgroundStyle)[[:space:]]*\([[:space:]]*(Color\(|(Color)?\.[a-zA-Z])/ {
             print FILENAME ":" FNR ": use PanelSurface or a shared control style"
@@ -119,7 +124,7 @@ esac
 
 app=.build/flowstate.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp Resources/wordmark.svg Resources/howe-ridge.jpg docs/jpegli-LICENSE.txt "$app/Contents/Resources/"
+cp Resources/wordmark.svg Resources/howe-ridge.jpg LICENSE docs/jpegli-LICENSE.txt docs/rawtoaces-LICENSE.txt "$app/Contents/Resources/"
 cp .build/flowstate.icns "$app/Contents/Resources/flowstate.icns"
 xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libFlowstateMac.a" "$engine" "$preview" \
     -Xlinker -dead_strip -Xlinker -S "${libraries[@]}" -framework AppKit \
@@ -151,7 +156,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>LSItemContentTypes</key><array><string>com.paulbalaji.flowstate.project</string></array>
   </dict></array>
   <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.11.2</string>
+  <key>CFBundleShortVersionString</key><string>0.12.0</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSRemovableVolumesUsageDescription</key><string>Import photographs from a memory card you choose.</string>

@@ -222,7 +222,7 @@ package final class EngineFrame: @unchecked Sendable {
         return EngineFrame(base, handle: frame, width: width, height: height, filtered: next)
     }
 
-    package var missingISO: Bool { sg_raw_missing_iso(handle) }
+    package var isoWarning: String? { sg_raw_iso_warning(handle).map { String(cString: $0) } }
     package var lensWarning: Bool { sg_raw_lens_warning(handle) }
     package var estimatedColour: Bool { sg_raw_estimated(handle) }
     package var estimatedWhiteBalance: Bool { sg_raw_estimated_white(handle) }
@@ -733,7 +733,7 @@ package actor EngineQueue {
         let result = try await reduce(photo, retain: .none, grid: imaging, refine: refine)
         let prepared = frame(photo)
         guard let original = result.original,
-              photo.edits != photo.initialEdits, !photo.pendingBalance, photo.edits.masks?.needsPlane != true,
+              photo.hasEdits, !photo.pendingBalance, photo.edits.masks?.needsPlane != true,
               let fit = try await gridFit(photo, original, imaging) else { return (prepared, nil) }
         return (prepared, try imaging.gridImage(fit))
     }
@@ -1117,7 +1117,7 @@ extension Imaging {
             let rendered: CGImage
             // Use the same reduced RAW as Develop. Don't hold the first
             // visible tile behind shader compilation at launch.
-            if edge == 640, edits != photo.initialEdits, frame.nativeEdge > 2048,
+            if edge == 640, photo.hasEdits, frame.nativeEdge > 2048,
                sg_metal_ready(), let device = MTLCreateSystemDefaultDevice() {
                 let picture = try PicturePreview(frame).render(neutral, edge: 0, device: device)
                 guard let image = context.createCGImage(picture, from: picture.extent, format: .RGBA8, colorSpace: Self.rgb) else {
@@ -1131,18 +1131,18 @@ extension Imaging {
             // Reducing a noisy RAW first takes less than half the time and is good
             // enough for the grid. Loupe only borrows that picture while offline.
             let exact = !frame.needsFit || (loupe && prepared == nil)
-            if let file = exact ? own : edits != photo.initialEdits ? quickProxy(photo) : nil,
+            if let file = exact ? own : photo.hasEdits ? quickProxy(photo) : nil,
                (try? self.saved.write(data, to: file)) != nil {
                 show(file, for: photo, new: true)
             }
-            if edge == 640, !geometryOnly, edits == photo.initialEdits,
+            if edge == 640, !geometryOnly, !photo.hasEdits,
                let small = try? saveThumbnail(rendered, for: photo),
                let image = saved(small) { return image }
             proxy = saved(data)
         }
         guard let proxy else { return nil }
         // Add and Copy have already rendered the default picture for Grid.
-        if edge == 640, !geometryOnly, edits == photo.initialEdits { return proxy }
+        if edge == 640, !geometryOnly, !photo.hasEdits { return proxy }
         return try developProxy(proxy, photo: photo, edge: edge, geometryOnly: geometryOnly)
     }
 

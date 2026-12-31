@@ -38,8 +38,8 @@ extension Library {
 
     /// How much of an export is done, from 0 to 1.
     var exportProgress: Double? {
-        guard job != nil, let work = unfinished, !work.importing, work.total > 0 else { return nil }
-        return Double(work.total - work.left) / Double(work.total)
+        guard job != nil, let work = unfinished, !work.importing, work.total.files > 0 else { return nil }
+        return Double(work.total.files - work.left) / Double(work.total.files)
     }
 
     func show(_ page: Page) {

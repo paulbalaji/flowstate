@@ -1,0 +1,617 @@
+{
+  "settings": [
+    "5%"
+  ],
+  "versions": [
+    "0.11.2",
+    "0.12.0"
+  ],
+  "preliminary": false,
+  "sources": {
+    "commits": [
+      "5e0059021ea00ad16c4417cba9fb520f8e406b66",
+      "b390ca75739de6f515cec2d371bb18eb0d661209"
+    ],
+    "method": "One warm-up pair, then three measured pairs in alternating order on an M5 Pro with 48 GB. Exposure release uses five measured pairs on fresh clones of a project. Each comparison uses the same isolated identifier for both builds so both can reuse Metal pipelines, with settings reset at launch. Each job runs in a fresh process. Median elapsed and processor times, highest process footprint including setup. The card test includes transfer, verification, opening and the completed draw at Fit. Both folders and the sources were on one internal SSD. Colour Noise shows the slowest of three slider p95s at each size (60 steps per slider, excluding the first of each six). Its processor time is the mean per step across all 216 steps. Each run uses 24 steps per slider. The longest individual step includes the first move. RAW preparation uses 15 fresh decodes from bytes in memory. Colour Noise and the 20-photo export use the memory limits of an 8 GB Mac.",
+    "nativeSteps": [
+      1,
+      2,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16
+    ],
+    "copyOpened": [
+      95,
+      95
+    ],
+    "addSaved": [
+      95,
+      95
+    ],
+    "colourNoise": {
+      "controls": [
+        "Amount",
+        "Detail",
+        "Smoothness"
+      ],
+      "runs": {
+        "Q3-fit": [
+          {
+            "controls": [
+              21.427,
+              20.684,
+              20.914
+            ],
+            "peakMB": 496.698592,
+            "cpuMs": 6.0927453703703645,
+            "longest": 22.637375
+          },
+          {
+            "controls": [
+              16.153,
+              14.921,
+              14.606
+            ],
+            "peakMB": 496.796848,
+            "cpuMs": 5.8307870370370445,
+            "longest": 17.655917
+          }
+        ],
+        "Q3-zoom": [
+          {
+            "controls": [
+              14.712,
+              13.363,
+              13.531
+            ],
+            "peakMB": 496.796848,
+            "cpuMs": 11.615032407407414,
+            "longest": 17.294667
+          },
+          {
+            "controls": [
+              10.204,
+              8.601,
+              8.26
+            ],
+            "peakMB": 496.780512,
+            "cpuMs": 12.269421296296297,
+            "longest": 12.849583
+          }
+        ],
+        "GR-fit": [
+          {
+            "controls": [
+              12.628,
+              12.545,
+              12.638
+            ],
+            "peakMB": 457.262208,
+            "cpuMs": 5.293865740740741,
+            "longest": 13.30175
+          },
+          {
+            "controls": [
+              9.981,
+              9.714,
+              10.236
+            ],
+            "peakMB": 469.550232,
+            "cpuMs": 5.396949074074077,
+            "longest": 10.836917
+          }
+        ],
+        "GR-zoom": [
+          {
+            "controls": [
+              13.803,
+              13.59,
+              14.136
+            ],
+            "peakMB": 547.03012,
+            "cpuMs": 11.734064814814817,
+            "longest": 21.4285
+          },
+          {
+            "controls": [
+              7.165,
+              6.278,
+              6.268
+            ],
+            "peakMB": 564.741248,
+            "cpuMs": 10.784800925925929,
+            "longest": 10.612208
+          }
+        ]
+      }
+    }
+  },
+  "charts": {
+    "card": {
+      "rows": [
+        "cardFirst",
+        "cardLast"
+      ],
+      "unit": "s",
+      "step": 10000,
+      "how": "From starting Copy to seeing the photo at Fit. We copied 92 RAWs and one JPEG to two folders. The originals and both copies were on one internal drive. A slower card or drive adds to both waits."
+    },
+    "noise": {
+      "rows": [
+        "Q3-fit",
+        "Q3-zoom",
+        "GR-fit",
+        "GR-zoom"
+      ],
+      "unit": "ms",
+      "step": 5,
+      "how": "We dragged Amount, Detail and Smoothness. For each slider we measured 60 steps after the first move. The bars show the longest of the three 95th percentiles, including the redraw."
+    }
+  },
+  "work": {
+    "rows": [
+      {
+        "id": "cardLast",
+        "name": "Copy 92 RAWs and one JPEG",
+        "memory": [
+          1570.0,
+          2437.0
+        ],
+        "includes": "",
+        "why": "Several RAWs can be in memory at once"
+      },
+      {
+        "id": "copy",
+        "name": "Copy 100 RAWs",
+        "memory": [
+          1850.118,
+          2357.808
+        ],
+        "includes": "",
+        "why": "Copy reads ahead while the earlier photos open"
+      },
+      {
+        "id": "singles",
+        "name": "Export two RAWs as JPEGs",
+        "memory": [
+          1253.149,
+          1433.356
+        ],
+        "includes": "",
+        "why": "Both full-size photos can be in memory together"
+      },
+      {
+        "id": "zoom",
+        "name": "Export 20 RAWs while editing at 100%",
+        "memory": [
+          2005.798,
+          2107.788
+        ],
+        "includes": "",
+        "why": "We edited one photo while another was being exported"
+      }
+    ],
+    "memory": {
+      "unit": "MB",
+      "step": 1000,
+      "how": "Highest memory use across three runs, including setup."
+    }
+  },
+  "table": [
+    {
+      "name": "From card to edit",
+      "rows": [
+        {
+          "id": "cardFirst",
+          "name": "First photo",
+          "ms": [
+            6943.0,
+            6783.0
+          ],
+          "cpuMs": [
+            6924.0,
+            6687.0
+          ],
+          "peakMB": [
+            948.0,
+            745.0
+          ],
+          "includes": ""
+        },
+        {
+          "id": "cardLast",
+          "name": "Last photo",
+          "ms": [
+            28469.0,
+            14908.0
+          ],
+          "cpuMs": [
+            72681.0,
+            74367.0
+          ],
+          "peakMB": [
+            1570.0,
+            2437.0
+          ],
+          "includes": ""
+        }
+      ]
+    },
+    {
+      "name": "Colour Noise",
+      "rows": [
+        {
+          "id": "Q3-fit",
+          "name": "Leica Q3 at Fit",
+          "ms": [
+            21.427,
+            16.153
+          ],
+          "cpuMs": [
+            6.093,
+            5.831
+          ],
+          "peakMB": [
+            496.699,
+            496.797
+          ],
+          "includes": ""
+        },
+        {
+          "id": "Q3-zoom",
+          "name": "Leica Q3 at 100%",
+          "ms": [
+            14.712,
+            10.204
+          ],
+          "cpuMs": [
+            11.615,
+            12.269
+          ],
+          "peakMB": [
+            496.797,
+            496.781
+          ],
+          "includes": ""
+        },
+        {
+          "id": "GR-fit",
+          "name": "Ricoh GR III at Fit",
+          "ms": [
+            12.638,
+            10.236
+          ],
+          "cpuMs": [
+            5.294,
+            5.397
+          ],
+          "peakMB": [
+            457.262,
+            469.55
+          ],
+          "includes": ""
+        },
+        {
+          "id": "GR-zoom",
+          "name": "Ricoh GR III at 100%",
+          "ms": [
+            14.136,
+            7.165
+          ],
+          "cpuMs": [
+            11.734,
+            10.785
+          ],
+          "peakMB": [
+            547.03,
+            564.741
+          ],
+          "includes": ""
+        }
+      ]
+    },
+    {
+      "name": "In Develop",
+      "rows": [
+        {
+          "id": "prep",
+          "name": "Prepare a Leica Q3 RAW at ISO 100,000",
+          "ms": [
+            249.486,
+            138.717
+          ],
+          "cpuMs": [
+            541.639,
+            557.178
+          ],
+          "peakMB": [
+            534.005,
+            472.942
+          ],
+          "includes": "From the original bytes in memory to a full-size frame, before drawing the preview."
+        },
+        {
+          "id": "release",
+          "name": "Let go of Exposure and move to the next photo",
+          "ms": [
+            165.32,
+            173.5
+          ],
+          "cpuMs": [
+            300.31,
+            348.33
+          ],
+          "peakMB": [
+            1256.0,
+            1292.0
+          ],
+          "includes": "We waited for the final detail at Fit before pressing the right arrow to see another copy of the same RAW. The job used 16% more processor time (300 ms to 348 ms)."
+        },
+        {
+          "id": "zoom",
+          "name": "Export 20 RAWs while editing at 100%",
+          "ms": [
+            8992.028,
+            8138.298
+          ],
+          "cpuMs": [
+            19821.399,
+            19800.275
+          ],
+          "peakMB": [
+            2005.798,
+            2107.788
+          ],
+          "includes": "We adjusted Exposure and Colour Noise and painted a mask during the export."
+        },
+        {
+          "id": "brush",
+          "name": "Start a Brush stroke",
+          "ms": [
+            167.156,
+            169.306
+          ],
+          "cpuMs": [
+            438.998,
+            440.136
+          ],
+          "peakMB": [
+            1112.475,
+            1165.035
+          ],
+          "includes": "From Fit to the first stroke with Follow edges off."
+        },
+        {
+          "id": "arrows",
+          "name": "16 right arrows at 100%",
+          "ms": [
+            1880.764,
+            1877.973
+          ],
+          "cpuMs": [
+            2429.366,
+            2410.4
+          ],
+          "peakMB": [
+            1372.279,
+            1393.053
+          ],
+          "includes": "Both versions used full-size previews on 15 of 16 steps."
+        }
+      ]
+    },
+    {
+      "name": "Import",
+      "rows": [
+        {
+          "id": "copy",
+          "name": "Copy 100 RAWs to two folders",
+          "ms": [
+            20949.975,
+            15866.331
+          ],
+          "cpuMs": [
+            75992.804,
+            77956.989
+          ],
+          "peakMB": [
+            1850.118,
+            2357.808
+          ],
+          "includes": "Both versions verified all 100 files in each folder and opened 95."
+        },
+        {
+          "id": "add",
+          "name": "Add 100 RAWs in place",
+          "ms": [
+            2867.76,
+            2886.524
+          ],
+          "cpuMs": [
+            7170.244,
+            7309.022
+          ],
+          "peakMB": [
+            2017.446,
+            2016.299
+          ],
+          "includes": "Both versions added 95 photos and reported five unsupported files."
+        },
+        {
+          "id": "first",
+          "name": "First edit during Add (1,000 RAWs)",
+          "ms": [
+            190.294,
+            192.695
+          ],
+          "cpuMs": [
+            611.078,
+            615.751
+          ],
+          "peakMB": [
+            715.278,
+            714.082
+          ],
+          "includes": "We used 100 files at ten paths each."
+        }
+      ]
+    },
+    {
+      "name": "In Grid and at Fit",
+      "rows": [
+        {
+          "id": "jpggrid",
+          "name": "100 JPEGs in Grid",
+          "ms": [
+            7109.807,
+            7069.698
+          ],
+          "cpuMs": [
+            9047.503,
+            8998.677
+          ],
+          "peakMB": [
+            193.758,
+            193.185
+          ],
+          "includes": "Ends at the last thumbnail."
+        },
+        {
+          "id": "heicgrid",
+          "name": "100 HEICs in Grid",
+          "ms": [
+            2450.372,
+            2445.343
+          ],
+          "cpuMs": [
+            4135.924,
+            4109.882
+          ],
+          "peakMB": [
+            96.601,
+            97.846
+          ],
+          "includes": "One 24 MP photo in 100 distinct files."
+        },
+        {
+          "id": "grid",
+          "name": "Redraw six edited RAWs in Grid",
+          "ms": [
+            895.861,
+            831.675
+          ],
+          "cpuMs": [
+            4340.623,
+            4358.877
+          ],
+          "peakMB": [
+            4360.934,
+            4535.555
+          ],
+          "includes": "Ends at the last thumbnail.",
+          "sentence": "Redrawing six edited RAWs in Grid took {0} in 0.11.2 and {1} in 0.12.0. One of the three runs was slower."
+        },
+        {
+          "id": "fit24",
+          "name": "24 MP JPEG at Fit",
+          "ms": [
+            142.292,
+            143.39
+          ],
+          "cpuMs": [
+            184.978,
+            187.661
+          ],
+          "peakMB": [
+            267.322,
+            267.371
+          ],
+          "includes": ""
+        },
+        {
+          "id": "fit60",
+          "name": "60 MP JPEG at Fit",
+          "ms": [
+            277.005,
+            279.11
+          ],
+          "cpuMs": [
+            234.589,
+            227.834
+          ],
+          "peakMB": [
+            523.159,
+            523.142
+          ],
+          "includes": ""
+        },
+        {
+          "id": "jpeg",
+          "name": "Golden Valley at Fit",
+          "ms": [
+            138.733,
+            138.054
+          ],
+          "cpuMs": [
+            67.644,
+            69.621
+          ],
+          "peakMB": [
+            332.826,
+            332.842
+          ],
+          "includes": ""
+        }
+      ]
+    },
+    {
+      "name": "Export",
+      "rows": [
+        {
+          "id": "singles",
+          "name": "Export two RAWs as JPEGs",
+          "ms": [
+            495.15,
+            423.963
+          ],
+          "cpuMs": [
+            1693.433,
+            1710.075
+          ],
+          "peakMB": [
+            1253.149,
+            1433.356
+          ],
+          "includes": "Includes preparing and writing both full-size JPEGs."
+        },
+        {
+          "id": "copies",
+          "name": "Export two RAWs and four virtual copies",
+          "ms": [
+            1059.737,
+            946.855
+          ],
+          "cpuMs": [
+            3271.238,
+            3287.143
+          ],
+          "peakMB": [
+            2507.394,
+            2509.458
+          ],
+          "includes": "Includes writing six full-size JPEGs."
+        }
+      ]
+    }
+  ]
+}

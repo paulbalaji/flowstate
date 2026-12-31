@@ -78,8 +78,8 @@ struct SettingsPicker: View {
                 }
                 Spacer(minLength: 8)
                 if syncing {
-                    let count = lib.sheetSelection.count - 1
-                    Text(count == 1 ? "To 1 other photo" : "To \(count.formatted()) other photos")
+                    let count = PhotoCount(lib.sheetSelection.filter { $0.id != lib.sheetSource?.id })
+                    Text("To " + count.label)
                         .fixedSize().foregroundStyle(Color.ink)
                 }
                 if !saving { subsetMenu.disabled(lib.subsetAction != nil) }
@@ -89,9 +89,9 @@ struct SettingsPicker: View {
                 let pending = lib.sheetPendingBalance
                 let skipped = lib.sheetSelection.filter {
                     $0.id != source.id && (source.pendingBalance || pending.contains($0.id) || $0.isRaw != source.isRaw)
-                }.count
-                if skipped > 0 {
-                    Text("White Balance will skip \(photoCountLabel(skipped)).")
+                }
+                if !skipped.isEmpty {
+                    Text("White Balance will skip \(PhotoCount(skipped).label).")
                         .foregroundStyle(appearance.caption).padding(.bottom, 8)
                 }
             }

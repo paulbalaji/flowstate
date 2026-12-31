@@ -153,7 +153,7 @@ import GrainZig
         let out = Set([0, 7, 395].map { session.items[$0].id })
         out.forEach(session.toggle)
         let shown = Dictionary(uniqueKeysWithValues: session.positions.map { (session.items[$0].id, session.plan[$0].edits) })
-        guard session.count(.offline) == 39, session.count(.unchanged) == 39, session.summary.excluded == 3,
+        guard session.count(.offline).files == 39, session.count(.unchanged).files == 39, session.summary.excluded == 3,
               shown.count == session.summary.included, shown.count + 39 + 39 + 3 == 400 else { throw Failure("Wrong counts in Try") }
         try grouped(undo) { try applyTrialAndWait(lib) }
         guard lib.presetTrial == nil, lib.status.contains("Skipped 39 photos because the originals are offline") else {
@@ -282,7 +282,7 @@ private func transformPreset(_ root: URL, _ name: String, _ attributes: String) 
         }
     }
     let session = try begin(lib, tilt)
-    guard let notice = session.partial, ["Rotate", "Scale", "X", "2 of 4 photos · 001.jpg, 003.jpg"].allSatisfy(notice.contains) else {
+    guard let notice = session.partial, ["Rotate", "Scale", "X", "2 of 4 files · 001.jpg, 003.jpg"].allSatisfy(notice.contains) else {
         throw Failure("Try hid a Transform omission: \(session.partial ?? "none")")
     }
     try grouped(undo) { try applyTrialAndWait(lib) }
@@ -332,7 +332,7 @@ private func transformPreset(_ root: URL, _ name: String, _ attributes: String) 
     source.edits.setCrop(CropFrame(photo: CGSize(width: 300, height: 200)).shaped(1))
     let own = try personal.store.save(name: "Square", folder: "Studio", edits: source.edits, raw: false, groups: [.crop, .contrast], cropSize: source.cropSize)
     let before = try edits(lib), session = try begin(lib, own), unread = lib.visible[2].id
-    guard session.count(.unread) == 1, session.summary.included == 2 else { throw Failure("Try fits a crop to a photo that may be on its side") }
+    guard session.count(.unread).files == 1, session.summary.included == 2 else { throw Failure("Try fits a crop to a photo that may be on its side") }
     try grouped(undo) { try applyTrialAndWait(lib) }
     guard lib.status.contains("Its original hasn’t been read yet") else { throw Failure("No reason for the skipped crop: \(lib.status)") }
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
@@ -405,7 +405,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
             guard let session = lib.presetTrial else { throw Failure("Could not try \(preset.name)") }
             try waitFor("\(preset.name) is not ready") { !session.plan.isEmpty }
             guard session.plan.allSatisfy({ !$0.missing.contains("Masks") }) else { throw Failure("\(preset.name) says it leaves masks out, round \(round)") }
-            guard round == 1 || !session.summary.can_apply && session.count(.unchanged) == items.count else {
+            guard round == 1 || !session.summary.can_apply && session.count(.unchanged).files == items.count else {
                 throw Failure("\(preset.name) changes a photo that has it already")
             }
             try grouped(undo) { try applyTrialAndWait(lib) }
@@ -669,7 +669,7 @@ private let glowFields = #"c:Exposure2012="+0.40" c:Glow="35" c:GlowStyle="0""#
     try stage.click("Light")
     guard let session = lib.presetTrial else { throw Failure("A click on Try does nothing") }
     try waitFor("The preset is not ready") { session.summary.can_apply }
-    guard Set(session.items.map(\.name)) == names, session.summary.included == 5, session.hidden == 2 else {
+    guard Set(session.items.map(\.name)) == names, session.summary.included == 5, session.hidden.photos == 2 else {
         throw Failure("Try takes \(session.items.map(\.name)) and calls \(session.hidden) hidden")
     }
     try waitFor("The count does not say what the closed stack hides: \(spoken.texts)") {
@@ -1152,7 +1152,7 @@ enum TransformRun: String {
         }
         if turning {
             let missed = zip(states, targets).filter { $0.0.tilted }.map { $0.1.name }
-            if !lib.status.contains("2 of 6 photos") || !missed.allSatisfy(lib.status.contains) {
+            if !lib.status.contains("2 of 6 files") || !missed.allSatisfy(lib.status.contains) {
                 problems.append("\(route) recipients: \(lib.status)")
             }
         }

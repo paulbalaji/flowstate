@@ -41,7 +41,7 @@ extension Edits {
             if sg_masks_active(local) { settings.masks = local }
         }
         let lines = curves.map { [$0.composite, $0.red, $0.green, $0.blue] } ?? []
-        let knots = lines.map { $0 == PointCurve() ? [] : $0.knots }
+        let knots = lines.map { $0.isIdentity ? [] : $0.knots }
         return try knots.flatMap(\.self).withUnsafeBufferPointer { points in
             var start = 0
             let curves = knots.map { line in
@@ -89,7 +89,7 @@ extension Edits {
               !proposed.manualFits(upright) else { return Transfer(proposed, []) }
         var result = proposed
         (next.rotation, next.scale, next.offsetX, next.offsetY) = (old.rotation, old.scale, old.offsetX, old.offsetY)
-        result.finishing = next == FinishingEdits() ? nil : next
+        result.finishing = next == FinishingEdits() && finishing == nil ? nil : next
         if turned || newFrame, !result.manualFits(upright) {
             result.restoreCrop(self)
             keys.append("Crop")

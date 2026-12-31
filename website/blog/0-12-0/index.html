@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Masks leave the photo clear. One tick imports a RAW and its JPEG.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-30T20:57:12Z">
+  <meta property="og:url" content="https://flowstate.rocks/blog/0-12-0/">
+  <meta property="og:title" content="0.12.0 Release Notes · flowstate">
+  <meta property="og:description" content="Masks leave the photo clear. One tick imports a RAW and its JPEG.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/0-12-0/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="flowstate 0.12.0. Masks leave the photo clear. One tick imports a RAW and its JPEG. Part of a picture: In 0.12.0 all six masks fit above the sliders to the right of Golden Valley">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Masks leave the photo clear. One tick imports a RAW and its JPEG.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>0.12.0 Release Notes · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/0-12-0/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="topic" aria-labelledby="title">
+      <div>
+        <p class="when">30 December 2026</p>
+        <h1 id="title">0.12.0 Release Notes</h1>
+        <p class="line">Masks leave the photo clear. One tick imports a RAW and its JPEG.</p>
+      </div>
+      <div>
+        <p>On a small screen, the more masks you added, the less of the photo you could see. Now they sit in one row above the sliders.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.12.0/flowstate-0.12.0.zip">Download 0.12.0</a> <span>Free and open source. <a href="#update">Should you update?</a></span></p>
+      </div>
+    </section>
+
+    <section class="pick app looks same-size" id="masks" role="radiogroup" aria-labelledby="masks-title">
+      <h2 id="masks-title">Six masks in a small window</h2>
+      <p>Six thumbnails stay in view as you scroll through the sliders. Add a seventh mask and the row moves along by one.</p>
+      <p>Point at a thumbnail to see what it covers. Click to edit that mask. The eye switches its effect off and on. Click <strong>+</strong> for another. <a href="/features/masks/#row">Using the row</a></p>
+      <input id="before" name="masks" type="radio">
+      <input id="after" name="masks" type="radio" checked>
+      <p class="bar">
+        <label for="before">0.11.2</label>
+        <label for="after">0.12.0</label>
+        <a class="one" href="/blog/0-12-0/before.jpg" tabindex="-1">Full size</a>
+        <a class="two" href="/blog/0-12-0/after.jpg" tabindex="-1">Full size</a>
+      </p>
+      <a class="one" href="/blog/0-12-0/before.jpg" aria-label="0.11.2, full size">
+        <picture>
+          <source type="image/avif" media="(max-width: 40rem)" srcset="/blog/0-12-0/before-tall.avif">
+          <source type="image/avif" srcset="/blog/0-12-0/before.avif">
+          <img src="/blog/0-12-0/before.jpg" width="2200" height="1400" alt="In 0.11.2 the list of six masks covers part of Golden Valley">
+        </picture>
+      </a>
+      <a class="two" href="/blog/0-12-0/after.jpg" aria-label="0.12.0, full size">
+        <picture>
+          <source type="image/avif" media="(max-width: 40rem)" srcset="/blog/0-12-0/after-tall.avif">
+          <source type="image/avif" srcset="/blog/0-12-0/after.avif">
+          <img src="/blog/0-12-0/after.jpg" data-card="100% 28% 1.5" width="2200" height="1400" alt="In 0.12.0 all six masks fit above the sliders to the right of Golden Valley">
+        </picture>
+      </a>
+    </section>
+
+    <section class="prose" id="card" aria-labelledby="card-title">
+      <h2 id="card-title">From card to edit</h2>
+      <div>
+        <p>When you <a href="/features/import/">copy RAWs from a card</a>, open the first photo in Develop while the rest appear in Library. On our Mac the wait for that first photo barely changed. The last was ready in just over half the time.</p>
+        <!-- times: card -->
+        <figure class="times bars">
+          <div role="img" aria-label="First photo, 6.9 s before and 6.8 s now. Last photo, 28.5 s before and 14.9 s now.">
+            <p>First photo <strong>level</strong></p>
+            <div><span>0.11.2</span><svg class="old" width="24.388%"><rect width="100%" height="100%"/></svg><span>6.9 s</span></div>
+            <div><span>0.12.0</span><svg class="new" width="23.826%"><rect width="100%" height="100%"/></svg><span>6.8 s</span></div>
+            <p>Last photo <strong>1.9x faster</strong></p>
+            <div><span>0.11.2</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>28.5 s</span></div>
+            <div><span>0.12.0</span><svg class="new" width="52.366%"><rect width="100%" height="100%"/></svg><span>14.9 s</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="35.126%" x2="35.126%" y2="100%"/><text x="35.126%" y="100%" dy="1.4em">10 s</text><line x1="70.252%" x2="70.252%" y2="100%"/><text x="70.252%" y="100%" dy="1.4em">20 s</text></svg>
+          </div>
+          <figcaption>Shorter is better. From starting Copy to seeing the photo at Fit. We copied 92 RAWs and one JPEG to two folders. The originals and both copies were on one internal drive. A slower card or drive adds to both waits.</figcaption>
+        </figure>
+        <!-- /times -->
+        <p>If you shoot RAW and JPEG together, one tick selects both files. Import and Library count them as one photo. If you’ve already added the JPEG, <strong>Add</strong> brings in just the RAW, and vice versa. Press S in Library to see both.</p>
+        <p>For <strong>Second copy…</strong>, choose a separate drive. Import warns you if you pick the one with the originals or the first copy.</p>
+      </div>
+    </section>
+
+    <section class="measured" aria-labelledby="noise-title">
+      <div>
+        <h2 id="noise-title">Colour Noise</h2>
+        <p>Drag a slider at Fit or 100% and you see the change sooner. We used a Leica Q3 photo at ISO 100,000 and a Ricoh GR III photo at ISO 51,200.</p>
+      </div>
+      <div>
+        <!-- times: noise -->
+        <figure class="times bars">
+          <div role="img" aria-label="Leica Q3 at Fit, 21 ms before and 16 ms now. Leica Q3 at 100%, 15 ms before and 10 ms now. Ricoh GR III at Fit, 13 ms before and 10 ms now. Ricoh GR III at 100%, 14 ms before and 7.2 ms now.">
+            <p>Leica Q3 at Fit <strong>1.3x faster</strong></p>
+            <div><span>0.11.2</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>21 ms</span></div>
+            <div><span>0.12.0</span><svg class="new" width="75.386%"><rect width="100%" height="100%"/></svg><span>16 ms</span></div>
+            <p>Leica Q3 at 100% <strong>1.4x faster</strong></p>
+            <div><span>0.11.2</span><svg class="old" width="68.661%"><rect width="100%" height="100%"/></svg><span>15 ms</span></div>
+            <div><span>0.12.0</span><svg class="new" width="47.622%"><rect width="100%" height="100%"/></svg><span>10 ms</span></div>
+            <p>Ricoh GR III at Fit <strong>1.2x faster</strong></p>
+            <div><span>0.11.2</span><svg class="old" width="58.982%"><rect width="100%" height="100%"/></svg><span>13 ms</span></div>
+            <div><span>0.12.0</span><svg class="new" width="47.772%"><rect width="100%" height="100%"/></svg><span>10 ms</span></div>
+            <p>Ricoh GR III at 100% <strong>1.9x faster</strong></p>
+            <div><span>0.11.2</span><svg class="old" width="65.973%"><rect width="100%" height="100%"/></svg><span>14 ms</span></div>
+            <div><span>0.12.0</span><svg class="new" width="33.439%"><rect width="100%" height="100%"/></svg><span>7.2 ms</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="23.335%" x2="23.335%" y2="100%"/><text x="23.335%" y="100%" dy="1.4em">5 ms</text><line x1="46.670%" x2="46.670%" y2="100%"/><text x="46.670%" y="100%" dy="1.4em">10 ms</text><line x1="70.005%" x2="70.005%" y2="100%"/><text x="70.005%" y="100%" dy="1.4em">15 ms</text><line x1="93.340%" x2="93.340%" y2="100%"/><text x="93.340%" y="100%" dy="1.4em">20 ms</text></svg>
+          </div>
+          <figcaption>Shorter is better. We dragged Amount, Detail and Smoothness. For each slider we measured 60 steps after the first move. The bars show the longest of the three 95th percentiles, including the redraw.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+    </section>
+    <section class="measured" aria-labelledby="memory-title">
+      <div>
+        <h2 id="memory-title">Peak memory</h2>
+        <p>Copy can open up to four files together on Macs with at least 24 GB. That cuts the wait for the last photo and uses more memory. On Macs with less memory, Copy still opens one photo at a time.</p>
+        <p>Both export jobs finished sooner. We haven’t isolated why they used more memory.</p>
+      </div>
+      <div>
+        <!-- times: memory -->
+        <figure class="times bars">
+          <div role="img" aria-label="Copy 92 RAWs and one JPEG, 1,570 MB before and 2,437 MB now. Several RAWs can be in memory at once. Copy 100 RAWs, 1,850 MB before and 2,358 MB now. Copy reads ahead while the earlier photos open. Export two RAWs as JPEGs, 1,253 MB before and 1,433 MB now. Both full-size photos can be in memory together. Export 20 RAWs while editing at 100%, 2,006 MB before and 2,108 MB now. We edited one photo while another was being exported.">
+            <p>Copy 92 RAWs and one JPEG <strong>56% more</strong><span>Several RAWs can be in memory at once</span></p>
+            <div><span>0.11.2</span><svg class="old" width="64.423%"><rect width="100%" height="100%"/></svg><span>1,570 MB</span></div>
+            <div><span>0.12.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>2,437 MB</span></div>
+            <p>Copy 100 RAWs <strong>28% more</strong><span>Copy reads ahead while the earlier photos open</span></p>
+            <div><span>0.11.2</span><svg class="old" width="75.918%"><rect width="100%" height="100%"/></svg><span>1,850 MB</span></div>
+            <div><span>0.12.0</span><svg class="new" width="96.750%"><rect width="100%" height="100%"/></svg><span>2,358 MB</span></div>
+            <p>Export two RAWs as JPEGs <strong>15% more</strong><span>Both full-size photos can be in memory together</span></p>
+            <div><span>0.11.2</span><svg class="old" width="51.422%"><rect width="100%" height="100%"/></svg><span>1,253 MB</span></div>
+            <div><span>0.12.0</span><svg class="new" width="58.816%"><rect width="100%" height="100%"/></svg><span>1,433 MB</span></div>
+            <p>Export 20 RAWs while editing at 100% <strong>6% more</strong><span>We edited one photo while another was being exported</span></p>
+            <div><span>0.11.2</span><svg class="old" width="82.306%"><rect width="100%" height="100%"/></svg><span>2,006 MB</span></div>
+            <div><span>0.12.0</span><svg class="new" width="86.491%"><rect width="100%" height="100%"/></svg><span>2,108 MB</span></div>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="41.034%" x2="41.034%" y2="100%"/><text x="41.034%" y="100%" dy="1.4em">1,000 MB</text><line x1="82.068%" x2="82.068%" y2="100%"/><text x="82.068%" y="100%" dy="1.4em">2,000 MB</text></svg>
+          </div>
+          <figcaption>Shorter is better. Highest memory use across three runs, including setup.</figcaption>
+        </figure>
+        <!-- /times -->
+      </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">While you work</h2>
+      <ul>
+        <li><strong>Develop</strong> Press ⇧W at Fit and drag to draw your first linear gradient. Pins and the overlay stay visible while the preview loads.</li>
+        <li><strong>Leica Q3</strong> At very high ISO, Develop prepares the RAW faster.</li>
+        <li><strong>Library</strong> Grid and the filmstrip select a photo as you press the mouse button. Drag a selection into a collection.</li>
+        <li><strong><a href="/features/export/">Export</a></strong> For your first export, flowstate suggests an Exports folder beside your project if it can write there. You can see how many files already exist. If a file fails, click <strong>Export incomplete</strong> to reopen the report after Show in Library.</li>
+      </ul>
+    </section>
+
+    <section class="prose" id="fixed" aria-labelledby="fixed-title">
+      <h2 id="fixed-title">Fixed</h2>
+      <div>
+        <p>In 0.11.2, switching on <strong>Follow edges</strong> between Brush strokes could crash flowstate on the next stroke or when you reopened Masks. You can now carry on painting.</p>
+      </div>
+    </section>
+
+    <section class="measured timings" aria-labelledby="times-title">
+      <div>
+        <h2 id="times-title">How long each job took</h2>
+        <p>We warmed up both versions and alternated them on an M5 Pro with 48 GB. We show the middle of three runs, or five for moving on after Exposure. For Q3 preparation we used five fresh frames per run. We count changes below 5% as level before rounding the figures for display.</p>
+        <!-- times: grid -->
+        <p>Redrawing six edited RAWs in Grid took 896 ms in 0.11.2 and 832 ms in 0.12.0. One of the three runs was slower.</p>
+        <!-- /times -->
+        <p>For Colour Noise and the 20-photo export, we used the memory limits of an 8 GB Mac.</p>
+        <p><a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.12.0.json">Measurements and method</a></p>
+      </div>
+      <div>
+        <!-- times: table -->
+        <table>
+          <thead><tr><td></td><th scope="col">0.11.2</th><th scope="col">0.12.0</th><th scope="col">Change</th></tr></thead>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">In Develop</th></tr>
+            <tr><th scope="row">Prepare a Leica Q3 RAW at ISO 100,000<span>From the original bytes in memory to a full-size frame, before drawing the preview.</span></th><td>249 ms</td><td>139 ms</td><td>1.7x faster</td></tr>
+            <tr><th scope="row">Let go of Exposure and move to the next photo<span>We waited for the final detail at Fit before pressing the right arrow to see another copy of the same RAW. The job used 16% more processor time (300 ms to 348 ms).</span></th><td>165 ms</td><td>174 ms</td><td>level</td></tr>
+            <tr><th scope="row">Export 20 RAWs while editing at 100%<span>We adjusted Exposure and Colour Noise and painted a mask during the export.</span></th><td>9.0 s</td><td>8.1 s</td><td>1.1x faster</td></tr>
+            <tr><th scope="row">Start a Brush stroke<span>From Fit to the first stroke with Follow edges off.</span></th><td>167 ms</td><td>169 ms</td><td>level</td></tr>
+            <tr><th scope="row">16 right arrows at 100%<span>Both versions used full-size previews on 15 of 16 steps.</span></th><td>1,881 ms</td><td>1,878 ms</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Import</th></tr>
+            <tr><th scope="row">Copy 100 RAWs to two folders<span>Both versions verified all 100 files in each folder and opened 95.</span></th><td>20.9 s</td><td>15.9 s</td><td>1.3x faster</td></tr>
+            <tr><th scope="row">Add 100 RAWs in place<span>Both versions added 95 photos and reported five unsupported files.</span></th><td>2.9 s</td><td>2.9 s</td><td>level</td></tr>
+            <tr><th scope="row">First edit during Add (1,000 RAWs)<span>We used 100 files at ten paths each.</span></th><td>190 ms</td><td>193 ms</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">In Grid and at Fit</th></tr>
+            <tr><th scope="row">100 JPEGs in Grid<span>Ends at the last thumbnail.</span></th><td>7.1 s</td><td>7.1 s</td><td>level</td></tr>
+            <tr><th scope="row">100 HEICs in Grid<span>One 24 MP photo in 100 distinct files.</span></th><td>2.5 s</td><td>2.4 s</td><td>level</td></tr>
+            <tr><th scope="row">Redraw six edited RAWs in Grid<span>Ends at the last thumbnail.</span></th><td>896 ms</td><td>832 ms</td><td>7% less time</td></tr>
+            <tr><th scope="row">24 MP JPEG at Fit</th><td>142 ms</td><td>143 ms</td><td>level</td></tr>
+            <tr><th scope="row">60 MP JPEG at Fit</th><td>277 ms</td><td>279 ms</td><td>level</td></tr>
+            <tr><th scope="row">Golden Valley at Fit</th><td>139 ms</td><td>138 ms</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Export</th></tr>
+            <tr><th scope="row">Export two RAWs as JPEGs<span>Includes preparing and writing both full-size JPEGs.</span></th><td>495 ms</td><td>424 ms</td><td>1.1x faster</td></tr>
+            <tr><th scope="row">Export two RAWs and four virtual copies<span>Includes writing six full-size JPEGs.</span></th><td>1,060 ms</td><td>947 ms</td><td>1.1x faster</td></tr>
+          </tbody>
+        </table>
+        <!-- /times -->
+        <details>
+          <summary>Processor time for each job</summary>
+          <p>Time added across processor cores, excluding the graphics chip. For Colour Noise we show the average per step.</p>
+        <!-- times: cpuMs -->
+        <table>
+          <thead><tr><td></td><th scope="col">0.11.2</th><th scope="col">0.12.0</th><th scope="col">Change</th></tr></thead>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">From card to edit</th></tr>
+            <tr><th scope="row">First photo</th><td>6.9 s</td><td>6.7 s</td><td>level</td></tr>
+            <tr><th scope="row">Last photo</th><td>72.7 s</td><td>74.4 s</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Colour Noise</th></tr>
+            <tr><th scope="row">Leica Q3 at Fit</th><td>6.1 ms</td><td>5.8 ms</td><td>level</td></tr>
+            <tr><th scope="row">Leica Q3 at 100%</th><td>12 ms</td><td>12 ms</td><td>6% more</td></tr>
+            <tr><th scope="row">Ricoh GR III at Fit</th><td>5.3 ms</td><td>5.4 ms</td><td>level</td></tr>
+            <tr><th scope="row">Ricoh GR III at 100%</th><td>12 ms</td><td>11 ms</td><td>8% less</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">In Develop</th></tr>
+            <tr><th scope="row">Prepare a Leica Q3 RAW at ISO 100,000</th><td>542 ms</td><td>557 ms</td><td>level</td></tr>
+            <tr><th scope="row">Let go of Exposure and move to the next photo</th><td>300 ms</td><td>348 ms</td><td>16% more</td></tr>
+            <tr><th scope="row">Export 20 RAWs while editing at 100%</th><td>19.8 s</td><td>19.8 s</td><td>level</td></tr>
+            <tr><th scope="row">Start a Brush stroke</th><td>439 ms</td><td>440 ms</td><td>level</td></tr>
+            <tr><th scope="row">16 right arrows at 100%</th><td>2.4 s</td><td>2.4 s</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Import</th></tr>
+            <tr><th scope="row">Copy 100 RAWs to two folders</th><td>76.0 s</td><td>78.0 s</td><td>level</td></tr>
+            <tr><th scope="row">Add 100 RAWs in place</th><td>7.2 s</td><td>7.3 s</td><td>level</td></tr>
+            <tr><th scope="row">First edit during Add (1,000 RAWs)</th><td>611 ms</td><td>616 ms</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">In Grid and at Fit</th></tr>
+            <tr><th scope="row">100 JPEGs in Grid</th><td>9.0 s</td><td>9.0 s</td><td>level</td></tr>
+            <tr><th scope="row">100 HEICs in Grid</th><td>4.1 s</td><td>4.1 s</td><td>level</td></tr>
+            <tr><th scope="row">Redraw six edited RAWs in Grid</th><td>4.3 s</td><td>4.4 s</td><td>level</td></tr>
+            <tr><th scope="row">24 MP JPEG at Fit</th><td>185 ms</td><td>188 ms</td><td>level</td></tr>
+            <tr><th scope="row">60 MP JPEG at Fit</th><td>235 ms</td><td>228 ms</td><td>level</td></tr>
+            <tr><th scope="row">Golden Valley at Fit</th><td>68 ms</td><td>70 ms</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Export</th></tr>
+            <tr><th scope="row">Export two RAWs as JPEGs</th><td>1,693 ms</td><td>1,710 ms</td><td>level</td></tr>
+            <tr><th scope="row">Export two RAWs and four virtual copies</th><td>3.3 s</td><td>3.3 s</td><td>level</td></tr>
+          </tbody>
+        </table>
+        <!-- /times -->
+        </details>
+        <details>
+          <summary>Peak memory for each job</summary>
+          <p>The most memory the app used, including setup.</p>
+        <!-- times: peakMB -->
+        <table>
+          <thead><tr><td></td><th scope="col">0.11.2</th><th scope="col">0.12.0</th><th scope="col">Change</th></tr></thead>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">From card to edit</th></tr>
+            <tr><th scope="row">First photo</th><td>948 MB</td><td>745 MB</td><td>21% less</td></tr>
+            <tr><th scope="row">Last photo</th><td>1,570 MB</td><td>2,437 MB</td><td>56% more</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Colour Noise</th></tr>
+            <tr><th scope="row">Leica Q3 at Fit</th><td>497 MB</td><td>497 MB</td><td>level</td></tr>
+            <tr><th scope="row">Leica Q3 at 100%</th><td>497 MB</td><td>497 MB</td><td>level</td></tr>
+            <tr><th scope="row">Ricoh GR III at Fit</th><td>457 MB</td><td>470 MB</td><td>level</td></tr>
+            <tr><th scope="row">Ricoh GR III at 100%</th><td>547 MB</td><td>565 MB</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">In Develop</th></tr>
+            <tr><th scope="row">Prepare a Leica Q3 RAW at ISO 100,000</th><td>534 MB</td><td>473 MB</td><td>11% less</td></tr>
+            <tr><th scope="row">Let go of Exposure and move to the next photo</th><td>1,256 MB</td><td>1,292 MB</td><td>level</td></tr>
+            <tr><th scope="row">Export 20 RAWs while editing at 100%</th><td>2,006 MB</td><td>2,108 MB</td><td>6% more</td></tr>
+            <tr><th scope="row">Start a Brush stroke</th><td>1,112 MB</td><td>1,165 MB</td><td>level</td></tr>
+            <tr><th scope="row">16 right arrows at 100%</th><td>1,372 MB</td><td>1,393 MB</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Import</th></tr>
+            <tr><th scope="row">Copy 100 RAWs to two folders</th><td>1,850 MB</td><td>2,358 MB</td><td>28% more</td></tr>
+            <tr><th scope="row">Add 100 RAWs in place</th><td>2,017 MB</td><td>2,016 MB</td><td>level</td></tr>
+            <tr><th scope="row">First edit during Add (1,000 RAWs)</th><td>715 MB</td><td>714 MB</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">In Grid and at Fit</th></tr>
+            <tr><th scope="row">100 JPEGs in Grid</th><td>194 MB</td><td>193 MB</td><td>level</td></tr>
+            <tr><th scope="row">100 HEICs in Grid</th><td>97 MB</td><td>98 MB</td><td>level</td></tr>
+            <tr><th scope="row">Redraw six edited RAWs in Grid</th><td>4,361 MB</td><td>4,536 MB</td><td>level</td></tr>
+            <tr><th scope="row">24 MP JPEG at Fit</th><td>267 MB</td><td>267 MB</td><td>level</td></tr>
+            <tr><th scope="row">60 MP JPEG at Fit</th><td>523 MB</td><td>523 MB</td><td>level</td></tr>
+            <tr><th scope="row">Golden Valley at Fit</th><td>333 MB</td><td>333 MB</td><td>level</td></tr>
+          </tbody>
+          <tbody>
+            <tr><th scope="rowgroup" colspan="4">Export</th></tr>
+            <tr><th scope="row">Export two RAWs as JPEGs</th><td>1,253 MB</td><td>1,433 MB</td><td>15% more</td></tr>
+            <tr><th scope="row">Export two RAWs and four virtual copies</th><td>2,507 MB</td><td>2,509 MB</td><td>level</td></tr>
+          </tbody>
+        </table>
+        <!-- /times -->
+        </details>
+      </div>
+    </section>
+
+    <section class="prose" id="update" aria-labelledby="update-title">
+      <h2 id="update-title">Should you update?</h2>
+      <div>
+        <p>Yes, especially if you use several masks on a laptop or shoot RAW and JPEG together.</p>
+        <p>You can open the same projects in 0.11.0, 0.11.1 and 0.11.2.</p>
+        <p>Coming from an earlier version? <a href="/blog/0-11-0/#before">Back up your projects first.</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

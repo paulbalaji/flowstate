@@ -29,8 +29,8 @@ struct ClassicSheet: View {
 
     private func summary(_ plan: ClassicImport) -> some View {
         let r = plan.report
-        let added = count(r.added, lib.classicDone ? "photo" : "new photo")
-        let updated = r.updated > 0 ? "edits on \(count(r.updated, "existing photo"))" : ""
+        let added = plan.added.files == 0 ? "" : plan.added.label
+        let updated = plan.updated.files > 0 ? "edits on \(plan.updated.label) already in the project" : ""
         let summary = list([added, updated])
         let heading = plan.count == 0 ? "No new photos or edits for \(project)" :
             lib.classicDone ? "Added \(summary) to \(project)" : "\(summary.prefix(1).uppercased())\(summary.dropFirst()) for \(project)"
@@ -40,23 +40,22 @@ struct ClassicSheet: View {
         let left = list([
             count(r.copies, "virtual copy", plural: "virtual copies"), count(r.snapshots, "snapshot"),
             count(r.orphan_edits, "set of edits without a photo", plural: "sets of edits without a photo"),
-            count(r.broken_links, "photo without a matching original", plural: "photos without a matching original"),
+            count(r.broken_links, "entry without a matching original", plural: "entries without a matching original"),
             count(r.history, "history step"), count(r.stacks, "stack"), count(r.sets, "collection set"),
             count(r.rules, "smart collection"), count(r.ambiguous, "ambiguous collection membership"),
             count(r.labels, "colour label"), count(r.keywords, "keyword assignment"),
             count(r.titles, "title"), count(r.captions, "caption"), count(r.credits, "credit"),
             count(r.unread, "unreadable metadata record"), count(r.unsupported, "unsupported file or path", plural: "unsupported files or paths")
         ])
-        let complete = r.edits - plan.partial - plan.left
         let applied = list([
-            complete > 0 ? "\(count(complete, "photo")) with flowstate’s profiles" : "",
-            plan.partial > 0 ? "\(count(plan.partial, "photo")) with some settings left out" : ""
+            plan.complete.files > 0 ? "\(plan.complete.label) with flowstate’s profiles" : "",
+            plan.partial.files > 0 ? "\(plan.partial.label) with some settings left out" : ""
         ])
         let edits = [applied.isEmpty ? "" : applied + ".",
-                     plan.left > 0 ? "The edits on \(count(plan.left, "photo")) stay in Lightroom." : ""]
+                     plan.left.files > 0 ? "The edits on \(plan.left.label) stay in Lightroom." : ""]
             .filter { !$0.isEmpty }.joined(separator: " ")
-        let offline = plan.offline.keys.sorted().map { "\($0) · \(count(plan.offline[$0] ?? 0, "photo"))" }
-        let skipped = count(r.skipped, "previously added photo")
+        let offline = plan.offline.keys.sorted().map { "\($0) · \((plan.offline[$0] ?? .zero).label)" }
+        let skipped = count(r.skipped, "previously added entry", plural: "previously added entries")
         let unchanged = skipped.isEmpty ? "" : " \(skipped) left unchanged."
         return VStack(alignment: .leading, spacing: 10) {
             Text(heading)
@@ -64,7 +63,7 @@ struct ClassicSheet: View {
             Text("Originals stay in place." + unchanged)
                 .captionInk()
             row("Included", included)
-            row("Edits", edits, warning: plan.partial + plan.left > 0)
+            row("Edits", edits, warning: plan.partial.files + plan.left.files > 0)
             row("Framing left out", plan.skippedFraming.formatted(.list(type: .and)), warning: true)
             row("Left in Lightroom", left, warning: true)
             if r.mismatched > 0 {
@@ -125,7 +124,7 @@ struct ClassicSheet: View {
                 } else {
                     Button("Cancel") { lib.closeClassic() }.keyboardShortcut(.cancelAction)
                     if let plan = lib.classicPlan, lib.job == nil {
-                        Button(plan.photos.isEmpty ? "Import Edits" : "Import \(count(plan.count, "photo"))") { lib.importClassic() }
+                        Button(plan.photos.isEmpty ? "Import Edits" : "Import " + plan.total.short) { lib.importClassic() }
                             .keyboardShortcut(.defaultAction).buttonStyle(StudioButtonStyle(primary: true))
                     }
                 }

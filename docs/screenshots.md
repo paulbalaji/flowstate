@@ -112,7 +112,7 @@ These show the workspace, captured offscreen like the pictures above.
 | File | Workspace | Crop |
 |---|---|---|
 | `compare-100` | Compare at 100% with Golden Valley and Fifty Mountain | None |
-| `masks-subject` | Lodge with Subject and the overlay on | Phone 1040 × 1300 at (600, 72) |
+| `masks-subject` | In 0.12.0, open `lodge-before.jpg` in Dark with Subject and the overlay on | Resize 2200 × 1468 to 2160 × 1440. Phone 1040 × 1300 at (570, 88) before resizing |
 | `crop-tool` | Fifty Mountain in Crop, turned 3.5° | Phone 1160 × 920 at (430, 120) |
 | `guides` | The Guides sheet with the two guides above | 2100 × 1370 at (30, 30) |
 | `save-preset` | Save Preset with Clements open | 1500 × 1050 at (330, 190) |
@@ -157,7 +157,6 @@ The four appearances come from full window captures at 2640 × 1660, with the tw
 | `looks-row` | The four `zoom` captures | 642 × 1100 at (300, 0) of each in sRGB, side by side on #0e0e0e with 24 between them, resized to 1320 × 550 |
 | `export-results` | Export in Dark after a batch with one photo skipped | 1900 × 180 at (0, 1486). Phone the first 720 |
 | `import-ticks` | Import in Dark with six samples already in the project | 1600 × 510 at (420, 206). Phone the first 800 |
-| `limit-panel` | Golden Valley in Dark with a linear gradient, the overlay and **Limit to** on Brightness | 1240 × 840 at (1400, 68) |
 
 [limit_demo.zig](../Scripts/limit_demo.zig) draws the live **Limit to** demo. It uses [mask_range.zig](../Zig/mask_range.zig) from the app and its own copy of how [rgb_develop.zig](../Zig/rgb_develop.zig) lowers Exposure on a finished photo. If either changes, change the copy too and build the demo again:
 
@@ -174,6 +173,20 @@ The four appearances come from full window captures at 2640 × 1660, with the tw
 For the new title bar, capture `islands-library` and `shell-library` as above. Use All photos in import order, with the first four selected. Use lines 1, 6, 7, 4, 2, 3, 11, 10, 8, 9, 5 and 12 of `Scripts/samples.tsv` in that order. Keep the window buttons in the 1100 × 1100 phone crop at (0, 0).
 
 For `blog/0-11-2/islands.jpg`, take 400 × 224 at (0, 0) from the full Islands Library picture in 0.11.1 and the new capture. Put them side by side in sRGB with 24 pixels of #0e0e0e between them.
+
+### 0.12.0
+
+For both versions and the Subject and Limit to pictures, capture the window frame with its own buttons, as in [Screenshots.swift](../Sources/Screenshots/Screenshots.swift). Check the top left of each full window before making the crops.
+
+For `blog/0-12-0/before` and `after`, open Golden Valley at Fit in Dark, 1100 × 700 pt, in 0.11.2 and 0.12.0. Keep the filmstrip open. Draw four linear gradients from the top, bottom, left and lower left, with a radial gradient on the right before the fourth and another in the middle last. Keep the sixth mask selected. Use the full 2200 × 1400 capture and a 1300 × 1300 phone crop at (900, 66). For `masks-row`, take 1320 × 550 at (880, 240) from `after`.
+
+For `limit-panel`, use Golden Valley in Dark at 2640 × 1660. Draw a linear gradient down from the sky, set Exposure to −0.62 and turn on Show Overlay. Set Limit to Brightness, From 63, To 100. Take 1240 × 840 at (1400, 188).
+
+### 0.13.0
+
+The [Nikon D5600](https://rawdb.dnglab.org/sets/Nikon/D5600) at ISO 12800 and [Fujifilm X-S20](https://rawdb.dnglab.org/sets/Fujifilm/X-S20) at ISO 160 are from RawDB (CC0). Both use Colour, As Shot and Colour Noise 25. Resize the imports to 1200 × 800. For the release lists, centre a 1320 × 550 crop on the garden after reducing its width to 1320.
+
+For the branches, use [MaySeikatsu’s Nikon ZR FX L](https://rawdb.dnglab.org/sets/Nikon/ZR) at ISO 400 (CC0). From each 6048 × 4032 import, save the same 512 × 360 pixels starting at (5264, 1180) as sRGB PNG, without resizing. Use 0.12.0 for the first picture and 0.13.0 for the second.
 
 ### Pictures on the roadmap and releases pages
 

@@ -91,18 +91,18 @@ extension Checks {
         finished.edits.tint = -12
         for previous in [nil, Edits()] as [Edits?] {
             let batch = try negative.edits.applying(to: [finished, raw], fromRaw: true, groups: [.whiteBalance, .exposure], previous: previous)
-            try expect(batch.skipped == 1 && batch.changes[0].edits.white == nil && batch.changes[0].edits.warmth == 300 &&
+            try expect(batch.skipped.files == 1 && batch.changes[0].edits.white == nil && batch.changes[0].edits.warmth == 300 &&
                        batch.changes[0].edits.tint == -12 && batch.changes[0].edits.exposure == 1 && batch.changes[1].edits.white == negative.edits.white,
                        "mixed sync keeps the JPEG balance while transferring compatible edits")
             var offline = Edits()
             offline.tint = 12
             offline.exposure = 0.5
             let pending = try offline.applying(to: [negative], fromRaw: true, groups: [.whiteBalance, .exposure], previous: previous)
-            try expect(pending.skipped == 1 && pending.changes[0].edits.white == negative.edits.white &&
+            try expect(pending.skipped.files == 1 && pending.changes[0].edits.white == negative.edits.white &&
                        pending.changes[0].edits.tint == nil && pending.changes[0].edits.exposure == 0.5,
                        "sync and paste leave unresolved RAW white balance on its original")
             let reverse = try finished.edits.applying(to: [negative], fromRaw: false, groups: [.whiteBalance], previous: previous)
-            try expect(reverse.skipped == 1 && reverse.changes[0].edits.white == negative.edits.white,
+            try expect(reverse.skipped.files == 1 && reverse.changes[0].edits.white == negative.edits.white,
                        "mixed sync leaves the RAW balance alone")
         }
         var cooler = negative.edits
@@ -111,7 +111,7 @@ extension Checks {
                                                  asShot: { _ in WhiteBalance(4700, -20) })
         try expect(loaded.changes[0].edits.white == WhiteBalance(4100, -20), "Temp keeps another RAW’s As Shot tint")
         let unknown = try negative.edits.applying(to: [raw], fromRaw: true, groups: [], previous: cooler)
-        try expect(unknown.skipped == 1 && unknown.changes[0].edits == raw.edits, "skip Temp if the other tint is unknown")
+        try expect(unknown.skipped.files == 1 && unknown.changes[0].edits == raw.edits, "skip Temp if the other tint is unknown")
         try expect(try await engine.prepareEngine(raw) == .failed(unsupported), "a file the engine cannot read is reported as unsupported")
         try await checkRefused(raw, reason: unsupported, engine: engine, folder: folder)
 

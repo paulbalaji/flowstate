@@ -51,6 +51,10 @@ package struct PointCurve: Codable, Hashable, Sendable {
         if index > 0 && index < points.count - 1 { points.remove(at: index) }
     }
 
+    var isIdentity: Bool {
+        points.first?.x == 0 && points.last?.x == 1 && points.allSatisfy { $0.x == $0.y }
+    }
+
     var knots: [sg_curve_point] { points.map { sg_curve_point(x: $0.x, y: $0.y) } }
 
     // Shape-preserving cubic Hermite interpolation, shared with the lookup table in Zig/curve.zig.

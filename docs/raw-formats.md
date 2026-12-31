@@ -86,7 +86,7 @@ Use sensor coordinates until lens corrections and the crop are complete. The sam
 TrimBounds still requires a different crop. Skip unreadable lens corrections, including unsupported warps, and warn under Profile. Check the file’s switches after applying the available corrections. An absent or disabled correction needs no warning. Rebuild a preview with a notice from the original so that reopening it keeps the notice.
 
 Ignore unused TIFF fields without following their pointers. Compression defaults to uncompressed (TIFF 6.0, pp. 30 to 31). A compressed stream still needs its compression tag.
-For a Q3 without ISO, invert the measured shot-noise curve before interpolation. Prefer the file’s noise profile to a fit from the mosaic. Use the median across channels if the estimates agree within one stop. Otherwise keep the unknown sensitivity. Develop flags the missing ISO in either case.
+For a Q3 without a reliable ISO, invert the measured shot-noise curve before interpolation. Prefer the file’s noise profile to a fit from the mosaic. Use the median across channels if the estimates agree within one stop. Otherwise keep the unknown sensitivity. Develop distinguishes missing ISO, unreadable ISO and conflicting values. Both values can be valid for the camera, so neither takes precedence.
 
 ## DNG admission and evidence
 

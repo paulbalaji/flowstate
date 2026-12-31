@@ -77,10 +77,10 @@ input:nth-of-type(4):not(:checked) ~ :not(.view) .four, input:nth-of-type(4):not
 .app .bar { margin-bottom: .5rem }
 .app > a { display: block; cursor: zoom-in; outline: 1px solid var(--line) }
 /* The views differ by a few pixels in height. Nothing below them moves. */
-.app > a img { aspect-ratio: 132 / 83; object-fit: contain; object-position: 0 0 }
+.app:not(.same-size) > a img { aspect-ratio: 132 / 83; object-fit: contain; object-position: 0 0 }
 .app > a:hover { outline-color: #555 }
 /* A whole window is too small to tell four appearances apart on a phone. It gets the corner instead. */
-@media (max-width: 40rem) { .looks > a img { aspect-ratio: 1 } }
+@media (max-width: 40rem) { .app.looks > a img { aspect-ratio: 1 } }
 .looks .under { max-width: 44rem; min-height: 3em; margin-top: .875rem }
 /* A row of thumbnails belongs to the text above it. */
 .row { padding-top: 1.75rem }
@@ -229,6 +229,8 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .releases ul { display: grid; gap: .75rem; align-content: start; max-width: 40rem }
 .releases ul strong { display: block }
 .released ul, #next ul { grid-template-columns: 1fr 1fr; column-gap: var(--gutter); max-width: none }
+.plans { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem var(--gutter) }
+.releases .plans h3 { margin-bottom: 1rem; font-size: 1.25rem; line-height: 1.3; letter-spacing: -.01em }
 
 main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .list h1, #install h1 { max-width: none }
@@ -246,6 +248,10 @@ main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .panel p + p:not(.bar, .note) { margin-top: 1rem }
 .panel h2 + p:not(.bar) { margin-top: 1rem }
 figure { margin: 0; padding: var(--gap) var(--side) 0 }
+.raw-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gutter); padding: 2rem var(--side) 0 }
+.raw-pair figure { padding: 0 }
+.raw-pair.detail { grid-template-columns: repeat(2, minmax(0, 512px)); justify-content: center }
+@media (max-width: 46rem) { .raw-pair, .raw-pair.detail { grid-template-columns: minmax(0, 1fr) } .raw-pair.detail figure { max-width: 512px; margin-inline: auto } }
 figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
 /* Paragraphs, or steps that follow each other. */
 .prose, .steps { display: grid; gap: 1.75rem var(--gutter); grid-template-columns: 1fr 2.6fr }
@@ -280,9 +286,9 @@ td:last-child { color: var(--bright) }
 .measured td { white-space: nowrap }
 .measured td:last-child { width: 8.5rem }
 .measured .fine { font-size: .875rem }
-.times + table { margin-top: 2rem }
+p + .times, .times + p, .times + table { margin-top: 1.75rem }
 table + .fine { margin-top: 1rem }
-.times { --version: 3.25rem; --label: 5rem; padding: 0; font-variant-numeric: tabular-nums }
+.times { --version: 3.25rem; --label: 5.5rem; padding: 0; font-variant-numeric: tabular-nums }
 .times > div { position: relative; isolation: isolate; padding-bottom: 1.75rem }
 .times p { position: relative; margin: 0; padding-bottom: .375rem; color: var(--bright); background: var(--ground) }
 .times div + p { padding-top: 1.5rem }
@@ -443,6 +449,11 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .panel i { transition: --at .7s cubic-bezier(.4, 0, .1, 1) }
 }
 
+@media (max-width: 75rem) {
+  .tour .head { flex-wrap: wrap }
+  .tour nav { order: 1; flex-basis: 100%; flex-wrap: wrap; gap: 0 1.5rem }
+}
+
 /* Below this width the photograph moves under the version number. */
 @media (max-width: 60rem) {
   .intro, .topic, .facts, .prose, .measured, .costs, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
@@ -451,8 +462,6 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 }
   .panel { padding: 1.75rem var(--side) 0 }
   .controls { max-width: 32rem }
-  .tour .head { flex-wrap: wrap }
-  .tour nav { order: 1; flex-basis: 100%; flex-wrap: wrap; gap: 0 1.5rem }
   .slide { grid-template-columns: minmax(0, 1fr) }
   .slide img { max-height: none }
   .slide .panel { padding: 1.25rem 0 0 }
@@ -463,7 +472,8 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .more { grid-area: auto }
   .releases > li { grid-template-columns: 1fr 1.6fr }
   .releases > li > ul { grid-column: 2 }
-  .released ul, #next ul { grid-template-columns: minmax(0, 1fr) }
+  .released ul, #next ul, .plans { grid-template-columns: minmax(0, 1fr) }
+  .plans { grid-column: 2 }
   .releases picture { grid-column: 1; grid-row: 2 }
   .releases picture + ul { grid-row: 1 / span 2 }
   .releases > li { grid-template-rows: auto 1fr }
@@ -482,9 +492,12 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .facts ul { grid-template-columns: minmax(0, 1fr) }
   .releases > li { display: block }
   .releases :is(h2, h3) { display: flex; align-items: baseline; gap: .75rem }
+  .releases #after h2 { flex-wrap: wrap; row-gap: .5rem }
   .when { margin: 0; font-size: .9375rem }
   .releases picture { display: block; margin: 1rem calc(var(--side) * -1) 0 }
   .releases ul, .posts > li > p { margin-top: 1rem }
+  .plans { margin-top: 1rem }
+  .releases .plans :is(h3, ul) { margin: 0 0 .75rem }
   .measured td { padding-left: .625rem }
   .measured td:last-child { width: auto }
   .timings :is(table, thead, tbody) { display: block }

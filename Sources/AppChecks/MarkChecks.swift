@@ -29,19 +29,37 @@ import SwiftUI
     init(_ view: some View, on backdrop: Color = .well) throws {
         let renderer = ImageRenderer(content: view.background(backdrop).environment(\.colorScheme, .dark).modifier(ChosenAppearance()))
         renderer.scale = 2
-        guard let image = renderer.cgImage else { throw Failure("Nothing was drawn") }
-        try self.init(image)
+        // Draw the view straight into the bytes we sample. A missing
+        // snapshot must not look like ink with a contrast of 1 to 1.
+        var result: Drawing?
+        renderer.render(rasterizationScale: 2) { size, draw in
+            result = try? Drawing(width: Int(ceil(size.width * 2)), height: Int(ceil(size.height * 2))) { context in
+                // Keep fractional heights aligned to the top of the bitmap.
+                context.translateBy(x: 0, y: ceil(size.height * 2) - size.height * 2)
+                context.scaleBy(x: 2, y: 2)
+                draw(context)
+            }
+        }
+        guard let result else { throw Failure("Nothing was drawn") }
+        self = result
     }
 
     init(_ image: CGImage) throws {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw Failure("No sRGB") }
-        (width, height) = (image.width, image.height)
-        pixels = [UInt8](repeating: 0, count: width * height * 4)
-        let drawn = pixels.withUnsafeMutableBytes { bytes in
-            CGContext(data: bytes.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
-                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue).map { $0.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height)) } != nil
+        try self.init(width: image.width, height: image.height) {
+            $0.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         }
-        guard drawn else { throw Failure("No drawing") }
+    }
+
+    private init(width: Int, height: Int, draw: (CGContext) -> Void) throws {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw Failure("No sRGB") }
+        (self.width, self.height) = (width, height)
+        pixels = [UInt8](repeating: 0, count: width * height * 4)
+        try pixels.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                          bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { throw Failure("No drawing") }
+            draw(context)
+        }
     }
 
     /// The place, in points, of every pixel that passes.
@@ -225,7 +243,10 @@ import SwiftUI
             var photo = plain
             let marks = strip ? FilmstripCell.marks(photo, side: side) : PhotoMarks.grid(photo, frame: CGSize(width: side - 12, height: side * 0.72 - 5), surface: .well)
             let inset = strip ? CGPoint(x: FilmstripCell.inset(side), y: FilmstripCell.inset(side)) : CGPoint(x: 6, y: 5)
-            let plate = CGRect(x: inset.x + marks.places.flag.x, y: inset.y + marks.places.flag.y, width: marks.height, height: marks.height)
+            // Only the symbol can supply the ink. The rounded corner of
+            // a grey thumbnail alone can exceed 3:1 against the selection.
+            let plate = CGRect(x: inset.x + marks.places.flag.x + marks.inset, y: inset.y + marks.places.flag.y + marks.inset,
+                               width: marks.symbol, height: marks.symbol)
             for (state, current, selected) in [("neither", false, false), ("selected", false, true), ("current", true, true)] {
                 for flag in [Flag.pick, .reject] {
                     photo.flag = flag

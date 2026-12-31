@@ -41,6 +41,24 @@ package struct Delivery: Sendable {
         var skip: String?
         var problem: String?
         var numberedFrom: String?
+        var skippedRaw: Photo.ID?
+        var partner: Photo?
+
+        mutating func relink(_ moved: [Photo.ID: Photo]) {
+            if let found = moved[source.id] { source = found.restoringChanges(from: source) }
+            if let partner, let found = moved[partner.id] { self.partner = found.restoringChanges(from: partner) }
+            if let skippedRaw, let found = moved[skippedRaw] { self.skippedRaw = found.id }
+        }
+
+        // A failed JPEG can be retried after either half was edited.
+        mutating func pair(with other: Photo) {
+            let (raw, jpeg) = source.isRaw ? (source, other) : (other, source)
+            switch raw.effectiveEdits.paired(with: jpeg.effectiveEdits) {
+            case .raw: (source, partner, skippedRaw) = (raw, jpeg, nil)
+            case .jpeg: (source, partner, skippedRaw) = (jpeg, raw, nil)
+            case .bothEdited: (source, partner, skippedRaw) = (jpeg, raw, raw.id)
+            }
+        }
     }
     package enum Kind: String, Sendable { case jpeg = "JPEG", tiff = "TIFF", original = "RAW" }
 
@@ -60,6 +78,11 @@ package struct Delivery: Sendable {
     /// What Try Again no longer has to write.
     fileprivate var exported = [Kind]()
     fileprivate var members = [Photo.ID]()
+    fileprivate var skippedRaw: Photo.ID? {
+        guard let jpeg = outputs.first, jpeg.skip == nil, jpeg.problem == nil else { return nil }
+        return jpeg.skippedRaw
+    }
+
     /// The photo that shows the result. One without a RAW still has a result in Original RAW.
     fileprivate var proof: Photo? { outputs.first?.source ?? missingRaw }
     package var photoIDs: [Photo.ID] { outputs.map(\.source.id) }
@@ -381,6 +404,7 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var exported: [Delivery.Kind]
     /// JPEG + RAW of a photo with no RAW selected. Its JPEG is all there is to export, so no file was skipped.
     package let withoutRaw: Photo?
+    package fileprivate(set) var skippedRaw: Photo.ID?
     package fileprivate(set) var renderedFile: RenderedFile?
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var replaced = [URL: String]()
@@ -414,11 +438,14 @@ package struct DeliveryReport: Sendable {
     }
 
     package struct Missing: Sendable {
-        fileprivate let output: Delivery.Output
+        fileprivate var output: Delivery.Output
         package let reason: String? // nil when the batch stopped before publication
         package var kind: Delivery.Kind { output.kind }
         package var source: Photo { output.source }
+        package var partner: Photo? { output.partner }
         package var filename: String { output.name }
+
+        package mutating func relink(_ moved: [Photo.ID: Photo]) { output.relink(moved) }
     }
 
     package fileprivate(set) var missing = [Missing]()
@@ -533,6 +560,7 @@ package struct DeliveryReport: Sendable {
         if output.kind != .original { renderedFile = RenderedFile(url, stamp: published, digest: expected) }
         if missingTime { warnings.append(Notice(output.name, "No capture time. Copied unchanged.")) }
         if correcting && !corrected { warnings.append(Notice(output.name, "Couldn’t update the capture time. Copied unchanged.")) }
+        if output.kind == .jpeg { skippedRaw = output.skippedRaw }
         written.append(url)
         exported.append(output.kind)
     }
@@ -540,48 +568,6 @@ package struct DeliveryReport: Sendable {
 
 extension Photo {
     package var isRaw: Bool { Imaging.raw.contains(url.pathExtension.lowercased()) }
-    // Saved settings can be dormant on this photo. Only rendering changes affect pairing.
-    var hasDeliveryEdits: Bool {
-        let finish = edits.finishing ?? FinishingEdits()
-        return modifiedGroups.contains { group in
-            switch group {
-            case .parametricCurve: edits.curves?.hasParametricAdjustments == true
-            case .grading: edits.colour?.hasGrading == true
-            case .sharpening: finish.sharpen > 0
-            case .luminanceNoise: finish.luminance > 0
-            case .colorNoise: finish.chroma > 0
-            case .lensVignette: finish.lensAmount != 0
-            case .vignette: finish.amount != 0
-            case .glow: edits.glow?.active == true
-            case .grain: finish.grain > 0
-            case .crop: hasDeliveryCrop
-            case .whiteBalance: isRaw ? edits.white != nil || pendingBalance : edits.warmth != 0 || (edits.tint ?? 0) != 0
-            case .grayMixer: edits.profile.isMonochrome
-            default: true
-            }
-        }
-    }
-
-    private var hasDeliveryCrop: Bool {
-        if edits.turns % 4 != 0 { return true }
-        if let framing = edits.framing {
-            return framing.angle != 0 || framing.rect != [0, 0, 1, 1]
-        }
-        guard let ratio = edits.crop.ratio else { return false }
-        // RAW decoder extents can differ from the project's pixel dimensions.
-        guard isJPEG else { return true }
-        func trims(_ w: Int, _ h: Int) -> Bool {
-            var extent = sg_render_rect(x: 0, y: 0, width: Double(w), height: Double(h))
-            var crop = sg_render_rect()
-            return sg_render_crop(&extent, ratio, edits.centerX, edits.centerY, &crop) != 0 ||
-                crop.width != extent.width || crop.height != extent.height
-        }
-        // Ingest stores sensor dimensions. Only consult EXIF if orientation matters.
-        let upright = trims(width, height), sideways = trims(height, width)
-        guard upright != sideways else { return upright }
-        guard let orientation = exifOrientation ?? orientationRead ?? originalOrientation else { return true }
-        return (5...8).contains(orientation) ? sideways : upright
-    }
 
     /// Reading an original can wait for its drive. Checks count the reads that would hold up the window.
     package nonisolated(unsafe) private(set) static var headerReadsOnMain = 0
@@ -618,6 +604,7 @@ extension ExportOptions {
     package struct Example: Sendable {
         package let format: ExportFormat
         package let count: Int
+        package let selection: ImportedPhotos.Listing
         fileprivate let groups: Int
         fileprivate let files: [(index: Int, name: String)]
 
@@ -639,7 +626,8 @@ extension ExportOptions {
         var totals = sg_delivery_counts()
         let plans = try options.plan(selection, example: &totals)
         let files = plans.enumerated().flatMap { index, plan in plan.filenames.map { (index, $0) } }
-        return Example(format: format, count: totals.files, groups: totals.groups, files: files)
+        return Example(format: format, count: totals.files, selection: PhotoCount.listing(selection),
+                       groups: totals.groups, files: files)
     }
 
     private func validPrefix() throws -> String {
@@ -661,7 +649,7 @@ extension ExportOptions {
             let root = photo.url.deletingPathExtension()
             let stem = root.lastPathComponent
             // Only the camera originals form a pair. Each virtual copy is a separate edit.
-            let family = photo.virtualCopy == nil ? root.path : photo.projectKey
+            let family = photo.virtualCopy == nil ? ImportedPhotos.family(photo.url).value : photo.projectKey
             return sg_delivery_source(id: fields.raw(photo.projectKey), family: fields.raw(family),
                                       camera: fields.put(photo.camera), capture: fields.put(photo.capture),
                                       stem: fields.raw(stem), folded: fields.put(stem.lowercased()),
@@ -685,12 +673,17 @@ extension ExportOptions {
             item.members = [plan.raw, plan.jpeg].compactMap { $0.map { selection[$0].id } }
             if item.members.isEmpty { item.members = [source.id] }
             if format.includesJPEG, let slot = plan.jpeg {
-                var jpeg = selection[slot]
-                if example == nil, slot != plan.raw, let raw, raw.hasDeliveryEdits, !jpeg.hasDeliveryEdits { jpeg = raw }
-                item.outputs.append(.init(source: jpeg, name: plan.name + ".jpg", kind: .jpeg))
+                var jpeg = Delivery.Output(source: selection[slot], name: plan.name + ".jpg", kind: .jpeg)
+                if example == nil, slot != plan.raw, let raw {
+                    jpeg.pair(with: raw)
+                }
+                item.outputs.append(jpeg)
             }
             if format == .tiff {
-                item.outputs.append(.init(source: raw ?? source, name: plan.name + ".tif", kind: .tiff))
+                // TIFF prefers the RAW, unless only the JPEG remains on retry.
+                var tiff = Delivery.Output(source: raw ?? source, name: plan.name + ".tif", kind: .tiff)
+                if let slot = plan.jpeg, raw != nil, slot != plan.raw { tiff.partner = selection[slot] }
+                item.outputs.append(tiff)
             }
             if format.includesOriginal {
                 if let raw {
@@ -760,7 +753,7 @@ package struct DeliveryBatch: Sendable {
 
     package var previous: Previous { Previous(location: location, options: options) }
 
-    // Keep exact names, chosen pair members and the confirmed file stamps.
+    // Keep exact names, both pair members and the confirmed file stamps.
     // Replanning a shorter selection could renumber it over a successful file.
     package func retry(_ reports: [DeliveryReport]) -> DeliveryBatch? {
         let remaining = reports.compactMap { report -> Delivery? in
@@ -783,42 +776,69 @@ package struct DeliveryBatch: Sendable {
         return remaining.isEmpty ? nil : DeliveryBatch(plans: remaining, location: location, parent: parent, originals: originals, options: options)
     }
 
-    /// The same files, drawn with the edits their photos have now.
-    package func updating(_ current: (Photo) -> Photo) -> DeliveryBatch {
-        var batch = self
-        for plan in batch.plans.indices {
-            batch.plans[plan].missingRaw = plans[plan].missingRaw.map(current)
-            for output in batch.plans[plan].outputs.indices {
-                batch.plans[plan].outputs[output].source = current(plans[plan].outputs[output].source)
+    // A report still shows the edits used at export, even after Locate Original.
+    package mutating func relink(_ moved: [Photo.ID: Photo]) {
+        for i in plans.indices {
+            plans[i].members = plans[i].members.map { moved[$0]?.id ?? $0 }
+            if let photo = plans[i].missingRaw, let found = moved[photo.id] {
+                plans[i].missingRaw = found.restoringChanges(from: photo)
             }
+            for j in plans[i].outputs.indices { plans[i].outputs[j].relink(moved) }
+        }
+    }
+
+    /// Keep the checked filenames, but choose from the photos still in the project.
+    package func updating(_ current: (Photo) -> Photo?) -> DeliveryBatch {
+        var batch = self
+        batch.plans = plans.compactMap { plan in
+            var updated = plan
+            updated.missingRaw = plan.missingRaw.flatMap(current)
+            updated.outputs = plan.outputs.compactMap { output in
+                let source = current(output.source), partner = output.partner.flatMap(current)
+                guard let remaining = source ?? partner else { return nil }
+                var file = output
+                file.source = remaining
+                file.partner = source == nil ? nil : partner
+                file.skippedRaw = nil
+                if file.kind == .jpeg, let partner = file.partner { file.pair(with: partner) }
+                return file
+            }
+            return updated.proof == nil ? nil : updated
         }
         return batch
     }
 
-    /// The same names, pairs and conflicts as the job, without publishing anything.
-    package var names: [Photo.ID: String] {
-        var names = [Photo.ID: String]()
-        for plan in plans where !plan.outputs.isEmpty {
-            let label = plan.filenames.joined(separator: " + ")
-            for id in plan.members.isEmpty ? plan.photoIDs : plan.members { names[id] = label }
+    /// The proof and filename for each selected file. A RAW and JPEG can
+    /// share a proof even before the suggested destination exists.
+    package struct Preview: Sendable {
+        package private(set) var names = [Photo.ID: String]()
+        package private(set) var paired = [Photo.ID: Photo]()
+        package let skippedRaw: Set<Photo.ID>
+
+        fileprivate init(_ plans: [Delivery]) {
+            skippedRaw = Set(plans.compactMap(\.skippedRaw))
+            for plan in plans {
+                guard let source = plan.outputs.first?.source else { continue }
+                let label = plan.filenames.joined(separator: " + ")
+                for id in plan.members.isEmpty ? plan.photoIDs : plan.members {
+                    names[id] = label
+                    if id != source.id { paired[id] = source }
+                }
+            }
         }
-        return names
     }
 
-    /// JPEG + RAW pairs can draw from the edits of either photo.
-    package var paired: [Photo.ID: Photo] {
-        var pairs = [Photo.ID: Photo]()
-        for plan in plans where plan.members.count > 1 {
-            guard let source = plan.outputs.first?.source else { continue }
-            for id in plan.members where id != source.id { pairs[id] = source }
-        }
-        return pairs
+    package var preview: Preview { Preview(plans) }
+    package var skippedRaw: Set<Photo.ID> { Set(plans.compactMap(\.skippedRaw)) }
+
+    @concurrent package static func preview(_ photos: [Photo], options: ExportOptions) async throws -> Preview {
+        Preview(try options.plan(photos))
     }
 
     package var pictures: [Photo] { plans.compactMap(\.proof) }
 
     package var existingFiles: String? {
-        existing > 1 ? "\(existing.formatted()) files already exist." : nil
+        existing > 1 ? "\(PhotoCount.fileLabel(existing)) already exist." : nil
     }
 
     package var warning: String? {

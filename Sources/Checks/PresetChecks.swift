@@ -68,9 +68,9 @@ extension Checks {
             ("a.jpg", ["PerspectiveScale", "PerspectiveX"]), ("b.jpg", ["Crop", "PerspectiveX"]),
             ("c.jpg", ["PerspectiveX"]), ("d.jpg", ["PerspectiveX"]), ("e.jpg", ["PerspectiveX"])
         ]) ?? ""
-        try expect(notice.contains("Scale left out on 1 of 5 photos · a.jpg") &&
-                   notice.contains("Crop left out on 1 of 5 photos · b.jpg") &&
-                   notice.contains("X left out on 5 of 5 photos · a.jpg, b.jpg, c.jpg and 2 more") && !notice.contains("d.jpg"),
+        try expect(notice.contains("Scale left out on 1 of 5 files · a.jpg") &&
+                   notice.contains("Crop left out on 1 of 5 files · b.jpg") &&
+                   notice.contains("X left out on 5 of 5 files · a.jpg, b.jpg, c.jpg and 2 more") && !notice.contains("d.jpg"),
                    "settings skipped equally often name their own recipients and stop at three names")
         let xmp = """
         <r:RDF xmlns:r="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -352,8 +352,10 @@ extension Checks {
             zero.apply(to: &target)
             var copied = manual
             copied.apply(target.edits, groups: [.sharpening, .luminanceNoise, .colorNoise])
+            var zeroed = Edits()
+            if target.isRaw { zeroed.finishing = FinishingEdits() }
             try expect(manual.modifiedGroups == [.sharpening, .luminanceNoise, .colorNoise] &&
-                       target.edits == Edits() && copied == Edits(), "zero detail clears manual amounts on \(target.format)")
+                       target.edits == zeroed && copied == Edits(), "zero detail clears manual amounts on \(target.format)")
         }
         var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(FinishingEdits())) as? [String: Any] ?? [:]
         for key in ["disableRawSharpening", "disableRawLuminanceNoiseReduction", "disableRawColorNoiseReduction"] {

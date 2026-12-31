@@ -11,13 +11,48 @@ extension Edits {
 extension Photo {
     package var initialEdits: Edits { isRaw ? .rawDefaults : Edits() }
 
-    /// The crop and its rotation have their own place in the photo marks.
-    package var developed: Bool {
-        let edit = edits.forComparison
-        var start = initialEdits
-        (start.crop, start.framing, start.centerX, start.centerY, start.turns) =
-            (edit.crop, edit.framing, edit.centerX, edit.centerY, edit.turns)
-        return edit != start
+    // An import must also protect dormant controls, just as Reset must clear them.
+    var hasSavedSettings: Bool { edits != initialEdits }
+
+    var effectiveSettings: Edits {
+        var value = edits.effective(raw: isRaw)
+        if value.cropped && value.cropFrame(photo: uprightSize) == CropFrame(photo: uprightSize) {
+            (value.crop, value.framing, value.centerX, value.centerY) = (.original, nil, 0.5, 0.5)
+        }
+        return value
+    }
+
+    var effectiveEdits: EffectiveEdits { EffectiveEdits(self) }
+    package var hasEdits: Bool { effectiveEdits.changed }
+    package var developed: Bool { effectiveEdits.developed }
+}
+
+/// The crop and quarter turns have separate marks. They still change the
+/// picture, so they count when choosing which half of a pair to export.
+struct EffectiveEdits {
+    let developed: Bool
+    let changed: Bool
+
+    fileprivate init(_ photo: Photo) {
+        let start = photo.initialEdits
+        guard photo.edits != start else {
+            developed = false
+            changed = false
+            return
+        }
+        var edit = photo.effectiveSettings
+        let turned = edit.turns % 4 != 0
+        let cropped = edit.cropped
+        (edit.crop, edit.framing, edit.centerX, edit.centerY, edit.turns) = (.original, nil, 0.5, 0.5, 0)
+        developed = edit != start
+        changed = developed || turned || cropped
+    }
+
+    enum Pair { case raw, jpeg, bothEdited }
+
+    func paired(with jpeg: EffectiveEdits) -> Pair {
+        guard changed else { return .jpeg }
+        return jpeg.changed ? .bothEdited : .raw
     }
 }
 

@@ -32,7 +32,7 @@ struct StatisticsSheet: View {
             HStack {
                 Text("Shooting Statistics").font(.system(size: Style.title, weight: .medium))
                 Spacer()
-                Text(scope + "  ·  " + photoCountLabel(photos.count)).font(.figures(Style.body)).captionInk().lineLimit(1)
+                Text(scope + (report.map { "  ·  " + $0.overall.size.label } ?? "")).font(.figures(Style.body)).captionInk().lineLimit(1)
             }
             if photos.isEmpty {
                 EmptyMessage(title: "No photos in this view") {}
@@ -54,7 +54,7 @@ struct StatisticsSheet: View {
                     columns("Photos", "Picked", "Keepers").captionInk()
                         .help("Keepers are picked photos out of all photos in the group, unflagged ones included.")
                 }
-                if let report, report.field == field, report.overall.total == photos.count {
+                if let report, report.field == field, report.overall.size.files == photos.count {
                     table(report, width: width)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)

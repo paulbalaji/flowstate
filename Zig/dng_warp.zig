@@ -455,9 +455,13 @@ pub export fn sg_q3_profile_supported(bytes: [*]const u8, len: usize, imported: 
     return iso >= 100 and iso <= @as(u16, if (imported) 500 else 50000);
 }
 
+fn hasSensitivity(exif: Ifd) bool {
+    return exif.find(34855) != null or exif.find(34865) != null or
+        exif.find(34866) != null or exif.find(34867) != null;
+}
+
 pub fn cameraIso(exif: Ifd) !u32 {
-    if (exif.find(34855) == null and exif.find(34865) == null and
-        exif.find(34866) == null and exif.find(34867) == null) return 0;
+    if (!hasSensitivity(exif)) return 0;
     if (try cameraSetting(exif.read(34855, 3, 1))) |v| {
         if (short(v, exif.order) == 0) return error.DamagedFile;
     }
@@ -480,7 +484,8 @@ pub fn exifSensitivity(exif: Ifd) !u32 {
             const tag = 34864 + kind;
             if (exif.find(tag) != null) {
                 const value = word(try exif.read(tag, 4, 1), exif.order);
-                if (value == 0 or value == 65535 or value == 0xffffffff or (iso != 0 and @min(value, 65535) != iso)) return error.UnsupportedDng;
+                if (value == 0 or value == 65535 or value == 0xffffffff or (iso == 65535 and value < 65535)) return error.UnsupportedDng;
+                if (iso != 0 and iso != 65535 and value != iso) return error.ConflictingIso;
                 return value;
             }
             if (iso == 65535) return error.UnsupportedDng;
@@ -493,6 +498,7 @@ pub fn exifSensitivity(exif: Ifd) !u32 {
         const value = word(try exif.read(tag, 4, 1), exif.order);
         if (value != 0 and value != 65535 and value != 0xffffffff and (iso == 0 or value > 65535)) return value;
     }
+    if (!hasSensitivity(exif)) return error.MissingTag;
     return error.UnsupportedDng;
 }
 
@@ -1489,7 +1495,7 @@ test "extended EXIF uses the declared LONG and rejects mismatched or truncated v
         }
         field(&bytes, 28, .little, 34855, 3, 1, 800);
         field(&bytes, 52, .little, 34864 + kind, 4, 1, 100000);
-        try std.testing.expectError(error.UnsupportedDng, sensitivity(root));
+        try std.testing.expectError(error.ConflictingIso, sensitivity(root));
     }
 }
 

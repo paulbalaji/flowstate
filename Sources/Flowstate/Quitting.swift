@@ -1,16 +1,23 @@
 import AppKit
+import Grain
 
 /// What quitting now would cut short.
 struct UnfinishedWork {
     var importing = false
     var left: Int
-    let total: Int
+    let total: PhotoCount
 
     @MainActor var question: NSAlert {
         let alert = NSAlert()
         alert.messageText = importing ? "Quit while importing?" : "Quit while exporting?"
-        let photos = left == total ? photoCountLabel(total) : "\(left.formatted()) of \(photoCountLabel(total))"
-        alert.informativeText = photos + (left == 1 ? " hasn’t been " : " haven’t been ") + (importing ? "imported yet." : "exported yet.")
+        // A job can stop between the RAW and its JPEG. Progress is per file then.
+        let unit = total.pairs == 0 ? total.short : PhotoCount.fileLabel(total.files)
+        if left == total.files && total.pairs > 0 {
+            alert.informativeText = total.label + (importing ? " still to import." : " still to export.")
+        } else {
+            let photos = left == total.files ? total.short : "\(left.formatted()) of " + unit
+            alert.informativeText = photos + (left == 1 ? " hasn’t been " : " haven’t been ") + (importing ? "imported yet." : "exported yet.")
+        }
         alert.addButton(withTitle: importing ? "Keep Importing" : "Keep Exporting")
         alert.addButton(withTitle: "Quit")
         return alert

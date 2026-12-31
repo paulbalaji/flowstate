@@ -48,8 +48,8 @@ struct DetailPanel: View {
                 DevelopSlider("Contrast", value: $value.lumaContrast, range: 0...100)
                     .available(when: value.luminance > 0)
             }.adjustmentGroup("Luminance Noise Reduction")
-            // Colour noise in use never hides behind a closed heading.
-            if noise || (lib.active?.edits.finishing?.chroma ?? 0) != 0 {
+            // On a RAW, zero is itself an edit. Keep the slider available to undo it.
+            if noise || photo.isRaw || (lib.active?.edits.finishing?.chroma ?? 0) != 0 {
                 VStack(spacing: 0) {
                     amount("Colour", \.chroma)
                     if noise {
@@ -155,6 +155,7 @@ struct TransformPanel: View {
                     Button("Reset") {
                         var updated = photo.edits
                         updated.reset([.transform, .rotation])
+                        if !photo.isRaw, updated.finishing == FinishingEdits() { updated.finishing = nil }
                         lib.commit(photo, updated)
                     }.buttonStyle(StudioButtonStyle())
                 }
@@ -189,7 +190,7 @@ extension Edits {
             var finish = finishing ?? FinishingEdits()
             finish.grainType = newValue
             if newValue != .standard && finish.grain == 0 { finish.grain = 25 }
-            finishing = finish == FinishingEdits() ? nil : finish
+            finishing = finish
         }
     }
 }
