@@ -41,6 +41,7 @@ package struct Delivery: Sendable {
         var skip: String?
         var problem: String?
         var numberedFrom: String?
+        var skippedRaw: Photo.ID?
     }
     package enum Kind: String, Sendable { case jpeg = "JPEG", tiff = "TIFF", original = "RAW" }
 
@@ -60,6 +61,11 @@ package struct Delivery: Sendable {
     /// What Try Again no longer has to write.
     fileprivate var exported = [Kind]()
     fileprivate var members = [Photo.ID]()
+    fileprivate var skippedRaw: Photo.ID? {
+        guard let jpeg = outputs.first, jpeg.skip == nil, jpeg.problem == nil else { return nil }
+        return jpeg.skippedRaw
+    }
+
     /// The photo that shows the result. One without a RAW still has a result in Original RAW.
     fileprivate var proof: Photo? { outputs.first?.source ?? missingRaw }
     package var photoIDs: [Photo.ID] { outputs.map(\.source.id) }
@@ -381,6 +387,7 @@ package struct DeliveryReport: Sendable {
     package fileprivate(set) var exported: [Delivery.Kind]
     /// JPEG + RAW of a photo with no RAW selected. Its JPEG is all there is to export, so no file was skipped.
     package let withoutRaw: Photo?
+    package fileprivate(set) var skippedRaw: Photo.ID?
     package fileprivate(set) var renderedFile: RenderedFile?
     package fileprivate(set) var written = [URL]()
     package fileprivate(set) var replaced = [URL: String]()
@@ -533,6 +540,7 @@ package struct DeliveryReport: Sendable {
         if output.kind != .original { renderedFile = RenderedFile(url, stamp: published, digest: expected) }
         if missingTime { warnings.append(Notice(output.name, "No capture time. Copied unchanged.")) }
         if correcting && !corrected { warnings.append(Notice(output.name, "Couldn’t update the capture time. Copied unchanged.")) }
+        if output.kind == .jpeg { skippedRaw = output.skippedRaw }
         written.append(url)
         exported.append(output.kind)
     }
@@ -645,9 +653,15 @@ extension ExportOptions {
             item.members = [plan.raw, plan.jpeg].compactMap { $0.map { selection[$0].id } }
             if item.members.isEmpty { item.members = [source.id] }
             if format.includesJPEG, let slot = plan.jpeg {
-                var jpeg = selection[slot]
-                if example == nil, slot != plan.raw, let raw, raw.effectiveEdits.prefersRaw(over: jpeg.effectiveEdits) { jpeg = raw }
-                item.outputs.append(.init(source: jpeg, name: plan.name + ".jpg", kind: .jpeg))
+                var jpeg = Delivery.Output(source: selection[slot], name: plan.name + ".jpg", kind: .jpeg)
+                if example == nil, slot != plan.raw, let raw {
+                    switch raw.effectiveEdits.paired(with: jpeg.source.effectiveEdits) {
+                    case .raw: jpeg.source = raw
+                    case .bothEdited: jpeg.skippedRaw = raw.id
+                    case .jpeg: break
+                    }
+                }
+                item.outputs.append(jpeg)
             }
             if format == .tiff {
                 item.outputs.append(.init(source: raw ?? source, name: plan.name + ".tif", kind: .tiff))
@@ -760,8 +774,10 @@ package struct DeliveryBatch: Sendable {
     package struct Preview: Sendable {
         package private(set) var names = [Photo.ID: String]()
         package private(set) var paired = [Photo.ID: Photo]()
+        package let skippedRaw: Set<Photo.ID>
 
         fileprivate init(_ plans: [Delivery]) {
+            skippedRaw = Set(plans.compactMap(\.skippedRaw))
             for plan in plans {
                 guard let source = plan.outputs.first?.source else { continue }
                 let label = plan.filenames.joined(separator: " + ")
@@ -774,6 +790,7 @@ package struct DeliveryBatch: Sendable {
     }
 
     package var preview: Preview { Preview(plans) }
+    package var skippedRaw: Set<Photo.ID> { Set(plans.compactMap(\.skippedRaw)) }
 
     @concurrent package static func preview(_ photos: [Photo], options: ExportOptions) async throws -> Preview {
         Preview(try options.plan(photos))

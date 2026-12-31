@@ -222,6 +222,14 @@ import UniformTypeIdentifiers
         let expected = try ExportOptions().plan([raw, jpeg])
         try expect(raw.edits.finishing?.chroma == 25 && !raw.developed && expected.first?.photoIDs == [jpeg.id],
                    "a ProRAW record at its start leaves the JPEG in the pair")
+        var edited = [raw, jpeg, other, photo("B.dng"), photo("C.JPG")]
+        for i in edited.indices { edited[i].edits.exposure = 1 }
+        var options = ExportOptions()
+        let paired = try await DeliveryBatch.preview(edited, options: options)
+        options.format = .tiff
+        let tiffs = try await DeliveryBatch.preview(edited, options: options)
+        try expect(paired.skippedRaw == [raw.id, edited[3].id] && tiffs.skippedRaw.isEmpty,
+                   "one skipped RAW per edited pair for JPEG only")
         let stack = StackPlan([raw, jpeg, other], slots: [0, 1, 2], manualTop: 0)
         try expect(stack.shots == 2, "a mixed-case pair is one shot in a stack")
         let ambiguous = [raw, jpeg, photo("A.JPG")]
@@ -371,7 +379,7 @@ import UniformTypeIdentifiers
         negative.edits = negative.initialEdits
         renderedSibling.edits = renderedSibling.initialEdits
         var paired = ExportOptions()
-        func checkSource(_ label: String, raw: Bool) async throws {
+        func checkSource(_ label: String, raw: Bool, skipped: Bool = false) async throws {
             let wanted = raw ? negative : renderedSibling
             for (index, pair) in [[negative, renderedSibling], [renderedSibling, negative]].enumerated() {
                 paired.prefix = "\(label)-\(index)"
@@ -387,6 +395,9 @@ import UniformTypeIdentifiers
                                "\(label) previews the delivered source with and without a destination")
                 }
                 let report = try await engine.deliver(planned[0], folder: folder, options: paired)
+                let omitted: Set<Photo.ID> = skipped ? [negative.id] : []
+                try expect(preview.skippedRaw == omitted && checked.skippedRaw == omitted &&
+                           report.skippedRaw == omitted.first, "\(label) identifies skipped RAW edits before and after export")
                 if raw {
                     try expect(report.failed.first?.hasSuffix("Original changed since import. Locate the original file in Library.") == true &&
                                report.written.isEmpty, "\(label) checks the edited RAW")
@@ -408,7 +419,7 @@ import UniformTypeIdentifiers
         let reopened = try JSONDecoder().decode(Photo.self, from: JSONEncoder().encode(negative))
         try expect(reopened.edits.finishing?.chroma == 0 && reopened.developed, "Colour Noise stays off in the saved RAW record")
         renderedSibling.edits.exposure = 1
-        try await checkSource("both edited", raw: false)
+        try await checkSource("both edited", raw: false, skipped: true)
         renderedSibling.edits = renderedSibling.initialEdits
         try await checkSource("JPEG reset", raw: true)
         negative.edits = negative.initialEdits

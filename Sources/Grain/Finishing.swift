@@ -48,7 +48,12 @@ struct EffectiveEdits {
         changed = developed || turned || cropped
     }
 
-    func prefersRaw(over jpeg: EffectiveEdits) -> Bool { changed && !jpeg.changed }
+    enum Pair { case raw, jpeg, bothEdited }
+
+    func paired(with jpeg: EffectiveEdits) -> Pair {
+        guard changed else { return .jpeg }
+        return jpeg.changed ? .bothEdited : .raw
+    }
 }
 
 package enum GrainType: String, Codable, CaseIterable, Sendable {

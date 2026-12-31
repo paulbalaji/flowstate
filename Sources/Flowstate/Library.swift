@@ -2982,6 +2982,7 @@ final class Library {
         let batch: DeliveryBatch
         var folder: URL { batch.folder }
         let counts: String
+        var skippedRaw = Set<Photo.ID>()
         let groups: [(reason: String, items: [DeliveryReport.Missing])]
         let details: [String]
         let retry: DeliveryBatch?
@@ -3050,7 +3051,7 @@ final class Library {
                 sheet = .export
                 return
             }
-            if batch.replacements.isEmpty { try await deliver(batch) }
+            if batch.replacements.isEmpty && batch.skippedRaw.isEmpty { try await deliver(batch) }
             else { replacement = batch }
         }
     }
@@ -3068,7 +3069,7 @@ final class Library {
 
     func showMissingExports() {
         guard let summary = exportSummary else { return }
-        let ids = Set(summary.groups.flatMap { $0.items.map { $0.source.id } })
+        let ids = Set(summary.groups.flatMap { $0.items.map { $0.source.id } }).union(summary.skippedRaw)
         if viewedExport != nil { unreadExports.append(summary) }
         sheet = nil
         if reveal(ids).count != ids.count { recall(SavedFilter(name: "")) }
@@ -3077,9 +3078,9 @@ final class Library {
         gridPosition = nil
     }
 
-    func export(_ batch: DeliveryBatch) {
+    func export(_ batch: DeliveryBatch, reviewed: Set<Photo.ID> = []) {
         guard job == nil else { return }
-        if !batch.replacements.isEmpty {
+        if !batch.replacements.isEmpty || !batch.skippedRaw.isSubset(of: reviewed) {
             replacement = batch
             return
         }
@@ -3162,6 +3163,8 @@ final class Library {
         if missing.count > stopped { counts += "  ·  \((missing.count - stopped).formatted()) failed" }
         if stopped > 0 { counts += "  ·  \(stopped.formatted()) unfinished" }
         if !withoutRaw.isEmpty { counts += "  ·  \(PhotoCount(withoutRaw).label) without RAW" }
+        let skippedRaw = Set(results.compactMap(\.skippedRaw))
+        if !skippedRaw.isEmpty { counts += "  ·  " + PhotoCount.skippedRaw(skippedRaw.count) }
         let rendered = results.compactMap(\.renderedFile)
         var handoffFailed = false
         let action = batch.options.action
@@ -3185,7 +3188,7 @@ final class Library {
                 else if Task.isCancelled { details.append("Exported · " + url.lastPathComponent) }
             }
         }
-        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, withoutRaw.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
+        if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, skippedRaw.isEmpty, withoutRaw.isEmpty, warnings.isEmpty, !handoffFailed, written > 0,
            !results.contains(where: \.retainedPrevious) {
             status = counts
             exportedFolder = batch.folder
@@ -3201,11 +3204,12 @@ final class Library {
             title = "Nothing exported"
             counts = resultCount(skipped.count) { !$0.skippedFiles.isEmpty } + " skipped"
         } else if !skipped.isEmpty { title = paired ? "Some files skipped" : "Some photos skipped" }
+        else if !skippedRaw.isEmpty { title = "RAW edits skipped" }
         else if !warnings.isEmpty { title = "Exported with warnings" }
         else { title = "Exported" }
         status = counts
         let summary = ExportSummary(title: title, batch: batch, counts: counts,
-                                    groups: groups,
+                                    skippedRaw: skippedRaw, groups: groups,
                                     details: details, retry: batch.retry(results), outcomes: outcomes)
         if sheet == .export { viewedExport = summary }
         else {

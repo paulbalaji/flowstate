@@ -99,7 +99,8 @@ struct ExportWorkspace: View {
             VStack(spacing: appearance.frame.divider) {
                 HStack(spacing: appearance.frame.divider) {
                     ExportPicture(lib: lib, photos: photos, selection: selection, current: $lib.current,
-                                  options: preview.options ?? options, paired: proofs?.paired ?? [:], names: proofs?.names ?? [:], remove: { remove() },
+                                  options: preview.options ?? options, paired: proofs?.paired ?? [:], names: proofs?.names ?? [:],
+                                  skippedRaw: proofs?.skippedRaw ?? [], remove: { remove() },
                                   undo: lib.canUndoRemoval ? { lib.undoRemoval() } : nil)
                         .background {
                             // Focusing the whole view gives every button inside it a focus ring.
@@ -313,6 +314,9 @@ struct ExportWorkspace: View {
                             Text("·  Exports beside your project").fixedSize().help(suggestion.folder.path)
                         }
                     }
+                    if let skipped = proofs?.skippedRaw, !skipped.isEmpty {
+                        Text(PhotoCount.skippedRaw(skipped.count)).foregroundStyle(Color.warning)
+                    }
                     if let warning {
                         HStack {
                             Text(warning).lineLimit(2).truncationMode(.middle).help(warning)
@@ -338,7 +342,7 @@ struct ExportWorkspace: View {
         guard checking == nil, lib.job == nil, lib.error == nil, lib.replacement == nil, !managingPresets else { return }
         if restoring || sample == nil { pendingReturn = true; return }
         guard let destination, let export = preview.options, !photos.isEmpty else { return }
-        let targets = photos, suggestion = suggestion
+        let targets = photos, suggestion = suggestion, reviewed = proofs?.skippedRaw ?? []
         checking = Task {
             defer { checking = nil }
             do {
@@ -350,7 +354,7 @@ struct ExportWorkspace: View {
                 if let suggestion, batch.folder.path != suggestion.folder.path {
                     throw Failure("The export folder has changed. Choose another folder.")
                 }
-                lib.export(batch)
+                lib.export(batch, reviewed: reviewed)
             } catch {
                 if !Task.isCancelled, lib.page == .export { lib.error = error.localizedDescription }
             }

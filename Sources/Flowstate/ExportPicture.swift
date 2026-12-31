@@ -11,6 +11,7 @@ struct ExportPicture: View {
     let options: ExportOptions
     var paired = [Photo.ID: Photo]()
     let names: [Photo.ID: String]
+    var skippedRaw = Set<Photo.ID>()
     let remove: (() -> Void)?
     let undo: (() -> Void)?
     var outcomes: [Photo.ID: ExportOutcome]?
@@ -75,7 +76,7 @@ struct ExportPicture: View {
                         // Different capture details keep both edits. Otherwise one JPEG comes
                         // from the camera JPEG, or from the RAW if only it has edits.
                         if name == other {
-                            let bothEdited = photo.hasEdits && photos.first { $0.id == partner }?.hasEdits == true
+                            let bothEdited = skippedRaw.contains(photo.isRaw ? photo.id : partner)
                             output(bothEdited ? "JPEG (RAW edits skipped)" : source.isRaw ? "RAW" : "JPEG", name)
                         } else {
                             output("RAW", photo.isRaw ? name : other)

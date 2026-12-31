@@ -90,14 +90,14 @@ struct ExportResults: View {
                 Hairline()
             }
             Spacer(minLength: 0)
-            if summary.retry != nil {
+            if summary.retry != nil || !summary.skippedRaw.isEmpty {
                 HStack {
                     Button("Show in Finder") { Finder.show(summary.folder) }
                     Button("Show in Library", action: lib.showMissingExports)
                 }
             }
             HStack {
-                if summary.retry == nil { Button("Show in Finder") { Finder.show(summary.folder) } }
+                if summary.retry == nil && summary.skippedRaw.isEmpty { Button("Show in Finder") { Finder.show(summary.folder) } }
                 Spacer()
                 if summary.retry != nil {
                     Button("Try Again", action: lib.retryExport).disabled(lib.job != nil)

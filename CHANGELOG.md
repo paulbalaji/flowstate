@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Bright colours no longer turn dark in some reduced Canon CR2s.
 - A RAW and JPEG count as one photo even if the names differ in case. Try counts skipped files separately.
 - If you edited just the RAW, Export uses it for the JPEG, even if all you did was turn Colour Noise off. A hidden effect on the camera JPEG no longer changes that choice.
+- If you edited both files, Export and Export Again count the photos that will use the JPEG and skip the RAW edits. Choose **Show in Library** in the results to find them.
 - The line below the Export preview shows which file gets each name. Removing a file updates the count and names.
 - In a small window, the full Limit to menu in Masks and the note about what’s saved with each JPEG in Export stay in view.
 - In Detail, the Colour slider stays visible at zero when Noise Reduction is folded.

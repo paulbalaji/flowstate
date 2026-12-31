@@ -3,6 +3,10 @@ import Grain
 import GrainZig
 
 extension PhotoCount {
+    static func skippedRaw(_ count: Int) -> String {
+        "RAW edits skipped for " + PhotoCount(files: count, pairs: 0).short
+    }
+
     /// Buttons can omit the detail when the full count is alongside.
     var short: String { photos.formatted() + (photos == 1 ? " photo" : " photos") }
     var label: String { pairs == 0 ? short : short + ", " + Self.fileLabel(files) }
@@ -504,10 +508,18 @@ struct Workspace: View {
             if let batch = lib.replacement {
                 let names = batch.replacements
                 VStack(alignment: .leading, spacing: Style.margin) {
-                    Text("Replace existing files?").font(.system(size: Style.title, weight: .medium))
+                    Text(names.isEmpty ? "Export using camera JPEGs?" : "Replace existing files?")
+                        .font(.system(size: Style.title, weight: .medium))
                     StudioForm {
-                        Text("\(names.count.formatted()) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
-                             (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
+                        let skipped = batch.skippedRaw
+                        if !skipped.isEmpty {
+                            Text(PhotoCount.skippedRaw(skipped.count)).foregroundStyle(Color.warning)
+                            Text("Both files have edits. Export each separately to keep both.")
+                        }
+                        if !names.isEmpty {
+                            Text("\(names.count.formatted()) in \(batch.folder.path)\n" + names.prefix(5).joined(separator: "\n") +
+                                 (names.count > 5 ? "\n… and \(names.count - 5) more" : ""))
+                        }
                         if batch.replacedEdits > 0 {
                             Text("\(PhotoCount.fileLabel(batch.replacedEdits)) with edits for Lightroom inside. The edits are replaced too.")
                                 .foregroundStyle(Color.active).fixedSize(horizontal: false, vertical: true)
@@ -516,7 +528,11 @@ struct Workspace: View {
                     HStack {
                         Spacer()
                         Button("Cancel") { lib.replacement = nil }.keyboardShortcut(.cancelAction)
-                        Button("Replace", role: .destructive) { lib.confirmReplacement() }
+                        if names.isEmpty {
+                            Button("Export JPEGs") { lib.confirmReplacement() }
+                        } else {
+                            Button("Replace", role: .destructive) { lib.confirmReplacement() }
+                        }
                     }.buttonStyle(StudioButtonStyle())
                 }.padding(Style.margin).frame(maxWidth: 400).dialogueSurface()
             }
