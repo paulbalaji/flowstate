@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="2,000 random runs against the catalogue. Five failed at first, none was the app. A review found the bug.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T09:20:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
+  <meta property="article:section" content="How we test">
+  <meta property="article:tag" content="0.3.1">
+  <meta property="og:url" content="https://flowstate.rocks/blog/80000-random-edits/">
+  <meta property="og:title" content="80,000 random edits and 3,616 sudden deaths · flowstate">
+  <meta property="og:description" content="2,000 random runs against the catalogue. Five failed at first, none was the app. A review found the bug.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/80000-random-edits/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="80,000 random edits and 3,616 sudden deaths, Testing. 2,000 random runs against the catalogue. Five failed at first, none was the app. A review found the bug. Chart: ">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="2,000 random runs against the catalogue. Five failed at first, none was the app. A review found the bug.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>80,000 random edits and 3,616 sudden deaths · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/80000-random-edits/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-27T09:20:00Z">27 December 2026</time>, after <a href="/blog/0-3-1/">0.3.1</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#a-seed-and-21-actions">A seed and 21 actions</a></li>
+            <li><a href="#what-should-survive-a-reopen">What should survive a reopen?</a></li>
+            <li><a href="#what-if-the-writer-dies-before-it-commits">What if the writer dies before it commits?</a></li>
+            <li><a href="#why-did-five-runs-fail-the-first-time">Why did five runs fail the first time?</a></li>
+            <li><a href="#the-bug-it-couldnt-find">The bug it couldn’t find</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>80,000 random edits and 3,616 sudden deaths</h1>
+        <p class="line">2,000 random runs against the catalogue. Five failed at first, none was the app. A review found the bug.</p>
+      </div>
+      <!-- story -->
+<p>We killed a catalogue writer 3,616 times. Each time we killed it at exactly the same point, after it had flushed a change of path to disk but before it had committed the change.</p>
+<p>That was one of the actions in 2,000 random runs. All 80,000 actions passed in the end. Two hours later we fixed a way to lose a star rating that the generator could never have found.</p>
+<h2 id="a-seed-and-21-actions">A seed and 21 actions</h2>
+<p>We wanted to try sequences of edits we wouldn’t have thought to write a test for. Each seed picks 40 actions to run against the real library and catalogue without opening a window. We start with 48 tiny JPEGs that differ by one appended byte, 32 in a folder called Drive and 16 on Card waiting to be imported. For the long run we added small DNGs.</p>
+<figure class="code" data-file="Sources/Flowstate/SequenceChecks.swift" data-lines="32-43" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477" data-long>
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Flowstate/SequenceChecks.swift#L32-L43">Sources/Flowstate/SequenceChecks.swift</a> <span>Lines 32 to 43</span></p><!-- /drawn -->
+<pre tabindex="0"><code><span class="k">private</span> <span class="k">enum</span> <span class="t">Action</span>: <span class="t">CaseIterable</span> {
+    <span class="k">case</span> rate, flag, edit, preset, sync, paste, version, snapshot, collection, undo, redo
+    <span class="k">case</span> add, copy, cancel, skip, number, replace, again, move, reopen, offline
+}
+
+<span class="k">@MainActor</span> <span class="k">func</span> <span class="f">checkSequence</span>(_ directory: <span class="t">URL</span>, seed: <span class="t">UInt64</span>, jpeg: <span class="t">Data</span>) <span class="k">throws</span> {
+    print(<span class="s">"Sequence seed \(</span>seed<span class="s">)"</span>)
+    <span class="k">var</span> random = seed
+    <span class="k">func</span> <span class="f">pick</span>(_ count: <span class="t">Int</span>) -&gt; <span class="t">Int</span> {
+<mark>        random = random &amp;* <span class="n">6364136223846793005</span> &amp;+ <span class="n">1442695040888963407</span></mark>
+        <span class="k">return</span> <span class="t">Int</span>(random &gt;&gt; <span class="n">32</span>) % count
+    }</code></pre>
+<figcaption>The whole random source. A failing run is its seed.</figcaption>
+</figure>
+<p>Why take the upper 32 bits? The low bits repeat quickly. Both the multiplier and the increment are odd so the bottom bit just alternates. Give us the seed of a failure and we can replay those 40 actions on their own.</p>
+<p>The generator can rate a photo, undo an edit, cancel an import or export to a name that’s taken. It can move an original or make a drive disappear and come back. We renamed the folder for that one. Nothing was unplugged.</p>
+<h2 id="what-should-survive-a-reopen">What should survive a reopen?</h2>
+<p>Every tenth action and just before reopening, we check what’s on disk against what the app has in memory.</p>
+<figure class="code" data-file="Sources/Flowstate/SequenceChecks.swift" data-lines="99-112" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477" data-long>
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Flowstate/SequenceChecks.swift#L99-L112">Sources/Flowstate/SequenceChecks.swift</a> <span>Lines 99 to 112</span></p><!-- /drawn -->
+<pre tabindex="0"><code><span class="k">let</span> expected = <span class="k">try</span> encoder.encode(lib.photos)
+<span class="k">guard</span> <span class="k">try</span> encoder.encode(lib.catalogue.load()) == expected <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Unsaved changes"</span>) }
+<span class="k">let</span> count = past.count
+<span class="k">while</span> undo.canUndo { <span class="k">try</span> travel(<span class="k">false</span>) }
+<span class="k">guard</span> past.isEmpty <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Missing Undo"</span>) }
+<span class="k">for</span> _ <span class="k">in</span> <span class="n">0</span>..&lt;count { <span class="k">try</span> travel(<span class="k">true</span>) }
+…
+<span class="k">let</span> db = <span class="k">try</span> <span class="t">Catalogue</span>(at: project)
+<span class="k">guard</span> <span class="k">try</span> encoder.encode(db.load()) == expected, <span class="k">try</span> db.trackedFolders() == [drive],
+      <span class="t">Set</span>(lib.photos.map(\.id)).count == lib.photos.count,
+      lib.photos.allSatisfy({ files[$0.url] == $0.digest }) <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Catalogue mismatch"</span>) }
+<mark><span class="k">for</span> (url, digest) <span class="k">in</span> files <span class="k">where</span> <span class="k">try</span> hash(url) != digest { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Original changed \(</span>url.lastPathComponent<span class="s">)"</span>) }</mark>
+<span class="k">guard</span> <span class="k">try</span> <span class="t">Set</span>(contents(drive) + contents(card) + contents(copies)) == <span class="t">Set</span>(files.keys),
+      <span class="k">try</span> contents(root).count == <span class="n">7</span>, <span class="k">try</span> contents(project).count == <span class="n">2</span> <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Unexpected file"</span>) }</code></pre>
+<figcaption>The catalogue on disk equals memory, Undo goes all the way back and Redo all the way forward, every original still has its SHA-256, and no folder holds a file we can’t account for.</figcaption>
+</figure>
+<p>The same function reads export records straight from SQLite. If a record gives a file and hash we never saw written, the run fails.</p>
+<h2 id="what-if-the-writer-dies-before-it-commits">What if the writer dies before it commits?</h2>
+<p>For the long run we added a 22nd action. It starts a second process on the same catalogue. That action and the C program below aren’t in the public repository.</p>
+<figure class="code" data-language="c" data-long>
+<pre tabindex="0"><code><span class="k">if</span> (sg_catalogue_open(argv[<span class="n">1</span>],<span class="k">false</span>,<span class="k">true</span>,<span class="n">4</span>,&amp;c)) <span class="k">return</span> <span class="n">3</span>;
+<span class="k">if</span> (sg_catalogue_begin_relink(c) || sg_catalogue_relink_photo(c,argv[<span class="n">2</span>],argv[<span class="n">3</span>],argv[<span class="n">3</span>],<span class="s">""</span>)) <span class="k">return</span> <span class="n">4</span>;
+<mark><span class="k">if</span> (!db || sqlite3_get_autocommit(db) || sqlite3_db_cacheflush(db)) <span class="k">return</span> <span class="n">6</span>;</mark>
+<span class="t">char</span> journal[<span class="n">4096</span>];
+<span class="k">struct</span> stat info;
+snprintf(journal,<span class="k">sizeof</span>(journal),<span class="s">"%s-journal"</span>,argv[<span class="n">1</span>]);
+<span class="k">if</span> (stat(journal, &amp;info) || info.st_size &lt;= <span class="n">0</span>) <span class="k">return</span> <span class="n">5</span>;
+<span class="k">return</span> kill(getpid(), SIGKILL);</code></pre>
+<figcaption>The writer from the campaign. It isn’t in the repository. The catalogue functions it calls are.</figcaption>
+</figure>
+<p>The second process changes one photo’s path to one that doesn’t exist. The point of <a href="https://www.sqlite.org/c3ref/db_cacheflush.html"><code>sqlite3_db_cacheflush</code></a> is to get dirty pages written out while the transaction is still open. SQLite keeps the old pages in a <a href="https://sqlite.org/lockingv3.html#the_rollback_journal">rollback journal</a> beside the database.</p>
+<p>We check the journal exists and has something in it. Then the writer sends itself <code>SIGKILL</code>. The generator checks which signal killed it, reopens the project and compares the photos with what it had before.</p>
+<p>That was the only place we killed the writer in those runs. On 31 December, for this post, we tried killing a separate writer after each step in turn on a generated table of 48 rows, using SQLite 3.54.0 on macOS 27.3.1. Ten runs gave the same result.</p>
+<figure class="own" id="killer">
+  <style>
+  #killer [hidden] { display: none !important }
+  #killer .kl-steps { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 var(--step) }
+  #killer button { min-height: 2.75rem; padding: 0 .875rem; font: inherit; color: var(--bright); background: var(--ground); border: 1px solid var(--line); cursor: pointer }
+  #killer button[aria-pressed=true] { border-color: var(--red); color: #fff }
+  #killer .kl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem }
+  #killer .kl-box { border: 1px solid var(--line); padding: .75rem; min-height: 9.5em }
+  #killer .kl-box b { display: block; font-weight: 400; color: var(--text); font-size: .8125rem; margin: 0 0 var(--half) }
+  #killer .kl-box p { margin: 0 0 .375rem; font-size: .875rem; color: var(--bright) }
+  #killer .kl-box p.bad { color: var(--red) }
+  #killer .kl-say { margin: var(--step) 0 0; min-height: 6em; color: var(--bright) }
+  #killer.live .kl-static { display: none }
+  #killer .kl-static th, #killer .kl-static td { text-align: left; padding: .375rem .75rem .375rem 0; font-size: .875rem; vertical-align: top }
+  @media (max-width: 40rem) {
+    #killer .kl-grid { grid-template-columns: minmax(0, 1fr) }
+    #killer .kl-box { min-height: 7.5em }
+    #killer .kl-say { min-height: 10.5em }
+  }
+  </style>
+  <div class="kl-steps" role="group" aria-label="Kill the writer after this step" hidden>
+    <button type="button" data-step="0" aria-pressed="false">open</button>
+    <button type="button" data-step="1" aria-pressed="false">BEGIN IMMEDIATE</button>
+    <button type="button" data-step="2" aria-pressed="false">UPDATE</button>
+    <button type="button" data-step="3" aria-pressed="true">cache flush</button>
+    <button type="button" data-step="4" aria-pressed="false">COMMIT</button>
+  </div>
+  <div class="kl-grid" hidden>
+    <div class="kl-box"><b>In the folder after the kill</b><p class="kl-file"></p><p class="kl-journal"></p></div>
+    <div class="kl-box"><b>After opening it again</b><p class="kl-file2"></p><p class="kl-journal2"></p><p class="kl-row"></p></div>
+  </div>
+  <p class="kl-say" role="status" hidden></p>
+  <table class="kl-static">
+    <thead><tr><th>Killed after</th><th>File holds</th><th>Journal</th><th>Reopened</th></tr></thead>
+    <tbody>
+      <tr><th>open</th><td>old path</td><td>none</td><td>old path</td></tr>
+      <tr><th>BEGIN IMMEDIATE</th><td>old path</td><td>none</td><td>old path</td></tr>
+      <tr><th>UPDATE</th><td>old path</td><td>8,720 bytes</td><td>old path, journal stays</td></tr>
+      <tr><th>cache flush</th><td>new path</td><td>9,728 bytes</td><td>old path, journal gone</td></tr>
+      <tr><th>COMMIT</th><td>new path</td><td>none</td><td>new path</td></tr>
+    </tbody>
+  </table>
+  <script>
+  {
+    const root = document.getElementById('killer')
+    const runs = [
+      { file: 'old', journal: 0, file2: 'old', journal2: 0, row: 'old', say: 'Nothing was written. The writer only had the file open.' },
+      { file: 'old', journal: 0, file2: 'old', journal2: 0, row: 'old', say: 'A transaction was open and nothing had changed. There’s no journal yet. It appears with the first change.' },
+      { file: 'old', journal: 8720, file2: 'old', journal2: 8720, row: 'old', say: 'The change was still in the writer’s memory. A journal is there, but the file was never touched. The journal was still lying there after the next open.' },
+      { file: 'new', journal: 9728, file2: 'old', journal2: 0, row: 'old', say: 'This is where we killed the writer 3,616 times in the campaign. The file on disk is wrong until somebody opens it. The next open finds the journal, copies the old pages back and deletes it.' },
+      { file: 'new', journal: 0, file2: 'new', journal2: 0, row: 'new', say: 'Too late. The journal is gone and the new path stays.' }
+    ]
+    const path = { old: '20.jpg', new: '20.jpg.moving' }
+    const set = (name, text, bad) => { const p = root.querySelector('.' + name); p.textContent = text; p.className = name + (bad ? ' bad' : '') }
+    const journal = bytes => bytes ? 'Catalogue.sqlite-journal: ' + bytes.toLocaleString('en-GB') + ' bytes' : 'Catalogue.sqlite-journal: none'
+    function show(step) {
+      const run = runs[step]
+      root.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.step) === step)))
+      set('kl-file', 'Catalogue.sqlite holds ' + path[run.file], run.file === 'new' && run.journal > 0)
+      set('kl-journal', journal(run.journal))
+      set('kl-file2', 'Catalogue.sqlite holds ' + path[run.file2])
+      set('kl-journal2', journal(run.journal2))
+      set('kl-row', 'The photo is at ' + path[run.row])
+      root.querySelector('.kl-say').textContent = run.say
+    }
+    root.querySelectorAll('button').forEach(b => b.addEventListener('click', () => show(Number(b.dataset.step))))
+    root.querySelectorAll('[hidden]').forEach(e => e.hidden = false)
+    root.classList.add('live')
+    show(3)
+  }
+  </script>
+  <figcaption>Choose where the writer dies. Recorded from our own small probe, not from the app: one row moves from <code>20.jpg</code> to <code>20.jpg.moving</code>. The red line is a file that is wrong on disk.</figcaption>
+</figure>
+<p>What would we have missed? Killing a process leaves the Mac running. We didn’t pull a drive or cut the power. And the only thing we changed in that transaction was a path.</p>
+<p>That’s also the one thing the comparison straight after reopening didn’t check. It compared edits, ratings, flags, collections and snapshots. A path that had stuck would have failed the next check of the files, when each path had to lead to an original with the right hash. None did.</p>
+<h2 id="why-did-five-runs-fail-the-first-time">Why did five runs fail the first time?</h2>
+<p>Two of the first 500 seeds, 51 and 338, timed out and passed on retry. That didn’t explain the timeouts. We ran each seed 20 times alone and 20 times alongside three other workers. All 80 passed.</p>
+<p>Both timeouts were waiting for an export, seed 51 at action 8 and seed 338 at action 14. Each had ten seconds of wall time. Here’s how the check we committed counted it.</p>
+<figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="12-18" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477" data-long>
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Flowstate/WorkspaceChecks.swift#L12-L18">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 12 to 18</span></p><!-- /drawn -->
+<pre tabindex="0"><code><span class="k">@MainActor</span> <span class="k">func</span> <span class="f">waitFor</span>(_ failure: <span class="t">String</span>, _ ready: () -&gt; <span class="t">Bool</span>) <span class="k">throws</span> {
+<mark>    <span class="k">let</span> deadline = <span class="t">ContinuousClock</span>.now + .seconds(<span class="n">10</span>)</mark>
+    <span class="k">while</span> !ready() {
+        <span class="k">guard</span> <span class="t">ContinuousClock</span>.now &lt; deadline <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(failure) }
+        <span class="t">RunLoop</span>.main.run(until: <span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.01</span>))
+    }
+}</code></pre>
+<figcaption>Ten seconds on a clock that doesn’t care whether the process is running.</figcaption>
+</figure>
+<p>What else was using the Mac? We shared a queue with timing runs. To get a quiet Mac the queue sends the other jobs <code>SIGSTOP</code>, then <code>SIGCONT</code> when it’s finished. During seed 51 we saw both workers stopped. The run loop can’t turn while the process is stopped. <code>ContinuousClock</code> keeps going.</p>
+<figure class="diagram" data-card>
+  <svg viewBox="0 0 340 150" role="img" aria-label="The deadline of ten seconds runs out while the process is stopped for eleven seconds">
+    <text class="dim" x="0" y="14">The test’s deadline, 10 s</text>
+    <rect class="tip" x="0" y="22" width="240" height="22"/>
+    <path class="wire" d="M240 16V108"/>
+    <text class="dim" x="0" y="72">The process, stopped for 11 s</text>
+    <rect class="box" x="0" y="80" width="12" height="22"/>
+    <rect class="tip on" x="12" y="80" width="264" height="22"/>
+    <rect class="box" x="276" y="80" width="63" height="22"/>
+    <text class="dim" x="12" y="124">SIGSTOP</text>
+    <text class="dim" x="276" y="124" text-anchor="middle">SIGCONT</text>
+    <text class="dim" x="0" y="146">To scale. The line is where the deadline ends.</text>
+  </svg>
+  <figcaption>Our replay. The process wakes up a second after its deadline, with the export still at 0 of 1.</figcaption>
+</figure>
+<p>We stopped each run for 11 seconds as soon as it queued the export. Both waits expired with one export pending. After <code>SIGCONT</code> the exports finished without a retry and both sequences passed. We could reproduce both failures just by stopping the test.</p>
+<p>We now count at most one second per turn of the loop.</p>
+<figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="13-26" data-commit="f941dff9f2229b11fd5cbfeac2b6c6db0240c375" data-long>
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f941dff9f2229b11fd5cbfeac2b6c6db0240c375/Sources/Flowstate/WorkspaceChecks.swift#L13-L26">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 13 to 26</span></p><!-- /drawn -->
+<pre tabindex="0"><code><span class="k">@MainActor</span> <span class="k">func</span> <span class="f">waitFor</span>(_ failure: <span class="t">String</span>, _ ready: () <span class="k">throws</span> -&gt; <span class="t">Bool</span>) <span class="k">throws</span> {
+    <i>// A suspended process can miss an entire deadline between turns. Charge</i>
+    <i>// at most one second per turn, as for the blocked replacement below.</i>
+    <span class="k">var</span> remaining = <span class="t">Duration</span>.seconds(<span class="n">30</span>)
+    <span class="k">var</span> previous = <span class="t">ContinuousClock</span>.now
+    <span class="k">while</span> <span class="k">try</span> !ready() {
+        <span class="k">let</span> now = <span class="t">ContinuousClock</span>.now
+<mark>        remaining -= min(previous.duration(to: now), .seconds(<span class="n">1</span>))</mark>
+        <span class="k">guard</span> remaining &gt; .zero <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Timed out after 30 s: \(</span>failure<span class="s">)"</span>) }
+        previous = now
+        …
+    }
+}</code></pre>
+<figcaption>An 11-second stop now costs one second of 30. If the loop keeps running but the export never finishes, the check still fails.</figcaption>
+</figure>
+<p>Seeds 677, 1187 and 1316 failed with “Incomplete receipts”. Make a virtual copy, export it and undo the copy. Should Undo delete the file you just exported? We keep the file and remove the copy’s export record. Our test expected a record for each file. It now counts only records for copies that still exist. All three seeds pass.</p>
+<p>The app itself got one fix on the way. Undo could remove a virtual copy while its export was waiting for you to confirm a replacement, and now it says “Finish exporting first”. That change is in a <a href="https://github.com/paulbalaji/flowstate/commit/d4bfebd5e5d659f94222b8a1902fc7de8649a0ad">commit earlier that morning</a>, and one of the two seeds we kept starts with a virtual copy, an export and Undo. Our notes don’t say whether a seed found it or writing the generator did.</p>
+<h2 id="the-bug-it-couldnt-find">The bug it couldn’t find</h2>
+<p>A review of the Lightroom Classic catalogue import, which wasn’t released yet, found that we accepted a write-ahead log with a wrong checksum. The newest rating in that catalogue lived only in the log. We read the catalogue without it and imported the older rating, with no warning. The <a href="https://github.com/paulbalaji/flowstate/commit/834d5e7e8a31ce0d4586ec50285406c412c742a8">fix</a>, committed two hours after the last seed, checks the log’s checksums and refuses a catalogue whose log is damaged.</p>
+<p>How often would you have to run our generator to hit that? It starts from a catalogue it wrote itself. No sequence of those actions will give it another program’s catalogue with a damaged log. The check we added flips one bit in a log and expects the import to fail.</p>
+<aside>
+<p><strong>Since then, 27 December, 0.4.0 and 0.5.0.</strong> The generator went into 0.4.0, where the workspace checks play two fixed seeds, 449 and 6. The kill stayed in the campaign. Lightroom catalogue import arrived in 0.5.0 with the checksum check in it. A later review ran its own generator against a newer build, 50 seeds of 200 actions, and all 10,000 steps matched.</p>
+</aside>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/your-memory-card-cant-tell-the-time/" rel="prev"><span>Previous</span> <strong>Your memory card can’t tell the time</strong></a>
+      <a class="next" href="/blog/your-crop-was-drawn-from-205-pixels/" rel="next"><span>Next</span> <strong>Your crop was drawn from 205 pixels</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

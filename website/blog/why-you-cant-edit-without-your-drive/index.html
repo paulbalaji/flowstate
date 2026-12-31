@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A 2,048 pixel editable copy matched the original for everyday edits on 7 of 7 photos, and for sharpening on 1.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T21:45:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
+  <meta property="article:section" content="Files and safety">
+  <meta property="article:tag" content="0.5.2">
+  <meta property="og:url" content="https://flowstate.rocks/blog/why-you-cant-edit-without-your-drive/">
+  <meta property="og:title" content="Why you can’t edit without your drive · flowstate">
+  <meta property="og:description" content="A 2,048 pixel editable copy matched the original for everyday edits on 7 of 7 photos, and for sharpening on 1.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/why-you-cant-edit-without-your-drive/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Why you can’t edit without your drive, Files. A 2,048 pixel editable copy matched the original for everyday edits on 7 of 7 photos, and for sharpening on 1. Chart: As shot, Everyday edits, Noise reduction">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A 2,048 pixel editable copy matched the original for everyday edits on 7 of 7 photos, and for sharpening on 1.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Why you can’t edit without your drive · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/why-you-cant-edit-without-your-drive/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-27T21:45:00Z">27 December 2026</time>, after <a href="/blog/0-5-2/">0.5.2</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-would-we-have-to-keep">What would we have to keep?</a></li>
+            <li><a href="#what-if-we-start-from-the-full-raw">What if we start from the full RAW?</a></li>
+            <li><a href="#how-wide-is-a-sharpening-radius-of-1-5-pixels">How wide is a sharpening radius of 1.5 pixels?</a></li>
+            <li><a href="#would-you-trust-the-noise-slider">Would you trust the noise slider?</a></li>
+            <li><a href="#what-about-100">What about 100%?</a></li>
+            <li><a href="#what-you-get-today">What you get today</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Why you can’t edit without your drive</h1>
+        <p class="line">A 2,048 pixel editable copy matched the original for everyday edits on 7 of 7 photos, and for sharpening on 1.</p>
+      </div>
+      <!-- story -->
+<p>We got as far as an 11 MB copy of a RAW that you could edit with the drive unplugged. For everyday edits it passed our comparison on 7 of 7 photos. Turn on sharpening and we were down to 1 of 7. On six you’d be judging a stronger effect than you’d get from the original.</p>
+<p>We held it back. You can look at your photos and rate them offline in flowstate, but a saved preview won’t show you a new exposure. Lightroom Classic has a real advantage here with <a href="https://helpx.adobe.com/lightroom-classic/desktop/viewing-photos/lightroom-smart-previews.html">Smart Previews</a>.</p>
+
+<h2 id="what-would-we-have-to-keep">What would we have to keep?</h2>
+<p>A camera JPEG already has white balance and tone baked in. We wanted to start where Develop does, with linear RGB in the camera’s own colours before white balance. We averaged it down to 2,048 pixels on the long edge and kept the calibration, neutral point, metering, scale, orientation and noise curve alongside it.</p>
+<p>On disk that was unsigned 16-bit values. For each channel we stored the difference from the previous pixel in the row, starting each row from zero. We split the high and low bytes into separate planes and ran them through zlib at level 1. A small positive difference has a high byte of 0, a small negative one 255.</p>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>16-bit integer</th><th>16-bit float</th></tr></thead>
+<tbody>
+<tr><th>Size of one copy, MB</th><td>11.08</td><td>11.33</td></tr>
+<tr><th>For 10,000 photos, GB</th><td>110.8</td><td>113.3</td></tr>
+<tr><th>Write, ms</th><td>174</td><td>171</td></tr>
+<tr><th>Open again, ms</th><td>26</td><td>24</td></tr>
+</tbody>
+</table>
+<figcaption>Means over seven RAWs, one from each camera. Times are the median of three per file, on a warm file system, with packing and compression but without flushing to disk or the first draw. Writing assumes the reduced picture already exists. Add one read, preparation and reduction per file and we estimated 670 ms a photo.</figcaption>
+</figure>
+<p>Was storing it this way costing us anything visible? With strong edits on the reopened copy and the uncompressed 2,048 pixel picture, even the worst of the seven averaged 0.085 ΔE00. That’s a distance between colours. We’d set our limit for the mean at 1.</p>
+
+<h2 id="what-if-we-start-from-the-full-raw">What if we start from the full RAW?</h2>
+<p>We developed each photo twice with identical edits, once from the original and once from the copy. Both outputs were 2,048 pixels. We used seven RAWs, one each from a Leica Q3, Canon EOS R6 Mark III, Canon EOS 5D Mark IV, Nikon ZR, Sony α7 IV, Ricoh GR III and iPhone 18 Pro, from ISO 80 to 6,400. We didn’t tune or exclude any. To pass we needed mean ΔE00 under 1, 95% of pixels under 3 and structural similarity of brightness above 0.99.</p>
+<p>The RAWs came from <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis (Q3)</a>, <a href="https://www.prophotos.ru/reviews/24819-canon-eos-r6-mark-iii-review">Prophotos (R6)</a>, <a href="https://www.photographyblog.com/reviews/canon_eos_5d_mark_iv_review">Photography Blog (5D)</a>, <a href="https://rawdb.dnglab.org/sets/Nikon/ZR">dnglab (ZR)</a>, <a href="https://www.prophotos.ru/reviews/23028-sony-a7-iv-test">Prophotos (Sony)</a>, <a href="https://discuss.pixls.us/t/51870">PIXLS.US (Ricoh)</a> and <a href="https://www.prophotos.ru/reviews/25128-test-iphone-18-pro-zachem-ayfonu-diafragma">Prophotos (iPhone)</a>.</p>
+<figure class="bars" data-unit="of 7" data-card>
+      <!-- drawn --><div class="times" style="--version: 0rem; --label: 4rem" aria-hidden="true">
+        <div>
+          <p>As shot</p>
+          <div><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>7 of 7</span></div>
+          <p>Everyday edits</p>
+          <div><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>7 of 7</span></div>
+          <p>Noise reduction</p>
+          <div><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>7 of 7</span></div>
+          <p>Strong edits</p>
+          <div><svg class="new" width="28.571%"><rect width="100%" height="100%"/></svg><span>2 of 7</span></div>
+          <p>Sharpening</p>
+          <div><svg class="new" width="14.286%"><rect width="100%" height="100%"/></svg><span>1 of 7</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="28.571%" x2="28.571%" y2="100%"/><text x="28.571%" y="100%" dy="1.4em">2</text><line x1="57.143%" x2="57.143%" y2="100%"/><text x="57.143%" y="100%" dy="1.4em">4</text><line x1="85.714%" x2="85.714%" y2="100%"/><text x="85.714%" y="100%" dy="1.4em">6 of 7</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>Passed</th></tr></thead>
+<tbody>
+<tr><th>As shot</th><td>7</td></tr>
+<tr><th>Everyday edits</th><td>7</td></tr>
+<tr><th>Noise reduction</th><td>7</td></tr>
+<tr><th>Strong edits</th><td>2</td></tr>
+<tr><th>Sharpening</th><td>1</td></tr>
+</tbody>
+</table>
+<figcaption>Longer is better. Everyday: +0.5 EV, Highlights −30, Shadows +25, Contrast +10, Vibrance +15. Strong: +2 EV, Highlights −90, Shadows +70, Contrast +30, Vibrance +45, 5,500 K, Tint +15. Noise reduction: Luminance 75, Colour 50. Sharpening: Amount 100, Radius 1.5, Detail 50. One setting each, not a sweep.</figcaption>
+</figure>
+<p>We got 24 of 35. The first two rows alone would have made a good case for shipping it.</p>
+
+<h2 id="how-wide-is-a-sharpening-radius-of-1-5-pixels">How wide is a sharpening radius of 1.5 pixels?</h2>
+<p>On a Q3 frame we’re going from 9,520 pixels across to 2,048. Each pixel in the copy averages about 4.6 × 4.6 original pixels, roughly 21 in all. A radius of 1.5 pixels on the copy reaches across about seven original pixels. We think that’s part of why the same setting sharpens different detail.</p>
+<p>The order changes too. With the original we apply the profile and spatial edits before reducing the picture. Averaging can soften the sharpened edge. With the copy we’ve already done the averaging. We measured the difference below, but didn’t isolate the cause.</p>
+<p>We measured how hard each edit hit, as the RMS change in brightness against the same input as shot:</p>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>Sharpening</th><th>Noise reduction</th></tr></thead>
+<tbody>
+<tr><th>Leica Q3</th><td>1.45</td><td>1.95</td></tr>
+<tr><th>Canon EOS R6 Mark III</th><td>1.44</td><td>1.05</td></tr>
+<tr><th>Canon EOS 5D Mark IV</th><td>0.85</td><td>0.93</td></tr>
+<tr><th>Nikon ZR</th><td>1.34</td><td>1.69</td></tr>
+<tr><th>Sony α7 IV</th><td>1.53</td><td>1.08</td></tr>
+<tr><th>Ricoh GR III</th><td>1.13</td><td>1.35</td></tr>
+<tr><th>iPhone 18 Pro</th><td>1.56</td><td>2.44</td></tr>
+</tbody>
+</table>
+<figcaption>Strength of the edit on the copy divided by its strength from the original. 1.00 would be the same effect.</figcaption>
+</figure>
+<p>Six of seven sharpen harder on the copy, by 13 to 56%. The 5D Mark IV goes the other way, and we don’t know why. The sharpening row of the chart follows from this: only the Q3 passed, and the Canon R6 III had 16% of its pixels more than 8 steps apart in at least one 8-bit sRGB channel.</p>
+
+<h2 id="would-you-trust-the-noise-slider">Would you trust the noise slider?</h2>
+<p>All seven pictures passed with noise reduction on. Yet the strength of the edit on the copy ranged from 0.93 to 2.44 times what we measured on the original.</p>
+<p>We think averaging helps explain that too. On the Q3, averaging 21 pixels into one already suppresses noise. The copy still has the noise curve for the original. Set Luminance by eye on that cleaner picture and you’ll apply the result to 60 megapixels that haven’t had the benefit of the averaging.</p>
+<p>We’d checked how close the pictures ended up. We also needed to know how far the slider moved them.</p>
+
+<h2 id="what-about-100">What about 100%?</h2>
+<p>Everything above compares at 2,048 pixels, which is roughly the whole photo on a laptop screen. At 100% there’s nothing to compare. A 2,048 pixel copy of a Q3 frame holds 4.6% of its pixels. Sharpening and noise reduction are the two edits you zoom in for, and the copy has no pixels to zoom into.</p>
+<p>We didn’t test Smart Previews. Lightroom lets you carry on editing without the drive. We don’t know how its results compare with ours.</p>
+
+<h2 id="what-you-get-today">What you get today</h2>
+<p>With the drive away, a RAW with a saved preview can show that picture. If you’d edited it since, it’s marked <strong>Preview out of date</strong>, and exposure, white balance, noise reduction and repairs come back with the drive. Ratings work. Export refuses, with “Original missing. Reconnect the drive or locate the original in Library.” We pointed the catalogue at missing files on a build from before 0.5.2. All 48 export attempts wrote no file.</p>
+<p>We did find a way to edit blind in that build. On all seven photos with a saved picture we could paste Exposure or apply it through a preset. The change was stored. The picture stayed the same and all you got was the warning.</p>
+<p>We’d reconsider if we could close the gap on strong edits and sharpening. At 111 GB for 10,000 photos we’d let you choose a folder to keep offline and show you the space required first. Export would still need the original.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/the-empty-pixels-in-a-leica-file/" rel="prev"><span>Previous</span> <strong>The empty pixels in a Leica file</strong></a>
+      <a class="next" href="/blog/a-burst-is-shorter-than-you-think/" rel="next"><span>Next</span> <strong>A burst is shorter than you think</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
