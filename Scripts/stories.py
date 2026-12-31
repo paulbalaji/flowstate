@@ -34,6 +34,7 @@ DRAWN = re.compile(r"\s*<!-- drawn -->.*?<!-- /drawn -->", re.S)
 FIGURE = re.compile(r'(<figure(?: class="([^"]*)")?(?: [^>]*)?>)(.*?)(</figure>)', re.S)
 HEADING = re.compile(r"<h2\b[^>]*>(.*?)</h2>", re.S)
 CODE_LINK = re.compile(re.escape(HUB) + r"/(blob/[0-9a-f]{40}/[\w./+-]+#L\d+(-L\d+)?|commit/[0-9a-f]{40})")
+SINCE = re.compile(r"<aside[^>]*> ?<p><strong>Since then, (?:\d{1,2} [A-Z][a-z]+|later that day)(?:, \d+\.\d+\.\d+(?: and \d+\.\d+\.\d+)?)?\.</strong> ")
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 NUMBER = re.compile(r"\d{1,3}(,\d{3})+(\.\d+)?|\d+(\.\d+)?")
 REQUEST = re.compile(r"\b(fetch|importScripts|import)\s*\(|\b(XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage|indexedDB)\b|document\.cookie")
@@ -589,8 +590,8 @@ def problems(story, releases):
         if "viewBox=" not in svg and " height=" not in svg:
             yield f"{place} needs a height on {svg}, or a viewBox if it has to keep its proportions"
     for note in re.findall(r"<aside\b.*?</aside>", body, re.S):
-        if not words(note).startswith("Since then") or not re.search(r"\d+\.\d+\.\d+|\d{1,2} [A-Z][a-z]+", note):
-            yield f"{place} has an aside that doesn’t start with “Since then” or names no version or date"
+        if not SINCE.match(" ".join(note.split())):
+            yield f"{place} has an aside that doesn’t start as all of them do: <strong>Since then, 31 December, 0.15.0.</strong> The version may be missing if there was none"
     ids = re.findall(r'<figure[^>]* id="([\w-]+)"', body)
     for style in re.findall(r"<style>(.*?)</style>", body, re.S):
         plain = re.sub(r"/\*.*?\*/|@(?:media|supports|container)[^{]*\{|@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", style, flags=re.S)

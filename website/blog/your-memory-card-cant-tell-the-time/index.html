@@ -213,7 +213,7 @@
 <p>That extra read can cost tens of megabytes for a RAW. Once we’ve updated the stamp, the same rounded time won’t trigger another read.</p>
 <p>We forced write times to round to 10&nbsp;ms and 2&nbsp;s on an ordinary drive. The old comparison failed six times and passed 14. We used disk images for the table above and haven’t tried a card in a reader.</p>
 <aside>
-<p><strong>Since then</strong> 0.3.1 fixed retried imports. In 0.4.0 we extended the check to export and reconnecting a drive. Before replacing an export whose write and change times both fall on whole milliseconds we read the old file even if the stamp matches. That’s the fourth rule above. All 14 test cases passed with the 0.4.0 check, including a same-size rewrite with the old time put back.</p>
+<p><strong>Since then, 27 December, 0.3.1 and 0.4.0.</strong> 0.3.1 fixed retried imports. In 0.4.0 we extended the check to export and reconnecting a drive. Before replacing an export whose write and change times both fall on whole milliseconds we read the old file even if the stamp matches. That’s the fourth rule above. All 14 test cases passed with the 0.4.0 check, including a same-size rewrite with the old time put back.</p>
 </aside>
       <!-- /story -->
       </article>

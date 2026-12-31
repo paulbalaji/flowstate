@@ -240,7 +240,7 @@
   <p>Our new check drags a mask’s Exposure off screen, forces the refresh mid-drag and waits 1.2 seconds. It fails if a spinner replaces either picture. It failed on the candidate and passes now. But what it checks is the view tree. We still hadn’t looked at the window.</p>
 
   <aside>
-    <p><strong>Since then</strong> While testing for 0.13.0 on 31 December we compared the composited window with the saved edit. We got grey 128 where we expected 255 in 10 of 10 tries. This time we’d kept a picture up for too long. An older saved preview sat over the finished texture waiting for presentation in a hidden window. Visible windows were right in 20 of 20 tries. Uncovering the window we could see the old picture for one sample. By the next sample half a second later it had cleared on its own. We never saw it stick.</p>
+    <p><strong>Since then, 31 December, 0.13.0.</strong> While testing we compared the composited window with the saved edit. We got grey 128 where we expected 255 in 10 of 10 tries. This time we’d kept a picture up for too long. An older saved preview sat over the finished texture waiting for presentation in a hidden window. Visible windows were right in 20 of 20 tries. Uncovering the window we could see the old picture for one sample. By the next sample half a second later it had cleared on its own. We never saw it stick.</p>
     <p>We now only let a preview cover the canvas if it matches the current edits. The check passed 40 of 40 times. We didn’t test Spaces, display sleep or closing the lid.</p>
   </aside>
   <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="151-156" data-commit="89451e2192760c61a4e0473c8bd3f304b4892067">

@@ -220,7 +220,7 @@
 </figure>
 <p>If the drive with the originals isn’t connected, the earlier picture stays until it is.</p>
 <aside>
-  <p><strong>Since then</strong> 0.10.0 reads the depth from the tile’s header and refuses a tile that declares anything but 16 bits, instead of linearising numbers that ImageIO has stretched. Its test is the twelve-bit file in the table above.</p>
+  <p><strong>Since then, 29 December, 0.10.0.</strong> flowstate reads the depth from the tile’s header and refuses a tile that declares anything but 16 bits, instead of linearising numbers that ImageIO has stretched. Its test is the twelve-bit file in the table above.</p>
   <p>A public <a href="https://rawdb.dnglab.org/sets/Apple/iPhone%2015%20Pro">iPhone 15 Pro file from RawDB</a> has the same JPEG XL compression tag. We read it on 31 December. One tile declared 16 bits and we read values up to 28,295. Here BitsPerSample is 16 per channel and the table has zero entries.</p>
   <p>We don’t know whether any iPhone writes tiles declaring ten bits. Since 0.10.0 we’d refuse one. We haven’t compared the results with Lightroom.</p>
 </aside>

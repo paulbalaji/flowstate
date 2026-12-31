@@ -162,7 +162,7 @@
   <p>It took 17.1% longer for the batch. For one 60&nbsp;MP Leica Q3 RAW the median of five runs went from 1.037 to 1.274&nbsp;s, up 23%. On one photo from each camera the files grew by 2.1 to 12.7% with the same tables at the same quality setting. That was more than we wanted to pay on every export for a difference we’d seen three times in 2,000. We left it out.</p>
 
   <aside>
-    <p><strong>Since then</strong> 0.9.0 took a different way. Below quality 100 it copies the pixels out of the image once and <a href="https://github.com/paulbalaji/flowstate/commit/9d41433aa9c8181e137018423e7c8f3e364473b3">writes the JPEG with its own encoder</a>, using ImageIO for a one-pixel sample to get the metadata.</p>
+    <p><strong>Since then, 29 December, 0.9.0.</strong> We took a different way. Below quality 100 it copies the pixels out of the image once and <a href="https://github.com/paulbalaji/flowstate/commit/9d41433aa9c8181e137018423e7c8f3e364473b3">writes the JPEG with its own encoder</a>, using ImageIO for a one-pixel sample to get the metadata.</p>
     <p>On 31 December we exported the same photo again at quality 90, in a fresh process each time. We ran it 1,206 times with 0.4.0 and 1,200 times with 0.15.0. 0.4.0 gave 1,205 usual files and one odd one, byte for byte the two files from four days before. The same 1,296 pixels differed. 0.15.0 gave one file 1,200 times. That alone proves little, since at a constant, independent chance of one in 1,206 you’d see none in 37 of 100 such runs.</p>
     <p>Quality 100 still goes through ImageIO with the short call, and we haven’t repeated the test there.</p>
   </aside>
