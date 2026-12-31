@@ -4,7 +4,7 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T13:07:00Z</updated>
+  <updated>2026-12-31T13:13:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
     <title>0.15.0 Release Notes</title>
@@ -23,12 +23,28 @@
     <summary>Rate photos while Copy runs. Zoom to the focus area on Canon EOS photos.</summary>
   </entry>
   <entry>
+    <title>223 instead of 224</title>
+    <link href="https://flowstate.rocks/blog/223-instead-of-224/"/>
+    <id>https://flowstate.rocks/blog/223-instead-of-224/</id>
+    <published>2026-12-31T06:24:00Z</published>
+    <updated>2026-12-31T13:13:00Z</updated>
+    <summary>The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place.</summary>
+  </entry>
+  <entry>
     <title>0.13.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-13-0/"/>
     <id>https://flowstate.rocks/blog/0-13-0/</id>
     <published>2026-12-31T06:14:42Z</published>
     <updated>2026-12-31T06:14:42Z</updated>
     <summary>More Nikon and Canon RAWs open, plus Fujifilm X-Trans. Fewer coloured specks at 100%.</summary>
+  </entry>
+  <entry>
+    <title>One JPEG held up 92 RAWs</title>
+    <link href="https://flowstate.rocks/blog/one-jpeg-held-up-92-raws/"/>
+    <id>https://flowstate.rocks/blog/one-jpeg-held-up-92-raws/</id>
+    <published>2026-12-30T22:14:00Z</published>
+    <updated>2026-12-31T13:13:00Z</updated>
+    <summary>One allSatisfy decided whether Copy could read ahead. A JPEG after the first file made it false.</summary>
   </entry>
   <entry>
     <title>0.12.0 Release Notes</title>
@@ -79,6 +95,14 @@
     <summary>Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.</summary>
   </entry>
   <entry>
+    <title>Quit brought back the old crop</title>
+    <link href="https://flowstate.rocks/blog/quit-brought-back-the-old-crop/"/>
+    <id>https://flowstate.rocks/blog/quit-brought-back-the-old-crop/</id>
+    <published>2026-12-29T06:22:00Z</published>
+    <updated>2026-12-31T13:13:00Z</updated>
+    <summary>A retry queue that keeps the edit but not what happened since will write an old value over a new one.</summary>
+  </entry>
+  <entry>
     <title>0.9.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-9-0/"/>
     <id>https://flowstate.rocks/blog/0-9-0/</id>
@@ -109,6 +133,14 @@
     <published>2026-12-28T08:09:29Z</published>
     <updated>2026-12-28T08:09:29Z</updated>
     <summary>A wall for your projects, clearer flags and stars, and edits you can take to Lightroom. Check which RAWs can look different after the update.</summary>
+  </entry>
+  <entry>
+    <title>A burst is shorter than you think</title>
+    <link href="https://flowstate.rocks/blog/a-burst-is-shorter-than-you-think/"/>
+    <id>https://flowstate.rocks/blog/a-burst-is-shorter-than-you-think/</id>
+    <published>2026-12-28T03:45:00Z</published>
+    <updated>2026-12-31T13:13:00Z</updated>
+    <summary>Exif stores capture time in two tags. We replayed 1,143 public timestamps to find the gap that ends a burst.</summary>
   </entry>
   <entry>
     <title>0.6.0 Release Notes</title>
@@ -157,6 +189,14 @@
     <published>2026-12-27T08:11:06Z</published>
     <updated>2026-12-27T08:11:06Z</updated>
     <summary>RAWs that open after other apps change them, and Nikon ZR portraits the right way up. See which files the fixes cover.</summary>
+  </entry>
+  <entry>
+    <title>Cancel missed 19 jobs and the test passed</title>
+    <link href="https://flowstate.rocks/blog/the-test-for-cancel-missed-the-job/"/>
+    <id>https://flowstate.rocks/blog/the-test-for-cancel-missed-the-job/</id>
+    <published>2026-12-27T06:40:00Z</published>
+    <updated>2026-12-31T13:13:00Z</updated>
+    <summary>The export finished before the test could cancel it. One missing original made the assertion pass.</summary>
   </entry>
   <entry>
     <title>0.3.0 Release Notes</title>

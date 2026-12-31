@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-31T06:24:00Z">
+  <meta property="article:modified_time" content="2026-12-31T13:13:00Z">
+  <meta property="article:section" content="Files and safety">
+  <meta property="article:tag" content="0.13.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/223-instead-of-224/">
+  <meta property="og:title" content="223 instead of 224 · flowstate">
+  <meta property="og:description" content="The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/223-instead-of-224/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="223 instead of 224, Files and safety. The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place. A row of 1,782 samples splits into 891 low and 891 high. The 891 low split into 446 low and 445 high. The 446 low split into 223 low and 223 high. Dividing 1,782 by 8 directly gives 222.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>223 instead of 224 · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/223-instead-of-224/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article class="story">
+      <div class="topic">
+        <p class="when"><a href="/blog/#files">Files and safety</a> <span><time datetime="2026-12-31T06:24:00Z">31 December 2026</time>, after <a href="/blog/0-13-0/">0.13.0</a></span></p>
+        <h1>223 instead of 224</h1>
+        <p class="line">The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place.</p>
+      </div>
+      <!-- story -->
+<p>Add accepted all four Canon EOS 90D C-RAWs we tried. Develop warned they might be damaged. We’d worked out the row width on the right half of the photo and come up one short in two bands. We read 223 detail values where we needed 224.</p>
+<p>The files were <a href="https://github.com/lclevy/canon_cr3#c-raw-lossy">C-RAWs</a>, Canon’s lossy RAW format in a CR3 container. The sensor records one colour per site in a repeating 2 × 2 pattern of red, green, green and blue. That’s a Bayer mosaic. Our decoder reconstructs four planes, one for each position in the pattern, using a three-level wavelet transform.</p>
+<h2>Where the odd sample goes</h2>
+<p>One level of the wavelet turns a row of n samples into two shorter rows. The low half is a smoothed copy at half the width, the high half is the detail that the smoothing lost. With an odd n the samples at even positions outnumber the odd ones by one, so the low half gets ⌈n/2⌉ values and the high half ⌊n/2⌋. Then the low half is split again, and once more. The same happens to the columns, which gives ten bands per plane: one small picture and three sets of detail at each of three sizes.</p>
+<p>In these files the 7,128 × 4,732 mosaic spans two tiles side by side. Halve the width for the plane and halve it again for the tile and we’ve got 1,782 samples to rebuild per row.</p>
+<figure class="diagram">
+  <svg data-card viewBox="0 0 340 236" role="img" aria-label="A row of 1,782 samples splits into 891 low and 891 high. The 891 low split into 446 low and 445 high. The 446 low split into 223 low and 223 high. Dividing 1,782 by 8 directly gives 222.">
+    <text class="head" x="0" y="12">One row of the right tile</text>
+    <rect class="box" x="1" y="22" width="338" height="30"/>
+    <text x="170" y="42" text-anchor="middle">1,782 samples</text>
+    <rect class="box" x="1" y="72" width="169" height="30"/>
+    <text x="85" y="92" text-anchor="middle">891 low</text>
+    <rect class="fill" x="170" y="72" width="169" height="30"/>
+    <text x="254" y="92" text-anchor="middle">891 high</text>
+    <rect class="box" x="1" y="122" width="85" height="30"/>
+    <text x="43" y="142" text-anchor="middle">446 low</text>
+    <rect class="fill" x="86" y="122" width="84" height="30"/>
+    <text x="128" y="142" text-anchor="middle">445 high</text>
+    <rect class="box" x="1" y="172" width="43" height="30"/>
+    <text x="22" y="192" text-anchor="middle" font-size="11">223</text>
+    <rect class="box on" x="44" y="172" width="42" height="30"/>
+    <text x="65" y="192" text-anchor="middle" font-size="11">223</text>
+    <path class="wire" d="M85 52v20M43 102v20M22 152v20"/>
+    <text x="96" y="184">223 high, from 446 ÷ 2.</text>
+    <text x="96" y="202">We took floor(1,782 ÷ 8) = 222.</text>
+    <text class="dim" x="0" y="228">Outlined: low. Grey: high. Red: misread.</text>
+  </svg>
+  <figcaption>The three splits of a 1,782-sample row. 891 is odd, so the second split rounds up to 446, and 446 ÷ 2 gives 223. Dividing 1,782 by eight and rounding down gives 222.</figcaption>
+</figure>
+<h2>Why the right tile stores one extra column</h2>
+<p>To undo one level we interleave the low and high values. The integer 5/3 filter reconstructs an even sample by subtracting a quarter of the sum of the two adjacent high values, rounded with the <code>+ 2</code> below. An odd sample gets its high value plus the average of the two adjacent even samples, rounded down.</p>
+<figure class="code" data-file="Zig/r6_craw.zig" data-lines="204-216" data-commit="4ec69d1809b481b12d9e13b5e10691df2b3b0378">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4ec69d1809b481b12d9e13b5e10691df2b3b0378/Zig/r6_craw.zig#L204-L216">Zig/r6_craw.zig</a> <span>Lines 204 to 216</span></p><!-- /drawn -->
+<pre tabindex="0"><code>fn liftTile(low: []const i32, high: []const i32, out: []i32, right: bool) void {
+    const offset: usize = @intFromBool(right);
+    var prev: i32 = 0;
+    for (0..@min(low.len, out.len / 2 + 1)) |i| {
+<mark>        const a = high[(i + offset) -| 1];</mark>
+        const b = high[@min(i + offset, high.len - 1)];
+<mark>        const even = low[i] - ((a + b + 2) &gt;&gt; 2);</mark>
+        if (2 * i &lt; out.len) out[2 * i] = even;
+        if (i != 0) out[2 * i - 1] = a + ((prev + even) &gt;&gt; 1);
+        prev = even;
+    }
+    if (right and out.len % 2 == 0) out[out.len - 1] = prev + high[high.len - 1];
+}</code></pre>
+<figcaption>In Zig, <code class="option">-|</code> on these unsigned indices stops at zero. For the first even sample on the right, <code>a</code> is <code>high[0]</code>, the detail value across the seam.</figcaption>
+</figure>
+<p>At the edge of a picture we can mirror a missing neighbour. At a seam we actually have that neighbour in the tile on the left. Each right-hand band with horizontal detail starts with that preceding high coefficient, so we need an extra column.</p>
+<p>For the coarsest level of the 90D that makes 223 + 1 = 224 values per row.</p>
+<h2>We already had the right calculation</h2>
+<p>We work out all ten band sizes before reading a sample. <code>scale</code> tells us how much smaller the band is than the tile, either 8, 4 or 2. Here’s what we used.</p>
+<figure class="code" data-file="Zig/r6_craw.zig" data-lines="145-150" data-commit="a2f8fc8456c5c441bb9c7b69a26cddafc90782aa">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/a2f8fc8456c5c441bb9c7b69a26cddafc90782aa/Zig/r6_craw.zig#L145-L150">Zig/r6_craw.zig</a> <span>Lines 145 to 150</span></p><!-- /drawn -->
+<pre tabindex="0"><code>const n = (width + scale - 1) / scale;
+const w = switch (side) {
+    .whole =&gt; if (low) n else (width + scale / 2 - 1) / scale,
+    .left =&gt; n + 1 + @as(usize, @intFromBool(low and scale != 8 and n % 2 != 0)),
+<mark>    .right =&gt; if (low) n else width / scale + 1,</mark>
+};</code></pre>
+<figcaption>Before. <code>n</code> rounds up, which is right for a low band. The marked line rounds the high band down from the full width.</figcaption>
+</figure>
+<p>For the low band we round up at every split. We can do that in one go, so <code>n</code> works. For the high band we round up to get the parent width, then halve it and round down. That gives ⌊⌈width ÷ (scale/2)⌉ ÷ 2⌋, or <code>(width + scale / 2 - 1) / scale</code> in integer arithmetic. We’d written exactly that two lines up for a picture in one piece. For the right tile we’d just used <code>width / scale</code> and added the neighbour.</p>
+<figure class="code" data-file="Zig/r6_craw.zig" data-lines="145-151" data-commit="4ec69d1809b481b12d9e13b5e10691df2b3b0378">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4ec69d1809b481b12d9e13b5e10691df2b3b0378/Zig/r6_craw.zig#L145-L151">Zig/r6_craw.zig</a> <span>Lines 145 to 151</span></p><!-- /drawn -->
+<pre tabindex="0"><code>const n = (width + scale - 1) / scale;
+<mark>const high = (width + scale / 2 - 1) / scale;</mark>
+const w = switch (side) {
+    .whole =&gt; if (low) n else high,
+    .left =&gt; n + 1 + @as(usize, @intFromBool(low and scale != 8 and n % 2 != 0)),
+<mark>    .right =&gt; if (low) n else high + 1,</mark>
+};</code></pre>
+<figcaption>After. Both cases now share one expression for the high band.</figcaption>
+</figure>
+<figure class="own" id="halve">
+  <style>
+  #halve label { display: block; color: var(--bright); font-weight: 600 }
+  #halve input { width: 9rem; min-height: 2.75rem; margin-top: .5rem; font: inherit; font-variant-numeric: tabular-nums }
+  #halve .halve-set { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem }
+  #halve .halve-set button { min-height: 2.75rem }
+  #halve table { width: 100%; margin-top: 1.25rem; border-collapse: collapse; font-variant-numeric: tabular-nums }
+  #halve th, #halve td { padding: .5rem .5rem .5rem 0; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top }
+  #halve th:first-child, #halve td:first-child { text-align: left }
+  #halve thead th { font-weight: 400; font-size: .875rem }
+  #halve tr.off td:last-child { color: var(--red); font-weight: 600 }
+  #halve .halve-say { margin-top: 1rem; min-height: 3em; color: var(--bright) }
+  </style>
+  <label for="halve-width">Width of the tile in samples</label>
+  <input id="halve-width" type="number" inputmode="numeric" min="8" max="6144" step="1" value="1782" disabled>
+  <p class="halve-set" hidden><button type="button" data-w="1782">1,782, EOS 90D</button><button type="button" data-w="1572">1,572</button><button type="button" data-w="1722">1,722</button><button type="button" data-w="1783">1,783</button></p>
+  <table>
+    <thead><tr><th scope="col">Split</th><th scope="col">Low + high</th><th scope="col">High + 1</th><th scope="col">Old line</th></tr></thead>
+    <tbody>
+      <tr><td>1,782</td><td>891 + 891</td><td>892</td><td>892</td></tr>
+      <tr><td>891</td><td>446 + 445</td><td>446</td><td>446</td></tr>
+      <tr class="off"><td>446</td><td>223 + 223</td><td>224</td><td>223</td></tr>
+    </tbody>
+  </table>
+  <p class="halve-say" role="status">At 1,782 the old line is one short at the third split.</p>
+  <figcaption>Type a width or pick one. The two right-hand columns are the two expressions from the code above, run for the three values of <code>scale</code>. “High + 1” is what the file holds for the right tile.</figcaption>
+  <script>
+  {
+    const figure = document.getElementById('halve')
+    const input = figure.querySelector('input')
+    const rows = [...figure.querySelectorAll('tbody tr')]
+    const say = figure.querySelector('.halve-say')
+    const show = n => n.toLocaleString('en-GB')
+    const div = (a, b) => Math.floor(a / b)
+    const run = () => {
+      const width = Number(input.value)
+      if (!Number.isInteger(width) || width < 8 || width > 6144) { say.textContent = 'Enter a whole number from 8 to 6,144. The table shows the last valid width.'; return }
+      const wrong = []
+      ;[2, 4, 8].forEach((scale, i) => {
+        // The lines of Plan.init for a right tile, after and before the fix.
+        const n = div(width + scale - 1, scale)
+        const high = div(width + div(scale, 2) - 1, scale)
+        const after = high + 1
+        const before = div(width, scale) + 1
+        const parent = div(width + div(scale, 2) - 1, div(scale, 2))
+        const cells = rows[i].children
+        cells[0].textContent = show(parent)
+        cells[1].textContent = show(n) + ' + ' + show(high)
+        cells[2].textContent = show(after)
+        cells[3].textContent = show(before)
+        rows[i].classList.toggle('off', after !== before)
+        if (after !== before) wrong.push(['first', 'second', 'third'][i])
+      })
+      say.textContent = wrong.length
+        ? 'At ' + show(width) + ' the old line is one short at the ' + wrong.join(' and ') + (wrong.length > 1 ? ' splits. ' : ' split. ') + 'Width leaves ' + width % 8 + ' when divided by 8.'
+        : 'At ' + show(width) + ' both lines agree at every split. Width leaves ' + width % 8 + ' when divided by 8.'
+    }
+    input.disabled = false
+    figure.querySelector('.halve-set').hidden = false
+    input.addEventListener('input', run)
+    figure.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { input.value = b.dataset.w; run() }))
+  }
+  </script>
+</figure>
+<h2>Why 22 other files passed</h2>
+<p>The two expressions differ at the third split when the width leaves 5, 6 or 7 after dividing by 8, and at the second when it leaves 3 after dividing by 4. The first split can't go wrong, because nothing has been rounded before it. We had 26 C-RAWs with two tiles to test with.</p>
+<figure class="table">
+  <table>
+    <thead><tr><th>Mosaic width</th><th>Files</th><th>Tile row</th><th>Left over ÷ 8</th></tr></thead>
+    <tbody>
+      <tr><th>4,352</th><td>2</td><td>1,088</td><td>0</td></tr>
+      <tr><th>5,344</th><td>1</td><td>1,336</td><td>0</td></tr>
+      <tr><th>6,288</th><td>13</td><td>1,572</td><td>4</td></tr>
+      <tr><th>6,384</th><td>3</td><td>1,596</td><td>4</td></tr>
+      <tr><th>6,888</th><td>3</td><td>1,722</td><td>2</td></tr>
+      <tr><th>7,128</th><td>4</td><td>1,782</td><td>6</td></tr>
+    </tbody>
+  </table>
+  <figcaption>The 26 two-tile C-RAWs in our test set. A tile row is a quarter of the mosaic width. Only the last row, the four EOS 90D files, leaves more than 4.</figcaption>
+</figure>
+<p>The 22 other files all had remainders of 0, 2 or 4. Both expressions agree at every split for those widths. Among 231 single-shot CR3s we had collected, the four 90D files were the only two-tile files with fixed step tables and remainder 6.</p>
+
+<p>Each band has its own byte stream. We got the width wrong for bands 1 and 3 on the right, the coarsest ones with horizontal detail. Both have 296 rows. We read each as 223 × 296 instead of 224 × 296.</p>
+<p>Why does missing a column throw off the next row? We’re reading variable-length Rice codes and runs of zeros. We pick up where the previous row ended and use neighbours to decide when to read a run. Stop one sample early and both the bit position and those neighbours can be wrong.</p>
+<p>In all four traces a detail coefficient fell outside the permitted range of −32,767 to 32,767. The decoder returned <code>error.BadSample</code>. The mistake was in the row width we’d calculated before decoding began.</p>
+<h2>Do we get the same samples as LibRaw?</h2>
+<p>We added a test for every width from 8 to 24 at all three levels. A high band gets half its parent rounded down plus one, a low band half rounded up. That covers every remainder without opening a file.</p>
+<p>We could still have misunderstood the format. So we unpacked the files with an independent open source decoder, LibRaw 0.22.1 via the rawpy 0.27.1 binary, and compared the mosaics value by value before processing colour. Our four C-RAWs came from the <a href="https://rawdb.dnglab.org/sets/Canon/EOS%2090D">EOS 90D set on RawDB</a> (CC0), at ISO 800 to 12,800.</p>
+<p class="formula">4 × 7,128 × 4,732 = 134,918,784 values, 0 different</p>
+<p>We counted the 64 columns around the seam separately, since a wrong neighbour would show there first: 0 as well. All 22 other two-tile files also matched LibRaw. Those samples came from <a href="https://rawdb.dnglab.org/">RawDB</a>, <a href="https://discuss.pixls.us/">PIXLS.US</a> and <a href="https://www.dkamera.de/">dkamera</a>.</p>
+<p>C-RAW is lossy. We’ve checked we reconstruct the same values as LibRaw. We haven’t compared with Canon’s software. None of the 26 files leaves a remainder of 3 when we divide the tile row width by 4, so only the test covers that case at the second split. All our EOS M6 Mark II and 250D samples were lossless RAW. Their C-RAWs remain unchecked.</p>
+      <!-- /story -->
+    </article>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/one-jpeg-held-up-92-raws/" rel="prev"><span>Previous</span> <strong>One JPEG held up 92 RAWs</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

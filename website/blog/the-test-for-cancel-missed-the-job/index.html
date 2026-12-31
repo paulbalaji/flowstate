@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The export finished before the test could cancel it. One missing original made the assertion pass.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T06:40:00Z">
+  <meta property="article:modified_time" content="2026-12-31T13:13:00Z">
+  <meta property="article:section" content="How we test">
+  <meta property="article:tag" content="0.3.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/the-test-for-cancel-missed-the-job/">
+  <meta property="og:title" content="Cancel missed 19 jobs and the test passed · flowstate">
+  <meta property="og:description" content="The export finished before the test could cancel it. One missing original made the assertion pass.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/the-test-for-cancel-missed-the-job/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Cancel missed 19 jobs and the test passed, How we test. The export finished before the test could cancel it. One missing original made the assertion pass. Before, cancel arrives after the export job has ended. Now, cancel arrives as the queue is published and delivery never starts">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="The export finished before the test could cancel it. One missing original made the assertion pass.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Cancel missed 19 jobs and the test passed · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/the-test-for-cancel-missed-the-job/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article class="story">
+      <div class="topic">
+        <p class="when"><a href="/blog/#tests">How we test</a> <span><time datetime="2026-12-27T06:40:00Z">27 December 2026</time>, after <a href="/blog/0-3-0/">0.3.0</a></span></p>
+        <h1>Cancel missed 19 jobs and the test passed</h1>
+        <p class="line">The export finished before the test could cancel it. One missing original made the assertion pass.</p>
+      </div>
+      <!-- story -->
+<p>Our test for cancelling an export passed 20 times out of 20. In 19 of those runs the job had already finished by the time we got to <code>lib.job?.cancel()</code>, so Swift never called <code>cancel()</code>.</p>
+<p>Every queued photo starts out marked <code>.waiting</code>. Success clears the mark. Failure changes it to <code>.unfinished</code>, which is also what Cancel should do to every photo still waiting.</p>
+
+  <h2>We already had an unfinished photo</h2>
+  <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="2078-2083" data-commit="c2852a9af9abd1e676130f205a7af27d13f2a763">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c2852a9af9abd1e676130f205a7af27d13f2a763/Sources/Flowstate/WorkspaceChecks.swift#L2078-L2083">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 2078 to 2083</span></p><!-- /drawn -->
+<pre tabindex="0"><code>lib.export(to: folder, options: ExportOptions())
+RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.001))
+for _ in 0..&lt;200 where lib.exporting.count &lt; 2 &amp;&amp; lib.job != nil { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.0005)) }
+<mark>lib.job?.cancel()</mark>
+try finish()
+<mark>guard !lib.exporting.isEmpty, lib.exporting.values.allSatisfy({ $0 == .unfinished }) else { throw Failure("After Cancel \(lib.exporting)") }</mark></code></pre>
+<figcaption>The test before the change. It runs on the main actor and turns the run loop by hand so that the export can make progress.</figcaption>
+  </figure>
+<p>The test sets up two 24 by 16 pixel JPEGs but only writes the first original. We export once to check the missing original leaves exactly one unfinished mark.</p>
+<p>On the second export we run the main loop for 1 ms, then up to 200 more turns of 0.5 ms while the job exists and we see fewer than two marks. We try to cancel, wait for completion and check the marks are nonempty and all unfinished.</p>
+
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="978-983" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/Library.swift#L978-L983">Sources/Flowstate/Library.swift</a> <span>Lines 978 to 983</span></p><!-- /drawn -->
+<pre tabindex="0"><code>func run(_ operation: @escaping @MainActor () async throws -&gt; Void) {
+    guard job == nil else { return }
+    job = Task {
+<mark>        defer { job = nil }</mark>
+        do { try await operation() }
+        catch is CancellationError { status = "Cancelled" }</code></pre>
+<figcaption>The app’s side: how a job starts and ends.</figcaption>
+  </figure>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1104-1115" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/Library.swift#L1104-L1115">Sources/Flowstate/Library.swift</a> <span>Lines 1104 to 1115</span></p><!-- /drawn -->
+<pre tabindex="0"><code>    let plans = try await worker.planDelivery(items, options: options)
+<mark>    exporting = Dictionary(plans.flatMap(\.photoIDs).map { ($0, .waiting) }) { first, _ in first }</mark>
+    <i>// Cancelled or stopped before its turn.</i>
+    defer { exporting = exporting.mapValues { _ in .unfinished } }
+…
+    for (index, plan) in plans.enumerated() {
+        try Task.checkCancellation()
+        status = "Exporting \(index + 1) of \(plans.count)"
+        let report = try await worker.deliver(plan, folder: folder, options: options)
+        for id in plan.photoIDs { exporting[id] = report.failedIDs.contains(id) ? .unfinished : nil }</code></pre>
+<figcaption>The body of the export. The marked line is what we call publishing the queue.</figcaption>
+  </figure>
+<p>We can only see both marks between the assignment to <code>exporting</code> and the first successful delivery. Miss it and we’re back down to one. We can sit there until the task’s <code>defer</code> sets <code>job</code> to <code>nil</code>.</p>
+<p>Optional chaining then skips <code>cancel()</code>. What’s left? The same unfinished photo we’d just checked for on a normal export. That passes too.</p>
+<p>We logged the job’s presence and the mark count just before the call. With three copies of the packaged app running concurrently on macOS 27.3, only one of 20 attempts found a live job with two marks.</p>
+
+  <figure class="diagram">
+    <svg data-card viewBox="0 0 340 250" role="img" aria-label="Before, cancel arrives after the export job has ended. Now, cancel arrives as the queue is published and delivery never starts">
+      <text class="head" x="0" y="14">Before, 19 runs of 20</text>
+      <rect class="fill" x="1" y="26" width="150" height="30"/>
+      <text x="76" y="46" text-anchor="middle">export job</text>
+      <path class="wire" d="M151 41H240"/>
+      <path class="wire on" d="M240 20V62"/>
+      <text x="240" y="80" text-anchor="middle">job is nil</text>
+      <text class="dim" x="1" y="80">both files handled</text>
+      <text class="head" x="0" y="128">Now</text>
+      <rect class="box" x="1" y="140" width="150" height="30"/>
+      <rect class="fill" x="1" y="140" width="34" height="30"/>
+      <path class="wire on" d="M35 134V176"/>
+      <text class="dim" x="93" y="160" text-anchor="middle">no delivery</text>
+      <text x="1" y="194">cancel() as the queue is published</text>
+      <text class="dim" x="0" y="222">Order of events only.</text>
+      <text class="dim" x="0" y="242">Durations weren’t measured.</text>
+    </svg>
+    <figcaption>The red line marks the attempt to cancel. Only the second diagram reaches <code>cancel()</code>.</figcaption>
+  </figure>
+
+  <h2>Three places for a cancel to land</h2>
+<p>Choose when to cancel. The fault drops any marks still waiting when the job exits.</p>
+  <figure class="own" id="cancel-at">
+    <style>
+      #cancel-at fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
+      #cancel-at legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding: 0; color: var(--bright); font-weight: 600 }
+      #cancel-at label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
+      #cancel-at input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #b8b8b8 }
+      #cancel-at label:has(:checked) { color: var(--bright) }
+      #cancel-at .fault { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--line) }
+      #cancel-at dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 1.25rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 11rem; align-content: start }
+      #cancel-at dt { color: var(--bright) }
+      #cancel-at dd { margin: 0; font-family: ui-monospace, Menlo, monospace; font-size: .875rem; overflow-wrap: anywhere }
+      #cancel-at dd.bad { color: var(--red) }
+      #cancel-at table { width: 100%; border-collapse: collapse; font-size: .875rem }
+      #cancel-at :is(th, td) { padding: .5rem .75rem .5rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); font-weight: 400 }
+      #cancel-at thead th { border-top: 0; color: var(--bright); font-weight: 600 }
+      #cancel-at [hidden] { display: none }
+    </style>
+    <fieldset hidden>
+      <legend>When does <code>cancel()</code> run?</legend>
+      <label><input type="radio" name="cancel-at" value="published" checked>As the queue is published</label>
+      <label><input type="radio" name="cancel-at" value="between">Between the two files</label>
+      <label><input type="radio" name="cancel-at" value="ended">After the job has ended</label>
+      <label class="fault"><input type="checkbox">Drop waiting marks on exit</label>
+    </fieldset>
+    <dl hidden role="status">
+      <dt>Marks</dt><dd data-out="marks"></dd>
+      <dt>Files written</dt><dd data-out="files"></dd>
+      <dt>Old check</dt><dd data-out="old"></dd>
+      <dt>New check</dt><dd data-out="new"></dd>
+    </dl>
+    <table>
+      <thead><tr><th>Cancel runs</th><th>Marks, files</th><th>Old check</th><th>New check</th></tr></thead>
+      <tbody>
+        <tr><td>As the queue is published</td><td>both photos unfinished, 0 files</td><td>passes</td><td>passes</td></tr>
+        <tr><td>Between the two files</td><td>photo two unfinished, 1 file</td><td>passes</td><td>fails</td></tr>
+        <tr><td>After the job has ended</td><td>photo two unfinished, 1 file</td><td>passes</td><td>fails</td></tr>
+        <tr><td>As the queue is published, with the marks dropped on cancel</td><td>no marks, 0 files</td><td>fails</td><td>fails</td></tr>
+      </tbody>
+    </table>
+    <figcaption>This model applies both assertions to the same export into an empty folder. The old test reused its first folder. Cancelling between deliveries is hypothetical. With the fault off, it leaves the same marks as a completed job.</figcaption>
+    <script>
+      {
+        const figure = document.getElementById('cancel-at')
+        const pick = figure.querySelector('fieldset'), out = figure.querySelector('dl')
+        const say = name => out.querySelector('[data-out=' + name + ']')
+        // Library.export: publish, check for cancellation before each file, deliver, mark.
+        const run = (at, fault) => {
+          const photos = [{ id: 'one', original: true }, { id: 'two', original: false }]
+          let job = true, cancelled = false, files = 0, marks = {}
+          const cancel = () => { if (job) cancelled = true }   // lib.job?.cancel()
+          for (const photo of photos) marks[photo.id] = 'waiting'
+          if (at === 'published') cancel()
+          for (const photo of photos) {
+            if (cancelled) break                                 // try Task.checkCancellation()
+            if (photo.original) { files += 1; delete marks[photo.id] } else marks[photo.id] = 'unfinished'
+            if (at === 'between' && photo.id === 'one') cancel()
+          }
+          for (const id in marks) {
+            if (fault && marks[id] === 'waiting') delete marks[id]
+            else marks[id] = 'unfinished'
+          }
+          job = false                                            // defer { job = nil }
+          if (at === 'ended') cancel()
+          return { marks, files }
+        }
+        const show = () => {
+          const { marks, files } = run(pick.querySelector(':checked').value, pick.querySelector('[type=checkbox]').checked)
+          const ids = Object.keys(marks), all = ids.every(id => marks[id] === 'unfinished')
+          const old = ids.length > 0 && all, now = ids.join() === 'one,two' && all && files === 0
+          say('marks').textContent = ids.length ? ids.map(id => id + ': .' + marks[id]).join(', ') : 'none'
+          say('files').textContent = files
+          for (const [name, passed] of [['old', old], ['new', now]]) {
+            say(name).textContent = passed ? 'passes' : 'fails'
+            say(name).className = at(name, passed)
+          }
+        }
+        // Red where a check gives the wrong answer for a cancel that came too late, or misses nothing at all.
+        const at = (name, passed) => name === 'old' && passed && pick.querySelector(':checked').value !== 'published' ? 'bad' : ''
+        pick.hidden = out.hidden = false
+        figure.querySelector('table').hidden = true
+        pick.addEventListener('change', show)
+        show()
+      }
+    </script>
+  </figure>
+
+  <h2>Cancel when we publish the queue</h2>
+  <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="2086-2098" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/WorkspaceChecks.swift#L2086-L2098">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 2086 to 2098</span></p><!-- /drawn -->
+<pre tabindex="0"><code><i>// Cancel as the queue is published, before either file can finish.</i>
+<i>// Otherwise a fast export could pass with only the missing original marked.</i>
+let cancelled = root.appending(path: "Cancelled")
+try FileManager.default.createDirectory(at: cancelled, withIntermediateDirectories: false)
+<mark>_ = withObservationTracking { lib.exporting } onChange: {</mark>
+<mark>    MainActor.assumeIsolated { lib.job?.cancel() }</mark>
+<mark>}</mark>
+lib.export(to: cancelled, options: ExportOptions())
+try finish()
+guard lib.exporting == [photos[0].id: .unfinished, photos[1].id: .unfinished],
+      try FileManager.default.contentsOfDirectory(atPath: cancelled.path).isEmpty else {
+    throw Failure("After Cancel \(lib.exporting)")
+}</code></pre>
+<figcaption>The same step after the change.</figcaption>
+  </figure>
+<p><code>Library</code> is <code>@Observable</code>. Reading <code>lib.exporting</code> inside <code>withObservationTracking</code> registers interest in the <a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0395-observability.md">first change</a> to that property. Here that’s the assignment that publishes the queue.</p>
+<p>We depend on a detail of Swift’s <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/Observation/Sources/Observation/ObservationTracking.swift">implementation</a> here. It installs a <code>willSet</code> observer, so the <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/Observation/Sources/Observation/ObservationRegistrar.swift">registrar</a> calls us synchronously before storing the value. The assignment runs on the main actor. That lets us use <code>MainActor.assumeIsolated</code> to access <code>lib</code> in the callback. On the wrong executor it would trap.</p>
+<p>The callback cancels the task while it’s still assigning the queue. The assignment completes and the task installs its <code>defer</code>. On the first iteration <code>Task.checkCancellation()</code> throws before <code>deliver</code>. The deferred cleanup changes both waiting marks to <code>.unfinished</code>.</p>
+<p>We now require both photo IDs. We also check that a fresh destination folder stays empty. We’d been reusing the folder with the first export in it.</p>
+
+  <h2>Why we still poll for completion</h2>
+  <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="8-16" data-commit="08968e87ecf6e3b8f6053ec2553f0e6c75163193">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/08968e87ecf6e3b8f6053ec2553f0e6c75163193/Sources/Flowstate/WorkspaceChecks.swift#L8-L16">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 8 to 16</span></p><!-- /drawn -->
+<pre tabindex="0"><code><i>// Keep the main actor running while background work publishes its result.</i>
+<i>// Send each action once and fail if the expected state never arrives.</i>
+@MainActor private func waitFor(_ failure: String, _ ready: () -&gt; Bool) throws {
+    let deadline = ContinuousClock.now + .seconds(10)
+    while !ready() {
+        guard ContinuousClock.now &lt; deadline else { throw Failure(failure) }
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+}</code></pre>
+<figcaption>The helper that replaced the fixed sleeps and the counted loops in the same change.</figcaption>
+  </figure>
+<p>Both waiting marks can come and go between polls. Once <code>lib.job == nil</code>, though, it stays that way until we start another job. We can afford to be late checking that, so we kept the poll with a ten-second deadline.</p>
+<p>The same suite had a search test that let the main loop run for 50 ms after typing. That was too short in eight of 20 runs. It failed in all six runs where we delayed the index by 150 to 350 ms and in two of the other 14.</p>
+
+  <h2>Does it fail when Cancel is broken?</h2>
+<p>We planted 11 faults across the suite, one per run, and caught all 11. For Cancel we threw away the waiting marks instead of marking them unfinished. The test failed at “After Cancel” with an empty dictionary.</p>
+<p>With the faults removed, we ran all 36 checks 20 times in succession under load. All 720 passed without a retry.</p>
+<p>We haven’t tried writing a file after cancellation to check the empty-folder assertion independently, or cancelling between deliveries when the first file should stay on disk.</p>
+      <!-- /story -->
+    </article>
+    <nav class="onward" aria-label="More stories">
+      <a class="next" href="/blog/a-burst-is-shorter-than-you-think/" rel="next"><span>Next</span> <strong>A burst is shorter than you think</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
