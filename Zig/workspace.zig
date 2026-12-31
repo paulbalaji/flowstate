@@ -122,7 +122,7 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
         },
         .close_up => {
             if (!s.develop or s.compare or s.crop or s.healing or s.masking or s.sampling or s.before or s.full) return false;
-            s.close_up = !s.close_up;
+            s.close_up = !s.close_up or !s.sidebar or s.zoom != 0;
             if (s.close_up) {
                 s.sidebar = true;
                 s.magnify(0);

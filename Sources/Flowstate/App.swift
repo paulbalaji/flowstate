@@ -341,13 +341,20 @@ struct Workspace: View {
     @ViewState private var centre: CGPoint?
     @ViewState private var cameraArea: (Photo.RenderID, CGPoint)?
     @Environment(\.displayScale) private var scale
-    private var inspecting: Bool {
-        state.close_up && state.sidebar && !state.full && !state.compare && !state.before &&
-            !state.crop && !state.healing && !state.masking && !state.sampling && state.zoom == 0
+    private var canInspect: Bool {
+        state.develop && !state.full && !state.compare && !state.before &&
+            !state.crop && !state.healing && !state.masking && !state.sampling
+    }
+    private var inspecting: Bool { state.close_up && state.sidebar && state.zoom == 0 && canInspect }
+
+    private func inspectedPhoto(_ photo: Photo) -> Photo {
+        var item = lib.cropPreview(photo)
+        if let trial = lib.previewEdits(for: photo) { item.edits = trial }
+        return item
     }
 
     private func closeUp(_ photo: Photo, height: CGFloat) -> CloseUpArea? {
-        guard inspecting, photo.width > 0, photo.height > 0,
+        guard photo.width > 0, photo.height > 0,
               let size = Imaging.outputSize(photo, native: photo.uprightSize) else { return nil }
         let focus = cameraArea.flatMap { $0.0 == photo.focusFrame ? $0.1 : nil }
         return CloseUpArea(size: size, point: lib.closeUpPoint ?? focus ?? CGPoint(x: 0.5, y: 0.5),
@@ -708,11 +715,7 @@ struct Workspace: View {
                 Group {
                     if inspecting {
                         DraftContent {
-                            var picture: Photo {
-                                var item = lib.cropPreview(photo)
-                                if let trial = lib.previewEdits(for: photo) { item.edits = trial }
-                                return item
-                            }
+                            let picture = inspectedPhoto(photo)
                             CloseUp(lib: lib, photo: picture, area: closeUp(picture, height: layout.navigator), height: layout.navigator)
                         }
                     } else {
@@ -729,7 +732,7 @@ struct Workspace: View {
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityAction { lib.send(.space) }
                         } actions: { hovering in
-                            if lib.develop {
+                            if canInspect {
                                 Button { lib.send(.closeUp) } label: { Image(systemName: "viewfinder") }
                                     .buttonStyle(HeadingButtonStyle(shown: hovering)).help("Close-up (N)").accessibilityLabel("Close-up")
                             }
@@ -1016,7 +1019,7 @@ struct Workspace: View {
                                               masks: lib.masking ? lib.masks : nil,
                                               heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
-                                              closeUp: closeUp(photo, height: navigatorHeight),
+                                              closeUp: inspecting ? closeUp(inspectedPhoto(photo), height: navigatorHeight) : nil,
                                               visibleRegion: showRegion ? $visibleRegion : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: zoomCentre,
                                               toggleZoom: { lib.send(.zoom) })
