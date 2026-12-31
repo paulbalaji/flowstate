@@ -84,7 +84,7 @@
         <tr><td>The camera’s picture</td><td>One round on Canon’s CR3 files, lost</td></tr>
         <tr><td>Byte for byte</td><td>At least ten speed ideas, then six fast divisions</td></tr>
         <tr><td>Another window</td><td>A click-through, with nobody at the Mac</td></tr>
-        <tr><td>You can’t see it</td><td>Nothing. A grid we could see got into three comparisons</td></tr>
+        <tr><td>You can’t see it</td><td>An export change until 0.9.0 and a commit for 18 minutes, but not a grid we could see</td></tr>
       </tbody>
     </table>
   </div>
@@ -96,7 +96,7 @@
         <tr><td>The camera’s picture</td><td>Evidence for colour and framing, not a target for brightness</td></tr>
         <tr><td>Byte for byte</td><td>Identical, not visible or visible: three answers</td></tr>
         <tr><td>Another window</td><td>No input but your own for five minutes means nobody’s there</td></tr>
-        <tr><td>You can’t see it</td><td>Unchanged. It already said that the eye decides over the numbers</td></tr>
+        <tr><td>You can’t see it</td><td>The eye still decides over the numbers. We compare JPEGs by the 16-bit pictures behind them</td></tr>
       </tbody>
     </table>
   </div>
@@ -111,7 +111,7 @@
 
 <p>Does flowstate have to run well on an 8 GB Mac? It just needs to run. I imagine most people aren’t going to handicap themselves with 8 GB.</p>
 
-<p>On the 31st, with the slider at 904 to 922 MB, Claude lifted the hold itself and cited what I’d said.</p>
+<p>On the 31st, with the slider at 904 to 922 MB, Claude lifted the hold itself and cited what I’d said on the 29th.</p>
 
 <p>Where did we run all this? On an M5 Pro with 48 GB. We set the limits for 8 and 16 GB. We didn’t have an 8 GB Mac in these tests.</p>
 
@@ -119,17 +119,17 @@
 
 <p>I had four sessions working on matching Lightroom’s picture. On 26 December I asked how we were doing. I got a table. On the photos we’d tuned for we passed 51 of 52 checks. That hadn’t moved in two days. How many did we pass in flowstate? 0 of 11 when we’d last run them. The renderer ran outside Develop and JPEG export. We hadn’t wired it in.</p>
 
-<p>On 30 December we had Canon RAWs coming out too dark on cameras we hadn’t tuned for. Claude told the builder to take the exposure from the small picture the camera puts in the file. What if it’s night? Change the camera settings and you can change the curve too. In the next round we put Lightroom’s colour into our picture. We still lost 13 of 25 when two agents compared the pairs without knowing which was ours. Our limit was 8. Of all 25, seven were darker than Lightroom’s over the whole range and five were brighter. A paragraph in the next brief starts “My mistake in brief 5”.</p>
+<p>On 30 December we had Canon RAWs coming out too dark on cameras we hadn’t tuned for. Claude told the builder to take the exposure from the small picture the camera puts in the file. What if it’s night? Change the camera settings and you can change the curve too. In the next round we put Lightroom’s colour into our picture. We still lost 13 of 25 when two agents compared the pairs without knowing which was ours. Our limit was 8. The next brief named seven photos where we were darker than Lightroom over the whole range and five where we were brighter. Ten of those twelve had lost. One paragraph starts “My mistake in brief 5”.</p>
 
 <h2 id="havent-we-dropped-this-one-before">Haven’t we dropped this one before?</h2>
 
 <p>It’s easy to check that two pictures are identical byte for byte. By 27 December Claude had that rule in every speed trial. <a href="/blog/one-question-at-0904/">It went on the 28th</a>, came back on the 30th and <a href="/blog/one-sentence-three-days-later/">went again</a>.</p>
 
-<p>On the 31st a reviewer held a commit for two reasons. One was that JPEGs from the two builds went over our limit for a visible difference. The other reviewer compared 345 pairs and couldn’t see a difference at 200%. Asked again, the first agreed 18 minutes after its hold that it was the JPEG’s own quantisation. At quality 80 a single 16-bit step in the input can take p99.9 ΔE00, the colour distance that 999 pixels in 1,000 stay under, to 2.4 without a code change. So we now compare the 16-bit pictures we gave the encoder.</p>
+<p>What replaced it can stop good work too. On the 31st a reviewer held a commit for two reasons. One was that JPEGs from the two builds went over our limit for a visible difference. The other reviewer compared 345 pairs and couldn’t see a difference at 200%. Asked again, the first agreed 18 minutes after its hold that it was the JPEG’s own quantisation. At quality 80 a single 16-bit step in the input can take p99.9 ΔE00, the colour distance that 999 pixels in 1,000 stay under, to 2.4 without a code change. So we now compare the 16-bit pictures we gave the encoder.</p>
 
 <h2 id="what-happens-if-you-follow-it-to-the-letter">What happens if you follow it to the letter?</h2>
 
-<p><a href="/blog/one-sentence-three-days-later/">I’d asked for tests to stop taking the front window</a> while I was using the laptop. That became a rule to stop if another app was in front. On the 28th an agent clicking through a build did exactly that. Its tool had restarted and macOS had put a browser in front. It had been open all along. Nobody was at the Mac.</p>
+<p><a href="/blog/one-sentence-three-days-later/">I’d asked for tests to run behind my other windows</a>. That became a rule to stop if another app was in front. On the 28th an agent clicking through a build did exactly that. Its tool had restarted and macOS had put a browser in front. It had been open all along. Nobody was at the Mac.</p>
 
 <p>Now we check for input other than the agent’s own. After five minutes without any, the test app can come forward.</p>
 
