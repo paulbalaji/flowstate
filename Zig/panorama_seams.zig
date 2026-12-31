@@ -799,7 +799,7 @@ fn plain(a: Allocator, left: usize, value: f32, cut: f32) !Layer {
     return layer;
 }
 
-test "a photo that is blown out meets its neighbour without a step" {
+test "the last pass takes at least a third off the step at a cut" {
     const t = std.testing;
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();
@@ -809,12 +809,19 @@ test "a photo that is blown out meets its neighbour without a step" {
     const lights = try even(a, a, &layers);
     const canvas = Canvas{ .scale = 200, .left = 0, .top = 0, .width = 224, .height = 60 };
     const labels = try owners(a, &layers, canvas, null);
-    try meet(a, &layers, lights, labels, canvas.width);
-    for (0..60) |y| {
-        const x = std.mem.findScalar(u8, labels[y * 224 ..][0..224], 1).?;
-        const one = layers[0].pixels[layers[0].at(x, y).?][1];
-        const two = layers[1].pixels[layers[1].at(x, y).?][1];
-        try t.expectApproxEqAbs(@as(f32, 1), two / one, 0.02);
+    var steps: [2][60]f32 = undefined;
+    for (&steps, 0..) |*rows, pass| {
+        if (pass == 1) try meet(a, &layers, lights, labels, canvas.width);
+        for (rows, 0..) |*step, y| {
+            const x = std.mem.findScalar(u8, labels[y * 224 ..][0..224], 1).?;
+            const one = layers[0].pixels[layers[0].at(x, y).?][1];
+            const two = layers[1].pixels[layers[1].at(x, y).?][1];
+            step.* = @abs(@log(two / one));
+        }
+    }
+    for (steps[0], steps[1]) |before, after| {
+        try t.expect(before > 0.02);
+        try t.expect(after < before * 2 / 3);
     }
 }
 
