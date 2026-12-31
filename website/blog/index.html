@@ -46,12 +46,12 @@
       <!-- stories -->
       <style>.stories:has(#speed:target) li:not(.speed) { display: none } .stories:has(#colour:target) li:not(.colour) { display: none } .stories:has(#files:target) li:not(.files) { display: none } .stories:has(#interface:target) li:not(.interface) { display: none } .stories:has(#tests:target) li:not(.tests) { display: none }</style>
       <nav class="topics" aria-label="Topics">
-        <a href="#all"><b>18</b> <span id="all">All</span></a>
-        <a href="#speed"><b>7</b> <span id="speed">Speed</span></a>
-        <a href="#colour"><b>1</b> <span id="colour">Colour and detail</span></a>
-        <a href="#files"><b>5</b> <span id="files">Files and safety</span></a>
-        <a href="#interface"><b>2</b> <span id="interface">Interface</span></a>
-        <a href="#tests"><b>3</b> <span id="tests">How we test</span></a>
+        <a href="#all"><span id="all">All</span> <small>18</small></a>
+        <a href="#speed"><span id="speed">Speed</span> <small>7</small></a>
+        <a href="#colour"><span id="colour">Colour</span> <small>1</small></a>
+        <a href="#files"><span id="files">Files</span> <small>5</small></a>
+        <a href="#interface"><span id="interface">Interface</span> <small>2</small></a>
+        <a href="#tests"><span id="tests">Testing</span> <small>3</small></a>
       </nav>
       <ol>
         <li class="speed">
@@ -65,7 +65,7 @@
         <li class="files">
           <img src="/blog/223-instead-of-224/cover.svg" decoding="async" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2026-12-31T06:24:00Z">31 December 2026</time> <span>Files and safety</span></p>
+            <p class="about"><time datetime="2026-12-31T06:24:00Z">31 December 2026</time> <span>Files</span></p>
             <h2><a href="/blog/223-instead-of-224/">223 instead of 224</a></h2>
             <p>The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place.</p>
           </div>
@@ -89,7 +89,7 @@
         <li class="files">
           <img src="/blog/eight-unsaved-changes/cover.svg" decoding="async" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2026-12-30T12:30:00Z">30 December 2026</time> <span>Files and safety</span></p>
+            <p class="about"><time datetime="2026-12-30T12:30:00Z">30 December 2026</time> <span>Files</span></p>
             <h2><a href="/blog/eight-unsaved-changes/">We allowed eight unsaved changes. One of them was 500 photos</a></h2>
             <p>Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?</p>
           </div>
@@ -97,7 +97,7 @@
         <li class="files">
           <img src="/blog/the-camera-clock-we-refused-to-correct/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2026-12-30T11:40:00Z">30 December 2026</time> <span>Files and safety</span></p>
+            <p class="about"><time datetime="2026-12-30T11:40:00Z">30 December 2026</time> <span>Files</span></p>
             <h2><a href="/blog/the-camera-clock-we-refused-to-correct/">The camera clock we refused to correct</a></h2>
             <p>We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.</p>
           </div>
@@ -111,9 +111,9 @@
           </div>
         </li>
         <li class="files">
-          <img src="/blog/quit-brought-back-the-old-crop/cover.jpg" loading="lazy" width="1200" height="800" alt="">
+          <img src="/blog/quit-brought-back-the-old-crop/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2026-12-29T06:22:00Z">29 December 2026</time> <span>Files and safety</span></p>
+            <p class="about"><time datetime="2026-12-29T06:22:00Z">29 December 2026</time> <span>Files</span></p>
             <h2><a href="/blog/quit-brought-back-the-old-crop/">Quit brought back the old crop</a></h2>
             <p>A retry queue that keeps the edit but not what happened since will write an old value over a new one.</p>
           </div>
@@ -127,20 +127,23 @@
           </div>
         </li>
         <li class="files">
+          <img src="/blog/24-photos-exported/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2026-12-29T05:40:00Z">29 December 2026</time> <span>Files and safety</span></p>
+            <p class="about"><time datetime="2026-12-29T05:40:00Z">29 December 2026</time> <span>Files</span></p>
             <h2><a href="/blog/24-photos-exported/">“24 photos exported”. It hadn’t written one</a></h2>
             <p>A success message kept for later was shown as the answer to a new export. The folder said otherwise.</p>
           </div>
         </li>
         <li class="tests">
+          <img src="/blog/two-locks/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2026-12-28T21:05:00Z">28 December 2026</time> <span>How we test</span></p>
+            <p class="about"><time datetime="2026-12-28T21:05:00Z">28 December 2026</time> <span>Testing</span></p>
             <h2><a href="/blog/two-locks/">We resumed a continuation while holding a lock</a></h2>
             <p>Cancelling a Swift task and waking it took two locks in opposite orders, and 0.8.0 could freeze for good.</p>
           </div>
         </li>
         <li class="speed">
+          <img src="/blog/moving-around-at-100/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-28T20:28:00Z">28 December 2026</time> <span>Speed</span></p>
             <h2><a href="/blog/moving-around-at-100/">What we kept just outside the frame</a></h2>
@@ -148,6 +151,7 @@
           </div>
         </li>
         <li class="speed">
+          <img src="/blog/one-star-100-megabytes/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-28T20:21:00Z">28 December 2026</time> <span>Speed</span></p>
             <h2><a href="/blog/one-star-100-megabytes/">One star, 100 megabytes</a></h2>
@@ -155,6 +159,7 @@
           </div>
         </li>
         <li class="speed">
+          <img src="/blog/we-built-the-grid-again/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-28T13:20:00Z">28 December 2026</time> <span>Speed</span></p>
             <h2><a href="/blog/we-built-the-grid-again/">We built the grid again, and threw it away</a></h2>
@@ -162,13 +167,15 @@
           </div>
         </li>
         <li class="tests">
+          <img src="/blog/128-checks-passed-then-we-clicked/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2026-12-28T08:16:00Z">28 December 2026</time> <span>How we test</span></p>
+            <p class="about"><time datetime="2026-12-28T08:16:00Z">28 December 2026</time> <span>Testing</span></p>
             <h2><a href="/blog/128-checks-passed-then-we-clicked/">128 checks passed. Then we clicked for real</a></h2>
             <p>Our checks read what was rendered. A covered window never presents it, and the photo went blank.</p>
           </div>
         </li>
         <li class="interface">
+          <img src="/blog/a-burst-is-shorter-than-you-think/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-28T03:45:00Z">28 December 2026</time> <span>Interface</span></p>
             <h2><a href="/blog/a-burst-is-shorter-than-you-think/">A burst is shorter than you think</a></h2>
@@ -176,20 +183,23 @@
           </div>
         </li>
         <li class="colour">
+          <img src="/blog/film-grain-with-a-weave-in-it/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2026-12-27T12:34:00Z">27 December 2026</time> <span>Colour and detail</span></p>
+            <p class="about"><time datetime="2026-12-27T12:34:00Z">27 December 2026</time> <span>Colour</span></p>
             <h2><a href="/blog/film-grain-with-a-weave-in-it/">Film grain with a weave in it</a></h2>
             <p>We cancelled grain along rows and columns. That left positive weights in the corners.</p>
           </div>
         </li>
         <li class="tests">
+          <img src="/blog/the-test-for-cancel-missed-the-job/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2026-12-27T06:40:00Z">27 December 2026</time> <span>How we test</span></p>
+            <p class="about"><time datetime="2026-12-27T06:40:00Z">27 December 2026</time> <span>Testing</span></p>
             <h2><a href="/blog/the-test-for-cancel-missed-the-job/">Cancel missed 19 jobs and the test passed</a></h2>
             <p>The export finished before the test could cancel it. One missing original made the assertion pass.</p>
           </div>
         </li>
       </ol>
+      <p class="more end"><a href="/releases/">All releases</a> <a href="/feed.xml">Atom feed</a></p>
       <!-- /stories -->
     </section>
   </main>

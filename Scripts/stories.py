@@ -13,7 +13,13 @@ from math import floor, log10
 import release_times
 
 HUB = "https://github.com/paulbalaji/flowstate"
-TOPICS = {"Speed": "speed", "Colour and detail": "colour", "Files and safety": "files", "Interface": "interface", "How we test": "tests", "How it's made": "made"}
+TOPICS = {"Speed": "speed", "Colour and detail": "colour", "Files and safety": "files", "Interface": "interface", "How we test": "tests", "How it’s made": "made"}
+# What a reader sees for a topic. Short, so that all of them fit on two rows of a phone.
+SHORT = {"Colour and detail": "Colour", "Files and safety": "Files", "How we test": "Testing"}
+
+
+def label(topic):
+    return escape(SHORT.get(topic, topic))
 LONGEST_TITLE, LONGEST_LINE, LONGEST_LABEL = 70, 110, 20
 SCRIPT = "/blog/story.js"
 # These blocks can be played with. Without the script they are pictures, lists and tables.
@@ -312,7 +318,7 @@ def around(story, title, line):
     known = story.release_page
     place = f', {"before" if known.published > story.published else "after"} <a href="{known.path}">{story.release}</a>' if known else ""
     return f"""      <div class="topic">
-        <p class="when"><a href="/blog/#{TOPICS.get(story.topic, "")}">{escape(story.topic)}</a> <span><time datetime="{story.published}">{day(when)}</time>{place}</span></p>
+        <p class="when"><a href="/blog/#{TOPICS.get(story.topic, "")}">{label(story.topic)}</a> <span><time datetime="{story.published}">{day(when)}</time>{place}</span></p>
         <h1>{title}</h1>
         <p class="line">{line}</p>
       </div>"""
@@ -344,32 +350,28 @@ def own(main):
     return found[1] if found else ""
 
 
-PICTURED = 9
 COVERS = ("cover.svg", "cover.jpg")
 
 
 def cover(story):
-    """The picture of a story in the list: its cover if somebody made one, or the small copy of its link preview."""
+    """The picture of a story in the list: its cover, a drawing beside the page, or the small copy of its link preview."""
     made = next((name for name in COVERS if story.file.with_name(name).is_file()), "")
     return (f"{story.path}{made}", 1200, 800) if made else (f"{story.path}small.jpg", 720, 480)
 
 
 def listing(stories):
-    """The list, newest first: the newest large, eight with their pictures, the rest as an index. A topic in the address
-    leaves only its stories, without a script."""
+    """The list, newest first: the newest large, eight with large covers, the rest with small ones. A topic in the address
+    leaves only its stories and keeps that shape, without a script: website/style.css counts within the topic."""
     used = [(short, name, count) for name, short in TOPICS.items() if (count := sum(story.topic == name for story in stories))]
     rules = " ".join(f".stories:has(#{short}:target) li:not(.{short}) {{ display: none }}" for short, _, _ in used)
-    links = "\n".join(f'        <a href="#{short}"><b>{count}</b> <span id="{short}">{name}</span></a>' for short, name, count in used)
+    links = "\n".join(f'        <a href="#{short}"><span id="{short}">{label(name)}</span> <small>{count}</small></a>' for short, name, count in used)
     rows = []
     for place, story in enumerate(sorted(stories, key=lambda story: story.published, reverse=True)):
-        image = ""
-        if place < PICTURED:
-            source, width, height = cover(story)
-            image = f"""
-          <img src="{source}" {'fetchpriority="high"' if not place else 'loading="lazy"' if place > 4 else 'decoding="async"'} width="{width}" height="{height}" alt="">"""
-        rows.append(f"""        <li class="{TOPICS.get(story.topic, "")}">{image}
+        source, width, height = cover(story)
+        rows.append(f"""        <li class="{TOPICS.get(story.topic, "")}">
+          <img src="{source}" {'fetchpriority="high"' if not place else 'loading="lazy"' if place > 4 else 'decoding="async"'} width="{width}" height="{height}" alt="">
           <div>
-            <p class="about"><time datetime="{story.published}">{day(moment(story.published))}</time> <span>{escape(story.topic)}</span></p>
+            <p class="about"><time datetime="{story.published}">{day(moment(story.published))}</time> <span>{label(story.topic)}</span></p>
             <h2><a href="{story.path}">{story.name}</a></h2>
             <p>{story.description}</p>
           </div>
@@ -377,12 +379,13 @@ def listing(stories):
     rows = "\n".join(rows)
     return f"""      <style>{rules}</style>
       <nav class="topics" aria-label="Topics">
-        <a href="#all"><b>{len(stories)}</b> <span id="all">All</span></a>
+        <a href="#all"><span id="all">All</span> <small>{len(stories)}</small></a>
 {links}
       </nav>
       <ol>
 {rows}
       </ol>
+      <p class="more end"><a href="/releases/">All releases</a> <a href="/feed.xml">Atom feed</a></p>
 """
 
 
