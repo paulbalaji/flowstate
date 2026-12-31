@@ -102,7 +102,7 @@
 <p>Now look at which job started first. We used to close the sheet and rebuild the workspace before starting the export. The histogram and Navigator got there first. When Fit needed a fresh read, decode and reduction we could spend about 200 ms just drawing it. That’s where we think the other 170 ms on the GR III and 157 on the Q3 came from.</p>
 
 <h2 id="which-draws-need-the-time">Which draws need the time?</h2>
-<figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="109-121" data-commit="2d6a66f9d2753b25043dc0d953f93c6fa304a3a1" data-long>
+<figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="109-121" data-commit="2d6a66f9d2753b25043dc0d953f93c6fa304a3a1">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/2d6a66f9d2753b25043dc0d953f93c6fa304a3a1/Sources/Grain/PhotoBudget.swift#L109-L121">Sources/Grain/PhotoBudget.swift</a> <span>Lines 109 to 121</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">drew</span>(_ viewer: <span class="t">ObjectIdentifier</span>, interactive: <span class="t">Bool</span>) {
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> A passive redraw (including Navigator and the histogram on return</i>
@@ -120,7 +120,7 @@
 <figcaption>0.15.0. The main canvas passes <code>interactive: scrubbing</code>, so its draws leave the pause only while a slider is being dragged. The brush, healing and one other caller keep the default, which is the pause.</figcaption>
 </figure>
 <p>The main canvas still gets priority. Once it’s finished a draw for the histogram it gives that priority up. That takes care of the timer. To get ahead of the redraw itself we had to change when we started the export.</p>
-<figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="3099-3110" data-commit="2d6a66f9d2753b25043dc0d953f93c6fa304a3a1" data-long>
+<figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="3099-3110" data-commit="2d6a66f9d2753b25043dc0d953f93c6fa304a3a1">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/2d6a66f9d2753b25043dc0d953f93c6fa304a3a1/Sources/Flowstate/Library.swift#L3099-L3110">Sources/Flowstate/Library.swift</a> <span>Lines 3099 to 3110</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">let</span> dismiss = sheet == .export
 </span><span class="l">…

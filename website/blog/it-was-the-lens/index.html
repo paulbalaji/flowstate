@@ -63,10 +63,10 @@
 <p>We spent a day changing our colour reconstruction before we tried measuring the shift in blue without running it. On a sign in a Fujifilm X-T3 RAW, the blue samples were already 1.81 px to one side of the green ones.</p>
 <p>We were trying to get rid of coloured edges on small print. We kept four changes to the way we reconstruct colour and threw out a fifth attempt. Three times we’d written down that we hadn’t tried correcting for the lens.</p>
 <p>That correction was in by 0.13.0, the first release to open Fujifilm RAFs. To show you the difference we later switched it off for one of these two renders in 0.15.0.</p>
-<figure class="compare pixels">
+<figure class="compare pixels" style="--whole: 672px">
   <div><p>Lens shift off</p><img data-card src="/blog/it-was-the-lens/small-print-shifted-200.png" width="1344" height="896" alt="White lettering on a dark packet with an orange rim on one side of every stroke and a blue rim on the other"></div>
   <div><p>Lens shift on</p><img src="/blog/it-was-the-lens/small-print-aligned-200.png" width="1344" height="896" alt="The same lettering in plain white"></div>
-  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> Small print near the right edge of an X-T3 photo at 200%, untouched import in flowstate 0.15.0, once with the shift from the lens data switched off. These aren’t two releases. Against green, blue lies 5.55 px off and red 4.20 px without it, and both 0.05 px with it. <cite>Photo: <a href="https://rawdb.dnglab.org/sets/Fujifilm/X-T3">RawDB</a>, CC0</cite></figcaption>
+  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> Small print near the right edge of an X-T3 photo, 672 by 448 pixels of it, untouched import in flowstate 0.15.0, once with the shift from the lens data switched off. These aren’t two releases. Against green, blue lies 5.55 px off and red 4.20 px without it, and both 0.05 px with it. <cite>Photo: <a href="https://rawdb.dnglab.org/sets/Fujifilm/X-T3">RawDB</a>, CC0</cite></figcaption>
 </figure>
 <h2 id="why-did-we-keep-changing-the-reconstruction">Why did we keep changing the reconstruction?</h2>
 <p>On an X-Trans sensor we get one colour at each pixel and have to work out the other two. The pattern repeats every six pixels. Of the 36, 20 are green, 8 red and 8 blue. The red and blue samples are unevenly spaced.</p>
@@ -210,7 +210,7 @@
 <p>We tried. Blue on the sign ended up 1.75 px out the other way. On a wire loop we introduced a red shift of 0.76 px.</p>
 <p>On the strokes we’d drawn, aligning first left blue less than 0.01 px out. Aligning afterwards left it 0.90 px out on grey and 1.89 px on blue.</p>
 <p>By then we’ve already used a displaced blue sample to estimate green. Moving blue back won’t undo what we did to green. So we resampled red and blue on the mosaic before using either to reconstruct the other colours.</p>
-<figure class="code" data-file="Zig/xtrans.zig" data-lines="70-107" data-commit="e6847b33d613fadae249df5fc48bc820f054465c" data-long>
+<figure class="code" data-file="Zig/xtrans.zig" data-lines="70-107" data-commit="e6847b33d613fadae249df5fc48bc820f054465c">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e6847b33d613fadae249df5fc48bc820f054465c/Zig/xtrans.zig#L70-L107">Zig/xtrans.zig</a> <span>Lines 70 to 107</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Compare </i><b><i>like-coloured</i></b><i> measurements before interpolating colour</i>
 </span><span class="l"><b><i>//</i></b><i> differences. A weighted local plane reproduces a ramp, even on</i>

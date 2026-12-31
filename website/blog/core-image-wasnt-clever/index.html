@@ -201,7 +201,7 @@
 <h2 id="why-keep-core-image-on-screen">Why keep Core Image on screen?</h2>
 <p>Time the whole edit at 100% and our faster shader made it slower. The median went from 11.20 to 11.79 ms and the 95th percentile from 17.55 to 19.17. We’d spent 1.80 ms uploading the tile to the chip before we could use it.</p>
 <p>JPEG export already works on buffers. We could use both fast curves there.</p>
-<figure class="code wide" data-language="metal" data-file="Zig/preview.metal" data-lines="1509-1525" data-commit="34c29b6dd71d2524754c181192a401e0509967ea" data-before="038f10eea4006cfbdf595f70d7b5671211abcc1b">
+<figure class="code" data-language="metal" data-file="Zig/preview.metal" data-lines="1509-1525" data-commit="34c29b6dd71d2524754c181192a401e0509967ea" data-before="038f10eea4006cfbdf595f70d7b5671211abcc1b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/34c29b6dd71d2524754c181192a401e0509967ea/Zig/preview.metal#L1509-L1525">Zig/preview.metal</a> <span>Lines 1509 to 1525</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="t">float4</span> pixel = <span class="t">float4</span>(src[i]);
 </span><span class="l"><del><span class="t">float3</span> v = pow(pixel.rgb / <b>max(<span class="n">1</span>.f, pixel.a),</b> <span class="n">461</span>.f / <span class="n">256</span>.f);</del>

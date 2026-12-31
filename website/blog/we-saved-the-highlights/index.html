@@ -61,7 +61,7 @@
       <!-- story -->
 <p>We took a photo of clouds, raised Exposure by two stops and got 4.32% pure white. With a curve we tried we got that down to zero. The most we’d changed any pixel by was 4 steps out of 255.</p>
 <p>We tried the curve on 28 December and took it out again. On 31 December we repeated the test for this post with four public photos. In the two under warm lamps, 3.1% and 2.2% of the pixels moved by more than 8 steps, some by as much as 241. Look at the plate in the market stall. It’s yellow again. Which pixels made the difference?</p>
-<figure class="compare pixels">
+<figure class="compare pixels" style="--whole: 600px">
   <div><p>Without the curve</p><img src="/blog/we-saved-the-highlights/stall-without.png" width="600" height="400" alt="Clay figures and a plate on a market stall, so bright that the plate and most faces are white with yellow edges"></div>
   <div><p>With the curve</p><img data-card src="/blog/we-saved-the-highlights/stall-with.png" width="600" height="400" alt="The same figures, the plate now plainly yellow and the faces cream with their lines visible"></div>
   <figcaption><span class="play">Drag the line, or use the arrow keys.</span> A market stall under LED lamps at 100%, Exposure +2 and nothing else. We tried a 600 by 400 crop every 40 pixels and picked the one with the largest sum of changes. We built the same commit twice, with and without the curve. Neither is a release. <cite>Photo: ddddavid-he, CC0</cite></figcaption>
@@ -179,7 +179,7 @@
 <p>Try the lamp at +2. Clipping gives 255, 255, 184. The curve gives 253, 218, 184. Red stays ahead of green and the three are still apart at +3.</p>
 <p>Try the cloud at +2 and you get white against 252, 253, 255. At +1 there’s a bigger gap, 236 against 255. The swatches leave out the tone curve that comes next. We only measured the photos at +2.</p>
 <h2 id="what-did-counting-white-pixels-miss">What did counting white pixels miss?</h2>
-<figure class="compare pixels">
+<figure class="compare pixels" style="--whole: 600px">
   <div><p>Without the curve</p><img src="/blog/we-saved-the-highlights/clouds-without.png" width="600" height="400" alt="An almost white patch of cloud with a little blue sky in one corner"></div>
   <div><p>With the curve</p><img src="/blog/we-saved-the-highlights/clouds-with.png" width="600" height="400" alt="The same patch, which looks the same"></div>
   <figcaption><span class="play">Drag the line, or use the arrow keys.</span> Bright clouds at 100%, Exposure +2, chosen the same way as the market stall. Pure white fell from 4.32% of the photo to none, and the largest change in this crop is 4 steps. <cite>Photo: ddddavid-he, CC0</cite></figcaption>

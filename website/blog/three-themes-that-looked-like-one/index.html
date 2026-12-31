@@ -61,18 +61,22 @@
       <!-- story -->
   <p>At one point you could press the right arrow in flowstate, go from a portrait to a panorama and still see the portrait’s colours just below the panorama. The edge of the grey around the photo had moved 292 points.</p>
   <p>We’d been trying to make three glass appearances easier to tell apart. In an early build Glow looked like Islands with coloured seams. In the next, Shell looked like Dark with an outline. On a night photo Shell and Glow even had the same 2 pixel rim in the same grey. We changed how we drew the panels in all three and ended up giving them exactly the same grey around the photo.</p>
-  <figure class="wide">
-    <img src="/blog/three-themes-that-looked-like-one/early.jpg" width="2000" height="418" alt="Three screenshots of Develop that look nearly the same: dark panels around a photo of a stream between flowers">
+  <figure class="toggle">
+    <div><p>Islands</p><img src="/blog/three-themes-that-looked-like-one/early-islands.jpg" width="988" height="620" alt="Develop in Islands: a photo of a stream between flowers, dark panels around it"></div>
+    <div><p>Shell</p><img src="/blog/three-themes-that-looked-like-one/early-shell.jpg" width="988" height="620" alt="The same window in Shell. It looks nearly the same"></div>
+    <div><p>Glow</p><img src="/blog/three-themes-that-looked-like-one/early-glow.jpg" width="988" height="620" alt="The same window in Glow. It looks nearly the same too"></div>
     <figcaption>Islands, Shell and Glow in an earlier round. <cite>Photo: National Park Service, public domain</cite></figcaption>
   </figure>
-  <figure class="wide">
-    <img src="/blog/three-themes-that-looked-like-one/released.jpg" width="2000" height="418" alt="The same three screenshots. In the first the panels are separate cards, in the second one frame runs round the photo, in the third green and purple light from the photo lies on the panels">
+  <figure class="toggle">
+    <div><p>Islands</p><img src="/blog/three-themes-that-looked-like-one/released-islands.jpg" width="988" height="620" alt="The same window in Islands. The panels are separate cards"></div>
+    <div><p>Shell</p><img src="/blog/three-themes-that-looked-like-one/released-shell.jpg" width="988" height="620" alt="The same window in Shell. One frame runs round the photo"></div>
+    <div><p>Glow</p><img src="/blog/three-themes-that-looked-like-one/released-glow.jpg" width="988" height="620" alt="The same window in Glow. Green and purple light from the photo lies on the panels"></div>
     <figcaption>The same three in the round that was released in 0.11.0. <cite>Photo: National Park Service, public domain</cite></figcaption>
   </figure>
 
   <h2 id="what-changes-when-you-switch-appearance">What changes when you switch appearance?</h2>
   <p>Start with the gaps. For these pictures Reduce Transparency and Increase Contrast were off. How far is each panel from the edge of the window and how far is it from the next panel?</p>
-  <figure class="code" data-file="Sources/Flowstate/Appearance.swift" data-lines="42-56" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
+  <figure class="code" data-file="Sources/Flowstate/Appearance.swift" data-lines="42-56" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/Appearance.swift#L42-L56">Sources/Flowstate/Appearance.swift</a> <span>Lines 42 to 56</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">@MainActor</span> <span class="k">var</span> frame: <span class="t">Frame</span> {
 </span><span class="l" style="--in:4">    <span class="k">switch</span> <span class="k">self</span> {
@@ -93,7 +97,7 @@
   </figure>
   <p>In <strong>Islands</strong> each panel sits 8 points from the window and 8 from its neighbour on a flat grey of 64. You can step through a whole shoot without changing the light on the panels. None of it comes from the photo.</p>
   <p>In <strong>Shell</strong> we put the controls on one continuous frame, 6 points in. To light it we blur the thumbnail over the whole window and take the colour out.</p>
-  <figure class="code" data-file="Zig/workspace.zig" data-lines="219-228" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
+  <figure class="code" data-file="Zig/workspace.zig" data-lines="219-228" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Zig/workspace.zig#L219-L228">Zig/workspace.zig</a> <span>Lines 219 to 228</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>///</i></b><i> The input is the blurred thumbnail, before edits. Quantise only once, at the end.</i>
 </span><span class="l"><span class="k">export</span> <span class="k">fn</span> <b class="w"><span class="f">sg_shell_light</span>(rgba: <b>[*]<span class="t">u8</span>,</b> count: <span class="t">usize</span>)</b> <span class="t">void</span> {
@@ -109,7 +113,7 @@
   </figure>
   <p>Put a bright patch of sky near the top of the picture and the top of the frame gets a little lighter. It stays grey however blue the sky is.</p>
   <p>In <strong>Glow</strong> the panels touch. We take the light for each one from the nearest part of the photo and keep the colour.</p>
-  <figure class="code" data-file="Zig/workspace.zig" data-lines="239-242" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
+  <figure class="code" data-file="Zig/workspace.zig" data-lines="239-242" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Zig/workspace.zig#L239-L242">Zig/workspace.zig</a> <span>Lines 239 to 242</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> The light and its colour reach far into the panels, and every colour comes out about as strong. Only</i>
 </span><span class="l"><b><i>//</i></b><i> a cast too faint to see in the photo stays as faint here. Where a photo would leave text less than</i>
@@ -133,7 +137,7 @@
 
   <h2 id="why-is-the-last-row-the-same">Why is the last row the same?</h2>
   <p>We compared screenshots at different strengths within each appearance. The pixels of the photo matched and the grey next to it stayed at 46, 46, 46. The appearance decides how round the corners of the canvas are. It never gets asked what colour to paint it.</p>
-  <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="338-593" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
+  <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="338-593" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/App.swift#L338-L593">Sources/Flowstate/App.swift</a> <span>Lines 338 to 593</span></p><!-- /drawn -->
 <pre><code><span class="l"><mark><span class="k">private</span> <span class="k">var</span> backdrop: <span class="t">Color</span> { <span class="t">Color</span>(white: <b>sg_canvas_white(state, shade))</b> }</mark>
 </span><span class="l">…
@@ -203,6 +207,7 @@
       <a class="previous" href="/blog/the-camera-clock-we-refused-to-correct/" rel="prev"><span>Previous</span> <strong>The camera clock we refused to correct</strong></a>
       <a class="next" href="/blog/eight-unsaved-changes/" rel="next"><span>Next</span> <strong>We allowed eight unsaved changes. One of them was 500 photos</strong></a>
     </nav>
+    <script src="/blog/story.js" defer></script>
   </main>
 
   <footer>

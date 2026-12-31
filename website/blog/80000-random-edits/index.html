@@ -64,7 +64,7 @@
 <p>That was one of the actions in 2,000 random runs. All 80,000 actions passed in the end. Two hours later we fixed a way to lose a star rating that the generator could never have found.</p>
 <h2 id="a-seed-and-21-actions">A seed and 21 actions</h2>
 <p>We wanted to try sequences of edits we wouldn’t have thought to write a test for. Each seed picks 40 actions to run against the real library and catalogue without opening a window. We start with 48 tiny JPEGs that differ by one appended byte, 32 in a folder called Drive and 16 on Card waiting to be imported. For the long run we added small DNGs.</p>
-<figure class="code" data-file="Sources/Flowstate/SequenceChecks.swift" data-lines="32-43" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477" data-long>
+<figure class="code" data-file="Sources/Flowstate/SequenceChecks.swift" data-lines="32-43" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Flowstate/SequenceChecks.swift#L32-L43">Sources/Flowstate/SequenceChecks.swift</a> <span>Lines 32 to 43</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">private</span> <span class="k">enum</span> <span class="t">Action</span>: <span class="t">CaseIterable</span> {
 </span><span class="l" style="--in:4">    <span class="k">case</span> rate, flag, edit, preset, sync, paste, version, snapshot, collection, undo, redo
@@ -84,7 +84,7 @@
 <p>The generator can rate a photo, undo an edit, cancel an import or export to a name that’s taken. It can move an original or make a drive disappear and come back. We renamed the folder for that one. Nothing was unplugged.</p>
 <h2 id="what-should-survive-a-reopen">What should survive a reopen?</h2>
 <p>Every tenth action and just before reopening, we check what’s on disk against what the app has in memory.</p>
-<figure class="code" data-file="Sources/Flowstate/SequenceChecks.swift" data-lines="99-112" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477" data-long>
+<figure class="code" data-file="Sources/Flowstate/SequenceChecks.swift" data-lines="99-112" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Flowstate/SequenceChecks.swift#L99-L112">Sources/Flowstate/SequenceChecks.swift</a> <span>Lines 99 to 112</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">let</span> expected = <span class="k">try</span> encoder.encode(lib.photos)
 </span><span class="l"><span class="k">guard</span> <span class="k">try</span> encoder.encode(lib.catalogue.load()) <b>==</b> expected <span class="k">else</span> { <span class="k">throw</span> <b><span class="t">Failure</span>(<span class="s">"Unsaved changes"</span>)</b> }
@@ -105,7 +105,7 @@
 <p>The same function reads export records straight from SQLite. If a record gives a file and hash we never saw written, the run fails.</p>
 <h2 id="what-if-the-writer-dies-before-it-commits">What if the writer dies before it commits?</h2>
 <p>For the long run we added a 22nd action. It starts a second process on the same catalogue. That action and the C program below aren’t in the public repository.</p>
-<figure class="code" data-language="c" data-long>
+<figure class="code" data-language="c">
 <pre><code><span class="l"><span class="k">if</span> (sg_catalogue_open(argv[<span class="n">1</span>],<span class="k">false</span>,<span class="k">true</span>,<span class="n">4</span>,&amp;c)) <span class="k">return</span> <span class="n">3</span>;
 </span><span class="l"><span class="k">if</span> (sg_catalogue_begin_relink(c) <b>||</b> sg_catalogue_relink_photo(c,argv[<span class="n">2</span>],argv[<span class="n">3</span>],argv[<span class="n">3</span>],<span class="s">""</span>)) <span class="k">return</span> <span class="n">4</span>;
 </span><span class="l"><mark><span class="k">if</span> <b>(!db</b> <b>||</b> sqlite3_get_autocommit(db) <b>||</b> sqlite3_db_cacheflush(db)) <span class="k">return</span> <span class="n">6</span>;</mark>
@@ -197,7 +197,7 @@
 <h2 id="why-did-five-runs-fail-the-first-time">Why did five runs fail the first time?</h2>
 <p>Two of the first 500 seeds, 51 and 338, timed out and passed on retry. That didn’t explain the timeouts. We ran each seed 20 times alone and 20 times alongside three other workers. All 80 passed.</p>
 <p>Both timeouts were waiting for an export, seed 51 at action 8 and seed 338 at action 14. Each had ten seconds of wall time. Here’s how the check we committed counted it.</p>
-<figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="12-18" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477" data-long>
+<figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="12-18" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Flowstate/WorkspaceChecks.swift#L12-L18">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 12 to 18</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <span class="f">waitFor</span>(_ failure: <span class="t">String</span>, _ ready: () <b>-&gt;</b> <span class="t">Bool</span>) <span class="k">throws</span> {
 </span><span class="l" style="--in:4"><mark>    <span class="k">let</span> deadline = <span class="t">ContinuousClock</span>.now + .seconds(<span class="n">10</span>)</mark>
@@ -226,7 +226,7 @@
 </figure>
 <p>We stopped each run for 11 seconds as soon as it queued the export. Both waits expired with one export pending. After <code>SIGCONT</code> the exports finished without a retry and both sequences passed. We could reproduce both failures just by stopping the test.</p>
 <p>We now count at most one second per turn of the loop.</p>
-<figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="13-26" data-commit="f941dff9f2229b11fd5cbfeac2b6c6db0240c375" data-long>
+<figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="13-26" data-commit="f941dff9f2229b11fd5cbfeac2b6c6db0240c375">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f941dff9f2229b11fd5cbfeac2b6c6db0240c375/Sources/Flowstate/WorkspaceChecks.swift#L13-L26">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 13 to 26</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <span class="f">waitFor</span>(_ failure: <span class="t">String</span>, _ ready: () <span class="k">throws</span> <b>-&gt;</b> <span class="t">Bool</span>) <span class="k">throws</span> {
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> A suspended process can miss an entire deadline between turns. Charge</i>

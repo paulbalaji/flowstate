@@ -65,7 +65,7 @@
 <h2 id="why-were-we-opening-sixteen-raws">Why were we opening sixteen RAWs?</h2>
 <p>Try a preset and flowstate shows you what it does to a grid of your photos. For a RAW we need the original. In our test window we could see three full rows of four. The fourth row started at 664 pt and the view ended at 786 pt. That left 122 pt of each 217 pt tile showing, enough for all four to ask for their RAWs.</p>
 <p>Opening a RAW keeps most cores busy so we only open two at a time. Which two?</p>
-<figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="205-215" data-commit="4211cd97d80ee259874489b8765b565bcc294d43" data-long>
+<figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="205-215" data-commit="4211cd97d80ee259874489b8765b565bcc294d43">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4211cd97d80ee259874489b8765b565bcc294d43/Sources/Flowstate/PresetTrial.swift#L205-L215">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 205 to 215</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Reading a RAW keeps most cores busy, so two at a time. The row that came into</i>
 </span><span class="l"><b><i>//</i></b><i> view last goes first, and a quick scroll never waits for photos it has passed.</i>
@@ -172,7 +172,7 @@
 
 <h2 id="where-is-the-tile-now">Where is the tile now?</h2>
 <p>Each tile reports 0 if it’s fully in view, 1 if it’s partly visible and 2 otherwise. Whenever a place frees up we compare the waiting tiles using their latest positions.</p>
-<figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="210-220" data-commit="7d8a17c45326dc5b2edc04600972b4382c107da3" data-long>
+<figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="210-220" data-commit="7d8a17c45326dc5b2edc04600972b4382c107da3">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7d8a17c45326dc5b2edc04600972b4382c107da3/Sources/Flowstate/PresetTrial.swift#L210-L220">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 210 to 220</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">admit</span>() {
 </span><span class="l" style="--in:4"><mark>    <span class="k">func</span> <b><span class="f">priority</span>(_ id: <span class="t">Photo</span>.<span class="t">ID</span>)</b> <b>-&gt;</b> <b>(<span class="t">Int</span>, <span class="t">Int</span>, <span class="t">Int</span>)</b> {</mark>

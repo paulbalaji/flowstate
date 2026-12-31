@@ -112,7 +112,7 @@
 <figcaption>0.3.0. <a href="https://docs.swift.org/latest/documentation/swift/equatable/">Swift synthesises</a> <code>==</code> for a <code>Hashable</code> struct by comparing every field, so two stamps were equal only if both times matched to the nanosecond.</figcaption>
 </figure>
 <p>During import we read the copy back, compare its checksum with the original’s and keep a stamp of the verified file. If you interrupt the import we can use that stamp to avoid copying the same photo twice.</p>
-<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="290-290" data-commit="968526b435a3199c87df749adb661bf5b8644bb7" data-long>
+<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="290-290" data-commit="968526b435a3199c87df749adb661bf5b8644bb7">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/968526b435a3199c87df749adb661bf5b8644bb7/Sources/Grain/Import.swift#L290-L290">Sources/Grain/Import.swift</a> <span>Lines 290 to 290</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">guard</span> <span class="k">try</span> <span class="t">FileStamp</span>(match.url) <b>==</b> match.stamp <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"The destination changed during import."</span>) }</span></code></pre>
 <figcaption>The second look. Even the fractions of a second have to match.</figcaption>
@@ -194,7 +194,7 @@
 <p>Tick the box with both writes in the same step and the third rule fails as well. If our own note of the time was already rounded, a rewrite within the same step leaves size, number and time all equal, and nothing prompts a read. Equal times on a coarse clock are no evidence either.</p>
 
 <h2 id="when-do-we-pay-for-a-second-read">When do we pay for a second read?</h2>
-<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="258-270" data-commit="811fe75bf8ee423b82a75bc5e41c1241cf61ff70" data-long>
+<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="258-270" data-commit="811fe75bf8ee423b82a75bc5e41c1241cf61ff70">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/811fe75bf8ee423b82a75bc5e41c1241cf61ff70/Sources/Grain/Import.swift#L258-L270">Sources/Grain/Import.swift</a> <span>Lines 258 to 270</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> A card can round the time when it flushes a previously verified copy.</i>
 </span><span class="l"><span class="k">func</span> <span class="f">recheck</span>(_ url: <span class="t">URL</span>, _ stamp: <span class="t">FileStamp</span>, using file: <span class="t">FileHandle</span>? = <span class="k">nil</span>) <span class="k">throws</span> <b>-></b> <span class="t">FileStamp</span>? {

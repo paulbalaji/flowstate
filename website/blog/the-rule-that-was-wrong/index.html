@@ -72,8 +72,8 @@
 <p>We’re averaging a finished picture. By then we’ve cut off raw values below black and put the camera channels through a matrix. Some entries are negative, so we can end up subtracting a noisy green value from red or blue. We clip negative results to zero and apply a tone curve.</p>
 <p>The matrix on its own is linear. The clipping and the curve aren’t. Clip a negative value and you can only raise it. Where the curve bends upwards in the shadows, a pixel that noise pushed up gains more than one pushed down loses. And if that happens more in blue than in green the average changes colour.</p>
 <p>Remove the noise before those steps and you can get closer to the original colour while moving further from the picture we score against.</p>
-<figure class="wide">
-<img data-card="50% 75% 1.6" src="/blog/the-rule-that-was-wrong/true-noisy-average.png" width="1776" height="400" alt="Three dark patches in two rows. Each shows a flat colour, the same patch covered in coloured noise, and the flat average of that noise, which is visibly more purple in the lower row">
+<figure>
+<img data-card="50% 75% 1.6" src="/blog/the-rule-that-was-wrong/true-noisy-average.png" width="1392" height="400" alt="Three dark patches in two rows. Each shows a flat colour, the same patch covered in coloured noise, and the flat average of that noise, which is visibly more purple in the lower row">
 <figcaption>Three patches of the chart, three stops under. In each group: the true colour, the noisy tile, and the average of the noisy tile. Above at ISO 6400, below at ISO 25,600, where the average has turned purple.</figcaption>
 </figure>
 
@@ -82,7 +82,7 @@
 <p>We can now develop the same chart without adding any noise. That’s our perfect filter.</p>
 <figure class="own" id="rolls">
 <style>
-#rolls canvas { display: block; width: 100%; height: auto; image-rendering: pixelated }
+#rolls canvas { display: block; width: 100%; max-width: 576px; height: auto; image-rendering: pixelated }
 #rolls fieldset { min-width: 0; margin: .5rem 0 0; padding: 0; border: 0 }
 #rolls label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.25rem; color: var(--bright) }
 #rolls button { min-height: 2.75rem; min-width: 8rem }

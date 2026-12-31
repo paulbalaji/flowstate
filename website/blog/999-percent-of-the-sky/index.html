@@ -79,10 +79,10 @@
 </table>
 <figcaption>A drawn horizon at 2,400 by 1,600 pixels, sky one stop darker through the mask. At 60 places along the line we took the brightest of four pixels near the edge and a reading higher up. The table gives the averages.</figcaption>
 </figure>
-<figure class="compare pixels">
+<figure class="compare pixels" style="--whole: 600px">
 <div><p>Exact mask</p><img src="/blog/999-percent-of-the-sky/horizon-exact.png" width="900" height="600" alt="A grey-blue sky meeting dark green ground along a gently curved line"></div>
 <div><p>One row short</p><img data-card="50% 50% 1.5" src="/blog/999-percent-of-the-sky/horizon-one-row-short.png" width="900" height="600" alt="The same sky and ground with a thin bright line running all along the edge between them"></div>
-<figcaption><span class="play">Drag the line, or use the arrow keys.</span> A piece of the drawn horizon at 300%, sky one stop darker. With the mask one row short, the row it missed keeps its old brightness.</figcaption>
+<figcaption><span class="play">Drag the line, or use the arrow keys.</span> 300 by 200 pixels of the drawn horizon, enlarged, sky one stop darker. With the mask one row short, the row it missed keeps its old brightness.</figcaption>
 </figure>
 <p>Even half a row left a line 19 levels brighter than the sky above it. Miss two rows and we’re back to about the brightness we started with.</p>
 
@@ -107,7 +107,7 @@
 <p>Take about the same number of pixels out of the middle of the sky. We tried a square hole of 48 by 48 pixels and got 0.99880. Scatter them across the sky and we got 0.99879. How would you tell from those scores which picture had the line?</p>
 <figure class="own" id="paint">
 <style>
-#paint canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; touch-action: none; cursor: crosshair }
+#paint canvas { display: block; width: 100%; max-width: 480px; height: auto; image-rendering: pixelated; touch-action: none; cursor: crosshair }
 #paint canvas:focus-visible { outline: 2px solid var(--red); outline-offset: 2px }
 #paint div { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem }
 #paint button { min-height: 2.75rem }
@@ -195,10 +195,10 @@
 <h2 id="does-a-real-photo-do-the-same">Does a real photo do the same?</h2>
 <p>The edge we drew goes from sky to ground within a pixel. In the photo below the change from sky to maize takes about six pixels. We made a mask from the difference in colour between the field and the sky, then moved it up a row at a time.</p>
 <p>With the full mask the brightest of the last sky rows came out at 150 against 145 further up. Miss one row and we got 155 with an overlap of 0.99925. Miss three and we got 171 with an overlap of 0.99776.</p>
-<figure class="compare pixels">
+<figure class="compare pixels" style="--whole: 672px">
 <div><p>Exact mask</p><img src="/blog/999-percent-of-the-sky/field-exact.png" width="1344" height="896" alt="An enlarged crop of a grey sky over a yellow maize field, with a pole and wires"></div>
 <div><p>Three rows short</p><img src="/blog/999-percent-of-the-sky/field-three-rows-short.png" width="1344" height="896" alt="The same crop with a pale line along the top of the field"></div>
-<figcaption><span class="play">Drag the line, or use the arrow keys.</span> A crop of 336 by 224 pixels at 400%, sky one stop darker. The mask is one we made for this picture, not a mask tool of flowstate. <cite>Photo: <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, CC0, cropped and edited</cite></figcaption>
+<figcaption><span class="play">Drag the line, or use the arrow keys.</span> A crop of 336 by 224 pixels, enlarged, sky one stop darker. The mask is one we made for this picture, not a mask tool of flowstate. <cite>Photo: <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, CC0, cropped and edited</cite></figcaption>
 </figure>
 <p>On that softer edge the first row made much less difference. The overlap alone couldn’t tell us that.</p>
 
