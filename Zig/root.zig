@@ -27,6 +27,8 @@ comptime {
     _ = @import("mask_edit.zig");
     _ = @import("dng_xmp.zig");
     _ = @import("r6_render.zig");
+    _ = @import("double.zig");
+    _ = @import("double_sheet.zig");
     _ = @import("panorama.zig");
 }
 
