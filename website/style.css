@@ -629,13 +629,21 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 
 /* Code. A long line scrolls inside its box. The lighter edge with the arrow says so and goes once the end is reached:
    its cover, the first layer, moves along with the text. */
-.story pre { display: block; margin: 0; padding: 1rem 1.125rem; overflow-x: auto; background: linear-gradient(#181818 0 0) 100% 0 / 1.75rem 100% no-repeat local, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16' fill='none' stroke='%23cfcfcf' stroke-width='2'%3E%3Cpath d='m12 3 5 5-5 5'/%3E%3C/svg%3E") 100% 100% / 1.75rem 1rem no-repeat scroll, linear-gradient(#333 0 0) 100% 0 / 1.75rem 100% no-repeat scroll, #181818; font-size: .8125rem; line-height: 1.65; white-space: pre; overflow-wrap: normal; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
-.story pre code { display: inline-block; min-width: 100%; font: inherit; overflow-wrap: normal }
-.story pre mark { display: inline-block; width: calc(100% + 2.25rem); margin: 0 -1.125rem; padding: 0 1.125rem; background: #2c2c2c; box-shadow: inset 3px 0 var(--red); color: #e4e4e4 }
-.story pre i { font-style: normal; color: #8f8f8f }
+.story pre { display: block; margin: 0; padding: 1rem 1.125rem; overflow-x: auto; background: linear-gradient(#181818 0 0) 100% 0 / 1.75rem 100% no-repeat local, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16' fill='none' stroke='%23cfcfcf' stroke-width='2'%3E%3Cpath d='m12 3 5 5-5 5'/%3E%3C/svg%3E") 100% 100% / 1.75rem 1rem no-repeat scroll, linear-gradient(#333 0 0) 100% 0 / 1.75rem calc(100% - 1px) no-repeat scroll, #181818; font-size: .8125rem; line-height: 1.65; white-space: pre; overflow-wrap: normal; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
+.story pre code { display: inline-block; min-width: 100%; font: inherit; color: var(--plain); overflow-wrap: normal }
+.story pre mark { display: inline-block; width: calc(100% + 2.25rem); margin: 0 -1.125rem; padding: 0 1.125rem; background: #2c2c2c; box-shadow: inset 3px 0 var(--red); color: var(--marked) }
+/* The colours of code, from Scripts/code_colours.py. Each is 4.5:1 on a marked line and lighter or darker than the others.
+   None is red, because red marks what the text is about. */
+.story pre { --plain: #cfcfcf; --marked: #e4e4e4; --gone: #8f8f8f; --keyword: #7ba7d3; --type: #85cfdc; --function: #f4e1b1; --number: #caaa68; --string: #a3c196; --comment: #949494 }
+.story pre .k { color: var(--keyword) }
+.story pre .t { color: var(--type) }
+.story pre .f { color: var(--function) }
+.story pre .n { color: var(--number) }
+.story pre .s { color: var(--string) }
+.story pre i { font-style: normal; color: var(--comment) }
 /* Lines that went and lines that came, with their sign in the margin. */
-.story pre :is(del, ins) { position: relative; color: #8f8f8f; text-decoration: none }
-.story pre ins { color: #e4e4e4 }
+.story pre :is(del, ins) { position: relative; color: var(--marked); text-decoration: none }
+.story pre del, .story pre del :is(.k, .t, .f, .n, .s, i) { color: var(--gone) }
 .story pre del::before, .story pre ins::before { content: "\2212"; position: absolute; left: -.75rem }
 .story pre ins::before { content: "+"; color: var(--red) }
 .from { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: .5rem; font-size: .875rem }

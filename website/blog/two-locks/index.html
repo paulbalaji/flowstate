@@ -53,20 +53,20 @@
 <h2>Where’s the second lock?</h2>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="65-109" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Grain/PhotoBudget.swift#L65-L109">Sources/Grain/PhotoBudget.swift</a> <span>Lines 65 to 109</span></p><!-- /drawn -->
-<pre tabindex="0"><code>private mutating func admit() {
+<pre tabindex="0"><code><span class="k">private</span> <span class="k">mutating</span> <span class="k">func</span> <span class="f">admit</span>() {
     …
-    while running &lt; slots, let next = waiting.first {
+    <span class="k">while</span> running &lt; slots, <span class="k">let</span> next = waiting.first {
         …
-        running += 1
+        running += <span class="n">1</span>
         reserved += next.bytes
-<mark>        waiting.removeFirst().turn.resume(returning: true)</mark>
+<mark>        waiting.removeFirst().turn.resume(returning: <span class="k">true</span>)</mark>
     }
 }
 …
 } onCancel: {
-<mark>    shared.withLock { queue in</mark>
-        guard let i = queue.waiting.firstIndex(where: { $0.id == id }) else { return }
-        queue.waiting.remove(at: i).turn.resume(returning: false)
+<mark>    shared.withLock { queue <span class="k">in</span></mark>
+        <span class="k">guard</span> <span class="k">let</span> i = queue.waiting.firstIndex(where: { $0.id == id }) <span class="k">else</span> { <span class="k">return</span> }
+        queue.waiting.remove(at: i).turn.resume(returning: <span class="k">false</span>)
         queue.admit()
     }
 }</code></pre>
@@ -248,7 +248,7 @@
 </figure>
 <h2>Which thread had the budget lock?</h2>
 <p>We shipped 0.8.0 at 20:16 UTC on 28 December. At 20:29 the next work was in CI on GitHub’s <code>macos-26-arm64</code> image when an unrelated check stopped. If the main thread hasn’t moved for 60 seconds our checks print its stack and abort.</p>
-<figure class="code">
+<figure class="code" data-language="text">
 <pre tabindex="0"><code>FAIL … The main thread has been stuck for 60 s, here:
 3   _os_unfair_lock_lock_slow
 <mark>4   closure #3 in static Grain.PhotoBudget.start(_:bytes:memory:)</mark>
@@ -266,21 +266,21 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d238e47531f0950a22b600bf0298358694385f6d/Sources/Grain/PhotoBudget.swift#L59-L117">Sources/Grain/PhotoBudget.swift</a> <span>Lines 59 to 117</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Cancellation takes the Swift task lock before ours. Resuming a task</i>
 <i>// can take its lock, so always release ours before waking any waiter.</i>
-private static func update&lt;T: Sendable&gt;(_ change: @Sendable (inout PhotoBudget) -&gt; T) -&gt; T {
-    let (result, ready) = shared.withLock { queue in
-        let result = change(&amp;queue)
-        return (result, queue.admit())
+<span class="k">private</span> <span class="k">static</span> <span class="k">func</span> <span class="f">update</span>&lt;<span class="t">T</span>: <span class="t">Sendable</span>&gt;(_ change: <span class="k">@Sendable</span> (<span class="k">inout</span> <span class="t">PhotoBudget</span>) -&gt; <span class="t">T</span>) -&gt; <span class="t">T</span> {
+    <span class="k">let</span> (result, ready) = shared.withLock { queue <span class="k">in</span>
+        <span class="k">let</span> result = change(&amp;queue)
+        <span class="k">return</span> (result, queue.admit())
     }
-<mark>    for request in ready { request.turn.resume(returning: true) }</mark>
-    return result
+<mark>    <span class="k">for</span> request <span class="k">in</span> ready { request.turn.resume(returning: <span class="k">true</span>) }</mark>
+    <span class="k">return</span> result
 }
 …
 } onCancel: {
-    let cancelled = update { queue -&gt; Request? in
-        guard let i = queue.waiting.firstIndex(where: { $0.id == id }) else { return nil }
-        return queue.waiting.remove(at: i)
+    <span class="k">let</span> cancelled = update { queue -&gt; <span class="t">Request</span>? <span class="k">in</span>
+        <span class="k">guard</span> <span class="k">let</span> i = queue.waiting.firstIndex(where: { $0.id == id }) <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }
+        <span class="k">return</span> queue.waiting.remove(at: i)
     }
-<mark>    cancelled?.turn.resume(returning: false)</mark>
+<mark>    cancelled?.turn.resume(returning: <span class="k">false</span>)</mark>
 }</code></pre>
 <figcaption>0.8.1. <code>admit()</code> now returns the requests it let in, and every caller goes through <code>update</code>, which wakes them after the closure has returned and the lock is free.</figcaption>
 </figure>
@@ -291,13 +291,13 @@ private static func update&lt;T: Sendable&gt;(_ change: @Sendable (inout PhotoBu
 <p>Both threads have to pick the same task. Cancel has to get its lock while Release holds the budget lock and still needs the task’s lock. Our 0.8.0 check couldn’t hit that overlap.</p>
 <figure class="code" data-file="Sources/Checks/PhotoBudgetChecks.swift" data-lines="21-28" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Checks/PhotoBudgetChecks.swift#L21-L28">Sources/Checks/PhotoBudgetChecks.swift</a> <span>Lines 21 to 28</span></p><!-- /drawn -->
-<pre tabindex="0"><code>let batch = Task {
-    let release = await viewer.startPhoto(photo, .batch)
-    defer { release() }
-    started = !Task.isCancelled
-    returned = true
+<pre tabindex="0"><code><span class="k">let</span> batch = <span class="t">Task</span> {
+    <span class="k">let</span> release = <span class="k">await</span> viewer.startPhoto(photo, .batch)
+    <span class="k">defer</span> { release() }
+    started = !<span class="t">Task</span>.isCancelled
+    returned = <span class="k">true</span>
 }
-<mark>try await Task.sleep(for: .milliseconds(30))</mark>
+<mark><span class="k">try</span> <span class="k">await</span> <span class="t">Task</span>.sleep(for: .milliseconds(<span class="n">30</span>))</mark>
 batch.cancel()</code></pre>
 <figcaption>The cancellation check in 0.8.0: one task, cancelled after a 30 ms sleep with the screen slot held. Nothing gives a slot back while it runs.</figcaption>
 </figure>

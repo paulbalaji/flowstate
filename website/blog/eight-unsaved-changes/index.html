@@ -55,11 +55,11 @@
   <h2>What if the drive never answers?</h2>
   <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-31" data-commit="783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275/Sources/Grain/ProjectSaves.swift#L26-L31">Sources/Grain/ProjectSaves.swift</a> <span>Lines 26 to 31</span></p><!-- /drawn -->
-<pre tabindex="0"><code>package func submit(_ name: String, _ write: @escaping @Sendable (Catalogue) throws -&gt; Void) throws {
-    guard !sealed else { throw Failure("The project is closing.") }
-    revision &amp;+= 1
-<mark>    changes.append(Change(name: name, write: write))</mark>
-    if !running { advance() }
+<pre tabindex="0"><code><span class="k">package</span> <span class="k">func</span> <span class="f">submit</span>(_ name: <span class="t">String</span>, _ write: <span class="k">@escaping</span> <span class="k">@Sendable</span> (<span class="t">Catalogue</span>) <span class="k">throws</span> -&gt; <span class="t">Void</span>) <span class="k">throws</span> {
+    <span class="k">guard</span> !sealed <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"The project is closing."</span>) }
+    revision &amp;+= <span class="n">1</span>
+<mark>    changes.append(<span class="t">Change</span>(name: name, write: write))</mark>
+    <span class="k">if</span> !running { advance() }
 }</code></pre>
 <figcaption>The first version. Every edit is accepted, and one writer works through the list in order.</figcaption>
   </figure>
@@ -70,14 +70,14 @@
   <h2>Why eight changes or three seconds?</h2>
   <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="30-59" data-commit="5f0f90a6fcc318aec790392d219781c40a325c2f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/5f0f90a6fcc318aec790392d219781c40a325c2f/Sources/Grain/ProjectSaves.swift#L30-L59">Sources/Grain/ProjectSaves.swift</a> <span>Lines 30 to 59</span></p><!-- /drawn -->
-<pre tabindex="0"><code>let age = first.submitted.duration(to: .now)
-<mark>paused = changes.count &gt;= 8 || age &gt;= .seconds(3)</mark>
-if paused || age &gt;= .seconds(1) {
-    let count = changes.count == 1 ? "1 change" : "\(changes.count) changes"
-    notice = "Saving… " + count + (paused ? " · Editing paused" : "")
-} else { notice = nil }
+<pre tabindex="0"><code><span class="k">let</span> age = first.submitted.duration(to: .now)
+<mark>paused = changes.count &gt;= <span class="n">8</span> || age &gt;= .seconds(<span class="n">3</span>)</mark>
+<span class="k">if</span> paused || age &gt;= .seconds(<span class="n">1</span>) {
+    <span class="k">let</span> count = changes.count == <span class="n">1</span> ? <span class="s">"1 change"</span> : <span class="s">"\(</span>changes.count<span class="s">) changes"</span>
+    notice = <span class="s">"Saving… "</span> + count + (paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
+} <span class="k">else</span> { notice = <span class="k">nil</span> }
 …
-guard !paused else { throw Failure("Wait for the project to finish saving.") }</code></pre>
+<span class="k">guard</span> !paused <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Wait for the project to finish saving."</span>) }</code></pre>
 <figcaption>The first limit. <code>first</code> is the oldest change still waiting.</figcaption>
   </figure>
   <p>The numbers came from measuring healthy saves. Across ratings, slider drags, adding 1,000 photos and exporting 500, the longest save took 18.77 ms and there was never more than one change waiting. Eight leaves room for a burst of keys. One second is over 50 times the longest save we saw, so the notice shouldn’t flicker on a working drive. Three seconds stops editing even if only one change is stuck.</p>
@@ -98,12 +98,12 @@ guard !paused else { throw Failure("Wait for the project to finish saving.") }</
   <h2>Should we count each photo separately?</h2>
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1837-1842" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/Library.swift#L1837-L1842">Sources/Flowstate/Library.swift</a> <span>Lines 1837 to 1842</span></p><!-- /drawn -->
-<pre tabindex="0"><code>private func saveMarks(_ marks: [Photo.Mark], at slots: [Int]) {
-    guard let (slots, marks) = changes(at: slots, marks, same: { $0.mark == $1 }) else { return }
-    burstOffer = nil
-    do {
-        let records = slots.map { photos[$0] }
-<mark>        try project.saves.submit(records[0].name) { try $0.saveMarks(marks, in: records) }</mark></code></pre>
+<pre tabindex="0"><code><span class="k">private</span> <span class="k">func</span> <span class="f">saveMarks</span>(_ marks: [<span class="t">Photo</span>.<span class="t">Mark</span>], at slots: [<span class="t">Int</span>]) {
+    <span class="k">guard</span> <span class="k">let</span> (slots, marks) = changes(at: slots, marks, same: { $0.mark == $1 }) <span class="k">else</span> { <span class="k">return</span> }
+    burstOffer = <span class="k">nil</span>
+    <span class="k">do</span> {
+        <span class="k">let</span> records = slots.map { photos[$0] }
+<mark>        <span class="k">try</span> project.saves.submit(records[<span class="n">0</span>].name) { <span class="k">try</span> $0.saveMarks(marks, in: records) }</mark></code></pre>
 <figcaption>Stars and flags in 0.11.0. <code>marks</code> and <code>records</code> include only photos whose marks change.</figcaption>
   </figure>
   <p>Undo needs to reverse one keypress. If the save fails we name the first photo and retry the lot together. All 500 rows go into one transaction. Count the keypress as 500 changes and the first eight photos fill the queue. What do we do with the other 492?</p>
@@ -114,24 +114,24 @@ guard !paused else { throw Failure("Wait for the project to finish saving.") }</
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Grain/ProjectSaves.swift#L26-L68">Sources/Grain/ProjectSaves.swift</a> <span>Lines 26 to 68</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Date both deadlines from the oldest change, even when it arrived</i>
 <i>// during a read. Further edits must not restart the clock.</i>
-private func updateProgress() {
-    guard let first = changes.first, failure == nil else {
-        notice = nil
-        paused = false
-        return
+<span class="k">private</span> <span class="k">func</span> <span class="f">updateProgress</span>() {
+    <span class="k">guard</span> <span class="k">let</span> first = changes.first, failure == <span class="k">nil</span> <span class="k">else</span> {
+        notice = <span class="k">nil</span>
+        paused = <span class="k">false</span>
+        <span class="k">return</span>
     }
-<mark>    let showAfter = Duration.milliseconds(500)</mark>
-    let age = first.submitted.duration(to: .now)
-    paused = changes.count &gt;= limit || age &gt;= .seconds(3)
-    if paused || age &gt;= showAfter {
-        let count = changes.count == 1 ? "1 change" : "\(changes.count) changes"
-        notice = "Saving… " + count + (paused ? " · Editing paused" : "")
-    } else { notice = nil }
+<mark>    <span class="k">let</span> showAfter = <span class="t">Duration</span>.milliseconds(<span class="n">500</span>)</mark>
+    <span class="k">let</span> age = first.submitted.duration(to: .now)
+    paused = changes.count &gt;= limit || age &gt;= .seconds(<span class="n">3</span>)
+    <span class="k">if</span> paused || age &gt;= showAfter {
+        <span class="k">let</span> count = changes.count == <span class="n">1</span> ? <span class="s">"1 change"</span> : <span class="s">"\(</span>changes.count<span class="s">) changes"</span>
+        notice = <span class="s">"Saving… "</span> + count + (paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
+    } <span class="k">else</span> { notice = <span class="k">nil</span> }
 …
     <i>// A pause stops new edits. Leave room for the release of a gesture</i>
     <i>// already on screen, even if the batch ahead of it just failed.</i>
-    guard !paused || finishingGesture &amp;&amp; changes.count &lt;= limit else {
-        throw Failure("Wait for the project to finish saving.")
+    <span class="k">guard</span> !paused || finishingGesture &amp;&amp; changes.count &lt;= limit <span class="k">else</span> {
+        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Wait for the project to finish saving."</span>)
     }</code></pre>
 <figcaption>The released version. <code>limit</code> is 8.</figcaption>
   </figure>

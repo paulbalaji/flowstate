@@ -54,16 +54,16 @@
   <h2>Which export did we count?</h2>
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2661-2700" data-commit="72936cc7202d8e88700df27e5fe446c81fce7b13">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/72936cc7202d8e88700df27e5fe446c81fce7b13/Sources/Flowstate/Library.swift#L2661-L2700">Sources/Flowstate/Library.swift</a> <span>Lines 2661 to 2700</span></p><!-- /drawn -->
-<pre tabindex="0"><code>let written = results.reduce(0) { $0 + $1.written.count }
+<pre tabindex="0"><code><span class="k">let</span> written = results.reduce(<span class="n">0</span>) { $0 + $1.written.count }
 …
-let count = batch.options.format == .both ? (written == 1 ? "1 file" : "\(written) files") : photoCountLabel(written)
-status = "\(count) exported"
+<span class="k">let</span> count = batch.options.format == .both ? (written == <span class="n">1</span> ? <span class="s">"1 file"</span> : <span class="s">"\(</span>written<span class="s">) files"</span>) : photoCountLabel(written)
+status = <span class="s">"\(</span>count<span class="s">) exported"</span>
 …
-if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightroom.isEmpty, !handoffFailed, written &gt; 0,
+<span class="k">if</span> !<span class="t">Task</span>.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightroom.isEmpty, !handoffFailed, written &gt; <span class="n">0</span>,
    !results.contains(where: \.retainedPrevious) {
     exportedFolder = batch.folder
-    if sheet == .export {
-<mark>        exportSummary = ExportSummary(title: "Exported", folder: batch.folder, counts: status, groups: [], details: [], retry: nil)</mark></code></pre>
+    <span class="k">if</span> sheet == .export {
+<mark>        exportSummary = <span class="t">ExportSummary</span>(title: <span class="s">"Exported"</span>, folder: batch.folder, counts: status, groups: [], details: [], retry: <span class="k">nil</span>)</mark></code></pre>
 <figcaption>The end of an export in the build under review. <code>sheet == .export</code> means the Export page is open.</figcaption>
   </figure>
   <p><code>written</code> adds up the files each worker says it wrote. We turn that into a sentence when the export ends. At that point the count was right.</p>
@@ -72,10 +72,10 @@ if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightr
   <h2>What if you left with Escape?</h2>
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2574-2577" data-commit="72936cc7202d8e88700df27e5fe446c81fce7b13">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/72936cc7202d8e88700df27e5fe446c81fce7b13/Sources/Flowstate/Library.swift#L2574-L2577">Sources/Flowstate/Library.swift</a> <span>Lines 2574 to 2577</span></p><!-- /drawn -->
-<pre tabindex="0"><code>func exportAgain() {
-    guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), keepTool(), draft == nil else { return }
-<mark>    if exportSummary != nil { show(.export); return }</mark>
-    exportDraft = nil</code></pre>
+<pre tabindex="0"><code><span class="k">func</span> <span class="f">exportAgain</span>() {
+    <span class="k">guard</span> job == <span class="k">nil</span>, !presenting, !selected.isEmpty, <span class="t">WorkspaceKeys</span>.finishEntry(), keepTool(), draft == <span class="k">nil</span> <span class="k">else</span> { <span class="k">return</span> }
+<mark>    <span class="k">if</span> exportSummary != <span class="k">nil</span> { show(.export); <span class="k">return</span> }</mark>
+    exportDraft = <span class="k">nil</span></code></pre>
 <figcaption>Export Again in the same build.</figcaption>
   </figure>
   <p>Export Again, ⌥⇧⌘E, sends your selection to the last folder with the last settings, without opening the page. We’d added a check for a result you hadn’t dealt with yet. If the last export had failed, we wanted you to see that before starting another.</p>
@@ -201,9 +201,9 @@ if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightr
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2549-2552" data-commit="b7421a4ebd804ab1f14040c1996f5e5411b21d26">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b7421a4ebd804ab1f14040c1996f5e5411b21d26/Sources/Flowstate/Library.swift#L2549-L2552">Sources/Flowstate/Library.swift</a> <span>Lines 2549 to 2552</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Only the report button opens an unread result. A new delivery has its own photos and progress.</i>
-private var unreadExports = [ExportSummary]()
-private var viewedExport: ExportSummary?
-<mark>var exportSummary: ExportSummary? { sheet == .export ? viewedExport : unreadExports.last }</mark></code></pre>
+<span class="k">private</span> <span class="k">var</span> unreadExports = [<span class="t">ExportSummary</span>]()
+<span class="k">private</span> <span class="k">var</span> viewedExport: <span class="t">ExportSummary</span>?
+<mark><span class="k">var</span> exportSummary: <span class="t">ExportSummary</span>? { sheet == .export ? viewedExport : unreadExports.last }</mark></code></pre>
 <figcaption>One stored result became two kinds with different lifetimes.</figcaption>
   </figure>
   <p>We could have dropped any result with nothing to retry as soon as you closed the page. But we’d been using one result for two jobs.</p>
@@ -217,21 +217,21 @@ private var viewedExport: ExportSummary?
   <h2>Why the test opens two JPEGs</h2>
   <figure class="code" data-file="Sources/AppChecks/ExportChecks.swift" data-lines="78-162" data-commit="b7421a4ebd804ab1f14040c1996f5e5411b21d26">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b7421a4ebd804ab1f14040c1996f5e5411b21d26/Sources/AppChecks/ExportChecks.swift#L78-L162">Sources/AppChecks/ExportChecks.swift</a> <span>Lines 78 to 162</span></p><!-- /drawn -->
-<pre tabindex="0"><code>func files(_ expected: [String]) throws {
-    try waitFor("Export did not finish") { lib.job == nil }
-<mark>    let names = try manager.contentsOfDirectory(atPath: folder.path).sorted()</mark>
-    guard names == expected.sorted() else { throw Failure("Expected \(expected), wrote \(names), \(stage.state)") }
+<pre tabindex="0"><code><span class="k">func</span> <span class="f">files</span>(_ expected: [<span class="t">String</span>]) <span class="k">throws</span> {
+    <span class="k">try</span> waitFor(<span class="s">"Export did not finish"</span>) { lib.job == <span class="k">nil</span> }
+<mark>    <span class="k">let</span> names = <span class="k">try</span> manager.contentsOfDirectory(atPath: folder.path).sorted()</mark>
+    <span class="k">guard</span> names == expected.sorted() <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Expected \(</span>expected<span class="s">), wrote \(</span>names<span class="s">), \(</span>stage.state<span class="s">)"</span>) }
 }
 …
-case .again:
-    if way == .project { try pick(all[0]); try stage.key(0, "a", .command) }
-    let before = lib.photos.map(\.edits)
-    try stage.key(9, "v")
-    guard lib.photos.map(\.edits) != before else { throw Failure("No edit before Export Again") }
-    try again()
-    try files(first + written)
-<mark>    guard try Data(contentsOf: folder.appending(path: all[0])) != Data(contentsOf: folder.appending(path: written[0])) else {</mark>
-        throw Failure("Export Again wrote the old edit")
+<span class="k">case</span> .again:
+    <span class="k">if</span> way == .project { <span class="k">try</span> pick(all[<span class="n">0</span>]); <span class="k">try</span> stage.key(<span class="n">0</span>, <span class="s">"a"</span>, .command) }
+    <span class="k">let</span> before = lib.photos.map(\.edits)
+    <span class="k">try</span> stage.key(<span class="n">9</span>, <span class="s">"v"</span>)
+    <span class="k">guard</span> lib.photos.map(\.edits) != before <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"No edit before Export Again"</span>) }
+    <span class="k">try</span> again()
+    <span class="k">try</span> files(first + written)
+<mark>    <span class="k">guard</span> <span class="k">try</span> <span class="t">Data</span>(contentsOf: folder.appending(path: all[<span class="n">0</span>])) != <span class="t">Data</span>(contentsOf: folder.appending(path: written[<span class="n">0</span>])) <span class="k">else</span> {</mark>
+        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Export Again wrote the old edit"</span>)
     }</code></pre>
 <figcaption>The check that came with the fix. <code>again()</code> sends ⌥⇧⌘E through the app’s real menu.</figcaption>
   </figure>

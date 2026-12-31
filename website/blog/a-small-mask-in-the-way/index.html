@@ -54,14 +54,14 @@
 <p>Opening a 60 megapixel photo for export can take gigabytes for a short time. Before opening an original we tell one queue what we want to do and how much memory we expect to need, at 64 bytes per pixel for export. The budget depends on the Mac.</p>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="21-35" data-commit="fc79395f68c7fc3e2aba1593ae0684b1cc289031">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc79395f68c7fc3e2aba1593ae0684b1cc289031/Sources/Grain/PhotoBudget.swift#L21-L35">Sources/Grain/PhotoBudget.swift</a> <span>Lines 21 to 35</span></p><!-- /drawn -->
-<pre tabindex="0"><code>private static let headroom: UInt64 = 400_000_000
+<pre tabindex="0"><code><span class="k">private</span> <span class="k">static</span> <span class="k">let</span> headroom: <span class="t">UInt64</span> = <span class="n">400_000_000</span>
 …
-package static func limit(_ memory: UInt64) -&gt; UInt64 {
-    switch memory &gt;&gt; 30 {
-    case 36...: 12_000_000_000
-    case 24...: 8_000_000_000
-    case 16...: 5_000_000_000
-    default: 2_500_000_000
+<span class="k">package</span> <span class="k">static</span> <span class="k">func</span> <span class="f">limit</span>(_ memory: <span class="t">UInt64</span>) -&gt; <span class="t">UInt64</span> {
+    <span class="k">switch</span> memory &gt;&gt; <span class="n">30</span> {
+    <span class="k">case</span> <span class="n">36</span>...: <span class="n">12_000_000_000</span>
+    <span class="k">case</span> <span class="n">24</span>...: <span class="n">8_000_000_000</span>
+    <span class="k">case</span> <span class="n">16</span>...: <span class="n">5_000_000_000</span>
+    <span class="k">default</span>: <span class="n">2_500_000_000</span>
     }
 }</code></pre>
 <figcaption>0.11.1. The limit for photo work by installed memory, and the 400 MB we allow for the photo on screen and its caches.</figcaption>
@@ -69,14 +69,14 @@ package static func limit(_ memory: UInt64) -&gt; UInt64 {
 <p>A request waits as a suspended task until <code>admit()</code> lets it in. <code>admit()</code> runs whenever something changes: a job ends, a request arrives, memory pressure changes. The photo on screen never queues. The rest are taken in order of priority (Grid, then import and export, then previews) while there are free workers, and <code>admit()</code> stops at the first one that doesn’t fit:</p>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="147-155" data-commit="fc79395f68c7fc3e2aba1593ae0684b1cc289031">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc79395f68c7fc3e2aba1593ae0684b1cc289031/Sources/Grain/PhotoBudget.swift#L147-L155">Sources/Grain/PhotoBudget.swift</a> <span>Lines 147 to 155</span></p><!-- /drawn -->
-<pre tabindex="0"><code>var count = running.values.reduce(0, +)
-while count &lt; slots, let index = nextRequest() {
-    let next = waiting[index]
+<pre tabindex="0"><code><span class="k">var</span> count = running.values.reduce(<span class="n">0</span>, +)
+<span class="k">while</span> count &lt; slots, <span class="k">let</span> index = nextRequest() {
+    <span class="k">let</span> next = waiting[index]
     <i>// Leave room for the canvas and caches. A large original can</i>
     <i>// always run alone, subject to the decoder's own size check.</i>
-<mark>    if reserved &gt; 0 &amp;&amp; max(reserved + Self.headroom, usage.ri_phys_footprint) + next.bytes &gt; next.limit { break }</mark>
-    take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
-    count += 1
+<mark>    <span class="k">if</span> reserved &gt; <span class="n">0</span> &amp;&amp; max(reserved + <span class="t">Self</span>.headroom, usage.ri_phys_footprint) + next.bytes &gt; next.limit { <span class="k">break</span> }</mark>
+    take(next.id, <span class="t">Place</span>(work: next.work, limit: next.limit, cost: next.bytes))
+    count += <span class="n">1</span>
     ready.append(waiting.remove(at: index))</code></pre>
 <figcaption>0.11.1. <code>reserved</code> is the sum of the capped charges for admitted work and the memory still held. <code>ri_phys_footprint</code> is what macOS says the process really uses, from <code>proc_pid_rusage</code>. The larger of the two counts.</figcaption>
 </figure>
@@ -217,15 +217,15 @@ while count &lt; slots, let index = nextRequest() {
 <p>We tried <code>count &gt; 0</code>. The check with a 24 MB plane and a 3 GB request went from failing to passing. Then we stalled a background read. Under memory pressure there’s only one worker, and the stalled read still had it. An export on a perfectly healthy drive now had to wait for the other drive to answer.</p>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="148-157" data-commit="865819d691d198b72a70263e3241f44742254111">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/865819d691d198b72a70263e3241f44742254111/Sources/Grain/PhotoBudget.swift#L148-L157">Sources/Grain/PhotoBudget.swift</a> <span>Lines 148 to 157</span></p><!-- /drawn -->
-<pre tabindex="0"><code>var count = running.values.reduce(0, +)
-while count &lt; slots, let index = nextRequest() {
-    let next = waiting[index]
+<pre tabindex="0"><code><span class="k">var</span> count = running.values.reduce(<span class="n">0</span>, +)
+<span class="k">while</span> count &lt; slots, <span class="k">let</span> index = nextRequest() {
+    <span class="k">let</span> next = waiting[index]
     <i>// A cache or a silent drive can hold bytes indefinitely. Always</i>
     <i>// let one photo run alone, then charge only new reservations.</i>
-    let extra = places[next.id] == nil ? next.bytes : 0
-<mark>    if count &gt; 0 &amp;&amp; max(reserved + Self.headroom, usage.ri_phys_footprint) + extra &gt; next.limit { break }</mark>
-    take(next.id, Place(work: next.work, limit: next.limit, cost: next.bytes))
-    count += 1
+    <span class="k">let</span> extra = places[next.id] == <span class="k">nil</span> ? next.bytes : <span class="n">0</span>
+<mark>    <span class="k">if</span> count &gt; <span class="n">0</span> &amp;&amp; max(reserved + <span class="t">Self</span>.headroom, usage.ri_phys_footprint) + extra &gt; next.limit { <span class="k">break</span> }</mark>
+    take(next.id, <span class="t">Place</span>(work: next.work, limit: next.limit, cost: next.bytes))
+    count += <span class="n">1</span>
     ready.append(waiting.remove(at: index))</code></pre>
 <figcaption>0.11.2. Bytes still count towards the limit for work that wants to run beside other work. They no longer decide whether one photo may run alone.</figcaption>
 </figure>
@@ -249,14 +249,14 @@ while count &lt; slots, let index = nextRequest() {
 <p>We kept a much smaller test in the repo. It can reproduce the wait without opening a photo.</p>
 <figure class="code" data-file="Sources/Checks/PhotoBudgetChecks.swift" data-lines="141-149" data-commit="865819d691d198b72a70263e3241f44742254111">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/865819d691d198b72a70263e3241f44742254111/Sources/Checks/PhotoBudgetChecks.swift#L141-L149">Sources/Checks/PhotoBudgetChecks.swift</a> <span>Lines 141 to 149</span></p><!-- /drawn -->
-<pre tabindex="0"><code>do {
-<mark>    PhotoBudget.detail(from: 0, to: 24_000_000)</mark>
-    defer { PhotoBudget.detail(from: 24_000_000, to: 0) }
-    try await finishes("starting a large export with a mask plane still in memory") {
-        let release = await PhotoBudget.start(.export, bytes: 3_000_000_000, memory: 8 &lt;&lt; 30)
+<pre tabindex="0"><code><span class="k">do</span> {
+<mark>    <span class="t">PhotoBudget</span>.detail(from: <span class="n">0</span>, to: <span class="n">24_000_000</span>)</mark>
+    <span class="k">defer</span> { <span class="t">PhotoBudget</span>.detail(from: <span class="n">24_000_000</span>, to: <span class="n">0</span>) }
+    <span class="k">try</span> <span class="k">await</span> finishes(<span class="s">"starting a large export with a mask plane still in memory"</span>) {
+        <span class="k">let</span> release = <span class="k">await</span> <span class="t">PhotoBudget</span>.start(.export, bytes: <span class="n">3_000_000_000</span>, memory: <span class="n">8</span> &lt;&lt; <span class="n">30</span>)
         release()
     }
-    print("PASS a large export starts while a mask plane is kept")
+    print(<span class="s">"PASS a large export starts while a mask plane is kept"</span>)
 }</code></pre>
 <figcaption>A kept plane, a request larger than the limit, nothing running. It has to start.</figcaption>
 </figure>
