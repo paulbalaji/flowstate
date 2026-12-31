@@ -205,7 +205,7 @@
 </figure>
 <p>Even from the last column, moving eight columns left gets us to 9,527, just outside the strip. Copying the first usable sample got the seven files through that check before 0.1.0.</p>
 <h2 id="what-if-the-whole-row-is-dead-across-the-strip">What if the whole row is dead across the strip?</h2>
-<p>In 0.2.0 we added support for Q3 files up to ISO 50000. To cope with clusters of zeros we searched square rings two and four pixels out. So if the row gave us nothing, why couldn’t we just take a sample from above or below it?</p>
+<p>In 0.2.0 we added support for Q3 files up to ISO 50,000. To cope with clusters of zeros we searched square rings two and four pixels out. So if the row gave us nothing, why couldn’t we just take a sample from above or below it?</p>
 <p>We’d put the ring search in the <code>else</code> branch. A zero in the strip got the search along the row or nothing. That was still true three releases later. <span class="play">Choose “Dead row as well” above to try it.</span></p>
 <figure class="code" data-file="Zig/q3_render.zig" data-lines="90-110" data-commit="94ebe8f9ef05af01dbc8bffb5c84d2e9a35e83a1">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/94ebe8f9ef05af01dbc8bffb5c84d2e9a35e83a1/Zig/q3_render.zig#L90-L110">Zig/q3_render.zig</a> <span>Lines 90 to 110</span></p><!-- /drawn -->
