@@ -544,6 +544,8 @@ When a batch has two workers, take turns rendering independent RAWs so both full
 
 Large RAW exports with colour edits alone encode ProPhoto16 directly into page-aligned output in 256-row bands.
 Sharpening adds two to five rows on either side, clipped to the photo. Start the sensor and gain map at the first padded row and deliver only the centre rows to the output. No full linear picture is needed.
+With luminance noise reduction, the first band measures the 32 × 32 diagonal pairs after colour adjustments across the whole photo.
+Use 64-row bands for noise reduction to keep screen draws responsive. Each band uses the same estimate before sharpening. Include six more rows on each side and align the start to eight rows so the vertical sums restart at the same pixels. Without sharpening the vertical pass encodes the centre rows directly.
 Masks, local tone, other spatial edits and geometry still use the working plane. Its separate delivery pass checks for cancellation every 512 rows.
 Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.
 

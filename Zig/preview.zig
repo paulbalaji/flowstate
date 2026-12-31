@@ -83,6 +83,11 @@ const Pass = extern struct {
     origin: [2]u32 = .{ 0, 0 },
     extent: [2]u32,
 
+    fn noiseGrid(self: *Pass) void {
+        self.features |= 1 << 20;
+        self.extent = .{ 64, 64 };
+    }
+
     fn limit(self: *Pass, r: Region, dx: u32, dy: u32) void {
         self.origin = .{ r.x / dx, r.y / dy };
         self.extent[0] = @min(self.width, (r.right + dx - 1) / dx) - self.origin[0];
@@ -331,7 +336,11 @@ const Plan = struct {
         return if (src == 5) 3 else 5;
     }
 
-    fn window(self: *Plan, src: u32, w: usize, h: usize, kind: u32, radius: f32, amount: f32, detail: f32, extra: f32) void {
+    const encode_window: u32 = 16;
+
+    fn window(self: *Plan, src: u32, w: usize, h: usize, mode: u32, radius: f32, amount: f32, detail: f32, extra: f32) void {
+        const kind = mode & ~encode_window;
+        const output = mode & encode_window != 0;
         const r: f64 = radius;
         const inverse = 1 / (2 * r + 1);
         const factor: f32 = @floatCast(inverse);
@@ -389,8 +398,8 @@ const Plan = struct {
         const noise: u32 = if (kind == 1 or kind == 4) 7 else 0;
         // Coarse grain follows framing. Reuse the local maps without
         // overwriting the cached spatial result or geometry.
-        const dst: u32 = if (kind == 3) (if (src == 7) 8 else 7) else next(src);
-        self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
+        const dst: u32 = if (output) 1 else if (kind == 3) (if (src == 7) 8 else 7) else next(src);
+        if (!output) self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
         if (self.section) |tile| {
             const g = tile.guides;
             const reuse = switch (kind) {
@@ -416,7 +425,7 @@ const Plan = struct {
             return;
         }
         self.add("across", kind, (w + 7) / 8, h, .{ src, 6, 0, noise }, data);
-        self.add("down", kind, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
+        self.add("down", mode, w, (h + 7) / 8, .{ src, 6, dst, noise }, data);
         if (self.dirty) |rgn| {
             // Running sums restart every eight pixels. Include the rest
             // of the block and regenerate the vertical taps in slot 6.
@@ -487,6 +496,24 @@ const Plan = struct {
         self.limit();
     }
 
+    fn noiseFloor(self: *Plan, src: u32, w: usize, h: usize, scale: f32, s: d.Settings) !void {
+        if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
+        const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32, floor: f32 };
+        self.sizes[7] = @max(self.sizes[7], 2 * 9 * 4);
+        self.add("noiseFloor", @intFromBool(self.section != null), 32, 4, .{ src, 7, 0, 0 }, Noise{
+            .width = @intCast(w),
+            .height = @intCast(h),
+            .scale = scale,
+            .chroma = s.chroma,
+            .detail = s.chroma_detail,
+            .smoothness = s.smoothness,
+            .luma = s.luminance,
+            .luma_detail = s.luma_detail,
+            .contrast = s.luma_contrast,
+            .floor = if (self.section) |tile| tile.floor else 0,
+        });
+    }
+
     fn spatial(self: *Plan, w: usize, h: usize, edge: usize, s: d.Settings) !u32 {
         const full: f32 = @floatFromInt(edge);
         const scale = if (self.section != null) 1 else @as(f32, @floatFromInt(@max(w, h))) / full;
@@ -518,21 +545,7 @@ const Plan = struct {
         // has been extracted for the viewport or retained for export.
         if (self.native) return src;
         if (s.chroma != 0 or s.luminance != 0 or active.noise != 0) {
-            if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
-            const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32, floor: f32 };
-            self.sizes[7] = @max(self.sizes[7], 2 * 9 * 4);
-            self.add("noiseFloor", @intFromBool(self.section != null), 32, 4, .{ src, 7, 0, 0 }, Noise{
-                .width = @intCast(w),
-                .height = @intCast(h),
-                .scale = scale,
-                .chroma = s.chroma,
-                .detail = s.chroma_detail,
-                .smoothness = s.smoothness,
-                .luma = s.luminance,
-                .luma_detail = s.luma_detail,
-                .contrast = s.luma_contrast,
-                .floor = if (self.section) |tile| tile.floor else 0,
-            });
+            try self.noiseFloor(src, w, h, scale, s);
             if (s.chroma != 0) {
                 self.window(src, w, h, 1, 0, 0, 0, 0);
                 src = next(src);
@@ -1526,16 +1539,31 @@ fn nativePicture(frame: ?*const raw.Prepared, rect: region.Rect, edge: usize, de
 // keeps just the padded rows of linear light until delivery.
 fn colourBands(picture: *Preview, plan: *Plan, cancelled: @FieldType(raw.Settings, "cancelled"), detail: ?*const d.Settings) !void {
     if (plan.count != 1) return error.InvalidPicture;
-    const pass = &plan.passes[0];
+    const profile = plan.passes[0];
     const w = picture.width;
     const h = picture.height;
     const margin = if (detail) |s| region.support(s.*) else 0;
+    const noise = detail != null and detail.?.luminance != 0;
+    const band: usize = if (noise) 64 else 256;
     var y: usize = 0;
-    while (y < h) : (y += 256) {
+    while (y < h) : (y += band) {
         if (cancelled) |ask| if (ask()) return error.Cancelled;
-        const rows = @min(h - y, 256);
+        const rows = @min(h - y, band);
+        plan.count = 0;
+        // Pack the noise grid before the first band reuses slot 4.
+        // Its window parameters in slot 7 survive every submission.
+        if (y == 0 and noise) {
+            plan.passes[0].noiseGrid();
+            plan.count = 1;
+            try plan.noiseFloor(4, 64, 64, 1, detail.?.*);
+        }
+        const pass = &plan.passes[plan.count];
+        pass.* = profile;
+        plan.count += 1;
         if (detail) |s| {
-            const top = y -| margin;
+            // Sharpening reads the previous group of eight vertical
+            // sums. Include the inputs of its first sum too.
+            const top = if (noise) y -| @as(usize, if (s.sharpen != 0) 16 else 8) else y -| margin;
             const height = @min(h, y + rows + margin) - top;
             // Rebase both the sensor and its gain map. The colour pass
             // writes row zero of scratch, even for a rotated original.
@@ -1543,15 +1571,29 @@ fn colourBands(picture: *Preview, plan: *Plan, cancelled: @FieldType(raw.Setting
             colour.sensor[0] = @intCast(picture.frame.?.sensorIndex(0, top));
             picture.tables.map.first = colour.sensor[0];
             pass.extent[1] = @intCast(height);
-            plan.count = 1;
-            const src = try plan.sharpen(4, w, height, 1, s.*);
-            plan.add("deliver", 0, w, rows, .{ src, 1, 0, 0 }, Effects{
-                .width = @intCast(w),
-                .height = @intCast(rows),
-                .start = @intCast((y - top) * w),
-                .stride = @intCast(w),
-            });
-            plan.passes[plan.count - 1].second_offset = @intCast(y * w * @sizeOf(Pixel));
+            plan.sizes[4] = @max(plan.sizes[4], w * height * 12);
+            if (noise and s.sharpen == 0) {
+                // The last vertical sum writes directly into the output.
+                // Give it the absolute band origin and skip the overlap.
+                plan.window(4, w, height, 4 | Plan.encode_window, 0, 0, 0, 0);
+                const down = &plan.passes[plan.count - 1];
+                down.origin = .{ @intCast(top), @intCast((y - top) / 8) };
+                down.extent[1] = @intCast((rows + 7) / 8);
+            } else {
+                var src: u32 = 4;
+                if (s.luminance != 0) {
+                    plan.window(src, w, height, 4, 0, 0, 0, 0);
+                    src = Plan.next(src);
+                }
+                src = try plan.sharpen(src, w, height, 1, s.*);
+                plan.add("deliver", 0, w, rows, .{ src, 1, 0, 0 }, Effects{
+                    .width = @intCast(w),
+                    .height = @intCast(rows),
+                    .start = @intCast((y - top) * w),
+                    .stride = @intCast(w),
+                });
+                plan.passes[plan.count - 1].second_offset = @intCast(y * w * @sizeOf(Pixel));
+            }
         } else {
             pass.origin[1] = @intCast(y);
             pass.extent[1] = @intCast(rows);
@@ -1567,12 +1609,13 @@ pub fn exportColour(source: raw.Source, s: d.Settings, output: [*]Pixel) !bool {
     const h = frame.height;
     var colour = s;
     colour.sharpen = 0;
+    colour.luminance = 0;
     if (!sg_preview_local(&colour) or !colourOnly(w, h, colour) or @intFromPtr(output) % std.heap.pageSize() != 0) return false;
     var picture = try nativePicture(frame, .{ .width = w, .height = h }, @max(w, h), std.mem.sliceAsBytes(output[0 .. w * h]));
     defer sg_metal_release(picture.metal);
     picture.tables.delivery = delivery_codes;
     var plan = Plan{ .native = true };
-    const direct = s.sharpen == 0;
+    const direct = s.sharpen == 0 and s.luminance == 0;
     try picture.colour(&plan, source.settings, colour, if (direct) 1 else 4, direct);
     try colourBands(&picture, &plan, source.settings.cancelled, if (direct) null else &s);
     return true;
@@ -2891,4 +2934,48 @@ test "live colour noise uses the same sensor neighbourhood and guide as the whol
             }
         }
     }
+}
+
+test "native noise sample keeps all diagonal pairs after grading and rotation" {
+    if (!sg_metal_available()) return error.SkipZigTest;
+    const w = 391;
+    const h = 573;
+    const samples = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(samples);
+    for (samples, 0..) |*pixel, i| pixel.* = .{ @truncate(i * 181), @truncate(i * 373), @truncate(i * 233) };
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .colour = .{ .storage = samples },
+        .width = w,
+        .height = h,
+        .rotation = .left,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+    };
+    const settings = d.Settings{ .contrast = 45, .whites = 25, .vibrance = 50 };
+    const options = raw.Settings{ .develop = &settings, .exposure_ev = 0.75 };
+    const rect = region.Rect{ .width = w, .height = h };
+    const full = try allocator.alloc(sdr.Linear, w * h);
+    defer allocator.free(full);
+    const grid = try allocator.alloc(sdr.Linear, 64 * 64);
+    defer allocator.free(grid);
+    for ([_][]sdr.Linear{ full, grid }, 0..) |pixels, i| {
+        var picture = try nativePicture(&frame, rect, h, std.mem.sliceAsBytes(pixels));
+        defer sg_metal_release(picture.metal);
+        var plan = Plan{ .native = true };
+        try picture.colour(&plan, options, settings, 1, false);
+        if (i == 0) {
+            try colourBands(&picture, &plan, null, null);
+        } else {
+            plan.passes[0].noiseGrid();
+            var seconds: f64 = 0;
+            try picture.submit(&plan, &seconds, null);
+        }
+    }
+    for (0..64) |j| for (0..64) |i| {
+        const x = (i | 1) * (w - 1) / 64 + i % 2;
+        const y = (j | 1) * (h - 1) / 64 + j % 2;
+        try std.testing.expectEqual(full[y * w + x], grid[j * 64 + i]);
+    };
 }

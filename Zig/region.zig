@@ -832,20 +832,32 @@ test "native export delivers rotated bands up to Stop and keeps the final short 
         .{ .contrast = 45 },
         .{ .contrast = 45, .sharpen = 90, .radius = 0.5 },
         .{ .contrast = 45, .sharpen = 90, .radius = 3 },
+        .{ .contrast = 45, .luminance = 75 },
+        .{ .contrast = 45, .luminance = 75, .sharpen = 90, .radius = 0.5 },
+        .{ .contrast = 45, .luminance = 75, .sharpen = 90, .radius = 3 },
     }) |edits| {
         Stop.polls = 0;
         @memset(full, @splat(0));
         var options = raw.Settings{ .develop = &edits, .exposure_ev = 0.75, .cancelled = Stop.ask };
         try std.testing.expectEqual(9, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
-        try std.testing.expectEqual(65535, full[256 * w - 1][3]);
-        try std.testing.expectEqual(0, full[256 * w][3]);
+        const rows: usize = if (edits.luminance == 0) 256 else 64;
+        try std.testing.expectEqual(65535, full[rows * w - 1][3]);
+        try std.testing.expectEqual(0, full[rows * w][3]);
         options.cancelled = null;
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
-        for ([_]usize{ 255, 511, 767, 1023 }) |y| {
+        for ([_]usize{ rows - 1, 255, 511, 767, 1023 }) |y| {
             var tile: [2 * 31]Pixel = undefined;
             const rect = Rect{ .x = w - 31, .y = y, .width = 31, .height = 2 };
             try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, &tile, null, null));
-            for (0..2) |j| try std.testing.expectEqualSlices(Pixel, tile[j * 31 ..][0..31], full[(y + j) * w + rect.x ..][0..31]);
+            for (0..2) |j| {
+                const expected = tile[j * 31 ..][0..31];
+                const actual = full[(y + j) * w + rect.x ..][0..31];
+                if (edits.luminance == 0) {
+                    try std.testing.expectEqualSlices(Pixel, expected, actual);
+                } else for (expected, actual) |a, b| {
+                    for (a, b) |x, z| try std.testing.expect(@max(x, z) - @min(x, z) <= 5);
+                }
+            }
         }
     }
 }

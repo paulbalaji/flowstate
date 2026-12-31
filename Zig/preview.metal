@@ -587,12 +587,16 @@ float3 nativeColour(float3 codes, device const Tables &t, float gain, uint index
     return v;
 }
 
+uint2 noiseSample(uint2 pos, uint2 last) {
+    return ((pos | 1u) * last) / 64 + (pos & 1u);
+}
+
 kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
                           device const Tables &t [[buffer(4)]], constant NativeProfile &p [[buffer(5)]],
                           device const Selection *masks [[buffer(6)]],
                           uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
     uint2 q = pos;
-    if (p.gridWidth) q = ((pos | 1u) * uint2(p.gridWidth, p.gridHeight)) / 64 + (pos & 1u);
+    if (p.gridWidth) q = noiseSample(pos, uint2(p.gridWidth, p.gridHeight));
     uint index = p.first + int(q.x) * p.dx + int(q.y) * p.dy;
     float3 codes = float3(src[index]);
     float gain = 1;
@@ -667,6 +671,11 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
     uint2 samplePosition = pos;
     // Only the pixels that sceneRows reads.
     if (features & (1u << 19)) pos = min(uint2(p.width, p.count / p.width) - 1, p.spacing / 2) + pos * p.spacing;
+    // Native noise samples the same 32 × 32 diagonal pairs as the
+    // whole image. Pack their four pixels together before measuring.
+    if (features & (1u << 20)) {
+        pos = noiseSample(pos, uint2(p.width, p.count / p.width) - 1);
+    }
     uint i = pos.y * p.width + pos.x;
     float3 v;
     if (features & (1u << 25)) {
@@ -761,6 +770,7 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
                 v[c] = x * (1 + k) / (1 + x * k);
             }
         }
+    if (features & (1u << 20)) i = samplePosition.y * 64 + samplePosition.x;
     if (canvas)
         target.write(float4(encode(v, t)) / 65535.f, pos);
     else if (features & 1)
@@ -1114,6 +1124,7 @@ template <class Field, class T> struct FieldSum {
     }
 };
 
+constant bool encodeWindow = (features & 16) != 0;
 constant bool textureWindow = features == 0 || features == 8;
 uint windowRow(uint y) { return features == 8 ? y & 255u : y; }
 
@@ -1135,7 +1146,7 @@ void horizontal(device packed_float3 *rgb, device Field *rows, thread const Wind
 
 template <class Field, class S>
 void vertical(device RGB *dst, device packed_float3 *rgb, device Field *rows, thread const Window &p, uint2 pos,
-              device const Selection *masks) {
+              device const Selection *masks, device const Tables &t, uint first) {
     uint y = pos.y * 8;
     S sum;
     int r = int(p.radius);
@@ -1161,7 +1172,9 @@ void vertical(device RGB *dst, device packed_float3 *rgb, device Field *rows, th
                 local.detail = sigma * sigma;
             }
         }
-        dst[i] = skip ? float3(rgb[i]) : sum.mean(a, b, p).adjust(rgb[i], local);
+        float3 v = skip ? float3(rgb[i]) : sum.mean(a, b, p).adjust(rgb[i], local);
+        if (encodeWindow) ((device ushort4 *)dst)[first * p.width + i] = encode(v, t);
+        else dst[i] = v;
         sum.remove(b);
     }
 }
@@ -1189,13 +1202,22 @@ kernel void applyWindow(device const RGB *src [[buffer(0)]], device const float 
     }
 }
 
+// A noise sample can describe many bands. The working dimensions
+// belong to this pass, including the shorter band at the bottom.
+Window windowParameters(device const Window *noise, constant Window &fixed) {
+    if (features == 1) return noise[0];
+    if ((features & 4) == 0) return fixed;
+    Window p = noise[1];
+    p.width = fixed.width;
+    p.height = fixed.height;
+    return p;
+}
+
 kernel void across(device packed_float3 *rgb [[buffer(0)]], device void *rows [[buffer(1)]],
                    device const Window *noise [[buffer(3)]], constant Window &fixed [[buffer(5)]],
                    constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
     pos += origin;
-    Window p = fixed;
-    if (features == 1) p = noise[0];
-    else if (features == 4) p = noise[1];
+    Window p = windowParameters(noise, fixed);
     if (textureWindow)
         horizontal<Texture, TextureSum>(rgb, (device Texture *)rows, p, pos);
     else if (features == 1)
@@ -1205,17 +1227,15 @@ kernel void across(device packed_float3 *rgb [[buffer(0)]], device void *rows [[
 }
 kernel void down(device RGB *dst [[buffer(2)]], device packed_float3 *rgb [[buffer(0)]],
                  device void *rows [[buffer(1)]], device const Window *noise [[buffer(3)]],
-                 constant Window &fixed [[buffer(5)]], device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
-    pos += origin;
-    Window p = fixed;
-    if (features == 1) p = noise[0];
-    else if (features == 4) p = noise[1];
+                 device const Tables &t [[buffer(4)]], constant Window &fixed [[buffer(5)]], device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
+    pos += encodeWindow ? uint2(0, origin.y) : origin;
+    Window p = windowParameters(noise, fixed);
     if (textureWindow)
-        vertical<Texture, TextureSum>(features == 8 ? rgb : dst, rgb, (device Texture *)rows, p, pos, masks);
+        vertical<Texture, TextureSum>(features == 8 ? rgb : dst, rgb, (device Texture *)rows, p, pos, masks, t, origin.x);
     else if (features == 1)
-        vertical<Residual, ResidualSum>(dst, rgb, (device Residual *)rows, p, pos, masks);
+        vertical<Residual, ResidualSum>(dst, rgb, (device Residual *)rows, p, pos, masks, t, origin.x);
     else
-        vertical<Moments, FieldSum<Moments, float2>>(dst, rgb, (device Moments *)rows, p, pos, masks);
+        vertical<Moments, FieldSum<Moments, float2>>(dst, rgb, (device Moments *)rows, p, pos, masks, t, origin.x);
 }
 
 struct Sharp {
