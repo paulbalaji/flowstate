@@ -4,7 +4,7 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T13:13:00Z</updated>
+  <updated>2026-12-31T13:35:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
     <title>0.15.0 Release Notes</title>
@@ -13,6 +13,14 @@
     <published>2026-12-31T11:54:19Z</published>
     <updated>2026-12-31T11:54:19Z</updated>
     <summary>RAW exports finish sooner and use less memory, especially with masks and effects.</summary>
+  </entry>
+  <entry>
+    <title>A hundred JPEGs, and the Mac had nothing to do</title>
+    <link href="https://flowstate.rocks/blog/a-hundred-jpegs-and-nothing-to-do/"/>
+    <id>https://flowstate.rocks/blog/a-hundred-jpegs-and-nothing-to-do/</id>
+    <published>2026-12-31T07:45:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>Our eager JPEG checks appeared to take turns. Asking lazily lets Grid check several JPEGs at once.</summary>
   </entry>
   <entry>
     <title>0.14.0 Release Notes</title>
@@ -55,6 +63,14 @@
     <summary>Masks leave the photo clear. One tick imports a RAW and its JPEG.</summary>
   </entry>
   <entry>
+    <title>A small mask stood in the way of every large photo</title>
+    <link href="https://flowstate.rocks/blog/a-small-mask-in-the-way/"/>
+    <id>https://flowstate.rocks/blog/a-small-mask-in-the-way/</id>
+    <published>2026-12-30T16:34:00Z</published>
+    <updated>2026-12-31T13:35:00Z</updated>
+    <summary>A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone.</summary>
+  </entry>
+  <entry>
     <title>0.11.2 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-11-2/"/>
     <id>https://flowstate.rocks/blog/0-11-2/</id>
@@ -69,6 +85,14 @@
     <published>2026-12-30T12:38:03Z</published>
     <updated>2026-12-30T12:38:03Z</updated>
     <summary>A fix for a rare crash in Shell and Glow.</summary>
+  </entry>
+  <entry>
+    <title>We allowed eight unsaved changes. One of them was 500 photos</title>
+    <link href="https://flowstate.rocks/blog/eight-unsaved-changes/"/>
+    <id>https://flowstate.rocks/blog/eight-unsaved-changes/</id>
+    <published>2026-12-30T12:30:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?</summary>
   </entry>
   <entry>
     <title>The camera clock we refused to correct</title>
@@ -95,12 +119,36 @@
     <summary>Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.</summary>
   </entry>
   <entry>
+    <title>We checked the memory of small Macs and forgot their speed</title>
+    <link href="https://flowstate.rocks/blog/we-forgot-their-speed/"/>
+    <id>https://flowstate.rocks/blog/we-forgot-their-speed/</id>
+    <published>2026-12-29T06:36:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>A Colour Noise step took three times as long when we applied the limits for 8 GB.</summary>
+  </entry>
+  <entry>
     <title>Quit brought back the old crop</title>
     <link href="https://flowstate.rocks/blog/quit-brought-back-the-old-crop/"/>
     <id>https://flowstate.rocks/blog/quit-brought-back-the-old-crop/</id>
     <published>2026-12-29T06:22:00Z</published>
     <updated>2026-12-31T13:13:00Z</updated>
     <summary>A retry queue that keeps the edit but not what happened since will write an old value over a new one.</summary>
+  </entry>
+  <entry>
+    <title>We asked the keyboard too late</title>
+    <link href="https://flowstate.rocks/blog/we-asked-the-keyboard-too-late/"/>
+    <id>https://flowstate.rocks/blog/we-asked-the-keyboard-too-late/</id>
+    <published>2026-12-29T06:08:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>A click carries the modifier keys that were down when it happened. We read the keyboard instead, later.</summary>
+  </entry>
+  <entry>
+    <title>“24 photos exported”. It hadn’t written one</title>
+    <link href="https://flowstate.rocks/blog/24-photos-exported/"/>
+    <id>https://flowstate.rocks/blog/24-photos-exported/</id>
+    <published>2026-12-29T05:40:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>A success message kept for later was shown as the answer to a new export. The folder said otherwise.</summary>
   </entry>
   <entry>
     <title>0.9.0 Release Notes</title>
@@ -111,6 +159,14 @@
     <summary>Four views in one bar, a project for every shoot, and JPEGs with full colour detail.</summary>
   </entry>
   <entry>
+    <title>We resumed a continuation while holding a lock</title>
+    <link href="https://flowstate.rocks/blog/two-locks/"/>
+    <id>https://flowstate.rocks/blog/two-locks/</id>
+    <published>2026-12-28T21:05:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>Cancelling a Swift task and waking it took two locks in opposite orders, and 0.8.0 could freeze for good.</summary>
+  </entry>
+  <entry>
     <title>0.8.1 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-8-1/"/>
     <id>https://flowstate.rocks/blog/0-8-1/</id>
@@ -119,12 +175,44 @@
     <summary>A fix for a freeze while photos load. Update if you use 0.8.0. 0.8.1 uses the same projects, so you can go back.</summary>
   </entry>
   <entry>
+    <title>What we kept just outside the frame</title>
+    <link href="https://flowstate.rocks/blog/moving-around-at-100/"/>
+    <id>https://flowstate.rocks/blog/moving-around-at-100/</id>
+    <published>2026-12-28T20:28:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>A move at 100% developed all 60 megapixels again. Keeping a quarter helped, but a slider got slower.</summary>
+  </entry>
+  <entry>
+    <title>One star, 100 megabytes</title>
+    <link href="https://flowstate.rocks/blog/one-star-100-megabytes/"/>
+    <id>https://flowstate.rocks/blog/one-star-100-megabytes/</id>
+    <published>2026-12-28T20:21:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>A rating changed one record and copied 50,000. Sharing the records halved the time for a rating key.</summary>
+  </entry>
+  <entry>
     <title>0.8.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-8-0/"/>
     <id>https://flowstate.rocks/blog/0-8-0/</id>
     <published>2026-12-28T20:16:41Z</published>
     <updated>2026-12-28T20:16:41Z</updated>
     <summary>Open, zoom, edit and export with far less waiting. Your photos look the same. You can go back to 0.7.0 whenever you like.</summary>
+  </entry>
+  <entry>
+    <title>We built the grid again, and threw it away</title>
+    <link href="https://flowstate.rocks/blog/we-built-the-grid-again/"/>
+    <id>https://flowstate.rocks/blog/we-built-the-grid-again/</id>
+    <published>2026-12-28T13:20:00Z</published>
+    <updated>2026-12-31T13:35:00Z</updated>
+    <summary>An AppKit grid was 1.24 ms faster per arrow key. The SwiftUI one varied by 3.72 ms between its own runs.</summary>
+  </entry>
+  <entry>
+    <title>128 checks passed. Then we clicked for real</title>
+    <link href="https://flowstate.rocks/blog/128-checks-passed-then-we-clicked/"/>
+    <id>https://flowstate.rocks/blog/128-checks-passed-then-we-clicked/</id>
+    <published>2026-12-28T08:16:00Z</published>
+    <updated>2026-12-31T13:35:00Z</updated>
+    <summary>Our checks read what was rendered. A covered window never presents it, and the photo went blank.</summary>
   </entry>
   <entry>
     <title>0.7.0 Release Notes</title>
@@ -173,6 +261,14 @@
     <published>2026-12-27T16:55:34Z</published>
     <updated>2026-12-27T16:55:34Z</updated>
     <summary>Masks, Heal and Glow, and import for Lightroom Classic catalogues. Straighten buildings with Auto or your own guides, and check your crops before you update.</summary>
+  </entry>
+  <entry>
+    <title>Film grain with a weave in it</title>
+    <link href="https://flowstate.rocks/blog/film-grain-with-a-weave-in-it/"/>
+    <id>https://flowstate.rocks/blog/film-grain-with-a-weave-in-it/</id>
+    <published>2026-12-27T12:34:00Z</published>
+    <updated>2026-12-31T13:34:00Z</updated>
+    <summary>We cancelled grain along rows and columns. That left positive weights in the corners.</summary>
   </entry>
   <entry>
     <title>0.4.0 Release Notes</title>

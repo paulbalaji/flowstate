@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Cancelling a Swift task and waking it took two locks in opposite orders, and 0.8.0 could freeze for good.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T21:05:00Z">
+  <meta property="article:modified_time" content="2026-12-31T13:34:00Z">
+  <meta property="article:section" content="How we test">
+  <meta property="article:tag" content="0.8.1">
+  <meta property="og:url" content="https://flowstate.rocks/blog/two-locks/">
+  <meta property="og:title" content="We resumed a continuation while holding a lock · flowstate">
+  <meta property="og:description" content="Cancelling a Swift task and waking it took two locks in opposite orders, and 0.8.0 could freeze for good.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/two-locks/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="We resumed a continuation while holding a lock, How we test. Cancelling a Swift task and waking it took two locks in opposite orders, and 0.8.0 could freeze for good. Two threads. Cancel holds the task’s lock and wants the budget lock. Release holds the budget lock and wants the task’s lock.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Cancelling a Swift task and waking it took two locks in opposite orders, and 0.8.0 could freeze for good.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>We resumed a continuation while holding a lock · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/two-locks/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <article class="story">
+      <div class="topic">
+        <p class="when"><a href="/blog/#tests">How we test</a> <span><time datetime="2026-12-28T21:05:00Z">28 December 2026</time>, after <a href="/blog/0-8-1/">0.8.1</a></span></p>
+        <h1>We resumed a continuation while holding a lock</h1>
+        <p class="line">Cancelling a Swift task and waking it took two locks in opposite orders, and 0.8.0 could freeze for good.</p>
+      </div>
+      <!-- story -->
+<p>We’d checked whether flowstate gave back every slot it took to open a photo. We hadn’t asked which locks it took to give one back. In 0.8.0, finishing one photo while cancelling another could freeze the window.</p>
+<p>Thumbnails, exports and previews all ask the same queue for a slot. How many we allow depends on processor cores, memory, heat and Low Power Mode. If we can’t open a photo yet, we park the request as a <code>CheckedContinuation</code>, a handle that lets us resume a suspended <code>async</code> function. One <code>OSAllocatedUnfairLock</code> protects that list. We’ll call it the budget lock.</p>
+<h2>Where’s the second lock?</h2>
+<figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="65-109" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Grain/PhotoBudget.swift#L65-L109">Sources/Grain/PhotoBudget.swift</a> <span>Lines 65 to 109</span></p><!-- /drawn -->
+<pre tabindex="0"><code>private mutating func admit() {
+    …
+    while running &lt; slots, let next = waiting.first {
+        …
+        running += 1
+        reserved += next.bytes
+<mark>        waiting.removeFirst().turn.resume(returning: true)</mark>
+    }
+}
+…
+} onCancel: {
+<mark>    shared.withLock { queue in</mark>
+        guard let i = queue.waiting.firstIndex(where: { $0.id == id }) else { return }
+        queue.waiting.remove(at: i).turn.resume(returning: false)
+        queue.admit()
+    }
+}</code></pre>
+<figcaption>0.8.0. <code>admit()</code> is only ever called inside <code>shared.withLock</code>, so the first marked line wakes a task while the budget lock is held. The second marked line takes the budget lock inside a cancellation handler.</figcaption>
+</figure>
+<p>There’s only one lock visible here. The other one showed up in Swift’s runtime. In the cancellation stack below, <code>swift_task_cancel</code> was inside <code>withStatusRecordLock</code> when it called our handler. In Swift 6.2 you can see the <a href="https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/Concurrency/TaskStatus.cpp#L908-L916">loop under the lock</a> and the <a href="https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/Concurrency/TaskStatus.cpp#L846-L851">call to the cancellation handler</a>. So <code>onCancel</code> was asking for the budget lock with the task’s lock already held.</p>
+<p>Now finish a photo on another thread. With the budget lock held, <code>admit()</code> picks the next request and calls <code>resume</code>. Apple <a href="https://developer.apple.com/documentation/swift/withtaskcancellationhandler%28operation%3Aoncancel%3A%29">warns that resuming a continuation can take the same locks</a>. In the freeze we reproduced, that call went into <code>withStatusRecordLock</code>. If we’re waking the very task we’re cancelling, each thread is waiting for the lock the other holds. Every subsequent request for a slot queues up behind them.</p>
+<figure class="own" id="locks">
+  <style>
+  #locks [hidden] { display: none !important }
+  #locks .lk-pick { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: 0 0 1rem; padding: 0; border: 0 }
+  #locks .lk-pick label { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; color: var(--bright); cursor: pointer }
+  #locks .lk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem }
+  #locks .lk-col { margin: 0; padding: .75rem; border: 1px solid var(--line) }
+  #locks .lk-col p { margin: 0 0 .5rem; font-size: .8125rem; min-height: 5.2em }
+  #locks .lk-col p.lk-head { color: var(--bright); font-size: 1rem; font-weight: 600; min-height: 0 }
+  #locks ol { margin: 0; padding: 0; list-style: none; display: grid; gap: .375rem; counter-reset: lk }
+  #locks li::before { counter-increment: lk; content: counter(lk) " "; font-weight: 600 }
+  #locks li { padding: .5rem .5rem .5rem .625rem; border-left: 3px solid var(--line); font-size: .875rem; min-height: 3.6em }
+  #locks li code { display: block; font-size: .75rem; overflow-wrap: anywhere }
+  #locks li.done { color: var(--bright); border-left-color: var(--bright) }
+  #locks li.next { outline: 1px solid var(--bright); outline-offset: -1px }
+  #locks li.stuck { outline: 1px solid var(--red); outline-offset: -1px; border-left-color: var(--red); color: var(--bright) }
+  #locks .lk-held { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: 1rem }
+  #locks .lk-held p { margin: 0; padding: .5rem .75rem; border: 1px solid var(--line); font-size: .875rem; min-height: 3.4em }
+  #locks .lk-held b { display: block; color: var(--bright); font-weight: 600 }
+  #locks .lk-go { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; margin-top: 1rem }
+  #locks .lk-go[hidden] { display: none }
+  #locks button { min-height: 2.75rem; padding: .5rem .75rem; font: inherit; font-weight: 600; cursor: pointer }
+  #locks button[aria-disabled=true] { opacity: .6; cursor: default }
+  #locks .lk-say { margin: 1rem 0 0; min-height: 5.5em; color: var(--bright) }
+  #locks .lk-say.frozen { color: var(--red) }
+  #locks .lk-again { margin-top: .25rem }
+  #locks.live .lk-static { display: none }
+  #locks .lk-static { margin-top: 1rem }
+  #locks .lk-static th, #locks .lk-static td { text-align: left; vertical-align: top; padding: .375rem .75rem .375rem 0; font-size: .875rem }
+  @media (max-width: 40rem) {
+    #locks .lk-grid, #locks .lk-held, #locks .lk-go { gap: .5rem }
+    #locks .lk-col { padding: .5rem }
+    #locks .lk-col p { min-height: 7.8em }
+    #locks li { padding: .375rem .25rem .375rem .5rem; min-height: 6.6em }
+    #locks li code { font-size: .6875rem }
+    #locks button { min-height: 4rem }
+    #locks .lk-held p { padding: .5rem; min-height: 4.8em }
+    #locks .lk-say { min-height: 11.5em }
+  }
+  </style>
+  <fieldset class="lk-pick" hidden>
+    <label><input type="radio" name="lk-version" value="old" checked> 0.8.0</label>
+    <label><input type="radio" name="lk-version" value="new"> 0.8.1</label>
+  </fieldset>
+  <div class="lk-grid">
+    <div class="lk-col">
+      <p class="lk-head">Cancel</p>
+      <p>The main thread. A thumbnail scrolled out of sight and SwiftUI cancels its task.</p>
+      <ol data-thread="cancel">
+        <li>Take the task’s lock <code>swift_task_cancel</code></li>
+        <li>Take the budget lock <code>onCancel, shared.withLock</code></li>
+        <li>Drop the budget lock</li>
+        <li>Drop the task’s lock</li>
+      </ol>
+    </div>
+    <div class="lk-col">
+      <p class="lk-head">Release</p>
+      <p>A worker thread. A photo is done and its slot goes to the next request.</p>
+      <ol data-thread="release">
+        <li>Take the budget lock <code>shared.withLock</code></li>
+        <li>Take the task’s lock <code>admit(), turn.resume</code></li>
+        <li>Drop the task’s lock</li>
+        <li>Drop the budget lock</li>
+      </ol>
+    </div>
+  </div>
+  <div class="lk-held" hidden>
+    <p><b>The task’s lock</b><span data-lock="task">free</span></p>
+    <p><b>The budget lock</b><span data-lock="budget">free</span></p>
+  </div>
+  <div class="lk-go" hidden>
+    <button type="button" data-go="cancel">Cancel goes next</button>
+    <button type="button" data-go="release">Release goes next</button>
+  </div>
+  <p class="lk-say" role="status" hidden></p>
+  <p class="lk-again" hidden><button type="button" data-go="again">Start again</button></p>
+  <table class="lk-static">
+    <thead><tr><th>Order in 0.8.0</th><th>What happens</th></tr></thead>
+    <tbody>
+      <tr><td>Cancel 1, Cancel 2, then Release</td><td>Finishes. The request is taken off the list before Release looks.</td></tr>
+      <tr><td>Release 1, Release 2, then Cancel</td><td>Finishes. Release has the task’s lock. Cancel has to wait.</td></tr>
+      <tr><td>Cancel 1, Release 1</td><td>Frozen. Cancel waits for the budget lock, Release for the task’s lock.</td></tr>
+      <tr><td>Release 1, Cancel 1</td><td>Frozen in the same way.</td></tr>
+    </tbody>
+  </table>
+  <figcaption>Each thread takes its locks in the order of the code above. You decide which thread runs its next step. A thread that asks for a held lock has to wait. In 0.8.1, Release drops the budget lock before it wakes anybody. This is a model of the order of the four lock operations, not the Swift runtime, and both threads start out after the same task. If Cancel gets the budget lock first, Release has no reason to take that task’s lock.</figcaption>
+  <script>
+    {
+      const figure = document.getElementById('locks')
+      const names = { cancel: 'Cancel', release: 'Release' }
+      const locks = { task: 'the task’s lock', budget: 'the budget lock' }
+      // The order in which PhotoBudget.swift takes and drops the two locks, at v0.8.0 and at d238e475.
+      const cancel = [['take', 'task'], ['take', 'budget'], ['drop', 'budget'], ['drop', 'task']]
+      const orders = {
+        old: { cancel, release: [['take', 'budget'], ['take', 'task'], ['drop', 'task'], ['drop', 'budget']] },
+        new: { cancel, release: [['take', 'budget'], ['drop', 'budget'], ['take', 'task'], ['drop', 'task']] },
+      }
+      const texts = {
+        old: ['Take the budget lock <code>shared.withLock</code>', 'Take the task’s lock <code>admit(), turn.resume</code>', 'Drop the task’s lock', 'Drop the budget lock'],
+        new: ['Take the budget lock <code>update, shared.withLock</code>', 'Drop the budget lock <code>admit() returns who is ready</code>', 'Take the task’s lock <code>turn.resume</code>', 'Drop the task’s lock'],
+      }
+      const lists = { cancel: figure.querySelector('[data-thread=cancel]'), release: figure.querySelector('[data-thread=release]') }
+      const buttons = { cancel: figure.querySelector('[data-go=cancel]'), release: figure.querySelector('[data-go=release]') }
+      const say = figure.querySelector('.lk-say')
+      let version, at, held, first
+      const other = who => who === 'cancel' ? 'release' : 'cancel'
+      const steps = who => who === 'release' && first === 'cancel'
+        ? [['take', 'budget'], ['drop', 'budget']]
+        : orders[version][who]
+      const waits = who => {
+        const step = steps(who)[at[who]]
+        return step && step[0] === 'take' && held[step[1]] === other(who) ? step[1] : null
+      }
+      const draw = () => {
+        const frozen = waits('cancel') && waits('release')
+        const over = at.cancel === 4 && at.release === steps("release").length
+        for (const who of ['cancel', 'release']) {
+          const items = lists[who].children
+          if (who === 'release' && first === 'cancel') items[1].textContent = 'Drop the budget lock. The request is gone.'
+          for (let i = 0; i < 4; i++) {
+            items[i].hidden = i >= steps(who).length
+            items[i].className = i < at[who] ? 'done' : i > at[who] ? '' : waits(who) ? 'stuck' : 'next'
+            if (!items[i].hidden && i === at[who]) items[i].setAttribute('aria-current', 'step')
+            else items[i].removeAttribute('aria-current')
+          }
+          const off = frozen || at[who] === steps(who).length
+          buttons[who].setAttribute('aria-disabled', off || waits(who) ? 'true' : 'false')
+          buttons[who].textContent = at[who] === steps(who).length ? names[who] + ' is done' : waits(who) ? names[who] + ' is waiting' : names[who] + ' goes next'
+        }
+        for (const lock of ['task', 'budget']) {
+          figure.querySelector('[data-lock=' + lock + ']').textContent = held[lock] ? 'held by ' + names[held[lock]] : 'free'
+        }
+        say.classList.toggle('frozen', !!frozen)
+        if (frozen) {
+          say.textContent = 'Frozen. Cancel holds the task’s lock and waits for the budget lock. Release holds the budget lock and waits for the task’s lock. Neither can take another step, and Cancel is the main thread.'
+        } else if (over) {
+          say.textContent = 'Both finished. ' + (first === 'cancel'
+            ? 'Cancel got the budget lock first and took the request off the list, so Release skips that task.'
+            : 'Release got there first. It hands over the slot. If the task sees the cancellation on waking it can give the slot back.')
+            + (version === 'new' ? ' Try every order: in 0.8.1 Release never waits for the task’s lock while holding the budget lock.' : ' Now let each thread take one step before the other takes its second.')
+        } else if (waits('cancel') || waits('release')) {
+          const who = waits('cancel') ? 'cancel' : 'release'
+          say.textContent = names[who] + ' waits for ' + locks[waits(who)] + '. ' + names[other(who)] + ' can still go on.'
+        } else {
+          say.textContent = at.cancel + at.release === 0 ? 'Nobody has started. Choose who takes the first step.' : 'Choose who takes the next step.'
+        }
+      }
+      const start = () => {
+        version = figure.querySelector('[name=lk-version]:checked').value
+        at = { cancel: 0, release: 0 }
+        held = { task: null, budget: null }
+        first = null
+        texts[version].forEach((text, i) => { lists.release.children[i].innerHTML = text })
+        draw()
+      }
+      const go = who => {
+        const step = steps(who)[at[who]]
+        if (!step || waits(who) || (waits('cancel') && waits('release'))) return
+        held[step[1]] = step[0] === 'take' ? who : null
+        if (step[0] === 'take' && step[1] === 'budget' && !first) first = who
+        at[who]++
+        draw()
+      }
+      for (const who of ['cancel', 'release']) buttons[who].addEventListener('click', () => go(who))
+      figure.querySelector('[data-go=again]').addEventListener('click', start)
+      for (const radio of figure.querySelectorAll('[name=lk-version]')) radio.addEventListener('change', start)
+      for (const part of figure.querySelectorAll('[hidden]')) part.hidden = false
+      figure.classList.add('live')
+      start()
+    }
+  </script>
+</figure>
+<h2>Which thread had the budget lock?</h2>
+<p>We shipped 0.8.0 at 20:16 UTC on 28 December. At 20:29 the next work was in CI on GitHub’s <code>macos-26-arm64</code> image when an unrelated check stopped. If the main thread hasn’t moved for 60 seconds our checks print its stack and abort.</p>
+<figure class="code">
+<pre tabindex="0"><code>FAIL … The main thread has been stuck for 60 s, here:
+3   _os_unfair_lock_lock_slow
+<mark>4   closure #3 in static Grain.PhotoBudget.start(_:bytes:memory:)</mark>
+5   function_ref&lt;…&gt;::callback_fn&lt;swift_task_cancelImpl(AsyncTask*)::$_0&gt;
+<mark>6   withStatusRecordLock(AsyncTask*, ActiveTaskStatus, …)</mark>
+7   swift_task_cancelImpl(AsyncTask*)
+8   closure #2 in SwiftUI._TaskValueModifier.InnerModifier.body(content:)
+…
+15  __CFRUNLOOP_IS_CALLING_OUT_TO_AN_OBSERVER_CALLBACK_FUNCTION__</code></pre>
+<figcaption>Frames 3 to 8 and 15 of the main thread, from the log of that run. Addresses are left out, and the names are demangled and cut short. Read upwards: SwiftUI cancels a view’s task, the runtime takes the task’s lock, our handler waits for the budget lock.</figcaption>
+</figure>
+<p>That gives us the Cancel column. SwiftUI was cancelling a task on the main thread, which is how a queue for opening photos could freeze the window. Where was the thread holding the budget lock? CI didn’t say. We put <code>PhotoBudget</code> from 0.8.0 in a small program and ran it until it froze. One thread was in <code>admit()</code>, inside <code>UnsafeContinuation.resume</code>, inside <code>withStatusRecordLock</code>. The others were waiting for the budget lock in <code>_os_unfair_lock_lock_slow</code>. We kept notes on the frames and deleted the program, so we can’t show that second listing.</p>
+<h2>Which part needs the budget lock?</h2>
+<figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="59-117" data-commit="d238e47531f0950a22b600bf0298358694385f6d">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d238e47531f0950a22b600bf0298358694385f6d/Sources/Grain/PhotoBudget.swift#L59-L117">Sources/Grain/PhotoBudget.swift</a> <span>Lines 59 to 117</span></p><!-- /drawn -->
+<pre tabindex="0"><code><i>// Cancellation takes the Swift task lock before ours. Resuming a task</i>
+<i>// can take its lock, so always release ours before waking any waiter.</i>
+private static func update&lt;T: Sendable&gt;(_ change: @Sendable (inout PhotoBudget) -&gt; T) -&gt; T {
+    let (result, ready) = shared.withLock { queue in
+        let result = change(&amp;queue)
+        return (result, queue.admit())
+    }
+<mark>    for request in ready { request.turn.resume(returning: true) }</mark>
+    return result
+}
+…
+} onCancel: {
+    let cancelled = update { queue -&gt; Request? in
+        guard let i = queue.waiting.firstIndex(where: { $0.id == id }) else { return nil }
+        return queue.waiting.remove(at: i)
+    }
+<mark>    cancelled?.turn.resume(returning: false)</mark>
+}</code></pre>
+<figcaption>0.8.1. <code>admit()</code> now returns the requests it let in, and every caller goes through <code>update</code>, which wakes them after the closure has returned and the lock is free.</figcaption>
+</figure>
+<p>We still need it to decide who gets a slot, by kind of work and then arrival. Either <code>admit()</code> or <code>onCancel</code> takes the request off the list, exactly once. Whoever took it off is responsible for resuming it. By then we can let go of the lock. We moved the wake out everywhere, including when we queue, cancel or release a slot and when memory pressure, heat or Low Power Mode changes.</p>
+<p>Could two cancellation handlers now deadlock waking each other’s tasks? Each would have to take the other’s request out of the queue before the other handler got to it. Both changes happen under the same budget lock, so one has to come first.</p>
+<h2>How did we get through 300 rounds?</h2>
+<p>The small program ran rounds with 16 requests competing to hold slots and 64 waiting across thumbnails, exports and the photo on screen. A second thread cancelled half the waiters while slots were being returned. We changed memory pressure every fourth round. On a 48 GiB Mac with seven slots, 0.8.0 got through 300 rounds. Both attempts at 3,000 froze. With the fix both 3,000-round runs finished in 27 seconds each. We don’t know which round froze or how often it would happen.</p>
+<p>Both threads have to pick the same task. Cancel has to get its lock while Release holds the budget lock and still needs the task’s lock. Our 0.8.0 check couldn’t hit that overlap.</p>
+<figure class="code" data-file="Sources/Checks/PhotoBudgetChecks.swift" data-lines="21-28" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Checks/PhotoBudgetChecks.swift#L21-L28">Sources/Checks/PhotoBudgetChecks.swift</a> <span>Lines 21 to 28</span></p><!-- /drawn -->
+<pre tabindex="0"><code>let batch = Task {
+    let release = await viewer.startPhoto(photo, .batch)
+    defer { release() }
+    started = !Task.isCancelled
+    returned = true
+}
+<mark>try await Task.sleep(for: .milliseconds(30))</mark>
+batch.cancel()</code></pre>
+<figcaption>The cancellation check in 0.8.0: one task, cancelled after a 30 ms sleep with the screen slot held. Nothing gives a slot back while it runs.</figcaption>
+</figure>
+<p>It checks that a cancelled request leaves the queue. The review of <code>PhotoBudget.swift</code> checked whether we gave the slot back. Both can be true right up to the point where we call <code>resume</code>.</p>
+<p>In 0.8.1 we race the two operations 600 times. One screen request holds up 16 thumbnails. After 150 microseconds one task cancels all 16 while we release the screen slot. If that freezes, who fails the test? A separate thread sleeps for a second at a time and counts wake-ups without a completed round. After 20 it prints the failure and calls <code>_exit(1)</code>.</p>
+<h2>What we don’t know</h2>
+<ul>
+  <li>How often 0.8.0 froze in use. We forced the overlap, and nothing measures it on a real shoot.</li>
+  <li>When exactly <code>resume</code> takes the status record lock. We saw it there in a frozen process. We haven’t matched either stack to an exact build of the runtime.</li>
+  <li>Whether another lock can do the same. <code>PhotoBudget</code> was the only place in the app that resumed a continuation while holding a lock; the others resume on their actor or after the lock. But <code>admit()</code> still asks macOS for the thermal state, Low Power Mode and the app’s memory under the budget lock, and the observers for the first two take that lock. We found no cycle there and can’t rule one out.</li>
+</ul>
+      <!-- /story -->
+    </article>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/moving-around-at-100/" rel="prev"><span>Previous</span> <strong>What we kept just outside the frame</strong></a>
+      <a class="next" href="/blog/24-photos-exported/" rel="next"><span>Next</span> <strong>“24 photos exported”. It hadn’t written one</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
