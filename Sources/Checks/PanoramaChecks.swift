@@ -23,8 +23,11 @@ extension Checks {
         let row = CGSize(width: 16_375, height: 3_203), large = CGSize(width: 21_000, height: 8_200)
         try expect(Panorama.tooLarge(row, memory: 8 << 30) == nil, "five photos in a row fit a Mac with 8 GB")
         try expect(Panorama.tooLarge(large, memory: 48 << 30) == nil && Panorama.tooLarge(large, memory: 8 << 30)
-                   == "This panorama would have about 172 megapixels. This Mac can open about 69. Choose fewer photos.",
+                   == "This panorama would have about 173 megapixels. This Mac can open about 66. Choose fewer photos.",
                    "a panorama that this Mac could not open is refused before the merge")
+        try expect(Panorama.tooLarge(CGSize(width: 16_100, height: 4_184), memory: 8 << 30)
+                   == "This panorama would have about 68 megapixels. This Mac can open about 66. Choose fewer photos.",
+                   "a panorama just over the limit doesn’t read as if it fits")
         for memory: UInt64 in [8, 16, 24, 48] {
             let side = min(17_888, (Double(PhotoBudget.limit(memory << 30)) / 36).squareRoot())
             func allows(_ scale: Double) -> Bool { Panorama.tooLarge(CGSize(width: side * scale, height: side * scale), memory: memory << 30) == nil }
