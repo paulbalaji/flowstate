@@ -255,6 +255,7 @@ import SwiftUI
 
     // Give the first RAW the whole queue, then overlap the remaining reads.
     private var openingLimit: Int {
+        if viewer.memory >= 16 << 30, viewer.memory < 24 << 30, !PhotoBudget.idle { return 1 }
         guard staggerRAWs else { return 2 }
         return originals.isEmpty ? 1 : 3
     }

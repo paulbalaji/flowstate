@@ -186,6 +186,8 @@ private let longerChecks = [
             try checkTrackedImport(root)
             return true
         }
+        check("Stop, drive loss and swapped copies agree with the saved photos") { try checkCopyInterruptions(root); return true }
+        check("Copy keeps a rating across card removal and retry") { try checkEarlyCopy(root) }
         check("Stop in the middle of a copy says what it leaves, and the next one uses it") {
             try checkStoppedCopy(root)
             return true
@@ -1647,7 +1649,7 @@ private enum Interruption { case cancel, abandon, move }
     defer { release?() }
     lib.importDraft?.testDrives = [input, out]
     try stage.click("Import 3 photos")
-    try waitFor("Import did not pause: \(stage.state)") { lib.visible.count == (copy ? 2 : 4) && stage.spoken.contains("Stop") || lib.job == nil }
+    try waitFor("Import did not pause: \(stage.state)") { lib.visible.count == (copy ? 2 : 4) && stage.spoken.contains("Stop") && (!copy || lib.status.hasPrefix("Opening")) || lib.job == nil }
     if !copy {
         try stage.sendKey(0, "a", .command)
         try stage.sendKey(23, "5")
@@ -3540,6 +3542,131 @@ private struct LateField: View {
     }
 }
 
+@MainActor private func checkEarlyCopy(_ root: URL) throws -> Bool {
+    let base = root.resolvingSymlinksInPath().appending(path: "Early Copy")
+    let card = base.appending(path: "Card"), primary = base.appending(path: "Primary"), backup = base.appending(path: "Backup")
+    for url in [card, primary, backup] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+    let raw = card.appending(path: "one.dng"), jpeg = try cardPhoto(card.appending(path: "one.jpg"), 1, xmp: true)
+    try greyDNG(6000).write(to: raw)
+    let next = try cardPhoto(card.appending(path: "two.jpg"), 2)
+    let stage = try Stage(base.appending(path: "Project"), photo: cardPhoto(base.appending(path: "existing.jpg"), 0))
+    let lib = stage.lib
+    defer { stage.close() }
+    func copy() {
+        CardImport.$testDrives.withValue([card, primary, backup]) {
+            lib.ingest([raw, jpeg, next], destination: primary, second: backup, photographer: "")
+        }
+    }
+
+    // Stall the next source. Only a complete, checked family can be rated.
+    let resume = DispatchSemaphore(value: 0)
+    let waiting = OSAllocatedUnfairLock(initialState: false)
+    let sidecar = backup.appending(path: "one.xmp")
+    PhotoBudget.asking = { file in
+        if file == next, FileManager.default.fileExists(atPath: sidecar.path) {
+            waiting.withLock { $0 = true }
+            resume.wait()
+        }
+    }
+    defer { PhotoBudget.asking = { _ in }; resume.signal() }
+    copy()
+    try waitFor("Copy never reached the second shot") { waiting.withLock { $0 } || lib.job == nil }
+    lib.importCards = [card]
+    try waitFor("Cannot rate the first checked shot while the card is still copying") { lib.visible.count > 1 || lib.job == nil }
+    let id = PathKey(primary.appending(path: "one.dng").path)
+    guard lib.job != nil, lib.current == id, lib.status.hasPrefix("Copying") else { throw Failure("No selection during Copy") }
+    try stage.sendKey(23, "5")
+    NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: card])
+    try waitFor("Unplugging the card did not stop Copy") { lib.job == nil }
+    PhotoBudget.asking = { _ in }
+    resume.signal()
+    guard try lib.project.savedPhotos().first(where: { $0.id == id })?.rating == 5 else { throw Failure("Card removal lost the rating") }
+    lib.cancelPresentation()
+    copy()
+    try waitFor("Copy retry did not finish") { lib.job == nil }
+    let saved = try lib.project.savedPhotos()
+    guard lib.error == nil, saved.count == 4, saved.filter({ $0.id == id }).map(\.rating) == [5] else {
+        throw Failure("Retry lost or duplicated a rated photo: \(lib.error ?? lib.status)")
+    }
+    return true
+}
+
+/// Pause before each card read, with an unrelated photo between the
+/// two formats of a shot. Compare the report to both folders and SQLite.
+@MainActor private func checkCopyInterruptions(_ root: URL) throws {
+    let manager = FileManager.default
+    let card = root.resolvingSymlinksInPath().appending(path: "Interrupted card")
+    try manager.createDirectory(at: card, withIntermediateDirectories: false)
+    let first = try cardPhoto(card.appending(path: "start.jpg"), 0)
+    let raw = card.appending(path: "one.dng")
+    try greyDNG(6000).write(to: raw)
+    let edit = try cardPhoto(card.appending(path: "one.edit.jpg"), 1)
+    let jpeg = try cardPhoto(card.appending(path: "one.jpg"), 2, xmp: true)
+    let last = try cardPhoto(card.appending(path: "last.jpg"), 3)
+    let files = [first, raw, edit, jpeg, last]
+    let order = [first, raw, edit, jpeg, card.appending(path: "one.xmp"), last]
+    for step in order.indices {
+        let base = root.resolvingSymlinksInPath().appending(path: "Step \(step)")
+        let main = base.appending(path: "First"), spare = base.appending(path: "Second")
+        for drive in [main, spare] { try manager.createDirectory(at: drive, withIntermediateDirectories: true) }
+        let lib = try Library(project: Project.fixture(at: base.appending(path: "Project")))
+        defer { lib.stopMonitoring() }
+        func copy(_ a: URL, _ b: URL) {
+            CardImport.$testDrives.withValue([card, main, spare]) {
+                lib.ingest(files, destination: a, second: b, photographer: "")
+            }
+        }
+        let blocked = OSAllocatedUnfairLock(initialState: false), resume = DispatchSemaphore(value: 0)
+        let previous = step == 0 ? nil : spare.appending(path: order[step - 1].lastPathComponent)
+        PhotoBudget.asking = { file in
+            guard file == order[step] else { return }
+            if let previous, !FileManager.default.fileExists(atPath: previous.path) { return }
+            blocked.withLock { $0 = true }
+            _ = resume.wait(timeout: .now() + 15)
+        }
+        defer { PhotoBudget.asking = { _ in }; resume.signal() }
+        copy(main, spare)
+        let unplug = order[step] == last
+        let expected = step == 0 ? 0 : unplug ? 4 : 1
+        try waitFor("Copy did not pause at \(step)") { blocked.withLock { $0 } && lib.photos.count >= expected || lib.job == nil }
+        guard lib.job != nil, lib.photos.count == expected else { throw Failure("Incomplete shot opened at \(step)") }
+        PhotoBudget.asking = { _ in }
+        let gone = base.appending(path: "Disconnected")
+        if unplug { try manager.moveItem(at: main, to: gone) }
+        else { lib.job?.cancel() }
+        resume.signal()
+        try waitFor("Copy never stopped at \(step)") { lib.job == nil }
+        if unplug { try manager.moveItem(at: gone, to: main) }
+        let saved = try lib.project.savedPhotos()
+        let names = Set(order.prefix(step).map(\.lastPathComponent))
+        guard let report = lib.error, saved.count == expected,
+              try Set(manager.contentsOfDirectory(atPath: main.path)) == names,
+              try Set(manager.contentsOfDirectory(atPath: spare.path)) == (unplug ? Set(order.map(\.lastPathComponent)) : names),
+              unplug ? report.contains("\(PhotoCount(saved).photos) imported") : report.contains("Cancelled.") else {
+            throw Failure("Copy disagrees with the saved photos at \(step): \(lib.error ?? lib.status)")
+        }
+        let pending = names.subtracting(saved.map { $0.url.lastPathComponent }).subtracting(["one.xmp"])
+        guard pending.allSatisfy({ report.contains("/" + $0) }),
+              pending.isEmpty || report.contains("\(PhotoCount(urls: order.filter { pending.contains($0.lastPathComponent) }).label) copied but not added") else {
+            throw Failure("Stop hid a checked copy at \(step): \(report)")
+        }
+        lib.error = nil
+        for (a, b) in [(main, spare), (spare, main)] {
+            copy(a, b)
+            try waitFor("Retry never ended at \(step)") { lib.job == nil }
+            let rows = try lib.project.savedPhotos()
+            guard lib.error == nil, rows.count == files.count, Set(rows.map(\.digest)).count == files.count else {
+                throw Failure("Retry lost or doubled a photo at \(step): \(lib.error ?? lib.status)")
+            }
+            for file in order {
+                for drive in [main, spare] where !manager.contentsEqual(atPath: file.path, andPath: drive.appending(path: file.lastPathComponent).path) {
+                    throw Failure("Retry changed \(file.lastPathComponent) at \(step)")
+                }
+            }
+        }
+    }
+}
+
 /// Stop in the middle of a copy.
 @MainActor private func checkStoppedCopy(_ root: URL) throws {
     let manager = FileManager.default, base = root.resolvingSymlinksInPath().appending(path: "Stopped copy", directoryHint: .isDirectory)
@@ -3564,11 +3691,15 @@ private struct LateField: View {
     lib.job?.cancel()
     try waitFor("Copy did not stop") { lib.job == nil }
     let copied = try manager.contentsOfDirectory(atPath: out.path)
-    guard (3..<60).contains(copied.count), copied.allSatisfy({ $0.hasSuffix(".jpg") }), lib.photos.isEmpty else { throw Failure("Copy stopped with \(copied.count) files") }
-    guard lib.error?.contains("\(copied.count) photos copied but not added") == true else {
+    let waiting = copied.count - lib.photos.count
+    guard (3..<60).contains(copied.count), copied.allSatisfy({ $0.hasSuffix(".jpg") }),
+          lib.photos.allSatisfy({ copied.contains($0.url.lastPathComponent) }),
+          try lib.project.savedPhotos().map(\.id) == lib.photos.map(\.id) else { throw Failure("Copy stopped with \(copied.count) files") }
+    guard waiting == 0 ? !lib.status.contains("copied but not added") : lib.status.contains("\(PhotoCount(files: waiting, pairs: 0).short) copied but not added") else {
         throw Failure("Stop does not mention the copies it leaves: \(lib.status)")
     }
-    guard lib.error == lib.status, lib.status.hasPrefix("Cancelled. \(60 - copied.count) photos not copied yet.") else {
+    guard let report = lib.error, report.hasPrefix(lib.status), lib.status.hasPrefix("Cancelled. \(60 - copied.count) photos not copied yet."),
+          copied.allSatisfy({ name in lib.photos.contains { $0.url.lastPathComponent == name } || report.contains("/" + name) }) else {
         throw Failure("Stop lists each photo it leaves: \(lib.error ?? lib.status)")
     }
     lib.error = nil
@@ -4208,10 +4339,16 @@ private enum SecondDrive: String, CaseIterable {
     try waitFor("No XMP file was copied") { whole() > 0 }
     lib.job?.cancel()
     try waitFor("The copy did not stop") { lib.job == nil }
-    let missing = 60 - whole()
+    let transferred = Set(try manager.contentsOfDirectory(atPath: half.path))
+    let missing = 60 - transferred.count { $0.hasSuffix(".jpg") }
     note {
-        guard missing > 0, lib.error?.contains("\(PhotoCount(files: missing, pairs: 0).short) not copied yet. 1 left unselected, 2 videos not copied.") == true else {
-            throw Failure("Stop leaves \(missing) photos without their XMP files and says \(lib.error ?? lib.status)")
+        guard missing > 0, let report = lib.error, report.contains("\(PhotoCount(files: missing, pairs: 0).short) not copied yet."),
+              report.contains("1 left unselected, 2 videos not copied."),
+              many.allSatisfy({ file in
+                  let xmp = file.deletingPathExtension().appendingPathExtension("xmp")
+                  return transferred.contains(xmp.lastPathComponent) || report.contains(xmp.path)
+              }) else {
+            throw Failure("Stop lost a photo or its XMP: \(lib.error ?? lib.status)")
         }
     }
     lib.error = nil

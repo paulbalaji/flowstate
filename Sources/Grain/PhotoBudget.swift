@@ -78,6 +78,30 @@ package struct PhotoBudget {
 
     private var nextStart: DispatchTime?
 
+    // A held slider or brush can go quiet between draws. A second
+    // reader must wait a full second after the last edit or release.
+    private var editing = Set<ObjectIdentifier>()
+    private var idleAfter = DispatchTime.now()
+
+    package static func drag(_ viewer: Imaging, held: Bool) {
+        shared.withLock {
+            let id = ObjectIdentifier(viewer)
+            if held { $0.editing.insert(id) }
+            else if $0.editing.remove(id) != nil { $0.idleAfter = .now() + .seconds(1) }
+        }
+    }
+
+    package static var idle: Bool {
+        shared.withLock { $0.editing.isEmpty && $0.screens.isEmpty && $0.idleAfter <= .now() }
+    }
+
+    @TaskLocal static var spare = false
+
+    static func checkReader() throws {
+        try Task.checkCancellation()
+        if spare && !idle { throw CancellationError() }
+    }
+
     private mutating func waitForNextStart() {
         // Leave room within the second for timer coalescing and the next gap between draws.
         let deadline = DispatchTime.now() + .milliseconds(950)
@@ -87,7 +111,10 @@ package struct PhotoBudget {
 
     static func drew(_ viewer: ObjectIdentifier) {
         let until = DispatchTime.now() + .milliseconds(200)
-        shared.withLock { $0.pause = (viewer, until) }
+        shared.withLock {
+            $0.pause = (viewer, until)
+            $0.idleAfter = .now() + .seconds(1)
+        }
         DispatchQueue.global().asyncAfter(deadline: until) {
             update { if $0.pause?.until == until { $0.pause = nil } }
         }

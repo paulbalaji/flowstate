@@ -72,6 +72,7 @@ extension MaskRecord {
 package actor Imaging {
     private var livePicture: PicturePreview?
     weak var activeGuide: BrushGuide?
+    private nonisolated let exportRender: ExportRender?
     private var dragGuide: BrushGuide? {
         didSet {
             guard oldValue !== dragGuide else { return }
@@ -485,6 +486,7 @@ package actor Imaging {
 
     private init(previews: URL, memory: UInt64, saved: SavedPreviews, sharing viewer: Imaging?) {
         self.saved = saved
+        exportRender = nil
         engine = viewer?.engine ?? EngineQueue(previews: previews)
         frames = viewer?.frames ?? OSAllocatedUnfairLock(initialState: [:])
         unreadable = viewer?.unreadable ?? OSAllocatedUnfairLock(initialState: [])
@@ -497,7 +499,8 @@ package actor Imaging {
         }
     }
 
-    init(sharingContextWith worker: Imaging, guide: BrushGuide? = nil) {
+    init(sharingContextWith worker: Imaging, guide: BrushGuide? = nil, render: ExportRender? = nil) {
+        exportRender = render
         activeGuide = guide
         engine = EngineQueue(previews: worker.previews)
         frames = OSAllocatedUnfairLock(initialState: [:])
@@ -661,25 +664,28 @@ package actor Imaging {
         return Preview(image)
     }
 
+    package nonisolated var focusAhead: Int { memory >= 16 << 30 ? 2 : 1 }
+
     @concurrent package nonisolated func prepareLoupe(_ photo: Photo, native: Bool, visible: Bool = true) async {
         guard !photo.needsDetails, !Task.isCancelled else { return }
         if native {
             if loupePreview(photo, native: true) != nil { return }
         } else if await savedLoupe(photo) != nil { return }
         let key = Self.key(photo, "loupe")
-        // Keep large reads and decodes serial with the original. Fit neighbours
-        // can still read their small saved pictures in parallel.
         guard photo.canPreviewInLoupe, native || photo.isRaw, !Task.isCancelled,
               photo.width > 0, photo.height > 0, Double(photo.width) * Double(photo.height) * 24 < Double(memory) / 3,
               !native || Double(photo.width) * Double(photo.height) * 4 <= 260_000_000 else { return }
         await withPhoto(photo, visible ? .screen : .preview, bytesPerPixel: 24) {
-            guard let image = await Self.focusImage(photo, native: native, on: engine) else { return }
+            // Only speculative native reads may overlap. The screen still
+            // goes first, and every neighbour holds its own reservation.
+            let overlap = native && !visible && focusAhead > 1
+            guard let image = await Self.focusImage(photo, native: native, on: overlap ? nil : engine) else { return }
             let frame = Frame(source: key, edits: photo.edits, image: image, kind: photo.isRaw ? .camera : .rendered)
-            remember(frame, at: native ? .native : .fit, limit: native ? 2 : 6)
+            remember(frame, at: native ? .native : .fit, limit: native ? 1 + focusAhead : 6)
         }
     }
 
-    private static func focusImage(_ photo: Photo, native: Bool, on queue: isolated EngineQueue) async -> CGImage? {
+    private static func focusImage(_ photo: Photo, native: Bool, on queue: isolated EngineQueue?) async -> CGImage? {
         let edge = max(photo.width, photo.height)
         guard !Task.isCancelled, let stamp = try? await photo.askStamp(), !stamp.placeholder,
               let data = try? await originalBytes(photo, limit: originalLimit), !Task.isCancelled else { return nil }
@@ -783,8 +789,12 @@ package actor Imaging {
     // A separate embedded thumbnail can survive a truncated main scan.
     // Validate that scan at one eighth size. Develop keeps full pixels.
     static func checkedJPEG(_ source: CGImageSource, subsample: Int) throws -> CGImage {
-        let options = [kCGImageSourceShouldCacheImmediately: true, kCGImageSourceSubsampleFactor: subsample] as CFDictionary
+        // Request the small scan lazily. Reading its pixels here lets
+        // several Grid readers decode at once. Check status only afterwards.
+        let options = [kCGImageSourceShouldCacheImmediately: subsample == 1,
+                       kCGImageSourceSubsampleFactor: subsample] as CFDictionary
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, options),
+              subsample == 1 || image.dataProvider?.data != nil,
               CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
             throw Failure("The JPEG is damaged or incomplete.")
         }
@@ -1493,7 +1503,12 @@ package actor Imaging {
                 return (try EngineFrame.forExport(data, edits: photo.edits, imaging: self, prepared: prepared), metadata)
             }
             try Task.checkCancellation()
-            let image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: edge, geometryOnly: false, prepared: masks)
+            let image: CGImage
+            if let exportRender, masks == nil {
+                image = try await exportRender.image(frame, edits: photo.edits, edge: edge)
+            } else {
+                image = try frame.repaired(photo.edits.repairs).image(photo.edits, edge: edge, geometryOnly: false, prepared: masks)
+            }
             try Task.checkCancellation()
             return (try context.convert(image, format: format, space: outputSpace), metadata, frame.estimatedColour)
         }

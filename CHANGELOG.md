@@ -16,12 +16,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Rate and edit the first checked photo while **Copy** continues. More photos appear in **Grid** as they’re checked.
+- On Macs with at least 16 GB of memory, **Copy** opens RAWs sooner on the internal drive, even on cards with JPEGs too.
+- JPEGs appear sooner in **Grid** when you add a folder.
+- Edited RAWs appear sooner in **Grid** on Macs with 16 GB of memory.
+- Step through photos faster at **100%** and **200%** in Loupe on Macs with at least 16 GB of memory.
+- Exporting two RAWs as JPEGs uses less memory.
+
 - flowstate is now under the [GNU General Public License](LICENSE), version 3 or later, so it can build on other free photo software and stays free itself. Versions up to 0.12.0 keep the MIT licence.
 
 - At 100%, fine branches, wire mesh and woven cloth show fewer coloured specks in Bayer RAWs.
 - Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections in the file, reducing red and cyan fringes near the edges of some CR3s.
 
 ### Fixed
+
+- If you stop **Copy** or a drive disconnects, the report counts saved photos and lists checked copies still waiting to be added.
+- Retrying **Copy** with the drives swapped or just the backup keeps your edits and avoids duplicate photos.
+- Import opens JPEGs that couldn’t produce a smaller preview.
 
 - Develop no longer shows an older edit over the latest one when you uncover the window.
 - Shadows look less purple in Leica Q3 photos with missing ISO. Develop leaves out the ISO number when it can’t read it or two readings disagree.

@@ -220,7 +220,7 @@ one-second difference is not a fixed cost of drawing a preset.
 ### Opening RAWs in Try
 
 On Macs with at least 24 GiB, when the selection needs only reduced RAWs, open the first alone to get it on screen sooner, then allow up to three under the shared photo budget.
-Other selections still allow two. The measurements below predate GPU reconstruction.
+Other selections allow two. From 16 to under 24 GiB, admit one while editing and for a second afterwards. The measurements below predate GPU reconstruction.
 
 ### Earlier trial with four opens
 
@@ -435,7 +435,9 @@ The R6 Mark III reads independent full-size C-RAW bands in parallel. The 5D Mark
 
 ### Adding photos and drawing Grid
 
-Copy opens the first two photos one at a time so multiple reads cannot race the first edit. From 24 GiB, up to four verified RAWs and accompanying JPEGs can then open together on the internal drive. Each reserves room for 64 MP plus the file, or more if a JPEG header says it is larger. Keep one reader below 24 GiB for slider response during import. Publish in order before reusing a reader. Readers wait for the same screen reservation as Grid, held for 200 ms after a canvas frame. Reads in flight can finish.
+Copy checks each file on every chosen drive before opening a shot. A RAW, its selected JPEG and any XMP wait for each other. While the card reader continues, the next reader takes the verified copies in selection order. The report uses the same per-file results, so a later drive failure cannot undo an admission. On retry, check each selected format against the project on either drive before adding it. A folder review still publishes its selection together for Undo.
+Copy opens the first two photos one at a time so multiple reads cannot race the first edit. From 24 GiB, up to four verified RAWs and accompanying JPEGs can then open together on the internal drive. Each reserves room for 64 MP plus the file, or more if a JPEG header says it is larger. Publish in order before reusing a reader.
+From 16 to under 24 GiB, open a pair at a time while the canvas is idle. Check for a held drag in any window and wait a second after release or a canvas draw. If editing starts, the second reader yields before its next expensive step. Reopen that file in order on the single reader. Below 16 GiB always open one at a time.
 After publication Copy can keep the first selected RAW reduction in memory for Develop until the final photo takes its place. Reuse it only with the same file stamp, digest, rendering version, decoder and Colour Noise settings. Skip full-size Loupe frames and coarse timestamps. Memory pressure clears the handoff.
 From 16 GiB, Add prepares up to four new photos on one internal volume. It rechecks stamps and saves each family in order with its latest edits.
 When Add needs to develop a DNG or ARW to learn its size, it reserves space for at least 64 MP, as Copy does. The header can give the dimensions of a thumbnail.
@@ -443,13 +445,15 @@ External and removable drives keep one reader. Add opens a file on another devic
 Read the original capture time with the file stamp before making a row editable. The first saved rating then has the evidence Locate needs even if Add stops before verification. A changed stamp or unreadable header supplies no evidence.
 Check the first original while reading the next three dates. Once the four readers have work, publish dates in groups of 32 to limit Grid updates. Request the first camera thumbnail alongside its date. Grid can reuse the picture already shown in Import if the path and stamp match. A pending edit still needs the verified original.
 In capture order, keep new identities at the end until another sort or a change of scope. Check with earlier captures arriving later and rate the next photo with the keyboard.
+For JPEGs in Grid, request the main scan at one eighth size and read its pixels before checking its status. This lets ImageIO check several files at once. An embedded thumbnail can survive a truncated scan. If the reduced scan or thumbnail is unavailable, decode the original as for Develop. A valid lossless JPEG can have no lazy pixel data.
 Keep ImageIO's thumbnail choice because a smaller embedded JPEG can be a mask.
 
 Loupe and the editable RAW preview share one decode after Add. The preview stores the reduced camera frame before repairs, checked against the original and its timestamps.
 Coarse timestamps, damage or memory pressure prevent reuse. Each RAW preview uses at most 10 MB and shares the [space limit](zig.md#saved-previews) with finished Grid pictures.
 Keep Try's direct reduction. Halving the preview softens fine lines when its short side is odd.
 
-At 100%, Loupe checks for a saved rendering before requesting the full-size preview.
+At 100% and 200%, Loupe requests the full-size preview alongside the saved rendering. A native picture takes precedence whenever both are available.
+From 16 GiB, Loupe requests the next two photos in the same direction, including any saved Fit pictures. Each full-size preview needs a separate reservation. Below 16 GiB it waits for the selected preview before requesting one neighbour. Changing direction cancels reads outside the new path.
 It skips camera previews at Fit, including neighbours, because they cannot show focus at that zoom.
 At Fit, Loupe still prepares nearby photos as you step.
 Loupe can decode the camera picture while it checks the same bytes against the original's digest. It keeps the result only if the digest and file stamp both match.
@@ -457,7 +461,7 @@ Loupe can decode the camera picture while it checks the same bytes against the o
 Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together.
 Count the 600 ms for a tile to stay in view from its request. A photo that waited in the queue can refine as soon as its first picture arrives.
 For edited RAWs, Grid uses Develop's Metal preview to make the 2,048 px picture as soon as the shader library is ready. Until then it uses the CPU so the first tile needn't wait for compilation. Keep the JPEG for Loupe when the drive is away.
-From 24 GiB, once tiles have waited for stillness, Grid can overlap as many RAW reads as the reduced frame cache holds. The shared photo budget limits Grid to six jobs before choosing a source. Even a saved picture can need an original for an exposure mask.
+After scrolling stops on Macs with 16 to under 24 GiB, Grid can decode two RAWs while idle. If editing starts during the second decode, wait for the first before filtering. From 24 GiB, Grid can overlap as many RAW reads as the reduced frame cache holds. The shared photo budget limits Grid to six jobs before choosing a source. Even a saved picture can need an original for an exposure mask.
 A saved reduction may still need the original for noise reduction. These later reads share the same places so they can overlap the next reduction.
 Once the camera frame is ready, Grid finishes the full-size rendering outside the queue that prepares the next photo. Each tile keeps its photo reservation until resizing finishes.
 From 24 GiB, a RAW that queued behind the first group can use the three JPEG readers for previews once Metal is ready. The first tiles avoid competing for the CPU during shader compilation. Each reader holds the prepared reduction through drawing so that cache eviction cannot change the picture.
@@ -520,6 +524,8 @@ Measure Clarity after Texture to preserve strong edits at 100%. The tone pyramid
 Glow keeps its CPU stages. Retry a failed command once from the original input and report a second failure.
 
 ### Export memory
+
+When a batch has two workers, take turns rendering independent RAWs so both full-size working buffers need not be live together. Decoding, colour conversion and encoding can still overlap. A prepared brush mask stays with its worker. Runs of virtual copies share their original as before. Three-worker batches keep independent renderers to maintain throughput.
 
 Metal writes ProPhoto16 directly into page-aligned output. Keep bands to 512 rows to limit uninterrupted work between cancellation checks.
 Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.

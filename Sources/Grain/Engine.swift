@@ -143,6 +143,7 @@ package final class EngineFrame: @unchecked Sendable {
     // frame can give up the original samples once Colour Noise is applied.
     static func forImport(_ raw: Data) throws -> EngineFrame {
         let frame = try EngineFrame(raw)
+        try PhotoBudget.checkReader()
         if frame.needsFit { try frame.filterInPlace(Edits.rawDefaults.rawColour) }
         return frame
     }
@@ -595,10 +596,11 @@ package actor EngineQueue {
         original = Original(digest: photo.digest, frame: frame)
     }
 
-    @concurrent private static func openOriginal(_ photo: Photo, data: Data, applyingEdits: Bool) async throws -> EngineFrame {
+    @concurrent private static func openOriginal(_ photo: Photo, data: Data, applyingEdits: Bool, behind first: EngineQueue? = nil) async throws -> EngineFrame {
         try Task.checkCancellation()
         let frame = try EngineFrame(data)
         try Task.checkCancellation()
+        if let first, !PhotoBudget.idle { try await first.waitForSingleReader() }
         return applyingEdits ? try frame.applying(photo.edits) : frame
     }
 
@@ -753,12 +755,29 @@ package actor EngineQueue {
 
     private func openForGrid(_ photo: Photo, _ imaging: Imaging, refine: Bool) async throws -> EngineFrame {
         let data = try await Self.read(photo)
-        while unpacking > 0 && (!refine || imaging.memory < 24 << 30 || underPressure) {
+        let pair = imaging.memory >= 16 << 30 && imaging.memory < 24 << 30
+        while unpacking > 0 && (!refine || underPressure || imaging.memory < 16 << 30 ||
+            pair && (unpacking >= 2 || !PhotoBudget.idle)) {
             try await Task.sleep(for: .milliseconds(16))
         }
         unpacking += 1
         defer { unpacking -= 1 }
-        return try await Self.openOriginal(photo, data: data, applyingEdits: refine)
+        let first = pair && unpacking == 2 ? self : nil
+        return try await Self.openOriginal(photo, data: data, applyingEdits: refine, behind: first)
+    }
+
+    // If a drag started during decode, finish one RAW before filtering the other.
+    private var waitingForTurn = false
+
+    private func waitForSingleReader() async throws {
+        // When another reader has already replaced the first, both
+        // remaining reads may have started second. Only one may wait.
+        guard !waitingForTurn else { return }
+        waitingForTurn = true
+        defer { waitingForTurn = false }
+        while unpacking > 1 && !PhotoBudget.idle {
+            try await Task.sleep(for: .milliseconds(16))
+        }
     }
 
     // An immediate thumbnail and Fit both skip refinement. Only Fit may
