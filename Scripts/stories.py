@@ -86,49 +86,6 @@ class Table(HTMLParser):
             self.rows[-1][-1] += data
 
 
-class Marked(HTMLParser):
-    """The element with data-card, as it is written."""
-    def __init__(self, text):
-        super().__init__()
-        self.text, self.tag, self.depth, self.start, self.end, self.count = text, "", 0, None, None, 0
-        self.values = {}
-        self.lines = [0]
-        for line in text.splitlines(keepends=True):
-            self.lines.append(self.lines[-1] + len(line))
-        self.feed(text)
-
-    @property
-    def at(self):
-        line, column = self.getpos()
-        return self.lines[line - 1] + column
-
-    def handle_starttag(self, tag, attributes):
-        values = dict(attributes)
-        if "data-card" in values:
-            self.count += 1
-            if self.start is None:
-                self.tag, self.depth, self.start, self.values = tag, 1, self.at, values
-                if tag in VOID:
-                    self.end = self.at + len(self.get_starttag_text())
-                return
-        if self.end is None and tag == self.tag and tag not in VOID:
-            self.depth += 1
-
-    def handle_startendtag(self, tag, attributes):
-        if tag in VOID:
-            self.handle_starttag(tag, attributes)
-
-    def handle_endtag(self, tag):
-        if self.start is not None and self.end is None and tag == self.tag:
-            self.depth -= 1
-            if not self.depth:
-                self.end = self.text.index(">", self.at) + 1
-
-    @property
-    def html(self):
-        return self.text[self.start:self.end] if self.end else ""
-
-
 def value(text):
     return float(text.replace(",", "")) if NUMBER.fullmatch(text) else None
 
@@ -352,11 +309,6 @@ def broken(tag, names, inside):
             yield "A figure “code” from our code needs data-file, data-lines such as 98-106 and data-commit with the full hash"
 
 
-def picture(body):
-    """The element that stands for the story in the list and on its link preview."""
-    return Marked(body)
-
-
 def beside(story):
     """What stands beside a story: its topic, its day, its release and, from three headings on, its parts."""
     when = moment(story.published)
@@ -407,13 +359,7 @@ def own(main):
     return found[1] if found else ""
 
 
-COVERS = ("cover.svg", "cover.jpg")
-
-
-def cover(story):
-    """The picture of a story in the list: its cover, a drawing beside the page, or the small copy of its link preview."""
-    made = next((name for name in COVERS if story.file.with_name(name).is_file()), "")
-    return (f"{story.path}{made}", 1200, 800) if made else (f"{story.path}small.jpg", 720, 480)
+COVER = "cover.svg"
 
 
 def listing(stories):
@@ -424,9 +370,8 @@ def listing(stories):
     links = "\n".join(f'        <a href="#{short}"><span id="{short}">{label(name)}</span> <small>{count}</small></a>' for short, name, count in used)
     rows = []
     for place, story in enumerate(sorted(stories, key=lambda story: story.published, reverse=True)):
-        source, width, height = cover(story)
         rows.append(f"""        <li class="{TOPICS.get(story.topic, "")}">
-          <img src="{source}" {'fetchpriority="high"' if not place else 'loading="lazy"' if place > 4 else 'decoding="async"'} width="{width}" height="{height}" alt="">
+          <img src="{story.path}{COVER}" {'fetchpriority="high"' if not place else 'loading="lazy"' if place > 4 else 'decoding="async"'} width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="{story.published}">{day(moment(story.published))}</time> <span>{label(story.topic)}</span></p>
             <h2><a href="{story.path}">{story.name}</a></h2>
@@ -493,12 +438,15 @@ def problems(story, releases):
             yield f"{place}: A label in a figure “{names}” has more than {LONGEST_LABEL} characters"
         if "walk" in names.split() and not 2 <= len(re.findall(r"<li\b", inside)) <= 8:
             yield f"{place}: A figure “walk” needs two to eight steps"
-    marked = picture(story.body)
-    drawing = story.file.with_name("preview.svg").is_file()
-    if marked.count + drawing != 1:
-        yield f"{place} needs one picture for the list and the link preview. Put data-card on one element or draw preview.svg"
-    elif marked.count and marked.tag not in ("img", "svg", "figure"):
-        yield f"{place} has data-card on <{marked.tag}>. Put it on an <img>, an <svg> or a <figure>"
+    drawn = story.file.with_name(COVER)
+    if not drawn.is_file():
+        yield f"{place} needs {COVER}, the drawing for the list and the link preview"
+    else:
+        # The list shows it 3 to 2 and the link preview with more ground above and below.
+        if not re.match(r'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"[^>]*><title>[^<]+</title><rect (?:x="0" y="-120" width="600" height="640"|width="600" height="400") fill="#191919"/>', drawn.read_text()):
+            yield f"{place}: {COVER} should start as the others do: viewBox 0 0 600 400, a title, then its ground in #191919"
+        if re.search(r"<(?:image|script|style|foreignObject|a)\b|href=", drawn.read_text()):
+            yield f"{place}: {COVER} is a drawing by itself, without pictures, links, styles or scripts"
     for heading in re.findall(r"<h[13456]\b|<(?:header|footer|main|section)\b", body):
         yield f"{place} uses {heading}>. Inside a story only <h2> works as a heading"
     for image in re.findall(r"<img\b[^>]*>", body):
