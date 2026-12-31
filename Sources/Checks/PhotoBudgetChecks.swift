@@ -172,7 +172,8 @@ extension Checks {
         PhotoBudget.asking = { _ in }
 
         // Stop after the first bytes arrive, when the file buffer is already reserved.
-        for work in [PhotoBudget.Work.screen, .grid] {
+        // Try can be fetching a cloud file in the very same folder as the export.
+        for work in ["Try", "Develop", "Grid"] {
             let gate = DispatchSemaphore(value: 0)
             PhotoBudget.transferred = { _ in
                 PhotoBudget.transferred = nil
@@ -180,7 +181,8 @@ extension Checks {
             }
             let canvas = try viewer()
             let draw = Task {
-                if work == .screen { _ = try await canvas.canvas(photo, revision: 0) }
+                if work == "Try" { _ = try await canvas.trialRender(healthy[1]) }
+                else if work == "Develop" { _ = try await canvas.canvas(photo, revision: 0) }
                 else { _ = try await canvas.thumbnail(photo) }
             }
             defer { PhotoBudget.transferred = nil; gate.signal(); draw.cancel() }
@@ -188,14 +190,59 @@ extension Checks {
                 while PhotoBudget.transferred != nil { try await Task.sleep(for: .milliseconds(1)) }
             }
             await PhotoBudget.simulateSilence(.seconds(8))
-            try await finishes("exporting from a healthy drive during a \(work) read") {
+            try await finishes("exporting another file during a \(work) read") {
                 guard try await export(source, healthy[0]) else { throw Failure("Missing export") }
             }
             guard PhotoBudget.counts.reserved > 0 else { throw Failure("\(work) lost its buffer reservation") }
             gate.signal()
             try await draw.value
             guard PhotoBudget.counts == (0, 0, 0, 0) else { throw Failure("\(work) kept a reservation") }
-            print("PASS Export finishes during a partial \(work) read on another drive")
+            print("PASS Export finishes during a partial \(work) read")
+        }
+
+        // Both replies share one worker. If only one returns, the other
+        // must still lend that worker to an unrelated export under pressure.
+        for split in [false, true] {
+            let gate = DispatchSemaphore(value: 0)
+            let opened = OSAllocatedUnfairLock(initialState: Set<URL>())
+            let returned = OSAllocatedUnfairLock(initialState: false)
+            @Sendable func read(_ url: URL) async throws {
+                try await PhotoBudget.reading(url) {
+                    if !split { try PhotoBudget.readingFile(bytes: 1024) }
+                    if opened.withLock({ $0.insert(url).inserted }) { gate.wait() }
+                    if split { try PhotoBudget.readingFile(bytes: 1024) }
+                }
+                returned.withLock { $0 = true }
+            }
+            let batch = Task {
+                try await source.withPhoto(photo, .export) {
+                    async let first: Void = read(jpg)
+                    async let second: Void = read(dng)
+                    _ = try await (first, second)
+                }
+            }
+            defer { gate.signal(); gate.signal(); batch.cancel() }
+            try await finishes("opening both files for one export") {
+                while opened.withLock({ $0.count }) != 2 { try await Task.sleep(for: .milliseconds(1)) }
+            }
+            await PhotoBudget.simulateSilence(.seconds(8))
+            gate.signal()
+            if split {
+                try await finishes("resuming the first read") {
+                    while !returned.withLock({ $0 }) {
+                        await PhotoBudget.simulateSilence(.seconds(8))
+                        await Task.yield()
+                    }
+                }
+                await PhotoBudget.simulateSilence(.seconds(8))
+                try await finishes("exporting while the second read is still silent") {
+                    guard try await export(source, healthy[0]) else { throw Failure("Missing export") }
+                }
+            }
+            gate.signal()
+            try await finishes("resuming two reads under one export") { try await batch.value }
+            guard PhotoBudget.counts == (0, 0, 0, 0) else { throw Failure("Two replies kept an export worker") }
+            print("PASS two paused reads return to one export \(split ? "apart" : "together") under pressure")
         }
 
         // A nested card and its destination can share a queue. Taking the
