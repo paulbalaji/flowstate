@@ -48,7 +48,7 @@ Not planned: a map, face groups, search by description.
 | Versions | Virtual copies, snapshots, history for the session | History after closing |
 | Other apps [#58](https://github.com/paulbalaji/flowstate/issues/58) | Finished JPEGs open in JPEGmini Pro | A TIFF there and back |
 
-Not planned: merging HDR or panoramas.
+Not planned: HDR merging. Planned: panoramas from one or several rows [#56](https://github.com/paulbalaji/flowstate/issues/56).
 
 ### Preset mapping
 

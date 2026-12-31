@@ -1,0 +1,545 @@
+{
+  "settings": [
+    "5%"
+  ],
+  "versions": [
+    "0.12.0",
+    "0.13.0"
+  ],
+  "preliminary": false,
+  "sources": {
+    "commits": [
+      "b4b3a54558e35800eb3a211ceb3d09e3ebf9506c",
+      "de46cbd41d527cc744dfc4476f6cf02ae93fd425"
+    ],
+    "method": "One warm-up pair, then three measured pairs in alternating order on an M5 Pro with 48 GB, in quiet slots. Each job uses a fresh process, the same isolated app identifier on both builds and reset settings. Median elapsed and processor times, highest process footprint including setup. RAW preparation uses five fresh decodes per photo per run from bytes in memory. Fit uses the Ricoh and Leica files from the six-camera test, from a file reference to the first canvas image. Grid measures six edited RAWs to the last rendered thumbnail. Exports include writing the JPEGs. Exposure uses five measured pairs on fresh clones of a project. Release to sharp measures from mouse-up to final detail at Fit, before pressing the right arrow. Colour Noise uses the memory limits of an 8 GB Mac. Each run measures 24 steps on each of three controls. Each slider p95 excludes the first step of every six, leaving 60 steps. We report the slowest p95, the mean processor time across all 216 steps and the highest footprint. The longest step includes the first move.",
+    "releaseToSharpMs": [
+      [
+        162,
+        158,
+        416,
+        174,
+        163
+      ],
+      [
+        181,
+        176,
+        161,
+        178,
+        172
+      ]
+    ],
+    "colourNoise": {
+      "controls": [
+        "Amount",
+        "Detail",
+        "Smoothness"
+      ],
+      "runs": {
+        "Q3-fit": [
+          {
+            "controls": [
+              15.877,
+              14.753,
+              15.012
+            ],
+            "peakMB": 497.009864,
+            "cpuMs": 6.6503240740740655,
+            "longest": 17.074875
+          },
+          {
+            "controls": [
+              15.847,
+              15.154,
+              14.971
+            ],
+            "peakMB": 497.05904,
+            "cpuMs": 6.741402777777767,
+            "longest": 16.9735
+          }
+        ],
+        "Q3-zoom": [
+          {
+            "controls": [
+              10.539,
+              9.388,
+              9.295
+            ],
+            "peakMB": 496.960712,
+            "cpuMs": 12.987388888888884,
+            "longest": 13.375834
+          },
+          {
+            "controls": [
+              11.052,
+              9.301,
+              9.554
+            ],
+            "peakMB": 497.124576,
+            "cpuMs": 13.308611111111118,
+            "longest": 13.756125
+          }
+        ],
+        "GR-fit": [
+          {
+            "controls": [
+              11.81,
+              11.254,
+              11.202
+            ],
+            "peakMB": 469.910728,
+            "cpuMs": 5.887388888888885,
+            "longest": 13.879792
+          },
+          {
+            "controls": [
+              10.152,
+              10.21,
+              10.341
+            ],
+            "peakMB": 470.533296,
+            "cpuMs": 6.225953703703706,
+            "longest": 11.068167
+          }
+        ],
+        "GR-zoom": [
+          {
+            "controls": [
+              8.052,
+              7.362,
+              7.014
+            ],
+            "peakMB": 565.150824,
+            "cpuMs": 11.142120370370364,
+            "longest": 10.399542
+          },
+          {
+            "controls": [
+              7.291,
+              7.094,
+              7.506
+            ],
+            "peakMB": 565.232768,
+            "cpuMs": 11.206379629629629,
+            "longest": 10.3155
+          }
+        ]
+      }
+    }
+  },
+  "charts": {
+    "prepare": {
+      "rows": [
+        "GRIII-prep",
+        "A7IV-prep",
+        "Q3base-prep",
+        "ZR-prep",
+        "R6III-prep",
+        "5DIV-prep",
+        "prep"
+      ],
+      "unit": "ms",
+      "step": 50,
+      "how": "One RAW per camera, with a second photo at ISO 100,000 from the Leica Q3. Each bar shows the middle of 15 runs."
+    }
+  },
+  "work": {
+    "rows": [
+      {
+        "id": "A7IV-prep",
+        "name": "Sony α7 IV",
+        "cpu": [
+          113.646,
+          119.621
+        ],
+        "includes": ""
+      },
+      {
+        "id": "Q3base-prep",
+        "name": "Leica Q3",
+        "cpu": [
+          381.685,
+          388.666
+        ],
+        "includes": ""
+      },
+      {
+        "id": "prep",
+        "name": "Prepare a Leica Q3 RAW at ISO 100,000",
+        "cpu": [
+          550.307,
+          557.379
+        ],
+        "includes": ""
+      },
+      {
+        "id": "grid",
+        "name": "Redraw six edited RAWs in Grid",
+        "memory": [
+          4625.88,
+          4557.673
+        ],
+        "includes": ""
+      },
+      {
+        "id": "singles",
+        "name": "Export two RAWs as JPEGs",
+        "memory": [
+          1433.7,
+          1433.602
+        ],
+        "includes": ""
+      },
+      {
+        "id": "copies",
+        "name": "Export two RAWs and four virtual copies",
+        "memory": [
+          2507.852,
+          2507.41
+        ],
+        "includes": ""
+      }
+    ],
+    "cpu": {
+      "unit": "ms",
+      "step": 100,
+      "how": "Time across processor cores for one full-size RAW, before drawing it."
+    },
+    "memory": {
+      "unit": "MB",
+      "step": 1000,
+      "how": "Highest memory use across three runs, including setup."
+    }
+  },
+  "table": [
+    {
+      "name": "Prepare one RAW",
+      "rows": [
+        {
+          "id": "GRIII-prep",
+          "name": "Ricoh GR III",
+          "ms": [
+            54.724,
+            56.685
+          ],
+          "cpuMs": [
+            170.204,
+            171.423
+          ],
+          "peakMB": [
+            354.288,
+            354.551
+          ],
+          "includes": ""
+        },
+        {
+          "id": "A7IV-prep",
+          "name": "Sony α7 IV",
+          "ms": [
+            94.379,
+            102.036
+          ],
+          "cpuMs": [
+            113.646,
+            119.621
+          ],
+          "peakMB": [
+            584.877,
+            585.139
+          ],
+          "includes": ""
+        },
+        {
+          "id": "Q3base-prep",
+          "name": "Leica Q3",
+          "ms": [
+            117.529,
+            125.936
+          ],
+          "cpuMs": [
+            381.685,
+            388.666
+          ],
+          "peakMB": [
+            443.221,
+            443.516
+          ],
+          "includes": ""
+        },
+        {
+          "id": "ZR-prep",
+          "name": "Nikon ZR",
+          "ms": [
+            133.993,
+            131.027
+          ],
+          "cpuMs": [
+            776.857,
+            765.486
+          ],
+          "peakMB": [
+            480.576,
+            480.806
+          ],
+          "includes": ""
+        },
+        {
+          "id": "R6III-prep",
+          "name": "Canon EOS R6 Mark III",
+          "ms": [
+            255.379,
+            260.886
+          ],
+          "cpuMs": [
+            519.802,
+            524.379
+          ],
+          "peakMB": [
+            626.935,
+            627.312
+          ],
+          "includes": ""
+        },
+        {
+          "id": "5DIV-prep",
+          "name": "Canon EOS 5D Mark IV",
+          "ms": [
+            118.596,
+            124.474
+          ],
+          "cpuMs": [
+            372.518,
+            376.189
+          ],
+          "peakMB": [
+            548.455,
+            548.685
+          ],
+          "includes": ""
+        },
+        {
+          "id": "prep",
+          "name": "Prepare a Leica Q3 RAW at ISO 100,000",
+          "ms": [
+            136.935,
+            145.626
+          ],
+          "cpuMs": [
+            550.307,
+            557.379
+          ],
+          "peakMB": [
+            473.138,
+            473.351
+          ],
+          "includes": "From bytes in memory to the full-size frame.",
+          "sentence": "On an M5 Pro with 48 GB, preparing a Sony α7 IV RAW went from 94 ms to 102 ms and a Leica Q3 RAW from 118 ms to 126 ms. A second Q3 photo at ISO 100,000 went from {0} to {1}."
+        }
+      ]
+    },
+    {
+      "name": "In Develop",
+      "rows": [
+        {
+          "id": "release",
+          "name": "Let go of Exposure and move to the next photo",
+          "ms": [
+            184.63,
+            197.61
+          ],
+          "cpuMs": [
+            452.02,
+            441.65
+          ],
+          "peakMB": [
+            1299.0,
+            1309.0
+          ],
+          "includes": "We waited for final detail at Fit before moving to another copy of the same RAW. The sharp picture took 163 ms to appear in 0.12.0 and 176 ms in 0.13.0.",
+          "sentence": "After we let go of Exposure, the photo at Fit took 176 ms to sharpen, up from 163 ms. Including the move to the next photo, the wait went from {0} to {1}."
+        }
+      ]
+    },
+    {
+      "name": "Colour Noise",
+      "rows": [
+        {
+          "id": "Q3fit",
+          "name": "Leica Q3 at Fit",
+          "ms": [
+            15.877,
+            15.847
+          ],
+          "cpuMs": [
+            6.65,
+            6.741
+          ],
+          "peakMB": [
+            497.01,
+            497.059
+          ],
+          "includes": "95th percentile of the slowest slider.",
+          "statistic": "p95",
+          "hidden": true,
+          "sentence": "Leica Q3 at Fit · {0} in 0.12.0 and {1} in 0.13.0."
+        },
+        {
+          "id": "Q3zoom",
+          "name": "Leica Q3 at 100%",
+          "ms": [
+            10.539,
+            11.052
+          ],
+          "cpuMs": [
+            12.987,
+            13.309
+          ],
+          "peakMB": [
+            496.961,
+            497.125
+          ],
+          "includes": "95th percentile of the slowest slider.",
+          "statistic": "p95",
+          "hidden": true,
+          "sentence": "Leica Q3 at 100% · {0} in 0.12.0 and {1} in 0.13.0."
+        },
+        {
+          "id": "GRfit",
+          "name": "Ricoh GR III at Fit",
+          "ms": [
+            11.81,
+            10.341
+          ],
+          "cpuMs": [
+            5.887,
+            6.226
+          ],
+          "peakMB": [
+            469.911,
+            470.533
+          ],
+          "includes": "95th percentile of the slowest slider.",
+          "statistic": "p95",
+          "hidden": true,
+          "sentence": "Ricoh GR III at Fit · {0} in 0.12.0 and {1} in 0.13.0."
+        },
+        {
+          "id": "GRzoom",
+          "name": "Ricoh GR III at 100%",
+          "ms": [
+            8.052,
+            7.506
+          ],
+          "cpuMs": [
+            11.142,
+            11.206
+          ],
+          "peakMB": [
+            565.151,
+            565.233
+          ],
+          "includes": "95th percentile of the slowest slider.",
+          "statistic": "p95",
+          "hidden": true,
+          "sentence": "Ricoh GR III at 100% · {0} in 0.12.0 and {1} in 0.13.0."
+        }
+      ]
+    },
+    {
+      "name": "In Grid and at Fit",
+      "rows": [
+        {
+          "id": "grid",
+          "name": "Redraw six edited RAWs in Grid",
+          "ms": [
+            1026.565,
+            930.581
+          ],
+          "cpuMs": [
+            5045.409,
+            5066.173
+          ],
+          "peakMB": [
+            4625.88,
+            4557.673
+          ],
+          "includes": "Ends at the last thumbnail.",
+          "sentence": "Redrawing six edited RAWs in Grid took {1}, down from {0}. Opening a single RAW at Fit and exporting JPEGs took about as long as before."
+        },
+        {
+          "id": "fit24",
+          "name": "Ricoh GR III RAW at Fit",
+          "ms": [
+            91.956,
+            94.676
+          ],
+          "cpuMs": [
+            233.497,
+            237.263
+          ],
+          "peakMB": [
+            341.902,
+            342.295
+          ],
+          "includes": ""
+        },
+        {
+          "id": "fit60",
+          "name": "Leica Q3 RAW at Fit",
+          "ms": [
+            185.175,
+            193.309
+          ],
+          "cpuMs": [
+            493.112,
+            500.084
+          ],
+          "peakMB": [
+            463.013,
+            463.39
+          ],
+          "includes": ""
+        }
+      ]
+    },
+    {
+      "name": "Export",
+      "rows": [
+        {
+          "id": "singles",
+          "name": "Export two RAWs as JPEGs",
+          "ms": [
+            517.783,
+            525.101
+          ],
+          "cpuMs": [
+            1939.713,
+            1947.868
+          ],
+          "peakMB": [
+            1433.7,
+            1433.602
+          ],
+          "includes": "Includes writing two full-size JPEGs."
+        },
+        {
+          "id": "copies",
+          "name": "Export two RAWs and four virtual copies",
+          "ms": [
+            1131.623,
+            1104.773
+          ],
+          "cpuMs": [
+            3780.101,
+            3740.562
+          ],
+          "peakMB": [
+            2507.852,
+            2507.41
+          ],
+          "includes": "Includes writing six full-size JPEGs."
+        }
+      ]
+    }
+  ]
+}

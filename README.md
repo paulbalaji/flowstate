@@ -286,7 +286,7 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - When a RAW and JPEG pair makes one JPEG, Export uses the camera JPEG unless only the RAW has edits. Turning Colour Noise down from 25 to 0 changes a RAW. Hidden effects and settings that leave the picture unchanged don’t count. If you edited both, the filename line says “JPEG (RAW edits skipped)”. Export and Export Again count the photos this affects. Choose Show in Library in the results to find them. Export each file separately to keep both edits. If the camera or capture times differ, both files become JPEGs. The line below the preview shows the source and filename, including any number added to keep an existing file.
 - In **After export**, show the new JPEGs or TIFFs in Finder or open them together in an app you choose. Check its save settings first. It may change those files.
 
-Export counts existing files before you start. If an export fails, the report opens automatically unless you’re busy editing or answering a dialogue. After **Show in Library**, click **Export incomplete** to return to the report. The summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. Quitting during an export or a copy asks first.
+Export counts existing files before you start. If an export fails, the report opens automatically unless you’re busy editing or answering a dialogue. After **Show in Library**, click **Export incomplete** to return to the report. The summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. If you edited either file in a pair since the export failed, flowstate checks again which one to use. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. Quitting during an export or a copy asks first.
 
 ### Keep another edit
 
@@ -433,10 +433,10 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 ### What comes next
 
 - **[Planned for 0.14.0](https://flowstate.rocks/roadmap/#next)** · Work on the first photo while the rest of the card copies. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
-- **[After that](https://flowstate.rocks/roadmap/)** · Shadows that keep depth in dark photos, crisper edges with Noise turned up, and opening the first photo while a card still copies.
+- **[After that](https://flowstate.rocks/roadmap/)** · Less memory for large exports and less false colour in fine patterns.
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
-Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
+Tethering, HDR merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
 
 There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md) covers each workflow in detail.
 

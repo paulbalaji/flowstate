@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-31
+
+[See what changed in 0.13.0](https://flowstate.rocks/blog/0-13-0/)
+
 **Back up each project before updating.** Your edits stay as you saved them, but some RAW photos look slightly different. Choose **Show photos** to review them in **After update**. To go back to 0.12.0, open a copy of the dated **before v9** backup. It won’t include later edits.
 
 ### Added
@@ -17,8 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - flowstate is now under the [GNU General Public License](LICENSE), version 3 or later, so it can build on other free photo software and stays free itself. Versions up to 0.12.0 keep the MIT licence.
-
 - At 100%, fine branches, wire mesh and woven cloth show fewer coloured specks in Bayer RAWs.
+- Checking the colour of nearby pixels takes longer. On an M5 Pro, preparing a Sony α7 IV RAW went from 94 to 102 ms and a Leica Q3 RAW from 118 to 126 ms. At ISO 100,000 the Q3 went from 137 to 146 ms.
+- After we let go of Exposure, the photo at Fit took 176 ms to sharpen, up from 163 ms. Including the move to the next photo, the wait went from 185 to 198 ms.
+- Redrawing six edited RAWs in Grid took 931 ms, down from 1,027 ms. Opening a RAW at Fit and exporting JPEGs took about as long as before.
 - Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections in the file, reducing red and cyan fringes near the edges of some CR3s.
 
 ### Fixed
@@ -31,6 +37,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A RAW and JPEG count as one photo even if the names differ in case. Try counts skipped files separately.
 - If you edited just the RAW, Export uses it for the JPEG, even if all you did was turn Colour Noise off. A hidden effect on the camera JPEG no longer changes that choice.
 - If you edited both files, Export and Export Again count the photos that will use the JPEG and skip the RAW edits. Choose **Show in Library** in the results to find them.
+- If you change either file after a failed export, **Try Again** uses the latest edits to choose between the RAW and the JPEG.
+- **Try Again** follows photos you reconnect and skips photos you’ve removed from the project.
 - The line below the Export preview shows which file gets each name. Removing a file updates the count and names.
 - In a small window, the full Limit to menu in Masks and the note about what’s saved with each JPEG in Export stay in view.
 - In Detail, the Colour slider stays visible at zero when Noise Reduction is folded.
@@ -668,7 +676,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.12.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/paulbalaji/flowstate/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/paulbalaji/flowstate/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/paulbalaji/flowstate/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/paulbalaji/flowstate/compare/v0.11.0...v0.11.1
