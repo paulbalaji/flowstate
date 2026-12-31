@@ -117,7 +117,7 @@
 <p>Did we beat Core Image? The total time for each version included about 5 ms outside the GPU work. Include the waits and we’re at 6.9 against 7.0 ms. We have medians of ten calls and no spread for the GPU times. We don’t know how Core Image evaluates its curves.</p>
 <h2 id="how-often-did-the-last-bit-change">How often did the last bit change?</h2>
 <p>On the Fit picture we checked 8,386,560 channel values against double precision. Core Image was off by one step in 8,218, our exact curves in 57 and the fast ones in 114. None missed by more than one step.</p>
-<p>On 31 December we wrote a separate test just for greys for this post. We ran all 65,536 possible 16-bit greys through both versions on an M5 Pro running macOS 27.3.1. Before rounding we got different floats for 29,837 levels. Against double precision the worst error of either version was 0.000053 of one 8-bit step.</p>
+<p>For this post we wrote a separate test just for greys, on 31 December. We ran all 65,536 possible 16-bit greys through both versions on an M5 Pro running macOS 27.3.1. Before rounding we got different floats for 29,837 levels. Against double precision the worst error of either version was 0.000053 of one 8-bit step.</p>
 <figure class="own" id="curve">
   <style>
   #curve [hidden] { display: none !important }

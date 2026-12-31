@@ -49,8 +49,7 @@
             <li><a href="#where-did-the-other-cores-go">Where did the other cores go?</a></li>
             <li><a href="#were-the-decodes-taking-turns">Were the decodes taking turns?</a></li>
             <li><a href="#how-much-did-that-one-change-buy-us">How much did that one change buy us?</a></li>
-            <li><a href="#since-then-31-december-12-40-utc">Since then, 31 December, 12:40 UTC</a></li>
-            <li><a href="#could-we-keep-the-check">Could we keep the check?</a></li>
+            <li><a href="#can-anyone-repeat-it">Can anyone repeat it?</a></li>
             <li><a href="#whats-limiting-us-now">What’s limiting us now?</a></li>
           </ol>
         </nav>
@@ -139,8 +138,8 @@
   <li><strong>Some JPEGs have no lazy scan.</strong> A lossless JPEG can give back an image whose provider has no pixels, and the new check throws. Just over two hours after the change, before 0.14.0, we sent files that failed the reduced check through the full decoder, which can still reject them.</li>
   <li><strong>The check is no better than it was.</strong> On the original set cut at 99% with the end marker put back, both checks could still say complete. A status from ImageIO isn’t proof that a JPEG is whole.</li>
 </ul>
-<h2 id="since-then-31-december-12-40-utc">Since then, 31 December, 12:40 UTC</h2>
-<p>Five hours after 0.14.0 we repeated the comparison on pictures anyone can generate. That’s where the queue name in the <code>sample</code> output and the four-way comparison below come from.</p>
+<h2 id="can-anyone-repeat-it">Can anyone repeat it?</h2>
+<p>On 31 December at 12:40 UTC, five hours after 0.14.0, we repeated the comparison on pictures anyone can generate. That’s where the queue name in the <code>sample</code> output and the four-way comparison below come from.</p>
 <p>The input was 24 JPEGs of 6,000 by 4,000 pixels, 210 MB in all, made from gradients, blocks and noise with a fixed seed at quality 0.8. Here’s a 3-second <code>sample</code> of the old call on six threads on macOS 27.3.1.</p>
 <figure class="code" data-language="text">
 <pre><code><span class="l"><mark>1674 Thread_&lt;multiple&gt;  DispatchQueue_39: CacheImmediatelyQueue  (<wbr>serial)</mark>
@@ -158,7 +157,7 @@
 <figcaption>Two shortened stacks from <code>sample</code>, with our own frames, the dispatch plumbing and the addresses left out. Numbers are samples of about 1,843. Above: whichever thread owns the queue is decoding. Below: one of the others, waiting for it.</figcaption>
 </figure>
 <p>In this trace <code>IIOReadPlugin::cacheImmediately</code> uses <code>dispatch_sync</code> to run the decode on a serial queue. Each call had its own <code>CGImageSource</code> backed by its own data, yet we saw just one <code>CacheImmediatelyQueue</code>. It appears those sources shared the queue on this version of macOS. We don’t know why.</p>
-<h2 id="could-we-keep-the-check">Could we keep the check?</h2>
+<p>Could we keep the check?</p>
 <figure class="table">
   <table>
     <thead><tr><td></td><th>ms</th><th>CPU ms</th><th>Cut files passed</th></tr></thead>
