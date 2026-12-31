@@ -180,7 +180,7 @@ class Page:
 
   <footer>
     <p>Photographs by the National Park Service unless noted. <a href="{HUB}/blob/main/docs/screenshots.md">Photo credits</a></p>
-    <p><a href="{HUB}/issues/new">Report a problem or suggest a feature</a> <a href="{HUB}">GitHub</a> <a href="{HUB}/blob/main/LICENSE">MIT licence</a></p>
+    <p><a href="{HUB}/issues/new">Report a problem or suggest a feature</a> <a href="{HUB}">GitHub</a> <a href="{HUB}/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>
 </html>

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- flowstate is now under the [GNU General Public License](LICENSE), version 3 or later, so it can build on other free photo software and stays free itself. Versions up to 0.12.0 keep the MIT licence.
+
 ## [0.12.0] - 2026-12-30
 
 [See what changed in 0.12.0](https://flowstate.rocks/blog/0-12-0/)
