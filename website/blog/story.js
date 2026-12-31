@@ -15,7 +15,9 @@ for (const figure of document.querySelectorAll('.compare')) {
   const slider = make('input', { type: 'range', min: 0, max: 100, step: 2, value: 50 })
   slider.setAttribute('aria-label', `How much of “${before}” shows over “${after}”`)
   const both = make('div', { className: 'both' })
-  figure.prepend(both)
+  // Above the picture, because on it they would cover what there is to see.
+  const names = make('div', { className: 'names' }, ...parts.map(part => part.querySelector('p')))
+  figure.prepend(names, both)
   both.append(slider, ...parts)
   const show = share => {
     slider.value = share

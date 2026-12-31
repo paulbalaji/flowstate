@@ -31,7 +31,7 @@ LONGEST_TITLE, LONGEST_LINE, LONGEST_LABEL = 80, 110, 20
 SCRIPT = "/blog/story.js"
 # These blocks can be played with. Without the script they are pictures, lists and tables.
 PLAYS = ("compare", "walk", "toggle", "bytes")
-BLOCKS = {*PLAYS, "bars", "lines", "diagram", "code", "table", "own", "wide", "pixels", "words"}
+BLOCKS = {*PLAYS, "bars", "lines", "diagram", "code", "table", "own", "pixels", "words"}
 CODE = re.compile(r"<pre[^>]*><code>(.*?)</code></pre>", re.S)
 DRAWN = re.compile(r"\s*<!-- drawn -->.*?<!-- /drawn -->", re.S)
 FIGURE = re.compile(r'(<figure(?: class="([^"]*)")?(?: [^>]*)?>)(.*?)(</figure>)', re.S)
@@ -137,7 +137,7 @@ def bars(tag, body):
             label = f"<span>{escape(name)}</span>" if name else ""
             drawn.append(f'          <div>{label}<svg class="{"new" if red else "old"}" width="{100 * value(cell) / longest:.3f}%"><rect width="100%" height="100%"/></svg><span>{escape(with_unit(cell, unit))}</span></div>')
     left = max(map(len, names)) * .5 + .75 if len(names) > 1 else 0
-    room = max(map(len, numbers)) * .5 + 1
+    room = max(len(number) + number.count("%") for number in numbers) * .5 + 1
     lines = []
     for tick, label in marks(longest, unit, 324 - 16 * (left + room)):
         place = f"{100 * tick / longest:.3f}%"
@@ -180,9 +180,11 @@ def lines(tag, body):
         drawn.append(f'<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="{colour}" d="{path}"/></svg>')
         drawn += [f'<circle class="{colour}" cx="{point[0]:.3f}%" cy="{point[1]:.3f}%" r="3.5"/>' for point in points if point and len(rows) <= 25]
     left = f"{max(len(with_unit(short(tick), unit) if tick == ticks[-1] else short(tick)) for tick in ticks) * .5 + .75:g}rem"
+    # The name of the last place stands half beside the chart.
+    right = f"{max(.3 * len(names[-1][1]), .5):g}rem"
     key = "".join(f'<span class="{colour}">{escape(name)}</span>' for colour, name in zip(colours, head)) if len(head) > 1 else ""
     named = f"\n        <p>{escape(along)}</p>" if along else ""
-    return f'<div class="plot" style="--left: {left}" aria-hidden="true">\n        <p class="key">{key}</p>\n        <svg>{"".join(drawn)}</svg>{named}\n      </div>'
+    return f'<div class="plot" style="--left: {left}; --right: {right}" aria-hidden="true">\n        <p class="key">{key}</p>\n        <svg>{"".join(drawn)}</svg>{named}\n      </div>'
 
 
 def dump(tag, body):

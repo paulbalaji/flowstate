@@ -62,11 +62,11 @@
       <!-- story -->
   <p>We managed to fit nine photos into the first project tile in the drawing. We used the same flowers more than once. An early build of flowstate got it down to six photos and still managed to show the flowers twice.</p>
   <p>We used to give you a list of recent projects by name. To show you the shoots as well we drew three layouts, one project at a time, wide strips and a wall of tiles. We shipped the wall in 0.7.0. Compare the drawing with the early build below, particularly Night Sky. Three photos have become one.</p>
-  <figure class="wide">
+  <figure>
     <img src="/blog/a-project-is-a-picture-not-a-name/drawing.jpg" width="1344" height="840" alt="A drawn project screen with eight tiles. The first is a mosaic of nine photos in which the same flowers and the same sunset appear several times. Night Sky has three photos, two of them almost the same">
     <figcaption>The drawing. Count the flowers in the first tile. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain. Mirrored, cropped or turned black and white. Projects and numbers are made up</cite></figcaption>
   </figure>
-  <figure class="wide">
+  <figure>
     <img src="/blog/a-project-is-a-picture-not-a-name/app.jpg" width="1344" height="840" alt="The same screen drawn by the app. The first tile has six larger photos, Night Sky is one photo, one mosaic has a cell of bare brown rock, and the last tile says No photos yet" data-card="6% 20% 1.7">
     <figcaption>The app, with made-up projects of the same names. Six photos in the first tile, one where the drawing had three, a cell of bare rock in the second tile, and it still shows the flowers twice. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain</cite></figcaption>
   </figure>
@@ -74,7 +74,7 @@
   <h2 id="which-nine-photos-would-you-pick">Which nine photos would you pick?</h2>
   <p>Our limit is <code>const most = 9</code>. Take the first nine and you could end up with the first ten minutes of a shoot that lasted days. We sort by time and give each day a place before any day gets a second. With more days than places we group neighbouring days together. We give each spare place to the day with the most photos per place it already has.</p>
   <p>Within each slice of the day we take the best photo. If there’s a tie we take the one nearest the middle of the slice.</p>
-  <figure class="code" data-file="Zig/projects.zig" data-lines="17-19" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020" data-long>
+  <figure class="code" data-file="Zig/projects.zig" data-lines="17-19" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/projects.zig#L17-L19">Zig/projects.zig</a> <span>Lines 17 to 19</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">fn</span> <span class="f">worth</span>(p: <span class="t">Photo</span>) <span class="t">i64</span> {
 </span><span class="l" style="--in:4">    <span class="k">return</span> <b class="w"><b><span class="f">@as</span>(<span class="t">i64</span>,</b> <b><span class="f">@intFromBool</span>(p.flag == <span class="n">1</span>))</b></b> * <span class="n">100</span> + <b class="w">std.math.clamp(p.rating, <span class="n">0</span>, <span class="n">5</span>)</b> * <span class="n">10</span> + <b><span class="f">@intFromBool</span>(p.edited);</b>
@@ -87,7 +87,7 @@
   <p>The wall went in at 22:33 on 27 December. Two more commits, 35 and 44 minutes later, were “leave out photos that look nearly the same” and “fill the picture when a project has few photos”. Solving the first problem can give you the second.</p>
   <p>For a burst we can start with the clock. On the same day we group frames up to ten seconds apart, for a minute at most, and pick the best. If we end up with fewer than five photos we try again without grouping bursts.</p>
   <p>What if you came back an hour later and took the same view? We shrink the chosen thumbnails to 16 by 16 pixels and compare where things are. For photos taken on the same day we can also use the mix of colours.</p>
-  <figure class="code" data-file="Zig/projects.zig" data-lines="179-186" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020" data-long>
+  <figure class="code" data-file="Zig/projects.zig" data-lines="179-186" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/projects.zig#L179-L186">Zig/projects.zig</a> <span>Lines 179 to 186</span></p><!-- /drawn -->
 <pre><code><span class="l"><mark><b><i>//</i></b><i> Limits from 86 pictures of 19 places. Of the pairs from two places, 4 % count as alike.</i></mark>
 </span><span class="l"><span class="k">fn</span> <span class="f">alike</span>(a: <b>*<span class="k">const</span></b> <span class="t">Look</span>, b: <b>*<span class="k">const</span></b> <span class="t">Look</span>, same_day: <span class="t">bool</span>) <span class="t">bool</span> {
@@ -104,7 +104,7 @@
 
   <h2 id="would-the-tile-look-better-with-one-fewer-photo">Would the tile look better with one fewer photo?</h2>
   <p>With at most nine photos in time order we can afford to try every way of splitting them into up to four rows, then do the same with columns. For nine photos we try 512 ways to make the breaks. We skip any with more than four rows or columns, leaving 186 to score.</p>
-  <figure class="code" data-file="Zig/projects.zig" data-lines="250-253" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020" data-long>
+  <figure class="code" data-file="Zig/projects.zig" data-lines="250-253" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/projects.zig#L250-L253">Zig/projects.zig</a> <span>Lines 250 to 253</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">const</span> crop = <span class="f">@log</span>(stretch);
 </span><span class="l"><b><i>//</i></b><i> Too much would be lost. Show the photos whole, with room around them.</i>
@@ -237,7 +237,7 @@
 
   <h2 id="what-if-the-drives-unplugged">What if the drive’s unplugged?</h2>
   <p>You can see a project on the wall without opening it. While it’s open we make a single JPEG for it, 338 by 334 points at twice that in pixels. Older projects don’t have one, so while the wall is up we read those projects in the background, one at a time.</p>
-  <figure class="code" data-file="Sources/Grain/ProjectPicture.swift" data-lines="186-189" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020" data-long>
+  <figure class="code" data-file="Sources/Grain/ProjectPicture.swift" data-lines="186-189" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Grain/ProjectPicture.swift#L186-L189">Sources/Grain/ProjectPicture.swift</a> <span>Lines 186 to 189</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">let</span> thumbnails = best.0.map <b>{ found[$0]! }</b>
 </span><span class="l"><span class="k">let</span> names = <b class="w">thumbnails.map(\.name).joined(separator: <b><span class="s">"\n"</span>)</b></b>
@@ -250,7 +250,7 @@
 
   <h2 id="what-if-you-reject-the-last-photo">What if you reject the last photo?</h2>
   <p>With one photo the same search still works. A 3:2 photo can lose about a third of its width and stay within the 65% rule. A panorama that can’t fill the tile goes on grey.</p>
-  <figure class="code" data-file="Sources/Flowstate/Wall.swift" data-lines="169-175" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020" data-long>
+  <figure class="code" data-file="Sources/Flowstate/Wall.swift" data-lines="169-175" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/Wall.swift#L169-L175">Sources/Flowstate/Wall.swift</a> <span>Lines 169 to 175</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="t">ZStack</span> {
 </span><span class="l" style="--in:4">    <span class="t">Color</span>(white: <span class="n">30</span> / <span class="n">255</span>)

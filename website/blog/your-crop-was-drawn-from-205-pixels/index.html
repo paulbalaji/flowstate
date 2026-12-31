@@ -112,7 +112,7 @@
 </figure>
 <p>To put a number on it we took four photos at ISO 100, a RAW and a JPEG each from the GR III and the Q3. For each one we compared the old preview with its own export reduced to the same size. How strong were the edges in each? We took the RMS of the differences between neighbouring pixels in the green channel, across and down.</p>
 <figure class="bars" data-unit="%" data-change="no">
-      <!-- drawn --><div class="times" style="--version: 6.25rem; --label: 4rem" aria-hidden="true">
+      <!-- drawn --><div class="times" style="--version: 6.25rem; --label: 4.5rem" aria-hidden="true">
         <div>
           <p>GR III JPEG</p>
           <div><span>Crop to 10%</span><svg class="old" width="29.980%"><rect width="100%" height="100%"/></svg><span>30.4%</span></div>
@@ -147,14 +147,14 @@
 <h2 id="why-not-just-make-the-copy-bigger">Why not just make the copy bigger?</h2>
 <p>How big would it have to be to leave us 2,048 pixels after a 25% crop of the Q3? We’d need 8,192 pixels across. The live preview takes at most 4,096.</p>
 <p>In 0.4.0 we kept the 2,048 pixel copy for drags. Once you stop we go back to the original, crop it there and use the export code to limit the long edge of the preview to 2,048 pixels.</p>
-<figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="40-42" data-commit="21c8cd4bd5ee3491e7fe1202f0063abc381217ca" data-long>
+<figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="40-42" data-commit="21c8cd4bd5ee3491e7fe1202f0063abc381217ca">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/21c8cd4bd5ee3491e7fe1202f0063abc381217ca/Sources/Grain/Imaging.swift#L40-L42">Sources/Grain/Imaging.swift</a> <span>Lines 40 to 42</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">var</span> needsCropFit: <span class="t">Bool</span> {
 </span><span class="l" style="--in:4">    <b>max(width, height)</b> > <span class="n">2048</span> <b>&amp;&amp;</b> (edits.framing <b>!=</b> <span class="k">nil</span> <b>||</b> edits.crop <b>!=</b> .original)
 </span><span class="l">}</span></code></pre>
 <figcaption>Which photos take the second path: larger than the copy, and cropped or turned.</figcaption>
 </figure>
-<figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="327-338" data-commit="21c8cd4bd5ee3491e7fe1202f0063abc381217ca" data-long>
+<figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="327-338" data-commit="21c8cd4bd5ee3491e7fe1202f0063abc381217ca">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/21c8cd4bd5ee3491e7fe1202f0063abc381217ca/Sources/Grain/Engine.swift#L327-L338">Sources/Grain/Engine.swift</a> <span>Lines 327 to 338</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">let</span> image: <span class="t">CGImage</span>
 </span><span class="l"><span class="k">if</span> photo.isRaw {

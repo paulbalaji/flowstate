@@ -83,7 +83,7 @@
 <p>We measured three of the four, all from the same <a href="https://github.com/havassy/fotoblog">repository on GitHub</a> and written by Camera Raw 17.2. Each had four results. Apply the 8.4° Level correction by mistake and the median movement of nine points across a picture 1,620 px wide would be 59 px. In the other two files it would be 19 px and 2 px.</p>
 <h2 id="why-would-we-report-a-missing-edit">Why would we report a missing edit?</h2>
 <p>A catalogue includes settings you’ve never touched. If we listed every inactive control as an edit we’d failed to carry over, how would you find the ones you’d actually lost? We had a function to recognise what we could safely leave out of the report.</p>
-<figure class="code wide" data-file="Zig/preset.zig" data-lines="194-208" data-commit="3cbd001a747647ef7dc5de31b64d1bc6b18b1d74">
+<figure class="code" data-file="Zig/preset.zig" data-lines="194-208" data-commit="3cbd001a747647ef7dc5de31b64d1bc6b18b1d74">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/3cbd001a747647ef7dc5de31b64d1bc6b18b1d74/Zig/preset.zig#L194-L208">Zig/preset.zig</a> <span>Lines 194 to 208</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> A catalogue stores the complete current state, including inactive groups,</i>
 </span><span class="l"><b><i>//</i></b><i> cached legacy controls and metadata. Only report actual omissions.</i>
@@ -97,7 +97,7 @@
 <p>Where does it check whether you’ve selected slot 5? It doesn’t. <code>PerspectiveUpright</code> doesn’t even start with <code>Upright</code>. For a record like the one above we’d expect a warning about slot 5 even though the mode is off and the matrix in that slot wouldn’t move a single point.</p>
 <h2 id="read-the-mode-first">Read the mode first</h2>
 <p>In 0.5.0 we could apply perspective corrections as well as report them. The choice of slot now decides what happens to the picture.</p>
-<figure class="code wide" data-file="Zig/preset.zig" data-lines="214-231" data-commit="666d1118a70c3a2d0b169ae70bb25d829d56cea3">
+<figure class="code" data-file="Zig/preset.zig" data-lines="214-231" data-commit="666d1118a70c3a2d0b169ae70bb25d829d56cea3">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/666d1118a70c3a2d0b169ae70bb25d829d56cea3/Zig/preset.zig#L214-L231">Zig/preset.zig</a> <span>Lines 214 to 231</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Classic can retain all six candidate matrices even on untouched photos.</i>
 </span><span class="l"><b><i>//</i></b><i> Only the selected mode is an edit. Never infer it from guides or a digest.</i>

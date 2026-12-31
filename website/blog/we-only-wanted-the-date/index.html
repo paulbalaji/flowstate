@@ -67,7 +67,7 @@
   <h2 id="why-did-we-need-the-date-before-youd-finished-adding-the-photo">Why did we need the date before you’d finished adding the photo?</h2>
   <p>When you add a folder we list the files first. You can already rate or edit a photo while we’re still working out its fingerprint, a hash of the file’s contents. At that point we’ve got its path, a random string standing in for the fingerprint, a size of one by one pixel and a <code>FileStamp</code>. One <code>stat</code> gives us the device, inode, file size and two change times.</p>
   <p>Give a photo a star, interrupt Add and move the original. How does Locate Original know that the file you’ve just pointed it at is the one you rated?</p>
-  <figure class="code wide" data-file="Sources/Grain/Relink.swift" data-lines="68-74" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd">
+  <figure class="code" data-file="Sources/Grain/Relink.swift" data-lines="68-74" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e4ae5056cbfbc5427463fbfef3ed08500f8b62cd/Sources/Grain/Relink.swift#L68-L74">Sources/Grain/Relink.swift</a> <span>Lines 68 to 74</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Only an interrupted Add lacks a fingerprint. Without an EXIF date,</i>
 </span><span class="l"><b><i>//</i></b><i> require the original modification time too. The user confirms the match.</i>
@@ -82,7 +82,7 @@
 
   <h2 id="why-not-read-it-when-you-save-the-rating">Why not read it when you save the rating?</h2>
   <p>That’s where we started. We only opened files you’d edited before Add got to them.</p>
-  <figure class="code wide" data-file="Sources/Grain/Catalogue.swift" data-lines="546-554" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
+  <figure class="code" data-file="Sources/Grain/Catalogue.swift" data-lines="546-554" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Grain/Catalogue.swift#L546-L554">Sources/Grain/Catalogue.swift</a> <span>Lines 546 to 554</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">if</span> <b>!photo.needsDetails</b> <b>||</b> photo.hasPendingEdits {
 </span><span class="l" style="--in:4">    <span class="k">var</span> record = photo
@@ -99,7 +99,7 @@
 
   <h2 id="what-if-we-read-it-as-we-list-the-files">What if we read it as we list the files?</h2>
   <p>While fixing Compare and Undo during import we moved the read into the loop that builds the list.</p>
-  <figure class="code wide" data-file="Sources/Grain/Import.swift" data-lines="372-385" data-commit="202061d130de2b51ab86b18c4507bb43d1b6fa62" data-before="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
+  <figure class="code" data-file="Sources/Grain/Import.swift" data-lines="372-385" data-commit="202061d130de2b51ab86b18c4507bb43d1b6fa62" data-before="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/202061d130de2b51ab86b18c4507bb43d1b6fa62/Sources/Grain/Import.swift#L372-L385">Sources/Grain/Import.swift</a> <span>Lines 372 to 385</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">for</span> url <span class="k">in</span> urls <span class="k">where</span> known[<span class="t">PathKey</span>(url.path)] <b>==</b> <span class="k">nil</span> <b>&amp;&amp;</b> seen.insert(<span class="t">PathKey</span>(url.path)).inserted {
 </span><span class="l" style="--in:4">    <span class="k">try</span> <span class="t">Task</span>.checkCancellation()
@@ -119,7 +119,7 @@
 </figure>
   <p>We did this on a separate actor, <code>ImportBatch</code>. Why did you still have to wait? The caller runs <code>let listed = try await batch.list(files)</code> before <code>photos.append(contentsOf: listed)</code>. The main thread is free to draw the list. It’s empty until we’ve opened the last file.</p>
   <p>Here’s what it took to get one date.</p>
-  <figure class="code wide" data-file="Sources/Grain/Relink.swift" data-lines="57-66" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd">
+  <figure class="code" data-file="Sources/Grain/Relink.swift" data-lines="57-66" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e4ae5056cbfbc5427463fbfef3ed08500f8b62cd/Sources/Grain/Relink.swift#L57-L66">Sources/Grain/Relink.swift</a> <span>Lines 57 to 66</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">properties</span>(at url: <span class="t">URL</span>)</b> <b>-&gt;</b> <b>[<span class="t">CFString</span>: <span class="t">Any</span>]?</b> {
 </span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> source = CGImageSourceCreateWithURL(url <span class="k">as</span> <span class="t">CFURL</span>, <span class="k">nil</span>) <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
@@ -200,7 +200,7 @@
 
   <h2 id="which-file-do-we-open-first">Which file do we open first?</h2>
   <p>We restored the cheap loop. The same actor now reads the capture time separately, checking the stamp on either side of the read.</p>
-  <figure class="code wide" data-file="Sources/Grain/Import.swift" data-lines="377-392" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd" data-before="202061d130de2b51ab86b18c4507bb43d1b6fa62">
+  <figure class="code" data-file="Sources/Grain/Import.swift" data-lines="377-392" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd" data-before="202061d130de2b51ab86b18c4507bb43d1b6fa62">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e4ae5056cbfbc5427463fbfef3ed08500f8b62cd/Sources/Grain/Import.swift#L377-L392">Sources/Grain/Import.swift</a> <span>Lines 377 to 392</span></p><!-- /drawn -->
 <pre><code><span class="l" style="--in:4"><del>    <span class="k">let</span> capture = autoreleasepool <b class="w">{ <b><span class="t">Photo</span>.captureTime(at: url)</b> }</b></del>
 </span><span class="l" style="--in:4"><del>    <span class="k">guard</span> <b>(<span class="k">try</span>? <span class="t">FileStamp</span>(url))</b> <b>==</b> stamp <span class="k">else</span> <b>{ <span class="k">continue</span> }</b></del>
@@ -216,7 +216,7 @@
 <figcaption>A file that changed during the read gives no evidence, where the slow version dropped it from the list.</figcaption>
 </figure>
   <p>Once the rows are visible a child task reads the dates alongside the work on fingerprints and previews.</p>
-  <figure class="code wide" data-file="Sources/Flowstate/Library.swift" data-lines="1249-1286" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd">
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1249-1286" data-commit="e4ae5056cbfbc5427463fbfef3ed08500f8b62cd">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e4ae5056cbfbc5427463fbfef3ed08500f8b62cd/Sources/Flowstate/Library.swift#L1249-L1286">Sources/Flowstate/Library.swift</a> <span>Lines 1249 to 1286</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">collectCaptureTimes</span>(_ files: [<span class="t">URL</span>], batch: <span class="t">ImportBatch</span>) <span class="k">async</span> <b>-&gt;</b> [<span class="t">String</span>] {
 </span><span class="l" style="--in:4">    <span class="k">var</span> remaining = files.makeIterator()

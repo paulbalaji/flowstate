@@ -94,7 +94,7 @@
 </figure>
 <p>Look at the first row. With a 16-bit declaration and the indices stored as plain integers, we get the same numbers back. There’s nothing to undo.</p>
 <h2 id="why-did-the-test-pass">Why did the test pass?</h2>
-<figure class="code" data-file="Zig/iphone_jxl.zig" data-lines="42-52" data-commit="dab811a082730cfedeb4d0acc2dcb71a0f207a43" data-long>
+<figure class="code" data-file="Zig/iphone_jxl.zig" data-lines="42-52" data-commit="dab811a082730cfedeb4d0acc2dcb71a0f207a43">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dab811a082730cfedeb4d0acc2dcb71a0f207a43/Zig/iphone_jxl.zig#L42-L52">Zig/iphone_jxl.zig</a> <span>Lines 42 to 52</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Undo the </i><b><i>full-range</i></b><i> expansion before applying the DNG linearisation table.</i>
 </span><span class="l"><span class="k">for</span> (out, <span class="n">0</span>..) |*pixel, i| {
@@ -195,7 +195,7 @@
 <p>The largest index, 1,023, became 15. That gives us 960 of 65,535, or 1.5% of full scale. Each group of 64 neighbouring indices now points to the same entry. We’ve turned 1,024 levels into 16.</p>
 
 <h2 id="what-should-the-test-put-in-the-file">What should the test put in the file?</h2>
-<figure class="code" data-file="Zig/iphone_jxl.zig" data-lines="42-47" data-commit="24471fd4400bba7adb7bf695042fa951f973dd93" data-long>
+<figure class="code" data-file="Zig/iphone_jxl.zig" data-lines="42-47" data-commit="24471fd4400bba7adb7bf695042fa951f973dd93">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/24471fd4400bba7adb7bf695042fa951f973dd93/Zig/iphone_jxl.zig#L42-L47">Zig/iphone_jxl.zig</a> <span>Lines 42 to 47</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> The </i><b><i>16-bit</i></b><i> tile stores the DNG's </i><b><i>ten-bit</i></b><i> indices as integers.</i>
 </span><span class="l"><b><i>//</i></b><i> DNG 1.7.1 p. 99 maps an overshoot to the last table entry.</i>
@@ -209,7 +209,7 @@
 <p>This time the input is an index we chose and the expected value comes from the table. The test goes through ImageIO in CI on macOS 15 and 26, so it can also catch a change in what the decoder returns. We fixed the Python reference and gave it its own test.</p>
 <h2 id="what-about-the-previews-wed-already-saved">What about the previews we’d already saved?</h2>
 <p>The key for a newly rendered preview includes the decoder version. We could tell which camera took the photo from the project, but we hadn’t recorded the tile compression. How do we invalidate just the JPEG XL previews? We couldn’t.</p>
-<figure class="code" data-file="Sources/Grain/Rendering.swift" data-lines="95-97" data-commit="fe608dc4e0b3aaa9a1f43ecd7daba5f85a589e62" data-long>
+<figure class="code" data-file="Sources/Grain/Rendering.swift" data-lines="95-97" data-commit="fe608dc4e0b3aaa9a1f43ecd7daba5f85a589e62">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fe608dc4e0b3aaa9a1f43ecd7daba5f85a589e62/Sources/Grain/Rendering.swift#L95-L97">Sources/Grain/Rendering.swift</a> <span>Lines 95 to 97</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> raw2 corrected blue lamps. raw3 corrects JPEG XL. Projects record</i>
 </span><span class="l"><b><i>//</i></b><i> the camera but not the compression, so refresh this phone's RAWs once.</i>

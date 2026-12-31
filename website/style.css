@@ -559,17 +559,14 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .margin .when a { display: inline; margin: 0 }
 .margin .when time { white-space: nowrap }
 .margin nav { display: none }
-/* One calm column for the text, and everything starts on its line. Wide figures reach further to the right. */
-.story { --column: min(42rem, 100%); display: grid; grid-template-columns: [text-start] var(--column) [text-end] minmax(0, 1fr) [wide-end]; color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
-.story > * { grid-column: text; min-width: 0 }
-.story > :is(p, ul, ol) { max-width: 40rem }
-.story > :is(.topic, .wide:not(.code)) { grid-column: text-start / wide-end }
+/* One column. The text fills it, and nothing in a story is wider. */
+.story { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 43.5rem; color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
 .story > .topic { display: block }
 .story h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05; max-width: 15em }
 .story .topic .line { margin-top: var(--step); max-width: 36rem }
 @media (min-width: 62.5rem) {
   .post { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter) }
-  .story { --column: calc(2 * var(--col) - var(--gutter)) }
+  .story { max-width: calc(2 * var(--col) - var(--gutter)) }
   .margin { position: sticky; top: var(--block); align-self: start; max-height: calc(100svh - 2 * var(--block)); overflow-y: auto; scrollbar-width: none }
   .margin .when { display: block; margin: 0 }
   .margin .when > * { display: block; width: fit-content; text-wrap: balance }
@@ -604,15 +601,28 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story aside p + p { margin-top: var(--half) }
 .story aside strong:first-child { display: block }
 
-/* Before and after. Without the script the two pictures follow each other. */
+/* Before and after. Without the script the two pictures follow each other. With it they lie on top of each other, and their
+   names stand in a row above, so that no name covers a picture. */
 .compare > div + div { margin-top: var(--step) }
-.compare div > p { margin-bottom: var(--half); color: var(--bright); font-size: .875rem }
+.compare div > p { margin-bottom: var(--half); color: var(--bright); font-size: .9375rem }
+/* Enlarged pixels are all the same size where the picture is as wide as its figure says. */
+.pixels { max-width: var(--whole, 696px) }
 .pixels img { image-rendering: pixelated }
-.compare .both { --cut: 50%; position: relative; display: grid; overflow: hidden; touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none }
+.compare .names { display: flex; justify-content: space-between; gap: 1.25rem }
+.compare p + p { text-align: right }
+.compare .both { --cut: 50%; position: relative; display: grid; margin: 0; overflow: hidden; touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none }
 .compare .both > * { grid-area: 1 / 1; margin: 0 }
 .compare .both > div:first-of-type { z-index: 1; clip-path: inset(0 calc(100% - var(--cut)) 0 0) }
-.compare .both p { position: absolute; z-index: 1; bottom: 0; left: 0; margin: 0; padding: .375rem .625rem; background: var(--ground) }
-.compare .both > div:last-of-type p { left: auto; right: 0 }
+/* Until the script has run, the same picture in the same place, so nothing below moves when it does. */
+@media (scripting: enabled) {
+  .compare:not(:has(.both)) {
+    display: grid; grid-template-columns: minmax(0, 1fr);
+    & > div { grid-area: 1 / 1; margin: 0 }
+    & > div:first-of-type { z-index: 1 }
+    & > div:first-of-type img { clip-path: inset(0 50% 0 0) }
+    & > div + div p { text-align: right }
+  }
+}
 .compare .both input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none }
 .compare .both::before { content: ""; position: absolute; z-index: 2; inset-block: 0; left: var(--cut); width: 2px; translate: -50%; background: #fff; box-shadow: 0 0 0 1px #0008 }
 .compare .both::after { content: "‹ ›"; position: absolute; z-index: 2; top: 50%; left: var(--cut); translate: -50% -50%; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: #fff; color: #000; font-size: 1.375rem; line-height: 2.5rem; text-align: center; word-spacing: -.125em; box-shadow: 0 0 0 1px #0008 }
@@ -624,7 +634,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story .times p { padding-bottom: .25rem }
 .story .times p strong { margin-left: .5rem; color: var(--text); font-weight: 400 }
 .story .times div > span:first-child:not(:last-child) { line-height: 1.5rem }
-.plot svg { display: block; width: calc(100% - var(--left) - .5rem); height: clamp(13rem, 40vw, 20rem); margin-left: var(--left); overflow: visible }
+.plot svg { display: block; width: calc(100% - var(--left) - var(--right)); height: clamp(13rem, 40vw, 20rem); margin-left: var(--left); overflow: visible }
 .plot svg svg { width: 100%; height: 100%; margin: 0; overflow: visible }
 .plot line { stroke: var(--line) }
 .plot path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round }
@@ -646,7 +656,6 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 
 /* Drawings. They are 340 units wide, and any larger their text would outgrow the text around them. */
 .story :is(.diagram, .walk, .toggle) svg[viewBox] { display: block; width: 100%; max-width: 26rem; height: auto }
-.story .wide svg[viewBox].laptop { max-width: none }
 .story svg text { fill: var(--text); font-size: 15px }
 .story svg .head { fill: var(--bright); font-weight: 600 }
 .story svg .dim { fill: #8a8a8a }
@@ -657,13 +666,11 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story svg .box.on { fill: #3a1512; stroke: var(--red) }
 .story svg .wire.on { stroke: var(--red) }
 .story svg :is(.tip, .fill).on { fill: var(--red) }
-.story svg.phone + svg.laptop[viewBox] { display: none }
-@media (min-width: 60rem) { .story svg.phone[viewBox]:has(+ svg.laptop) { display: none } .story svg.phone + svg.laptop[viewBox] { display: block } }
 
 /* Steps, and states of one thing. The script shows one at a time in the space of the largest, so nothing below moves. */
 .walk ol { counter-reset: step }
 .walk li { counter-increment: step }
-.walk li + li, .toggle > div + div { margin-top: var(--block) }
+.walk li + li, .toggle:not(.live) > div + div { margin-top: var(--block) }
 .walk li > p { position: relative; margin-top: var(--step); padding-left: 1.75rem }
 .walk li > p:last-child::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600 }
 .toggle > div > p:first-child { margin-bottom: var(--half); color: var(--bright); font-weight: 600 }
@@ -735,7 +742,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story .words :is(th, td) { padding: .5rem 1rem .5rem 0; text-align: left; vertical-align: top }
 .story .words td { color: var(--text) }
 
-.onward { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--step) var(--gutter); width: min(42rem, 100% - 2 * var(--side)); margin: var(--gap) var(--side) 0; padding-top: var(--step); border-top: 1px solid var(--line) }
+.onward { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--step) var(--gutter); width: min(43.5rem, 100% - 2 * var(--side)); margin: var(--gap) var(--side) 0; padding-top: var(--step); border-top: 1px solid var(--line) }
 .onward a { padding: 0; text-decoration: none }
 .onward .next { grid-column: 2; text-align: right }
 @media (min-width: 62.5rem) {
@@ -953,12 +960,11 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   }
 }
 
-/* A few pixels more would only look like a mistake. */
-@media (max-width: 56rem) { .story > .wide { grid-column: text } }
 @media (max-width: 40rem) {
   .story { font-size: 1.0625rem }
-  .story > .wide.compare, .story > .wide:has(> :is(img, picture)) { margin-inline: calc(-1 * var(--gutter)) }
-  .story .wide:is(.compare, :has(> :is(img, picture))) figcaption, .story .wide.compare > div:not(.both) > p { padding: 0 var(--gutter) }
+  .story > :is(.compare, figure:has(> :is(img, picture))) { margin-inline: calc(-1 * var(--gutter)) }
+  .story :is(.compare, :has(> :is(img, picture))) figcaption, .story .compare > div:not(.both) > p { padding: 0 var(--gutter) }
+  .story .toggle img { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)) }
   .story pre { --pad: var(--gutter); margin-inline: calc(-1 * var(--pad)) }
   .story pre .w { white-space: inherit }
   .dump { grid-template-columns: repeat(8, minmax(0, 1fr)) }
