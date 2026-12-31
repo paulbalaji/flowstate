@@ -772,6 +772,7 @@ pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize,
     const dst = allocator.create(Prepared) catch return 5;
     dst.* = src.*;
     dst.source = src;
+    if (src.chroma_calibration) |cal| dst.chroma_calibration = cal.cleaned();
     dst.colour = .{ .storage = twin.colour.storage, .scale = src.colour.scale };
     twin.colour.storage = &.{};
     if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test) {

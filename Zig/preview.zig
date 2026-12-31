@@ -807,7 +807,7 @@ pub fn mixCamera(mix: clean_mix.Mix, clean: *const raw.Prepared, frame: raw.Prep
     filter.knee = frame.colour.scale.knee;
     var camera = if (whole) clean.colour.buffer else null;
     if (filter.strength > 0) {
-        const cal = &frame.chroma_calibration.?;
+        const cal = &clean.chroma_calibration.?;
         cells = colourCells(&plan, camera, filter, cal.high);
         clips = cal.table(&table);
         flags |= @as(u32, 2) | @intFromBool(cal.high);

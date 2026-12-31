@@ -57,7 +57,7 @@ pub const Mix = extern struct {
         return .{ .chroma = self.colour, .chroma_detail = self.detail, .smoothness = self.smoothness };
     }
 
-    /// Colour Noise for the cleaned frame, with the calibration of the other.
+    /// Colour Noise as both frames get it. Only the cut at black differs.
     pub fn filter(self: Mix, frame: *const raw.Prepared) ?chroma.Filter {
         const cal = if (frame.chroma_calibration) |*v| v else return null;
         const w, const h = frame.rotation.size(frame.width, frame.height);
@@ -74,7 +74,7 @@ pub const Mix = extern struct {
                 return @import("preview.zig").mixCamera(self, quiet, frame, pixels, all);
         }
         if (self.masks) |set| try set.prepare(frame.width, frame.height, null);
-        const plane = if (frame.chroma_calibration) |*cal| try chroma.apply(gpa, quiet.colour.storage[0 .. w * h], frame.colour.scale, w, cal, &self.settings(), null) else null;
+        const plane = if (quiet.chroma_calibration) |*cal| try chroma.apply(gpa, quiet.colour.storage[0 .. w * h], frame.colour.scale, w, cal, &self.settings(), null) else null;
         defer if (plane) |own| pages.discard(gpa, own);
         strips(&Codes{ .mix = self, .frame = &frame, .area = all, .stride = w, .pixels = pixels, .clean = plane orelse quiet.colour.storage }, all.h, stripCount(all.w, all.h), Codes.rows);
     }

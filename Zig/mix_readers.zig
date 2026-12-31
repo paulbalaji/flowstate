@@ -140,6 +140,32 @@ const Pair = struct {
     }
 };
 
+test "black stays grey in the cleaned frame at a very high ISO" {
+    for (metals()) |metal| {
+        var pair = try Pair.init(metal, .none);
+        defer pair.deinit();
+        // Read noise of 1,300 codes cuts far more off red than off green.
+        const cal = pair.frame.chroma_calibration.?;
+        pair.frame.chroma_calibration = @import("raw_chroma.zig").Calibration.init(.{ .a = @splat(1e-3), .b = @splat(4e-4) }, cal.weights, pair.frame.neutral, 102400).?;
+        raw.sg_raw_release(pair.quiet);
+        pair.quiet = try clean(pair.frame, &pair.photo.bytes);
+        // The cleaned mosaic knows its mean, whatever the untouched one lost.
+        const scale = pair.frame.colour.scale;
+        var grey: Camera = undefined;
+        for (0..3) |c| grey[c] = scale.round(@floatCast(600 * pair.frame.neutral[c]));
+        @memset(pair.quiet.colour.storage, grey);
+        @memset(pair.frame.colour.storage, @splat(.{ .stored = 0 }));
+        if (metal) for ([_]*raw.Prepared{ pair.frame, pair.quiet }) |one| {
+            _ = try gpu.meterCamera(&one.colour.buffer, one.colour.storage, one.colour.scale, w);
+        };
+        const mixed = try pair.whole(.{ .clean = pair.quiet, .amount = 100, .colour = 25 });
+        defer raw.sg_raw_release(mixed);
+        const left = 1 - clean_mix.shares[4];
+        for (mixed.colour.storage[h / 2 * w + w / 2], grey) |v, truth|
+            try t.expectApproxEqRel(left * left * @as(f64, @floatFromInt(scale.open(truth))), @as(f64, @floatFromInt(scale.open(v))), 0.02);
+    }
+}
+
 fn metals() []const bool {
     return if (@import("builtin").os.tag == .macos and gpu.sg_metal_available()) &.{ false, true } else &.{false};
 }

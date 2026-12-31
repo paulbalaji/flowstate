@@ -489,6 +489,16 @@ pub const Calibration = struct {
             .rate = all(1) / @max(all(1e-9), @max(shot, read / all(4096))),
         };
     }
+    /// For the frame from the cleaned mosaic. Next to nothing of it is cut off
+    /// at black, so its dark means are already true.
+    pub fn cleaned(cal: Calibration) Calibration {
+        var own = cal;
+        if (cal.high) inline for (&own.clips, 0..) |*clip, c| {
+            clip.* = .init(cal.shot[c], cal.read[c], 0);
+        };
+        return own;
+    }
+
     // The wider pass needs the detail estimates from the residual stage.
     pub fn jointStrength(cal: *const Calibration) f32 {
         return if (cal.high) cal.read_strength else 0;
