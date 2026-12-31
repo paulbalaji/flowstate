@@ -723,6 +723,10 @@ package actor ImportBatch {
             case first, second, existing, verified(URL), waiting(URL)
         }
         fileprivate var admission = Admission.first
+        package var admissionFailure: String? {
+            guard case .waiting(let original) = admission else { return nil }
+            return "Choose the folder containing \(original.path) to finish this pair."
+        }
         fileprivate var checked: String?
         package var sidecar: Bool { url.pathExtension.lowercased() == "xmp" }
     }
@@ -1106,14 +1110,10 @@ package actor ImportBatch {
                 if file.admission == .second { primary = result.item }
                 if let failure = result.failure { failures.append(failure) }
             }
-            switch file.admission {
-            case .verified(let stem):
+            if case .verified(let stem) = file.admission {
                 let url = stem.appendingPathExtension(file.url.pathExtension)
                 guard let copy = held[url], copy.hash == digest else { throw Failure("The checked copy changed or disappeared.") }
                 primary = Original(source: file.url, url: url, digest: digest, stamp: copy.stamp)
-            case .waiting(let original):
-                failures.append("\(file.url.path) · Choose the folder containing \(original.path) to finish this pair.")
-            case .first, .second, .existing: break
             }
             if let item = primary, !queued.insert(item.stamp.identity).inserted { primary = nil }
             return (primary, failures)

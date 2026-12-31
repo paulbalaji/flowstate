@@ -27,7 +27,8 @@ extension Checks {
                 failures += result.failures
                 progress.finish(file, original: result.item, failed: !result.failures.isEmpty)
             }
-            guard waiting ? failures.count == 1 && progress.ready.isEmpty : failures.isEmpty else {
+            let blocked = plan.items.filter { $0.admissionFailure != nil }.map(\.url)
+            guard failures.isEmpty, waiting ? blocked == [jpeg] && progress.ready.isEmpty : blocked.isEmpty else {
                 throw Failure("Unexpected pair report: " + failures.joined())
             }
             for item in progress.ready {
