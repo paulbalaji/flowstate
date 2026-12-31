@@ -1,9 +1,10 @@
 """Draw a story of the blog, for Scripts/website.py.
 
 A story is website/blog/SLUG/index.html, dated by the work it describes. Its writer gives a title, one line, the time, a
-topic, the release it belongs to and the text. This adds the headline, the way to the next story and whatever follows
-from the numbers in the text: charts from tables, bytes from a list of fields, the link of a piece of code. What is drawn
-stands between <!-- drawn --> comments and is drawn again each time, so change the table and run Scripts/website.py."""
+topic, the release it belongs to and the text. This adds the headline, the list of its parts, the way to the next story and
+whatever follows from the numbers in the text: charts from tables, bytes from a list of fields, the link of a piece of code.
+What is drawn stands between <!-- drawn --> comments and is drawn again each time, and so are the ids of the headings and
+data-long on code that needs more room than the text. Change the table and run Scripts/website.py."""
 import re
 from datetime import datetime
 from html import escape, unescape
@@ -16,6 +17,8 @@ import release_times
 HUB = "https://github.com/paulbalaji/flowstate"
 TOPICS = {"Speed": "speed", "Colour and detail": "colour", "Files and safety": "files", "Interface": "interface", "How we test": "tests"}
 LONGEST_TITLE, LONGEST_LINE, LONGEST_LABEL = 70, 110, 20
+# This many characters of code fit beside each other in the column of the text on a laptop.
+LONGEST_CODE = 70
 SCRIPT = "/blog/story.js"
 # These blocks can be played with. Without the script they are pictures, lists and tables.
 PLAYS = ("compare", "walk", "toggle", "bytes")
@@ -23,6 +26,7 @@ BLOCKS = {*PLAYS, "bars", "lines", "diagram", "code", "table", "own", "wide", "p
 CODE = re.compile(r"(<pre[^>]*><code>)(.*?)(</code></pre>)", re.S)
 DRAWN = re.compile(r"\s*<!-- drawn -->.*?<!-- /drawn -->", re.S)
 FIGURE = re.compile(r'(<figure(?: class="([^"]*)")?(?: [^>]*)?>)(.*?)(</figure>)', re.S)
+HEADING = re.compile(r"<h2\b[^>]*>(.*?)</h2>", re.S)
 CODE_LINK = re.compile(re.escape(HUB) + r"/(blob/[0-9a-f]{40}/[\w./+-]+#L\d+(-L\d+)?|commit/[0-9a-f]{40})")
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 NUMBER = re.compile(r"\d{1,3}(,\d{3})+(\.\d+)?|\d+(\.\d+)?")
@@ -250,12 +254,36 @@ def source(tag, body):
 DRAW = {"bars": bars, "lines": lines, "bytes": dump, "code": source}
 
 
+def long(inside):
+    """Whether a piece of code needs more room than the text."""
+    code = re.search(r"<pre\b[^>]*>(.*?)</pre>", inside, re.S)
+    return bool(code) and max(len(unescape(line)) for line in re.sub("<[^>]+>", "", code[1]).split("\n")) > LONGEST_CODE
+
+
+def named(body):
+    """Every heading with an id made of its words, for the list of the parts and for links."""
+    used = set(re.findall(r'<(?!h2\b)[^>]*\sid="([^"]*)"', body))
+
+    def name(heading):
+        slug = start = re.sub(r"[^a-z0-9]+", "-", re.sub("[’']", "", words(heading[1]).lower())).strip("-")
+        for again in range(2, 99):
+            if slug not in used:
+                break
+            slug = f"{start}-{again}"
+        used.add(slug)
+        return f'<h2 id="{slug}">{heading[1]}</h2>'
+    return HEADING.sub(name, body)
+
+
 def fill(body):
-    """The text of a story with everything that follows from its numbers."""
+    """The text of a story with everything that follows from its words and numbers."""
     def draw(figure):
         tag, names, inside, end = figure.groups("")
+        tag = tag.replace(" data-long", "")
+        if "code" in names.split() and long(inside):
+            tag = f"{tag[:-1]} data-long>"
         if any(broken(tag, names, inside)):
-            return figure[0]
+            return tag + inside + end
         part = next((DRAW[name](tag, inside) for name in names.split() if name in DRAW), "")
         if part:
             inside = f"\n      <!-- drawn -->{part}<!-- /drawn -->{inside}"
@@ -264,7 +292,7 @@ def fill(body):
         if "lines" in names.split():
             inside = re.sub(r"<table>.*?</table>", lambda table: f"<!-- drawn --><details><summary>The numbers</summary><!-- /drawn -->{table[0]}<!-- drawn --></details><!-- /drawn -->", inside, count=1, flags=re.S)
         return tag + inside + end
-    return FIGURE.sub(draw, DRAWN.sub("", body))
+    return named(FIGURE.sub(draw, DRAWN.sub("", body)))
 
 
 def broken(tag, names, inside):
@@ -321,15 +349,21 @@ def picture(body):
     return Marked(body)
 
 
-def around(story, title, line):
-    """The top of a story: topic, day, release, headline and the line below it."""
+def beside(story):
+    """What stands beside a story: its topic, its day, its release and, from three headings on, its parts."""
     when = moment(story.published)
     known = story.release_page
     place = f', {"before" if known.published > story.published else "after"} <a href="{known.path}">{story.release}</a>' if known else ""
-    return f"""      <div class="topic">
-        <p class="when"><a href="/blog/#{TOPICS.get(story.topic, "")}">{escape(story.topic)}</a> <span><time datetime="{story.published}">{day(when)}</time>{place}</span></p>
-        <h1>{title}</h1>
-        <p class="line">{line}</p>
+    parts = re.findall(r'<h2 id="([^"]*)">(.*?)</h2>', story.body, re.S)
+    rows = "\n".join(f'            <li><a href="#{name}">{escape(words(heading), quote=False)}</a></li>' for name, heading in parts)
+    listed = f"""
+        <nav aria-label="On this page">
+          <ol>
+{rows}
+          </ol>
+        </nav>""" if len(parts) > 2 else ""
+    return f"""      <div class="margin">
+        <p class="when"><a href="/blog/#{TOPICS.get(story.topic, "")}">{escape(story.topic)}</a> <span><time datetime="{story.published}">{day(when)}</time>{place}</span></p>{listed}
       </div>"""
 
 
@@ -344,12 +378,18 @@ def main(story):
     plays = {name for _, names, _, _ in FIGURE.findall(story.body) for name in names.split()} & set(PLAYS)
     script = f'\n    <script src="{SCRIPT}" defer></script>' if plays else ""
     return f"""<main>
-    <article class="story">
-{around(story, story.name, story.description)}
+    <div class="post">
+{beside(story)}
+      <article class="story">
+      <div class="topic">
+        <h1>{story.name}</h1>
+        <p class="line">{story.description}</p>
+      </div>
       <!-- story -->
 {story.body}
       <!-- /story -->
-    </article>{onward}{script}
+      </article>
+    </div>{onward}{script}
   </main>"""
 
 

@@ -41,9 +41,21 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T03:45:00Z">28 December 2026</time>, after <a href="/blog/0-6-0/">0.6.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-much-of-a-second-do-we-get">How much of a second do we get?</a></li>
+            <li><a href="#which-shots-belong-together">Which shots belong together?</a></li>
+            <li><a href="#why-350-ms">Why 350 ms?</a></li>
+            <li><a href="#how-close-we-came-to-joining-two-racers">How close we came to joining two racers</a></li>
+            <li><a href="#could-we-learn-the-gap-from-the-camera">Could we learn the gap from the camera?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>A burst is shorter than you think</h1>
         <p class="line">Exif stores capture time in two tags. We replayed 1,143 public timestamps to find the gap that ends a burst.</p>
       </div>
@@ -51,7 +63,7 @@
 <p>We settled on a gap of 350 ms between photos in a burst. That gave us two stacks of racing photos, seven frames in all. Another 10 ms and the second stack picked up two photos of a different racer.</p>
 <p>The awkward bit is that a burst can last as long as you hold the shutter down, and we can’t tell from these files when you let go. So in flowstate 0.6.0 we suggest stacks based on the gaps between exposures. Accept after import and Grid shows one thumbnail per stack. One Undo puts the frames back.</p>
 
-<h2>How much of a second do we get?</h2>
+<h2 id="how-much-of-a-second-do-we-get">How much of a second do we get?</h2>
 <p><a href="https://www.cipa.jp/std/documents/e/CIPA_DC-X008-Translation-2016-E.pdf#page=55">Exif</a> stores the whole seconds in <code>DateTimeOriginal</code> (tag <code>0x9003</code>). The 19 characters, for example <code>2026:01:01 12:00:00</code>, leave no room for a fraction or time zone. A separate tag, <code>SubSecTimeOriginal</code> (<code>0x9291</code>), holds the digits after the decimal point. A value of <code>14</code> means 0.14 s.</p>
 <p>The Canon and Nikon files in our sample had two digits of precision, or 10 ms. The one iPhone file had three. The parser gives each digit its place value, so <code>5</code>, <code>50</code> and <code>500</code> all mean half a second. After the sixth digit <code>place</code> is zero. We still check the remaining characters but they add nothing to the time.</p>
 <figure class="code" data-file="Zig/bursts.zig" data-lines="36-46" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
@@ -71,9 +83,9 @@
 </figure>
 
 
-<h2>Which shots belong together?</h2>
+<h2 id="which-shots-belong-together">Which shots belong together?</h2>
 <p>We sort by source, then capture time, then filename without its extension. A source normally includes the folder, camera make and model, and body serial number. If two cameras of the same make and model both omit the serial number, we can’t tell them apart in one folder. When an import finds shots from the same card already in another folder, it can group those with the new shots.</p>
-<figure class="code" data-file="Zig/bursts.zig" data-lines="105-112" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
+<figure class="code" data-file="Zig/bursts.zig" data-lines="105-112" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Zig/bursts.zig#L105-L112">Zig/bursts.zig</a> <span>Lines 105 to 112</span></p><!-- /drawn -->
 <pre tabindex="0"><code><span class="k">const</span> valid = first.source.length != <span class="n">0</span> <span class="k">and</span> first.time &gt;= <span class="n">0</span> <span class="k">and</span> first.fraction.length &gt; <span class="n">0</span> <span class="k">and</span> (end == i + <span class="n">1</span> <span class="k">or</span> pair);
 <span class="k">if</span> (!valid <span class="k">or</span> (shots &gt; <span class="n">0</span> <span class="k">and</span> (!std.mem.eql(<span class="t">u8</span>, first.source.read(bytes), frames[i - <span class="n">1</span>].source.read(bytes)) <span class="k">or</span>
@@ -90,7 +102,7 @@
 
 <p>Would whole seconds do? Of 750 diving photos, 501 shared their second with another frame, sometimes six in a second. Take the fractions out and <code>fraction.length &gt; 0</code> rules them all out. Editing can change the file’s modification time, so we don’t use it either. You can still select frames and press <kbd>⌘G</kbd>.</p>
 
-<h2>Why 350 ms?</h2>
+<h2 id="why-350-ms">Why 350 ms?</h2>
 <p>We replayed 1,143 metadata records from the Wikimedia Commons API. We treated each of nine categories as a folder and grouped by camera model and serial number where available. For <a href="https://commons.wikimedia.org/wiki/Category:Diving_at_the_2018_Summer_Youth_Olympics_-_Mixed">diving at the 2018 Youth Olympics</a> we took the first 250 records from each of three rounds. All listed a Canon EOS 5D Mark IV.</p>
 <p>The six racing categories covered the <a href="https://commons.wikimedia.org/wiki/Category:Wheelchair_racing_at_the_2023_London_Marathon">London Marathon</a> in 2023 and 2024 and the 2024 British Grand Prix. Of 393 records, eight lacked fractions. Two of those also lacked a camera model. The 385 usable records came from five models.</p>
 <figure class="own" id="gap">
@@ -99,12 +111,12 @@
 #gap .bar { fill: var(--text) }
 #gap .bar.on { fill: var(--red) }
 #gap .cut { stroke: var(--bright); stroke-width: 1 }
-#gap label { display: block; margin-top: 1rem; color: var(--bright) }
+#gap label { display: block; margin-top: var(--step); color: var(--bright) }
 #gap input:not([hidden]) { display: block; width: 100%; min-height: 2.75rem; margin: 0 }
 #gap input:focus-visible { outline-offset: -2px }
-#gap table { margin-top: .5rem; width: 100% }
+#gap table { margin-top: var(--half); width: 100% }
 #gap td, #gap th { font-variant-numeric: tabular-nums }
-#gap .gap-note { min-height: 3em; margin-top: .75rem }
+#gap .gap-note { min-height: 3em; margin-top: var(--half) }
 </style>
 <svg data-card viewBox="0 0 340 152" role="img" aria-label="Histogram of the gaps between neighbouring frames up to one second. Three clusters stand out, at about 150, 300 and 450 milliseconds. The line marks the selected limit.">
 <rect class="bar tip on" data-g="7" x="32.4" y="128" width="2.6" height="2"/><rect class="bar tip on" data-g="8" x="35.6" y="128" width="2.6" height="2"/><rect class="bar tip on" data-g="9" x="38.8" y="128" width="2.6" height="2"/><rect class="bar tip on" data-g="10" x="42.0" y="128" width="2.6" height="2"/><rect class="bar tip on" data-g="11" x="45.2" y="128" width="2.6" height="2"/><rect class="bar tip on" data-g="13" x="51.6" y="126.1" width="2.6" height="3.9"/><rect class="bar tip on" data-g="14" x="54.8" y="69.0" width="2.6" height="61.0"/><rect class="bar tip on" data-g="15" x="58.0" y="12.0" width="2.6" height="118.0"/><rect class="bar tip on" data-g="16" x="61.2" y="104.4" width="2.6" height="25.6"/><rect class="bar tip on" data-g="17" x="64.4" y="119.2" width="2.6" height="10.8"/><rect class="bar tip on" data-g="18" x="67.6" y="126.1" width="2.6" height="3.9"/><rect class="bar tip on" data-g="25" x="90.0" y="127.0" width="2.6" height="3.0"/><rect class="bar tip on" data-g="26" x="93.2" y="128" width="2.6" height="2"/><rect class="bar tip on" data-g="28" x="99.6" y="123.1" width="2.6" height="6.9"/><rect class="bar tip on" data-g="29" x="102.8" y="87.7" width="2.6" height="42.3"/><rect class="bar tip on" data-g="30" x="106.0" y="95.6" width="2.6" height="34.4"/><rect class="bar tip on" data-g="31" x="109.2" y="120.2" width="2.6" height="9.8"/><rect class="bar tip on" data-g="32" x="112.4" y="120.2" width="2.6" height="9.8"/><rect class="bar tip on" data-g="33" x="115.6" y="127.0" width="2.6" height="3.0"/><rect class="bar tip on" data-g="34" x="118.8" y="125.1" width="2.6" height="4.9"/><rect class="bar tip on" data-g="35" x="122.0" y="127.0" width="2.6" height="3.0"/><rect class="bar tip" data-g="36" x="125.2" y="127.0" width="2.6" height="3.0"/><rect class="bar tip" data-g="37" x="128.4" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="39" x="134.8" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="40" x="138.0" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="41" x="141.2" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="43" x="147.6" y="126.1" width="2.6" height="3.9"/><rect class="bar tip" data-g="44" x="150.8" y="121.2" width="2.6" height="8.8"/><rect class="bar tip" data-g="45" x="154.0" y="108.4" width="2.6" height="21.6"/><rect class="bar tip" data-g="46" x="157.2" y="123.1" width="2.6" height="6.9"/><rect class="bar tip" data-g="47" x="160.4" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="48" x="163.6" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="49" x="166.8" y="126.1" width="2.6" height="3.9"/><rect class="bar tip" data-g="50" x="170.0" y="123.1" width="2.6" height="6.9"/><rect class="bar tip" data-g="51" x="173.2" y="125.1" width="2.6" height="4.9"/><rect class="bar tip" data-g="52" x="176.4" y="127.0" width="2.6" height="3.0"/><rect class="bar tip" data-g="53" x="179.6" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="55" x="186.0" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="57" x="192.4" y="125.1" width="2.6" height="4.9"/><rect class="bar tip" data-g="58" x="195.6" y="127.0" width="2.6" height="3.0"/><rect class="bar tip" data-g="59" x="198.8" y="126.1" width="2.6" height="3.9"/><rect class="bar tip" data-g="60" x="202.0" y="127.0" width="2.6" height="3.0"/><rect class="bar tip" data-g="61" x="205.2" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="62" x="208.4" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="63" x="211.6" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="64" x="214.8" y="127.0" width="2.6" height="3.0"/><rect class="bar tip" data-g="65" x="218.0" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="66" x="221.2" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="67" x="224.4" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="68" x="227.6" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="69" x="230.8" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="70" x="234.0" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="71" x="237.2" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="72" x="240.4" y="124.1" width="2.6" height="5.9"/><rect class="bar tip" data-g="73" x="243.6" y="123.1" width="2.6" height="6.9"/><rect class="bar tip" data-g="74" x="246.8" y="125.1" width="2.6" height="4.9"/><rect class="bar tip" data-g="75" x="250.0" y="123.1" width="2.6" height="6.9"/><rect class="bar tip" data-g="76" x="253.2" y="126.1" width="2.6" height="3.9"/><rect class="bar tip" data-g="77" x="256.4" y="127.0" width="2.6" height="3.0"/><rect class="bar tip" data-g="78" x="259.6" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="79" x="262.8" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="80" x="266.0" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="81" x="269.2" y="126.1" width="2.6" height="3.9"/><rect class="bar tip" data-g="82" x="272.4" y="125.1" width="2.6" height="4.9"/><rect class="bar tip" data-g="83" x="275.6" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="84" x="278.8" y="127.0" width="2.6" height="3.0"/><rect class="bar tip" data-g="85" x="282.0" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="86" x="285.2" y="126.1" width="2.6" height="3.9"/><rect class="bar tip" data-g="87" x="288.4" y="126.1" width="2.6" height="3.9"/><rect class="bar tip" data-g="88" x="291.6" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="90" x="298.0" y="127.0" width="2.6" height="3.0"/><rect class="bar tip" data-g="91" x="301.2" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="92" x="304.4" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="94" x="310.8" y="125.1" width="2.6" height="4.9"/><rect class="bar tip" data-g="95" x="314.0" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="96" x="317.2" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="97" x="320.4" y="124.1" width="2.6" height="5.9"/><rect class="bar tip" data-g="98" x="323.6" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="99" x="326.8" y="128" width="2.6" height="2"/><rect class="bar tip" data-g="100" x="330.0" y="123.1" width="2.6" height="6.9"/>
@@ -173,17 +185,18 @@
 <figcaption>Stacks / frames in them. Mixed: racing stacks whose frames carry the names of different racers in their titles on Commons.</figcaption>
 </figure>
 
-<h2>How close we came to joining two racers</h2>
+<h2 id="how-close-we-came-to-joining-two-racers">How close we came to joining two racers</h2>
 <p>We compared 200, 350 and 500 ms and ruled out 500 ms because it grouped different racers together. How much room did we have? Replaying those same gaps in 10 ms steps for this post, we got to 360 ms before the second stack picked up two frames of the previous racer. By 390 ms it included one of the next racer too.</p>
 <p>Both racing stacks contain a gap of exactly 350 ms. The test breaks a run on <code>&gt; 350000</code> microseconds. Change that to <code>&gt;=</code> and the three-shot stack disappears. The four-shot stack loses its first frame. Try 340 ms to see the result.</p>
 <p>Even a correctly identified burst can include several racers if you hold the shutter down as a pack passes. The titles can show a change of subject. They can’t tell us how many times you pressed the shutter. And at a steady cadence, 350 ms works out to about 2.9 frames a second. Slower bursts can fall apart.</p>
 
-<h2>Could we learn the gap from the camera?</h2>
+<h2 id="could-we-learn-the-gap-from-the-camera">Could we learn the gap from the camera?</h2>
 <p>One alternative would be to take the most common gap for each camera and allow one and a half times that. At 20 frames a second, for example, we’d allow 75 ms. We haven’t tried it.</p>
 <p>On a small import we might be learning the gap between single shots. Add a long burst and we’d risk changing the rule for photos already in the folder. With a <a href="/features/stacks/">fixed limit</a> we can decide from the two neighbouring shots alone.</p>
 <p>We haven’t checked the limit against a complete sequence straight from a memory card.</p>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/film-grain-with-a-weave-in-it/" rel="prev"><span>Previous</span> <strong>Film grain with a weave in it</strong></a>
       <a class="next" href="/blog/128-checks-passed-then-we-clicked/" rel="next"><span>Next</span> <strong>128 checks passed. Then we clicked for real</strong></a>

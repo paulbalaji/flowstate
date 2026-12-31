@@ -41,9 +41,21 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T20:21:00Z">28 December 2026</time>, after <a href="/blog/0-8-0/">0.8.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#the-three-lines-that-copied-everything">The three lines that copied everything</a></li>
+            <li><a href="#where-did-the-six-milliseconds-go">Where did the six milliseconds go?</a></li>
+            <li><a href="#why-an-array-of-one">Why an array of one?</a></li>
+            <li><a href="#what-got-slower">What got slower?</a></li>
+            <li><a href="#what-if-we-only-have-one-list">What if we only have one list?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>One star, 100 megabytes</h1>
         <p class="line">A rating changed one record and copied 50,000. Sharing the records halved the time for a rating key.</p>
       </div>
@@ -51,7 +63,7 @@
 <p>Press a key to give one photo a star in a project of 50,000 and we’d copy 100.4 MB. That’s a lot for one integer, but at the memory speed we’d measured it should still take under a millisecond. The key took about 12. Changing what we copied saved roughly half of that.</p>
 <p>We kept a Swift array of <code>Photo</code> values. The rating sat alongside the path, checksum, size, camera, capture time, edits, flag and albums.</p>
 
-<h2>The three lines that copied everything</h2>
+<h2 id="the-three-lines-that-copied-everything">The three lines that copied everything</h2>
 <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1560-1577" data-commit="61efbc2137c230645f11079332c56c1d7f99f02d">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/61efbc2137c230645f11079332c56c1d7f99f02d/Sources/Flowstate/Library.swift#L1560-L1577">Sources/Flowstate/Library.swift</a> <span>Lines 1560 to 1577</span></p><!-- /drawn -->
 <pre tabindex="0"><code><mark><span class="k">var</span> next = photos</mark>
@@ -70,14 +82,14 @@
 <p>The expensive line is easy to miss. With <code>var next = photos</code> the two arrays can share their storage. It’s <code>next[slot].mark = mark</code> that needs a separate buffer. We’ve deliberately kept <code>photos</code> around, so on that first write Swift <a href="https://developer.apple.com/documentation/swift/array">copies the shared array</a>.</p>
 <p><code>MemoryLayout&lt;Photo&gt;.stride</code> gave us 2,008 bytes between consecutive elements. Multiply by 50,000 and that’s 100.4 MB per keypress.</p>
 
-<h2>Where did the six milliseconds go?</h2>
+<h2 id="where-did-the-six-milliseconds-go">Where did the six milliseconds go?</h2>
 <p>At the 265 GB a second we’d measured copying RGB values with about eight workers, reading and writing 100.4 MB each way comes to 201 MB, or 0.76 ms. The first pass put a star at 11.87 ms. The roughly 6 ms we later saved is about eight times that estimate. We didn’t measure the bandwidth of a single thread copying photos.</p>
 <p>Sampling every 2 ms during a run of star keys caught us in <code>initializeWithCopy for Photo</code>. A <code>Photo</code> holds strings, a URL, optional data, arrays and a set. Copying those can involve retaining their storage, then releasing it when the old buffer goes away. Across 50,000 records we’d expect that to cost more than a <code>memcpy</code>. The sample doesn’t tell us how many retains actually ran.</p>
 <p>Making the rating smaller would still leave us copying every record.</p>
 
-<h2>Why an array of one?</h2>
+<h2 id="why-an-array-of-one">Why an array of one?</h2>
 <p>We kept those three lines. All the stored fields moved into a private <code>Record</code>, and each <code>Photo</code> now holds an array containing exactly one.</p>
-<figure class="code" data-file="Sources/Grain/Catalogue.swift" data-lines="167-170" data-commit="8e3b7a9949a6dcb2d59751c02ef0759e33d7d4e5">
+<figure class="code" data-file="Sources/Grain/Catalogue.swift" data-lines="167-170" data-commit="8e3b7a9949a6dcb2d59751c02ef0759e33d7d4e5" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/8e3b7a9949a6dcb2d59751c02ef0759e33d7d4e5/Sources/Grain/Catalogue.swift#L167-L170">Sources/Grain/Catalogue.swift</a> <span>Lines 167 to 170</span></p><!-- /drawn -->
 <pre tabindex="0"><code><span class="k">package</span> <span class="k">struct</span> <span class="t">Photo</span>: <span class="t">Identifiable</span>, <span class="t">Codable</span>, <span class="t">Sendable</span> {
     <i>// A grid snapshot copies a list of references. Swift's copy-on-write</i>
@@ -85,7 +97,7 @@
 <mark>    <span class="k">private</span> <span class="k">var</span> record: [<span class="t">Record</span>]</mark></code></pre>
 <figcaption>After. The stride of <code>Photo</code> is 8 bytes.</figcaption>
 </figure>
-<figure class="code" data-file="Sources/Grain/Catalogue.swift" data-lines="316-317" data-commit="8e3b7a9949a6dcb2d59751c02ef0759e33d7d4e5">
+<figure class="code" data-file="Sources/Grain/Catalogue.swift" data-lines="316-317" data-commit="8e3b7a9949a6dcb2d59751c02ef0759e33d7d4e5" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/8e3b7a9949a6dcb2d59751c02ef0759e33d7d4e5/Sources/Grain/Catalogue.swift#L316-L317">Sources/Grain/Catalogue.swift</a> <span>Lines 316 to 317</span></p><!-- /drawn -->
 <pre tabindex="0"><code><span class="k">package</span> <span class="k">var</span> flag: <span class="t">Flag</span> { <span class="k">get</span> { record[<span class="n">0</span>].flag } <span class="k">set</span> { record[<span class="n">0</span>].flag = newValue } }
 <mark><span class="k">package</span> <span class="k">var</span> rating: <span class="t">Int</span> { <span class="k">get</span> { record[<span class="n">0</span>].rating } <span class="k">set</span> { record[<span class="n">0</span>].rating = newValue } }</mark></code></pre>
@@ -98,8 +110,8 @@
 #star label { display: block; color: var(--bright) }
 #star input { display: block; width: 100%; min-height: 2.75rem; margin: 0 }
 #star input:focus-visible { outline-offset: -2px }
-#star dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; margin: 1rem 0 0 }
-#star dt { margin-top: .75rem }
+#star dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; margin: var(--step) 0 0 }
+#star dt { margin-top: var(--half) }
 #star dd { margin: 0; color: var(--bright); font-variant-numeric: tabular-nums }
 #star .star-bar { display: block; height: .75rem; margin-top: .375rem; background: #5a5a5a; min-width: 1px }
 #star .star-bar.on { background: var(--red) }
@@ -130,7 +142,7 @@
 </figure>
 <p>Saving didn't change. <code>Photo</code> encodes straight through its record, so a project written by the new build has the same keys as before and an older one opens as it did.</p>
 
-<h2>What got slower?</h2>
+<h2 id="what-got-slower">What got slower?</h2>
 <figure class="bars" data-unit="ms" data-card>
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
@@ -180,12 +192,13 @@
 <p>A star took 11.36 to 11.95 ms before and 5.55 to 6.02 ms after. We still have to save and lay out the window. Paste now needs 1,000 separate records as well as the new list. The ranges overlap, so we’d call that level.</p>
 <p>The last row of the second chart is the price. Walking all 50,000 photos to count picks and read dates used to run through one block of memory in order. Now every photo is a pointer to a record somewhere on the heap, and the walk takes twice as long, 8.10 ms against 3.96. It happens once when a project opens, and opening as a whole stayed within noise, 344 against 336 ms. A star happens at every keypress of a cull.</p>
 
-<h2>What if we only have one list?</h2>
+<h2 id="what-if-we-only-have-one-list">What if we only have one list?</h2>
 <p>We’d expect it to take a little more memory. We’ve traded one 100.4 MB block for 400 KB of references and 50,000 separately allocated records, each with its own overhead.</p>
 <p>The saving comes when two lists differ by one photo. That used to cost another 100.4 MB. Now it’s 400 KB plus the changed record. Peak resident size during the run of ratings fell from 602 to 406 MB. We didn’t measure physical footprint. You wouldn’t expect that saving at rest.</p>
 <p>We haven't run this on a Mac with 8 GB, and the records are generated. A real project has longer paths, more edits and brush strokes in some photos, so its records differ in what hangs off them. The stride doesn't.</p>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/we-built-the-grid-again/" rel="prev"><span>Previous</span> <strong>We built the grid again, and threw it away</strong></a>
       <a class="next" href="/blog/moving-around-at-100/" rel="next"><span>Next</span> <strong>What we kept just outside the frame</strong></a>
