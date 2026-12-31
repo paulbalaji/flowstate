@@ -14,7 +14,7 @@ typedef struct {
 @class SGCamera;
 @interface SGPreview : NSObject {
 @public
-    id<MTLBuffer> buffers[18];
+    id<MTLBuffer> buffers[19];
     SGCamera *original;
     id<MTLCommandQueue> queue;
 }
@@ -372,7 +372,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
                 }
             }
         } else camera = nil;
-        for (unsigned i = 3; i < 18; ++i) {
+        for (unsigned i = 3; i < 19; ++i) {
             if (i == 11) continue; // Lent by the camera or a Fit preview.
             if (sizes[i] <= picture->buffers[i].length) continue;
             picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModePrivate];

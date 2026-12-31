@@ -65,7 +65,7 @@ pub const CameraBuffer = opaque {
 };
 extern fn sg_metal_camera(*Metal, bool) *CameraBuffer;
 extern fn sg_metal_prepare(usize, usize, ?*anyopaque, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables, ?*CameraBuffer) ?*Metal;
-extern fn sg_metal_render(*Metal, *const [18]usize, [*]const Pass, usize, [*]const u8, usize, [*]const *anyopaque, usize, *f64, ?*anyopaque) bool;
+extern fn sg_metal_render(*Metal, *const [19]usize, [*]const Pass, usize, [*]const u8, usize, [*]const *anyopaque, usize, *f64, ?*anyopaque) bool;
 extern fn sg_metal_lend(*Metal, *const Metal) void;
 extern fn sg_metal_release(*Metal) void;
 comptime {
@@ -124,7 +124,8 @@ const Plan = struct {
     // 11 is the light lent by the whole photo to a section.
     // 12..14 hold the measured surrounds across export submissions,
     // 15 the tone pyramid and 16 the unmasked scene key.
-    sizes: [18]usize = @splat(0),
+    // 17 retains the scattered light while slot 8 goes back to scratch.
+    sizes: [19]usize = @splat(0),
     overwrites_source: bool = false,
     // Five distinct glows can each add 24 passes.
     passes: [224]Pass = undefined,
@@ -287,7 +288,8 @@ const Plan = struct {
         const Layer = extern struct { width: u32, field: u32, target: u32, tint: [3]f32, crossing: f32 };
         var mix = GlowMix{ .shape = shape, .pitch = @splat(@floatFromInt(step)), .radial = glow.radialShare(entries, camera), .count = 0, .diffuse = undefined };
         self.sizes[6] = @max(self.sizes[6], area * 12);
-        self.add("glowSource", 0, w, h, .{ 3, 6, 0, 0 }, shape);
+        if (!self.banded) self.add("glowSource", 0, w, h, .{ 3, 6, 0, 0 }, shape);
+        const fields: u32 = if (self.banded) 17 else 8;
         var levels: [16]Level = undefined;
         var length: u32 = 0;
         var cols = w;
@@ -341,13 +343,13 @@ const Plan = struct {
                 .crossing = g.crossing(entries),
                 .tint = if (diffuse) @splat(1) else g.tint() * @as(@Vector(3, f32), @splat(amount)),
             };
-            self.add("glowAccumulate", @intFromBool(added), w, h, .{ 7, 8, 6, 0 }, layer);
+            self.add("glowAccumulate", @intFromBool(added), w, h, .{ 7, fields, 6, 0 }, layer);
             if (diffuse) {
                 mix.diffuse[mix.count] = .{ .tint = g.tint(), .amount = amount * (1.07 - 0.07 * amount), .lo = band.lo, .width = band.width, .wide = band.wide };
                 mix.count += 1;
             } else added = true;
         }
-        self.sizes[8] = @max(self.sizes[8], (@as(usize, mix.count) + @intFromBool(added)) * area * 12);
+        self.sizes[fields] = @max(self.sizes[fields], (@as(usize, mix.count) + @intFromBool(added)) * area * 12);
         mix.added = @intFromBool(added);
         return mix;
     }
@@ -356,7 +358,7 @@ const Plan = struct {
         var data = mix;
         data.shape.width = @intCast(width);
         data.shape.height = @intCast(height);
-        self.add("glowFinish", mix.added, width, height, .{ 3, fields, 0, 0 }, data);
+        self.add("glowFinish", mix.added, width, height, .{ self.light(), fields, 0, 0 }, data);
     }
 
     // The two spatial passes never read and write the same Metal
@@ -425,7 +427,7 @@ const Plan = struct {
             else => 8,
         };
 
-        const noise: u32 = if (kind == 1 or kind == 4) 7 else 0;
+        const noise: u32 = if (kind == 1 or kind == 4) self.noiseSlot() else 0;
         // Coarse grain follows framing. Reuse the local maps without
         // overwriting the cached spatial result or geometry.
         const dst: u32 = if (output) 1 else if (kind == 3) (if (src == 7) 8 else 7) else next(src);
@@ -544,11 +546,18 @@ const Plan = struct {
         self.limit();
     }
 
+    // Coarse grain overwrites slot 7 between bands. The scene key is
+    // still in use, so keep the measured windows in their own slot.
+    fn noiseSlot(self: *const Plan) u32 {
+        return if (self.banded) 18 else 7;
+    }
+
     fn noiseFloor(self: *Plan, src: u32, w: usize, h: usize, scale: f32, s: d.Settings) !void {
         if (!(s.smoothness >= 0 and s.smoothness <= 100 and s.chroma >= 0 and s.chroma <= 100 and s.luminance >= 0 and s.luminance <= 100)) return error.InvalidAmount;
         const Noise = extern struct { width: u32, height: u32, scale: f32, chroma: f32, detail: f32, smoothness: f32, luma: f32, luma_detail: f32, contrast: f32, floor: f32 };
-        self.sizes[7] = @max(self.sizes[7], 2 * 9 * 4);
-        self.add("noiseFloor", @intFromBool(self.section != null), 32, 4, .{ src, 7, 0, 0 }, Noise{
+        const slot = self.noiseSlot();
+        self.sizes[slot] = @max(self.sizes[slot], 2 * 9 * 4);
+        self.add("noiseFloor", @intFromBool(self.section != null), 32, 4, .{ src, slot, 0, 0 }, Noise{
             .width = @intCast(w),
             .height = @intCast(h),
             .scale = scale,
@@ -1299,10 +1308,14 @@ pub const Preview = struct {
             const fine, const coarse = grain.layers;
             const key = FieldKey.init(g.width, g.height, g.grain_edge, native, s);
             plan.sizes[10] = r.width * r.height * 8;
-            if (self.grain_key == null or !std.meta.eql(self.grain_key.?, key)) {
+            const fresh = self.grain_key == null or !std.meta.eql(self.grain_key.?, key);
+            if (fresh) {
                 for (0..@max(g.width, g.height)) |i| {
                     inline for (0..2) |k| self.tables.spans[i][k] = Span.init(i, grain.layers[k]);
                 }
+                self.grain_key = key;
+            }
+            if (fresh or plan.banded) {
                 plan.add("grainField", 0, r.width, r.height, .{ 10, 0, 0, 0 }, Grain{
                     .width = data.width,
                     .left = data.left,
@@ -1310,7 +1323,6 @@ pub const Preview = struct {
                     .whole = .{ fine.whole(), coarse.whole() },
                     .seeds = .{ fine.seed, coarse.seed },
                 });
-                self.grain_key = key;
             }
             data.amplitude = .{ fine.amplitude, coarse.amplitude };
             data.taper = grain.taper;
@@ -1725,7 +1737,7 @@ const Bands = struct {
         const w = if (stage == .output) g.width else b.size[0];
         const h = if (stage == .output) g.height else b.size[1];
         const s = b.settings;
-        const step = @max(1, (@max(w, h) + 128) / 256);
+        const step = if (stage == .glow) glow.dimensions(w, h)[2] else @max(1, (@max(w, h) + 128) / 256);
         const rows = switch (stage) {
             .output => @as(usize, if (s.luminance != 0 and s.texture == 0 and s.chroma == 0) 64 else if (s.texture != 0 or s.chroma != 0) 128 else 256),
             .chroma, .luminance, .tone => 256,
@@ -1747,9 +1759,10 @@ const Bands = struct {
             while (x < w) : (x += columns) {
                 if (b.cancelled) |ask| if (ask()) return error.Cancelled;
                 const r = region.Rect{ .width = @min(w - x, columns), .x = x, .y = y, .height = height };
-                const projected = if (moved) r.source(g, b.size).expanded(b.size, 1) else r;
+                const target = if (stage == .output) r.expanded(.{ g.width, g.height }, b.stages.rows[@backingInt(Measure.grain)].radius) else r;
+                const projected = if (moved) target.source(g, b.size).expanded(b.size, 1) else target;
                 const source = b.stages.source(b.size, projected, stage);
-                try b.encode(stage, r, source, i + 1 == count);
+                try b.encode(stage, r, target, source, i + 1 == count);
                 var seconds: f64 = 0;
                 try b.picture.submit(plan, &seconds, null);
                 plan.count = 0;
@@ -1757,7 +1770,7 @@ const Bands = struct {
         }
     }
 
-    fn encode(b: *Bands, stage: Measure, r: region.Rect, source: region.Rect, final: bool) !void {
+    fn encode(b: *Bands, stage: Measure, r: region.Rect, target: region.Rect, source: region.Rect, final: bool) !void {
         const plan = b.plan;
         const s = b.settings;
         const w = source.width;
@@ -1777,6 +1790,28 @@ const Bands = struct {
         if (b.stages.has(.tone)) {
             try plan.local(w, h, s, b.picture.frame.?.meter, .{ .size = b.size, .source = source, .measure = if (stage == .tone) r else null });
             if (stage == .tone) return;
+        }
+        if (stage == .glow) {
+            const cols, const rows, const step, _ = glow.dimensions(b.size[0], b.size[1]);
+            plan.sizes[6] = @max(plan.sizes[6], cols * rows * 12);
+            plan.add("glowSource", 0, cols, (h + step - 1) / step, .{ src, 6, 0, 0 }, GlowShape{
+                .width = @intCast(w),
+                .height = @intCast(h),
+                .step = @intCast(step),
+                .cols = @intCast(cols),
+                .rows = @intCast(rows),
+            });
+            plan.passes[plan.count - 1].second_offset = @intCast((r.y / step) * cols * 12);
+            if (r.y + h == b.size[1]) {
+                var storage: [5]glow.Glow = undefined;
+                b.picture.lent = plan.scatter(w, b.size[1], try s.glow.active(&storage), true);
+            }
+            return;
+        }
+        if (b.picture.lent) |mix| {
+            var field = mix;
+            field.origin = .{ @intCast(source.x), @intCast(source.y) };
+            plan.glowFinish(w, h, field, 17);
         }
         if (b.late) |late| {
             const adjust = &plan.passes[plan.count];
@@ -1826,8 +1861,8 @@ const Bands = struct {
         src = Preview.lens(plan, s, src, source, b.size, false);
         var bounds = source;
         if (b.stages.has(.geometry)) {
-            Preview.project(plan, g, b.size, source, r, src);
-            bounds = r;
+            Preview.project(plan, g, b.size, source, target, src);
+            bounds = target;
             src = 9;
         }
         try b.picture.deliver(plan, s, src, g, r, bounds);
@@ -1845,7 +1880,7 @@ pub fn exportColour(source: raw.Source, s: d.Settings, output: [*]Pixel) !bool {
     const frame = source.frame;
     const w = frame.width;
     const h = frame.height;
-    if (s.glow.on() or s.grain != 0 or s.edge != 0 or @intFromPtr(output) % std.heap.pageSize() != 0) return false;
+    if (s.edge != 0 or @intFromPtr(output) % std.heap.pageSize() != 0) return false;
     const g = try geometry.Plan.init(w, h, s);
     var picture = try nativePicture(frame, .{ .width = w, .height = h }, @max(w, h), std.mem.sliceAsBytes(output[0 .. g.width * g.height]));
     defer sg_metal_release(picture.metal);
@@ -1853,7 +1888,9 @@ pub fn exportColour(source: raw.Source, s: d.Settings, output: [*]Pixel) !bool {
     var plan = Plan{ .native = true, .banded = true };
     defer plan.masks.deinit();
     try plan.masks.encode(s, w, h, frame.meter);
-    const stages = Stages.init(s, &plan.masks, !geometry.unchanged(w, h, s), 0);
+    const grain = if (s.grain != 0) try @import("grain.zig").Plan.init(g.grain_edge, @max(w, h), s) else null;
+    const radius = if (grain) |v| 2 * @as(usize, @intFromFloat(@ceil(v.radius))) else 0;
+    const stages = Stages.init(s, &plan.masks, !geometry.unchanged(w, h, s), radius);
     const direct = stages.last() == null;
     try picture.colour(&plan, source.settings, s, if (direct) 1 else 4, direct);
     if (direct) {
