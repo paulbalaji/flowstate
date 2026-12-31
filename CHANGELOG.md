@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Back up each project before updating.** Opening an older project saves one dated **before v9** backup. To go back, open a copy of the backup in the version you used before. It won’t include later edits.
+
+### Added
+
+- Open more Nikon NEFs and Canon CR2 and CR3 stills, including some reduced Canon RAWs. Develop tells you when it estimated white balance on a Canon, Fujifilm, Nikon or Sony photo.
+- Import, edit and export Fujifilm X-Trans RAF photos. Check fine lines and high ISO shadows at 100%.
+
 ### Changed
 
 - Exporting two RAWs as JPEGs uses less memory.
@@ -15,6 +22,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Copy** opens RAW photos faster on the internal drive of Macs with at least 16 GB of memory, even when the card includes JPEGs. The first and last photos open faster in Develop too.
 - **Copy** uses less memory when making previews of high ISO RAWs.
 - JPEGs appear sooner in **Grid** when you add a folder.
+- Photos from the Q3 at very high ISO open faster.
+- Adjusting a painted mask on a RAW is faster with **Follow edges** on.
+- Zooming to **100%** is faster after dragging a slider in Develop while the original is opening.
+- Fine patterns in Bayer RAW photos, such as woven cloth, wire mesh and branches against the sky, show fewer coloured specks.
+- Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections recorded in the file, reducing red and cyan fringes near the edges of some CR3s.
+
+### Fixed
+
+- At **Fit**, the photo sharpens sooner after an edit, even if flowstate checks the original as you let go.
+- A file over 128 MiB no longer slows down the rest of an **Add** from the internal drive.
+- Reduce purple shadows when ISO is missing from a Leica Q3 file. Develop tells you when the ISO is missing.
+- Open RAWs with extra or moved metadata or omitted TIFF defaults. Canon files can use the camera name when the model number is missing. Fujifilm files keep their orientation and white balance when the preview has extra JPEG padding.
+- Develop warns under Profile when it skips an enabled lens correction. The photo still opens and the warning stays when you return to it.
+- Import catches damaged RAW colour and crop records that could leave a photo green, washed out or incorrectly framed.
+- Develop two-tile Canon C-RAWs that previously failed to open, including EOS 90D files.
+- Prevent bright colours from turning dark at extreme gains in reduced Canon CR2s.
+- A Develop failure no longer suggests the RAW is damaged unless a file check found a problem.
 
 ## [0.12.0] - 2026-12-30
 
