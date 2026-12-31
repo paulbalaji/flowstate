@@ -269,7 +269,7 @@ UPDATES = {version: int(at) for at, version in re.findall(r"// (\d+), in (\d+\.\
 
 def backup(version):
     """The way back, the same words wherever it's told. It was wrong three times while every page had its own."""
-    name = UPDATES[max((update for update in UPDATES if number(update) <= number(version)), key=number)]
+    name = max((at for update, at in UPDATES.items() if number(update) <= number(version)), default=0)
     return f"Before {version} updates a project, it saves a dated backup beside it, with <strong>before v{name}</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits."
 
 
@@ -327,6 +327,8 @@ def feed(pages):
 
 
 def problems(pages):
+    if not UPDATES or sorted(UPDATES.values()) != list(range(2, len(UPDATES) + 2)):
+        yield "Scripts/website.py can't read the updates in Sources/Grain/Rendering.swift. Each needs a line like // 9, in 0.13.0."
     parsed = {page.path: Links(page.shared()) for page in pages}
     linked = {"/"}
     blog, releases = (next(page for page in pages if page.path == path) for path in ("/blog/", "/releases/"))

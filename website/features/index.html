@@ -234,14 +234,15 @@
         row.scrollTo({ left: name.offsetLeft - row.offsetLeft - (row.clientWidth - name.offsetWidth) / 2, behavior: 'smooth' })
       }
       for (const name of names) name.addEventListener('focus', () => centre(name))
-      // A link that leaves the window mustn't keep the focus, or Return opens a page nobody sees named.
-      function leave(slide) {
+      // The focus goes where the window goes. Else Return opens a link nobody sees, and Tab starts at the first slide again.
+      for (const slide of slides) slide.tabIndex = -1
+      function follow(slide) {
         const chosen = document.activeElement
-        if (chosen !== track && track.contains(chosen) && !slide.contains(chosen)) track.focus({ preventScroll: true })
+        if (track.contains(chosen) && !slide.contains(chosen)) slide.focus({ preventScroll: true })
       }
       function move(by) {
         aim = Math.max(0, Math.min(slides.length - 1, (aim ?? now) + by))
-        leave(slides[aim])
+        follow(slides[aim])
         track.scrollTo({ left: start(slides[aim]) })
       }
       track.addEventListener('scroll', () => {
@@ -253,7 +254,7 @@
           if (loaded && location.hash !== '#' + slides[now].id) history.replaceState(null, '', '#' + slides[now].id)
           // Tab may have chosen something before the slide had its height. The browser then moved the slide, not the page.
           track.scrollTo({ top: 0, behavior: 'instant' })
-          leave(slides[now])
+          follow(slides[now])
           const chosen = document.activeElement
           if (!slides[now].contains(chosen) || !chosen.matches(':focus-visible')) return
           const { top, bottom } = (chosen.labels?.[0] ?? chosen).getBoundingClientRect()
