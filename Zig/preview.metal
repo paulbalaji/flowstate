@@ -899,7 +899,7 @@ kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[bu
     else key = scene[0].xyz;
     float highlights = p.highlights, shadows = p.shadows;
     if (varies(masks, Highlights) || varies(masks, Shadows)) {
-        Changes edits = localChanges(masks, pos, 1u << Highlights | 1u << Shadows);
+        Changes edits = localChanges(masks, pos - uint2(p.x, p.y), 1u << Highlights | 1u << Shadows);
         float h = clamp(masks[0].values[7] + edits.value[Highlights], -100.f, 100.f);
         float s = clamp(masks[0].values[8] + edits.value[Shadows], -100.f, 100.f);
         if (h == 0 && s == 0) return;
@@ -1160,7 +1160,7 @@ void vertical(device RGB *dst, device packed_float3 *rgb, device Field *rows, th
         Window local = p;
         bool skip = false;
         uint key = textureWindow ? TextureAmount : NoiseAmount;
-        if ((textureWindow || features == 4) && varies(masks, key)) {
+        if ((textureWindow || (features & 4)) && varies(masks, key)) {
             float change = localChanges(masks, uint2(pos.x, y), 1u << key).value[key];
             float v = clamp(masks[0].values[key - 1] + change, -100.f, 100.f);
             skip = textureWindow ? v == 0 : v <= 0;

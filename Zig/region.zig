@@ -404,15 +404,16 @@ pub const Original = union(enum) {
     pub fn directExport(self: Original, s: d.Settings, output: [*]Pixel) !bool {
         const frame = self.camera.frame;
         const size = Size{ frame.width, frame.height };
-        const masks = s.masks orelse {
-            if (frame.full_long_edge > @max(frame.width, frame.height) or !self.useMetal(size, s)) return false;
+        if (s.edge == 0 or s.masks == null) {
+            if (frame.full_long_edge > @max(frame.width, frame.height) or !preview.nativeAvailable(frame)) return false;
             for (0..2) |_| {
                 if (preview.exportColour(self.camera, s, output)) |done| return done else |err| {
                     if (err != error.Metal) return err;
                 }
             }
             return error.Metal;
-        };
+        }
+        const masks = s.masks.?;
         // Native profile already applies masked Exposure. If no later stage
         // needs the mask or the surrounding scene, develop just the samples
         // feeding the crop, in the same coordinates as a native detail tile.
@@ -476,8 +477,7 @@ fn extract(whole: d.Picture, src: *d.Picture) void {
 
 // Maximum native filter supports, in application order.
 pub fn support(s: d.Settings) usize {
-    return @as(usize, if (s.texture != 0) @import("texture.zig").radius else 0) + @as(usize, if (s.chroma != 0) 43 else 0) +
-        @as(usize, if (s.luminance != 0) 6 else 0) + (if (s.sharpen != 0) @import("sharpen.zig").support(s.radius) else 0);
+    return preview.Stages.init(s, &.{}, false, 0).support();
 }
 
 pub const Section = struct {
