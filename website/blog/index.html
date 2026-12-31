@@ -44,219 +44,64 @@
         <p class="more"><a href="/releases/">All releases</a> <a href="/feed.xml">Atom feed</a></p>
       </div>
       <!-- stories -->
-      <style>.stories:has(#speed:target) :is(li:not(.speed), .day:not(:has(.speed))) { display: none } .stories:has(#files:target) :is(li:not(.files), .day:not(:has(.files))) { display: none } .stories:has(#interface:target) :is(li:not(.interface), .day:not(:has(.interface))) { display: none } .stories:has(#tests:target) :is(li:not(.tests), .day:not(:has(.tests))) { display: none } .stories:has(#notes:target) :is(li:not(.notes), .day:not(:has(.notes))) { display: none }</style>
+      <style>.stories:has(#speed:target) li:not(.speed) { display: none } .stories:has(#files:target) li:not(.files) { display: none } .stories:has(#interface:target) li:not(.interface) { display: none } .stories:has(#tests:target) li:not(.tests) { display: none }</style>
       <nav class="topics" aria-label="Topics">
-        <a href="#all"><span id="all">All</span> <small>27</small></a>
+        <a href="#all"><span id="all">All</span> <small>6</small></a>
         <a href="#speed"><span id="speed">Speed</span> <small>1</small></a>
         <a href="#files"><span id="files">Files and safety</span> <small>3</small></a>
         <a href="#interface"><span id="interface">Interface</span> <small>1</small></a>
         <a href="#tests"><span id="tests">How we test</span> <small>1</small></a>
-        <a href="#notes"><span id="notes">Release notes</span> <small>21</small></a>
       </nav>
-      <div class="day">
-        <h2>31 December 2026</h2>
-        <ol>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-15-0/">0.15.0 Release Notes</a></h3>
-              <p>RAW exports finish sooner and use less memory, especially with masks and effects.</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-14-0/">0.14.0 Release Notes</a></h3>
-              <p>Rate photos while Copy runs. Zoom to the focus area on Canon EOS photos.</p>
-            </div>
-          </li>
-          <li class="files">
-            <img src="/blog/223-instead-of-224/small.jpg" loading="lazy" width="480" height="320" alt="">
-            <div>
-              <h3><a href="/blog/223-instead-of-224/">223 instead of 224</a></h3>
-              <p>The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place.</p>
-              <p class="kind">Files and safety</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-13-0/">0.13.0 Release Notes</a></h3>
-              <p>More Nikon and Canon RAWs open, plus Fujifilm X-Trans. Fewer coloured specks at 100%.</p>
-            </div>
-          </li>
-        </ol>
-      </div>
-      <div class="day">
-        <h2>30 December 2026</h2>
-        <ol>
-          <li class="speed">
-            <img src="/blog/one-jpeg-held-up-92-raws/small.jpg" loading="lazy" width="480" height="320" alt="">
-            <div>
-              <h3><a href="/blog/one-jpeg-held-up-92-raws/">One JPEG held up 92 RAWs</a></h3>
-              <p>One allSatisfy decided whether Copy could read ahead. A JPEG after the first file made it false.</p>
-              <p class="kind">Speed</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-12-0/">0.12.0 Release Notes</a></h3>
-              <p>Masks leave the photo clear. One tick imports a RAW and its JPEG.</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-11-2/">0.11.2 Release Notes</a></h3>
-              <p>Export, Try and Grid could get stuck on large photos.</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-11-1/">0.11.1 Release Notes</a></h3>
-              <p>A fix for a rare crash in Shell and Glow.</p>
-            </div>
-          </li>
-          <li class="files">
-            <img src="/blog/the-camera-clock-we-refused-to-correct/small.jpg" loading="lazy" width="480" height="320" alt="">
-            <div>
-              <h3><a href="/blog/the-camera-clock-we-refused-to-correct/">The camera clock we refused to correct</a></h3>
-              <p>We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.</p>
-              <p class="kind">Files and safety</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-11-0/">0.11.0 Release Notes</a></h3>
-              <p>Three new appearances. Limit a mask by brightness or colour. RAWs from more cameras.</p>
-            </div>
-          </li>
-        </ol>
-      </div>
-      <div class="day">
-        <h2>29 December 2026</h2>
-        <ol>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-10-0/">0.10.0 Release Notes</a></h3>
-              <p>Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.</p>
-            </div>
-          </li>
-          <li class="files">
-            <img src="/blog/quit-brought-back-the-old-crop/small.jpg" loading="lazy" width="480" height="320" alt="">
-            <div>
-              <h3><a href="/blog/quit-brought-back-the-old-crop/">Quit brought back the old crop</a></h3>
-              <p>A retry queue that keeps the edit but not what happened since will write an old value over a new one.</p>
-              <p class="kind">Files and safety</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-9-0/">0.9.0 Release Notes</a></h3>
-              <p>Four views in one bar, a project for every shoot, and JPEGs with full colour detail.</p>
-            </div>
-          </li>
-        </ol>
-      </div>
-      <div class="day">
-        <h2>28 December 2026</h2>
-        <ol>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-8-1/">0.8.1 Release Notes</a></h3>
-              <p>A fix for a freeze while photos load.</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-8-0/">0.8.0 Release Notes</a></h3>
-              <p>Open, zoom, edit and export with far less waiting. Your photos look the same.</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-7-0/">0.7.0 Release Notes</a></h3>
-              <p>A wall for your projects, clearer flags and stars, and edits you can take to Lightroom.</p>
-            </div>
-          </li>
-          <li class="interface">
-            <img src="/blog/a-burst-is-shorter-than-you-think/small.jpg" loading="lazy" width="480" height="320" alt="">
-            <div>
-              <h3><a href="/blog/a-burst-is-shorter-than-you-think/">A burst is shorter than you think</a></h3>
-              <p>Exif stores capture time in two tags. We replayed 1,143 public timestamps to find the gap that ends a burst.</p>
-              <p class="kind">Interface</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-6-0/">0.6.0 Release Notes</a></h3>
-              <p>Stacks for bursts, presets you can try in Grid, and a folder for each photographer.</p>
-            </div>
-          </li>
-        </ol>
-      </div>
-      <div class="day">
-        <h2>27 December 2026</h2>
-        <ol>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-5-2/">0.5.2 Release Notes</a></h3>
-              <p>Edits you can see while the drive is away, and fixes for two crashes.</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-5-1/">0.5.1 Release Notes</a></h3>
-              <p>Keys that work while you drag on macOS 27, and a fix for a hang in tall windows.</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-5-0/">0.5.0 Release Notes</a></h3>
-              <p>Masks, Heal and Glow, and import for Lightroom Classic catalogues.</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-4-0/">0.4.0 Release Notes</a></h3>
-              <p>Compare up to six photos at 100%, crop freely, and find the edit behind an export.</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-3-1/">0.3.1 Release Notes</a></h3>
-              <p>RAWs that open after other apps change them, and Nikon ZR portraits the right way up.</p>
-            </div>
-          </li>
-          <li class="tests">
-            <img src="/blog/the-test-for-cancel-missed-the-job/small.jpg" loading="lazy" width="480" height="320" alt="">
-            <div>
-              <h3><a href="/blog/the-test-for-cancel-missed-the-job/">Cancel missed 19 jobs and the test passed</a></h3>
-              <p>The export finished before the test could cancel it. One missing original made the assertion pass.</p>
-              <p class="kind">How we test</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-3-0/">0.3.0 Release Notes</a></h3>
-              <p>Colour and Monochrome without Lightroom, TIFFs with your edits, and a grey workspace.</p>
-            </div>
-          </li>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-2-0/">0.2.0 Release Notes</a></h3>
-              <p>A new name, profiles you can see while you edit, and white balance in Kelvin.</p>
-            </div>
-          </li>
-        </ol>
-      </div>
-      <div class="day">
-        <h2>26 December 2026</h2>
-        <ol>
-          <li class="notes">
-            <div>
-              <h3><a href="/blog/0-1-0/">0.1.0 Release Notes</a></h3>
-              <p>Import from a card, pick and edit your photos, and export JPEGs.</p>
-            </div>
-          </li>
-        </ol>
-      </div>
+      <ol>
+        <li class="files">
+          <img src="/blog/223-instead-of-224/small.jpg" fetchpriority="high" width="720" height="480" alt="">
+          <div>
+            <h2><a href="/blog/223-instead-of-224/">223 instead of 224</a></h2>
+            <p>The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place.</p>
+            <p class="about"><time datetime="2026-12-31T06:24:00Z">31 December 2026</time> <span>Files and safety</span></p>
+          </div>
+        </li>
+        <li class="speed">
+          <img src="/blog/one-jpeg-held-up-92-raws/small.jpg" fetchpriority="high" width="720" height="480" alt="">
+          <div>
+            <h2><a href="/blog/one-jpeg-held-up-92-raws/">One JPEG held up 92 RAWs</a></h2>
+            <p>One allSatisfy decided whether Copy could read ahead. A JPEG after the first file made it false.</p>
+            <p class="about"><time datetime="2026-12-30T22:14:00Z">30 December 2026</time> <span>Speed</span></p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/the-camera-clock-we-refused-to-correct/small.jpg" loading="lazy" width="720" height="480" alt="">
+          <div>
+            <h2><a href="/blog/the-camera-clock-we-refused-to-correct/">The camera clock we refused to correct</a></h2>
+            <p>We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.</p>
+            <p class="about"><time datetime="2026-12-30T11:40:00Z">30 December 2026</time> <span>Files and safety</span></p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/quit-brought-back-the-old-crop/small.jpg" loading="lazy" width="720" height="480" alt="">
+          <div>
+            <h2><a href="/blog/quit-brought-back-the-old-crop/">Quit brought back the old crop</a></h2>
+            <p>A retry queue that keeps the edit but not what happened since will write an old value over a new one.</p>
+            <p class="about"><time datetime="2026-12-29T06:22:00Z">29 December 2026</time> <span>Files and safety</span></p>
+          </div>
+        </li>
+        <li class="interface">
+          <img src="/blog/a-burst-is-shorter-than-you-think/small.jpg" loading="lazy" width="720" height="480" alt="">
+          <div>
+            <h2><a href="/blog/a-burst-is-shorter-than-you-think/">A burst is shorter than you think</a></h2>
+            <p>Exif stores capture time in two tags. We replayed 1,143 public timestamps to find the gap that ends a burst.</p>
+            <p class="about"><time datetime="2026-12-28T03:45:00Z">28 December 2026</time> <span>Interface</span></p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/the-test-for-cancel-missed-the-job/small.jpg" loading="lazy" width="720" height="480" alt="">
+          <div>
+            <h2><a href="/blog/the-test-for-cancel-missed-the-job/">Cancel missed 19 jobs and the test passed</a></h2>
+            <p>The export finished before the test could cancel it. One missing original made the assertion pass.</p>
+            <p class="about"><time datetime="2026-12-27T06:40:00Z">27 December 2026</time> <span>How we test</span></p>
+          </div>
+        </li>
+      </ol>
       <!-- /stories -->
     </section>
   </main>

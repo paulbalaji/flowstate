@@ -14,8 +14,6 @@ import release_times
 
 HUB = "https://github.com/paulbalaji/flowstate"
 TOPICS = {"Speed": "speed", "Colour and detail": "colour", "Files and safety": "files", "Interface": "interface", "How we test": "tests"}
-# With fewer stories than this, the list shows the release notes between them.
-ENOUGH = 10
 LONGEST_TITLE, LONGEST_LINE, LONGEST_LABEL = 70, 110, 20
 SCRIPT = "/blog/story.js"
 # These blocks can be played with. Without the script they are pictures, lists and tables.
@@ -346,55 +344,28 @@ def own(main):
     return found[1] if found else ""
 
 
-def listed(stories, releases):
-    """What the list shows, newest first: only stories once there are ENOUGH, release notes between them until then."""
-    return sorted([*stories, *(releases if len(stories) < ENOUGH else [])], key=lambda post: post.published, reverse=True)
-
-
-def listing(stories, releases):
-    """The list by day. A topic in the address leaves only its posts, without a script."""
-    posts = listed(stories, releases)
-    kinds = {post.path: ("notes", "Release notes") if post.version else (TOPICS.get(post.topic, ""), post.topic) for post in posts}
-    used = [(short, name, sum(kind[0] == short for kind in kinds.values())) for name, short in [*TOPICS.items(), ("Release notes", "notes")]]
-    used = [entry for entry in used if entry[2]]
-    rules = " ".join(f".stories:has(#{short}:target) :is(li:not(.{short}), .day:not(:has(.{short}))) {{ display: none }}" for short, _, _ in used)
+def listing(stories):
+    """The list, newest first. A topic in the address leaves only its stories, without a script."""
+    used = [(short, name, count) for name, short in TOPICS.items() if (count := sum(story.topic == name for story in stories))]
+    rules = " ".join(f".stories:has(#{short}:target) li:not(.{short}) {{ display: none }}" for short, _, _ in used)
     links = "\n".join(f'        <a href="#{short}"><span id="{short}">{name}</span> <small>{count}</small></a>' for short, name, count in used)
-    days = {}
-    for post in posts:
-        days.setdefault(day(moment(post.published)), []).append(post)
-    parts = []
-    for name, entries in days.items():
-        rows = []
-        for post in entries:
-            short, kind = kinds[post.path]
-            if post.version:
-                rows.append(f"""          <li class="notes">
-            <div>
-              <h3><a href="{post.path}">{post.headline}</a></h3>
-              <p>{post.line}</p>
-            </div>
-          </li>""")
-                continue
-            rows.append(f"""          <li class="{short}">
-            <img src="{post.path}small.jpg" {'fetchpriority="high"' if post is posts[0] else 'loading="lazy"'} width="480" height="320" alt="">
-            <div>
-              <h3><a href="{post.path}">{post.name}</a></h3>
-              <p>{post.description}</p>
-              <p class="kind">{escape(kind)}</p>
-            </div>
-          </li>""")
-        parts.append(f"""      <div class="day">
-        <h2>{name}</h2>
-        <ol>
-""" + "\n".join(rows) + """
-        </ol>
-      </div>""")
+    rows = "\n".join(f"""        <li class="{TOPICS.get(story.topic, "")}">
+          <img src="{story.path}small.jpg" {'loading="lazy"' if place > 1 else 'fetchpriority="high"'} width="720" height="480" alt="">
+          <div>
+            <h2><a href="{story.path}">{story.name}</a></h2>
+            <p>{story.description}</p>
+            <p class="about"><time datetime="{story.published}">{day(moment(story.published))}</time> <span>{escape(story.topic)}</span></p>
+          </div>
+        </li>""" for place, story in enumerate(sorted(stories, key=lambda story: story.published, reverse=True)))
     return f"""      <style>{rules}</style>
       <nav class="topics" aria-label="Topics">
-        <a href="#all"><span id="all">All</span> <small>{len(posts)}</small></a>
+        <a href="#all"><span id="all">All</span> <small>{len(stories)}</small></a>
 {links}
       </nav>
-""" + "\n".join(parts) + "\n"
+      <ol>
+{rows}
+      </ol>
+"""
 
 
 def problems(story, releases):

@@ -28,6 +28,8 @@ MENU_ITEMS = tuple(name for file in (ROOT.parent / "Sources" / "Flowstate").glob
 TEMPLATE, MARK = ROOT.parent / "docs" / "link-preview.html", ROOT / "mark.svg"
 STORY_TEMPLATE = ROOT.parent / "docs" / "story-preview.html"
 HEAVIEST = 200_000
+# The picture of a story in the list.
+SMALL = (720, 480)
 # The line below the headline of a release takes at most two lines on its link preview.
 LONGEST = 90
 # Words that praise without saying anything.
@@ -292,9 +294,8 @@ def problems(pages):
     linked = {"/"}
     blog, releases = (next(page for page in pages if page.path == path) for path in ("/blog/", "/releases/"))
     # Worked out here again: the function that draws the list can't vouch for itself.
-    mixed = sum(page.is_story for page in pages) < stories.ENOUGH
-    wanted = [path for _, path in sorted(((page.published, page.path) for page in pages if page.is_story or mixed and page.version), reverse=True)]
-    if re.findall(r'<h3><a href="([^"]+)">', blog.main) != wanted:
+    wanted = [path for _, path in sorted(((page.published, page.path) for page in pages if page.is_story), reverse=True)]
+    if re.findall(r'<h2><a href="([^"]+)">', blog.main) != wanted:
         yield f"/blog/ should list these once each, newest first: {', '.join(wanted)}"
     minutes = {}
     for page in pages:
@@ -343,7 +344,7 @@ def problems(pages):
                 yield f"/releases/ should list {page.path} with its version"
         if page.is_story:
             yield from stories.problems(page, [release for release in pages if release.version])
-            if jpeg(page.small)[1] != page.card.digest:
+            if jpeg(page.small) != (SMALL, page.card.digest):
                 yield f"The small picture of {page.path} is missing or out of date. Run Scripts/link_previews.py"
         for outside in OUTSIDE.findall(re.sub(r"<code>.*?</code>", "", page.main, flags=re.S)):
             yield f"{page.path} loads something from another site: {outside}. Keep a copy here"
@@ -467,7 +468,7 @@ def read():
         story.main = stories.main(story)
     for page in pages:
         if page.path == "/blog/":
-            page.main = re.sub(r"(<!-- stories -->\n).*?([ ]*<!-- /stories -->)", lambda part: part[1] + stories.listing(told, list(versions.values())) + part[2], page.main, flags=re.S)
+            page.main = re.sub(r"(<!-- stories -->\n).*?([ ]*<!-- /stories -->)", lambda part: part[1] + stories.listing(told) + part[2], page.main, flags=re.S)
     return pages
 
 

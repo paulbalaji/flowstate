@@ -51,7 +51,7 @@ def draw_story(page, chrome, folder):
         inside = f'<div class="story">{inside if inside.startswith("<figure") else f"""<figure class="diagram">{inside}</figure>"""}</div>'
     texts = {"picture": inside, "length": "long" if len(card.title) > 44 else "", "style": (website.ROOT / "style.css").as_uri()}
     save(fill(website.STORY_TEMPLATE, card, kind="", **texts), page.preview, card.digest, chrome, folder)
-    save(fill(website.STORY_TEMPLATE, card, kind="small", **texts), page.small, card.digest, chrome, folder, (960, 640), (480, 320))
+    save(fill(website.STORY_TEMPLATE, card, kind="small", **texts), page.small, card.digest, chrome, folder, (960, 640), website.SMALL)
 
 
 def fill(template, card, **texts):
@@ -84,7 +84,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         for page in website.read():
             if page.is_story:
-                if any(website.jpeg(file)[1] != page.card.digest for file in (page.preview, page.small)):
+                if website.jpeg(page.preview)[1] != page.card.digest or website.jpeg(page.small) != (website.SMALL, page.card.digest):
                     draw_story(page, chrome, Path(folder))
             elif website.jpeg(page.preview)[1] != page.card.digest:
                 draw(page, chrome, Path(folder))
