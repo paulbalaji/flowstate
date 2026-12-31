@@ -673,7 +673,7 @@ fn walk(comptime Part: type) !void {
         states.clearRetainingCapacity();
         // Start with maps for Texture, for Highlights and Clarity, or for noise, all with sharpening.
         const starts = [_]u32{ 0b11100001, 0b10000101, 0b10001011 };
-        // Then paint Texture twice, so that the second stroke redraws only a patch.
+        // Paint Texture twice, then Exposure under Texture, so that a later stroke redraws only a patch.
         var state = State{ .idle = @as(u32, @intCast(seed << 8)) | starts[@intCast(seed % 3)], .strokes = 1 };
         state.masks[0] = .{ .at = @splat(0.5), .size = @splat(0.3), .painted = true, .edits = .{ .texture = 60 } };
         // A small picture reads its crop again when grain comes on.
@@ -683,7 +683,13 @@ fn walk(comptime Part: type) !void {
         state.idle = if (seed % 3 == 2) @as(u32, @intCast(seed << 8)) | 0b00010001 else 0;
         state.strokes = 2;
         try states.append(allocator, state);
-        for (2..@max(2, @min(Part.walk, total - made))) |_| try states.append(allocator, next(prng.random(), states.items));
+        state.idle = 0;
+        state.s.texture = 40;
+        state.masks[0].?.edits = .{ .exposure = 1 };
+        try states.append(allocator, state);
+        state.strokes = 3;
+        try states.append(allocator, state);
+        for (4..@max(4, @min(Part.walk, total - made))) |_| try states.append(allocator, next(prng.random(), states.items));
         if (try replay(Part, seed, states.items, &refused)) |found| {
             std.debug.print("\nStale pixels: {s}, up to {d} of 65535 apart. Seed {d}, step {d}. Shortest way there:\n", .{ found.fault.what, found.fault.worst, seed, found.steps });
             states.shrinkRetainingCapacity(found.steps);
