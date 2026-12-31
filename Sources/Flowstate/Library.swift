@@ -2909,8 +2909,7 @@ final class Library {
                 defer { release() }
                 guard !Task.isCancelled, generation == jobGeneration else { return }
                 do {
-                    let reader = viewer.previewReader()
-                    try await release.hold { try await reader.checkCopiedRAW(photo) }
+                    try await release.hold { try await viewer.checkCopiedRAW(photo) }
                     viewer.discardLoupe(photo)
                 } catch is CancellationError { return }
                 catch {
@@ -2932,7 +2931,7 @@ final class Library {
                             let preferred = pending.firstIndex { $0.id == current } ?? pending.firstIndex { $0.id == next }
                             let photo = preferred.map { pending.remove(at: $0) } ?? pending.removeFirst()
                             running += 1
-                            group.addTask(priority: .utility) { await check(photo) }
+                            group.addTask { await check(photo) }
                         }
                     }
                 }

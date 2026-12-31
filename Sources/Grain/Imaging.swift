@@ -600,7 +600,7 @@ package actor Imaging {
 
     // A camera thumbnail proves nothing about the compressed pixels.
     // Check even when another copy has already saved a preview.
-    package func checkCopiedRAW(_ photo: Photo) async throws {
+    @concurrent package nonisolated func checkCopiedRAW(_ photo: Photo) async throws {
         let bytes = try await Self.verifiedOriginal(photo)
         let frame: EngineFrame
         do {
@@ -614,7 +614,8 @@ package actor Imaging {
         let loupe = try frame.forLoupe(photo.edits)
         try Task.checkCancellation()
         if let url = try file(Self.engineKey(photo)) {
-            try savePreview(develop(loupe, edits: photo.edits, edge: 2048), for: photo, to: url)
+            let image = try develop(loupe, edits: photo.edits, edge: 2048)
+            try await savePreview(image, for: photo, to: url)
         }
     }
 
