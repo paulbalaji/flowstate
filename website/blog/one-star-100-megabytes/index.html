@@ -98,8 +98,8 @@ let ids = zip(slots, marks).map { slot, mark in
 #star label { display: block; color: var(--bright) }
 #star input { display: block; width: 100%; min-height: 2.75rem; margin: 0 }
 #star input:focus-visible { outline-offset: -2px }
-#star dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; margin: 1rem 0 0 }
-#star dt { margin-top: .75rem }
+#star dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; margin: var(--step) 0 0 }
+#star dt { margin-top: var(--half) }
 #star dd { margin: 0; color: var(--bright); font-variant-numeric: tabular-nums }
 #star .star-bar { display: block; height: .75rem; margin-top: .375rem; background: #5a5a5a; min-width: 1px }
 #star .star-bar.on { background: var(--red) }

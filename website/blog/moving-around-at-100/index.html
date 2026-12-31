@@ -102,9 +102,9 @@ pub fn support(s: d.Settings) usize {
 <figure class="own" id="ring">
 <style>
 #ring svg { display: block; width: 100%; height: auto }
-#ring .ring-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin-top: 1rem }
+#ring .ring-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin-top: var(--step) }
 #ring button { min-height: 2.75rem; padding: 0 }
-#ring .ring-say { min-height: 4.5em; margin-top: .75rem }
+#ring .ring-say { min-height: 4.5em; margin-top: var(--half) }
 </style>
 <svg data-card viewBox="0 0 340 228" role="img" aria-label="The outline of a 9,520 by 6,336 pixel photo. A grey area of half its width and height is kept. A small red rectangle in the middle of the grey area is the view.">
 <rect class="box" x=".5" y=".5" width="339" height="226.300"/>

@@ -1,5 +1,9 @@
 /* Neutral greys only, nothing near white. Colour comes from the photographs.
    Red marks the one that is current: the chosen picture and the released version. */
+/* The grid. Every page starts at --side, on the line of the name in the header. A story keeps to that one line: what needs
+   more room than the text grows to the right, up to --wide and never past the margin.
+   Down the page: --half between a name and what it names, --step between paragraphs, --block around a figure and --part
+   before a heading. .build/lanes/tools/edges.mjs --check finds what starts anywhere else. */
 :root {
   color-scheme: dark;
   --ground: #0e0e0e;
@@ -10,6 +14,10 @@
   --gutter: clamp(1.125rem, 2.5vw, 2.25rem);
   --side: max(var(--gutter), (100vw - 96rem) / 2);
   --gap: clamp(3.5rem, 8.5vw, 8.5rem);
+  --half: .625rem;
+  --step: 1.25rem;
+  --block: 2.5rem;
+  --part: 3.75rem;
   --big: 600 clamp(1.75rem, 2.7vw, 2.75rem)/1.08 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   color: var(--text);
@@ -268,6 +276,10 @@ figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
 th { padding: .5rem 0; text-align: left; font-weight: 400 }
 td, thead th { padding: .5rem 0 .5rem 1rem; text-align: right }
+/* Numbers end on one line. What names the rows starts on the line of the text, and so does its heading. */
+th, td { vertical-align: baseline }
+thead :is(th, td) { vertical-align: bottom }
+thead :is(th, td):first-child { padding-left: 0; text-align: left }
 tbody [scope=rowgroup] { padding-top: 1.25rem; color: var(--bright); font-weight: 600 }
 tbody tr:not(:first-child) > * { border-top: 1px solid var(--line) }
 td:last-child { color: var(--bright) }
@@ -518,41 +530,42 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   header nav { gap: clamp(.5rem, 5.5vw - .7rem, 1.25rem); font-size: clamp(.8125rem, 3.9vw, .9375rem) }
 }
 
-/* Stories. One calm column for the text. Wide figures reach out on both sides, and everything starts on the same line. */
-.story { --column: 42rem; --reach: 11rem; display: grid; grid-template-columns: [page-start] minmax(var(--gutter), 1fr) [wide-start] minmax(0, var(--reach)) [text-start] min(var(--column), 100% - 2 * var(--gutter)) [text-end] minmax(0, var(--reach)) [wide-end] minmax(var(--gutter), 1fr) [page-end]; padding-top: clamp(2.5rem, 6vw, 5.5rem); color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
+/* Stories. One calm column for the text, and everything starts on its line. Wide figures reach further to the right. */
+.story { --column: 42rem; --wide: 64rem; display: grid; grid-template-columns: [page-start] var(--side) [text-start] min(var(--column), 100% - 2 * var(--side)) [text-end] minmax(0, calc(var(--wide) - var(--column))) [wide-end] minmax(var(--side), 1fr) [page-end]; padding-top: clamp(2.5rem, 6vw, 5.5rem); color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
 .story > * { grid-column: text; min-width: 0 }
-.story > .wide { grid-column: wide }
-.story > .topic { grid-column: text-start / wide-end; display: block; margin-bottom: 1rem }
+.story > .wide { grid-column: text-start / wide-end }
+.story > .topic { grid-column: text-start / wide-end; display: block }
 .story h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05; max-width: 15em }
 .story .when { display: flex; flex-wrap: wrap; gap: 0 1.25rem; font-size: 1rem }
 .story .when a { margin: 0 }
 .story .when time { white-space: nowrap }
-.story .topic .line { margin-top: 1.25rem; max-width: 36rem }
-.story > :is(p, ul, ol) { margin-top: 1.25rem }
-.story > h2 { margin-top: 3rem; font-size: 1.625rem; line-height: 1.2; letter-spacing: -.02em }
-.story > h2 + p { margin-top: .75rem }
+.story .topic .line { margin-top: var(--step); max-width: 36rem }
+.story > :is(p, ul, ol) { margin-top: var(--step) }
+.story > :is(.topic, figure, aside) + :is(p, ul, ol) { margin-top: var(--block) }
+.story > h2 { margin-top: var(--part); font-size: 1.625rem; line-height: 1.2; letter-spacing: -.02em }
+.story > h2 + :is(p, ul, ol) { margin-top: var(--half) }
 .story > ul { list-style: disc; padding-left: 1.25rem }
 .story > ol { list-style: decimal; padding-left: 1.5rem }
-.story > :is(ul, ol) > li + li { margin-top: .5rem }
+.story > :is(ul, ol) > li + li { margin-top: var(--half) }
 .story li::marker { color: var(--text) }
 .story code { font: .875em/1.5 ui-monospace, Menlo, monospace; color: var(--bright); overflow-wrap: anywhere }
 .story .option { white-space: nowrap }
 .story kbd { padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); font-size: .9375em }
 .formula { font: 1rem/1.6 ui-monospace, Menlo, monospace; color: var(--bright) }
-.story > .formula { margin-block: 1.75rem; padding-left: 1.25rem; border-left: 1px solid #4a4a4a }
-.story figure { margin-block: 2.5rem 1.5rem; padding: 0; font-size: 1rem; line-height: 1.5 }
-.story figure + figure { margin-top: 2rem }
-.story figcaption { color: var(--text); margin-top: 1rem }
+.story > .formula { padding-left: var(--step); border-left: 1px solid #4a4a4a }
+.story figure { margin-top: var(--block); padding: 0; font-size: 1rem; line-height: 1.5 }
+.story > h2 + figure { margin-top: var(--step) }
+.story figcaption { color: var(--text); max-width: var(--column); margin-top: var(--step) }
 .story cite { font-style: normal; display: block }
 /* What to do with a figure that can be played with. */
 @media (scripting: none) { .story .play { display: none } }
-.story aside { margin-top: 2.5rem; padding: 1.25rem 0; border-block: 1px solid var(--line); font-size: 1rem; line-height: 1.5 }
-.story aside p + p { margin-top: .75rem }
+.story aside { margin-top: var(--block); padding: var(--step) 0; border-block: 1px solid var(--line); font-size: 1rem; line-height: 1.5 }
+.story aside p + p { margin-top: var(--half) }
 .story aside strong:first-child { display: block }
 
 /* Before and after. Without the script the two pictures follow each other. */
-.compare > div + div { margin-top: 1rem }
-.compare div > p { margin-bottom: .5rem; color: var(--bright); font-size: .875rem }
+.compare > div + div { margin-top: var(--step) }
+.compare div > p { margin-bottom: var(--half); color: var(--bright); font-size: .875rem }
 .pixels img { image-rendering: pixelated }
 .compare .both { --cut: 50%; position: relative; display: grid; overflow: hidden; touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none }
 .compare .both > * { grid-area: 1 / 1; margin: 0 }
@@ -581,15 +594,14 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .plot path.mid { stroke: #8a8a8a; stroke-dasharray: 5 4 }
 .plot circle.new { fill: var(--red) }
 .plot circle:is(.old, .mid) { fill: #8a8a8a }
-.plot .key { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: 1.25rem; color: var(--bright); font-size: .875rem }
+.plot .key { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: var(--step); color: var(--bright); font-size: .875rem }
 .plot .key:empty { display: none }
 .plot .key span::before { content: ""; display: inline-block; width: 1.25rem; margin-right: .5rem; vertical-align: .25em; border-top: 3px solid #8a8a8a }
 .plot .key .mid::before { border-top-style: dashed }
 .plot .key .new::before { border-color: var(--red) }
 .plot svg + p { margin-top: 2.25rem; padding-left: var(--left); text-align: center; font-size: .875rem }
-.story details { margin-top: 1rem; font-size: .875rem }
+.story details { margin-top: var(--step); font-size: .875rem }
 .story summary { width: fit-content; padding: .5rem 0; cursor: pointer; color: var(--bright) }
-.story details table { margin-top: .25rem }
 
 /* Drawings. They are 340 units wide, and any larger their text would outgrow the text around them. */
 .story :is(.diagram, .walk, .toggle) svg[viewBox] { display: block; width: 100%; max-width: 26rem; height: auto }
@@ -610,22 +622,26 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 /* Steps, and states of one thing. The script shows one at a time in the space of the largest, so nothing below moves. */
 .walk ol { counter-reset: step }
 .walk li { counter-increment: step }
-.walk li + li, .toggle > div + div { margin-top: 2rem }
-.walk li > p { position: relative; margin-top: .875rem; padding-left: 1.75rem }
+.walk li + li, .toggle > div + div { margin-top: var(--block) }
+.walk li > p { position: relative; margin-top: var(--step); padding-left: 1.75rem }
 .walk li > p:last-child::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600 }
-.toggle > div > p:first-child { margin-bottom: .75rem; color: var(--bright); font-weight: 600 }
+.toggle > div > p:first-child { margin-bottom: var(--half); color: var(--bright); font-weight: 600 }
 .live .stack { display: grid }
 .live .stack > * { grid-area: 1 / 1; min-width: 0; margin: 0; align-content: start }
 .live .stack > :not(.shown) { visibility: hidden }
 .toggle.live .stack > div > p:first-child { display: none }
-.story .controls { max-width: none; margin: 0 0 1.25rem }
+.story .controls { max-width: none; margin: 0 0 var(--step) }
 .toggle .controls .bar { gap: 0 1.5rem }
-.moves { display: flex; align-items: center; gap: .5rem; margin-top: 1.25rem }
-.moves output { margin-left: .75rem; font-size: .875rem; font-variant-numeric: tabular-nums }
+.moves { display: flex; align-items: center; gap: var(--half); margin-top: var(--step) }
+.moves output { margin-left: var(--half); font-size: .875rem; font-variant-numeric: tabular-nums }
 .story figure button { min-height: 2.75rem; padding: 0 1.125rem; border: 0; border-radius: 3px; background: #262626; color: var(--bright); font: inherit; cursor: pointer }
 .story figure button:hover { background: #383838 }
 .story figure button:is([aria-disabled=true], :disabled) { background: none; color: #767676; cursor: default }
-.own input[type=range] { accent-color: #b8b8b8; min-height: 2.75rem }
+.own input[type=range] { accent-color: #b8b8b8; min-height: 2.75rem; margin-inline: 0 }
+.own :is([type=radio], [type=checkbox]) { margin-left: 0 }
+.own dl { align-items: baseline }
+/* Text next to a picture starts at the height of its upper edge, not half a line below. */
+@media (min-width: 60rem) { .own div:has(> :is(img, canvas)) + div > p:first-child { margin-top: calc((1cap - 1lh) / 2) } }
 
 /* Code. A long line scrolls inside its box. The lighter edge with the arrow says so and goes once the end is reached:
    its cover, the first layer, moves along with the text. */
@@ -638,10 +654,10 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .story pre ins { color: #e4e4e4 }
 .story pre del::before, .story pre ins::before { content: "\2212"; position: absolute; left: -.75rem }
 .story pre ins::before { content: "+"; color: var(--red) }
-.from { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: .5rem; font-size: .875rem }
+.from { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: var(--half); font-size: .875rem }
 
 /* Bytes, each above its character. Neighbouring fields differ in their grey. */
-.dump { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px 0; margin-bottom: 1rem; font: .875rem/1.4 ui-monospace, Menlo, monospace; text-align: center }
+.dump { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px 0; margin-bottom: var(--step); font: .875rem/1.4 ui-monospace, Menlo, monospace; text-align: center }
 .dump span { padding: .375rem 0; background: #1c1c1c; color: var(--bright) }
 .dump .even { background: #2c2c2c }
 .dump .gap { background: none; color: var(--text) }
@@ -662,7 +678,7 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .story .words :is(th, td) { padding: .5rem 1rem .5rem 0; text-align: left; vertical-align: top }
 .story .words td { color: var(--text) }
 
-.onward { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem var(--gutter); width: min(42rem, 100% - 2 * var(--gutter)); margin: var(--gap) auto 0; padding-top: 1.5rem; border-top: 1px solid var(--line) }
+.onward { display: grid; grid-template-columns: 1fr 1fr; gap: var(--step) var(--gutter); width: min(42rem, 100% - 2 * var(--side)); margin: var(--gap) var(--side) 0; padding-top: var(--step); border-top: 1px solid var(--line) }
 .onward a { padding: 0; text-decoration: none }
 .onward .next { grid-column: 2; text-align: right }
 .onward span { display: block; font-size: .875rem }

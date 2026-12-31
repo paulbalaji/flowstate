@@ -150,12 +150,12 @@ CHECK(pwrite(f,new,19,here)==19);</code></pre>
 <style>
 #clock-race {border-block:1px solid var(--line);padding:1.25rem 0}
 #clock-race [hidden] {display:none}
-#clock-race .choices {position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:.75rem 0 0;padding-bottom:.5rem}
+#clock-race .choices {position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:var(--half) 0 0;padding-bottom:.5rem}
 #clock-race .choices button {padding:.5rem .25rem;line-height:1.25;min-height:3rem}
 #clock-race button[aria-pressed=true] {box-shadow:inset 0 -3px var(--red);font-weight:600}
 #clock-race button:focus-visible {outline:2px solid var(--bright);outline-offset:2px}
 #clock-race .now {position:absolute;bottom:0;left:0;width:2px;height:.5rem;background:var(--bright);visibility:hidden}
-#clock-race .run {display:grid;grid-template-columns:auto 1fr;gap:1rem;align-items:center;min-height:3.25rem;margin:.5rem 0 1rem;font-size:.875rem;line-height:1.35}
+#clock-race .run {display:grid;grid-template-columns:auto 1fr;gap:1rem;align-items:center;min-height:3.25rem;margin:var(--half) 0 var(--step);font-size:.875rem;line-height:1.35}
 #clock-race .run button {min-width:11.5rem}
 #clock-race table {border-collapse:collapse;table-layout:fixed;width:100%;font-size:clamp(.8125rem,3.4vw,1rem);line-height:1.3}
 #clock-race th, #clock-race td {border:0;padding:.75rem .125rem;text-align:center;font-weight:400;vertical-align:middle;color:var(--text)}
@@ -165,7 +165,7 @@ CHECK(pwrite(f,new,19,here)==19);</code></pre>
 #clock-race td.time {color:var(--bright);background:var(--line)}
 #clock-race td.ours {color:var(--bright);background:var(--line);box-shadow:inset 0 -3px var(--red)}
 #clock-race td.hit {background:var(--red);color:var(--ground);font-weight:600}
-#clock-race .result {min-height:4.5em;margin-top:1rem;color:var(--bright)}
+#clock-race .result {min-height:4.5em;margin-top:var(--step);color:var(--bright)}
 @media (prefers-reduced-motion: reduce) { #clock-race .run {display:none} }
 </style>
   <div class="play" hidden>

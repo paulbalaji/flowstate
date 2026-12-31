@@ -105,7 +105,7 @@ if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightr
 
   <figure class="own" id="again">
     <style>
-      #again fieldset { min-width: 0; margin: 0 0 1rem; padding: 0; border: 0 }
+      #again fieldset { min-width: 0; margin: 0 0 var(--step); padding: 0; border: 0 }
       #again legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding: 0; color: var(--bright); font-weight: 600 }
       #again label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
       #again input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #b8b8b8 }
@@ -113,7 +113,7 @@ if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightr
       #again .keys { display: flex; flex-wrap: wrap; gap: .5rem }
       #again button { min-height: 2.75rem }
       #again button:disabled { opacity: .4 }
-      #again dl { display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 1.25rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 9rem; align-content: start }
+      #again dl { display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 9rem; align-content: start }
       #again dt { color: var(--bright) }
       #again dd { margin: 0 }
       #again dd.bad { color: var(--red) }

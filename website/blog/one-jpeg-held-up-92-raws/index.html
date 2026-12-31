@@ -58,15 +58,15 @@
 <style>
 #queue fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
 #queue label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.5rem; color: var(--bright) }
-#queue ol { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 2px; margin: 1rem 0 0; padding: 0; list-style: none; font: .75rem/1 ui-monospace, Menlo, monospace }
+#queue ol { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 2px; margin: var(--step) 0 0; padding: 0; list-style: none; font: .75rem/1 ui-monospace, Menlo, monospace }
 #queue li { display: grid; place-items: center; height: 3rem; border: 1px solid var(--line); color: var(--text) }
 #queue li.done { background: #383838; border-color: #383838; color: var(--bright) }
 #queue li.read { border-color: var(--red); color: var(--red) }
 #queue li.jpeg { border-style: dashed }
-#queue .queue-keys { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; margin-top: 1rem }
+#queue .queue-keys { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; margin-top: var(--step) }
 #queue button { min-height: 2.75rem; padding: 0 1.25rem }
 #queue button[aria-disabled=true] { opacity: .5 }
-#queue .queue-say { min-height: 4.5em; margin-top: .75rem }
+#queue .queue-say { min-height: 4.5em; margin-top: var(--half) }
 </style>
 <fieldset>
 <legend>Example import of 13 files</legend>

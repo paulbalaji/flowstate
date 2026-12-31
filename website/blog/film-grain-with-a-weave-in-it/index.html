@@ -116,30 +116,30 @@ fn tap(layer: Layer, a: f64, b: f64, i: f64) f32 {
 <p>For the fine cells <code>reject</code> went from 0.274 to −0.040. The surround takes 0.022 off each of the nine cells on a 5,616 px photo. The cells got smaller and softer at the edges. Our first attempt missed two dark bands of the chart. The second passed, but an existing test caught the Size slider running backwards for a stretch between 2.5 and 12.5 on a 512 px chart. A second commit five minutes later reduces rejection for the smallest sizes.</p>
 <figure class="own wide" id="weave">
   <style>
-  #weave fieldset { min-width: 0; margin: 0 0 1.5rem; padding: 0; border: 0 }
+  #weave fieldset { min-width: 0; margin: 0 0 var(--step); padding: 0; border: 0 }
   #weave legend { padding: 0; color: var(--bright); font-weight: 600 }
-  #weave .weave-pick { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem }
+  #weave .weave-pick { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: var(--half) }
   #weave .weave-pick label { position: relative; display: grid; place-items: center; min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--line); cursor: pointer }
   #weave .weave-pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
   #weave .weave-pick label:has(:checked) { border-color: var(--bright); color: var(--bright) }
   #weave .weave-pick label:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 3px }
   #weave .weave-name { color: var(--bright); font-weight: 600 }
-  #weave .weave-state + .weave-state { margin-top: 2.5rem }
-  #weave .weave-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 1.5rem var(--gutter); align-items: start; margin-top: .75rem }
+  #weave .weave-state + .weave-state { margin-top: var(--block) }
+  #weave .weave-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 1.5rem var(--gutter); align-items: start; margin-top: var(--half) }
   #weave img, #weave canvas { display: block; width: 320px; max-width: 100%; height: auto; aspect-ratio: 1; image-rendering: pixelated }
   #weave .weave-say { min-height: 3em; color: var(--bright) }
-  #weave svg { display: block; width: 100%; max-width: 30rem; height: auto; margin-top: .5rem; font-size: 12px; fill: var(--text) }
+  #weave svg { display: block; width: 100%; max-width: 30rem; height: auto; margin-top: var(--half); font-size: 12px; fill: var(--text) }
   #weave svg .row { fill: var(--bright) }
   #weave svg .dia { fill: #777 }
   #weave svg .wire { stroke: var(--line); fill: none }
   #weave .weave-key { margin-top: .25rem; font-size: .875rem }
   #weave .weave-key b { display: inline-block; width: .75rem; height: .75rem; margin-right: .375rem; background: var(--bright) }
   #weave .weave-key b + span + b { margin-left: 1rem; background: #777 }
-  #weave .weave-cells { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin-top: 1.25rem; font-size: .875rem }
+  #weave .weave-cells { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin-top: var(--step); font-size: .875rem }
   #weave .weave-cells table { margin-top: .375rem; border-collapse: collapse; font: .8125rem/1 ui-monospace, Menlo, monospace }
   #weave .weave-cells td { padding: .5rem .5rem; border: 1px solid var(--line); text-align: right; color: var(--bright) }
   #weave .weave-cells td.minus { color: var(--red) }
-  #weave figcaption { margin-top: 1.5rem }
+  #weave figcaption { margin-top: var(--step) }
   @media (max-width: 60rem) { #weave .weave-grid { grid-template-columns: minmax(0, 1fr) } }
   </style>
   <div class="weave-ask" hidden>

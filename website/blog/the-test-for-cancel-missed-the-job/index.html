@@ -123,8 +123,8 @@ try finish()
       #cancel-at label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
       #cancel-at input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #b8b8b8 }
       #cancel-at label:has(:checked) { color: var(--bright) }
-      #cancel-at .fault { margin-top: .5rem; padding-top: .5rem; border-top: 1px solid var(--line) }
-      #cancel-at dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 1.25rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 11rem; align-content: start }
+      #cancel-at .fault { margin-top: var(--half); padding-top: .5rem; border-top: 1px solid var(--line) }
+      #cancel-at dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 11rem; align-content: start }
       #cancel-at dt { color: var(--bright) }
       #cancel-at dd { margin: 0; font-family: ui-monospace, Menlo, monospace; font-size: .875rem; overflow-wrap: anywhere }
       #cancel-at dd.bad { color: var(--red) }

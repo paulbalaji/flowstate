@@ -125,15 +125,15 @@ const w = switch (side) {
 <figure class="own" id="halve">
   <style>
   #halve label { display: block; color: var(--bright); font-weight: 600 }
-  #halve input { width: 9rem; min-height: 2.75rem; margin-top: .5rem; font: inherit; font-variant-numeric: tabular-nums }
-  #halve .halve-set { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem }
+  #halve input { width: 9rem; min-height: 2.75rem; margin-top: var(--half); font: inherit; font-variant-numeric: tabular-nums }
+  #halve .halve-set { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: var(--half) }
   #halve .halve-set button { min-height: 2.75rem }
-  #halve table { width: 100%; margin-top: 1.25rem; border-collapse: collapse; font-variant-numeric: tabular-nums }
+  #halve table { width: 100%; margin-top: var(--step); border-collapse: collapse; font-variant-numeric: tabular-nums }
   #halve th, #halve td { padding: .5rem .5rem .5rem 0; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top }
   #halve th:first-child, #halve td:first-child { text-align: left }
   #halve thead th { font-weight: 400; font-size: .875rem }
   #halve tr.off td:last-child { color: var(--red); font-weight: 600 }
-  #halve .halve-say { margin-top: 1rem; min-height: 3em; color: var(--bright) }
+  #halve .halve-say { margin-top: var(--step); min-height: 3em; color: var(--bright) }
   </style>
   <label for="halve-width">Width of the tile in samples</label>
   <input id="halve-width" type="number" inputmode="numeric" min="8" max="6144" step="1" value="1782" disabled>
