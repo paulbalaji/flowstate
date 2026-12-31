@@ -237,6 +237,23 @@ pub fn extendEndpoints(value: RGB, scene_rgb: RGB) Linear {
     return narrow(result);
 }
 
+/// The exposure that Colour gives a camera. Its whole gain counts at black and
+/// nothing at sensor white, as a plain multiplier would clip the brightest stop.
+pub const Exposure = struct {
+    gain: f64 = 1,
+    /// Some captures need light in the shadows, but the sky is already at white.
+    /// Fades a quarter stop out by quarter scale.
+    lift: bool = false,
+
+    pub fn at(self: Exposure, x: f64) f64 {
+        // Straight on above white.
+        if (x >= 1) return 1 + (x - 1) / self.gain;
+        const shadow = @max(0, 1 - 4 * x);
+        const scale = if (self.lift) self.gain * (1 + (@exp2(0.25) - 1) * shadow * shadow) else self.gain;
+        return scale * x / (1 + (scale - 1) * x);
+    }
+};
+
 pub const Render = struct {
     start: ?@import("iphone_import.zig").Start = null,
     pixels: []Linear = &.{},
@@ -258,6 +275,7 @@ pub const Render = struct {
     nikon_blue: struct { green: f64 = 0, blue: f64 = 0, start: f64 = 0 } = .{},
     estimated_cr3: bool = false,
     response: *const profile.Response,
+    exposure: Exposure = .{},
 
     treatment: Treatment = .srgb,
     look: ?enhanced.Look = null,
@@ -313,6 +331,55 @@ pub const Render = struct {
         return self.lightAt(i, self.localGain(i));
     }
 
+    // Balanced linear ProPhoto from one camera sample, before the tone curve.
+    pub fn matrixLight(self: *const Render, src: RGB, gain: f64) !RGB {
+        var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, src);
+        for (&rgb) |*c| c.* *= self.ramp * gain;
+        var seen = src;
+        for (&seen) |*c| c.* *= self.capture;
+        if (self.red[0] != 0 or self.red[1] != 0) calibrateRed(&rgb, self.red, if (self.sony_hues) seen[0] / self.transform.neutral[0] else 1);
+        // Restore green in bright blues. Weight the matrix correction
+        // by capture samples so Exposure cannot move the transition.
+        const nikon = self.nikon_blue;
+        if ((self.sony_hues or nikon.blue > 0) and rgb[2] > @max(rgb[0], rgb[1])) {
+            const smooth = @import("colour.zig").smooth;
+            const excess = rgb[2] - @max(rgb[0], rgb[1]);
+            const blue = seen[2] * nikon.blue;
+            const strength = if (self.sony_hues)
+                smooth(2 * seen[2] / self.transform.neutral[2])
+            else
+                smooth(4 * (blue - nikon.start)) * smooth(8 * (blue - seen[1] * nikon.green));
+            rgb[1] += (3.0 / 16.0) * excess * strength;
+        }
+        if (self.estimated_cr3) {
+            // In pale skies the estimate leaves too much red. Weight
+            // the shift by capture green and stop at the violet side.
+            const r, const g, const b = rgb;
+            const sky = @max(0, @min((b - g) / 8, g - r));
+            rgb[0] -= sky * @import("colour.zig").smooth(2 * seen[1] / self.transform.neutral[1]);
+            // Ease the opposite ends of the blue axis before the
+            // gamut limit flattens lights or yellow texture.
+            const blue = @max(0, b - 2 * @max(r, g)) / 8 * @import("colour.zig").smooth(4 * seen[2] / self.transform.neutral[2]);
+            rgb[0] += 1.5 * blue;
+            rgb[1] += blue;
+            rgb[2] += @max(0, @min(r, g) - b - @abs(r - g)) / 8;
+            // Saturated reds run pink as display green clips.
+            // Deep shadows on skin can have the same ratios.
+            // Require a red signal above twice the other channels
+            // at capture, independent of the Exposure edit.
+            const neutral = self.transform.neutral;
+            const signal = seen[0] / neutral[0] - 2 * @max(seen[1] / neutral[1], seen[2] / neutral[2]);
+            const red = @max(0, @min(r - 2.5 * @max(g, b), 1.5 * b)) / 4 * @import("colour.zig").smooth(64 * signal - 2);
+            rgb[1] += red;
+            rgb[2] -= red;
+        }
+        recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
+            .dng => |d| d.weight,
+            else => 0,
+        });
+        return gamut.sceneColour(rgb);
+    }
+
     fn lightAt(self: *const Render, i: usize, gain: f64) !RGB {
         var src = self.cameraSample(i);
         if (self.pooled_black > 0) src = recoverShadows(self.camera, self.width, i, src, self.pooled_black / self.ramp);
@@ -323,53 +390,7 @@ pub const Render = struct {
                 break :blk try headroom.develop(self.transform, recovered, self.ramp, self.transform.look, patch, true);
             },
             .iphone => try headroom.develop(self.transform, src, self.ramp, self.transform.look, null, false),
-            .matrix_only => blk: {
-                var rgb = try matrix.applyForward(self.transform.forward, self.transform.neutral, src);
-                for (&rgb) |*c| c.* *= self.ramp * gain;
-                var seen = src;
-                for (&seen) |*c| c.* *= self.capture;
-                if (self.red[0] != 0 or self.red[1] != 0) calibrateRed(&rgb, self.red, if (self.sony_hues) seen[0] / self.transform.neutral[0] else 1);
-                // Restore green in bright blues. Weight the matrix correction
-                // by capture samples so Exposure cannot move the transition.
-                const nikon = self.nikon_blue;
-                if ((self.sony_hues or nikon.blue > 0) and rgb[2] > @max(rgb[0], rgb[1])) {
-                    const smooth = @import("colour.zig").smooth;
-                    const excess = rgb[2] - @max(rgb[0], rgb[1]);
-                    const blue = seen[2] * nikon.blue;
-                    const strength = if (self.sony_hues)
-                        smooth(2 * seen[2] / self.transform.neutral[2])
-                    else
-                        smooth(4 * (blue - nikon.start)) * smooth(8 * (blue - seen[1] * nikon.green));
-                    rgb[1] += (3.0 / 16.0) * excess * strength;
-                }
-                if (self.estimated_cr3) {
-                    // In pale skies the estimate leaves too much red. Weight
-                    // the shift by capture green and stop at the violet side.
-                    const r, const g, const b = rgb;
-                    const sky = @max(0, @min((b - g) / 8, g - r));
-                    rgb[0] -= sky * @import("colour.zig").smooth(2 * seen[1] / self.transform.neutral[1]);
-                    // Ease the opposite ends of the blue axis before the
-                    // gamut limit flattens lights or yellow texture.
-                    const blue = @max(0, b - 2 * @max(r, g)) / 8 * @import("colour.zig").smooth(4 * seen[2] / self.transform.neutral[2]);
-                    rgb[0] += 1.5 * blue;
-                    rgb[1] += blue;
-                    rgb[2] += @max(0, @min(r, g) - b - @abs(r - g)) / 8;
-                    // Saturated reds run pink as display green clips.
-                    // Deep shadows on skin can have the same ratios.
-                    // Require a red signal above twice the other channels
-                    // at capture, independent of the Exposure edit.
-                    const neutral = self.transform.neutral;
-                    const signal = seen[0] / neutral[0] - 2 * @max(seen[1] / neutral[1], seen[2] / neutral[2]);
-                    const red = @max(0, @min(r - 2.5 * @max(g, b), 1.5 * b)) / 4 * @import("colour.zig").smooth(64 * signal - 2);
-                    rgb[1] += red;
-                    rgb[2] -= red;
-                }
-                recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
-                    .dng => |d| d.weight,
-                    else => 0,
-                });
-                break :blk gamut.sceneColour(rgb);
-            },
+            .matrix_only => try self.matrixLight(src, gain),
             .gr3, .canon5d4 => blk: {
                 if (self.sensor == .canon5d4) {
                     if (self.sensor.canon5d4) |patch| {
@@ -434,27 +455,39 @@ pub const Render = struct {
         }
         const gain = self.localGain(i);
         const light = try self.lightAt(i, gain);
-        var linear = light;
-        if (self.sensor == .matrix_only) {
-            // Use a single scale through both the shoulder and the tone
-            // curve. Clipping or toning each channel loses bright colours.
-            if (self.sensor.matrix_only == .dng) {
-                const peak = @max(0, light[0], light[1], light[2]);
-                const root = 1 + @sqrt(self.sensor.matrix_only.dng.amount * peak);
-                linear = @splat(peak / (root * root));
+        if (self.sensor != .matrix_only) {
+            if (self.look) |look| {
+                if (self.canon_mono_pass) return canon_mono.project(look, self.response, light);
+                return profile.applyLook(look, self.response, light);
             }
-            for (&linear) |*c| c.* = std.math.clamp(c.*, 0, 1);
+            return self.tone(light, gain);
         }
-        if (self.look) |look| {
-            if (self.canon_mono_pass) return canon_mono.project(look, self.response, linear);
-            return profile.applyLook(look, self.response, linear);
+        if (self.look) |look| return profile.applyLook(look, self.response, self.held(light));
+        const balanced = self.colour(light, gain);
+        return if (self.averages.len != 0) balanced else balanceRounding(self.camera[i], self.transform.neutral, balanced);
+    }
+
+    // Use a single scale through both the shoulder and the tone
+    // curve. Clipping or toning each channel loses bright colours.
+    fn held(self: *const Render, light: RGB) RGB {
+        var linear = light;
+        if (self.sensor.matrix_only == .dng) {
+            const peak = @max(0, light[0], light[1], light[2]);
+            const root = 1 + @sqrt(self.sensor.matrix_only.dng.amount * peak);
+            linear = @splat(peak / (root * root));
         }
+        for (&linear) |*c| c.* = std.math.clamp(c.*, 0, 1);
+        return linear;
+    }
+
+    /// Our own Colour from balanced light.
+    pub fn colour(self: *const Render, light: RGB, gain: f64) RGB {
+        const linear = self.held(light);
         const toned = self.tone(linear, gain);
-        if (self.sensor != .matrix_only) return toned;
-        const colour = skyBlue(balanceChroma(linear, toned));
+        const own = skyBlue(balanceChroma(linear, toned));
         const result = switch (self.sensor.matrix_only) {
-            .colour => colour,
-            .soften_white => |cast| softenWhite(linear, colour, cast),
+            .colour => own,
+            .soften_white => |cast| softenWhite(linear, own, cast),
             .dng => |d| blk: {
                 const peak = @max(light[0], light[1], light[2]);
                 if (peak <= 0) break :blk toned;
@@ -473,7 +506,7 @@ pub const Render = struct {
         };
         var balanced = gamut.working(holdHue(light, result));
         if (self.soften_green) softenGreen(&balanced);
-        return if (self.averages.len != 0) balanced else balanceRounding(self.camera[i], self.transform.neutral, balanced);
+        return balanced;
     }
 
     // The SDR curves are measured only between black and white. Carry

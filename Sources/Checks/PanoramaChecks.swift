@@ -50,7 +50,7 @@ extension Checks {
             func allows(_ scale: Double) -> Bool { Panorama.tooLarge(CGSize(width: side * scale, height: side * scale), memory: memory << 30) == nil }
             try expect(allows(0.97) && !allows(1.02), "the largest panorama for \(memory) GB is the largest that opens again")
         }
-        let full = WriteLocation(root).panoramaFailure(POSIXError(.ENOSPC))
+        let full = WriteLocation(root).mergeFailure(POSIXError(.ENOSPC))
         try expect(full.hasSuffix(" is full. Free up space and try again. Originals are safe. No partial file was saved."), "a full drive says so")
     }
 }

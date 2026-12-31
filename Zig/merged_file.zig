@@ -1,5 +1,5 @@
-//! A panorama as a linear DNG: one uncompressed picture in tiles, the shot data
-//! that all its photos share and what Develop has to know about their camera.
+//! Several photos in one linear DNG: an uncompressed picture in tiles, the shot
+//! data that all of them share and what Develop has to know about its colours.
 const std = @import("std");
 const tiff = @import("dng_warp.zig");
 const develop = @import("raw_develop.zig");
@@ -10,9 +10,41 @@ const Prepared = develop.Prepared;
 
 pub const edge = 256;
 pub const tile_bytes = edge * edge * 6;
-const name = "flowstate panorama";
+/// What a file was made as. It starts the private data under its name.
+pub const Kind = enum(c_int) {
+    panorama = 1,
+    double = 2,
 
-/// The camera whose profile develops the panorama, in DNGPrivateData. Other
+    fn name(self: Kind) [:0]const u8 {
+        return switch (self) {
+            .panorama => "flowstate panorama",
+            .double => "flowstate double exposure",
+        };
+    }
+};
+
+/// How a double exposure was made, so that it can be opened and made again.
+pub const Recipe = struct {
+    pub const Photo = struct {
+        /// The project's checksum of the photo and its name at the time.
+        sha256: []const u8,
+        name: []const u8,
+        /// Quarter turns clockwise that the photographer gave it.
+        turns: u2 = 0,
+    };
+
+    /// How much the first photo counts, 0 to 1. The second has the rest.
+    amount: f64,
+    /// The middle of the second photo from the middle of the frame, in frames.
+    x: f64 = 0,
+    y: f64 = 0,
+    /// 1 just fills the frame.
+    size: f64 = 1,
+    /// The first photo gives the frame.
+    photos: [2]Photo,
+};
+
+/// The camera whose profile develops the picture, in DNGPrivateData. Other
 /// apps use the standard tags.
 const Camera = struct {
     camera: []const u8,
@@ -30,6 +62,7 @@ const Camera = struct {
     estimated_start: bool = false,
     estimated_profile: bool = false,
     lens_warning: bool = false,
+    recipe: ?Recipe = null,
 
     fn of(frame: *const Prepared, headroom: f64) Camera {
         var self = Camera{
@@ -104,12 +137,15 @@ const Camera = struct {
     }
 };
 
-/// The camera record of a panorama from flowstate, or null for any other file.
-pub fn record(data: []const u8) ?[]const u8 {
+/// What flowstate wrote into a file that it merged, or null for any other file.
+pub fn record(data: []const u8) ?struct { kind: Kind, json: []const u8 } {
     const root = tiff.Ifd.root(data) catch return null;
     const bytes = root.values(50740, 1) catch return null;
-    if (bytes.len <= name.len or !std.mem.eql(u8, bytes[0 .. name.len + 1], name ++ "\x00")) return null;
-    return bytes[name.len + 1 ..];
+    for (std.enums.values(Kind)) |kind| {
+        const name = kind.name();
+        if (bytes.len > name.len and std.mem.eql(u8, bytes[0 .. name.len + 1], name[0 .. name.len + 1])) return .{ .kind = kind, .json = bytes[name.len + 1 ..] };
+    }
+    return null;
 }
 
 pub fn read(data: []const u8, json: []const u8) !Prepared {
@@ -128,6 +164,22 @@ pub fn read(data: []const u8, json: []const u8) !Prepared {
     };
     return frame;
 }
+
+/// The camera of a double exposure: linear ProPhoto with its white at 1, 1, 1
+/// and no exposure or tone of its own.
+pub const neutral = Prepared{
+    .model = .{ .dng = .linear },
+    .camera_profile = .{
+        .matrix1 = @import("dcp_matrix.zig").prophoto,
+        .illuminant1 = 23, // D50
+        .model = "Double exposure",
+    },
+    .input = .{ .built_in = true },
+    .width = 0,
+    .height = 0,
+    .neutral = @splat(1),
+    .baseline = 0,
+};
 
 const Row = struct {
     tag: u16,
@@ -299,6 +351,7 @@ const Shots = struct {
     fn of(arena: Allocator, original: []const u8) !Shots {
         var self = Shots{ .root = .{ .arena = arena }, .exif = .{ .arena = arena }, .place = .{ .arena = arena } };
         const shot = shotData(original);
+        if (shot.root.cameraName()) |camera| try self.root.text(272, camera) else |_| {}
         try self.root.copy(shot.root, &credit);
         try self.exif.copy(shot.exif, &(shared ++ time));
         const offset = shot.root.long(34853) catch return self;
@@ -309,7 +362,7 @@ const Shots = struct {
     /// Leaves out what this photo says differently.
     pub fn agree(self: *Shots, original: []const u8) !void {
         const other = try of(self.root.arena, original);
-        self.root.keep(&other.root, &credit);
+        self.root.keep(&other.root, &(credit ++ .{272}));
         self.exif.keep(&other.exif, &shared);
         const here = self.place.at() orelse return self.place.rows.clearRetainingCapacity();
         const there = other.place.at() orelse return self.place.rows.clearRetainingCapacity();
@@ -334,19 +387,19 @@ pub const Header = struct {
     /// Where the first tile begins.
     size: usize,
 
-    /// `gain` is what the first photo's values were multiplied by.
-    pub fn init(arena: Allocator, original: []const u8, frame: *const Prepared, size: [2]usize, headroom: f64, gain: f64) !Header {
+    /// `original` says what the first photo says and `frame` how to develop the
+    /// picture. `gain` is what its values were multiplied by.
+    pub fn init(arena: Allocator, original: []const u8, frame: *const Prepared, size: [2]usize, headroom: f64, gain: f64, recipe: ?Recipe) !Header {
+        const kind: Kind = if (recipe == null) .panorama else .double;
         const p = frame.camera_profile orelse return error.InvalidProfile;
         const across, const down = tiles(size);
         const count = across * down;
         var shots = try Shots.of(arena, original);
         try shots.exif.add(36864, 7, 4, "0232");
         var root = Directory{ .arena = arena };
-        // Some converters only keep the name that belongs to the colour.
-        if (shotData(original).root.cameraName()) |camera| {
-            try root.text(272, camera);
-            try root.text(50708, camera);
-        } else |_| try root.text(50708, name);
+        // The name that belongs to the colour. Some converters only keep this one.
+        const camera = if (kind == .panorama) shotData(original).root.cameraName() catch null else null;
+        try root.text(50708, camera orelse kind.name());
         try root.numbers(254, u32, &.{0});
         try root.numbers(256, u32, &.{@intCast(size[0])});
         try root.numbers(257, u32, &.{@intCast(size[1])});
@@ -387,15 +440,14 @@ pub const Header = struct {
         try root.ratios(50730, true, &.{headroom + if (file_exposure) frame.baseline else 0});
         if (frame.noise) |noise| {
             const scaled = noise.scaled(@splat(gain), 1);
-            var pairs: [6]f64 = undefined;
-            for (0..3) |c| {
-                pairs[2 * c] = scaled.a[c];
-                pairs[2 * c + 1] = scaled.b[c];
-            }
-            try root.numbers(51041, f64, &pairs);
+            var values: [6]f64 = undefined;
+            for (0..3) |c| values[2 * c ..][0..2].* = .{ scaled.a[c], scaled.b[c] };
+            try root.numbers(51041, f64, &values);
         }
-        const json = try std.json.Stringify.valueAlloc(arena, Camera.of(frame, headroom), .{});
-        try root.numbers(50740, u8, try std.mem.concat(arena, u8, &.{ name ++ "\x00", json }));
+        var entry = Camera.of(frame, headroom);
+        entry.recipe = recipe;
+        const json = try std.json.Stringify.valueAlloc(arena, entry, .{ .emit_null_optional_fields = false });
+        try root.numbers(50740, u8, try std.mem.concat(arena, u8, &.{ kind.name(), "\x00", json }));
 
         var self = Header{ .root = root, .shots = shots, .starts = starts, .links = links, .size = 0 };
         self.size = std.mem.alignForward(usize, self.end(), 4096);
@@ -429,8 +481,71 @@ pub const Header = struct {
     }
 };
 
+/// The file while it is being made. Its tiles come first and its start last, so
+/// it can't be opened before it's whole.
+pub const Writer = struct {
+    header: Header,
+    fd: c_int,
+    /// Where a check pretends that the drive is full.
+    room: usize,
+
+    pub fn init(header: Header, fd: c_int, room: usize) !Writer {
+        try reserve(fd, header.size + header.starts.len * tile_bytes);
+        return .{ .header = header, .fd = fd, .room = room };
+    }
+
+    pub fn put(self: *const Writer, bytes: []const u8, tile: usize) !void {
+        try self.write(bytes, self.header.starts[tile]);
+    }
+
+    pub fn get(self: *const Writer, bytes: []u8, tile: usize) !void {
+        try transfer(std.c.pread, self.fd, bytes, self.header.starts[tile]);
+    }
+
+    pub fn finish(self: *Writer) !void {
+        try self.write(try self.header.write(), 0);
+    }
+
+    fn write(self: *const Writer, bytes: []const u8, at: usize) !void {
+        if (at + bytes.len > self.room) {
+            std.c._errno().* = @backingInt(std.c.E.NOSPC);
+            return error.Disk;
+        }
+        try transfer(std.c.pwrite, self.fd, bytes, at);
+    }
+};
+
+// fstore_t in sys/fcntl.h
+const Space = extern struct {
+    const preallocate = 42;
+    flags: c_uint = 4, // F_ALLOCATEALL
+    mode: c_int = 3, // F_PEOFPOSMODE
+    offset: i64 = 0,
+    length: i64,
+    allocated: i64 = 0,
+};
+
+// Asks for the whole space at once. Some drives can't promise it.
+pub fn reserve(fd: c_int, length: usize) !void {
+    if (comptime @import("builtin").os.tag.isDarwin()) {
+        var space = Space{ .length = @intCast(length) };
+        if (std.c.fcntl(fd, Space.preallocate, &space) == -1 and std.c._errno().* == @backingInt(std.c.E.NOSPC)) return error.Disk;
+    }
+    if (std.c.ftruncate(fd, @intCast(length)) != 0) return error.Disk;
+}
+
+pub fn transfer(comptime call: anytype, fd: c_int, bytes: anytype, offset: usize) !void {
+    var done: usize = 0;
+    while (done < bytes.len) {
+        const n = call(fd, bytes[done..].ptr, bytes.len - done, @intCast(offset + done));
+        if (n < 0 and std.c._errno().* == @backingInt(std.c.E.INTR)) continue;
+        if (n <= 0) return error.Disk;
+        done += @intCast(n);
+    }
+}
+
 // One tile of colours that stay below sensor white.
-fn testFrame(pixels: *[edge * edge][3]u16, body: measured.Body) Prepared {
+pub fn testFrame(pixels: *[edge * edge][3]u16, body: measured.Body) Prepared {
     for (pixels, 0..) |*pixel, i| {
         const level = 400 + @as(f64, @floatFromInt(i / edge)) * 150;
         const hue = @as(f64, @floatFromInt(i % edge)) / 40.0;
@@ -486,7 +601,7 @@ test "a panorama develops like the photos of every camera it was made from" {
         defer arena.deinit();
         var frame = testFrame(pixels, body);
         try t.expectEqual(0, develop.sg_raw_profile_linear(&frame, 1, pictures.ptr, 3 * edge * edge, &settings));
-        var head = try Header.init(arena.allocator(), "", &frame, .{ edge, edge }, 1, 0.5);
+        var head = try Header.init(arena.allocator(), "", &frame, .{ edge, edge }, 1, 0.5, null);
         const start = try head.write();
         for (pixels) |*pixel| for (pixel) |*code| {
             code.* /= 2;
@@ -553,7 +668,7 @@ test "a panorama says what all its photos say, and when the first was taken" {
         const first = testShot(order, 250, 0, 1000, 20);
         // 3 m further north, then 60 m. A height that is off, then a shutter speed.
         for ([_][600]u8{ testShot(order, 250, 4, 1010, 25), testShot(order, 250, 4, 1200, 20), testShot(order, 250, 4, 1000, 90), testShot(order, 125, 4, 1000, 20) }, 0..) |second, case| {
-            var head = try Header.init(arena.allocator(), &first, &frame, .{ 600, 300 }, 0, 1);
+            var head = try Header.init(arena.allocator(), &first, &frame, .{ 600, 300 }, 0, 1, null);
             for ([_][]const u8{ &first, &second }) |photo| try head.shots.agree(photo);
             const start = try head.write();
             const root = try tiff.Ifd.root(start);
@@ -579,7 +694,7 @@ test "a panorama says what all its photos say, and when the first was taken" {
         // Photos of different sensitivities still develop like the first.
         var other = testShot(order, 250, 4, 1000, 20);
         tiff.field(&other, 74, order, 34855, 3, 1, @as(u32, 100) << (if (order == .little) 0 else 16));
-        var head = try Header.init(arena.allocator(), &first, &frame, .{ edge, edge }, 0, 1);
+        var head = try Header.init(arena.allocator(), &first, &frame, .{ edge, edge }, 0, 1, null);
         try head.shots.agree(&other);
         const data = try std.mem.concat(arena.allocator(), u8, &.{ try head.write(), std.mem.sliceAsBytes(pixels) });
         try t.expectError(error.MissingTag, tiff.sensitivity(try tiff.Ifd.root(data)));

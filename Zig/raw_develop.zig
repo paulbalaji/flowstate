@@ -237,11 +237,11 @@ test "Add rejects a CR2 whose primary strip has markers but no JPEG header" {
 
 fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
     // Before the cameras, whose name a panorama keeps.
-    const panorama = @import("panorama_file.zig");
-    if (panorama.record(data)) |record| {
+    const merged = @import("merged_file.zig");
+    if (merged.record(data)) |record| {
         if (!options.built_in or options.imported or options.detail) return 8;
         const frame = destination orelse return 0;
-        frame.* = panorama.read(data, record) catch |reason| return @import("raw_support.zig").dngStatus(reason);
+        frame.* = merged.read(data, record.json) catch |reason| return @import("raw_support.zig").dngStatus(reason);
         return 0;
     }
     if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
@@ -1124,20 +1124,11 @@ pub fn joined(src: *const Prepared, w: usize, h: usize, full: usize, headroom: f
 
 const Selection = @import("profile_choice.zig").Selection;
 
-fn profileTone(exposure_ev: f64, lift_shadows: bool, samples: *profile.Response) void {
+fn profileTone(exposure: sdr.Exposure, samples: *profile.Response) void {
     const power = 1.75;
     const knee = 0.074;
-    const gain = @exp2(exposure_ev);
     for (samples, 0..) |*value, i| {
-        const x = @as(f64, @floatFromInt(i)) / (samples.len - 1);
-        // Apply the calibration gain at black and converge to unity at
-        // sensor white. A plain multiplier would clip the brightest stop.
-        // Some captures need light in the shadows, but the sky is
-        // already at white. Fade a quarter stop out by quarter scale.
-        const shadow = @max(0, 1 - 4 * x);
-        const scale = if (lift_shadows) gain * (1 + (@exp2(0.25) - 1) * shadow * shadow) else gain;
-        const exposed = scale * x / (1 + (scale - 1) * x);
-        const y = std.math.pow(f64, exposed, power);
+        const y = std.math.pow(f64, exposure.at(@as(f64, @floatFromInt(i)) / (samples.len - 1)), power);
         value.* = (1 + knee) * y / (knee + y);
     }
 }
@@ -1271,7 +1262,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     // the existing response for other sensor ranges.
     const estimated_arw = estimated and frame.model == .arw and frame.model.arw.standard_black;
     const lift_shadows = estimated_arw or (frame.model == .nef and frame.model.nef.lift_shadows);
-    profileTone(calibration.exposure_ev + offset, lift_shadows, response);
+    const own = sdr.Exposure{ .gain = @exp2(calibration.exposure_ev + offset), .lift = lift_shadows };
+    profileTone(own, response);
     // Keep comparison profiles' exposure assumptions out of our calibration.
     // Highlight Tone Priority is a capture adjustment, like an exposure edit.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
@@ -1299,6 +1291,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
         .capture = @exp2(frame.headroom orelse 0),
         .treatment = .prophoto,
         .response = response,
+        .exposure = own,
         .soften_green = estimated,
         .sony_hues = estimated_arw or frame.model == .a7iv,
         .estimated_cr3 = estimated and frame.model == .cr3,
@@ -2859,7 +2852,7 @@ test "RAW white retains distinct highlight levels in the linear Develop picture"
 test "profile tone deepens shadows and lifts midtones without clipping" {
     for ([_]f64{ 0, measured.cameras.get(.a7iv).exposure_ev }) |ev| {
         var curve: profile.Response = undefined;
-        profileTone(ev, false, &curve);
+        profileTone(.{ .gain = @exp2(ev) }, &curve);
         try std.testing.expectEqual(0, curve[0]);
         try std.testing.expectEqual(1, curve[4096]);
         for (curve[0..4096], curve[1..]) |x, y| try std.testing.expect(x < y);

@@ -22,8 +22,10 @@ enum {
     SG_PANORAMA_PROCESSED = 9, // Linear ProRAW
 };
 
-// Whether a file is a panorama from flowstate. Its first 128 KB are enough.
-bool sg_panorama_made(const uint8_t *start, size_t length);
+// Whether flowstate merged a file from several photos, and as what. Its first
+// 128 KB are enough.
+enum { SG_MERGED_PANORAMA = 1, SG_MERGED_DOUBLE = 2 };
+int32_t sg_merged_kind(const uint8_t *start, size_t length);
 // 2 to 32 photos of one camera.
 sg_panorama *sg_panorama_create(size_t count);
 void sg_panorama_release(sg_panorama *panorama);

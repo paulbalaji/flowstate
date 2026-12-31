@@ -43,7 +43,7 @@ struct WriteLocation: Codable, Sendable {
         return Failure(reason(code, underlying: message, .project) ?? message)
     }
 
-    func panoramaFailure(_ error: Error) -> String { failure(error, .panorama) }
+    func mergeFailure(_ error: Error) -> String { failure(error, .merge) }
     func exportFailure(_ error: Error) -> String { failure(error, .export) }
 
     private func failure(_ error: Error, _ work: Work) -> String {
@@ -63,7 +63,7 @@ struct WriteLocation: Codable, Sendable {
         return reason(code, underlying: native.description, work) ?? error.localizedDescription
     }
 
-    private enum Work { case project, export, panorama }
+    private enum Work { case project, export, merge }
 
     private func reason(_ code: Int32, underlying: String, _ work: Work) -> String? {
         let project = work == .project
@@ -82,7 +82,7 @@ struct WriteLocation: Codable, Sendable {
         } else if code == ENOSPC || code == EDQUOT || (probe && project && statfs(folder.path, &space) == 0 && space.f_bavail == 0) {
             problem = "“\(name)” is full. Free up space and try again."
         } else if code == EACCES || code == EPERM || code == EROFS {
-            problem = "Can’t write to “\(folder.lastPathComponent)” on “\(name)”. Check write permissions" + (work == .panorama ? "." : " or choose another folder.")
+            problem = "Can’t write to “\(folder.lastPathComponent)” on “\(name)”. Check write permissions" + (work == .merge ? "." : " or choose another folder.")
         } else if code == ENAMETOOLONG, work == .export {
             problem = "The file name is too long. Choose a short prefix for the exported files."
         } else {
