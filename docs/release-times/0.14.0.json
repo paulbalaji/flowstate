@@ -1,0 +1,663 @@
+{
+  "increases": {
+    "ms": {
+      "inspect": {
+        "before": 1735.419,
+        "after": 1772.345,
+        "increasePercent": 2.13
+      },
+      "edit": {
+        "before": 1322.815,
+        "after": 1349.97,
+        "increasePercent": 2.05
+      }
+    },
+    "cpuMs": {
+      "one": {
+        "before": 80799.548,
+        "after": 83265.227,
+        "increasePercent": 3.05
+      },
+      "two": {
+        "before": 85055.48,
+        "after": 87750.621,
+        "increasePercent": 3.17
+      },
+      "oneBase": {
+        "before": 82418.704,
+        "after": 84776.95,
+        "increasePercent": 2.86
+      },
+      "twoBase": {
+        "before": 84497.321,
+        "after": 87270.077,
+        "increasePercent": 3.28
+      },
+      "arrows": {
+        "before": 2637.309,
+        "after": 2947.329,
+        "increasePercent": 11.76
+      },
+      "jpggrid": {
+        "before": 9167.264,
+        "after": 9519.038,
+        "increasePercent": 3.84
+      },
+      "inspect": {
+        "before": 8044.311,
+        "after": 9135.435,
+        "increasePercent": 13.56
+      },
+      "edit": {
+        "before": 7230.198,
+        "after": 7360.724,
+        "increasePercent": 1.81
+      }
+    },
+    "peakMB": {
+      "oneRated": {
+        "before": 776.128,
+        "after": 802.473,
+        "increasePercent": 3.39
+      },
+      "one": {
+        "before": 2536.034,
+        "after": 2647.085,
+        "increasePercent": 4.38
+      },
+      "twoRated": {
+        "before": 806.701,
+        "after": 814.253,
+        "increasePercent": 0.94
+      },
+      "two": {
+        "before": 2560.413,
+        "after": 2661.273,
+        "increasePercent": 3.94
+      },
+      "oneBase": {
+        "before": 2561.528,
+        "after": 2696.499,
+        "increasePercent": 5.27
+      },
+      "twoBase": {
+        "before": 2552.582,
+        "after": 2594.918,
+        "increasePercent": 1.66
+      },
+      "inplace": {
+        "before": 2501.61,
+        "after": 2504.248,
+        "increasePercent": 0.11
+      },
+      "arrows": {
+        "before": 1382.65,
+        "after": 1907.331,
+        "increasePercent": 37.95
+      },
+      "cr3": {
+        "before": 797.05,
+        "after": 797.312,
+        "increasePercent": 0.03
+      },
+      "jpggrid": {
+        "before": 193.103,
+        "after": 218.842,
+        "increasePercent": 13.33
+      },
+      "inspect": {
+        "before": 2882.622,
+        "after": 3223.786,
+        "increasePercent": 11.84
+      },
+      "edit": {
+        "before": 2882.622,
+        "after": 3223.786,
+        "increasePercent": 11.84
+      }
+    },
+    "exportPeakAt16GB": {
+      "unit": "MB",
+      "fullSize": [
+        2512,
+        2990
+      ],
+      "afterLimitedAndResized": [
+        2622,
+        2990
+      ],
+      "increasePercent": [
+        19,
+        14
+      ]
+    }
+  },
+  "settings": [
+    "5%"
+  ],
+  "versions": [
+    "0.13.0",
+    "0.14.0"
+  ],
+  "preliminary": false,
+  "sources": {
+    "commits": [
+      "de46cbd41d527cc744dfc4476f6cf02ae93fd425",
+      "101c10967943f3007ddb5797a62bf85587dc30a1"
+    ],
+    "method": "Apple M5 Pro, 48 GB. One unscored pass per build, then three quiet pairs in alternating order. Fresh processes and projects with one shared preferences identifier reset at launch. Median elapsed time and total CPU time across threads. Highest lifetime physical footprint across the three runs in decimal MB, including setup. No swapouts during timed runs. Source files and destinations on one internal SSD. The import starts at Copy after file selection. One or two destination folders simulate the drive choices. These times exclude inserting a card and browsing it. UI events were sent to an offscreen window. No display latency included.",
+    "firstRating": "The first five-star key event took effect with one photo in the project and Copy still running. The saved rating was verified after all 100 photos were added.",
+    "exports": "Exposure +0.35 EV. Import excluded from the timer. The ISO 100000 Q3 did not finish the 6 MB export on the older build during setup. Both measured builds used ISO 1600.",
+    "ratingEffect": {
+      "one": {
+        "beforeMs": [
+          16428.36,
+          11007.099
+        ],
+        "withRatingMs": [
+          16027.163,
+          10917.551
+        ],
+        "changePercent": [
+          -2.44,
+          -0.81
+        ]
+      },
+      "two": {
+        "beforeMs": [
+          17819.365,
+          11754.46
+        ],
+        "withRatingMs": [
+          17837.39,
+          11347.177
+        ],
+        "changePercent": [
+          0.1,
+          -3.46
+        ]
+      }
+    },
+    "replay": "92 RAWs to one folder, 60 ratings, six checks, six edits, Sync and export of 30. Phase CPU includes concurrent Copy. Peak footprint runs from process launch through the phase.",
+    "exportPeakAt16GB": "One export worker with the limits for 16 GB. 12 RAWs, full size, then a 6 MB limit, then 2048 pixels. The same four limited exports failed on both builds. Lifetime peak sampled after each batch.",
+    "wholeShoot": {
+      "commits": [
+        "b4b3a54558e35800eb3a211ceb3d09e3ebf9506c",
+        "101c10967943f3007ddb5797a62bf85587dc30a1"
+      ],
+      "method": "Mean sum of waits in two alternating pairs. Local files, one new local destination per run, 16 GB memory limits. Includes waiting for originals while rating, first Fit and 59 arrows. No physical card, picker, eject or pauses to judge photos. No swapouts."
+    }
+  },
+  "charts": {
+    "card": {
+      "rows": [
+        "oneRated",
+        "twoRated",
+        "twoSecond"
+      ],
+      "unit": "s",
+      "step": 3000,
+      "how": "100 RAWs on one internal SSD. Two folders stand in for the two drives."
+    },
+    "finish": {
+      "rows": [
+        "one",
+        "two",
+        "twoBase"
+      ],
+      "unit": "s",
+      "step": 5000,
+      "how": "The whole Copy, with and without a rating."
+    },
+    "browse": {
+      "rows": [
+        "jpggrid",
+        "arrows"
+      ],
+      "unit": "s",
+      "step": 2000,
+      "how": "Time to see the last picture."
+    },
+    "shoot": {
+      "rows": [
+        "wholeShoot"
+      ],
+      "versions": [
+        "0.12.0",
+        "0.14.0"
+      ],
+      "unit": "s",
+      "step": 10000,
+      "how": "Average of two runs per version on an internal SSD with the memory limits for a 16 GB Mac."
+    }
+  },
+  "work": {
+    "rows": [
+      {
+        "id": "two",
+        "name": "Copy 100 RAWs and rate the first, two folders",
+        "cpu": [
+          85055.48,
+          87750.621
+        ],
+        "memory": [
+          2560.413,
+          2661.273
+        ],
+        "includes": ""
+      },
+      {
+        "id": "mixed",
+        "name": "Export 50 RAWs and 50 JPEGs",
+        "cpu": [
+          102088.925,
+          99117.77
+        ],
+        "memory": [
+          4808.334,
+          4228.175
+        ],
+        "includes": ""
+      },
+      {
+        "id": "arrows",
+        "name": "16 right arrows in Loupe at 100%",
+        "cpu": [
+          2637.309,
+          2947.329
+        ],
+        "memory": [
+          1382.65,
+          1907.331
+        ],
+        "includes": "",
+        "why": "Loupe prepares a second neighbour in the direction of travel."
+      },
+      {
+        "id": "jpggrid",
+        "name": "100 JPEGs in Grid",
+        "cpu": [
+          9167.264,
+          9519.038
+        ],
+        "memory": [
+          193.103,
+          218.842
+        ],
+        "includes": "",
+        "why": "More JPEG scans can run together."
+      }
+    ],
+    "cpu": {
+      "unit": "s",
+      "step": 30000,
+      "how": "Total processor time across threads for each job."
+    },
+    "memory": {
+      "unit": "MB",
+      "step": 2500,
+      "how": "Highest process footprint across three runs, including setup. In a separate export test with one worker and the memory limits for a 16 GB Mac, peak memory rose by 14 to 19%. We measured 2,512 to 2,622 MB in 0.13.0 and 2,990 MB in 0.14.0."
+    }
+  },
+  "table": [
+    {
+      "name": "Copy to one folder",
+      "rows": [
+        {
+          "id": "oneRated",
+          "name": "First rating, one folder",
+          "ms": [
+            6128.801,
+            526.696
+          ],
+          "cpuMs": [
+            5363.05,
+            1165.112
+          ],
+          "peakMB": [
+            776.128,
+            802.473
+          ],
+          "includes": "From starting Copy until the first photo accepted five stars."
+        },
+        {
+          "id": "oneFit",
+          "name": "First Fit, one folder",
+          "ms": [
+            6141.416,
+            537.123
+          ],
+          "cpuMs": [
+            5404.388,
+            1184.229
+          ],
+          "peakMB": [
+            810.96,
+            802.473
+          ],
+          "includes": "From starting Copy through the first rating and a completed 1920 × 1280 draw."
+        },
+        {
+          "id": "oneSecond",
+          "name": "Second photo in Grid, one folder",
+          "ms": [
+            8708.778,
+            1552.218
+          ],
+          "cpuMs": [
+            27396.67,
+            6593.741
+          ],
+          "peakMB": [
+            2205.535,
+            1844.628
+          ],
+          "includes": "From starting Copy until Grid had a thumbnail for the second photo."
+        },
+        {
+          "id": "one",
+          "name": "Copy 100 RAWs and rate the first, one folder",
+          "ms": [
+            16027.163,
+            10917.551
+          ],
+          "cpuMs": [
+            80799.548,
+            83265.227
+          ],
+          "peakMB": [
+            2536.034,
+            2647.085
+          ],
+          "includes": "Includes the first draw at Fit, checking the files and saving all 100 photos in the project."
+        },
+        {
+          "id": "oneBase",
+          "name": "Copy 100 RAWs without rating, one folder",
+          "ms": [
+            16428.36,
+            11007.099
+          ],
+          "cpuMs": [
+            82418.704,
+            84776.95
+          ],
+          "peakMB": [
+            2561.528,
+            2696.499
+          ],
+          "includes": "Includes the first draw at Fit, checking the files and saving all 100 photos in the project."
+        }
+      ]
+    },
+    {
+      "name": "Copy to two folders",
+      "rows": [
+        {
+          "id": "twoRated",
+          "name": "First rating, two folders",
+          "ms": [
+            7563.424,
+            570.4
+          ],
+          "cpuMs": [
+            7762.909,
+            1315.399
+          ],
+          "peakMB": [
+            806.701,
+            814.253
+          ],
+          "includes": "From starting Copy until the first photo accepted five stars.",
+          "sentence": "The wait to rate the first photo fell from {seconds[0]:.2f} seconds to {seconds[1]:.2f} seconds when we copied 100 RAWs to two folders on the same SSD."
+        },
+        {
+          "id": "twoFit",
+          "name": "First Fit, two folders",
+          "ms": [
+            7576.116,
+            580.141
+          ],
+          "cpuMs": [
+            7784.863,
+            1339.91
+          ],
+          "peakMB": [
+            834.504,
+            814.253
+          ],
+          "includes": "From starting Copy through the first rating and a completed 1920 × 1280 draw."
+        },
+        {
+          "id": "twoSecond",
+          "name": "Second photo in Grid, two folders",
+          "ms": [
+            10276.686,
+            1358.107
+          ],
+          "cpuMs": [
+            30688.898,
+            6701.989
+          ],
+          "peakMB": [
+            2274.43,
+            1858.39
+          ],
+          "includes": "From starting Copy until Grid had a thumbnail for the second photo."
+        },
+        {
+          "id": "two",
+          "name": "Copy 100 RAWs and rate the first, two folders",
+          "ms": [
+            17837.39,
+            11347.177
+          ],
+          "cpuMs": [
+            85055.48,
+            87750.621
+          ],
+          "peakMB": [
+            2560.413,
+            2661.273
+          ],
+          "includes": "Includes the first draw at Fit, checking the files and saving all 100 photos in the project."
+        },
+        {
+          "id": "twoBase",
+          "name": "Copy 100 RAWs without rating, two folders",
+          "ms": [
+            17819.365,
+            11754.46
+          ],
+          "cpuMs": [
+            84497.321,
+            87270.077
+          ],
+          "peakMB": [
+            2552.582,
+            2594.918
+          ],
+          "includes": "Includes the first draw at Fit, checking the files and saving all 100 photos in the project."
+        }
+      ]
+    },
+    {
+      "name": "Grid and Develop",
+      "rows": [
+        {
+          "id": "inplace",
+          "name": "Add 100 RAWs in place",
+          "ms": [
+            3638.36,
+            3505.877
+          ],
+          "cpuMs": [
+            11050.636,
+            10695.086
+          ],
+          "peakMB": [
+            2501.61,
+            2504.248
+          ],
+          "includes": "From starting Add through the last save, with Grid open."
+        },
+        {
+          "id": "jpggrid",
+          "name": "100 JPEGs in Grid",
+          "ms": [
+            7161.4,
+            1591.017
+          ],
+          "cpuMs": [
+            9167.264,
+            9519.038
+          ],
+          "peakMB": [
+            193.103,
+            218.842
+          ],
+          "includes": "From a list of 100 files to 100 thumbnails at 640 pixels. The files use 46 photos with distinct JPEG comments."
+        },
+        {
+          "id": "arrows",
+          "name": "16 right arrows in Loupe at 100%",
+          "ms": [
+            1968.679,
+            1423.313
+          ],
+          "cpuMs": [
+            2637.309,
+            2947.329
+          ],
+          "peakMB": [
+            1382.65,
+            1907.331
+          ],
+          "includes": "Both builds showed native detail on 15 steps and Fit on the third."
+        },
+        {
+          "id": "cr3",
+          "name": "First zoom to 100% on a Canon CR3",
+          "ms": [
+            77.629,
+            54.673
+          ],
+          "cpuMs": [
+            70.768,
+            45.052
+          ],
+          "peakMB": [
+            797.05,
+            797.312
+          ],
+          "includes": "From pressing Z in Develop at Fit to full detail. The new version opened at the recorded focus area."
+        },
+        {
+          "id": "inspect",
+          "name": "Six checks at 100% during Copy",
+          "ms": [
+            1735.419,
+            1772.345
+          ],
+          "cpuMs": [
+            8044.311,
+            9135.435
+          ],
+          "peakMB": [
+            2882.622,
+            3223.786
+          ],
+          "includes": "Every tenth photo while rating 60 of 92 RAWs. Includes opening Develop, zooming in and returning to Grid."
+        },
+        {
+          "id": "edit",
+          "name": "Six Exposure edits during Copy",
+          "ms": [
+            1322.815,
+            1349.97
+          ],
+          "cpuMs": [
+            7230.198,
+            7360.724
+          ],
+          "peakMB": [
+            2882.622,
+            3223.786
+          ],
+          "includes": "Select each photo, open Develop and drag Exposure until the changed picture appears. Both tasks use the limits of a 16 GB Mac."
+        }
+      ]
+    },
+    {
+      "name": "Export",
+      "rows": [
+        {
+          "id": "cap",
+          "name": "60 MP JPEG with a 6 MB limit",
+          "ms": [
+            465.047,
+            373.935
+          ],
+          "cpuMs": [
+            2011.724,
+            1619.246
+          ],
+          "peakMB": [
+            982.075,
+            562.661
+          ],
+          "includes": "Leica Q3 at ISO 1600. Quality 92 with a limit of 6,000,000 bytes. Includes writing the file."
+        },
+        {
+          "id": "raw20",
+          "name": "Export 20 RAWs as JPEGs",
+          "ms": [
+            2359.349,
+            2198.219
+          ],
+          "cpuMs": [
+            12257.603,
+            11459.054
+          ],
+          "peakMB": [
+            2088.881,
+            1486.752
+          ],
+          "includes": "Full size at quality 80, including planning and writing the files."
+        },
+        {
+          "id": "mixed",
+          "name": "Export 50 RAWs and 50 JPEGs",
+          "ms": [
+            11797.276,
+            11394.671
+          ],
+          "cpuMs": [
+            102088.925,
+            99117.77
+          ],
+          "peakMB": [
+            4808.334,
+            4228.175
+          ],
+          "includes": "Full size at quality 80, including planning and writing the files."
+        }
+      ]
+    },
+    {
+      "name": "Replay from 0.12.0",
+      "rows": [
+        {
+          "id": "wholeShoot",
+          "name": "Total waiting time",
+          "ms": [
+            39537.92,
+            31625.09
+          ],
+          "hidden": "The replay starts at 0.12.0. The tables compare with 0.13.0.",
+          "includes": "We copied 92 RAWs to one folder, rated 60, checked every tenth photo at 100%, edited Exposure on six and synced the last edit to 24 others. We waited for Copy to finish and exported 30 JPEGs. We left out the time you’d spend judging each photo."
+        }
+      ]
+    }
+  ]
+}

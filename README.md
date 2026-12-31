@@ -2,11 +2,11 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.13.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.13.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.14.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.14.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-[0.13.0](https://flowstate.rocks/blog/0-13-0/) opens more Nikon NEFs and Canon CR2s and CR3s, plus Fujifilm X-Trans RAFs. Fine patterns in Bayer RAWs show fewer coloured specks at 100%.
+[0.14.0](https://flowstate.rocks/blog/0-14-0/) lets you rate and edit the first photo while the card copies. On Canon EOS photos, the first zoom to 100% can start where the camera focused. Import opens lossless JPEGs.
 
-**Back up each project before updating.** Use **File → Back Up Project…** and back up your originals separately. Your edits stay, but some RAW photos can look different. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
+**Updating from 0.12.0 or earlier? Back up each project first.** Use **File → Back Up Project…** and back up your originals separately. Your edits stay, but some RAW photos can look different. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -131,7 +131,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.13.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.14.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -158,7 +158,7 @@ Import shows the number and size of the selected photos, then estimates how much
 
 If an original goes missing, use **Copy** to restore it from the card to its old folder. Your edits stay with the photo.
 
-You can rate and edit the first photo while **Copy** continues. Each photo waits for its selected files, including any matching JPEG and XMP, to pass their checks in both folders if you chose a second copy. Leave the card connected until copying finishes. If you stop early, the report lists checked copies still waiting to join the project. Copy again to finish. The ratings and edits you made stay with the photos already in the project. Grid selects the first new photo when it arrives unless you already selected several photos, changed your selection, scrolled or started working elsewhere, including in Export. After the first two photos, **Copy** can open two RAWs at once from the internal drive on Macs with 16 GB to less than 24 GB of memory. The second reader pauses when you start an edit and waits a second after you finish. With at least 24 GB, Copy can open up to four at once under the shared memory limit. Photos still appear in import order.
+You can rate and edit the first photo while **Copy** continues. When a RAW has a usable camera preview, Grid can show it while flowstate opens the full image. Copy waits for that check before reporting success. If the RAW pixels can’t be read, the report names the file and the photo keeps its rating. Each photo waits for its selected files, including any matching JPEG and XMP, to pass their checks in both folders if you chose a second copy. Leave the card connected until copying finishes. If you stop early, the report lists checked copies still waiting to join the project. Copy again to finish. If only one file of a pair reached the project, choose its folder again to keep the pair together. If the folder is missing or the filename is taken, the other file can appear as a separate photo. The ratings and edits you made stay with the photos already in the project. Grid selects the first new photo when it arrives unless you already selected several photos, changed your selection, scrolled or started working elsewhere, including in Export. After the first two photos, **Copy** can open two RAWs at once from the internal drive on Macs with 16 GB to less than 24 GB of memory. The second reader pauses when you start an edit and waits a second after you finish. With at least 24 GB, Copy can open up to four at once under the shared memory limit. Photos still appear in import order.
 
 Switching back to a folder restores **Add** unless you chose Copy for folders. From 0.10.0, you can rate the first photo right away. Add checks the original while reading the dates of later photos. In **Capture time**, new photos stay at the end in import order so earlier shots don’t move the one you’re looking at. Choose **Capture time** again to sort them in, or switch collections. If Add stops, photos you rated or edited keep their place. Reconnect the drive or reopen the project to finish.
 
@@ -288,7 +288,7 @@ Under Metadata, click Credit to set the photographer, copyright and keywords for
 - When a RAW and JPEG pair makes one JPEG, Export uses the camera JPEG unless only the RAW has edits. Turning Colour Noise down from 25 to 0 changes a RAW. Hidden effects and settings that leave the picture unchanged don’t count. If you edited both, the filename line says “JPEG (RAW edits skipped)”. Export and Export Again count the photos this affects. Choose Show in Library in the results to find them. Export each file separately to keep both edits. If the camera or capture times differ, both files become JPEGs. The line below the preview shows the source and filename, including any number added to keep an existing file.
 - In **After export**, show the new JPEGs or TIFFs in Finder or open them together in an app you choose. Check its save settings first. It may change those files.
 
-Export counts existing files before you start. If an export fails, the report opens automatically unless you’re busy editing or answering a dialogue. After **Show in Library**, click **Export incomplete** to return to the report. The summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. If you edited either file in a pair since the export failed, flowstate checks again which one to use. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. Quitting during an export or a copy asks first.
+Export counts existing files before you start. If an export fails, the report opens automatically unless you’re busy editing or answering a dialogue. After **Show in Library**, click **Export incomplete** to return to the report. The summary groups missing files by reason. **Try Again** keeps their names and settings and leaves completed files alone. If you removed a photo and another took its place, flowstate skips the replacement. If you edited either file in a pair since the export failed, flowstate checks again which one to use. **Show in Library** selects the affected photos so you can locate missing originals or change the export settings. Quitting during an export or a copy asks first.
 
 ### Keep another edit
 
@@ -314,7 +314,7 @@ If the earlier file is read-only, flowstate leaves it in place. Work in **Photos
 
 Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v9 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
-0.13.0 uses rendering version 9. Your saved adjustments stay the same. From 0.12.0, **After update** lists every RAW except RAF, including offline photos. Some won’t look different. The project can’t always tell which files have a Bayer pattern without opening the originals. Each virtual copy counts separately. [Changes in earlier versions](https://flowstate.rocks/blog/0-11-0/#different)
+0.14.0 uses the same rendering version as 0.13.0, version 9. Your saved adjustments stay the same. From 0.12.0, **After update** lists every RAW except RAF, including offline photos. Some won’t look different. The project can’t always tell which files have a Bayer pattern without opening the originals. Each virtual copy counts separately. [Changes in earlier versions](https://flowstate.rocks/blog/0-11-0/#different)
 
 If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. If the notice itself is damaged, the project opens without it. The review follows moved originals and keeps the remaining photos if you remove one. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
@@ -338,7 +338,7 @@ From 0.6.0, open the project and click **Import photos…** when you insert the 
 
 A RAW and JPEG with the same name in one folder share a tile and a tick in Import, even if the capitalisation differs. A third file with the same name keeps all three separate. They count as one photo and two files whenever both take part, including in Picked, Try and Export. Select only one and it counts as one photo. If the project has only one, the pair stays ticked. **Add** adds the missing file. **Copy** checks both files at each destination. You can still edit each file separately in Library.
 
-You can use the same card again for another folder. Photos already in the project start without a tick. A stack below each picture names the project. The current photo has a white outline if ticked, or a thin grey outline if left out. Hold the pointer over it to see the file path. Shift-click to copy the last tick or empty square across a range. Click **Select them** to copy them to the new folder as well. From 0.15.0, a photo whose drive isn’t connected is marked **Offline** and starts without a tick too. Tick it to get a copy you can edit now, as a new photo in the project. A photo stays ticked if its original is gone from a connected drive, if its original or XMP file there has changed, or if flowstate hasn’t checked the original yet. TIFF and PNG files always start with a tick, because an edited one can look the same from the outside. Import still compares contents, so it doesn’t copy identical files twice. If you choose a second copy, photos that the project already has are only copied to the drive that lacks them. Offline ones wait until you tick them. Shift-click ticks or unticks every photo from the last one you clicked. **Select none** unticks them all. Returning to this project from Projects or reopening the window keeps the source, ticks, photographer and destination. Choosing another source starts a new selection.
+You can use the same card again for another folder. Photos already in the project start without a tick. A stack below each picture names the project. The current photo has a white outline if ticked, or a thin grey outline if left out. Hold the pointer over it to see the file path. Shift-click to copy the last tick or empty square across a range. Click **Select them** to copy them to the new folder as well. From 0.16.0, a photo whose drive isn’t connected is marked **Offline** and starts without a tick too. Tick it to get a copy you can edit now, as a new photo in the project. A photo stays ticked if its original is gone from a connected drive, if its original or XMP file there has changed, or if flowstate hasn’t checked the original yet. TIFF and PNG files always start with a tick, because an edited one can look the same from the outside. Import still compares contents, so it doesn’t copy identical files twice. If you choose a second copy, photos that the project already has are only copied to the drive that lacks them. Offline ones wait until you tick them. Shift-click ticks or unticks every photo from the last one you clicked. **Select none** unticks them all. Returning to this project from Projects or reopening the window keeps the source, ticks, photographer and destination. Choosing another source starts a new selection.
 
 A new photographer starts in the last folder you copied to and gets a subfolder there. Choose a different folder or untick **Create photographer subfolder** to copy directly into the chosen folder. Your choice stays when you correct the name. The project remembers it for each photographer after a successful copy. If you stop a copy, flowstate says how many finished copies aren’t in the project yet. Import again to add them without copying them twice. flowstate checks them first and counts as it goes. If the drive can’t be verified, choose the destination again.
 
@@ -412,7 +412,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.13.0](https://flowstate.rocks/blog/0-13-0/), latest** · 31 December 2026 · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail. Back up your projects first.
+- **[0.14.0](https://flowstate.rocks/blog/0-14-0/), latest** · 31 December 2026 · Rate photos during Copy, check focus faster in Loupe and open lossless JPEGs.
+- **[0.13.0](https://flowstate.rocks/blog/0-13-0/)** · 31 December 2026 · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail. Back up your projects first.
 - **[0.12.0](https://flowstate.rocks/blog/0-12-0/)** · 30 December 2026 · Masks sit above the sliders. Import groups a RAW with its JPEG. Export counts existing files and lets you reopen a failure report.
 - **[0.11.2](https://flowstate.rocks/blog/0-11-2/)** · 30 December 2026 · Export, Try and Grid no longer get stuck on large photos with a mask limit. Untouched RAWs no longer show as edited. The window buttons have more room in Islands and Shell.
 - **[0.11.1](https://flowstate.rocks/blog/0-11-1/)** · 30 December 2026 · Fixed a rare crash in Shell and Glow. If a preview fails to load, the panels try again.
@@ -434,8 +435,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[Planned for 0.14.0](https://flowstate.rocks/roadmap/#next)** · Work on the first photo while the rest of the card copies. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
-- **[After that](https://flowstate.rocks/roadmap/)** · Less memory for large exports and less false colour in fine patterns.
+- **[Planned for 0.15.0](https://flowstate.rocks/roadmap/#next)** · Export large RAWs in strips and shorten the wait from pressing Return to saving a single photo. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[Planned for 0.16.0](https://flowstate.rocks/roadmap/#after)** · Colour noise and grain. Fewer coloured blotches in shadows and greys at the normal setting.
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

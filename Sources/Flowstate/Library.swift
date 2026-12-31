@@ -2778,7 +2778,18 @@ final class Library {
                 (folder, other, sources, parent) = (copies.folder, copies.second, copies.sources, copies.parent)
                 try Task.checkCancellation()
             }
-            let batch = try await ImportBatch(engine: worker, destination: folder, photographer: photographer, library: photos)
+            // A checked copy can take a rating while the RAW pixels are
+            // opening. The import still owns that work until the last result.
+            let (checks, requests) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            var pending = ArraySlice<Photo>()
+            var checking = 0
+            let enqueue: @MainActor @Sendable (Photo) -> Void = { photo in
+                pending.append(photo)
+                checking += 1
+                requests.yield()
+            }
+            let batch = try await ImportBatch(engine: worker, destination: folder, photographer: photographer, library: photos,
+                                              checkRAW: folder != nil && !reviewing ? enqueue : nil)
             try Task.checkCancellation()
             incoming = ([], folder != nil)
             defer { if generation == jobGeneration { incoming = nil } }
@@ -2842,8 +2853,12 @@ final class Library {
             let (copies, arrivals) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
             @MainActor func opening() {
                 guard generation == jobGeneration else { return }
-                if !reviewing { unfinished?.left = (transferred ? progress.ready.count : files.count) - progress.opened }
-                guard transferred, progress.opened < progress.ready.count else { return }
+                if !reviewing { unfinished?.left = (transferred ? progress.ready.count : files.count) - progress.opened + checking }
+                guard transferred else { return }
+                guard progress.opened < progress.ready.count else {
+                    if checking > 0 { status = "Checking RAW photos · \(checking.formatted()) left" }
+                    return
+                }
                 let file = progress.ready[progress.opened].source
                 workingFile = file.lastPathComponent
                 status = "Opening \((progress.opened + 1).formatted()) of \(progress.ready.count.formatted())  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left.files == 0 ? "" : ", \(left.label) failed"))
@@ -2852,12 +2867,15 @@ final class Library {
             // transfer owns progress and disconnection until the last copy.
             let transfer: @MainActor @Sendable () async -> Void = { [self] in
                 defer { arrivals.finish() }
-                for planned in plan.items {
+                for (slot, planned) in plan.items.enumerated() {
                     if Task.isCancelled { break }
                     let file = planned.url
                     workingFile = file.lastPathComponent
                     let verb = folder == nil ? "Checking" : "Copying"
                     status = "\(verb) \((progress.completed + 1).formatted()) of \(plan.items.count.formatted())  ·  \(file.lastPathComponent)"
+                    if folder != nil, slot == 0 { await batch.readAhead(planned) }
+                    let next = folder != nil && slot + 1 < plan.items.count ? plan.items[slot + 1] : nil
+                    async let reading: Void = batch.readAhead(next)
                     let before = progress.ready.count
                     do {
                         try Task.checkCancellation()
@@ -2877,6 +2895,8 @@ final class Library {
                         failures.append("\(file.path) · \(error.localizedDescription)")
                     }
                     if !reviewing, progress.ready.count > before { arrivals.yield() }
+                    // A slow next read cannot hold back a checked shot.
+                    await reading
                 }
                 missing = progress.missing
                 if folder != nil, generation == jobGeneration, missing.count < plan.items.count || failures.isEmpty && !Task.isCancelled {
@@ -2888,6 +2908,40 @@ final class Library {
                 opening()
                 if reviewing { arrivals.yield() }
             }
+            var unreadable = [String]()
+            let check: @MainActor @Sendable (Photo) async -> Void = { [self] photo in
+                let release = await worker.startPhoto(photo, .preview)
+                defer { release() }
+                guard !Task.isCancelled, generation == jobGeneration else { return }
+                do {
+                    try await release.hold { try await viewer.checkCopiedRAW(photo) }
+                    viewer.discardLoupe(photo)
+                } catch is CancellationError { return }
+                catch {
+                    unreadable.append("\(photo.url.path) · Copied but couldn’t be read. \(error.localizedDescription)")
+                }
+                checking -= 1
+                opening()
+            }
+            let verify: @MainActor @Sendable () async -> Void = { [self] in
+                let width = viewer.memory < 16 << 30 ? 1 : viewer.memory < 24 << 30 ? 2 : 4
+                await withTaskGroup(of: Void.self) { group in
+                    var running = 0
+                    for await _ in checks {
+                        while !pending.isEmpty {
+                            let limit = PhotoBudget.idle ? width : 1
+                            while running >= limit { await group.next(); running -= 1 }
+                            guard !Task.isCancelled, generation == jobGeneration else { return }
+                            let next = neighbor(1)?.id
+                            let preferred = pending.firstIndex { $0.id == current } ?? pending.firstIndex { $0.id == next }
+                            let photo = preferred.map { pending.remove(at: $0) } ?? pending.removeFirst()
+                            running += 1
+                            group.addTask { await check(photo) }
+                        }
+                    }
+                }
+            }
+            async let verifying: Void = verify()
             async let copying: Void = transfer()
             let admit: @MainActor @Sendable (Int, ImportBatch.Original) async -> Bool = { [self] i, item in
                 if Task.isCancelled { return false }
@@ -2925,7 +2979,7 @@ final class Library {
                         first = photo
                         index()
                         showFirst(photo)
-                    } else if progress.added.count.isMultiple(of: 4) { index() }
+                    } else if progress.added.count.isMultiple(of: 4) || current == visible.last?.id { index() }
                 } catch is CancellationError { return false }
                 catch {
                     failedFiles.insert(file)
@@ -2939,9 +2993,11 @@ final class Library {
                 guard !Task.isCancelled, generation == jobGeneration else { break }
                 await batch.forOpening(progress.ready[progress.opened...], visit: admit)
             }
+            requests.finish()
             await copying
+            await verifying
             let transferFailures = failures.count
-            failures += openingFailures
+            failures += openingFailures + unreadable
             guard generation == jobGeneration else { return }
             if !reviewing { unfinished = nil }
             workingFile = nil
@@ -2977,7 +3033,7 @@ final class Library {
             }
             if let backup { changed += await backup.recheck() }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
-            let incomplete = transferFailures > 0 || !changed.isEmpty
+            let incomplete = transferFailures > 0 || !changed.isEmpty || !unreadable.isEmpty || checking > 0
             let firstCopies = await batch.newPhotos, secondCopies = await backup?.newPhotos ?? []
             let new = firstCopies.union(secondCopies), out = await batch.leftOut
             let sidecars = await batch.newSidecars.union(await backup?.newSidecars ?? []).count
@@ -3002,8 +3058,11 @@ final class Library {
             if Task.isCancelled || !remaining.isEmpty {
                 let uncopied = shots.count(Set(remaining.filter { !$0.sidecar }.map(\.url)))
                 status = uncopied.files == 0 ? "Cancelled." : "Cancelled. \(uncopied.label) not copied yet."
+                if checking > 0 { status += " \(checking.formatted()) still to open." }
                 if !omitted.isEmpty { status += " \(omitted.joined(separator: ", "))." }
                 if imported > 0 { status += " \(imported.formatted()) imported." }
+            } else if !unreadable.isEmpty, transferFailures == 0, changed.isEmpty {
+                status = "\(imported.formatted()) imported · \(unreadable.count.formatted()) copied but couldn’t be read."
             } else if incomplete {
                 let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
                 status = (["Copy incomplete (\(imported.formatted()) imported)"] + omitted + [reason]).joined(separator: " · ")
@@ -3035,7 +3094,7 @@ final class Library {
                 var details = [error, status].compactMap { $0 }
                 // A vanished drive can produce several errors per photo.
                 // Keep those paths, and name every copy that failed to open.
-                details += changed.isEmpty ? ImportReceipt.reasons(failures, nameAll: !openingFailures.isEmpty) : failures
+                details += changed.isEmpty ? ImportReceipt.reasons(failures, nameAll: !openingFailures.isEmpty || !unreadable.isEmpty) : failures
                 details += waiting.map { "\($0.url.path) · Copied but not added." }
                 details += remaining.map { "\($0.url.path) · Not copied yet." }
                 error = details.joined(separator: "\n")
@@ -3137,12 +3196,12 @@ final class Library {
     func confirmReplacement() {
         guard let batch = replacement, job == nil else { return }
         replacement = nil
-        startExport(batch.updating { reportedPhoto($0) })
+        startExport(batch.updating { photoAtPath($0) })
     }
 
     // An export report can outlive a photo removed from the project.
     private func reportedPhoto(_ photo: Photo) -> Photo? {
-        guard let found = photoAtPath(photo), found.digest == photo.digest else { return nil }
+        guard let found = photoAtPath(photo), found.sameOriginal(as: photo) else { return nil }
         return found
     }
 

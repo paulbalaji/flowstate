@@ -294,16 +294,16 @@ extension Imaging {
         return try await read(input, digest: nil, photographer: photographer).photo
     }
 
-    typealias Opened = (photo: Photo, reduced: EngineFrame?)
+    typealias Opened = (photo: Photo, reduced: EngineFrame?, camera: Bool)
 
-    func read(_ input: URL, digest: String?, photographer: String) async throws -> Opened {
+    func read(_ input: URL, digest: String?, photographer: String, camera: Bool = false) async throws -> Opened {
         let raw = Self.raw.contains(input.pathExtension.lowercased())
         let limit = raw ? Self.originalLimit : Int(memory / 4)
         let bytes = try await PhotoBudget.reading(input, .bytes(limit)) {
             try Self.readCameraFile(raw ? input : input.resolvingSymlinksInPath(), limit: limit)
         }
         return try autoreleasepool {
-            try readSource(input, bytes: bytes, photographer: photographer, expected: digest, embedded: false)
+            try readSource(input, bytes: bytes, photographer: photographer, expected: digest, embedded: camera && raw)
         }
     }
 
@@ -348,9 +348,9 @@ extension Imaging {
         }
         var properties = metadata ?? [:]
         let developedSize = Self.needsDevelopedSize(ext, metadata)
-        let useEmbedded = embedded && !developedSize
+        var useEmbedded = embedded && !developedSize && source != nil
         var corrections: sg_lens_corrections?
-        let image: CGImage
+        var thumbnail: CGImage?
         var reduced: EngineFrame?
         if useEmbedded, let source {
             if Self.raw.contains(ext) { try EngineFrame.checkHeader(bytes) }
@@ -369,14 +369,21 @@ extension Imaging {
                 kCGImageSourceThumbnailMaxPixelSize: 640,
                 kCGImageSourceShouldCacheImmediately: true
             ] as CFDictionary) {
-                image = tile
+                thumbnail = tile
             } else if jpeg {
                 let original = try decodedPicture(input, data: bytes, readOrientation: false)
-                image = try savedPicture(reducedPicture(original.image, edge: 640))
-            } else {
+                thumbnail = try savedPicture(reducedPicture(original.image, edge: 640))
+            } else if expected == nil {
                 throw Failure("Cannot open the preview for \(input.lastPathComponent).")
+            } else {
+                // A readable copy need not have a camera JPEG.
+                useEmbedded = false
             }
             try Task.checkCancellation()
+        }
+        let image: CGImage
+        if let thumbnail {
+            image = thumbnail
         } else if Self.raw.contains(ext) {
             try PhotoBudget.checkReader()
             let frame = try EngineFrame.forImport(bytes)
@@ -415,7 +422,7 @@ extension Imaging {
         // Ingest has already verified the original and any destination copy.
         photo.requiresLensWarp = corrections?.required ?? false
         if photo.format == "NEF", photo.requiresLensWarp != nil { photo.nefWarpChecked = true }
-        return (photo, reduced)
+        return (photo, reduced, useEmbedded)
     }
 
     // Read the same fields as Add from the bytes being verified, never
@@ -651,7 +658,11 @@ package actor ImportBatch {
     var candidates = [Int: [URL]]()
     var verified = [String: [(url: URL, stamp: FileStamp)]]()
 
-    package init(engine: Imaging, destination: URL?, photographer: String, library: [Photo]) async throws {
+    private let checkRAW: (@MainActor @Sendable (Photo) -> Void)?
+
+    package init(engine: Imaging, destination: URL?, photographer: String, library: [Photo],
+                 checkRAW: (@MainActor @Sendable (Photo) -> Void)? = nil) async throws {
+        self.checkRAW = checkRAW
         self.engine = engine
         self.destination = destination
         self.photographer = photographer
@@ -1057,6 +1068,15 @@ package actor ImportBatch {
         fileprivate var prepared: Result<Imaging.Opened, Error>?
     }
 
+    // Only warm the same stamp-keyed digest that planning can supply.
+    // Copy still opens the source again, checks its bytes on each drive
+    // and rechecks the original before publication. Never cache an XMP.
+    package func readAhead(_ file: File?) async {
+        guard let file, !file.sidecar, !Task.isCancelled,
+              let stamp = try? await FileStamp.read(file.url), !stamp.placeholder else { return }
+        _ = try? await digest(file.url, stamp: stamp)
+    }
+
     // Hash the card once for both destinations. A bad drive must not stop
     // the other one. Only the planned copy can enter the project.
     package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String]) {
@@ -1298,7 +1318,7 @@ package actor ImportBatch {
         do {
             try PhotoBudget.checkReader()
             copy.prepared = .success(try await release.hold {
-                try await reader.read(item.url, digest: item.digest, photographer: photographer)
+                try await reader.read(item.url, digest: item.digest, photographer: photographer, camera: checkRAW != nil)
             })
         } catch is CancellationError where PhotoBudget.spare && !Task.isCancelled {
             // The second reader yielded. Open in order on the first reader.
@@ -1310,7 +1330,7 @@ package actor ImportBatch {
     package func open(_ item: Original, viewer: Imaging? = nil, publish: @MainActor @Sendable (Photo) async throws -> Bool) async throws -> Photo? {
         try Task.checkCancellation()
         let opened = if let prepared = item.prepared { try prepared.get() }
-                    else { try await engine.read(item.url, digest: item.digest, photographer: photographer) }
+                    else { try await engine.read(item.url, digest: item.digest, photographer: photographer, camera: checkRAW != nil) }
         guard let current = try await item.stamp.recheckOriginal(item.url, digest: item.digest) else {
             throw Failure("The file changed during import.")
         }
@@ -1319,6 +1339,7 @@ package actor ImportBatch {
         try Task.checkCancellation()
         let photo = opened.photo
         let added = try await publish(photo)
+        if added, opened.camera { await checkRAW?(photo) }
         if added, let frame = opened.reduced {
             viewer?.engine.reductions.offer(frame, for: photo, stamp: current)
         }
