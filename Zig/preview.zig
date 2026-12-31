@@ -1505,6 +1505,46 @@ pub export fn sg_preview_local(s: *const d.Settings) bool {
     return true;
 }
 
+fn nativePicture(frame: ?*const raw.Prepared, rect: region.Rect, edge: usize, destination: []u8) !Preview {
+    const samples = if (frame) |f| std.mem.sliceAsBytes(f.colour.storage[0 .. f.width * f.height]) else null;
+    var input: [*]f32 = undefined;
+    var pixels: [*]Pixel = undefined;
+    var tables: *Tables = undefined;
+    const metal = sg_metal_prepare(destination.len, tableBytes(frame), if (samples) |v| v.ptr else null, if (samples) |v| v.len else 0, @ptrCast(@alignCast(destination.ptr)), &input, &pixels, &tables, if (frame) |f| f.colour.buffer else null) orelse return error.Metal;
+    return .{ .metal = metal, .tables = tables, .output = pixels, .width = rect.width, .height = rect.height, .edge = edge, .frame = frame, .linear = false, .source = rect };
+}
+
+// The pass uses absolute upright rows for both the sensor and the
+// destination. Give a waiting screen draw a turn between bands.
+fn colourBands(picture: *Preview, plan: *Plan, cancelled: @FieldType(raw.Settings, "cancelled")) !void {
+    if (plan.count != 1) return error.InvalidPicture;
+    const pass = &plan.passes[0];
+    var y: usize = 0;
+    while (y < picture.height) : (y += 256) {
+        if (cancelled) |ask| if (ask()) return error.Cancelled;
+        pass.origin[1] = @intCast(y);
+        pass.extent[1] = @intCast(@min(picture.height - y, 256));
+        var seconds: f64 = 0;
+        try picture.submit(plan, &seconds, null);
+    }
+}
+
+// No later stage reads linear light. Use colour's existing ProPhoto
+// output directly, keeping the immutable samples for a retry.
+pub fn exportColour(source: raw.Source, s: d.Settings, output: [*]Pixel) !bool {
+    const frame = source.frame;
+    const w = frame.width;
+    const h = frame.height;
+    if (!sg_preview_local(&s) or !colourOnly(w, h, s) or @intFromPtr(output) % std.heap.pageSize() != 0) return false;
+    var picture = try nativePicture(frame, .{ .width = w, .height = h }, @max(w, h), std.mem.sliceAsBytes(output[0 .. w * h]));
+    defer sg_metal_release(picture.metal);
+    picture.tables.delivery = delivery_codes;
+    var plan = Plan{ .native = true };
+    try picture.colour(&plan, source.settings, s, 1, true);
+    try colourBands(&picture, &plan, source.settings.cancelled);
+    return true;
+}
+
 // The caller owns the upright output pages. A RAW section still reads
 // the original sensor plane. RGB starts in decoded working light.
 // Keep the original intact for a second submission if the first fails.
@@ -1512,31 +1552,17 @@ pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
     const w = pic.width;
     const h = pic.height;
     const frame = if (source) |src| src.frame else null;
-    const samples = if (frame) |f| std.mem.sliceAsBytes(f.colour.storage[0 .. f.width * f.height]) else null;
-    var input: [*]f32 = undefined;
-    var pixels: [*]Pixel = undefined;
-    var tables: *Tables = undefined;
-    const metal = sg_metal_prepare(w * h * 12, tableBytes(frame), if (samples) |v| v.ptr else null, if (samples) |v| v.len else 0, pic.rows(0, h).ptr, &input, &pixels, &tables, if (frame) |f| f.colour.buffer else null) orelse return error.Metal;
-    defer sg_metal_release(metal);
+    const rect = region.Rect{ .x = pic.origin[0], .y = pic.origin[1], .width = w, .height = h };
+    var picture = try nativePicture(frame, rect, pic.full_long_edge, std.mem.sliceAsBytes(pic.pixels));
+    defer sg_metal_release(picture.metal);
 
     var plan = Plan{ .native = true };
     defer plan.masks.deinit();
     try plan.masks.encode(s, w, h, if (frame) |f| f.meter else .{});
-    var picture = Preview{ .metal = metal, .tables = tables, .output = pixels, .width = w, .height = h, .edge = pic.full_long_edge, .frame = frame, .linear = false };
-    picture.source = .{ .x = pic.origin[0], .y = pic.origin[1], .width = w, .height = h };
     try picture.colour(&plan, if (source) |src| src.settings else .{}, s, 1, false);
     var seconds: f64 = 0;
-    // A single RAW colour pass reads independent samples. Submit it in
-    // bands so a screen draw can run before the full plane is ready.
     if (frame != null and plan.count == 1) {
-        const pass = &plan.passes[0];
-        var y: usize = 0;
-        while (y < h) : (y += 256) {
-            if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
-            pass.origin[1] = @intCast(y);
-            pass.extent[1] = @intCast(@min(h - y, 256));
-            try picture.submit(&plan, &seconds, null);
-        }
+        try colourBands(&picture, &plan, pic.cancelled);
         plan.count = 0;
     }
     _ = try plan.spatial(w, h, @max(w, h), s);

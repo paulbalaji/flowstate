@@ -1115,8 +1115,8 @@ pub export fn sg_raw_profile(frame: *const Prepared, selection: c_int, rgba: [*]
         if (stages.sg_develop_size(frame.width, frame.height, d, &width, &height) != 0) return 8;
     }
     if (w != width or h != height) return 2;
-    // Straight Colour can deliver each strip immediately. Monochrome
-    // and Develop adjustments still need a linear working picture.
+    // Straight Colour can deliver each CPU strip immediately. Native
+    // renders decide after validating the profile and Develop settings.
     const direct = selection == @backingInt(Selection.colour) and edits.develop == null;
     const target = Destination{ .data = @ptrCast(rgba), .stride = 4 * w, .width = w, .height = h, .built_in = true, .native = !direct and @import("preview.zig").nativeAvailable(frame), .cancelled = edits.cancelled };
     return renderProfile(frame, selection, if (direct) &.{} else null, target, edits.*);
@@ -1139,7 +1139,7 @@ fn renderProfile(frame: *const Prepared, selection: c_int, supplied: ?[]Linear, 
     const source = Source{ .frame = frame, .settings = edits };
     if (target.native) {
         const original = @import("region.zig").Original{ .camera = source };
-        if (original.exposureCrop(develop_settings, @ptrCast(target.data.?)) catch |err| return Destination.failure(err)) return 0;
+        if (original.directExport(develop_settings, @ptrCast(target.data.?)) catch |err| return Destination.failure(err)) return 0;
     }
     // The profile writes every pixel before Develop reads it. Avoid filling
     // the whole working plane on allocation and again on release.
