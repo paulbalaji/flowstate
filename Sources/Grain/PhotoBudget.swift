@@ -94,18 +94,21 @@ package struct PhotoBudget {
         }
     }
 
-    /// A new row redraws the window, so while a slider is held only one gets through each second.
+    private static func edited(within pause: DispatchTimeInterval) -> Bool {
+        shared.withLock { !$0.editing.isEmpty || $0.released + pause > .now() }
+    }
+
+    /// A new row redraws the window. While a slider is held, and until the picture after it is there,
+    /// only one gets through each second.
     package static func rowDuringEdit() async {
         let latest = DispatchTime.now() + .seconds(1)
-        while shared.withLock({ !$0.editing.isEmpty }), .now() < latest, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
+        while edited(within: .milliseconds(200)), .now() < latest, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
     }
 
     /// For work that nobody waits for. Even one start a second can be felt in a drag, so it waits
     /// until a second after the last one. Looking at photos doesn’t hold it up.
     package static func afterEdits() async {
-        while shared.withLock({ !$0.editing.isEmpty || $0.released + .seconds(1) > .now() }), !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
+        while edited(within: .seconds(1)), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
     package static var idle: Bool {
