@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="0.8.0 was ready at 08:59. It shipped that evening with a new RAW engine and a way to freeze.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T21:20:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:55:00Z">
+  <meta property="article:section" content="How it’s made">
+  <meta property="article:tag" content="0.8.1">
+  <meta property="og:url" content="https://flowstate.rocks/blog/one-question-at-0904/">
+  <meta property="og:title" content="One question at 09:04, a release at 20:16 · flowstate">
+  <meta property="og:description" content="0.8.0 was ready at 08:59. It shipped that evening with a new RAW engine and a way to freeze.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/one-question-at-0904/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="One question at 09:04, a release at 20:16, How it’s made. 0.8.0 was ready at 08:59. It shipped that evening with a new RAW engine and a way to freeze. 17 minutes from the release at 20:16 to the freeze at 20:33, then 23 more to 0.8.1, drawn to scale">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="0.8.0 was ready at 08:59. It shipped that evening with a new RAW engine and a way to freeze.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>One question at 09:04, a release at 20:16 · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/one-question-at-0904/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#made">How it’s made</a> <span><time datetime="2026-12-28T21:20:00Z">28 December 2026</time>, after <a href="/blog/0-8-1/">0.8.1</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-many-ideas-had-we-dropped-for-a-rule-i-hadnt-set">How many ideas had we dropped for a rule I hadn’t set?</a></li>
+            <li><a href="#three-reasons-to-stop">Three reasons to stop</a></li>
+            <li><a href="#which-numbers-were-guesses">Which numbers were guesses?</a></li>
+            <li><a href="#what-did-we-miss">What did we miss?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>One question at 09:04, a release at 20:16</h1>
+        <p class="line">0.8.0 was ready at 08:59. It shipped that evening with a new RAW engine and a way to freeze.</p>
+      </div>
+      <!-- story -->
+<p>At 08:59 on 28 December we had a release ready. At 20:16 0.8.0 went out with a different RAW engine. Seventeen minutes later we found a way to freeze the app for good.</p>
+
+<p>I build flowstate with AI agents. One Claude Code session writes briefs, merges and releases. Codex agents do most of the engine work. Another agent reviews the commit without hearing how it got there. An agent drafted this from the day’s log and reports and another checked the numbers. I filled in what only I could know.</p>
+
+<figure class="walk">
+  <ol>
+    <li>
+      <svg viewBox="0 0 340 64" role="img" aria-label="A day from 08:00 to 22:00 with a mark at 08:59"><path class="wire" d="M10 30H330"/><path class="wire" d="M32.9 26V34"/><text class="dim" x="32.9" y="56" text-anchor="middle">09:00</text><path class="wire" d="M101.4 26V34"/><text class="dim" x="101.4" y="56" text-anchor="middle">12:00</text><path class="wire" d="M170.0 26V34"/><text class="dim" x="170.0" y="56" text-anchor="middle">15:00</text><path class="wire" d="M238.6 26V34"/><text class="dim" x="238.6" y="56" text-anchor="middle">18:00</text><path class="wire" d="M307.1 26V34"/><text class="dim" x="307.1" y="56" text-anchor="middle">21:00</text><rect class="tip on" x="30.5" y="14" width="4" height="32"/></svg>
+      <p><strong>08:59. 0.8.0 is ready.</strong> The final check has passed.</p>
+    </li>
+    <li>
+      <svg viewBox="0 0 340 64" role="img" aria-label="A mark at 09:04, on a line from 08:00 to 22:00"><path class="wire" d="M10 30H330"/><path class="wire" d="M32.9 26V34"/><text class="dim" x="32.9" y="56" text-anchor="middle">09:00</text><path class="wire" d="M101.4 26V34"/><text class="dim" x="101.4" y="56" text-anchor="middle">12:00</text><path class="wire" d="M170.0 26V34"/><text class="dim" x="170.0" y="56" text-anchor="middle">15:00</text><path class="wire" d="M238.6 26V34"/><text class="dim" x="238.6" y="56" text-anchor="middle">18:00</text><path class="wire" d="M307.1 26V34"/><text class="dim" x="307.1" y="56" text-anchor="middle">21:00</text><rect class="tip" x="30.5" y="14" width="4" height="32"/><rect class="tip on" x="32.4" y="14" width="4" height="32"/></svg>
+      <p><strong>09:04. I ask a question.</strong> It’s whether the rule about identical pixels has cost us speed. A minute later: yes.</p>
+    </li>
+    <li>
+      <svg viewBox="0 0 340 64" role="img" aria-label="A mark at 09:09, on a line from 08:00 to 22:00"><path class="wire" d="M10 30H330"/><path class="wire" d="M32.9 26V34"/><text class="dim" x="32.9" y="56" text-anchor="middle">09:00</text><path class="wire" d="M101.4 26V34"/><text class="dim" x="101.4" y="56" text-anchor="middle">12:00</text><path class="wire" d="M170.0 26V34"/><text class="dim" x="170.0" y="56" text-anchor="middle">15:00</text><path class="wire" d="M238.6 26V34"/><text class="dim" x="238.6" y="56" text-anchor="middle">18:00</text><path class="wire" d="M307.1 26V34"/><text class="dim" x="307.1" y="56" text-anchor="middle">21:00</text><rect class="tip" x="30.5" y="14" width="4" height="32"/><rect class="tip" x="32.4" y="14" width="4" height="32"/><rect class="tip on" x="34.3" y="14" width="4" height="32"/></svg>
+      <p><strong>09:09. I hold the release.</strong> The version already reviewed stays ready.</p>
+    </li>
+    <li>
+      <svg viewBox="0 0 340 64" role="img" aria-label="A mark at 10:09, on a line from 08:00 to 22:00"><path class="wire" d="M10 30H330"/><path class="wire" d="M32.9 26V34"/><text class="dim" x="32.9" y="56" text-anchor="middle">09:00</text><path class="wire" d="M101.4 26V34"/><text class="dim" x="101.4" y="56" text-anchor="middle">12:00</text><path class="wire" d="M170.0 26V34"/><text class="dim" x="170.0" y="56" text-anchor="middle">15:00</text><path class="wire" d="M238.6 26V34"/><text class="dim" x="238.6" y="56" text-anchor="middle">18:00</text><path class="wire" d="M307.1 26V34"/><text class="dim" x="307.1" y="56" text-anchor="middle">21:00</text><rect class="tip" x="30.5" y="14" width="4" height="32"/><rect class="tip" x="32.4" y="14" width="4" height="32"/><rect class="tip" x="34.3" y="14" width="4" height="32"/><rect class="tip on" x="57.1" y="14" width="4" height="32"/></svg>
+      <p><strong>10:09. 793 ms becomes 215 ms.</strong> One Leica Q3 RAW on the graphics chip. At 09:24 the builder had wanted to stop.</p>
+    </li>
+    <li>
+      <svg viewBox="0 0 340 64" role="img" aria-label="A mark at 11:59, on a line from 08:00 to 22:00"><path class="wire" d="M10 30H330"/><path class="wire" d="M32.9 26V34"/><text class="dim" x="32.9" y="56" text-anchor="middle">09:00</text><path class="wire" d="M101.4 26V34"/><text class="dim" x="101.4" y="56" text-anchor="middle">12:00</text><path class="wire" d="M170.0 26V34"/><text class="dim" x="170.0" y="56" text-anchor="middle">15:00</text><path class="wire" d="M238.6 26V34"/><text class="dim" x="238.6" y="56" text-anchor="middle">18:00</text><path class="wire" d="M307.1 26V34"/><text class="dim" x="307.1" y="56" text-anchor="middle">21:00</text><rect class="tip" x="30.5" y="14" width="4" height="32"/><rect class="tip" x="32.4" y="14" width="4" height="32"/><rect class="tip" x="34.3" y="14" width="4" height="32"/><rect class="tip" x="57.1" y="14" width="4" height="32"/><rect class="tip on" x="99.0" y="14" width="4" height="32"/></svg>
+      <p><strong>11:59. The prototype reports.</strong> RAWs ready 2.7 to 4.2 times faster on seven cameras. Three gates stand before 0.8.0.</p>
+    </li>
+    <li>
+      <svg viewBox="0 0 340 64" role="img" aria-label="Marks at 12:07 and 13:12, on a line from 08:00 to 22:00"><path class="wire" d="M10 30H330"/><path class="wire" d="M32.9 26V34"/><text class="dim" x="32.9" y="56" text-anchor="middle">09:00</text><path class="wire" d="M101.4 26V34"/><text class="dim" x="101.4" y="56" text-anchor="middle">12:00</text><path class="wire" d="M170.0 26V34"/><text class="dim" x="170.0" y="56" text-anchor="middle">15:00</text><path class="wire" d="M238.6 26V34"/><text class="dim" x="238.6" y="56" text-anchor="middle">18:00</text><path class="wire" d="M307.1 26V34"/><text class="dim" x="307.1" y="56" text-anchor="middle">21:00</text><rect class="tip" x="30.5" y="14" width="4" height="32"/><rect class="tip" x="32.4" y="14" width="4" height="32"/><rect class="tip" x="34.3" y="14" width="4" height="32"/><rect class="tip" x="57.1" y="14" width="4" height="32"/><rect class="tip" x="99.0" y="14" width="4" height="32"/><rect class="tip on" x="102.1" y="14" width="4" height="32"/><rect class="tip on" x="126.9" y="14" width="4" height="32"/></svg>
+      <p><strong>12:07. The first gate fails.</strong> Its memory limit was a guess. At 13:12 it passes against today’s app.</p>
+    </li>
+    <li>
+      <svg viewBox="0 0 340 64" role="img" aria-label="Marks at 16:28 and 17:03, on a line from 08:00 to 22:00"><path class="wire" d="M10 30H330"/><path class="wire" d="M32.9 26V34"/><text class="dim" x="32.9" y="56" text-anchor="middle">09:00</text><path class="wire" d="M101.4 26V34"/><text class="dim" x="101.4" y="56" text-anchor="middle">12:00</text><path class="wire" d="M170.0 26V34"/><text class="dim" x="170.0" y="56" text-anchor="middle">15:00</text><path class="wire" d="M238.6 26V34"/><text class="dim" x="238.6" y="56" text-anchor="middle">18:00</text><path class="wire" d="M307.1 26V34"/><text class="dim" x="307.1" y="56" text-anchor="middle">21:00</text><rect class="tip" x="30.5" y="14" width="4" height="32"/><rect class="tip" x="32.4" y="14" width="4" height="32"/><rect class="tip" x="34.3" y="14" width="4" height="32"/><rect class="tip" x="57.1" y="14" width="4" height="32"/><rect class="tip" x="99.0" y="14" width="4" height="32"/><rect class="tip" x="102.1" y="14" width="4" height="32"/><rect class="tip" x="126.9" y="14" width="4" height="32"/><rect class="tip on" x="201.5" y="14" width="4" height="32"/><rect class="tip on" x="214.9" y="14" width="4" height="32"/></svg>
+      <p><strong>16:28. The builder says wait.</strong> A minute later it’s overruled. At 17:03 a reviewer passes it.</p>
+    </li>
+    <li>
+      <svg data-card viewBox="0 0 340 64" role="img" aria-label="Marks at 20:16, 20:33 and 20:56, on a line from 08:00 to 22:00"><path class="wire" d="M10 30H330"/><path class="wire" d="M32.9 26V34"/><text class="dim" x="32.9" y="56" text-anchor="middle">09:00</text><path class="wire" d="M101.4 26V34"/><text class="dim" x="101.4" y="56" text-anchor="middle">12:00</text><path class="wire" d="M170.0 26V34"/><text class="dim" x="170.0" y="56" text-anchor="middle">15:00</text><path class="wire" d="M238.6 26V34"/><text class="dim" x="238.6" y="56" text-anchor="middle">18:00</text><path class="wire" d="M307.1 26V34"/><text class="dim" x="307.1" y="56" text-anchor="middle">21:00</text><rect class="tip" x="30.5" y="14" width="4" height="32"/><rect class="tip" x="32.4" y="14" width="4" height="32"/><rect class="tip" x="34.3" y="14" width="4" height="32"/><rect class="tip" x="57.1" y="14" width="4" height="32"/><rect class="tip" x="99.0" y="14" width="4" height="32"/><rect class="tip" x="102.1" y="14" width="4" height="32"/><rect class="tip" x="126.9" y="14" width="4" height="32"/><rect class="tip" x="201.5" y="14" width="4" height="32"/><rect class="tip" x="214.9" y="14" width="4" height="32"/><rect class="tip on" x="288.4" y="14" width="4" height="32"/><rect class="tip on" x="294.9" y="14" width="4" height="32"/><rect class="tip on" x="303.6" y="14" width="4" height="32"/></svg>
+      <p><strong>20:16. 0.8.0 is out.</strong> At 20:33 we know it can freeze, in code none of the gates had looked at. 0.8.1 is out at 20:56.</p>
+    </li>
+  </ol>
+  <figcaption>28 December 2026, UTC. Red marks what the step is about. Times are from the session log and the release pages.</figcaption>
+</figure>
+
+<h2 id="how-many-ideas-had-we-dropped-for-a-rule-i-hadnt-set">How many ideas had we dropped for a rule I hadn’t set?</h2>
+
+<p>I’d said small differences were fine if you couldn’t see them. Claude’s briefs for 0.8.0 required identical pixels. At 09:04 I asked if that had cost us any speedups.</p>
+
+<p>A minute later I had my answer. The day before, RAW processing on the graphics chip had taken 116 ms against 178 ms for the more exact version. We’d dropped the fast one on accuracy, then the exact one for saving only 10 to 17% on its own. At least nine more ideas were parked as “changes pixels”.</p>
+
+<p>Another trial was already being set up that minute for 0.10.0. My question didn’t start it. It was a prototype and exports still had to match byte for byte.</p>
+
+<p>At 09:09 I decided 0.8.0 could wait for the research.</p>
+<p>I’m ambitious, and I want to get my agents to build and think the way I do. Like yes, we’d got something good, but were we leaving something on the table? I’m just that kind of guy who will relentlessly pursue something. That’s half the reason agents plus myself is such a powerplay. We’re each other’s force multipliers.</p>
+<p>At 09:15 the brief changed. Exports could use the graphics chip and the fast version only had to look the same.</p>
+
+<h2 id="three-reasons-to-stop">Three reasons to stop</h2>
+
+<p>Codex was to stop if even the best case wasn’t twice as fast. At 09:24 it wanted to stop. It had multiplied screen timings by 21.61 for full size. Claude spotted the biggest stage in the same table, estimated at 119 ms and measured at 21.3 ms. By 10:09 one Leica Q3 RAW went from unpacked samples to a picture in 215 ms instead of 793.</p>
+
+<p>At 11:59 the prototype had RAWs ready 2.7 to 4.2 times faster across all seven cameras. In 81 of 81 full-size comparisons p99.9 ΔE00 stayed below 1. Worst was 0.260. ΔE00 measures colour difference, with about 1 just visible. At p99.9, 999 pixels in 1,000 are within that distance.</p>
+<p>Claude put it up for 0.8.0 if it passed on memory, pictures in every camera mode and everyday use. Otherwise 0.10.0. No processor fallback. Two days earlier I’d said I wanted one path and a RAW that fails should fail.</p>
+
+<p>Eight minutes later we failed on memory. The limit was 1,200 MB for one 60 MP photo. Writing a Display P3 TIFF without any of the new engine already took 2,607 MB above idle. Codex recommended 0.10.0.</p>
+<p>Claude told me it had made up the limit. By its count that was the fourth of its own numbers to stop good work. It changed the rule to “at most 10% above today’s peak for the same job”. We fixed export first. At 13:12 we passed. Under the 8 GB limits the whole test process peaked at 2,138 MB for that TIFF, down from 2,639.</p>
+<p>Ten minutes later two reviewers who hadn’t seen the numbers finished an automated blind comparison of eight pairs at 200%. None for, none against, eight undecided.</p>
+
+<p>At 16:28 the final report began “Defer GPU RAW to 0.10.0”. Exports were 1.37 times faster. The target was 1.5. We’d stopped a 20-minute run after 330 exports when macOS started swapping. We didn’t know whose memory it was.</p>
+<p>A minute later Claude told me it had overruled that. The 1.5 was its own number. Nothing had got slower.</p>
+<p>Would I have overruled it too? It depends, but I’m generally a risk taker unless there’s time pressure.</p>
+
+<figure class="bars" data-unit="ms" data-change="no">
+      <!-- drawn --><div class="times" style="--version: 8.25rem; --label: 5.5rem" aria-hidden="true">
+        <div>
+          <p>Export 20 photos as JPEG</p>
+          <div><span>Without</span><svg class="old" width="49.074%"><rect width="100%" height="100%"/></svg><span>6,437 ms</span></div>
+          <div><span>With the engine</span><svg class="new" width="35.869%"><rect width="100%" height="100%"/></svg><span>4,705 ms</span></div>
+          <p>Grid, 50 photos after a preset</p>
+          <div><span>Without</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>13,117 ms</span></div>
+          <div><span>With the engine</span><svg class="new" width="52.123%"><rect width="100%" height="100%"/></svg><span>6,837 ms</span></div>
+          <p>Open a 60 MP RAW at Fit</p>
+          <div><span>Without</span><svg class="old" width="4.079%"><rect width="100%" height="100%"/></svg><span>535 ms</span></div>
+          <div><span>With the engine</span><svg class="new" width="2.058%"><rect width="100%" height="100%"/></svg><span>270 ms</span></div>
+          <p>First sharp 100% after Fit</p>
+          <div><span>Without</span><svg class="old" width="1.304%"><rect width="100%" height="100%"/></svg><span>171 ms</span></div>
+          <div><span>With the engine</span><svg class="new" width="1.243%"><rect width="100%" height="100%"/></svg><span>163 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="76.237%" x2="76.237%" y2="100%"/><text x="76.237%" y="100%" dy="1.4em">10,000 ms</text></svg>
+        </div>
+      </div><!-- /drawn -->
+  <table>
+    <thead><tr><td></td><th>Without</th><th>With the engine</th></tr></thead>
+    <tbody>
+      <tr><th>Export 20 photos as JPEG</th><td>6,437</td><td>4,705</td></tr>
+      <tr><th>Grid, 50 photos after a preset</th><td>13,117</td><td>6,837</td></tr>
+      <tr><th>Open a 60 MP RAW at Fit</th><td>535</td><td>270</td></tr>
+      <tr><th>First sharp 100% after Fit</th><td>171</td><td>163</td></tr>
+    </tbody>
+  </table>
+  <figcaption>Shorter is better. The numbers in the builder’s final report, the same build of that afternoon with and without the engine. Medians of five alternating pairs after one warm-up pair, M5 Pro with 48 GB, without import, the window or app launch. The export was seven Leica Q3 RAWs, seven Sony α7 IV RAWs and six JPEGs, the Grid 35 RAWs and 15 JPEGs from the same two cameras. Of the Grid’s 50 files, 36 are public samples from <a href="https://rawdb.dnglab.org/">RawDB</a>, <a href="https://www.dkamera.de/">dkamera.de</a>, <a href="https://www.heise.de/foto/">c’t Fotografie</a>, <a href="https://www.fotopolis.pl/">Fotopolis</a> and <a href="https://discuss.pixls.us/">discuss.pixls.us</a>. We have no source on record for the other 14 RAWs. The first row is the 1.37 that missed the bar.</figcaption>
+</figure>
+
+<p>At 17:03 an independent review passed it with six findings. We’d tested graphics code compiled on my Mac. You’d get the library built in CI. We reran the picture check with that library before shipping.</p>
+
+<h2 id="which-numbers-were-guesses">Which numbers were guesses?</h2>
+
+<figure class="table words">
+  <table>
+    <thead><tr><th>Number</th><th>What it was</th><th>What came of it</th></tr></thead>
+    <tbody>
+      <tr><td>Byte for byte the same</td><td>A rule nobody had asked for</td><td>Replaced at 09:05 by “looks identical”</td></tr>
+      <tr><td>Full size is 21.61 times screen size</td><td>A model</td><td>One measurement was 5.6 times off it</td></tr>
+      <tr><td>1,200 MB a photo</td><td>A guess</td><td>The app as it was took 2,607 MB</td></tr>
+      <tr><td>Exports 1.5 times faster</td><td>Claude’s own target</td><td>Overruled at 1.37</td></tr>
+      <tr><td>8 GB Macs</td><td>Limits set on a 48 GB Mac</td><td>No 8 GB Mac ran any of it</td></tr>
+    </tbody>
+  </table>
+  <figcaption>Every limit that stopped the work that day was set by the coordinating agent without a measurement behind it. Since 12:08 its rule is that a limit stands next to today’s measured value.</figcaption>
+</figure>
+
+<h2 id="what-did-we-miss">What did we miss?</h2>
+
+<p>We shipped 0.8.0 at 20:16. Nine minutes later Claude told me one step of Colour Noise on a Leica Q3 RAW took 392 ms under the 8 GB limits against 132 in 0.7.0. We’d checked memory under those limits. We hadn’t timed the sliders.</p>
+
+<p>By 20:33 a click-through of the next version and a CI run had both hung. <a href="/blog/two-locks/">Two locks were waiting for each other</a>. The same code was in 0.8.0.</p>
+<p>We’d spent the day checking the RAW engine. The freeze was in the queue for opening photos, written at 10:32 so the speed work could run side by side. The final review had read the file without asking which locks a wake-up takes. A small program passed 300 rounds. Both runs of 3,000 froze 0.8.0.</p>
+
+<p>At 20:39 I asked for 0.8.1 quickly, with fewer checks if that’s what it took. We skipped the click-through, slider timings, real files from the seven cameras and local suites. We kept the freeze check, failing on 0.8.0 and passing on the fix, one full CI run and a review. We shipped 0.8.1 at 20:56.</p>
+
+<p>I asked a question at 09:04, held the release at 09:09, linked another project’s public pull request at 13:46 and asked for a quick fix at 20:39. We tried the idea in the link, got 5.1% and dropped it. The builder wanted to stop three times. Each time Claude went back to see where the number came from.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/two-locks/" rel="prev"><span>Previous</span> <strong>We resumed a continuation while holding a lock</strong></a>
+      <a class="next" href="/blog/the-stopwatch-was-timing-the-mac/" rel="next"><span>Next</span> <strong>Why did 102 slider checks fail and then pass?</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

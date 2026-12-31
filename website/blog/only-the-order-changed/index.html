@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T09:20:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
+  <meta property="article:section" content="Speed">
+  <meta property="article:tag" content="0.7.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/only-the-order-changed/">
+  <meta property="og:title" content="Nothing got faster, only the order changed · flowstate">
+  <meta property="og:description" content="Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/only-the-order-changed/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Nothing got faster, only the order changed, Speed. Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner. The same 4.4 s, the twelve in view ready 23% sooner">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Nothing got faster, only the order changed · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/only-the-order-changed/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T09:20:00Z">28 December 2026</time>, after <a href="/blog/0-7-0/">0.7.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#why-were-we-opening-sixteen-raws">Why were we opening sixteen RAWs?</a></li>
+            <li><a href="#which-tile-got-in-first">Which tile got in first?</a></li>
+            <li><a href="#where-is-the-tile-now">Where is the tile now?</a></li>
+            <li><a href="#how-often-did-that-help">How often did that help?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Nothing got faster, only the order changed</h1>
+        <p class="line">Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.</p>
+      </div>
+      <!-- story -->
+<p>We got a screenful of preset previews ready 23% sooner. Opening all sixteen RAWs took slightly longer.</p>
+<p>At the median we went from 4,422 ms to 4,441 ms for the lot. But you could only see twelve photos in full. Those took 3,408 ms where they used to take all 4,422. We changed which photos we opened first.</p>
+
+<h2 id="why-were-we-opening-sixteen-raws">Why were we opening sixteen RAWs?</h2>
+<p>Try a preset and flowstate shows you what it does to a grid of your photos. For a RAW we need the original. In our test window we could see three full rows of four. The fourth row started at 664 pt and the view ended at 786 pt. That left 122 pt of each 217 pt tile showing, enough for all four to ask for their RAWs.</p>
+<p>Opening a RAW keeps most cores busy so we only open two at a time. Which two?</p>
+<figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="205-215" data-commit="4211cd97d80ee259874489b8765b565bcc294d43">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4211cd97d80ee259874489b8765b565bcc294d43/Sources/Flowstate/PresetTrial.swift#L205-L215">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 205 to 215</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Reading a RAW keeps most cores busy, so two at a time. The row that came into</i>
+</span><span class="l"><b><i>//</i></b><i> view last goes first, and a quick scroll never waits for photos it has passed.</i>
+</span><span class="l"><span class="k">func</span> <span class="f">opening</span>&lt;<span class="t">T</span>: <b class="w"><b><span class="t">Sendable</span>&gt;(_</b> work: () <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span>)</b> <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span> {
+</span><span class="l" style="--in:4">    <span class="k">if</span> turns <b>==</b> <span class="n">0</span> { <span class="k">await</span> withCheckedContinuation <b class="w">{ <b>waiting.append((.now, $0))</b> }</b> } <span class="k">else</span> <b>{ turns -= <span class="n">1</span> }</b>
+</span><span class="l" style="--in:4">    <span class="k">defer</span> {
+</span><span class="l" style="--in:8"><mark>        <span class="k">if</span> <span class="k">let</span> last = <b>waiting.last?.since,</b> <span class="k">let</span> next = waiting.firstIndex(where: { <b>$0.since</b> <b>&gt;=</b> last - .milliseconds(<span class="n">30</span>) <b>})</b> {</mark>
+</span><span class="l" style="--in:12">            waiting.remove(at: next).turn.resume()
+</span><span class="l" style="--in:8">        } <span class="k">else</span> { turns += <span class="n">1</span> }
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="k">try</span> <span class="k">await</span> work()
+</span><span class="l">}</span></code></pre>
+<figcaption>Before. When an opening finishes, the next one is the first request that arrived within 30 ms of the newest.</figcaption>
+</figure>
+<p>Scroll quickly and the last requests tend to come from the row you’ve just reached. It makes sense to serve those first. But when sixteen tiles ask almost at once, how do you know which four are half hidden?</p>
+
+<h2 id="which-tile-got-in-first">Which tile got in first?</h2>
+<p>We traced one run of each build. Watch the bottom row on the left, then the selected photo at the top left of each grid.</p>
+<figure class="own" id="order">
+<style>
+#order svg { display: block; width: 100%; height: auto }
+#order button { min-height: 2.75rem; min-width: 5rem }
+#order input[type=range]:not([hidden]) { display: block; width: 100%; min-height: 2.75rem; margin: 0 }
+#order input:focus-visible { outline-offset: -2px }
+#order p { font-variant-numeric: tabular-nums; min-height: 3em }
+@media (prefers-reduced-motion: reduce) { #order button { display: none } }
+</style>
+<svg data-card viewBox="0 0 340 150" role="img" aria-label="Two grids of sixteen tiles, numbered in the order they were opened. Before, the first five opened were four of the bottom row and one other. After, the tiles open from the top left, row by row.">
+<text class="head" x="10" y="14">Before</text>
+<rect class="box" data-run="before" data-start="2290" data-end="2932" data-row="0" x="10" y="22" width="34" height="26"/><text x="27" y="39" text-anchor="middle">11</text>
+<rect class="box" data-run="before" data-start="1329" data-end="2290" data-row="0" x="48" y="22" width="34" height="26"/><text x="65" y="39" text-anchor="middle">8</text>
+<rect class="fill" data-run="before" data-start="1026" data-end="1844" data-row="0" x="86" y="22" width="34" height="26"/><text x="103" y="39" text-anchor="middle">7</text>
+<rect class="box" data-run="before" data-start="1844" data-end="2268" data-row="0" x="124" y="22" width="34" height="26"/><text x="141" y="39" text-anchor="middle">9</text>
+<rect class="fill" data-run="before" data-start="1012" data-end="1329" data-row="1" x="10" y="52" width="34" height="26"/><text x="27" y="69" text-anchor="middle">6</text>
+<rect class="box on" data-run="before" data-start="643" data-end="1011" data-row="1" x="48" y="52" width="34" height="26"/><text x="65" y="69" text-anchor="middle">4</text>
+<rect class="box" data-run="before" data-start="3461" data-end="4538" data-row="1" x="86" y="52" width="34" height="26"/><text x="103" y="69" text-anchor="middle">16</text>
+<rect class="box" data-run="before" data-start="2268" data-end="3123" data-row="1" x="124" y="52" width="34" height="26"/><text x="141" y="69" text-anchor="middle">10</text>
+<rect class="box" data-run="before" data-start="3377" data-end="4208" data-row="2" x="10" y="82" width="34" height="26"/><text x="27" y="99" text-anchor="middle">15</text>
+<rect class="box" data-run="before" data-start="3148" data-end="3461" data-row="2" x="48" y="82" width="34" height="26"/><text x="65" y="99" text-anchor="middle">14</text>
+<rect class="box" data-run="before" data-start="3123" data-end="3377" data-row="2" x="86" y="82" width="34" height="26"/><text x="103" y="99" text-anchor="middle">13</text>
+<rect class="box" data-run="before" data-start="2932" data-end="3148" data-row="2" x="124" y="82" width="34" height="26"/><text x="141" y="99" text-anchor="middle">12</text>
+<rect class="box on" data-run="before" data-start="253" data-end="679" data-row="3" x="10" y="112" width="34" height="26"/><text x="27" y="123" text-anchor="middle">3</text>
+<rect class="box on" data-run="before" data-start="679" data-end="1026" data-row="3" x="48" y="112" width="34" height="26"/><text x="65" y="123" text-anchor="middle">5</text>
+<rect class="box on" data-run="before" data-start="-190" data-end="643" data-row="3" x="86" y="112" width="34" height="26"/><text x="103" y="123" text-anchor="middle">2</text>
+<rect class="box on" data-run="before" data-start="-190" data-end="253" data-row="3" x="124" y="112" width="34" height="26"/><text x="141" y="123" text-anchor="middle">1</text>
+<path class="wire" stroke-dasharray="4 3" d="M6 127H164"/>
+<text class="head" x="180" y="14">After</text>
+<rect class="box on" data-run="after" data-start="-160" data-end="118" data-row="0" x="180" y="22" width="34" height="26"/><text x="197" y="39" text-anchor="middle">1</text>
+<rect class="box on" data-run="after" data-start="-160" data-end="631" data-row="0" x="218" y="22" width="34" height="26"/><text x="235" y="39" text-anchor="middle">2</text>
+<rect class="box on" data-run="after" data-start="118" data-end="980" data-row="0" x="256" y="22" width="34" height="26"/><text x="273" y="39" text-anchor="middle">3</text>
+<rect class="box on" data-run="after" data-start="631" data-end="1100" data-row="0" x="294" y="22" width="34" height="26"/><text x="311" y="39" text-anchor="middle">4</text>
+<rect class="fill" data-run="after" data-start="980" data-end="1385" data-row="1" x="180" y="52" width="34" height="26"/><text x="197" y="69" text-anchor="middle">5</text>
+<rect class="box" data-run="after" data-start="1102" data-end="1448" data-row="1" x="218" y="52" width="34" height="26"/><text x="235" y="69" text-anchor="middle">6</text>
+<rect class="box" data-run="after" data-start="1385" data-end="2403" data-row="1" x="256" y="52" width="34" height="26"/><text x="273" y="69" text-anchor="middle">7</text>
+<rect class="box" data-run="after" data-start="1448" data-end="2512" data-row="1" x="294" y="52" width="34" height="26"/><text x="311" y="69" text-anchor="middle">8</text>
+<rect class="box" data-run="after" data-start="2403" data-end="3146" data-row="2" x="180" y="82" width="34" height="26"/><text x="197" y="99" text-anchor="middle">9</text>
+<rect class="box" data-run="after" data-start="2512" data-end="2989" data-row="2" x="218" y="82" width="34" height="26"/><text x="235" y="99" text-anchor="middle">10</text>
+<rect class="box" data-run="after" data-start="2989" data-end="3295" data-row="2" x="256" y="82" width="34" height="26"/><text x="273" y="99" text-anchor="middle">11</text>
+<rect class="box" data-run="after" data-start="3146" data-end="3346" data-row="2" x="294" y="82" width="34" height="26"/><text x="311" y="99" text-anchor="middle">12</text>
+<rect class="box" data-run="after" data-start="3295" data-end="3632" data-row="3" x="180" y="112" width="34" height="26"/><text x="197" y="123" text-anchor="middle">13</text>
+<rect class="box" data-run="after" data-start="3346" data-end="3616" data-row="3" x="218" y="112" width="34" height="26"/><text x="235" y="123" text-anchor="middle">14</text>
+<rect class="box" data-run="after" data-start="3616" data-end="4359" data-row="3" x="256" y="112" width="34" height="26"/><text x="273" y="123" text-anchor="middle">15</text>
+<rect class="box" data-run="after" data-start="3632" data-end="4216" data-row="3" x="294" y="112" width="34" height="26"/><text x="311" y="123" text-anchor="middle">16</text>
+<path class="wire" stroke-dasharray="4 3" d="M176 127H334"/>
+</svg>
+<label for="order-time" hidden>Time since the preset was chosen</label>
+<input id="order-time" type="range" min="0" max="4600" step="20" value="1100" hidden>
+<button type="button" id="order-play" hidden>Play</button>
+<p id="order-say" role="status">1,100 ms after choosing the preset. Before: 1 of the twelve in full view is ready. After: 4.</p>
+<figcaption>One traced run of each build, with the start and end of every RAW opening, rounded to milliseconds. These two runs aren’t among the five pairs measured below, so their times differ a little. The number on a tile is its place in the order. Grey is being opened, red has finished opening, and the dashed line is the bottom of the window. <span class="play">Drag the time, or press Play to run it at its real speed.</span> The first two openings start before 0 because tiles ask for their photo as soon as they exist, and the preset was chosen 200 ms later.</figcaption>
+<script>
+{
+  const figure = document.getElementById('order'), time = document.getElementById('order-time'), play = document.getElementById('order-play')
+  const tiles = [...figure.querySelectorAll('rect')], count = n => Number(n).toLocaleString('en-GB')
+  let running = 0
+  const show = () => {
+    const now = +time.value, ready = { before: 0, after: 0 }
+    for (const tile of tiles) {
+      const done = +tile.dataset.end <= now
+      tile.setAttribute('class', done ? 'box on' : +tile.dataset.start <= now ? 'fill' : 'box')
+      if (done && tile.dataset.row < 3) ready[tile.dataset.run]++
+    }
+    document.getElementById('order-say').textContent = count(now) + ' ms after choosing the preset. Before: ' + ready.before + ' of the twelve in full view ' + (ready.before === 1 ? 'is' : 'are') + ' ready. After: ' + ready.after + '.'
+  }
+  const stop = () => { cancelAnimationFrame(running); running = 0; play.textContent = 'Play' }
+  play.addEventListener('click', () => {
+    if (running) return stop()
+    if (+time.value >= 4600) time.value = 0
+    const from = performance.now() - time.value
+    play.textContent = 'Pause'
+    const step = at => {
+      time.value = Math.min(4600, at - from)
+      show()
+      if (+time.value >= 4600) stop(); else running = requestAnimationFrame(step)
+    }
+    running = requestAnimationFrame(step)
+  })
+  time.addEventListener('input', () => { if (running) stop(); show() })
+  for (const control of [time, play, time.previousElementSibling]) control.hidden = false
+}
+</script>
+</figure>
+<p>When we chose the preset we were already opening two photos from the bottom row. A third followed. The first photo in full view came fourth and finished opening after 1,011 ms. We opened the selected photo eleventh. In the new trace it went first, finished opening after 118 ms, and the bottom row went last.</p>
+
+<h2 id="where-is-the-tile-now">Where is the tile now?</h2>
+<p>Each tile reports 0 if it’s fully in view, 1 if it’s partly visible and 2 otherwise. Whenever a place frees up we compare the waiting tiles using their latest positions.</p>
+<figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="210-220" data-commit="7d8a17c45326dc5b2edc04600972b4382c107da3">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7d8a17c45326dc5b2edc04600972b4382c107da3/Sources/Flowstate/PresetTrial.swift#L210-L220">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 210 to 220</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">admit</span>() {
+</span><span class="l" style="--in:4"><mark>    <span class="k">func</span> <b><span class="f">priority</span>(_ id: <span class="t">Photo</span>.<span class="t">ID</span>)</b> <b>-&gt;</b> <b>(<span class="t">Int</span>, <span class="t">Int</span>, <span class="t">Int</span>)</b> {</mark>
+</span><span class="l" style="--in:8"><mark>        (visibility[id] <b>??</b> <span class="n">2</span>, id <b>==</b> hovered ? <span class="n">0</span> : id <b>==</b> current ? <span class="n">1</span> : <span class="n">2</span>, index[id] <b>??</b> <span class="n">0</span>)</mark>
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4">    <span class="k">while</span> active.count &lt; <span class="n">2</span>, <span class="k">let</span> next = waiting.indices.filter({ !active.contains(waiting[$0].id) <b>})</b>
+</span><span class="l" style="--in:8">        .min(by: { priority(waiting[$0].id) &lt; priority(waiting[$1].id) <b>})</b> {
+</span><span class="l" style="--in:8">        <span class="k">let</span> request = waiting.remove(at: next)
+</span><span class="l" style="--in:8"><b>        a</b>ctive.insert(request.id)
+</span><span class="l" style="--in:8">        request.turn.resume()
+</span><span class="l" style="--in:4">    }
+</span><span class="l">}</span></code></pre>
+<figcaption>0.7.0. Swift compares tuples from the left: how visible, then the tile under the pointer, then the selected photo, then position in the grid.</figcaption>
+</figure>
+<p>We let both RAWs finish. In a separate run we jumped to the end of 400 photos while two were opening. Every photo we started afterwards belonged to the last screen.</p>
+
+<h2 id="how-often-did-that-help">How often did that help?</h2>
+<p>We left the two traced runs out of the timings below.</p>
+<figure class="bars" data-unit="ms" data-change="no">
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
+        <div>
+          <p>First of the twelve</p>
+          <div><span>Before</span><svg class="old" width="24.049%"><rect width="100%" height="100%"/></svg><span>1,068 ms</span></div>
+          <div><span>After</span><svg class="new" width="3.107%"><rect width="100%" height="100%"/></svg><span>138 ms</span></div>
+          <p>All twelve</p>
+          <div><span>Before</span><svg class="old" width="99.572%"><rect width="100%" height="100%"/></svg><span>4,422 ms</span></div>
+          <div><span>After</span><svg class="new" width="76.739%"><rect width="100%" height="100%"/></svg><span>3,408 ms</span></div>
+          <p>All sixteen</p>
+          <div><span>Before</span><svg class="old" width="99.572%"><rect width="100%" height="100%"/></svg><span>4,422 ms</span></div>
+          <div><span>After</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>4,441 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="45.035%" x2="45.035%" y2="100%"/><text x="45.035%" y="100%" dy="1.4em">2,000</text><line x1="90.070%" x2="90.070%" y2="100%"/><text x="90.070%" y="100%" dy="1.4em">4,000 ms</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><th>First of the twelve</th><td>1,068</td><td>138</td></tr>
+<tr><th>All twelve</th><td>4,422</td><td>3,408</td></tr>
+<tr><th>All sixteen</th><td>4,422</td><td>4,441</td></tr>
+</tbody>
+</table>
+<figcaption>Shorter is better. Medians of five alternating pairs after a warm-up pair, each in a fresh process, on an M5 Pro with macOS 27.3.1. 400 photos in the grid, made from sixteen different RAWs. Time from choosing the Exposure preset until the edited previews are ready, before the display shows them. This includes work after the RAW opens.</figcaption>
+</figure>
+<p>By the time the twelve were ready we’d used 38.5 s of processor time, down from 49.7 s. Once the bottom row was ready both builds had used about the same amount, 49.6 to 49.7 s. Median peak resident memory rose 3.8%, from 2,190 MB to 2,273 MB.</p>
+<p>The first tile used to take 1,193, 1,230, 1,068, 807 and 50 ms across the five pairs. Now it took 131 to 144 ms. We lost the pair where it took 50 ms. For all sixteen we lost three of the five pairs and finished 0.4% later at the median.</p>
+<p>The sixteen RAWs came from <a href="https://www.fotopolis.pl/">fotopolis.pl</a>, <a href="https://www.photographyblog.com/">photographyblog.com</a>, <a href="https://froknowsphoto.com/">froknowsphoto.com</a>, <a href="https://www.dkamera.de/">dkamera.de</a>, <a href="https://www.prophotos.ru/">prophotos.ru</a>, <a href="https://dc.watch.impress.co.jp/">dc.watch.impress.co.jp</a>, <a href="https://discuss.pixls.us/">discuss.pixls.us</a> and the CC0 set at <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he/lightcraft-r6iii-cc0-samples</a>. We haven’t measured this with the pointer over a tile or on a Mac with 8 GB.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/a-project-is-a-picture-not-a-name/" rel="prev"><span>Previous</span> <strong>A project is a picture, not a name</strong></a>
+      <a class="next" href="/blog/200000-words/" rel="next"><span>Next</span> <strong>The docs folder reached 200,000 words</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

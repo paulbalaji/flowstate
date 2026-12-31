@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The smallest thumbnail leaves 44 points under a photo. Five stars take all 44, so two marks had to move.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T08:52:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
+  <meta property="article:section" content="Interface">
+  <meta property="article:tag" content="0.7.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/five-stars-a-flag-and-a-number/">
+  <meta property="og:title" content="Five stars, a flag and a number walk into a filmstrip · flowstate">
+  <meta property="og:description" content="The smallest thumbnail leaves 44 points under a photo. Five stars take all 44, so two marks had to move.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/five-stars-a-flag-and-a-number/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Five stars, a flag and a number walk into a filmstrip, Interface. The smallest thumbnail leaves 44 points under a photo. Five stars take all 44, so two marks had to move. Five stars take all 44 points">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="The smallest thumbnail leaves 44 points under a photo. Five stars take all 44, so two marks had to move.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Five stars, a flag and a number walk into a filmstrip · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/five-stars-a-flag-and-a-number/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T08:52:00Z">28 December 2026</time>, after <a href="/blog/0-7-0/">0.7.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#which-number-would-you-drop">Which number would you drop?</a></li>
+            <li><a href="#how-wide-are-five-stars">How wide are five stars?</a></li>
+            <li><a href="#why-put-the-flag-on-the-photo">Why put the flag on the photo?</a></li>
+            <li><a href="#what-happens-when-you-drag-exposure">What happens when you drag Exposure?</a></li>
+            <li><a href="#is-it-quicker-to-pick-photos">Is it quicker to pick photos?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Five stars, a flag and a number walk into a filmstrip</h1>
+        <p class="line">The smallest thumbnail leaves 44 points under a photo. Five stars take all 44, so two marks had to move.</p>
+      </div>
+      <!-- story -->
+  <p>Look at the first two photos in the row marked “Today” below. Both have five stars and a flag. Why does the second one have a frame number and the first one doesn’t?</p>
+  <p>We’d asked SwiftUI what would fit under each photo. We really wanted to know what would fit under all of them.</p>
+
+  <h2 id="which-number-would-you-drop">Which number would you drop?</h2>
+  <p>In 0.6.0 the line under a thumbnail could hold the frame number, a flag, a crop mark, an edit mark and a rating written as “5★”. That gave us captions like “5 ⚑ 5★”. One photo’s “3★” could run straight into the next photo’s “3”.</p>
+  <figure class="code" data-file="Sources/Flowstate/FilmstripCell.swift" data-lines="125-131" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Sources/Flowstate/FilmstripCell.swift#L125-L131">Sources/Flowstate/FilmstripCell.swift</a> <span>Lines 125 to 131</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Flag, rating and edits say more than the number, so in a tiny frame that goes first.</i>
+</span><span class="l"><mark><span class="t">ViewThatFits</span>(in: .horizontal) {</mark>
+</span><span class="l" style="--in:4">    caption(mark, number: <span class="k">true</span>, rating: rating, cropped: cropped, adjusted: adjusted)
+</span><span class="l" style="--in:4">    caption(mark, number: <span class="k">true</span>, rating: rating, cropped: cropped, adjusted: adjusted, gap: <span class="n">1</span>)
+</span><span class="l" style="--in:4">    caption(mark, number: <span class="k">false</span>, rating: rating, cropped: cropped, adjusted: adjusted)
+</span><span class="l" style="--in:4">    caption(mark, number: <span class="k">false</span>, rating: rating, cropped: <span class="k">false</span>, adjusted: <span class="k">false</span>)
+</span><span class="l">}</span></code></pre>
+<figcaption>0.6.0. Four versions of the caption, and SwiftUI takes the first that fits.</figcaption>
+  </figure>
+  <p>The comment already tells you which number we cared about least. But <a href="https://developer.apple.com/documentation/SwiftUI/ViewThatFits"><code>ViewThatFits</code></a> only dropped it when we ran out of room, one photo at a time. So between the first two “5★” ratings you get a number telling you where the second photo is in the strip.</p>
+  <figure>
+    <img src="/blog/five-stars-a-flag-and-a-number/strip-smallest.png" width="650" height="700" alt="Four rows of six small thumbnails. The first row has numbers, flags and ratings like 5★ under the photos. Row A has flags on the photos and rows of stars below. Rows B and C have a flag and much smaller stars on one line below" data-card="0% 45% 1.1">
+    <figcaption>The first six photos of the strip in the smallest window, drawn by the app in four layouts. “Today” is 0.6.0. A is what was built, here still with a plate behind the flag. In B and C the flag shares the stars’ line, and the stars pay for it. <cite>Photos: National Park Service, including Saint Mary and Many Glacier by Jacob W. Frank, public domain</cite></figcaption>
+  </figure>
+
+  <h2 id="how-wide-are-five-stars">How wide are five stars?</h2>
+  <p>We wanted to be able to tell a rating by the length of the row of stars. That only works if the stars are the same size under each photo. So even for a photo with one star we work out how big we can draw five.</p>
+  <figure class="code" data-file="Sources/Flowstate/FilmstripCell.swift" data-lines="70-138" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/FilmstripCell.swift#L70-L138">Sources/Flowstate/FilmstripCell.swift</a> <span>Lines 70 to 138</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">inset</span>(_ side: <span class="t">CGFloat</span>)</b> <b>-&gt;</b> <span class="t">CGFloat</span> { <b>max(<span class="n">3</span>, (side * <span class="n">0.06</span>).rounded())</b> }
+</span><span class="l"><b><i>///</i></b><i> The space below the frame, for the stars.</i>
+</span><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">margin</span>(_ side: <span class="t">CGFloat</span>)</b> <b>-&gt;</b> <span class="t">CGFloat</span> { min(<span class="n">18</span>, <b class="w">max(<span class="n">14</span>, <b>(side * <span class="n">0.21</span>).rounded()))</b></b> }
+</span><span class="l">…
+</span><span class="l"><b><i>///</i></b><i> Stars from the left edge, and at the right a quiet mark for an edited photo. The smallest frames only fit five stars.</i>
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">caption</span>(width: <span class="t">CGFloat</span>, size: <span class="t">CGFloat</span>)</b> <b>-&gt;</b> <span class="k">some</span> <span class="t">View</span> {
+</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> edited = width - size - <span class="n">4</span>, both = <b class="w"><span class="t">Stars</span>.size(fitting: edited, upTo: size)</b> <b>&gt;=</b> <span class="n">8</span></mark>
+</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="t">HStack</span>(spacing: <span class="n">0</span>) {
+</span><span class="l" style="--in:8">        <span class="t">Stars</span>(count: photo.rating, size: <span class="t">Stars</span>.size(fitting: both ? edited : width, upTo: size))
+</span><span class="l" style="--in:8">        <span class="t">Spacer</span>(minLength: <span class="n">0</span>)
+</span><span class="l" style="--in:8">        <span class="k">if</span> both, photo.developed { <span class="t">Glyph</span>(.adjust, size: size).foregroundStyle(current ? <span class="t">Color</span>.ink : .quietInk) }
+</span><span class="l" style="--in:4">    }
+</span><span class="l">}</span></code></pre>
+<figcaption>0.7.0. One caption, and one question asked of the width.</figcaption>
+  </figure>
+  <figure class="code" data-file="Sources/Flowstate/PhotoMarks.swift" data-lines="142-143" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/PhotoMarks.swift#L142-L143">Sources/Flowstate/PhotoMarks.swift</a> <span>Lines 142 to 143</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>///</i></b><i> The largest stars of which five fit, so that every photo in a row has the same ones.</i>
+</span><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">size</span>(fitting width: <span class="t">CGFloat</span>, upTo largest: <span class="t">CGFloat</span>) <b>-&gt;</b> <span class="t">CGFloat</span> { min(largest, <b class="w"><b>((width + <span class="n">1</span>)</b> / <span class="n">5</span> - <span class="n">1</span>).rounded(.down))</b> }</span></code></pre>
+<figcaption>The star size comes from the width and never from the rating, so two stars are as large as five.</figcaption>
+  </figure>
+  <p>The height of the window sets the side of each square cell, from 50 to 110 points. At 50 we take 3 off each side, leaving 44 points under the photo. The line is 14 points high and a star is 8 points across. Leave a point between stars and five fit exactly.</p>
+  <p class="formula">5 × 8 + 4 × 1 = 44 points</p>
+  <p>Allow 8 points for an edit mark and 4 for the gap and you’re down to 32. Now the stars would be 5 points each. In 0.7.0 we drop the edit mark whenever keeping it would take the stars below 8 points.</p>
+  <p>A flag takes up exactly as much room. You can see what that costs in B and C, whichever end you put it at.</p>
+  <figure class="own" id="strip">
+    <style>
+      #strip label { display: block }
+      #strip label span { color: var(--bright); font-variant-numeric: tabular-nums }
+      #strip input[type=range] { display: block; width: 100%; margin: 0 }
+      #strip label.tick { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
+      #strip input[type=checkbox] { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #b8b8b8 }
+      #strip svg { display: block; width: 100%; max-width: 22rem; height: auto; margin: var(--step) 0 }
+      #strip .cell { fill: #1c1c1c } #strip .photo { fill: #3a3a3a } #strip .mark { fill: var(--bright) } #strip .lost { fill: var(--red) }
+      #strip dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line) }
+      #strip dt { color: var(--bright) }
+      #strip dd { margin: 0 }
+      #strip dd.bad { color: var(--red) }
+      #strip table { width: 100%; border-collapse: collapse; font-size: .875rem }
+      #strip :is(th, td) { padding: .5rem .75rem .5rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); font-weight: 400 }
+      #strip thead th { border-top: 0; color: var(--bright); font-weight: 600 }
+      #strip [hidden] { display: none }
+    </style>
+    <div hidden>
+      <label>Thumbnail <span data-out="side"></span> wide<input type="range" name="side" min="50" max="110" step="1" value="50"></label>
+      <label class="tick"><input type="checkbox" name="flag">Put the flag on the stars’ line</label>
+      <svg viewBox="0 0 110 110" role="img" aria-label="A drawn thumbnail with its marks at the chosen width"></svg>
+      <dl role="status">
+        <dt>Photo’s frame</dt><dd data-out="frame"></dd>
+        <dt>Five stars</dt><dd data-out="stars"></dd>
+        <dt>Edit mark</dt><dd data-out="edit"></dd>
+      </dl>
+    </div>
+    <table>
+      <thead><tr><th>Thumbnail</th><th>Frame</th><th>Five stars</th><th>Edit mark</th><th>With a flag on the line</th></tr></thead>
+      <tbody>
+        <tr><td>50 pt</td><td>44 pt</td><td>8 pt each, all 44 pt</td><td>no room</td><td>stars at 5 pt</td></tr>
+        <tr><td>76 pt</td><td>66 pt</td><td>9 pt each</td><td>fits</td><td>stars at 9 pt, no edit mark</td></tr>
+        <tr><td>110 pt</td><td>96 pt</td><td>11 pt each</td><td>fits</td><td>stars at 11 pt, edit mark fits too</td></tr>
+      </tbody>
+    </table>
+    <figcaption>The three functions above, in JavaScript, with a drawn thumbnail. The released app never puts a flag on the line: the tick asks the released functions what it would cost. A star under 8 points turns red.</figcaption>
+    <script>
+      {
+        const figure = document.getElementById('strip'), live = figure.querySelector('div'), svg = live.querySelector('svg')
+        const say = name => figure.querySelector('[data-out=' + name + ']')
+        const round = x => Math.floor(x + 0.5)
+        const inset = side => Math.max(3, round(side * 0.06))
+        const margin = side => Math.min(18, Math.max(14, round(side * 0.21)))
+        const size = (width, largest) => Math.min(largest, Math.floor((width + 1) / 5 - 1))
+        const star = (left, top, s) => {
+          const points = []
+          for (let corner = 0; corner < 10; corner++) {
+            const angle = corner * Math.PI / 5 - Math.PI / 2, reach = s * (corner % 2 === 0 ? 0.53 : 0.235)
+            points.push((left + s / 2 + Math.cos(angle) * reach).toFixed(2) + ',' + (top + s * 0.53 + Math.sin(angle) * reach).toFixed(2))
+          }
+          return points.join(' ')
+        }
+        const show = () => {
+          const side = +live.querySelector('[name=side]').value, onLine = live.querySelector('[name=flag]').checked
+          const edge = inset(side), below = margin(side), width = side - 2 * edge, height = side - below - edge, symbol = round(below * 0.6)
+          const line = onLine ? width - symbol - 4 : width          // a flag takes what the edit mark takes
+          const edited = line - symbol - 4, both = size(edited, symbol) >= 8
+          const stars = size(both ? edited : line, symbol), used = 5 * (stars + 1) - 1, small = stars < 8
+          let drawn = '<rect class="cell" width="' + side + '" height="' + side + '"/><rect class="photo" x="' + edge + '" y="' + edge + '" width="' + width + '" height="' + height + '"/>'
+          const top = edge + height + (below - stars) / 2, start = edge + (onLine ? symbol + 4 : 0)
+          for (let i = 0; i < 5; i++) drawn += '<polygon class="' + (small ? 'lost' : 'mark') + '" points="' + star(start + i * (stars + 1), top, stars) + '"/>'
+          const flag = (x, y) => '<path class="mark" d="M' + x + ' ' + y + 'h' + symbol + 'l' + -symbol * 0.3 + ' ' + symbol * 0.3 + 'l' + symbol * 0.3 + ' ' + symbol * 0.3 + 'h' + -symbol * 0.85 + 'v' + symbol * 0.4 + 'h' + -symbol * 0.15 + 'z"/>'
+          drawn += onLine ? flag(edge, edge + height + (below - symbol) / 2) : flag(edge + 2, edge + 2)
+          if (both) drawn += '<rect class="mark" x="' + (edge + width - symbol) + '" y="' + (edge + height + below / 2 - 1) + '" width="' + symbol + '" height="2"/>'
+          svg.setAttribute('viewBox', '0 0 ' + side + ' ' + side)
+          svg.style.maxWidth = side / 5 + 'rem'
+          svg.innerHTML = drawn
+          say('side').textContent = side + ' pt'
+          say('frame').textContent = width + ' pt wide, ' + height + ' high'
+          say('stars').textContent = stars + ' pt each, ' + used + ' of ' + line + ' pt' + (onLine ? ' beside the flag' : '') + (small ? ', under the 8 pt the code allows' : '')
+          say('stars').className = small ? 'bad' : ''
+          say('edit').textContent = both ? 'fits at the right' : 'no room, it goes'
+        }
+        live.hidden = false
+        figure.querySelector('table').hidden = true
+        live.addEventListener('input', show)
+        show()
+      }
+    </script>
+  </figure>
+
+  <h2 id="why-put-the-flag-on-the-photo">Why put the flag on the photo?</h2>
+  <p>The argument for C was that it left the whole photo visible. Put a flag over it and you’ve covered a corner. We already needed corners for the stack count and the warning about a missing original. Why not just make the smallest cells wide enough for both the stars and the flag?</p>
+  <p>We’d have shown you fewer neighbours in the window where you could see the fewest to begin with. We went with A. The stars stay readable at the smallest size and the flag always goes at the top left. That costs us a bit of the photo and we had to move the stack count to the bottom left.</p>
+  <figure class="code" data-file="Sources/Flowstate/PhotoMarks.swift" data-lines="5-11" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/PhotoMarks.swift#L5-L11">Sources/Flowstate/PhotoMarks.swift</a> <span>Lines 5 to 11</span></p><!-- /drawn -->
+<pre tabindex="0"><code><span class="l"><b><i>///</i></b><i> Everything drawn on a photo in the filmstrip, Grid, Compare and Try has one corner of its own:</i>
+</span><span class="l row"><i>///   top left       flag</i>
+</span><span class="l row"><b><i>///</i></b><i>   top right      a warning about the original or the preview</i>
+</span><span class="l row"><b><i>///</i></b><i>   bottom left    stack count or virtual copy, never both</i>
+</span><span class="l row"><b><i>///</i></b><i>   bottom right   what a preset will do in Try</i>
+</span><span class="l row"><i>///   middle         export</i>
+</span><span class="l"><b><i>///</i></b><i> Stars are never on the photo. </i><b><i>`Stars`</i></b><i> draws them below it.</i></span></code></pre>
+<figcaption>The whole layout as a comment. A test places all of them on photos from 1:16 to 16:1, in frames from 44 by 33 to 318 by 233 points, and fails if two touch.</figcaption>
+  </figure>
+  <p>Why repeat your position under each thumbnail when the status bar can say “42 of 800 photos” once? You can still hover over any frame to get its number.</p>
+
+  <h2 id="what-happens-when-you-drag-exposure">What happens when you drag Exposure?</h2>
+  <p>There’s a dark rectangle behind the flag in A. We kept one behind the warning, but in 0.7.0 we draw the flag straight on the photo. It has to work against a white sky and a night sky and stay legible as you edit.</p>
+  <figure class="code" data-file="Zig/flag_ink.zig" data-lines="52-66" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/flag_ink.zig#L52-L66">Zig/flag_ink.zig</a> <span>Lines 52 to 66</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">const</span> samples, <span class="k">const</span> mean = under(pixels, width, height, flag, opacity, surface);
+</span><span class="l"><span class="k">var</span> bright = <b>contrast(inks.light, mean);</b>
+</span><span class="l"><span class="k">var</span> dark = <b>contrast(inks.dark, mean);</b>
+</span><span class="l">…
+</span><span class="l"><span class="k">const</span> ink: <span class="t">Ink</span> = <span class="k">if</span> (rejected <span class="k">and</span> <b>contrast(inks.red, mean)</b> <b>&gt;=</b> <b><span class="f">@as</span>(<span class="t">f64</span>,</b> <span class="k">if</span> <b>(last.ink == .red)</b> <span class="n">3</span> <span class="k">else</span> red_enough))
+</span><span class="l" style="--in:4">    .red
+</span><span class="l"><span class="k">else</span> <span class="k">switch</span> (last.ink) {
+</span><span class="l" style="--in:4"><mark>    .light <b>=&gt;</b> <span class="k">if</span> <b>(dark &gt; bright * lead)</b> .dark <span class="k">else</span> .light,</mark>
+</span><span class="l" style="--in:4"><mark>    .dark <b>=&gt;</b> <span class="k">if</span> <b>(bright &gt; dark * lead)</b> .light <span class="k">else</span> .dark,</mark>
+</span><span class="l" style="--in:4">    <span class="k">else</span> <b>=&gt;</b> <span class="k">if</span> <b>(bright &gt;= dark)</b> .light <span class="k">else</span> .dark,
+</span><span class="l">};</span></code></pre>
+<figcaption>0.7.0. <code>lead</code> is 1.5 and <code>red_enough</code> is 3.3.</figcaption>
+  </figure>
+  <p>We keep a copy of each thumbnail at up to 128 pixels on the long edge and take 64 samples in an 8 by 8 grid under the flag. Given their mean luminance, we can work out the contrast of a light flag and a dark one using (lighter + 0.05) / (darker + 0.05).</p>
+  <p>Why not always take the higher contrast? Drag Exposure back and forth on a mid-grey corner and the flag could flash between light and dark. Once we’ve picked one we stick with it until the other gives us more than 1.5 times the contrast. For a reject we switch to a red X at 3.3 to one and keep it down to 3 to one.</p>
+  <p>One test takes a grey 12 levels either side of the point where the two colours swap places, 40 times. The flag shouldn’t change colour once. Another checks we still get three to one on every grey from 0 to 255.</p>
+  <p>What if the horizon cuts straight through the flag? The mean won’t tell you whether you can see it against both sky and rock. If we lose three to one on at least a sixteenth of the samples we add a thin outline in the other colour.</p>
+  <aside>
+    <p><strong>Since then</strong> 0.9.0, 29 December. A flag covers a different fraction of the same photo in Grid and in the filmstrip. That could give you a light flag in one and a dark one in the other. We now pick the colour for both from the same patch at the top left, before dimming. At 100% that corner can scroll out of view. When we show part of a photo we still use what’s under the flag and keep the 1.5 threshold. The outline always depends on what’s under the flag.</p>
+  </aside>
+
+  <h2 id="is-it-quicker-to-pick-photos">Is it quicker to pick photos?</h2>
+  <p>We don’t know. We compared the layouts by eye at three window sizes and didn’t time anyone. If you want a number under each photo or you’d like to choose your own labels, you can’t do either in flowstate.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/128-checks-passed-then-we-clicked/" rel="prev"><span>Previous</span> <strong>128 checks passed. Then we clicked for real</strong></a>
+      <a class="next" href="/blog/a-project-is-a-picture-not-a-name/" rel="next"><span>Next</span> <strong>A project is a picture, not a name</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A drawing can repeat a sunset. The app picks from a real shoot and admits when it has six photos, or none.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T09:06:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
+  <meta property="article:section" content="Interface">
+  <meta property="article:tag" content="0.7.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/a-project-is-a-picture-not-a-name/">
+  <meta property="og:title" content="A project is a picture, not a name · flowstate">
+  <meta property="og:description" content="A drawing can repeat a sunset. The app picks from a real shoot and admits when it has six photos, or none.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/a-project-is-a-picture-not-a-name/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A project is a picture, not a name, Interface. A drawing can repeat a sunset. The app picks from a real shoot and admits when it has six photos, or none. A mosaic of nine places with six photos">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A drawing can repeat a sunset. The app picks from a real shoot and admits when it has six photos, or none.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>A project is a picture, not a name · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/a-project-is-a-picture-not-a-name/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T09:06:00Z">28 December 2026</time>, after <a href="/blog/0-7-0/">0.7.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#which-nine-photos-would-you-pick">Which nine photos would you pick?</a></li>
+            <li><a href="#what-if-you-took-the-same-photo-twice">What if you took the same photo twice?</a></li>
+            <li><a href="#would-the-tile-look-better-with-one-fewer-photo">Would the tile look better with one fewer photo?</a></li>
+            <li><a href="#what-if-the-drives-unplugged">What if the drive’s unplugged?</a></li>
+            <li><a href="#what-if-you-reject-the-last-photo">What if you reject the last photo?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>A project is a picture, not a name</h1>
+        <p class="line">A drawing can repeat a sunset. The app picks from a real shoot and admits when it has six photos, or none.</p>
+      </div>
+      <!-- story -->
+  <p>We managed to fit nine photos into the first project tile in the drawing. We used the same flowers more than once. An early build of flowstate got it down to six photos and still managed to show the flowers twice.</p>
+  <p>We used to give you a list of recent projects by name. To show you the shoots as well we drew three layouts, one project at a time, wide strips and a wall of tiles. We shipped the wall in 0.7.0. Compare the drawing with the early build below, particularly Night Sky. Three photos have become one.</p>
+  <figure>
+    <img src="/blog/a-project-is-a-picture-not-a-name/drawing.jpg" width="1344" height="840" alt="A drawn project screen with eight tiles. The first is a mosaic of nine photos in which the same flowers and the same sunset appear several times. Night Sky has three photos, two of them almost the same">
+    <figcaption>The drawing. Count the flowers in the first tile. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain. Mirrored, cropped or turned black and white. Projects and numbers are made up</cite></figcaption>
+  </figure>
+  <figure>
+    <img src="/blog/a-project-is-a-picture-not-a-name/app.jpg" width="1344" height="840" alt="The same screen drawn by the app. The first tile has six larger photos, Night Sky is one photo, one mosaic has a cell of bare brown rock, and the last tile says No photos yet" data-card="6% 20% 1.7">
+    <figcaption>The app, with made-up projects of the same names. Six photos in the first tile, one where the drawing had three, a cell of bare rock in the second tile, and it still shows the flowers twice. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain</cite></figcaption>
+  </figure>
+
+  <h2 id="which-nine-photos-would-you-pick">Which nine photos would you pick?</h2>
+  <p>Our limit is <code>const most = 9</code>. Take the first nine and you could end up with the first ten minutes of a shoot that lasted days. We sort by time and give each day a place before any day gets a second. With more days than places we group neighbouring days together. We give each spare place to the day with the most photos per place it already has.</p>
+  <p>Within each slice of the day we take the best photo. If there’s a tie we take the one nearest the middle of the slice.</p>
+  <figure class="code" data-file="Zig/projects.zig" data-lines="17-19" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/projects.zig#L17-L19">Zig/projects.zig</a> <span>Lines 17 to 19</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">fn</span> <span class="f">worth</span>(p: <span class="t">Photo</span>) <span class="t">i64</span> {
+</span><span class="l" style="--in:4">    <span class="k">return</span> <b class="w"><b><span class="f">@as</span>(<span class="t">i64</span>,</b> <b><span class="f">@intFromBool</span>(p.flag == <span class="n">1</span>))</b></b> * <span class="n">100</span> + <b class="w">std.math.clamp(p.rating, <span class="n">0</span>, <span class="n">5</span>)</b> * <span class="n">10</span> + <b><span class="f">@intFromBool</span>(p.edited);</b>
+</span><span class="l">}</span></code></pre>
+<figcaption>“Best” in one line: a pick beats any rating, a rating beats an edit, an edit breaks a tie.</figcaption>
+  </figure>
+  <p>We leave out rejects and only take one version of a photo, however many virtual copies you’ve made.</p>
+
+  <h2 id="what-if-you-took-the-same-photo-twice">What if you took the same photo twice?</h2>
+  <p>The wall went in at 22:33 on 27 December. Two more commits, 35 and 44 minutes later, were “leave out photos that look nearly the same” and “fill the picture when a project has few photos”. Solving the first problem can give you the second.</p>
+  <p>For a burst we can start with the clock. On the same day we group frames up to ten seconds apart, for a minute at most, and pick the best. If we end up with fewer than five photos we try again without grouping bursts.</p>
+  <p>What if you came back an hour later and took the same view? We shrink the chosen thumbnails to 16 by 16 pixels and compare where things are. For photos taken on the same day we can also use the mix of colours.</p>
+  <figure class="code" data-file="Zig/projects.zig" data-lines="179-186" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/projects.zig#L179-L186">Zig/projects.zig</a> <span>Lines 179 to 186</span></p><!-- /drawn -->
+<pre><code><span class="l"><mark><b><i>//</i></b><i> Limits from 86 pictures of 19 places. Of the pairs from two places, 4 % count as alike.</i></mark>
+</span><span class="l"><span class="k">fn</span> <span class="f">alike</span>(a: <b>*<span class="k">const</span></b> <span class="t">Look</span>, b: <b>*<span class="k">const</span></b> <span class="t">Look</span>, same_day: <span class="t">bool</span>) <span class="t">bool</span> {
+</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Dark photos differ less in numbers than to the eye.</i>
+</span><span class="l" style="--in:4">    <span class="k">const</span> light = std.math.clamp((a.brightness() + b.brightness()) / <span class="n">160</span>, <span class="n">0.5</span>, <span class="n">1</span>);
+</span><span class="l" style="--in:4">    <span class="k">const</span> apart = a.places(b) / light;
+</span><span class="l" style="--in:4">    <span class="k">if</span> <b>(!same_day)</b> <span class="k">return</span> apart &lt; <span class="n">14</span>;
+</span><span class="l" style="--in:4">    <span class="k">return</span> apart &lt; <span class="n">28</span> <span class="k">or</span> (apart &lt; <span class="n">40</span> <span class="k">and</span> a.colours(b) / light &lt; <span class="n">13</span>);
+</span><span class="l">}</span></code></pre>
+<figcaption>The limits and where they come from. On the same day the app is quicker to call two photos alike.</figcaption>
+  </figure>
+  <p>We set those limits on 86 pictures of 19 places. Of the pairs from different places we counted 4% as alike, so we could leave out a photo you’d have recognised as different. How often do we get it wrong the other way round? We haven’t measured that. You can see the flowers twice in the early build, but we don’t know which version of the code drew that tile.</p>
+  <p>Even with 13 photos in a project you might not have nine different ones to show. Now we have to fill the same space with fewer photos.</p>
+
+  <h2 id="would-the-tile-look-better-with-one-fewer-photo">Would the tile look better with one fewer photo?</h2>
+  <p>With at most nine photos in time order we can afford to try every way of splitting them into up to four rows, then do the same with columns. For nine photos we try 512 ways to make the breaks. We skip any with more than four rows or columns, leaving 186 to score.</p>
+  <figure class="code" data-file="Zig/projects.zig" data-lines="250-253" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/projects.zig#L250-L253">Zig/projects.zig</a> <span>Lines 250 to 253</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">const</span> crop = <span class="f">@log</span>(stretch);
+</span><span class="l"><b><i>//</i></b><i> Too much would be lost. Show the photos whole, with room around them.</i>
+</span><span class="l"><span class="k">const</span> whole = stretch &lt; kept_side <span class="k">or</span> stretch &gt; <span class="n">1.0</span> / kept_side;
+</span><span class="l"><mark><span class="k">const</span> cost = crop * crop * <span class="n">60</span> + uneven * <span class="n">0.35</span> + small + <span class="k">if</span> (whole) unfilled <span class="k">else</span> <span class="n">0</span>;</mark></span></code></pre>
+<figcaption><code>stretch</code> is how much thicker or thinner the rows must become to fill the picture. <code>kept_side</code> is 0.65 and <code>unfilled</code> is 1,000.</figcaption>
+  </figure>
+  <p>We penalise cropping, uneven sizes and cells whose short side is less than about a quarter of the tile’s width. We want to keep at least 65% of each side of each photo. If we’d lose more than 35% of a side we show the photos whole on grey and add 1,000 to the cost.</p>
+  <p>Leaving a photo out costs 0.09. So if we can save more than that by cropping less or keeping the cells closer in size, eight photos can beat nine.</p>
+  <p>We try smaller sets down to five photos, or one per day if that’s more, up to eight days. We only go lower if none of the larger sets fills the tile. Our drawing said “one to four photos are all shown”. Try two photos below, one upright. With those proportions the pair won’t fill the tile together within the limit, so you get one.</p>
+  <figure class="own" id="mosaic">
+    <style>
+      #mosaic label { display: block; margin-top: var(--half) }
+      #mosaic label span { color: var(--bright); font-variant-numeric: tabular-nums }
+      #mosaic input[type=range] { display: block; width: 100%; margin: 0 }
+      #mosaic svg { display: block; width: 100%; max-width: 21rem; height: auto; margin: var(--step) 0; background: #1e1e1e }
+      #mosaic .wide { fill: #5a5a5a } #mosaic .tall { fill: #8a8a8a }
+      #mosaic dl { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 7rem; align-content: start }
+      #mosaic dt { color: var(--bright) }
+      #mosaic dd { margin: 0 }
+      #mosaic table { width: 100%; border-collapse: collapse; font-size: .875rem }
+      #mosaic :is(th, td) { padding: .5rem .75rem .5rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); font-weight: 400 }
+      #mosaic thead th { border-top: 0; color: var(--bright); font-weight: 600 }
+      #mosaic [hidden] { display: none }
+    </style>
+    <div hidden>
+      <label>Different photos to choose from: <span data-out="count"></span><input type="range" name="count" min="1" max="9" step="1" value="9"></label>
+      <label>Upright ones among them: <span data-out="tall"></span><input type="range" name="tall" min="0" max="9" step="1" value="0"></label>
+      <svg viewBox="0 0 338 334" role="img" aria-label="The arrangement the app’s rule picks for these photos"></svg>
+      <dl role="status">
+        <dt>Shown</dt><dd data-out="shown"></dd>
+        <dt>Arranged</dt><dd data-out="lines"></dd>
+        <dt>Cropped</dt><dd data-out="crop"></dd>
+      </dl>
+    </div>
+    <table>
+      <thead><tr><th>Photos</th><th>Shown</th><th>Arranged</th><th>Cropped</th></tr></thead>
+      <tbody>
+        <tr><td>9, all 3:2 wide</td><td>6</td><td>2 columns</td><td>2% of the height</td></tr>
+        <tr><td>9, four upright</td><td>8</td><td>3 columns</td><td>3% of the width</td></tr>
+        <tr><td>2, one upright</td><td>1</td><td>alone</td><td>34% of the height</td></tr>
+        <tr><td>1, 3:2 wide</td><td>1</td><td>alone</td><td>33% of the width</td></tr>
+      </tbody>
+    </table>
+    <figcaption>The arranging function above, in JavaScript, for a picture of 338 by 334 points with gaps of 2. Simplified: every photo is 3:2 or 2:3, all from one day, the upright ones come first, and where fewer are shown the last ones go. In the app, the choice by day and worth decides which. Light cells are upright photos.</figcaption>
+    <script>
+      {
+        const figure = document.getElementById('mosaic'), live = figure.querySelector('div'), svg = live.querySelector('svg')
+        const say = name => figure.querySelector('[data-out=' + name + ']')
+        const most = 9, keptSide = 0.65, unfilled = 1000
+        const arrange = (ratios, width, height, gap) => {
+          const count = ratios.length
+          let lowest = Infinity, best = null
+          for (const columns of [false, true]) {
+            const along = columns ? height : width, across = columns ? width : height
+            for (let breaks = 0; breaks < 1 << (count - 1); breaks++) {
+              let lines = 1
+              for (let b = breaks; b; b >>= 1) lines += b & 1
+              if (lines > 4) continue
+              const thick = [], placed = []
+              let line = 0, sum = 0, members = 0, total = 0
+              for (let i = 0; i < count; i++) {
+                placed[i] = line
+                sum += columns ? 1 / ratios[i] : ratios[i]
+                members++
+                if (i + 1 < count && !(breaks >> i & 1)) continue
+                thick[line] = (along - (members - 1) * gap) / sum
+                total += thick[line]
+                line++
+                sum = 0
+                members = 0
+              }
+              const gaps = (lines - 1) * gap, stretch = (across - gaps) / total
+              let mean = 0, small = 0
+              const logs = []
+              for (let i = 0; i < count; i++) {
+                const length = thick[placed[i]] * (columns ? 1 / ratios[i] : ratios[i]), depth = thick[placed[i]] * stretch
+                logs[i] = Math.log(length * depth)
+                mean += logs[i] / count
+                const edge = Math.min(length, depth) / width
+                small += Math.max(0, 0.255 - edge) * 8 / Math.sqrt(count) + Math.max(0, 0.16 - edge) * 40
+              }
+              let uneven = 0
+              for (const v of logs) uneven += (v - mean) * (v - mean) / count
+              const crop = Math.log(stretch), whole = stretch < keptSide || stretch > 1 / keptSide
+              const cost = crop * crop * 60 + uneven * 0.35 + small + (whole ? unfilled : 0)
+              if (!(cost < lowest)) continue
+              lowest = cost
+              const depth = whole ? Math.min(1, stretch) : stretch, scale = whole ? Math.min(1, stretch) : 1
+              let at = whole ? (across - total * depth - gaps) / 2 : 0
+              line = 0
+              const edge = (along - along * scale) / 2
+              let x = edge
+              const frames = []
+              for (let i = 0; i < count; i++) {
+                if (placed[i] !== line) { at += thick[line] * depth + gap; line = placed[i]; x = edge }
+                const length = thick[line] * (columns ? 1 / ratios[i] : ratios[i]) * scale
+                frames[i] = columns ? [at, x, thick[line] * depth, length] : [x, at, length, thick[line] * depth]
+                x += length + gap
+              }
+              best = { frames, stretch, whole, columns, lines }
+            }
+          }
+          return Object.assign({ cost: lowest + (most - count) * 0.09, count }, best)
+        }
+        const show = () => {
+          const count = +live.querySelector('[name=count]').value, slider = live.querySelector('[name=tall]')
+          slider.max = count
+          const tall = Math.min(+slider.value, count), ratios = []
+          for (let i = 0; i < count; i++) ratios.push(i < tall ? 2 / 3 : 1.5)
+          const least = Math.min(count, 5), tried = []
+          for (let n = count; n >= 1; n--) if (n >= least || tried.every(t => t.cost >= unfilled)) tried.push(arrange(ratios.slice(0, n), 338, 334, 2))
+          const best = tried.reduce((a, b) => b.cost < a.cost ? b : a)
+          svg.innerHTML = best.frames.map((f, i) => '<rect class="' + (ratios[i] < 1 ? 'tall' : 'wide') + '" x="' + f[0].toFixed(1) + '" y="' + f[1].toFixed(1) + '" width="' + f[2].toFixed(1) + '" height="' + f[3].toFixed(1) + '"/>').join('')
+          const lost = Math.round((1 - Math.min(best.stretch, 1 / best.stretch)) * 100)
+          const side = best.stretch > 1 === best.columns ? 'height' : 'width'
+          say('count').textContent = count
+          say('tall').textContent = tall
+          say('shown').textContent = best.count + ' of ' + count
+          say('lines').textContent = best.count === 1 ? 'alone' : 'in ' + best.lines + (best.columns ? ' columns' : ' rows')
+          say('crop').textContent = best.whole ? 'not at all: no arrangement fills the picture, so the photos are whole on grey' : lost === 0 ? 'under 1%' : 'each photo loses ' + lost + '% of its ' + side
+        }
+        live.hidden = false
+        figure.querySelector('table').hidden = true
+        live.addEventListener('input', show)
+        show()
+      }
+    </script>
+  </figure>
+
+  <h2 id="what-if-the-drives-unplugged">What if the drive’s unplugged?</h2>
+  <p>You can see a project on the wall without opening it. While it’s open we make a single JPEG for it, 338 by 334 points at twice that in pixels. Older projects don’t have one, so while the wall is up we read those projects in the background, one at a time.</p>
+  <figure class="code" data-file="Sources/Grain/ProjectPicture.swift" data-lines="186-189" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Grain/ProjectPicture.swift#L186-L189">Sources/Grain/ProjectPicture.swift</a> <span>Lines 186 to 189</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">let</span> thumbnails = best.0.map <b>{ found[$0]! }</b>
+</span><span class="l"><span class="k">let</span> names = <b class="w">thumbnails.map(\.name).joined(separator: <b><span class="s">"\n"</span>)</b></b>
+</span><span class="l"><mark><span class="k">let</span> key = <span class="t">String</span>(<span class="t">PreviewKey</span>.hex(<span class="t">SHA256</span>.hash(data: <span class="t">Data</span>(names.utf8))).prefix(<span class="n">32</span>))</mark>
+</span><span class="l"><span class="k">return</span> <span class="k">try</span> <span class="t">ProjectPicture</span>(key: key, jpeg: key <b>==</b> known ? <span class="k">nil</span> : jpeg(<span class="t">ProjectPicture</span>.draw(thumbnails, best.1.frames), quality: <span class="n">0.88</span>))</span></code></pre>
+<figcaption>The picture’s key is a hash of the names of the thumbnail files it was drawn from.</figcaption>
+  </figure>
+  <p>We only need the thumbnails flowstate has already saved, so the drive with the RAWs can stay on the shelf. If we pick the same photos with the same edits we get the same key and skip both drawing and writing the JPEG.</p>
+  <p>In review we spotted a possible crash. Grid can replace a thumbnail. What if we chose the only photo in a project and the thumbnail disappeared before we could measure it? We’d pass an empty list to code that asserted it had at least one photo. We didn’t see it crash. Reading each thumbnail once and holding on to it until we’ve finished drawing closes that gap.</p>
+
+  <h2 id="what-if-you-reject-the-last-photo">What if you reject the last photo?</h2>
+  <p>With one photo the same search still works. A 3:2 photo can lose about a third of its width and stay within the 65% rule. A panorama that can’t fill the tile goes on grey.</p>
+  <figure class="code" data-file="Sources/Flowstate/Wall.swift" data-lines="169-175" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/Wall.swift#L169-L175">Sources/Flowstate/Wall.swift</a> <span>Lines 169 to 175</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="t">ZStack</span> {
+</span><span class="l" style="--in:4">    <span class="t">Color</span>(white: <span class="n">30</span> / <span class="n">255</span>)
+</span><span class="l" style="--in:4">    <span class="k">if</span> <span class="k">let</span> picture { <span class="t">Image</span>(decorative: picture, scale: <span class="n">2</span>).resizable() }
+</span><span class="l" style="--in:4"><mark>    <span class="k">else</span> <span class="k">if</span> <b>record.summary?.photos</b> <b>==</b> <span class="n">0</span> <b>{ <span class="t">Text</span>(<span class="s">"No photos yet"</span>) }</b></mark>
+</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Without a picture of a project that was read, there's nothing to show, as with only rejects.</i>
+</span><span class="l" style="--in:4"><mark>    <span class="k">else</span> <span class="k">if</span> record.summary <b>==</b> <span class="k">nil</span> <b class="w">{ <b><span class="t">Text</span>(<span class="s">"Preview unavailable"</span>)</b> }</b></mark>
+</span><span class="l"><b>}.frame(width:</b> layout.picture_width, height: layout.picture_height)</span></code></pre>
+<figcaption>Three states without a picture, and only two of them have words.</figcaption>
+  </figure>
+  <p>Reject that photo and we have to delete the JPEG. Otherwise the one photo you rejected would be the only one you saw on the wall.</p>
+  <p>In the drawing we labelled an empty tile “Preview unavailable”. We use that now when we haven’t read the project yet. An empty project says “No photos yet”. If you’ve rejected everything the project still has photos. You get a grey tile with the name and counts.</p>
+  <aside>
+    <p><strong>Since then</strong> 0.9.0, 29 December. The wall got equal margins and two lines of text under each picture where 0.7.0 had three. The code on this page is 0.7.0’s.</p>
+  </aside>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/five-stars-a-flag-and-a-number/" rel="prev"><span>Previous</span> <strong>Five stars, a flag and a number walk into a filmstrip</strong></a>
+      <a class="next" href="/blog/only-the-order-changed/" rel="next"><span>Next</span> <strong>Nothing got faster, only the order changed</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

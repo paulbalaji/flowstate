@@ -137,7 +137,7 @@ These come from full window captures of 0.9.0 with the window’s own buttons, a
 | `export-row` | The same Export | 3024 × 1260 at (0, 0) |
 | `wall` | Nine projects, named after the samples | None. 2160 wide. Phone 1090 × 680 at (0, 0) of the narrow capture |
 | `wall-two` | Two projects | 1700 × 926 at (0, 64) of the 2560 capture |
-| `top-081`, `top-090` | Library in 0.8.1 and 0.9.0, both 1320 points wide. For 0.8.1, give the capture tool a titled window called flowstate and draw the view around its content | 2640 × 330 at (0, 0). Phone 1080 × 330 at (1560, 0) |
+| `top-081`, `top-090` | Library in 0.8.1 and 0.9.0, both 1320 points wide. For 0.8.1, give the capture tool a titled window called flowstate and draw the view around its content | 2640 × 330 at (0, 0) |
 
 The files ending in `-sketch.svg` are drawings. Say so under any picture of something that isn’t in the app yet.
 
@@ -206,12 +206,15 @@ A page for a feature or a plan goes in `website/features/NAME/` and keeps that a
 
 At a release:
 
-1. Write the post under `website/blog/` (for example `0-7-0/`), with `article:published_time` set to when the release went out, and add it to `website/blog/index.html`. Say what changed for someone editing photos and what to know before updating. Link to the feature pages. Leave the full list to the changelog. Use the version followed by “Release Notes”, with one `<p class="line">` below it that names the two or three biggest things, and the blog list repeats both.
+1. Write the post under `website/blog/` (for example `0-7-0/`), with `article:published_time` set to when the release should go out. Say what changed for someone editing photos and what to know before updating. Link to the feature pages. Leave the full list to the changelog. Use the version followed by “Release Notes”, with one `<p class="line">` below it that names the two or three biggest things.
 2. Move the version from Roadmap to Releases. The newest comes first and has the `released` class. Update it on the home page and under Install, and keep `id="next"` on the first upcoming release.
 3. Change **Planned for** to **Since** on the pages of the features it adds.
+4. Once the release is out, set `article:published_time` to its `publishedAt` on GitHub (`gh release view vX.Y.Z --json publishedAt`), in the commit that adds the stories of the release. They are sorted around that time. If the day changes, change it in the post and under Releases too.
+
+A story goes in `website/blog/NAME/`. It has a `<title>` of at most 70 characters, a description of at most 110 that also stands below the headline, `article:published_time` for the work it describes, `article:modified_time` for the day it went online, a topic in `article:section`, its release in `article:tag` and at least one figure. No two posts share a minute. Blog lists only stories, newest first. Release notes are listed under Releases, and the feed has both. [stories.py](../Scripts/stories.py) adds the headline, the list under Blog, the links between stories and everything drawn from a table: charts, bytes and the links of code. Edit the text between `<!-- story -->` and `<!-- /story -->`, and never what stands between `<!-- drawn -->` and `<!-- /drawn -->`. `story.js` makes the figures playable, and each has to say the same without it. A code figure links to a full commit on main, so its lines stay where they are. `website.py` colours it by the ending of its file or by `data-language`, with [code_colours.py](../Scripts/code_colours.py). The colours are variables on `.story pre` in `style.css`.
 
 Preview with `python3 -m http.server 8080 --directory website --bind 127.0.0.1`. The Cloudflare Worker configuration lives in `wrangler.jsonc`. Check the upload with `npx --yes wrangler@4.177.0 deploy --dry-run`. An authorised maintainer can publish the same directory by omitting `--dry-run`. The old address redirects here with the Worker in `website-redirect/`, published the same way with `--config website-redirect/wrangler.jsonc`.
 
 ## Link preview
 
-Each page has its own `preview.jpg`, 1200 × 630, which chats show for a link. `Scripts/link_previews.py` draws it from the title, the state of a plan and the first picture on the page, using [link-preview.html](link-preview.html). Put `data-card="50% 20% 1.5"` on another picture to use that one instead, with its position and zoom, or `data-card="none"` for a card with just the title. A drawing named `preview.svg` beside the page comes first. The pictures and their credits are the ones listed above.
+Each page has its own `preview.jpg`, 1200 × 630, which chats show for a link. `Scripts/link_previews.py` draws it from the title, the state of a plan and the first picture on the page, using [link-preview.html](link-preview.html). Put `data-card="50% 20% 1.5"` on another picture to use that one instead, with its position and zoom, or `data-card="none"` for a card with just the title. A drawing named `preview.svg` beside the page comes first. The pictures and their credits are the ones listed above. A story puts `data-card` on one picture, drawing or chart. It uses [story-preview.html](story-preview.html) and gets `small.jpg` for the list as well.

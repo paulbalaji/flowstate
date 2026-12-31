@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A retry queue that keeps the edit but not what happened since will write an old value over a new one.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-29T06:22:00Z">
+  <meta property="article:modified_time" content="2026-12-31T13:13:00Z">
+  <meta property="article:section" content="Files and safety">
+  <meta property="article:tag" content="0.9.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/quit-brought-back-the-old-crop/">
+  <meta property="og:title" content="Quit brought back the old crop · flowstate">
+  <meta property="og:description" content="A retry queue that keeps the edit but not what happened since will write an old value over a new one.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/quit-brought-back-the-old-crop/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Quit brought back the old crop, Files. A retry queue that keeps the edit but not what happened since will write an old value over a new one. A crop turned by 9 degrees, and by 4 degrees after quitting">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A retry queue that keeps the edit but not what happened since will write an old value over a new one.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Quit brought back the old crop · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/quit-brought-back-the-old-crop/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-29T06:22:00Z">29 December 2026</time>, after <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#wed-already-agreed-to-quit">We’d already agreed to quit</a></li>
+            <li><a href="#whats-left-to-save-if-you-keep-the-app-open">What’s left to save if you keep the app open?</a></li>
+            <li><a href="#two-successful-saves-in-the-wrong-order">Two successful saves in the wrong order</a></li>
+            <li><a href="#which-photo-was-the-edit-for">Which photo was the edit for?</a></li>
+            <li><a href="#what-survives-reopening-the-project">What survives reopening the project</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Quit brought back the old crop</h1>
+        <p class="line">A retry queue that keeps the edit but not what happened since will write an old value over a new one.</p>
+      </div>
+      <!-- story -->
+<p>We saved a 9° crop, asked the app to quit and read the project back. The angle was 4°. Our fix for losing edits on Quit had worked. It had saved the earlier crop over the one we’d just made.</p>
+<p>We caught this in testing. Both fixes went into 0.9.0, so the version that brought back the old crop never shipped.</p>
+<p>flowstate stores edits in a SQLite database in the project folder. While Crop is open, we keep the angle and frame as a pending edit. Closing the tool or leaving the photo triggers a save.</p>
+
+  <h2 id="wed-already-agreed-to-quit">We’d already agreed to quit</h2>
+  <figure class="code" data-file="Sources/Flowstate/Projects.swift" data-lines="62-65" data-commit="037ce20bb234c1cc337fa7417d8dbdcc886977f5">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/037ce20bb234c1cc337fa7417d8dbdcc886977f5/Sources/Flowstate/Projects.swift#L62-L65">Sources/Flowstate/Projects.swift</a> <span>Lines 62 to 65</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><span class="k">@objc</span></b> <span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">willTerminate</span>(_ notification: <span class="t">Notification</span>)</b> {
+</span><span class="l" style="--in:4">    <b><i>//</i></b><i> A number typed without Return counts too, even if another app is in front.</i>
+</span><span class="l" style="--in:4">    <span class="k">if</span> <span class="k">let</span> entry = <b>library?.keyboard.entry</b> { entry.window?.makeFirstResponder(<span class="k">nil</span>) }
+</span><span class="l" style="--in:4"><mark>    _ = <b>library?.keepEverything()</b></mark></span></code></pre>
+<figcaption>Before any fix. The marked line saves what’s pending and throws the answer away.</figcaption>
+  </figure>
+<p>AppKit <a href="https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/AppArchitecture/Tasks/GracefulAppTermination.html">asks the delegate</a> whether to quit in <code>applicationShouldTerminate(_:)</code>. We can cancel there or ask for more time. We were saving later, in the handler for <code>NSApplication.willTerminateNotification</code>. By then the app had already agreed to quit, and we discarded the return value of <code>keepEverything()</code>.</p>
+<p>We made a test project unwritable three ways. We set its folder to read-only with <code>chmod</code>, moved the folder away or started a <a href="https://www.sqlite.org/lang_transaction.html">write transaction</a> on a second SQLite connection with <code>BEGIN IMMEDIATE</code>. For each fault we tried quitting with a pending crop, a slider still held down, a brush stroke on a mask and a number typed without pressing Return. The app allowed Quit in all 12 cases.</p>
+
+  <h2 id="whats-left-to-save-if-you-keep-the-app-open">What’s left to save if you keep the app open?</h2>
+  <figure class="code" data-file="Sources/Flowstate/Quitting.swift" data-lines="65-82" data-commit="cc51600f86ba62b792cce804dbbefe881efa8979">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/cc51600f86ba62b792cce804dbbefe881efa8979/Sources/Flowstate/Quitting.swift#L65-L82">Sources/Flowstate/Quitting.swift</a> <span>Lines 65 to 82</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">guard</span> <span class="k">let</span> job = library.job, <span class="k">let</span> work = library.unfinished, work.left &gt; <span class="n">0</span> <span class="k">else</span> {
+</span><span class="l" style="--in:4">    <span class="k">defer</span> { pending = <span class="k">nil</span> }
+</span><span class="l" style="--in:4"><mark>    <span class="k">return</span> save(library) ? .terminateNow : .terminateCancel</mark>
+</span><span class="l">}
+</span><span class="l">…
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b><span class="f">save</span>(_ library: <span class="t">Library</span>)</b> <b>-&gt;</b> <span class="t">Bool</span> {
+</span><span class="l" style="--in:4">    <span class="k">if</span> library.keepEverything() <b>{ <span class="k">return</span> <span class="k">true</span> }</b></span></code></pre>
+<figcaption>The save moves into <code>applicationShouldTerminate</code>, where a failure can still cancel.</figcaption>
+  </figure>
+<p>If <code>keepEverything()</code> fails, flowstate now shows “Couldn’t save the project”. Return chooses Keep Open. The other button is Quit Without Saving.</p>
+<p>For Keep Open to help, we need to hang on to the edit. We already queued pending crops when you left a photo, but <code>leftCrops.removeFirst()</code> took the crop out before we knew whether we’d saved it. A failed save lost the entry.</p>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="311-340" data-commit="dde29f7f4af68d251426e4e7e4ea2d052b80f70a">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dde29f7f4af68d251426e4e7e4ea2d052b80f70a/Sources/Flowstate/Library.swift#L311-L340">Sources/Flowstate/Library.swift</a> <span>Lines 311 to 340</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>///</i></b><i> Crops of photos that were left a moment ago.</i>
+</span><span class="l"><b><span class="k">@ObservationIgnored</span></b> <span class="k">private</span> <span class="k">var</span> leftCrops = <b class="w">[(edits: <span class="t">Edits</span>, photo: <span class="t">Photo</span>.<span class="t">ID</span>)]()</b>
+</span><span class="l">…
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">saveLeftCrops</span>() <b>-&gt;</b> <span class="t">Bool</span> {
+</span><span class="l" style="--in:4">    <span class="k">while</span> !leftCrops.isEmpty {
+</span><span class="l" style="--in:8">        <span class="k">let</span> crop = leftCrops[<span class="n">0</span>]
+</span><span class="l" style="--in:8">        <span class="k">guard</span> <b class="w">save(crop.edits, to: crop.photo)</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">false</span> }</b>
+</span><span class="l" style="--in:8">        leftCrops.removeFirst()
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="k">true</span>
+</span><span class="l">}
+</span><span class="l">…
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">save</span>(_ pending: <span class="t">Edits</span>, to id: <span class="t">Photo</span>.<span class="t">ID</span>) <b>-&gt;</b> <span class="t">Bool</span> {
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> photo = <b class="w">photos.first(where: <b>{ $0.id == id })</b></b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">true</span> }</b>
+</span><span class="l" style="--in:4"><mark>    <span class="k">var</span> updated = photo.edits</mark>
+</span><span class="l" style="--in:4"><mark>    updated.apply(pending, groups: [.crop])</mark>
+</span><span class="l" style="--in:4">    <span class="k">guard</span> updated <b>!=</b> photo.edits <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">true</span> }</b>
+</span><span class="l" style="--in:4">    commitGesture(photo, updated)
+</span><span class="l" style="--in:4">    <span class="k">return</span> error == <span class="k">nil</span>
+</span><span class="l">}</span></code></pre>
+<figcaption>The queue after the first fix. An entry now stays until its save has worked.</figcaption>
+  </figure>
+<p>All 12 tests passed. We also tried switching collections with the project unwritable, then restoring write access and quitting. When we read the project back the crop was there.</p>
+
+  <h2 id="two-successful-saves-in-the-wrong-order">Two successful saves in the wrong order</h2>
+<p>What if you go back to the same photo and crop it again before quitting?</p>
+  <figure class="walk">
+    <ol>
+      <li>
+        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 0°, queue empty, on disk 0°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box" x="1" y="22" width="100" height="60"/><path class="wire" d="M15 52H87" transform="rotate(0 51 52)"/><text x="51" y="102" text-anchor="middle">0°</text><rect class="box" x="120" y="22" width="100" height="60"/><text class="dim" x="170" y="58" text-anchor="middle">empty</text><rect class="box" x="239" y="22" width="100" height="60"/><path class="wire" d="M253 52H325" transform="rotate(0 289 52)"/><text x="289" y="102" text-anchor="middle">0°</text></svg>
+        <p><strong>Turn the photo by 4° in Crop.</strong> While the tool is open the crop is only pending. The photo’s record and the project still say 0°.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 0°, queue holds 4°, on disk 0°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box" x="1" y="22" width="100" height="60"/><path class="wire" d="M15 52H87" transform="rotate(0 51 52)"/><text x="51" y="102" text-anchor="middle">0°</text><rect class="box on" x="120" y="22" width="100" height="60"/><text class="head" x="170" y="58" text-anchor="middle">4°</text><rect class="box" x="239" y="22" width="100" height="60"/><path class="wire" d="M253 52H325" transform="rotate(0 289 52)"/><text x="289" y="102" text-anchor="middle">0°</text></svg>
+        <p><strong>The project folder becomes read-only, and you click another collection.</strong> Leaving the photo queues the crop and tries to save it. The save fails and the 4° stays in the queue.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 0°, queue holds 4°, on disk 0°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box" x="1" y="22" width="100" height="60"/><path class="wire" d="M15 52H87" transform="rotate(0 51 52)"/><text x="51" y="102" text-anchor="middle">0°</text><rect class="box" x="120" y="22" width="100" height="60"/><text class="head" x="170" y="58" text-anchor="middle">4°</text><rect class="box" x="239" y="22" width="100" height="60"/><path class="wire" d="M253 52H325" transform="rotate(0 289 52)"/><text x="289" y="102" text-anchor="middle">0°</text></svg>
+        <p><strong>The folder is writable again. You dismiss the message and go back to the photo.</strong> Returning to the photo doesn’t retry the queued crop.</p>
+      </li>
+      <li>
+        <svg viewBox="0 0 340 110" role="img" aria-label="In memory 9°, queue holds 4°, on disk 9°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box on" x="1" y="22" width="100" height="60"/><path class="wire on" d="M15 52H87" transform="rotate(-9 51 52)"/><text x="51" y="102" text-anchor="middle">9°</text><rect class="box" x="120" y="22" width="100" height="60"/><text class="head" x="170" y="58" text-anchor="middle">4°</text><rect class="box on" x="239" y="22" width="100" height="60"/><path class="wire on" d="M253 52H325" transform="rotate(-9 289 52)"/><text x="289" y="102" text-anchor="middle">9°</text></svg>
+        <p><strong>Set the angle to 9° and close Crop.</strong> This save goes straight to the project and works. It never passes through the queue, so the 4° stays where it is.</p>
+      </li>
+      <li>
+        <svg data-card viewBox="0 0 340 110" role="img" aria-label="In memory 4°, queue empty, on disk 4°"><text class="dim" x="1" y="12">In memory</text><text class="dim" x="120" y="12">Queue</text><text class="dim" x="239" y="12">On disk</text><rect class="box on" x="1" y="22" width="100" height="60"/><path class="wire on" d="M15 52H87" transform="rotate(-4 51 52)"/><text x="51" y="102" text-anchor="middle">4°</text><rect class="box on" x="120" y="22" width="100" height="60"/><text class="dim" x="170" y="58" text-anchor="middle">empty</text><rect class="box on" x="239" y="22" width="100" height="60"/><path class="wire on" d="M253 52H325" transform="rotate(-4 289 52)"/><text x="289" y="102" text-anchor="middle">4°</text></svg>
+        <p><strong>Quit.</strong> The queue replays. 4° isn’t what the photo has now, so it’s written. The save succeeds, the queue is empty, and Quit goes ahead without a question.</p>
+      </li>
+    </ol>
+    <figcaption>A drawing of the three places a crop angle lives, in the build with only the first fix. The line is the horizon. Red is what the step changed.</figcaption>
+  </figure>
+<p>We’d asked <code>save</code> the wrong question. It applies the queued crop to the current edits and checks whether that changes anything. Of course 4° differs from 9°. It differs from the original 0° too, and the queue can’t tell which save came last.</p>
+
+<p>We’d gone too far the other way with failed slider drags, typed numbers and brush strokes. Try Again required the same active photo, edits, selection and Auto Sync setting. We typed 2 into Exposure and switched collections with the folder read-only. Even after we restored write access, the change of selection alone ruled out a retry.</p>
+
+  <h2 id="which-photo-was-the-edit-for">Which photo was the edit for?</h2>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="348-357" data-commit="9d74e1b730f96bb566e2230c16032630c2327021">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/9d74e1b730f96bb566e2230c16032630c2327021/Sources/Flowstate/Library.swift#L348-L357">Sources/Flowstate/Library.swift</a> <span>Lines 348 to 357</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Keep the actual edits for each photo, including Auto Sync recipients.</i>
+</span><span class="l"><b><i>//</i></b><i> A retry must not depend on the current collection, selection or tool.</i>
+</span><span class="l"><b><span class="k">@ObservationIgnored</span></b> <span class="k">private</span> <span class="k">var</span> savingGesture = <span class="k">false</span>
+</span><span class="l"><mark><span class="k">private</span> <span class="k">var</span> waitingEdits = <b>[<span class="t">Photo</span>.<span class="t">ID</span>: <span class="t">Edits</span>]()</b></mark>
+</span><span class="l"><span class="k">var</span> canRetryGesture: <span class="t">Bool</span> <b>{ !waitingEdits.isEmpty }</b>
+</span><span class="l">
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">supersedeWaitingEdit</span>(on id: <span class="t">Photo</span>.<span class="t">ID</span>)</b> {
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <b>!waitingEdits.isEmpty,</b> <b class="w">waitingEdits.removeValue(forKey: id)</b> <b>!=</b> <span class="k">nil</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4">    <span class="k">if</span> waitingEdits.isEmpty <b>{ error = <span class="k">nil</span> }</b>
+</span><span class="l">}</span></code></pre>
+<figcaption>Both retries replaced by one dictionary.</figcaption>
+  </figure>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1940-1966" data-commit="9d74e1b730f96bb566e2230c16032630c2327021">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/9d74e1b730f96bb566e2230c16032630c2327021/Sources/Flowstate/Library.swift#L1940-L1966">Sources/Flowstate/Library.swift</a> <span>Lines 1940 to 1966</span></p><!-- /drawn -->
+<pre><code><span class="l" style="--in:8">        <b><i>//</i></b><i> The new save wins, including Undo, even on a photo that is no longer visible.</i>
+</span><span class="l" style="--in:8"><mark>        <span class="k">if</span> photos[i].edits <b>!=</b> p.edits { <b class="w">supersedeWaitingEdit(on: p.id)</b> }</mark>
+</span><span class="l">…
+</span><span class="l" style="--in:4">    <span class="k">if</span> savingGesture {
+</span><span class="l" style="--in:8">        <span class="k">for</span> photo <span class="k">in</span> changed { waitingEdits[photo.id] = photo.edits }
+</span><span class="l" style="--in:4">    }</span></code></pre>
+<figcaption>Two places in the function every save goes through: where it has worked, and in its <code>catch</code>.</figcaption>
+  </figure>
+<p>We now keep one complete set of <code>Edits</code> per affected photo, including each photo edited through Auto Sync. A second failed edit replaces the first for that photo. We retry by ID, so you can change collections or select something else.</p>
+<p>When a save changes a photo’s edits, we remove any waiting entry for that photo. Undo goes through the same save function as Paste and Reset. A new crop step clears the old entry even before the new crop reaches disk.</p>
+<p>The <code>catch</code> records failed edits from controls only when <code>savingGesture</code> is set. A crop left behind when you change photos goes straight into the dictionary. A failed Undo doesn’t add another retry.</p>
+
+  <figure class="own" id="replay">
+    <style>
+      #replay fieldset { min-width: 0; margin: 0 0 var(--step); padding: 0; border: 0 }
+      #replay legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding: 0; color: var(--bright); font-weight: 600 }
+      #replay label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
+      #replay input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #b8b8b8 }
+      #replay label:has(:checked) { color: var(--bright) }
+      #replay dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 8rem; align-content: start }
+      #replay dt { color: var(--bright) }
+      #replay dd { margin: 0 }
+      #replay dd.bad { color: var(--red) }
+      #replay table { width: 100%; border-collapse: collapse; font-size: .875rem }
+      #replay :is(th, td) { padding: .5rem .75rem .5rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); font-weight: 400 }
+      #replay thead th { border-top: 0; color: var(--bright); font-weight: 600 }
+      #replay [hidden] { display: none }
+    </style>
+    <div hidden>
+      <fieldset>
+        <legend>A crop of 4° failed to save. The folder is writable again. Then you</legend>
+        <label><input type="radio" name="replay-next" value="retry" checked>quit</label>
+        <label><input type="radio" name="replay-next" value="replace">set the angle to 9°, close Crop, quit</label>
+        <label><input type="radio" name="replay-next" value="undo">set the angle to 9°, close Crop, Undo, quit</label>
+      </fieldset>
+      <fieldset>
+        <legend>In the build with</legend>
+        <label><input type="radio" name="replay-build" value="queue" checked>the first fix</label>
+        <label><input type="radio" name="replay-build" value="waiting">both fixes</label>
+      </fieldset>
+      <dl role="status">
+        <dt>Intended angle</dt><dd data-out="want"></dd>
+        <dt>On disk after Quit</dt><dd data-out="disk"></dd>
+        <dt>Run in the app</dt><dd data-out="ran"></dd>
+      </dl>
+    </div>
+    <table>
+      <thead><tr><th>After the failed 4°</th><th>Intended angle</th><th>First fix</th><th>Both fixes</th></tr></thead>
+      <tbody>
+        <tr><td>Quit</td><td>4°</td><td>4°</td><td>4°</td></tr>
+        <tr><td>9°, close Crop, quit</td><td>9°</td><td>4°</td><td>9°</td></tr>
+        <tr><td>9°, close Crop, Undo, quit</td><td>0°</td><td>4°, not run</td><td>0°</td></tr>
+      </tbody>
+    </table>
+    <figcaption>This model tracks one angle through the two retry paths. The three endings are the ones our test walks through. The app itself ran five of the six combinations. Undo with only the first fix wasn’t run, so that answer comes from the code alone.</figcaption>
+    <script>
+      {
+        const figure = document.getElementById('replay'), live = figure.querySelector('div')
+        const say = name => figure.querySelector('[data-out=' + name + ']')
+        const run = (next, build) => {
+          let photo = 0, disk = 0, writable = true, queue = [], waiting = null
+          // Every save ends here. With both fixes, one that works clears the waiting edit.
+          const save = angle => {
+            if (!writable) return false
+            if (angle !== photo && build === 'waiting') waiting = null
+            photo = disk = angle
+            return true
+          }
+          const replay = () => {
+            if (build === 'queue') while (queue.length) {
+              if (queue[0] !== photo && !save(queue[0])) return false   // lay it over the photo as it is now
+              queue.shift()
+            } else if (waiting !== null && !save(waiting)) return false
+            return true
+          }
+          // The crop of 4° is left while the folder is read-only.
+          writable = false
+          if (build === 'queue') { queue.push(4); replay() } else if (!save(4)) waiting = 4
+          writable = true
+          if (next !== 'retry') {
+            if (build === 'waiting') waiting = null   // new crop step
+            save(9)
+          }
+          if (next === 'undo') save(0)
+          replay()   // Quit
+          return disk
+        }
+        const show = () => {
+          const next = live.querySelector('[name=replay-next]:checked').value, build = live.querySelector('[name=replay-build]:checked').value
+          const want = { retry: 4, replace: 9, undo: 0 }[next], disk = run(next, build)
+          say('want').textContent = want + '°'
+          say('disk').textContent = disk + '°' + (disk === want ? '' : ', the older crop')
+          say('disk').className = disk === want ? '' : 'bad'
+          say('ran').textContent = next === 'undo' && build === 'queue' ? 'No. This is what the code does' : 'Yes, with this result'
+        }
+        live.hidden = false
+        figure.querySelector('table').hidden = true
+        live.addEventListener('change', show)
+        show()
+      }
+    </script>
+  </figure>
+
+  <h2 id="what-survives-reopening-the-project">What survives reopening the project</h2>
+<p>The collection switch test now reloads the project after each of three endings. Quit immediately and we expect 4°. Save a new angle and we expect 9°. Undo that save before quitting and we expect the original uncropped photo. The 12 failure cases still pass. Quitting with a writable project must leave the dialogue closed.</p>
+<p>We simulated storage failures on one Mac. We didn’t pull a drive, log out or shut down. Waiting edits are still in memory, so we expect to lose them if the process dies while the project is unwritable.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/we-asked-the-keyboard-too-late/" rel="prev"><span>Previous</span> <strong>We asked the keyboard too late</strong></a>
+      <a class="next" href="/blog/we-forgot-their-speed/" rel="next"><span>Next</span> <strong>We checked the memory of small Macs and forgot their speed</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

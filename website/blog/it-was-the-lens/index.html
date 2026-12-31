@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="After five attempts at X-Trans reconstruction we measured the blue shift before it ran.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-31T06:52:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.13.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/it-was-the-lens/">
+  <meta property="og:title" content="The blue fringe was already in the Fujifilm RAW · flowstate">
+  <meta property="og:description" content="After five attempts at X-Trans reconstruction we measured the blue shift before it ran.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/it-was-the-lens/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The blue fringe was already in the Fujifilm RAW, Colour. After five attempts at X-Trans reconstruction we measured the blue shift before it ran. White strokes with one colour plane shifted to the side">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="After five attempts at X-Trans reconstruction we measured the blue shift before it ran.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>The blue fringe was already in the Fujifilm RAW · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/it-was-the-lens/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-31T06:52:00Z">31 December 2026</time>, after <a href="/blog/0-13-0/">0.13.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#why-did-we-keep-changing-the-reconstruction">Why did we keep changing the reconstruction?</a></li>
+            <li><a href="#how-far-apart-are-the-colours-in-the-raw">How far apart are the colours in the RAW?</a></li>
+            <li><a href="#can-we-just-move-the-finished-colours-back">Can we just move the finished colours back?</a></li>
+            <li><a href="#how-much-of-the-shift-did-we-remove">How much of the shift did we remove?</a></li>
+            <li><a href="#where-lightroom-is-still-ahead">Where Lightroom is still ahead</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>The blue fringe was already in the Fujifilm RAW</h1>
+        <p class="line">After five attempts at X-Trans reconstruction we measured the blue shift before it ran.</p>
+      </div>
+      <!-- story -->
+<p>We spent a day changing our colour reconstruction before we tried measuring the shift in blue without running it. On a sign in a Fujifilm X-T3 RAW, the blue samples were already 1.81 px to one side of the green ones.</p>
+<p>We were trying to get rid of coloured edges on small print. We kept four changes to the way we reconstruct colour and threw out a fifth attempt. Three times we’d written down that we hadn’t tried correcting for the lens.</p>
+<p>That correction was in by 0.13.0, the first release to open Fujifilm RAFs. To show you the difference we later switched it off for one of these two renders in 0.15.0.</p>
+<figure class="compare pixels" style="--across: 672">
+  <div><p>Lens shift off</p><img data-card src="/blog/it-was-the-lens/small-print-shifted-200.png" width="1344" height="896" alt="White lettering on a dark packet with an orange rim on one side of every stroke and a blue rim on the other"></div>
+  <div><p>Lens shift on</p><img src="/blog/it-was-the-lens/small-print-aligned-200.png" width="1344" height="896" alt="The same lettering in plain white"></div>
+  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> Small print near the right edge of an X-T3 photo, 672 by 448 pixels of it, untouched import in flowstate 0.15.0, once with the shift from the lens data switched off. These aren’t two releases. Against green, blue lies 5.55 px off and red 4.20 px without it, and both 0.05 px with it. <cite>Photo: <a href="https://rawdb.dnglab.org/sets/Fujifilm/X-T3">RawDB</a>, CC0</cite></figcaption>
+</figure>
+<h2 id="why-did-we-keep-changing-the-reconstruction">Why did we keep changing the reconstruction?</h2>
+<p>On an X-Trans sensor we get one colour at each pixel and have to work out the other two. The pattern repeats every six pixels. Of the 36, 20 are green, 8 red and 8 blue. The red and blue samples are unevenly spaced.</p>
+<p>We estimate green everywhere first, then work out red and blue as differences from green. Get green wrong across the edge of a letter and you can put colour where there wasn’t any.</p>
+<p>And each time we tried something we had a number to show it worked. Look at the last row. Even the change we threw out improved the score on the pictures we’d made for the test.</p>
+<figure class="table words">
+  <table>
+    <thead><tr><th>Attempt</th><th>What changed</th><th>Its number</th></tr></thead>
+    <tbody>
+      <tr><th>1</th><td>Three reconstructions compared, one kept</td><td>Colour error on 40 crops 1.37, against 1.88 and 2.17</td></tr>
+      <tr><th>2</th><td>False colour limited in fine detail</td><td>Fine colour variation on one crop 3.565 to 1.806</td></tr>
+      <tr><th>3</th><td>Two more passes over the green estimate</td><td>The same, down to 1.084</td></tr>
+      <tr><th>4</th><td>Green follows the direction of an edge</td><td>Error on known pictures put through the pattern 2.390 to 1.978</td></tr>
+      <tr><th>5</th><td>Two published methods and a mix of them, none kept</td><td>The mix 1.978 to 1.909, each alone 2.066 and 2.385</td></tr>
+    </tbody>
+  </table>
+  <figcaption>All on 29 December. Colour error is mean ΔE00. Attempts 1 to 4 are in the repository, the fifth was thrown away: the mix put more colour noise behind the letters.</figcaption>
+</figure>
+<p>The lettering comes up in our notes on the third attempt. So does the lens. By the fifth we’d written down how to tell the two explanations apart.</p>
+<h2 id="how-far-apart-are-the-colours-in-the-raw">How far apart are the colours in the RAW?</h2>
+<p>Take just the blue samples and smooth them. Divide by a smoothed copy of a mask that’s 1 where we have blue samples and zero everywhere else. Do the same for red and green. Now we have three soft pictures and none has borrowed a value from either of the others. How far do you have to move blue to line it up with green?</p>
+<p>On the sign we got 1.81 px across and 0.71 px down. To check the measurement we drew strokes with a known offset of 2.20 and 0.90 px and got back 2.13 and 0.91.</p>
+<figure class="own" id="lens">
+  <style>
+  #lens .lens-name { color: var(--bright); font-weight: 600 }
+  #lens fieldset { min-width: 0; margin: 0 0 1.25rem; padding: 0; border: 0 }
+  #lens input[type=range] { width: 100%; max-width: 30rem; min-height: 2.75rem; margin: 0 }
+  #lens .lens-pick { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem }
+  #lens .lens-pick label { position: relative; display: grid; place-items: center; min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--line); cursor: pointer }
+  #lens .lens-pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+  #lens .lens-pick label:has(:checked) { border-color: var(--bright); color: var(--bright) }
+  #lens .lens-pick label:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 3px }
+  #lens .lens-pics { display: grid; gap: 1rem }
+  #lens .lens-pics p { font-size: .875rem }
+  #lens img, #lens canvas { display: block; width: 100%; max-width: 36rem; height: auto; aspect-ratio: 96 / 60; margin-top: .375rem; image-rendering: pixelated }
+  #lens .lens-say { margin-top: 1rem; min-height: 3em; color: var(--bright) }
+  #lens figcaption { margin-top: 1rem }
+  </style>
+  <div class="lens-ask" hidden>
+    <fieldset aria-label="Shift from the lens"><p class="lens-name"><label for="lens-blue">Blue moved by the lens: <output>2.43</output> px</label></p><input id="lens-blue" type="range" min="0" max="4" step="0.01" value="2.43"></fieldset>
+    <fieldset aria-label="Before the colours are worked out"><p class="lens-name">Red and blue pixels</p><p class="lens-pick"><label><input type="radio" name="lens-early" value="0" checked>As recorded</label><label><input type="radio" name="lens-early" value="1">Moved back first</label></p></fieldset>
+  </div>
+  <div class="lens-pics">
+    <div><p class="lens-label">As recorded, blue moved 2.43 px. Measured on this picture: blue lies 2.49 px to the side of green, red −2.05 px.</p><img src="/blog/it-was-the-lens/planes-recorded.png" width="576" height="360" alt="Drawn white strokes with an orange rim on the left and a blue rim on the right"></div>
+    <div class="lens-second"><p>Moved back first. Measured on this picture: blue lies 0.07 px to the side of green, red 0.08 px.</p><img src="/blog/it-was-the-lens/planes-aligned.png" width="576" height="360" alt="The same strokes in white"></div>
+  </div>
+  <p class="lens-say" hidden></p>
+  <figcaption>Drawn strokes, not a photo, seen through a six by six filter pattern and shown with each colour smoothed over its own pixels: no reconstruction. Red is moved the other way in the proportion we measured. “Moved back first” runs the alignment from our code on the red and blue pixels. The page measures its own picture, and at a shift of zero that ruler still reads about 0.1 px.</figcaption>
+  <script>
+  {
+    // A made-up patch of small print, seen through the 6 x 6 filter pattern of our tests (testPattern in Zig/xtrans.zig).
+    const W = 96, H = 60
+    const colour = (x, y) => { const a = x % 6, b = Math.floor(y % 6); const cross = (b % 3 === 2) !== (a % 3 === 2); return cross ? ((a + b + (b % 3 === 2 ? 1 : 0)) % 2) * 2 : 1 }
+    // White strokes on black: three bars, a slanted stroke and a ring. Brightness 0.04 to 0.9.
+    const stroke = (px, py) => {
+      const seg = (ax, ay, bx, by) => { const vx = bx - ax, vy = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy))); return Math.hypot(px - ax - t * vx, py - ay - t * vy) }
+      const d = Math.min(seg(12, 10, 12, 50), seg(12, 10, 28, 10), seg(12, 30, 25, 30), seg(12, 50, 28, 50), seg(38, 50, 50, 10), Math.abs(Math.hypot(px - 74, py - 30) - 13))
+      return 0.02 + 0.88 * Math.max(0, Math.min(1, 3.2 - d))
+    }
+    const scene = (x, y, sx, sy) => { let sum = 0; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) sum += stroke(x + (i + 0.5) / 4 - sx, y + (j + 0.5) / 4 - sy); return sum / 16 }
+    // The lens puts red and blue beside green. shift[0] is red, shift[1] blue, in pixels.
+    const mosaic = shift => { const raw = new Float32Array(W * H)
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = colour(x, y), s = c === 1 ? [0, 0] : shift[c / 2]; raw[y * W + x] = scene(x, y, s[0], s[1]) }
+      return raw }
+    // aligned() of Zig/xtrans.zig at e6847b33: a weighted local plane through the same-coloured sites around where the sample belongs.
+    const aligned = (raw, x, y, shift) => {
+      const c = colour(x, y), original = raw[y * W + x]
+      if (c === 1) return original
+      const [sx, sy] = shift[c / 2]
+      if (sx === 0 && sy === 0) return original
+      const left = x + Math.floor(sx) - 2, top = y + Math.floor(sy) - 2
+      let s0 = 0, s1 = 0, s2 = 0, s3 = 0, xx = 0, xy = 0, yy = 0, zx = 0, zy = 0
+      for (let b = 0; b < 6; b++) { const v = top + b; if (v < 0 || v >= H) continue
+        for (let a = 0; a < 6; a++) { const u = left + a; if (u < 0 || u >= W || colour(u, v) !== c) continue
+          const rx = u - x - sx, ry = v - y - sy, d = rx * rx + ry * ry, weight = Math.exp(-0.45 * d) / (d + 0.0001), z = raw[v * W + u]
+          s0 += weight; s1 += weight * rx; s2 += weight * ry; s3 += weight * z
+          xx += weight * rx * rx; xy += weight * rx * ry; yy += weight * ry * ry; zx += weight * rx * z; zy += weight * ry * z } }
+      const det = xx * yy - xy * xy
+      if (det <= 0) return original
+      const a = (s1 * yy - s2 * xy) / det, b = (s2 * xx - s1 * xy) / det, den = s0 - a * s1 - b * s2
+      if (!(den > 0.01 * s0)) return original
+      return Math.max(0, Math.min(1, (s3 - a * zx - b * zy) / den))
+    }
+    const align = (raw, shift) => { const out = new Float32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) out[y * W + x] = aligned(raw, x, y, shift); return out }
+    // No reconstruction: each colour smoothed over its own sites only, divided by its smoothed mask.
+    const planes = raw => { const out = [0, 1, 2].map(() => new Float32Array(W * H))
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const sum = [0, 0, 0], mass = [0, 0, 0]
+        for (let j = -4; j <= 4; j++) { const v = y + j; if (v < 0 || v >= H) continue
+          for (let i = -4; i <= 4; i++) { const u = x + i; if (u < 0 || u >= W) continue
+            const c = colour(u, v), weight = Math.exp(-(i * i + j * j) / 3.38); sum[c] += weight * raw[v * W + u]; mass[c] += weight } }
+        for (let c = 0; c < 3; c++) out[c][y * W + x] = sum[c] / mass[c] }
+      return out }
+    // How far one plane lies from green: the shift that makes them agree best, to a hundredth of a pixel.
+    const offset = (plane, green) => {
+      const at = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j; return (plane[j * W + i] * (1 - fx) + plane[j * W + i + 1] * fx) * (1 - fy) + (plane[(j + 1) * W + i] * (1 - fx) + plane[(j + 1) * W + i + 1] * fx) * fy }
+      const cost = (dx, dy) => { let sum = 0; for (let y = 8; y < H - 8; y += 1) for (let x = 8; x < W - 8; x += 1) { const d = at(x + dx, y + dy) - green[y * W + x]; sum += d * d } return sum }
+      let best = [0, 0], step = 1
+      for (let pass = 0; pass < 3; pass++, step /= 10) { let low = Infinity, pick = best
+        for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) { const dx = best[0] + i * step, dy = best[1] + j * step; if (Math.abs(dx) > 6 || Math.abs(dy) > 6) continue; const c = cost(dx, dy); if (c < low) { low = c; pick = [dx, dy] } }
+        best = pick }
+      return best
+    }
+    // Blue as measured on the test photo's sign, red in the same proportion: (-2.093, -0.847) against (2.425, 0.956).
+    const lens = blue => [[-0.863 * blue, -0.863 * blue * 0.405], [blue, blue * 0.394]]
+    const fixed = n => (n < 0 ? '−' : '') + Math.abs(n).toFixed(2)
+    const run = (blue, early) => { const shift = lens(blue), raw = mosaic(shift), p = planes(early ? align(raw, shift) : raw)
+      const r = offset(p[0], p[1]), b = offset(p[2], p[1])
+      return { p, red: r[0], blue: b[0], want: shift[1][0],
+        say: `Measured on this picture: blue lies ${fixed(b[0])} px to the side of green, red ${fixed(r[0])} px.` } }
+    const level = v => Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2))
+    const figure = document.getElementById('lens')
+    figure.querySelector('.lens-second').remove()
+    figure.querySelector('.lens-ask').hidden = false
+    const slider = figure.querySelector('input[type=range]'), output = figure.querySelector('output'), say = figure.querySelector('.lens-say'), label = figure.querySelector('.lens-label')
+    say.hidden = false
+    say.setAttribute('role', 'status')
+    const canvas = document.createElement('canvas')
+    canvas.width = W; canvas.height = H
+    canvas.setAttribute('role', 'img')
+    canvas.setAttribute('aria-label', 'Drawn strokes with the colours as chosen above')
+    figure.querySelector('img').replaceWith(canvas)
+    let waiting = 0
+    const draw = () => {
+      const early = figure.querySelector('[name=lens-early]:checked').value === '1', result = run(Number(slider.value), early)
+      const context = canvas.getContext('2d'), image = context.createImageData(W, H)
+      for (let i = 0; i < W * H; i++) image.data.set([level(result.p[0][i]), level(result.p[1][i]), level(result.p[2][i]), 255], 4 * i)
+      context.putImageData(image, 0, 0)
+      label.textContent = early ? 'Each colour by itself, after moving red and blue back' : 'Each colour by itself, as recorded'
+      say.textContent = result.say
+    }
+    const soon = () => { output.textContent = Number(slider.value).toFixed(2); cancelAnimationFrame(waiting); waiting = requestAnimationFrame(draw) }
+    figure.querySelectorAll('input').forEach(input => input.addEventListener('input', soon))
+    draw()
+  }
+  </script>
+</figure>
+<p>That ruled out our reconstruction as the source of the whole shift. It also gave us something to check against the lens data. A lens can draw the blue image at a slightly different size from the green one. The further you go from the centre, the further apart the two edges get. That’s lateral chromatic aberration.</p>
+<p>In the RAF we had a table for it, tag 0xf00f in the block <a href="https://exiftool.sourceforge.net/TagNames/FujiFilm.html#RAFData">ExifTool calls RAFData</a>. It gives a factor each for red and blue at nine distances from the centre, evenly spaced in the square of the radius. Multiply the pixel’s offset from the centre by the factor and on the sign you’d expect blue to be out by 2.23 px across and 0.91 down.</p>
+<p>That’s more than the 1.81 we measured. How much of the correction should we apply? In that build we took 144 px tiles where the table predicted at least 1.5 px of movement and compared averages over six by six pixels so the colours shared a centre. For each colour we needed at least 32 usable tiles. We only scaled the correction if the middle half of the estimates agreed closely and lay on the same side of 1. The thresholds changed before 0.13.0.</p>
+<h2 id="can-we-just-move-the-finished-colours-back">Can we just move the finished colours back?</h2>
+<p>We tried. Blue on the sign ended up 1.75 px out the other way. On a wire loop we introduced a red shift of 0.76 px.</p>
+<p>On the strokes we’d drawn, aligning first left blue less than 0.01 px out. Aligning afterwards left it 0.90 px out on grey and 1.89 px on blue.</p>
+<p>By then we’ve already used a displaced blue sample to estimate green. Moving blue back won’t undo what we did to green. So we resampled red and blue on the mosaic before using either to reconstruct the other colours.</p>
+<figure class="code" data-file="Zig/xtrans.zig" data-lines="70-107" data-commit="e6847b33d613fadae249df5fc48bc820f054465c">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e6847b33d613fadae249df5fc48bc820f054465c/Zig/xtrans.zig#L70-L107">Zig/xtrans.zig</a> <span>Lines 70 to 107</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Compare </i><b><i>like-coloured</i></b><i> measurements before interpolating colour</i>
+</span><span class="l"><b><i>//</i></b><i> differences. A weighted local plane reproduces a ramp, even on</i>
+</span><span class="l"><b><i>//</i></b><i> the unevenly spaced red and blue sites. Close to a measured site</i>
+</span><span class="l"><i>// its own code dominates.</i>
+</span><span class="l"><span class="k">fn</span> <span class="f">aligned</span>(f: <span class="t">Frame</span>, x: <span class="t">usize</span>, y: <span class="t">usize</span>, lens: <b>*<span class="k">const</span></b> <span class="t">Lateral</span>) <span class="t">u16</span> {
+</span><span class="l" style="--in:4">    <span class="k">const</span> c = f.colour(x, y);
+</span><span class="l" style="--in:4">    <span class="k">const</span> original = <b>f.raw[y * f.width + x];</b>
+</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <b>(c == <span class="n">1</span>)</b> <span class="k">return</span> original;</mark>
+</span><span class="l">…
+</span><span class="l" style="--in:4">    <span class="k">const</span> sx = dx * delta;
+</span><span class="l" style="--in:4">    <span class="k">const</span> sy = dy * delta;
+</span><span class="l">…
+</span><span class="l" style="--in:12">            <span class="k">if</span> (u <b>&gt;=</b> f.width <span class="k">or</span> <b>f.colour(u, v)</b> <b>!=</b> c) <span class="k">continue</span>;
+</span><span class="l" style="--in:12">            <span class="k">const</span> rx = <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(u))</b></b> - <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(x))</b></b> - sx;
+</span><span class="l" style="--in:12">            <span class="k">const</span> ry = <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(v))</b></b> - <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(y))</b></b> - sy;
+</span><span class="l" style="--in:12">            <span class="k">const</span> d = rx * rx + ry * ry;
+</span><span class="l" style="--in:12"><mark>            <span class="k">const</span> weight = <b><span class="f">@exp</span>(-<span class="n">0.45</span> * d)</b> / <b>(d + <span class="n">0.0001</span>);</b></mark></span></code></pre>
+<figcaption>Green is never moved. A red or blue pixel looks at the pixels of its own colour in a six by six window around the place it should have been, <code>dx</code> and <code>dy</code> being its offset from the centre of the picture.</figcaption>
+</figure>
+<p>Why fit a plane through those samples? We tried weighting them by distance alone and couldn’t even reproduce a smooth ramp. The eight blue samples in every 36 pixels aren’t evenly spaced around the point we want. Fitting a plane lets us read the value at that point. If there’s already a sample almost exactly there it gets most of the weight, so a zero shift doesn’t blur the picture.</p>
+<h2 id="how-much-of-the-shift-did-we-remove">How much of the shift did we remove?</h2>
+<figure class="table">
+  <table>
+    <thead><tr><th>Patch in the X-T3 test photo</th><th>Red before</th><th>Red after</th><th>Blue before</th><th>Blue after</th></tr></thead>
+    <tbody>
+      <tr><th>Blue sign</th><td>−2.09</td><td>0.01</td><td>2.43</td><td>−0.09</td></tr>
+      <tr><th>Lettering, lower right</th><td>−4.03</td><td>−0.01</td><td></td><td>0.05</td></tr>
+      <tr><th>Small writing</th><td>−4.00</td><td>−0.25</td><td>4.16</td><td>−0.12</td></tr>
+      <tr><th>Label</th><td>−3.80</td><td>−0.46</td><td>3.85</td><td>−0.06</td></tr>
+    </tbody>
+  </table>
+  <figcaption>Sideways shift against green in pixels, in the finished picture, before and after alignment. The empty cell has no value on record. The label’s red still misses by 0.46 px, and on a fifth patch red is 0.59 px off vertically.</figcaption>
+</figure>
+<p>The 2.43 px is for the blue sign after reconstruction. It’s a different measurement from the 1.81 px in the RAW and from the print at the top. Of the five patches we checked in that X-T3 file, two still missed by more than a third of a pixel.</p>
+<p>Opening that 26-megapixel photo and fitting it to a 2,048 px view went from 750.9 to 807.9 ms in that build. Preparing the RAW alone went from 246.1 to 277.6 ms. Peak memory in a separate test went from 811.8 to 812.5 MB. Those times are means of two fresh runs each on macOS 27.3.1. We didn’t record the Mac model.</p>
+<h2 id="where-lightroom-is-still-ahead">Where Lightroom is still ahead</h2>
+<p>We compared untouched imports on 29 December against Lightroom Classic 16.1, process version 15.4, Exposure 0, Sharpening 40 and Colour noise reduction 25. We don’t have the date of the Lightroom exports.</p>
+<p>On <a href="https://rawdb.dnglab.org/sets/Fujifilm/X-S20">an X-S20 photo</a> we still get a dotted wire against the sky where Lightroom draws a continuous line. At a red pixel on the wire our first estimate of green is already too bright. Refining it makes it brighter. We tried holding back the refinement two ways. Both made green worse on a drawn grey ring, taking the error from 0.27% of full scale to 0.78% and 4.16%. We kept neither.</p>
+<p>On <a href="https://discuss.pixls.us/t/63412">a flower at ISO 8000</a> our grain is coarser. After matching brightness the variation in lightness between a pixel and its neighbours was 3.313 in ours and 2.241 in Lightroom’s.</p>
+<p>One thing we haven’t tried on the wire is reconstructing all three colours together, allowing for how much the lens blurs each one.</p>
+<aside>
+  <p><strong>Since then</strong> The alignment in 0.13.0 isn’t the code shown here any more. It moves each red or blue sample as a ratio to green, to keep fine lines sharp. The picture at the top is from 0.15.0.</p>
+</aside>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/a-damaged-photo-that-opens/" rel="prev"><span>Previous</span> <strong>A damaged photo that opens is worse than one that doesn’t</strong></a>
+      <a class="next" href="/blog/a-hundred-jpegs-and-nothing-to-do/" rel="next"><span>Next</span> <strong>A hundred JPEGs, and the Mac had nothing to do</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

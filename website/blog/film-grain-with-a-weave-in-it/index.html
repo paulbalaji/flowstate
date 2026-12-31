@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="We cancelled grain along rows and columns. That left positive weights in the corners.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T12:34:00Z">
+  <meta property="article:modified_time" content="2026-12-31T13:34:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.4.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/film-grain-with-a-weave-in-it/">
+  <meta property="og:title" content="Film grain with a weave in it · flowstate">
+  <meta property="og:description" content="We cancelled grain along rows and columns. That left positive weights in the corners.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/film-grain-with-a-weave-in-it/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Film grain with a weave in it, Colour. We cancelled grain along rows and columns. That left positive weights in the corners. Correlation of the grain along a row, before and after">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="We cancelled grain along rows and columns. That left positive weights in the corners.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Film grain with a weave in it · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/film-grain-with-a-weave-in-it/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-27T12:34:00Z">27 December 2026</time>, after <a href="/blog/0-4-0/">0.4.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-did-the-corners-end-up-positive">How did the corners end up positive?</a></li>
+            <li><a href="#why-the-weave-survived-tuning">Why the weave survived tuning</a></li>
+            <li><a href="#what-if-we-stop-subtracting">What if we stop subtracting?</a></li>
+            <li><a href="#subtract-after-both-passes">Subtract after both passes</a></li>
+            <li><a href="#how-we-checked-it">How we checked it</a></li>
+            <li><a href="#which-slider-pays-for-the-extra-work">Which slider pays for the extra work?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Film grain with a weave in it</h1>
+        <p class="line">We cancelled grain along rows and columns. That left positive weights in the corners.</p>
+      </div>
+      <!-- story -->
+<p>At 100% on <a href="https://commons.wikimedia.org/wiki/File:Nighttime_Traffic_(Unsplash).jpg">Nighttime Traffic</a> (CC0) our Standard grain looked like cloth. We could change the weights as much as we liked and still never get a negative diagonal correlation in the model.</p>
+<p>We applied the same filter across and down each grid of white noise. For each grid that makes the correlation three steps across and three down the square of the correlation three steps across. A square can’t be negative.</p>
+<p>We use two independent grids, one fine and one coarse. Each pixel averages the cells it covers so a reduced preview shows the same grain as a reduced export. Averaging alone leaves blotches in small exports. We tried subtracting a little of each cell’s surroundings and ended up adding the corners.</p>
+<h2 id="how-did-the-corners-end-up-positive">How did the corners end up positive?</h2>
+<p>To get the weight of one random number along one axis, we take the difference between the values of <code>integral</code> at the edges of the pixel and divide by its width. <code>x</code> is the position in cells.</p>
+<figure class="code" data-file="Zig/grain.zig" data-lines="59-68" data-commit="1aee054925560ebaf1afa1b4fb736b35f6fdcbbc">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/1aee054925560ebaf1afa1b4fb736b35f6fdcbbc/Zig/grain.zig#L59-L68">Zig/grain.zig</a> <span>Lines 59 to 68</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">fn</span> <b><span class="f">integral</span>(layer: <span class="t">Layer</span>, x: <span class="t">f64</span>)</b> <span class="t">f64</span> {
+</span><span class="l" style="--in:4">    <span class="k">const</span> start = <b><span class="f">@max</span>(<span class="n">0</span>, <span class="n">0.5</span> - <span class="f">@abs</span>(x));</b>
+</span><span class="l" style="--in:4">    <span class="k">const</span> end = <b><span class="f">@max</span>(<span class="n">0</span>, <span class="n">0.5</span> - <span class="f">@abs</span>(x - <span class="n">1</span>));</b>
+</span><span class="l" style="--in:4">    <span class="k">return</span> <b>std.math.clamp(x, <span class="n">0</span>, <span class="n">1</span>)</b> + <span class="n">0.5</span> * layer.softness * <b>(start * start - end * end)</b> -
+</span><span class="l" style="--in:8"><mark>        layer.reject * <b class="w">(std.math.clamp(x + <span class="n">1</span>, <span class="n">0</span>, <span class="n">1</span>)</b> + <b class="w">std.math.clamp(x - <span class="n">1</span>, <span class="n">0</span>, <span class="n">1</span>));</b></mark>
+</span><span class="l">}
+</span><span class="l">
+</span><span class="l"><span class="k">fn</span> <span class="f">tap</span>(layer: <span class="t">Layer</span>, a: <span class="t">f64</span>, b: <span class="t">f64</span>, i: <span class="t">f64</span>) <span class="t">f32</span> {
+</span><span class="l" style="--in:4">    <span class="k">return</span> <b class="w"><span class="f">@floatCast</span>((layer.integral(b - i)</b> - <b>layer.integral(a - i))</b> / <b>(b - a));</b>
+</span><span class="l">}</span></code></pre>
+<figcaption>Before. A number counts +1 over its own cell and <code class="option">−reject</code> over the cell on either side. <code>a</code> and <code>b</code> are the edges of the pixel.</figcaption>
+</figure>
+<p>On a 5,616 px photo at Amount 60, Size 25 and Roughness 50, the fine cells were 1.94 px wide with <code>reject</code> at 0.274. The neighbours left, right, above and below got −0.274. The corners got −0.274 × −0.274 = +0.075.</p>
+<h2 id="why-the-weave-survived-tuning">Why the weave survived tuning</h2>
+<p>Three steps apart on a flat patch we got −0.229 along a row and +0.055 along a diagonal. A diagonal step moves one pixel across and one down. The autocorrelation measures how alike two pixels are at an offset d. For white noise we can calculate it from the kernel k alone.</p>
+<p class="formula">r(d) = Σ k(p) · k(p + d) ÷ Σ k(p)²</p>
+<p>If k(x, y) = a(x) · a(y), the sums split, and r(dx, dy) = c(dx) · c(dy), where c is the same formula for a alone. Three pixels along a row is c(3) · c(0) = c(3). Three along a diagonal is c(3)². With two independent fields the result is a weighted mean of two such products, and still not negative on the diagonal.</p>
+<p>Grain without a direction needs r to depend on the distance and nothing else. If a single product did that, c(d) along a row would have to equal c(d/√2)² along the diagonal at the same distance. A square can’t be negative. So if we want a negative lobe in that model, we’re stuck with a difference between directions.</p>
+<figure class="diagram">
+  <svg data-card viewBox="0 0 340 250" role="img" aria-label="Correlation at one to eight steps apart. Along a row before the fix: +0.464, −0.180, −0.229, −0.052, +0.002, +0.011, +0.004, +0.001. Along a diagonal before: +0.236, +0.099, +0.055, +0.010, −0.001, −0.001, −0.003, −0.001. Along a row after: +0.484, +0.011, −0.020, +0.002, +0.002, −0.002, −0.001, +0.004.">
+    <path class="wire" d="M40 150H334" stroke-dasharray="2 3"/>
+    <text class="dim" x="32" y="58" text-anchor="end">+0.4</text><text class="dim" x="32" y="106" text-anchor="end">+0.2</text><text class="dim" x="32" y="154" text-anchor="end">0</text><text class="dim" x="32" y="202" text-anchor="end">−0.2</text>
+    <path class="wire" fill="none" stroke-dasharray="5 4" d="M40 93.4L82 126.1L124 136.8L166 147.5L208 150.2L250 150.2L292 150.6L334 150.2"/>
+    <path class="wire" fill="none" d="M40 38.7L82 193.1L124 205.0L166 162.4L208 149.4L250 147.3L292 148.9L334 149.7"/>
+    <path class="wire on" fill="none" d="M40 33.9L82 147.3L124 154.8L166 149.6L208 149.6L250 150.5L292 150.3L334 149.1"/>
+    <path class="wire" d="M150 26h26"/><text x="184" y="30">Row, before</text>
+    <path class="wire" stroke-dasharray="5 4" d="M150 46h26"/><text x="184" y="50">Diagonal, before</text>
+    <path class="wire on" d="M150 66h26"/><text x="184" y="70">Row, after</text>
+    <text x="134" y="211.03600619087442">−0.229</text>
+    <text class="dim" x="40" y="228" text-anchor="middle">1</text>
+    <text class="dim" x="82" y="228" text-anchor="middle">2</text>
+    <text class="dim" x="124" y="228" text-anchor="middle">3</text>
+    <text class="dim" x="166" y="228" text-anchor="middle">4</text>
+    <text class="dim" x="208" y="228" text-anchor="middle">5</text>
+    <text class="dim" x="250" y="228" text-anchor="middle">6</text>
+    <text class="dim" x="292" y="228" text-anchor="middle">7</text>
+    <text class="dim" x="334" y="228" text-anchor="middle">8</text>
+    <text class="dim" x="187" y="246" text-anchor="middle">Steps apart</text>
+  </svg>
+  <figcaption>Correlation of the grain on flat dark grey, 5,616 × 64 px, Amount 60, Size 25, Roughness 50, computed from the code at the two commits. Zero means no linear correlation. Before, a pixel two or three to the side tends to be the opposite, and one on the diagonal the same.</figcaption>
+</figure>
+<p>The test we added measures it: the old build gave −0.180 at two pixels where the reference has +0.031, and the tolerance is 0.05.</p>
+<h2 id="what-if-we-stop-subtracting">What if we stop subtracting?</h2>
+<p>After two attempts at tuning the weights, Standard grain was within 15% of Lightroom Classic 16.1’s grain strength on all 36 small charts and all 9 full-size ones (Size 25, Roughness 50, Amount 25, 50 and 100). We still had the weave.</p>
+<p>We modelled setting <code>reject</code> to zero on a 24-megapixel chart at Size 25. With rejection the model predicts −0.159 and −0.292 at two and three pixels. Without it we get +0.228 and +0.022. We lose the trough, but we’d be back to blotches on small exports.</p>
+<h2 id="subtract-after-both-passes">Subtract after both passes</h2>
+<figure class="code" data-file="Zig/grain.zig" data-lines="72-78" data-commit="fbbac1e31466d567f855d2e786e9a22fa7c62ed8">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fbbac1e31466d567f855d2e786e9a22fa7c62ed8/Zig/grain.zig#L72-L78">Zig/grain.zig</a> <span>Lines 72 to 78</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">fn</span> <span class="f">tap</span>(layer: <span class="t">Layer</span>, a: <span class="t">f64</span>, b: <span class="t">f64</span>, i: <span class="t">f64</span>) <span class="t">Weight</span> {
+</span><span class="l" style="--in:4"><mark>    <span class="k">const</span> overlap = <b><span class="f">@max</span>(<span class="n">0</span>,</b> <b><span class="f">@min</span>(b, i + <span class="n">2</span>)</b> - <b><span class="f">@max</span>(a, i - <span class="n">1</span>));</b></mark>
+</span><span class="l" style="--in:4">    <span class="k">return</span> .{
+</span><span class="l" style="--in:8"><b>        <span class="f">@</span></b><span class="f">floatCast</span>((layer.integral(b - i) - <b>layer.integral(a - i))</b> / <b>(b - a)),</b>
+</span><span class="l" style="--in:8"><mark><b>        <span class="f">@</span></b><span class="f">floatCast</span>(layer.surround * overlap / <b>(b - a)),</b></mark>
+</span><span class="l" style="--in:4">    };
+</span><span class="l">}</span></code></pre>
+<figcaption>After. <code>Weight</code> is a vector of two floats. The second weight is a flat box three cells wide.</figcaption>
+</figure>
+<p>Each tap now carries two weights, one for the cell and one for a box covering that cell and a neighbour on either side. We run both along the rows and columns, then subtract the products with <code>return value[0] - value[1]</code>. That gives us cell × cell minus box × box. We’re subtracting a full 3 × 3 square, corners included. The result no longer has to obey the rule for a single product.</p>
+<p>For the fine cells <code>reject</code> went from 0.274 to −0.040. The surround takes 0.022 off each of the nine cells on a 5,616 px photo. The cells got smaller and softer at the edges. Our first attempt missed two dark bands of the chart. The second passed, but an existing test caught the Size slider running backwards for a stretch between 2.5 and 12.5 on a 512 px chart. A second commit five minutes later reduces rejection for the smallest sizes.</p>
+<figure class="own" id="weave">
+  <style>
+  #weave fieldset { min-width: 0; margin: 0 0 var(--step); padding: 0; border: 0 }
+  #weave legend { padding: 0; color: var(--bright); font-weight: 600 }
+  #weave .weave-pick { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: var(--half) }
+  #weave .weave-pick label { position: relative; display: grid; place-items: center; min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--line); cursor: pointer }
+  #weave .weave-pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+  #weave .weave-pick label:has(:checked) { border-color: var(--bright); color: var(--bright) }
+  #weave .weave-pick label:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 3px }
+  #weave .weave-name { color: var(--bright); font-weight: 600 }
+  #weave .weave-state + .weave-state { margin-top: var(--block) }
+  #weave .weave-grid { display: grid; grid-template-columns: max(320px, var(--col) - var(--gutter)) minmax(0, 1fr); gap: 1.5rem var(--gutter); align-items: start; margin-top: var(--half) }
+  #weave img, #weave canvas { display: block; width: 320px; max-width: 100%; height: auto; aspect-ratio: 1; image-rendering: pixelated }
+  #weave .weave-say { min-height: 3em; color: var(--bright) }
+  #weave svg { display: block; width: 100%; max-width: 30rem; height: auto; margin-top: var(--half); font-size: 12px; fill: var(--text) }
+  #weave svg .row { fill: var(--bright) }
+  #weave svg .dia { fill: #777 }
+  #weave svg .wire { stroke: var(--line); fill: none }
+  #weave .weave-key { margin-top: .25rem; font-size: .875rem }
+  #weave .weave-key b { display: inline-block; width: .75rem; height: .75rem; margin-right: .375rem; background: var(--bright) }
+  #weave .weave-key b + span + b { margin-left: 1rem; background: #777 }
+  #weave .weave-cells { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin-top: var(--step); font-size: .875rem }
+  #weave .weave-cells table { margin-top: .375rem; border-collapse: collapse; font: .8125rem/1 ui-monospace, Menlo, monospace }
+  #weave .weave-cells td { padding: .5rem .5rem; border: 1px solid var(--line); text-align: right; color: var(--bright) }
+  #weave .weave-cells td.minus { color: var(--red) }
+  #weave figcaption { margin-top: var(--step) }
+  @media (max-width: 85rem) { #weave .weave-grid { grid-template-columns: minmax(0, 1fr) } }
+  </style>
+  <div class="weave-ask" hidden>
+    <fieldset aria-label="Kernel"><p class="weave-name">Kernel</p><p class="weave-pick"><label><input type="radio" name="weave-fixed" value="0" checked>Before</label><label><input type="radio" name="weave-fixed" value="1">After</label></p></fieldset>
+    <fieldset aria-label="Long edge of the photo"><p class="weave-name">Long edge of the photo</p><p class="weave-pick"><label><input type="radio" name="weave-long" value="4242">4,242 px</label><label><input type="radio" name="weave-long" value="5616" checked>5,616 px</label><label><input type="radio" name="weave-long" value="9504">9,504 px</label></p></fieldset>
+  </div>
+  <div class="weave-state">
+    <p class="weave-name">Before the fix, 5,616 px</p>
+    <div class="weave-grid">
+      <div><img src="/blog/film-grain-with-a-weave-in-it/before.png" width="320" height="320" alt="Grain on dark grey with a faint pattern of rows and columns"></div>
+      <div>
+        <p class="weave-say">Three steps apart: −0.217 along a row, +0.046 along a diagonal.</p>
+        <div class="weave-chart"><svg viewBox="0 0 340 170" role="img" aria-label="Correlation at one to eight steps. Along a row: +0.46, −0.19, −0.22, −0.04, +0.00, +0.00, +0.00, +0.01. Along a diagonal: +0.24, +0.11, +0.05, +0.02, +0.01, +0.01, −0.01, +0.02."><path class="wire" d="M34 96H340"/><text class="dim" x="0" y="30">+0.5</text><text class="dim" x="0" y="100">0</text><text class="dim" x="0" y="135">−0.25</text><rect class="row" x="44" y="32.1" width="13" height="63.9"/><rect class="dia" x="58" y="62.8" width="13" height="33.2"/><text x="58" y="164" text-anchor="middle">1</text><rect class="row" x="81" y="96.0" width="13" height="26.0"/><rect class="dia" x="95" y="80.7" width="13" height="15.3"/><text x="95" y="164" text-anchor="middle">2</text><rect class="row" x="118" y="96.0" width="13" height="30.4"/><rect class="dia" x="132" y="89.5" width="13" height="6.5"/><text x="132" y="164" text-anchor="middle">3</text><rect class="row" x="155" y="96.0" width="13" height="4.9"/><rect class="dia" x="169" y="93.1" width="13" height="2.9"/><text x="169" y="164" text-anchor="middle">4</text><rect class="row" x="192" y="95.8" width="13" height="1.0"/><rect class="dia" x="206" y="94.8" width="13" height="1.2"/><text x="206" y="164" text-anchor="middle">5</text><rect class="row" x="229" y="96.0" width="13" height="1.0"/><rect class="dia" x="243" y="95.2" width="13" height="1.0"/><text x="243" y="164" text-anchor="middle">6</text><rect class="row" x="266" y="95.7" width="13" height="1.0"/><rect class="dia" x="280" y="96.0" width="13" height="1.3"/><text x="280" y="164" text-anchor="middle">7</text><rect class="row" x="303" y="95.3" width="13" height="1.0"/><rect class="dia" x="317" y="93.7" width="13" height="2.3"/><text x="317" y="164" text-anchor="middle">8</text></svg></div>
+        <p class="weave-key"><b></b><span>Along a row</span><b></b><span>Along a diagonal</span>, one to eight steps apart</p>
+        <div class="weave-cells"><div><p>Fine field, cells of 1.94 px</p><table><tr><td>+0.075</td><td class="minus">−0.274</td><td>+0.075</td></tr><tr><td class="minus">−0.274</td><td>+1.000</td><td class="minus">−0.274</td></tr><tr><td>+0.075</td><td class="minus">−0.274</td><td>+0.075</td></tr></table></div><div><p>Coarse field, cells of 2.72 px</p><table><tr><td>+0.017</td><td class="minus">−0.129</td><td>+0.017</td></tr><tr><td class="minus">−0.129</td><td>+1.000</td><td class="minus">−0.129</td></tr><tr><td>+0.017</td><td class="minus">−0.129</td><td>+0.017</td></tr></table></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="weave-state">
+    <p class="weave-name">After the fix, 5,616 px</p>
+    <div class="weave-grid">
+      <div><img src="/blog/film-grain-with-a-weave-in-it/after.png" width="320" height="320" alt="Even grain on dark grey"></div>
+      <div>
+        <p class="weave-say">Three steps apart: −0.023 along a row, −0.012 along a diagonal.</p>
+        <div class="weave-chart"><svg viewBox="0 0 340 170" role="img" aria-label="Correlation at one to eight steps. Along a row: +0.49, +0.01, −0.02, −0.01, −0.01, −0.01, +0.00, +0.01. Along a diagonal: +0.21, −0.03, −0.01, −0.01, −0.00, −0.01, −0.00, −0.01."><path class="wire" d="M34 96H340"/><text class="dim" x="0" y="30">+0.5</text><text class="dim" x="0" y="100">0</text><text class="dim" x="0" y="135">−0.25</text><rect class="row" x="44" y="28.0" width="13" height="68.0"/><rect class="dia" x="58" y="65.9" width="13" height="30.1"/><text x="58" y="164" text-anchor="middle">1</text><rect class="row" x="81" y="94.2" width="13" height="1.8"/><rect class="dia" x="95" y="96.0" width="13" height="4.5"/><text x="95" y="164" text-anchor="middle">2</text><rect class="row" x="118" y="96.0" width="13" height="3.2"/><rect class="dia" x="132" y="96.0" width="13" height="1.7"/><text x="132" y="164" text-anchor="middle">3</text><rect class="row" x="155" y="96.0" width="13" height="1.3"/><rect class="dia" x="169" y="96.0" width="13" height="1.9"/><text x="169" y="164" text-anchor="middle">4</text><rect class="row" x="192" y="96.0" width="13" height="1.7"/><rect class="dia" x="206" y="96.0" width="13" height="1.0"/><text x="206" y="164" text-anchor="middle">5</text><rect class="row" x="229" y="96.0" width="13" height="1.2"/><rect class="dia" x="243" y="96.0" width="13" height="1.5"/><text x="243" y="164" text-anchor="middle">6</text><rect class="row" x="266" y="95.7" width="13" height="1.0"/><rect class="dia" x="280" y="96.0" width="13" height="1.0"/><text x="280" y="164" text-anchor="middle">7</text><rect class="row" x="303" y="94.8" width="13" height="1.2"/><rect class="dia" x="317" y="96.0" width="13" height="1.0"/><text x="317" y="164" text-anchor="middle">8</text></svg></div>
+        <p class="weave-key"><b></b><span>Along a row</span><b></b><span>Along a diagonal</span>, one to eight steps apart</p>
+        <div class="weave-cells"><div><p>Fine field, cells of 1.17 px</p><table><tr><td class="minus">−0.004</td><td>+0.146</td><td class="minus">−0.004</td></tr><tr><td>+0.146</td><td>+1.000</td><td>+0.146</td></tr><tr><td class="minus">−0.004</td><td>+0.146</td><td class="minus">−0.004</td></tr></table></div><div><p>Coarse field, cells of 1.61 px</p><table><tr><td class="minus">−0.030</td><td>+0.041</td><td class="minus">−0.030</td></tr><tr><td>+0.041</td><td>+1.000</td><td>+0.041</td></tr><tr><td class="minus">−0.030</td><td>+0.041</td><td class="minus">−0.030</td></tr></table></div></div>
+      </div>
+    </div>
+  </div>
+  <figcaption>Grain on dark grey enlarged up to four times, Amount 60, Size 25, Roughness 50, with no photo under it. Your browser runs the grain code of the two commits, turned into JavaScript line by line, and measures the patch it drew: 320 × 160 pixels, of which 80 × 80 are shown. The small tables say what one random number weighs in the nine cells around it, with its own cell as 1. Red is subtracted.</figcaption>
+  <script>
+  {
+    // Zig/grain.zig, Standard, as JavaScript: 1aee0549 before the fix, fbbac1e3 after it.
+    const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), lerp = (a, b, t) => a + (b - a) * t
+    const noise = (x, y, seed) => {
+      let z = (Math.imul(x, 0x9e3779b9) ^ Math.imul(y, 0x85ebca6b) ^ seed) >>> 0
+      z = Math.imul(z ^ (z >>> 16), 0x7feb352d) >>> 0
+      z = Math.imul(z ^ (z >>> 15), 0x846ca68b) >>> 0
+      z = (z ^ (z >>> 16)) >>> 0
+      const pairs = (z & 0xff00ff) + ((z >>> 8) & 0xff00ff)
+      return ((pairs & 0xffff) + (pairs >>> 16) - 510) * 0.006766
+    }
+    const integral = (l, x) => {
+      const start = Math.max(0, 0.5 - Math.abs(x)), end = Math.max(0, 0.5 - Math.abs(x - 1))
+      return clamp(x, 0, 1) + 0.5 * l.softness * (start * start - end * end) - l.reject * (clamp(x + 1, 0, 1) + clamp(x - 1, 0, 1))
+    }
+    // Layer.tap: the cell with its two rejected neighbours, and the three-cell surround.
+    const tap = (l, a, b, i) => [
+      (integral(l, b - i) - integral(l, a - i)) / (b - a),
+      l.surround * Math.max(0, Math.min(b, i + 2) - Math.max(a, i - 1)) / (b - a),
+    ]
+    const power = (l, width) => {
+      let s0 = 0, s1 = 0, cross = 0
+      for (let phase = 0; phase < 64; phase++) {
+        const a = (phase + 0.5) / 64
+        for (let i = -1; i <= Math.ceil(a + width); i++) {
+          const v = tap(l, a, a + width, i)
+          s0 += v[0] * v[0]; s1 += v[1] * v[1]; cross += v[0] * v[1]
+        }
+      }
+      return Math.sqrt(s0 * s0 + s1 * s1 - 2 * cross * cross) / 64
+    }
+    const layer = (cell, reject, surround, softness, strength, edge, native, seed) => {
+      const l = { cell: cell * edge / 6000, reject, surround: Math.sqrt(surround), softness, amplitude: strength, seed }
+      l.amplitude /= power(l, 6000 / (native * cell))
+      l.whole = [l.cell * (1 - 2 * l.reject), 3 * l.cell * l.surround]
+      return l
+    }
+    const span = (pos, l) => {
+      const a = pos / l.cell + 1.21, b = (pos + 1) / l.cell + 1.21
+      const s = { first: Math.floor(a) - 1, last: Math.ceil(b), left: [], right: [] }
+      for (let i = 0; i < 3; i++) { s.left[i] = tap(l, a, b, s.first + i); s.right[i] = tap(l, a, b, s.last - i) }
+      return s
+    }
+    const weight = (s, i, whole) => i - s.first < 3 ? s.left[i - s.first] : s.last - i < 3 ? s.right[s.last - i] : whole
+    const average = (l, xs, ys) => {
+      let v0 = 0, v1 = 0
+      for (let y = ys.first; y <= ys.last; y++) {
+        let r0 = 0, r1 = 0
+        for (let x = xs.first; x <= xs.last; x++) { const w = weight(xs, x, l.whole), n = noise(x, y, l.seed); r0 += w[0] * n; r1 += w[1] * n }
+        const w = weight(ys, y, l.whole)
+        v0 += r0 * w[0]; v1 += r1 * w[1]
+      }
+      return v0 - v1
+    }
+    const sizeAt = (edge, size) => { const v = Math.pow(edge * size / 168000, 0.85); return v / (1 + 0.15 * Math.max(0, v - 1)) }
+    // Plan.init with the Standard texture of each commit.
+    const plan = (fixed, edge, long, s) => {
+      const mix = s.roughness / 100, coarseSize = Math.max(0, s.size - 25) / 75
+      const native = Math.max(2048, long), field = sizeAt(6000, s.size), t = sizeAt(native, s.size)
+      let fine, coarse, layers, slope
+      const amounts = strength => {
+        const amount = strength * s.grain / 50 * (1 + 0.1 * coarseSize * Math.max(0, t - 1))
+        fine = amount * (1 - mix) * 0.044 / Math.cbrt(0.04 + 0.96 * t * t * t)
+        coarse = amount * mix * 0.044 / Math.pow(0.08 + 0.92 * t, 0.42)
+      }
+      if (!fixed) {
+        const x = { fine: 1, coarse: 1, sharpness: 0.21, clump: 0, softness: 0, slope: 0, strength: 0.9, separation: 0.19 }
+        const separation = x.separation * clamp((native - 4000) / 2400, 0, 1), softness = Math.max(x.softness, Math.min(0.85, 2 * coarseSize))
+        amounts(lerp(1, x.strength, Math.min(1, native / 2048 - 1)))
+        slope = x.slope
+        layers = [
+          layer(Math.sqrt(0.83 + 4.2 * field * field * x.fine * x.fine), x.sharpness + 0.5 * separation, 0, softness, fine, edge, native, 0x73696c76),
+          layer(Math.sqrt(0.83 + 9.2 * field * field * x.coarse * x.coarse), 0.20 * Math.exp(-6 * field) - x.clump + separation, 0, softness, coarse, edge, native, 0x67726169),
+        ]
+      } else {
+        const x = { fine: 0, coarse: 0.43, sharpness: -0.04, clump: -0.04, softness: 0.8, slope: -0.08, growth: 1 }
+        const growth = x.growth * coarseSize, spread = Math.max(0, x.growth - 2.4 * growth), softness = Math.max(x.softness, Math.min(0.85, 2 * coarseSize))
+        const surround = spread * lerp(0.0104, 0.026, clamp((native - 4500) / 1500, 0, 1))
+        amounts(1 - spread * (0.18 * Math.min(1, (native - 2048) / 3500) - 0.035 * clamp((native - 6000) / 700, 0, 1)))
+        const pitch = 0.046 * x.growth * s.size, base = Math.max(0.83, 0.25 + pitch * pitch), scale = field * field / (1 + 3 * growth)
+        const fineCell = Math.sqrt(base + 4.2 * scale * x.fine * x.fine), coarseCell = Math.sqrt(base + 9.2 * scale * x.coarse * x.coarse)
+        const fineMix = x.growth * Math.max(0, 1 - 2 * field) * Math.max(0, 1 - fineCell * native / 6000)
+        slope = x.slope
+        layers = [
+          layer(fineCell, lerp(x.sharpness, 0.20, fineMix), surround, softness, fine, edge, native, 0x73696c76),
+          layer(coarseCell, 0.20 * Math.exp(-6 * field) - x.clump * Math.max(0, 1 - 2 * growth), surround, softness, coarse, edge, native, 0x67726169),
+        ]
+      }
+      return { layers, slope, taper: 0.54 / Math.sqrt(fine * fine + coarse * coarse) }
+    }
+    // Grain.rows on flat grey of linear value c. Returns the square root of each pixel, which is what our test measures.
+    const patch = (p, w, h, c) => {
+      const out = new Float32Array(w * h), cols = []
+      for (let x = 0; x < w; x++) cols.push(p.layers.map(l => span(x, l)))
+      const root = Math.sqrt(c), density = 1 + p.slope * (root - 0.45), fade = Math.min(1, p.taper * Math.min(root, 1 - root))
+      for (let y = 0; y < h; y++) {
+        const ys = p.layers.map(l => span(y, l))
+        for (let x = 0; x < w; x++) {
+          let amount = 0
+          for (let k = 0; k < 2; k++) amount += p.layers[k].amplitude * average(p.layers[k], cols[x][k], ys[k])
+          const delta = amount * density * root * (1 + 1.6 * Math.sqrt(root)) * fade
+          const room = delta < 0 ? c : 1 - c, excess = Math.max(0, Math.abs(delta) - 0.7 * room)
+          out[y * w + x] = Math.sqrt(c + delta - Math.sign(delta) * excess * excess / (0.3 * room + excess))
+        }
+      }
+      return out
+    }
+    // r(d) = sum of v(p) v(p + d) over sum of v(p) squared, after taking off the mean.
+    const correlate = (v, w, h, dx, dy) => {
+      let mean = 0, pow = 0
+      for (const a of v) mean += a
+      mean /= v.length
+      const pairs = new Float64Array(8)
+      for (let y = 0; y < h - 8; y++) for (let x = 8; x < w - 8; x++) {
+        const d = v[y * w + x] - mean
+        pow += d * d
+        for (let lag = 1; lag <= 8; lag++) pairs[lag - 1] += d * (v[(y + lag * dy) * w + x + lag * dx] - mean)
+      }
+      return [...pairs].map(p => p / pow)
+    }
+    // What one noise sample weighs in the cells around it: one cell wide, read with the same tap.
+    const kernel = l => {
+      const one = [-1, 0, 1].map(i => tap(l, 0, 1, i))
+      return one.map(y => one.map(x => (x[0] * y[0] - x[1] * y[1]) / (one[1][0] * one[1][0] - one[1][1] * one[1][1])))
+    }
+    // Drawing. The same two functions make the page as it stands without JavaScript.
+    const sign = (v, d) => (v < 0 ? '−' : v > 0 ? '+' : '') + Math.abs(v).toFixed(d)
+    const chart = (row, dia) => {
+      const y = v => 96 - v * 140, bar = (v, x, cls) => `<rect class="${cls}" x="${x}" y="${Math.min(y(v), 96).toFixed(1)}" width="13" height="${Math.max(1, Math.abs(y(v) - 96)).toFixed(1)}"/>`
+      let s = `<svg viewBox="0 0 340 170" role="img" aria-label="Correlation at one to eight steps. Along a row: ${row.map(v => sign(v, 2)).join(', ')}. Along a diagonal: ${dia.map(v => sign(v, 2)).join(', ')}."><path class="wire" d="M34 96H340"/><text class="dim" x="0" y="${y(0.5) + 4}">+0.5</text><text class="dim" x="0" y="100">0</text><text class="dim" x="0" y="${y(-0.25) + 4}">−0.25</text>`
+      for (let i = 0; i < 8; i++) s += bar(row[i], 44 + i * 37, 'row') + bar(dia[i], 58 + i * 37, 'dia') + `<text x="${58 + i * 37}" y="164" text-anchor="middle">${i + 1}</text>`
+      return s + '</svg>'
+    }
+    const grid = k => '<table>' + k.map(r => '<tr>' + r.map(v => `<td${v < -0.0005 ? ' class="minus"' : ''}>${sign(v, 3)}</td>`).join('') + '</tr>').join('') + '</table>'
+    const W = 320, H = 160, N = 80
+    const state = (fixed, long) => {
+      const p = plan(fixed, long, long, { grain: 60, size: 25, roughness: 50 }), v = patch(p, W, H, 0.04)
+      return { p, v, row: correlate(v, W, H, 1, 0), dia: correlate(v, W, H, 1, 1) }
+    }
+    const words = s => `Three steps apart: ${sign(s.row[2], 3)} along a row, ${sign(s.dia[2], 3)} along a diagonal.`
+    const cells = s => s.p.layers.map((l, i) => `<div><p>${i ? 'Coarse' : 'Fine'} field, cells of ${l.cell.toFixed(2)} px</p>${grid(kernel(l))}</div>`).join('')
+    const figure = document.getElementById('weave')
+    const blocks = [...figure.querySelectorAll('.weave-state')]
+    const block = blocks[0], name = block.querySelector('.weave-name')
+    blocks[1].remove()
+    figure.querySelector('.weave-ask').hidden = false
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = N
+    canvas.setAttribute('role', 'img')
+    block.querySelector('img').replaceWith(canvas)
+    const say = block.querySelector('.weave-say')
+    say.setAttribute('role', 'status')
+    const srgb = v => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)
+    const draw = () => {
+      const fixed = figure.querySelector('[name=weave-fixed]:checked').value === '1'
+      const long = Number(figure.querySelector('[name=weave-long]:checked').value)
+      const s = state(fixed, long), context = canvas.getContext('2d'), image = context.createImageData(N, N)
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const level = Math.round(srgb(s.v[y * W + x] ** 2)), i = 4 * (y * N + x)
+        image.data[i] = image.data[i + 1] = image.data[i + 2] = level
+        image.data[i + 3] = 255
+      }
+      context.putImageData(image, 0, 0)
+      canvas.setAttribute('aria-label', fixed ? 'Even grain on dark grey' : 'Grain on dark grey with a faint pattern of rows and columns')
+      name.textContent = (fixed ? 'After the fix' : 'Before the fix') + ', ' + long.toLocaleString('en-GB') + ' px'
+      say.textContent = words(s)
+      block.querySelector('.weave-chart').innerHTML = chart(s.row, s.dia)
+      block.querySelector('.weave-cells').innerHTML = cells(s)
+    }
+    figure.querySelectorAll('input').forEach(input => input.addEventListener('change', draw))
+    draw()
+  }
+  </script>
+</figure>
+<h2 id="how-we-checked-it">How we checked it</h2>
+<p>The new test fills 5,616 × 64 pixels with dark grey, adds grain at Amount 60 and asks for the correlation at two to eight pixels along rows and columns. It failed on the old build and passes now. For the wider check we made grey charts at 12, 24 and 60 megapixels with three greys each and exported them at Size 15, 25, 50 and 100, Amount 50 and Roughness 50. The reference was the same charts exported with grain from Lightroom Classic 16.1 on 27 December 2026. We compared the correlation in four directions at seven offsets, two to eight pixels: 3 × 4 × 7 = 84 comparisons per chart and size, 1,008 in all, each allowed to differ by 0.05.</p>
+<figure class="bars" data-unit="of 1,008" data-change="no">
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 8rem" aria-hidden="true">
+        <div>
+          <p>Comparisons within 0.05</p>
+          <div><span>Before</span><svg class="old" width="64.385%"><rect width="100%" height="100%"/></svg><span>649 of 1,008</span></div>
+          <div><span>After</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>1,008 of 1,008</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="99.206%" x2="99.206%" y2="100%"/><text x="99.206%" y="100%" dy="1.4em">1,000 of 1,008</text></svg>
+        </div>
+      </div><!-- /drawn -->
+  <table>
+    <thead><tr><td></td><th>Before</th><th>After</th></tr></thead>
+    <tbody>
+      <tr><th>Comparisons within 0.05</th><td>649</td><td>1,008</td></tr>
+    </tbody>
+  </table>
+  <figcaption>Grain correlation against Lightroom Classic 16.1 on synthetic grey charts. The largest difference in any comparison fell from 0.34 to 0.04.</figcaption>
+</figure>
+<p>We tuned on these charts and the photo. Lightroom Classic 16.1 still gave us a smoother sky at 1,200 px on 27 December (Amount 60, Size 25, Roughness 50). It was smoother with grain off too. We haven’t shown how well this works on an unseen photo.</p>
+<h2 id="which-slider-pays-for-the-extra-work">Which slider pays for the extra work?</h2>
+<p>The live preview computes the field in a Metal kernel that mirrors the Zig code. To keep both sums in the same loop, <code>float</code> became <code>float2</code>.</p>
+<figure class="code" data-file="Zig/preview.metal" data-lines="1084-1093" data-commit="fbbac1e31466d567f855d2e786e9a22fa7c62ed8">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fbbac1e31466d567f855d2e786e9a22fa7c62ed8/Zig/preview.metal#L1084-L1093">Zig/preview.metal</a> <span>Lines 1084 to 1093</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="t">float</span> <span class="f">grain</span>(<span class="t">Span</span> xs, <span class="t">Span</span> ys, <span class="t">float2</span> whole, <span class="t">uint</span> seed) {
+</span><span class="l" style="--in:4"><mark>    <span class="t">float2</span> total = <span class="n">0</span>;</mark>
+</span><span class="l" style="--in:4">    <span class="k">for</span> (<span class="t">uint</span> y = ys.first; y &lt;= ys.last; <b>++y)</b> {
+</span><span class="l" style="--in:8">        <span class="t">float2</span> row = <span class="n">0</span>;
+</span><span class="l" style="--in:8">        <span class="k">for</span> (<span class="t">uint</span> x = xs.first; x &lt;= xs.last; <b>++x)</b>
+</span><span class="l" style="--in:12">            row <b>+=</b> <b class="w">weight(xs, x, whole)</b> * <b>noise(x, y, seed);</b>
+</span><span class="l" style="--in:8">        total <b>+=</b> row * <b>weight(ys, y, whole);</b>
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4"><mark>    <span class="k">return</span> total.x - total.y;</mark>
+</span><span class="l">}</span></code></pre>
+<figcaption>Both products share one loop and one call to <code>noise</code> per cell. The table of end weights per row and column grew from 32 to 56 bytes for each field.</figcaption>
+</figure>
+<p>At a fixed preview and original size, the field is rebuilt only when Size or the texture changes. Amount and Roughness reuse it.</p>
+<figure class="bars" data-unit="ms">
+      <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 4.5rem" aria-hidden="true">
+        <div>
+          <p>Change Size, field rebuilt <strong>30% more time</strong></p>
+          <div><span>Before</span><svg class="old" width="77.170%"><rect width="100%" height="100%"/></svg><span>2.40 ms</span></div>
+          <div><span>After</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>3.11 ms</span></div>
+          <p>Change Amount, field reused <strong>level</strong></p>
+          <div><span>Before</span><svg class="old" width="9.325%"><rect width="100%" height="100%"/></svg><span>0.29 ms</span></div>
+          <div><span>After</span><svg class="new" width="9.325%"><rect width="100%" height="100%"/></svg><span>0.29 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="32.154%" x2="32.154%" y2="100%"/><text x="32.154%" y="100%" dy="1.4em">1</text><line x1="64.309%" x2="64.309%" y2="100%"/><text x="64.309%" y="100%" dy="1.4em">2</text><line x1="96.463%" x2="96.463%" y2="100%"/><text x="96.463%" y="100%" dy="1.4em">3 ms</text></svg>
+        </div>
+      </div><!-- /drawn -->
+  <table>
+    <thead><tr><td></td><th>Before</th><th>After</th></tr></thead>
+    <tbody>
+      <tr><th>Change Size, field rebuilt</th><td>2.40</td><td>3.11</td></tr>
+      <tr><th>Change Amount, field reused</th><td>0.29</td><td>0.29</td></tr>
+    </tbody>
+  </table>
+  <figcaption>Shorter is better. Median time on the graphics chip through to the finished frame. A 2,048 × 1,365 grey preview with a 6,000 px original edge, Standard, Size 25. We alternated Size between 25 and 26 or Amount between 50 and 51, 21 updates per change before and 63 after. We think this was the M5 Pro. The logs don’t give the Mac or macOS version.</figcaption>
+</figure>
+<p>The median for a Size change rose by 0.71 ms. We changed two things together and didn’t time them separately. Each tap now carries a second weight, and shrinking the cells from 1.94 px to 1.17 px at full size means a preview pixel covers more of them. Across the 630 Standard updates in the final run the median was 1.79 ms and the 95th percentile 3.12 ms. Three updates missed our 4 ms budget. The slowest took 5.31 ms.</p>
+<p>We left the other textures alone. Coarse still has a weaker square bias, though we didn’t see alternating bands.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/your-crop-was-drawn-from-205-pixels/" rel="prev"><span>Previous</span> <strong>Your crop was drawn from 205 pixels</strong></a>
+      <a class="next" href="/blog/the-empty-pixels-in-a-leica-file/" rel="next"><span>Next</span> <strong>The empty pixels in a Leica file</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

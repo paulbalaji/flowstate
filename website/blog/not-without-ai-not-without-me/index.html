@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Under eight days from first commit to 0.15.0. What I said, what the agents found, and where each was wrong.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-31T12:30:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:55:00Z">
+  <meta property="article:section" content="How it’s made">
+  <meta property="article:tag" content="0.15.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/not-without-ai-not-without-me/">
+  <meta property="og:title" content="I couldn’t have made this without AI, and it couldn’t have made this without me · flowstate">
+  <meta property="og:description" content="Under eight days from first commit to 0.15.0. What I said, what the agents found, and where each was wrong.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/not-without-ai-not-without-me/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="I couldn’t have made this without AI, and it couldn’t have made this without me, How it’s made. Under eight days from first commit to 0.15.0. What I said, what the agents found, and where each was wrong. Seven cameras as seven squares, one of them red">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Under eight days from first commit to 0.15.0. What I said, what the agents found, and where each was wrong.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>I couldn’t have made this without AI, and it couldn’t have made this without me · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/not-without-ai-not-without-me/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#made">How it’s made</a> <span><time datetime="2026-12-31T12:30:00Z">31 December 2026</time>, after <a href="/blog/0-15-0/">0.15.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#would-my-own-cameras-pass">Would my own cameras pass?</a></li>
+            <li><a href="#had-the-other-one-seen-it">Had the other one seen it?</a></li>
+            <li><a href="#two-things-i-was-wrong-about">Two things I was wrong about</a></li>
+            <li><a href="#who-reviews-a-decision-to-drop-something">Who reviews a decision to drop something?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>I couldn’t have made this without AI, and it couldn’t have made this without me</h1>
+        <p class="line">Under eight days from first commit to 0.15.0. What I said, what the agents found, and where each was wrong.</p>
+      </div>
+      <!-- story -->
+<p>On 26 December I cut flowstate’s RAW support down to the seven cameras I cared about. Three days later I asked for the same tests on every format. An AI agent thought to mix my seven in with the cameras I’d dropped and caught one of mine turning blue skies violet.</p>
+
+<p>From the first commit on 23 December to 0.15.0, the twenty-first release, took 7 days and 21 hours. I work with one Claude Code session that writes briefs, merges changes and puts releases out. Codex agents do most of the engine work. They can read the code, change it and run it. For a review another agent gets the commit without the story of how we got there.</p>
+<p>An agent drafts these posts from the logs and another checks them against the logs. I fill in what only I can know.</p>
+
+<h2 id="would-my-own-cameras-pass">Would my own cameras pass?</h2>
+
+<p>On the 26th I leaned towards supporting just my seven. Claude agreed. The notes for 0.3.0 say RAWs from other cameras no longer open.</p>
+<p>Eleven hours after that message I’d already said where I wanted to end up. Support the RAW format and stop picking cameras. On the 29th I put a release on it, 0.11.0 or 0.12.0.</p>
+<p>I just thought fuck it, let’s be ambitious.</p>
+
+<p>We started with DNGs from cameras we hadn’t tuned for. One agent thought 17 of 25 looked natural. Claude had a look and gave me the same number, 17. Three more agents who hadn’t seen that answer got 12, 13 and 13. All three said it wasn’t ready.</p>
+<p>At 10:15 I asked for the same check on every format. By 11:01 we had fixed sets of files for eight formats. Of 60 ARW, NEF, CR3 and CR2 files from other cameras we could open 0.</p>
+
+<p>On the other Sonys we allowed three photos where both reviewers preferred Lightroom. We got six. Claude wouldn’t move the limit after seeing the result. It asked a question I hadn’t. How often did the cameras we already supported lose by that count? It had 20 photos from them shuffled in.</p>
+
+<figure class="diagram">
+    <svg data-card viewBox="0 0 340 428" role="img" aria-label="Three things I said, then four things the agents did: eight formats frozen with 0 of 60 files opening, our own cameras put into the same deck, three violet skies found on our own Sony α7 IV, and the fix">
+      <text class="dim" x="1" y="12">Me, 26 December</text>
+      <rect class="box" x="1" y="20" width="338" height="34"/>
+      <text class="head" x="16" y="42">Seven cameras, drop the rest</text>
+      <path class="wire" d="M170 54V62"/>
+      <text class="dim" x="1" y="74">Me, 27 and 29 December</text>
+      <rect class="box" x="1" y="82" width="338" height="34"/>
+      <text class="head" x="16" y="104">Formats, not camera models</text>
+      <path class="wire" d="M170 116V124"/>
+      <text class="dim" x="1" y="136">Me, 29 December, 10:15</text>
+      <rect class="box" x="1" y="144" width="338" height="34"/>
+      <text class="head" x="16" y="166">The same check for every format</text>
+      <path class="wire" d="M170 178V186"/>
+      <text class="dim" x="1" y="198">Agents, 11:01</text>
+      <rect class="box" x="1" y="206" width="338" height="34"/>
+      <text class="head" x="16" y="228">Eight formats, 0 of 60 files open</text>
+      <path class="wire" d="M170 240V248"/>
+      <text class="dim" x="1" y="260">Agents, that day</text>
+      <rect class="box" x="1" y="268" width="338" height="34"/>
+      <text class="head" x="16" y="290">Our own cameras join the same deck</text>
+      <path class="wire" d="M170 302V310"/>
+      <text class="dim" x="1" y="322">Agents, 23:17</text>
+      <rect class="box on" x="1" y="330" width="338" height="34"/>
+      <text class="head" x="16" y="352">Our own α7 IV: three skies violet</text>
+      <path class="wire" d="M170 364V372"/>
+      <text class="dim" x="1" y="384">Agents, 00:07</text>
+      <rect class="box" x="1" y="392" width="338" height="34"/>
+      <text class="head" x="16" y="414">Fixed: 23.6° off the hue, then 7.8°</text>
+    </svg>
+  <figcaption>One goal followed for three days. The red step is the one nobody was looking for.</figcaption>
+</figure>
+
+<p>The other Sonys passed. The α7 IV, one of my seven, lost on all three skies. They’d gone violet.</p>
+<p>That was at 23:17. By 00:07 the median hue error against the camera’s own picture, on those three sample RAWs from <a href="https://www.dkamera.de/">dkamera.de</a>, was down from 23.6° to 7.8°. Skin and leaves hadn’t changed. That went into 0.11.0. We found the same thing on Nikons and fixed it in 0.13.0.</p>
+
+<figure class="bars" data-unit="files" data-change="no">
+      <!-- drawn --><div class="times" style="--version: 10.75rem; --label: 5.5rem" aria-hidden="true">
+        <div>
+          <p>RAWs that develop, of 754</p>
+          <div><span>0.11.2</span><svg class="old" width="30.949%"><rect width="100%" height="100%"/></svg><span>225 files</span></div>
+          <div><span>On the way to 0.13.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>727 files</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="68.776%" x2="68.776%" y2="100%"/><text x="68.776%" y="100%" dy="1.4em">500 files</text></svg>
+        </div>
+      </div><!-- /drawn -->
+  <table>
+    <thead><tr><td></td><th>0.11.2</th><th>On the way to 0.13.0</th></tr></thead>
+    <tbody>
+      <tr><th>RAWs that develop, of 754</th><td>225</td><td>727</td></tr>
+    </tbody>
+  </table>
+  <figcaption>More is better. 754 healthy RAW files, each opened with both versions in one sweep. The second column is a build on the way to 0.13.0, not the release.</figcaption>
+</figure>
+
+<h2 id="had-the-other-one-seen-it">Had the other one seen it?</h2>
+
+<p>On the 29th an agent reviewed some new screens. I asked what the other reviewer thought. We hadn’t asked.</p>
+<p>My rule was to ask both. Claude added the rest. Same question, same time, neither gets to see the other’s answer. A fix we were about to merge waited for the second opinion.</p>
+
+<p>By 05:08 the next morning we’d had the same disagreement three times that night. The one that read the code said ship. The one that ran it found the bug. At 05:48 an agent was building a tool to click through any version of flowstate. Reviews now say “ran” or “read” against each point.</p>
+
+<p>That evening one reviewer tried a change for 0.12.0. Paint with a brush, switch on Follow edges, paint again. The app crashed. Open Masks on that photo and it crashed again, every time. The released version did it on a JPEG too. The other review said ship. Under “not run” was the brush. We fixed it before 0.12.0.</p>
+
+<p>From 0.11.0 to 0.15.0 we have both reviews on file for 30 commits. They agreed on 15 and disagreed on 15. At least 12 of those 15 ended up with code changed or taken out before release.</p>
+
+<h2 id="two-things-i-was-wrong-about">Two things I was wrong about</h2>
+
+<p>Other programs can write the corrected capture time back into a RAW. I expected flowstate to manage it too. So did Claude.</p>
+<p>An agent killed its own writer mid-write 750 times and got the original back 750 times. Then it let another program save a five-star rating at the wrong moment. The date moved. We got past three guards and wrote 19 bytes into the camera’s own settings. <a href="/blog/the-camera-clock-we-refused-to-correct/">flowstate leaves your originals alone</a> and corrects the time on the export copy.</p>
+
+<p>I suggested shrinking the grey behind the photo to a narrow border. Claude liked that too and had it built. Step through 200 photos and the sides of the border could jump 292 pt going from a portrait to a panorama. Both reviews independently said to keep the full grey.</p>
+
+<h2 id="who-reviews-a-decision-to-drop-something">Who reviews a decision to drop something?</h2>
+
+<p>We spent a day on speed with a rule in the briefs that pictures had to stay byte for byte the same. I hadn’t asked for that. <a href="/blog/one-question-at-0904/">We lifted it, and a trial that had just started had RAW development on the graphics chip that evening</a>.</p>
+<p>On the 31st Claude reckoned the next bit of graphics work would take a month. I didn’t buy it. The whole app was a week old. The month was Claude’s own. It had asked the reviewers for a change worth betting a month on. The estimate came down to one to two days. Within four minutes of my message it was down to about eight hours for three agents and two of them had started.</p>
+
+<p>On the 28th I’d pasted our numbers into another chatbot. It came back with ideas we’d missed. What I wanted to know was why I’d had to paste them into another chatbot.</p>
+<p>We had two reviews for a “ship” and none for a “drop”. We’d accepted “slower” as a reason. A fresh agent given the same numbers came up with nearly all the same ideas. We’d had the ability to do that all along. We hadn’t asked.</p>
+<p>We went back through 157 decisions and found 54 with a number and no cause. If an agent drops an idea now it has to say why. So far more than 110 reports do. All that in 7 days and 21 hours.</p>
+<p>You could say I entered into a flowstate of my own! Let’s keep megacooking.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/a-drag-nobody-made/" rel="prev"><span>Previous</span> <strong>We held the export back for a drag nobody made</strong></a>
+      <a class="next" href="/blog/the-rules-that-stopped-us/" rel="next"><span>Next</span> <strong>The rules that stopped us were there to protect something</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

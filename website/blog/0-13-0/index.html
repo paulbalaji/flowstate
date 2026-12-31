@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="More Nikon and Canon RAWs open, plus Fujifilm X-Trans. Fewer coloured specks at 100%.">
   <meta property="og:type" content="article">
-  <meta property="article:published_time" content="2026-12-31T00:00:00Z">
+  <meta property="article:published_time" content="2026-12-31T06:14:42Z">
   <meta property="og:url" content="https://flowstate.rocks/blog/0-13-0/">
   <meta property="og:title" content="0.13.0 Release Notes · flowstate">
   <meta property="og:description" content="More Nikon and Canon RAWs open, plus Fujifilm X-Trans. Fewer coloured specks at 100%.">
@@ -24,13 +24,13 @@
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="release">
   <header>
     <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
     <nav aria-label="Site">
       <a href="/features/">Features</a>
-      <a href="/blog/" aria-current="true">Blog</a>
-      <a href="/releases/">Releases</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/" aria-current="true">Releases</a>
       <a href="/roadmap/">Roadmap</a>
       <a href="/install/">Install</a>
       <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
@@ -95,18 +95,20 @@
       <div>
         <p>Look at the thin branches against the sky. At 100% you can see purple and green dots along the edges in 0.12.0. You may have seen them in wire mesh or woven cloth too.</p>
         <p>0.13.0 keeps more of those edges neutral, even with Colour under Noise Reduction at zero. This change applies to Bayer RAWs. It skips X-Trans, linear and reduced RAWs.</p>
+        <fieldset class="pick spot">
+          <legend>Version</legend>
+          <input id="branches-012" name="branches" type="radio">
+          <input id="branches-013" name="branches" type="radio" checked>
+          <p class="bar">
+            <label for="branches-012">0.12.0</label>
+            <label for="branches-013">0.13.0</label>
+          </p>
+          <img class="one" src="/blog/0-13-0/branches-012.png" width="512" height="360" alt="Purple and green flecks along fine branches against blue sky">
+          <img class="two" src="/blog/0-13-0/branches-013.png" width="512" height="360" alt="The same branches with fewer coloured flecks">
+          <p class="fine">Nikon ZR at ISO 400, 100% crop. <a href="https://rawdb.dnglab.org/sets/Nikon/ZR">MaySeikatsu, RawDB</a> (CC0)</p>
+        </fieldset>
       </div>
     </section>
-    <div class="raw-pair detail">
-      <figure>
-        <a href="/blog/0-13-0/branches-012.png"><img src="/blog/0-13-0/branches-012.png" width="512" height="360" alt="Purple and green flecks along fine branches against blue sky"></a>
-        <figcaption>0.12.0 · Nikon ZR at ISO 400, 100% crop</figcaption>
-      </figure>
-      <figure>
-        <a href="/blog/0-13-0/branches-013.png"><img src="/blog/0-13-0/branches-013.png" width="512" height="360" alt="The same branches with fewer coloured flecks"></a>
-        <figcaption>0.13.0 · Same crop. Both by <a href="https://rawdb.dnglab.org/sets/Nikon/ZR">MaySeikatsu, RawDB</a> (CC0)</figcaption>
-      </figure>
-    </div>
 
     <section class="prose" id="pairs" aria-labelledby="pairs-title">
       <h2 id="pairs-title">RAW and JPEG pairs</h2>
@@ -154,7 +156,7 @@
             <p>Prepare a Leica Q3 RAW at ISO 100,000 <strong>7% more time</strong></p>
             <div><span>0.12.0</span><svg class="old" width="52.488%"><rect width="100%" height="100%"/></svg><span>137 ms</span></div>
             <div><span>0.13.0</span><svg class="new" width="55.820%"><rect width="100%" height="100%"/></svg><span>146 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="19.165%" x2="19.165%" y2="100%"/><text x="19.165%" y="100%" dy="1.4em">50 ms</text><line x1="38.331%" x2="38.331%" y2="100%"/><text x="38.331%" y="100%" dy="1.4em">100 ms</text><line x1="57.496%" x2="57.496%" y2="100%"/><text x="57.496%" y="100%" dy="1.4em">150 ms</text><line x1="76.662%" x2="76.662%" y2="100%"/><text x="76.662%" y="100%" dy="1.4em">200 ms</text><line x1="95.827%" x2="95.827%" y2="100%"/><text x="95.827%" y="100%" dy="1.4em">250 ms</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="19.165%" x2="19.165%" y2="100%"/><text class="between" x="19.165%" y="100%" dy="1.4em">50 ms</text><line x1="38.331%" x2="38.331%" y2="100%"/><text x="38.331%" y="100%" dy="1.4em">100 ms</text><line x1="57.496%" x2="57.496%" y2="100%"/><text class="between" x="57.496%" y="100%" dy="1.4em">150 ms</text><line x1="76.662%" x2="76.662%" y2="100%"/><text x="76.662%" y="100%" dy="1.4em">200 ms</text><line x1="95.827%" x2="95.827%" y2="100%"/><text class="between" x="95.827%" y="100%" dy="1.4em">250 ms</text></svg>
           </div>
           <figcaption>Shorter is better. One RAW per camera, with a second photo at ISO 100,000 from the Leica Q3. Each bar shows the middle of 15 runs. From bytes in memory to the full-size frame.</figcaption>
         </figure>
@@ -180,7 +182,7 @@
             <p>Prepare a Leica Q3 RAW at ISO 100,000 <strong>level</strong></p>
             <div><span>0.12.0</span><svg class="old" width="98.731%"><rect width="100%" height="100%"/></svg><span>550 ms</span></div>
             <div><span>0.13.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>557 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="17.941%" x2="17.941%" y2="100%"/><text x="17.941%" y="100%" dy="1.4em">100 ms</text><line x1="35.882%" x2="35.882%" y2="100%"/><text x="35.882%" y="100%" dy="1.4em">200 ms</text><line x1="53.823%" x2="53.823%" y2="100%"/><text x="53.823%" y="100%" dy="1.4em">300 ms</text><line x1="71.764%" x2="71.764%" y2="100%"/><text x="71.764%" y="100%" dy="1.4em">400 ms</text><line x1="89.706%" x2="89.706%" y2="100%"/><text x="89.706%" y="100%" dy="1.4em">500 ms</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="17.941%" x2="17.941%" y2="100%"/><text class="between" x="17.941%" y="100%" dy="1.4em">100 ms</text><line x1="35.882%" x2="35.882%" y2="100%"/><text x="35.882%" y="100%" dy="1.4em">200 ms</text><line x1="53.823%" x2="53.823%" y2="100%"/><text class="between" x="53.823%" y="100%" dy="1.4em">300 ms</text><line x1="71.764%" x2="71.764%" y2="100%"/><text x="71.764%" y="100%" dy="1.4em">400 ms</text><line x1="89.706%" x2="89.706%" y2="100%"/><text class="between" x="89.706%" y="100%" dy="1.4em">500 ms</text></svg>
           </div>
           <figcaption>Shorter is better. Time across processor cores for one full-size RAW, before drawing it.</figcaption>
         </figure>
@@ -206,7 +208,7 @@
             <p>Export two RAWs and four virtual copies <strong>level</strong></p>
             <div><span>0.12.0</span><svg class="old" width="54.214%"><rect width="100%" height="100%"/></svg><span>2,508 MB</span></div>
             <div><span>0.13.0</span><svg class="new" width="54.204%"><rect width="100%" height="100%"/></svg><span>2,507 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="21.618%" x2="21.618%" y2="100%"/><text x="21.618%" y="100%" dy="1.4em">1,000 MB</text><line x1="43.235%" x2="43.235%" y2="100%"/><text x="43.235%" y="100%" dy="1.4em">2,000 MB</text><line x1="64.853%" x2="64.853%" y2="100%"/><text x="64.853%" y="100%" dy="1.4em">3,000 MB</text><line x1="86.470%" x2="86.470%" y2="100%"/><text x="86.470%" y="100%" dy="1.4em">4,000 MB</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="21.618%" x2="21.618%" y2="100%"/><text class="between" x="21.618%" y="100%" dy="1.4em">1,000 MB</text><line x1="43.235%" x2="43.235%" y2="100%"/><text x="43.235%" y="100%" dy="1.4em">2,000 MB</text><line x1="64.853%" x2="64.853%" y2="100%"/><text class="between" x="64.853%" y="100%" dy="1.4em">3,000 MB</text><line x1="86.470%" x2="86.470%" y2="100%"/><text x="86.470%" y="100%" dy="1.4em">4,000 MB</text></svg>
           </div>
           <figcaption>Shorter is better. Highest memory use across three runs, including setup.</figcaption>
         </figure>

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="An AppKit grid was 1.24 ms faster per arrow key. The SwiftUI one varied by 3.72 ms between its own runs.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T13:20:00Z">
+  <meta property="article:modified_time" content="2026-12-31T13:35:00Z">
+  <meta property="article:section" content="Speed">
+  <meta property="article:tag" content="0.8.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/we-built-the-grid-again/">
+  <meta property="og:title" content="We built the grid again, and threw it away · flowstate">
+  <meta property="og:description" content="An AppKit grid was 1.24 ms faster per arrow key. The SwiftUI one varied by 3.72 ms between its own runs.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/we-built-the-grid-again/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="We built the grid again, and threw it away, Speed. An AppKit grid was 1.24 ms faster per arrow key. The SwiftUI one varied by 3.72 ms between its own runs. AppKit 1.24 ms faster, SwiftUI varied by 3.72 ms">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="An AppKit grid was 1.24 ms faster per arrow key. The SwiftUI one varied by 3.72 ms between its own runs.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>We built the grid again, and threw it away · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/we-built-the-grid-again/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T13:20:00Z">28 December 2026</time>, before <a href="/blog/0-8-0/">0.8.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-grid-draws">How Grid draws</a></li>
+            <li><a href="#what-if-we-remove-grid-altogether">What if we remove Grid altogether?</a></li>
+            <li><a href="#what-did-we-actually-replace">What did we actually replace?</a></li>
+            <li><a href="#was-appkit-faster">Was AppKit faster?</a></li>
+            <li><a href="#what-else-reads-the-current-photo">What else reads the current photo?</a></li>
+            <li><a href="#was-8-3-ms-worth-chasing">Was 8.3 ms worth chasing?</a></li>
+            <li><a href="#what-we-dont-know">What we don’t know</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>We built the grid again, and threw it away</h1>
+        <p class="line">An AppKit grid was 1.24 ms faster per arrow key. The SwiftUI one varied by 3.72 ms between its own runs.</p>
+      </div>
+      <!-- story -->
+<p>We took Grid out of flowstate and an arrow key still cost 6.51 of the original 9.59 ms. We went ahead and built an AppKit replacement anyway. In five runs it took the median from 13.62 to 12.38 ms, well inside SwiftUI’s range of 10.41 to 14.13 ms. We kept SwiftUI.</p>
+<p>We wanted to hold down an arrow key in a project of 50,000 photos and move one photo per frame on a 120 Hz display. That gives us 8.3 ms. On a quiet Mac we were taking about 9.5 ms. How much could we save by replacing SwiftUI’s lazy stack?</p>
+<h2 id="how-grid-draws">How Grid draws</h2>
+<figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="884-889" data-commit="f0154b6dfd365863b75f9110586a2d7e2f2bc673">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f0154b6dfd365863b75f9110586a2d7e2f2bc673/Sources/Flowstate/App.swift#L884-L889">Sources/Flowstate/App.swift</a> <span>Lines 884 to 889</span></p><!-- /drawn -->
+<pre><code><span class="l"><mark><span class="t">LazyVStack</span>(alignment: .leading, spacing: grid.gap) {</mark>
+</span><span class="l" style="--in:4">    <span class="t">ForEach</span>(<span class="n">0</span>..&lt;rows, id: <b>\.self)</b> { row <span class="k">in</span>
+</span><span class="l" style="--in:8">        <span class="k">let</span> start = row * grid.columns
+</span><span class="l" style="--in:8">        <span class="t">HStack</span>(spacing: grid.gap) {
+</span><span class="l" style="--in:12">            <b><i>//</i></b><i> Reuse the cells when filtering. Each thumbnail keys its work by photo.</i>
+</span><span class="l" style="--in:12"><b>            <span class="t">F</span></b><span class="t">orEach</span>(start..&lt;min(start + grid.columns, items.count), id: <b>\.self)</b> { index <span class="k">in</span></span></code></pre>
+<figcaption>The grid at the commit we measured. A lazy stack of rows, each row an <code>HStack</code> of tiles, identified by row and column number and not by photo.</figcaption>
+</figure>
+<p>We compute the columns ourselves and give SwiftUI rows. Rows and cells are identified by position, so a filter that changes which photo sits at position 40 reuses the cell, and finding a distant row doesn’t mean asking every photo before it who it is. An arrow key changes the current photo. SwiftUI then updates its view graph, lays out, and a <code>ScrollViewReader</code> scrolls the new row into view.</p>
+<h2 id="what-if-we-remove-grid-altogether">What if we remove Grid altogether?</h2>
+<p>All of this is measured without a person or a screen. A test program opens the real workspace in an offscreen window of 1,320 by 830 points on a synthetic project of 50,000 references to one JPEG, and sends <code>keyDown</code> events through <code>NSApp.sendEvent</code>: one press and 39 repeats. After each it forces layout, display and a Core Animation flush, then checks that the right photo is current. We didn’t wait for presentation. One Mac, an M5 Pro with 48 GiB. The log doesn’t give the macOS version.</p>
+<figure class="table">
+  <table>
+    <thead><tr><td></td><th>ms per key</th></tr></thead>
+    <tbody>
+      <tr><th>Grid, whole key press</th><td>9.59</td></tr>
+      <tr><th>of which handling the event</th><td>0.09</td></tr>
+      <tr><th>of which layout</th><td>8.66</td></tr>
+      <tr><th>of which display and flush</th><td>0.84</td></tr>
+      <tr><th>Grid with the filmstrip hidden</th><td>7.15</td></tr>
+      <tr><th>A blank view instead of the grid</th><td>6.51</td></tr>
+    </tbody>
+  </table>
+  <figcaption>One diagnostic run of 40 keys for each line, a process each. “Layout” includes SwiftUI updating its view graph. Hiding the filmstrip also makes the grid taller, so that line isn’t the filmstrip’s cost alone.</figcaption>
+</figure>
+<p>The last row leaves the filmstrip and panels in place and takes 6.51 ms. That gives Grid about 3 ms of the original 9.59. To reach 8.3 ms we’d have to find 1.3 of those 3 while still moving a selection frame and scrolling.</p>
+<h2 id="what-did-we-actually-replace">What did we actually replace?</h2>
+<figure class="code" data-language="swift">
+<pre><code><span class="l"><span class="k">final</span> <span class="k">class</span> <span class="t">Viewport</span>: <span class="t">NSScrollView</span> {
+</span><span class="l" style="--in:4">    <span class="k">var</span> cells = [<span class="t">Int</span>:<span class="t">NSHostingView</span>&lt;<span class="t">AnyView</span>&gt;]()
+</span><span class="l" style="--in:4">    …
+</span><span class="l" style="--in:4">    <span class="k">func</span> <span class="f">fill</span>() {
+</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> a = config <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8">        <span class="k">let</span> g = a.grid, cols = g.columns, stride = …
+</span><span class="l" style="--in:8">        <span class="k">let</span> first = max(<span class="n">0</span>,<span class="t">Int</span>((contentView.bounds.minY-g.inset)/stride)-<span class="n">1</span>)*cols
+</span><span class="l" style="--in:8">        <span class="k">let</span> end = min(a.items.count,(<span class="t">Int</span>((contentView.bounds.maxY-g.inset)/stride)+<span class="n">2</span>)*cols)
+</span><span class="l" style="--in:8">        <span class="k">guard</span> end &gt; first <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8">        <span class="k">let</span> span = first..&lt;end
+</span><span class="l" style="--in:8"><mark>        <span class="k">for</span> i <span class="k">in</span> cells.keys <span class="k">where</span> <b>!span.contains(i)</b> { cells.removeValue(forKey:i)?.removeFromSuperview() }</mark>
+</span><span class="l" style="--in:8">        <span class="k">for</span> i <span class="k">in</span> span <span class="k">where</span> cells[i] <b>==</b> <span class="k">nil</span> {
+</span><span class="l" style="--in:12">            <span class="k">let</span> cell = <span class="t">NSHostingView</span>(rootView:content(i,a))
+</span><span class="l" style="--in:12">            cell.sizingOptions = []
+</span><span class="l" style="--in:12">            cell.frame = <span class="t">NSRect</span>(x:g.inset+<span class="t">CGFloat</span>(i%cols)*(g.cell+g.gap),y:g.inset+<span class="t">CGFloat</span>(i/cols)*stride, <b>…)</b>
+</span><span class="l" style="--in:12"><b>            p</b>age.addSubview(cell); cells[i] = cell
+</span><span class="l" style="--in:8">        }
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4">    <span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">reflectScrolledClipView</span>(_ c: <span class="t">NSClipView</span>)</b> { <span class="k">super</span>.reflectScrolledClipView(c);fill() }
+</span><span class="l" style="--in:4">    …
+</span><span class="l">}</span></code></pre>
+<figcaption>From the unreleased AppKit prototype, shortened.</figcaption>
+</figure>
+<p>Our unreleased prototype used a layer-backed <code>NSScrollView</code> with one tall document view. On each scroll it worked out the visible rows plus one above and below, removed the cells outside and positioned the missing ones itself. Each cell was an <code>NSHostingView</code> around the existing SwiftUI tile. When the current photo or selection changed we replaced the root views of the affected cells and scrolled the row into view.</p>
+<p>We threw out the first set of timings. We’d missed the refresh of the old and new tiles, so we were timing a grid that did less work. The corrected version also stops the run if the current photo has no cell.</p>
+<h2 id="was-appkit-faster">Was AppKit faster?</h2>
+<figure class="diagram">
+  <svg data-card viewBox="0 0 340 256" role="img" aria-label="Five runs each. SwiftUI Grid from 10.41 to 14.13 ms per arrow key, median 13.62. With isolated cells 12.96 to 14.42, median 13.91. AppKit 11.34 to 13.06, median 12.38. Loupe 8.96 to 9.46, median 9.29. All are right of the goal at 8.3 ms.">
+    <text x="187.3" y="12" text-anchor="middle">Goal, 8.3 ms</text>
+    <text class="head" x="0" y="38">SwiftUI, as shipped</text>
+    <text x="332.0" y="38" text-anchor="end">13.62</text>
+    <path class="wire" d="M8.0 58H332.0"/>
+    <path class="wire" d="M187.3 46V70"/>
+    <rect class="tip" x="311.7" y="50" width="3" height="16"/>
+    <rect class="tip" x="302.9" y="50" width="3" height="16"/>
+    <rect class="tip" x="300.7" y="50" width="3" height="16"/>
+    <rect class="tip" x="293.6" y="50" width="3" height="16"/>
+    <rect class="tip" x="231.4" y="50" width="3" height="16"/>
+    <text class="head" x="0" y="90">SwiftUI, isolated cells</text>
+    <text x="332.0" y="90" text-anchor="end">13.91</text>
+    <path class="wire" d="M8.0 110H332.0"/>
+    <path class="wire" d="M187.3 98V122"/>
+    <rect class="tip" x="286.4" y="102" width="3" height="16"/>
+    <rect class="tip" x="307.0" y="102" width="3" height="16"/>
+    <rect class="tip" x="309.8" y="102" width="3" height="16"/>
+    <rect class="tip" x="294.2" y="102" width="3" height="16"/>
+    <rect class="tip" x="318.0" y="102" width="3" height="16"/>
+    <text class="head" x="0" y="142">AppKit container</text>
+    <text x="332.0" y="142" text-anchor="end">12.38</text>
+    <path class="wire" d="M8.0 162H332.0"/>
+    <path class="wire" d="M187.3 150V174"/>
+    <rect class="tip on" x="260.7" y="154" width="3" height="16"/>
+    <rect class="tip on" x="288.6" y="154" width="3" height="16"/>
+    <rect class="tip on" x="251.4" y="154" width="3" height="16"/>
+    <rect class="tip on" x="273.9" y="154" width="3" height="16"/>
+    <rect class="tip on" x="280.2" y="154" width="3" height="16"/>
+    <text class="head" x="0" y="194">Loupe, no grid</text>
+    <text x="332.0" y="194" text-anchor="end">9.29</text>
+    <path class="wire" d="M8.0 214H332.0"/>
+    <path class="wire" d="M187.3 202V226"/>
+    <rect class="tip" x="203.7" y="206" width="3" height="16"/>
+    <rect class="tip" x="210.8" y="206" width="3" height="16"/>
+    <rect class="tip" x="207.2" y="206" width="3" height="16"/>
+    <rect class="tip" x="209.5" y="206" width="3" height="16"/>
+    <rect class="tip" x="200.0" y="206" width="3" height="16"/>
+    <text class="dim" x="8.0" y="250">0</text><text class="dim" x="116.0" y="250" text-anchor="middle">5</text><text class="dim" x="224.0" y="250" text-anchor="middle">10</text><text class="dim" x="332.0" y="250" text-anchor="end">15 ms</text>
+  </svg>
+  <figcaption>Milliseconds per held arrow key, 40 keys a run, five runs each after a warm-up, the builds taking turns. Each tick is a run, the number is the median, and the short upright line is the goal. The rows: the grid as shipped, the same with each cell given its own selection inputs, the AppKit scroll view around the same tiles, and Loupe, where there is no grid. The load average was higher in this session. We think that helps explain the slower times.</figcaption>
+</figure>
+<p>Four of the five SwiftUI runs took longer than every AppKit run. The fifth beat all of them. The difference between medians was 1.24 ms, with a spread of 3.72 ms for SwiftUI and 1.72 ms for AppKit. The entire AppKit range fits inside SwiftUI’s. We couldn’t claim a speedup from that.</p>
+
+<figure class="table">
+  <table>
+    <thead><tr><td></td><th>SwiftUI</th><th>AppKit</th></tr></thead>
+    <tbody>
+      <tr><th>Layout alone, ms per key</th><td>12.22</td><td>10.71</td></tr>
+      <tr><th>Processor time, ms per key</th><td>12.81</td><td>11.58</td></tr>
+      <tr><th>First layout of 50,000, ms</th><td>194.21</td><td>208.88</td></tr>
+      <tr><th>Peak memory, MB</th><td>460</td><td>468</td></tr>
+      <tr><th>Loupe in the same build, ms per key</th><td>9.29</td><td>9.23</td></tr>
+    </tbody>
+  </table>
+  <figcaption>Median times of the same five runs. Peak memory is the highest resident size up to the end of the Grid keys. The Loupe line is a control: the prototype doesn’t touch Loupe, so it shows how alike the two sessions were.</figcaption>
+</figure>
+<p>The first layout was 15 ms slower in the median, with overlapping ranges (173 to 214 ms against 199 to 261), and memory went up by 8 MB. We didn’t measure scrolling in the prototype at all. The SwiftUI grid had been timed at 11.67 ms per 520-point step earlier that morning, and the prototype would have needed more than a scroll callback before that comparison was fair.</p>
+<p>The fourth row of the drawing is a check on the session and not on the grid. Loupe has no grid, only a photo and the filmstrip, and it took 9.29 ms per key here against 7.84 ms on a quieter Mac earlier that morning. So even our control ran slower, and nothing in it says how far the AppKit grid would be from 8.3 ms on a quiet one. We didn’t run that.</p>
+<h2 id="what-else-reads-the-current-photo">What else reads the current photo?</h2>
+<p>Three hundred sampled keypresses pointed at SwiftUI graph updates and list layout. We’d read that as evidence against the lazy stack. But look at who reads the current photo in <code>App.swift</code>. The toolbar buttons need it, as does every tile in Grid and the filmstrip. The filmstrip scrolls too. We think that helps explain the 6.51 ms with Grid removed. We only measured the total. The prototype kept those readers and still rebuilt two SwiftUI tiles inside their hosting views on each key.</p>
+<p>An hour earlier we’d tried a smaller change. Give each SwiftUI cell its own <code>selected</code> and <code>current</code> flags so only two cells need updating. Grid went from 10.38 to 10.02 ms, inside the spread. In this comparison it’s the second row, 13.91 against 13.62.</p>
+<p>And a finished AppKit grid was far away. The prototype adds and removes cells on scroll. We still needed to handle reuse when filtering, resizing or opening a stack, restore the scroll position and check how VoiceOver would reach cells off screen. Drag, context menus, stacks and marks ride along in the hosted tiles, and none of them was checked.</p>
+<h2 id="was-8-3-ms-worth-chasing">Was 8.3 ms worth chasing?</h2>
+<p>We kept the way we measured it. Send real key events off screen, check the current photo after each one and time event handling, layout and flush separately. Replacing Grid with a blank view gave us the 6.51 ms control.</p>
+<p>Even hitting 8.3 ms on all 2,600 arrow keys in our model of culling a 3,000-photo shoot would save 9.9 of 367.7 seconds of waiting, or 2.7%. The estimated savings on three other waits were four to eight times larger. Neither prototype reached 8.3 ms so we counted no saving for arrow keys.</p>
+<h2 id="what-we-dont-know">What we don’t know</h2>
+<ul>
+  <li>What reaches the screen. Everything stops at the Core Animation flush. A key that takes 12 ms here may or may not miss a frame on a real display.</li>
+  <li>Any other Mac, and a quiet one. The comparison ran once, on a busy machine.</li>
+  <li>Whether a grid written wholly in AppKit, tiles included, would do better. We built the container only. What the blank view says is that the container had about 3 ms to give and needed to give 1.3 of them.</li>
+</ul>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/we-tried-to-guess-your-next-photo/" rel="prev"><span>Previous</span> <strong>We guessed your next photo right, 54 times too late</strong></a>
+      <a class="next" href="/blog/one-star-100-megabytes/" rel="next"><span>Next</span> <strong>One star, 100 megabytes</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

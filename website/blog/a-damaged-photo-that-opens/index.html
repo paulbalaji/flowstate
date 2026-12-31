@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Two blocks of pixels shared one byte and the photo opened torn. What we check now, and where we overdid it.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-31T06:38:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
+  <meta property="article:section" content="Files and safety">
+  <meta property="article:tag" content="0.13.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/a-damaged-photo-that-opens/">
+  <meta property="og:title" content="A damaged photo that opens is worse than one that doesn’t · flowstate">
+  <meta property="og:description" content="Two blocks of pixels shared one byte and the photo opened torn. What we check now, and where we overdid it.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/a-damaged-photo-that-opens/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A damaged photo that opens is worse than one that doesn’t, Files. Two blocks of pixels shared one byte and the photo opened torn. What we check now, and where we overdid it. A ramp in the upper half, torn stripes below, one byte between them">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Two blocks of pixels shared one byte and the photo opened torn. What we check now, and where we overdid it.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>A damaged photo that opens is worse than one that doesn’t · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/a-damaged-photo-that-opens/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-31T06:38:00Z">31 December 2026</time>, after <a href="/blog/0-13-0/">0.13.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-much-damage-can-one-byte-do">How much damage can one byte do?</a></li>
+            <li><a href="#we-already-had-a-check-for-the-red-photo">We already had a check for the red photo</a></li>
+            <li><a href="#did-the-stream-end-where-it-should">Did the stream end where it should?</a></li>
+            <li><a href="#how-did-we-add-half-a-file">How did we add half a file?</a></li>
+            <li><a href="#would-we-still-open-a-good-file">Would we still open a good file?</a></li>
+            <li><a href="#which-changes-still-get-through">Which changes still get through?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>A damaged photo that opens is worse than one that doesn’t</h1>
+        <p class="line">Two blocks of pixels shared one byte and the photo opened torn. What we check now, and where we overdid it.</p>
+      </div>
+      <!-- story -->
+<p>We moved the start of a DNG block back one byte. Our reader opened the file without a warning and gave us 1,216 wrong pixels out of 2,048. Both blocks were inside the file. We’d forgotten to check whether they overlapped.</p>
+<p>We’d rather catch that at import while you might still have the card. By the time you notice a bad photo you could have wiped it. We damaged copies deliberately for these tests, 2,617 changes in one round of tests alone. None of the faults came from a real card.</p>
+<h2 id="how-much-damage-can-one-byte-do">How much damage can one byte do?</h2>
+<p>A DNG keeps its pixels in strips or tiles. One table gives the offset of each block and another its length. We checked each block against the file size and the directory to keep it clear of the tables. That left one comparison out.</p>
+<p>The test file was made up: 5,120 bytes, 64 × 32 samples of 12 bits each, in two blocks. The first is bytes 2,048 to 3,583. Move the start of the second from 3,584 to 3,583 and both still lie inside the file, away from the directory. Every check passed. But twelve bits are a byte and a half, so one byte early is two thirds of a sample early, and every number in the lower half is assembled from the wrong bits.</p>
+<figure class="own" id="tear">
+  <style>
+  #tear .tear-name { color: var(--bright); font-weight: 600 }
+  #tear input[type=range] { width: 100%; max-width: 30rem; min-height: 2.75rem; margin: 0 }
+  #tear .tear-pics { display: grid; gap: 1rem; margin-top: var(--step) }
+  #tear .tear-pics p { font-size: .875rem }
+  #tear img, #tear canvas { display: block; width: 100%; max-width: 40rem; height: auto; aspect-ratio: 2; margin-top: .375rem; image-rendering: pixelated }
+  #tear .tear-say { margin-top: var(--step); min-height: 6em; color: var(--bright) }
+  #tear figcaption { margin-top: var(--step) }
+  </style>
+  <div class="tear-ask" hidden><p class="tear-name"><label for="tear-start">Start of the second block: byte <output>3,583</output></label></p><input id="tear-start" type="range" min="3580" max="3587" step="1" value="3583"></div>
+  <div class="tear-pics">
+    <div class="tear-whole"><p>As written</p><img src="/blog/a-damaged-photo-that-opens/intact.png" width="640" height="320" alt="A smooth ramp from dark to light with a fine checker pattern"></div>
+    <div><p class="tear-label">Second block one byte early</p><img data-card src="/blog/a-damaged-photo-that-opens/one-byte.png" width="640" height="320" alt="The same ramp in the upper half, vertical stripes of noise in the lower half"></div>
+  </div>
+  <p class="tear-say">The second block is bytes 3,583 to 5,118. The first block ends at 3,583, so they share one byte. Without the check for overlaps this opens, with 1,024 of 2,048 samples wrong. With it the file is refused.</p>
+  <figcaption>The samples of a made-up DNG as grey values, before any colour: 64 × 32, enlarged. The page packs them into 5,120 bytes as the format does and reads each block back from its own start. Move the start by three bytes, which is two whole samples, and the samples in the lower half move by two places, wrapping across rows.</figcaption>
+  <script>
+  {
+    // A made-up DNG: 5,120 bytes, 64 x 32 samples of 12 bits from byte 2,048, in two blocks of 16 rows.
+    const W = 64, H = 32, FILE = 5120, FIRST = 2048, LEN = 1536
+    const sample = (x, y) => (200 + 49 * x + 7 * y + 61 * (x % 2) + 108 * (y % 2)) % 4096
+    const file = new Uint8Array(FILE)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x += 2) {
+      const a = sample(x, y), b = sample(x + 1, y), at = FIRST + y * 96 + x * 1.5
+      file[at] = a >> 4; file[at + 1] = (a & 15) << 4 | b >> 8; file[at + 2] = b & 255
+    }
+    // Every block is read from its own start, as the offset table says.
+    const read = starts => {
+      const out = new Uint16Array(W * H)
+      starts.forEach((start, block) => {
+        for (let i = 0; i < W * H / 2; i += 2) {
+          const at = start + i * 1.5, a = file[at] ?? 0, b = file[at + 1] ?? 0, c = file[at + 2] ?? 0
+          out[block * W * H / 2 + i] = a << 4 | b >> 4
+          out[block * W * H / 2 + i + 1] = (b & 15) << 8 | c
+        }
+      })
+      return out
+    }
+    // The check as it was: each block inside the file. And Locations.validate: no block may begin before the one in front of it ends.
+    const inside = starts => starts.every(start => start >= FIRST && start + LEN <= FILE)
+    const apart = starts => { const s = [...starts].sort((a, b) => a - b); return s.every((start, i) => i === 0 || start >= s[i - 1] + LEN) }
+    const intact = read([FIRST, FIRST + LEN])
+    const verdict = delta => {
+      const starts = [FIRST, FIRST + LEN + delta], image = read(starts)
+      let changed = 0
+      for (let i = 0; i < image.length; i++) changed += image[i] !== intact[i]
+      return { starts, image, changed, inside: inside(starts), apart: apart(starts) }
+    }
+    const show = n => n.toLocaleString('en-GB')
+    const words = (delta, v) => {
+      const second = `The second block is bytes ${show(v.starts[1])} to ${show(v.starts[1] + LEN - 1)}. `
+      if (delta === 0) return second + 'It begins just after the first one ends. The photo opens with or without the new check, and it is right.'
+      if (!v.inside) return second + `The file ends at byte ${show(FILE - 1)}, so the block runs past it. The old check already refused that.`
+      return second + `The first block ends at ${show(FIRST + LEN - 1)}, so they share ${-delta === 1 ? 'one byte' : -delta + ' bytes'}. Without the check for overlaps this opens, with ${show(v.changed)} of 2,048 samples wrong. With it the file is refused.`
+    }
+    const figure = document.getElementById('tear')
+    const slider = figure.querySelector('input'), output = figure.querySelector('output'), say = figure.querySelector('.tear-say'), label = figure.querySelector('.tear-label')
+    figure.querySelector('.tear-whole').remove()
+    figure.querySelector('.tear-ask').hidden = false
+    say.setAttribute('role', 'status')
+    const canvas = document.createElement('canvas')
+    canvas.width = W; canvas.height = H
+    canvas.setAttribute('role', 'img')
+    figure.querySelector('img').replaceWith(canvas)
+    const draw = () => {
+      const delta = Number(slider.value) - FIRST - LEN, v = verdict(delta)
+      const context = canvas.getContext('2d'), image = context.createImageData(W, H)
+      v.image.forEach((value, i) => image.data.set([value >> 4, value >> 4, value >> 4, 255], 4 * i))
+      context.putImageData(image, 0, 0)
+      output.textContent = show(v.starts[1])
+      label.textContent = v.inside && v.apart ? 'What the reader gets' : v.inside ? 'Refused now. What the reader got without the check' : 'Refused. What these bytes would give'
+      canvas.setAttribute('aria-label', v.changed ? 'The ramp in the upper half, a damaged lower half' : 'A smooth ramp from dark to light')
+      say.textContent = words(delta, v)
+    }
+    slider.addEventListener('input', draw)
+    draw()
+  }
+  </script>
+</figure>
+<p>We got 1,216 different pixels out of 2,048 in the rendered picture, the largest difference in one channel 61,545 of 65,535. How do we damage more than half by moving the second block? Colour reconstruction uses neighbouring samples, so the error can cross the boundary. We caught and fixed this the day we wrote the reader, before it shipped.</p>
+<figure class="code" data-file="Zig/dng_reader.zig" data-lines="454-472" data-commit="442cdb7468833f8480e7dd212e3c6f58915c6f34">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/442cdb7468833f8480e7dd212e3c6f58915c6f34/Zig/dng_reader.zig#L454-L472">Zig/dng_reader.zig</a> <span>Lines 454 to 472</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">fn</span> <span class="f">validate</span>(raw: <span class="t">Ifd</span>, root: <span class="t">Ifd</span>, offsets: <span class="t">Locations</span>, sizes: <span class="t">Locations</span>, count: <span class="t">usize</span>) <b>!<span class="t">void</span></b> {
+</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Sort a separate list so decoding still follows the image order.</i>
+</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Include the two tables: a tile cannot contain its own offsets.</i>
+</span><span class="l" style="--in:4">    <span class="k">const</span> ranges = <span class="k">try</span> <b class="w">allocator.alloc([]<span class="k">const</span> <span class="t">u8</span>, count + <span class="n">2</span>);</b>
+</span><span class="l" style="--in:4">    <span class="k">defer</span> allocator.free(ranges);
+</span><span class="l" style="--in:4">    ranges[<span class="n">0</span>] = offsets.data;
+</span><span class="l" style="--in:4">    ranges[<span class="n">1</span>] = sizes.data;
+</span><span class="l" style="--in:4">    <span class="k">for</span> <b>(ranges[<span class="n">2</span>..], <span class="n">0</span>..)</b> <b>|*range,</b> i| {
+</span><span class="l" style="--in:8">        <span class="k">const</span> start = offsets.at(i);
+</span><span class="l" style="--in:8">        <span class="k">const</span> len = sizes.at(i);
+</span><span class="l" style="--in:8">        <span class="k">if</span> <b>(len == <span class="n">0</span>)</b> <span class="k">return</span> <span class="k">error</span>.TruncatedBlock;
+</span><span class="l" style="--in:8">        range.* = <b class="w">dng.region(raw.data, start, len)</b> <span class="k">catch</span> <span class="k">return</span> <span class="k">error</span>.TruncatedBlock;
+</span><span class="l" style="--in:8">        <span class="k">if</span> <b class="w">(raw.overlaps(start, len)</b> <span class="k">or</span> <b class="w">root.overlaps(start, len))</b> <span class="k">return</span> <span class="k">error</span>.InvalidOffset;
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4"><mark><b>    s</b>td.mem.sortUnstable([]<span class="k">const</span> <span class="t">u8</span>, ranges, <b>{},</b> earlier);</mark>
+</span><span class="l" style="--in:4">    <span class="k">for</span> (ranges[<span class="n">1</span>..], <b class="w">ranges[<span class="n">0</span> .. ranges.len - <span class="n">1</span>])</b> <b>|next,</b> prev| {
+</span><span class="l" style="--in:8"><mark>        <span class="k">if</span> <b>(<span class="f">@intFromPtr</span>(next.ptr)</b> &lt; <b><span class="f">@intFromPtr</span>(prev.ptr)</b> + prev.len) <span class="k">return</span> <span class="k">error</span>.TruncatedBlock;</mark>
+</span><span class="l" style="--in:4">    }
+</span><span class="l">}</span></code></pre>
+<figcaption>All blocks and the two tables that describe them, sorted by where they start. If one begins before its neighbour ends, the file is refused before a single pixel is decoded.</figcaption>
+</figure>
+<p>Why sort the blocks? They can appear in any order in the file, so neighbours in the table needn’t be neighbours on disk. We include the tables in the same list to catch a block overlapping its own offsets too.</p>
+<h2 id="we-already-had-a-check-for-the-red-photo">We already had a check for the red photo</h2>
+<p>Canon CR2’s ColorData holds four white balance gains for red, green, green and blue. Change two bytes to set red to 65,535 and the photo comes out red. Set blue that high and it comes out blue. On 30 December a development build opened all four altered EOS 5D Mark IV files without warning. One came from <a href="https://raw.pixls.us/">raw.pixls.us</a>, three from <a href="https://www.dkamera.de/testbericht/canon-eos-5d-mark-iv/beispielaufnahmen.html">dkamera.de</a>.</p>
+<figure class="code" data-file="Zig/cr2_ifd.zig" data-lines="109-112" data-commit="fbac83b32c4f3b9d4048bb3ed0ad9157fa2aced8">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fbac83b32c4f3b9d4048bb3ed0ad9157fa2aced8/Zig/cr2_ifd.zig#L109-L112">Zig/cr2_ifd.zig</a> <span>Lines 109 to 112</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> ColorData v13 </i><b><i>as-shot</i></b><i> RGGB gains. The probe derives black from</i>
+</span><span class="l"><b><i>//</i></b><i> the masked sensor margin independently of the recorded levels.</i>
+</span><span class="l"><span class="k">const</span> neutral = <span class="k">try</span> <b>balance(color, <span class="n">63</span>);</b>
+</span><span class="l"><mark><span class="k">for</span> (neutral) <b>|v|</b> <span class="k">if</span> <b>(v &gt; <span class="n">1</span>)</b> <span class="k">return</span> <span class="k">error</span>.InvalidNeutral;</mark></span></code></pre>
+<figcaption>The reader the 5D Mark IV went through. A gain of 65,535 gives a small number here, and small passes.</figcaption>
+</figure>
+<p>We found the limit we needed 262 lines further down the same file. It was in a second function that read the same gains for other Canons. The 5D Mark IV had its own older reader and it got there first. We could have put the check in both. We deleted one reader.</p>
+<figure class="code" data-file="Zig/cr2_ifd.zig" data-lines="204-209" data-commit="7a6d983c31ed1909d029fcc9aab72f1e8d66edc5">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7a6d983c31ed1909d029fcc9aab72f1e8d66edc5/Zig/cr2_ifd.zig#L204-L209">Zig/cr2_ifd.zig</a> <span>Lines 204 to 209</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">if</span> <b>(colour.len &lt; <span class="n">2</span> * (offset + <span class="n">4</span>))</b> <span class="k">return</span> <span class="k">error</span>.InvalidNeutral;
+</span><span class="l"><span class="k">const</span> gains = std.mem.bytesAsSlice(<span class="t">u16</span>, colour)[offset..][<span class="n">0</span>..<span class="n">4</span>];
+</span><span class="l"><b><i>//</i></b><i> A manual white balance can move the green unit either side of 1024.</i>
+</span><span class="l"><mark><span class="k">if</span> (gains[<span class="n">1</span>] &lt; <span class="n">512</span> <span class="k">or</span> gains[<span class="n">1</span>] &gt; <span class="n">2048</span>) <span class="k">return</span> <span class="k">error</span>.InvalidNeutral;</mark>
+</span><span class="l"><mark><span class="k">if</span> ((offset <b>!=</b> <span class="n">25</span> <span class="k">and</span> gains[<span class="n">1</span>] <b>!=</b> gains[<span class="n">2</span>]) <span class="k">or</span> <b><span class="f">@max</span>(gains[<span class="n">0</span>],</b> gains[<span class="n">1</span>], gains[<span class="n">2</span>], gains[<span class="n">3</span>]) &gt; <span class="n">16383</span>) <span class="k">return</span> <span class="k">error</span>.InvalidNeutral;</mark>
+</span><span class="l"><span class="k">return</span> balance(colour, offset);</span></code></pre>
+<figcaption>In the 5D Mark IV layout the first green must be between 512 and 2,048, the two greens must agree and no gain can exceed 14 bits.</figcaption>
+</figure>
+<p>A plausible gain can still be wrong. Change red from 2,000 to 2,600, for example, and the photo gets a tint without tripping the check.</p>
+<h2 id="did-the-stream-end-where-it-should">Did the stream end where it should?</h2>
+<p>Compressed pixels give a decoder one honest signal for free. Each band of a Canon CR3 is a run of variable-length codes with a stated length in bytes. If the decoder has read every value it was promised and has a whole byte left, the stream and its stated length disagree, however plausible the values looked.</p>
+<figure class="code" data-file="Zig/r6_crx.zig" data-lines="118-120" data-commit="7a6d983c31ed1909d029fcc9aab72f1e8d66edc5">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7a6d983c31ed1909d029fcc9aab72f1e8d66edc5/Zig/r6_crx.zig#L118-L120">Zig/r6_crx.zig</a> <span>Lines 118 to 120</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">pub</span> <span class="k">fn</span> <b><span class="f">finish</span>(s: <span class="t">Stream</span>)</b> <b>!<span class="t">void</span></b> {
+</span><span class="l" style="--in:4">    <span class="k">if</span> (s.bytes.len * <span class="n">8</span> - s.bit <b>&gt;=</b> <span class="n">8</span> <span class="k">or</span> s.peek() <b>!=</b> <span class="n">0</span>) <span class="k">return</span> <span class="k">error</span>.BadPadding;
+</span><span class="l">}</span></code></pre>
+<figcaption>After the last value, less than one byte may remain, and what remains has to be zero.</figcaption>
+</figure>
+<p>The readers for lossless JPEG, which CR2s and many DNGs use, end with the same kind of call. The sizes are checked the other way round as well: a table of offsets has to have exactly as many entries as the picture has blocks.</p>
+<h2 id="how-did-we-add-half-a-file">How did we add half a file?</h2>
+<p>We cut a Leica Q3 DNG and a Ricoh GR III DNG in half. In another copy of each we marked all four sites in the sensor’s colour pattern blue. They passed the check that Add used to count a photo as imported. The full reader refused them. We didn’t record links to those two originals.</p>
+<p>The embedded preview is what makes Add quick. We’d assumed an intact preview meant the original was intact too. Since <a href="https://github.com/paulbalaji/flowstate/commit/ef48cc939582ec300ce0bd7353f03a5d328f774f">0.11.0</a>, when Add can use an embedded preview for these cameras, it runs the same header checks as Develop on the bytes it already has. We check the sensor layout and data ranges and stop before decompressing the RAW pixels.</p>
+<h2 id="would-we-still-open-a-good-file">Would we still open a good file?</h2>
+<p>The checks of that round were stricter than the files, and the next review turned that against us. It removed one field from seven healthy 5D Mark IV files, the model number in Canon’s notes. The camera’s name was still there. Seven of seven were called damaged. Three EOS R6 Mark III files were flagged the same way after the review moved either of two directories from byte 8 to byte 12, with every field unchanged. The extra 5D files came from <a href="https://www.photographyblog.com/reviews/canon_eos_5d_mark_iv_review">Photography Blog</a> and <a href="https://froknowsphoto.com/canon-5d-mark-iv-real-world-review/">FroKnowsPhoto</a>, the R6 files from <a href="https://www.photographyblog.com/reviews/canon_eos_r6_mark_iii_review">Photography Blog</a> and <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Lightcraft’s CC0 samples</a>.</p>
+<p>We already had a function for optional fields. Just as with the white balance check, this path never reached it. A plain <code>try</code> on the model number treated a missing field as an error.</p>
+<figure class="code" data-file="Zig/dng_warp.zig" data-lines="143-150" data-commit="ea564944607805bdc9dd7d90f3a3d5458ba8a0c7">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/ea564944607805bdc9dd7d90f3a3d5458ba8a0c7/Zig/dng_warp.zig#L143-L150">Zig/dng_warp.zig</a> <span>Lines 143 to 150</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>///</i></b><i> An absent camera setting can be estimated. A present setting with a</i>
+</span><span class="l"><b><i>///</i></b><i> broken pointer, shape or value must not silently select that estimate.</i>
+</span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <b><span class="f">cameraSetting</span>(result: <span class="t">anytype</span>)</b> <span class="k">error</span>{<span class="t">DamagedFile</span>}!?<span class="f">@typeInfo</span>(<span class="f">@TypeOf</span>(result)).error_union.payload {
+</span><span class="l" style="--in:4">    <span class="k">return</span> result <span class="k">catch</span> <b>|err|</b> <span class="k">switch</span> (err) {
+</span><span class="l" style="--in:8">        <span class="k">error</span>.MissingTag <b>=&gt;</b> <span class="k">null</span>,
+</span><span class="l" style="--in:8">        <span class="k">else</span> <b>=&gt;</b> <span class="k">error</span>.DamagedFile,
+</span><span class="l" style="--in:4">    };
+</span><span class="l">}</span></code></pre>
+<figcaption>Missing gives <code>null</code>, and the caller falls back or estimates, and says so in Develop when it estimates. Present and broken is damage.</figcaption>
+</figure>
+<p>In 0.13.0 we reserve “damaged” for a failed check on the file itself. If we don’t recognise a camera or compression we say it’s unsupported. That’s a gap in flowstate.</p>
+<h2 id="which-changes-still-get-through">Which changes still get through?</h2>
+<p>A byte can change inside the pixel data and still decode. A change can leave an uncompressed sample in range. On 30 December we still saw a Fujifilm RAF with altered pixel data go through.</p>
+<p>A checksum could catch that. <a href="https://helpx.adobe.com/content/dam/help/en/photoshop/pdf/DNG_Spec_1_7_1_0.pdf#page=55">DNG</a> has an optional MD5 of the raw data, which flowstate doesn’t verify. Copy compares what it wrote with the original on the card. If the damage was already there, both copies can agree.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/223-instead-of-224/" rel="prev"><span>Previous</span> <strong>223 instead of 224</strong></a>
+      <a class="next" href="/blog/it-was-the-lens/" rel="next"><span>Next</span> <strong>The blue fringe was already in the Fujifilm RAW</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
