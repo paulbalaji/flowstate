@@ -1006,7 +1006,7 @@ final class Library {
     private var finishingPress = false
     var error: String? {
         get { finishingPress ? message : saveFailure ?? message }
-        set { message = newValue; errorButton = nil }
+        set { message = newValue; errorButton = nil; openReports.removeAll() }
     }
 
     @ObservationIgnored var createAfterRetry: (() -> Void)?
@@ -1152,7 +1152,7 @@ final class Library {
         catch { self.error = error.localizedDescription }
     }
 
-    var job: Task<Void, Never>?
+    var job: Task<Void, Never>? { didSet { checkCopies() } }
     @ObservationIgnored private var folders: FolderIndex
     var originalFolders: Set<URL> { folders.originalFolders(photos) }
     private(set) var folderRows = [FolderRow]()
@@ -2344,7 +2344,7 @@ final class Library {
     var unfinished: UnfinishedWork?
 
     /// Another project opens. A drive that comes back now must not start anything in this one.
-    private(set) var closed = false
+    private(set) var closed = false { didSet { checkCopies() } }
     @ObservationIgnored private var wasMonitoring = false
 
     /// The only way to another project. Once this is true, no job of this one runs or starts any more,
@@ -2778,15 +2778,11 @@ final class Library {
                 (folder, other, sources, parent) = (copies.folder, copies.second, copies.sources, copies.parent)
                 try Task.checkCancellation()
             }
-            // A checked copy can take a rating while the RAW pixels are
-            // opening. The import still owns that work until the last result.
-            let (checks, requests) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-            var pending = ArraySlice<Photo>()
-            var checking = 0
-            let enqueue: @MainActor @Sendable (Photo) -> Void = { photo in
-                pending.append(photo)
-                checking += 1
-                requests.yield()
+            let report = UUID()
+            let enqueue: @MainActor @Sendable (Photo) -> Void = { [self] photo in
+                guard generation == jobGeneration else { return }
+                pendingRAW.append((photo, report))
+                checkingRAW += 1
             }
             let batch = try await ImportBatch(engine: worker, destination: folder, photographer: photographer, library: photos,
                                               checkRAW: folder != nil && !reviewing ? enqueue : nil)
@@ -2853,12 +2849,8 @@ final class Library {
             let (copies, arrivals) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
             @MainActor func opening() {
                 guard generation == jobGeneration else { return }
-                if !reviewing { unfinished?.left = (transferred ? progress.ready.count : files.count) - progress.opened + checking }
-                guard transferred else { return }
-                guard progress.opened < progress.ready.count else {
-                    if checking > 0 { status = "Checking RAW photos · \(checking.formatted()) left" }
-                    return
-                }
+                if !reviewing { unfinished?.left = (transferred ? progress.ready.count : files.count) - progress.opened }
+                guard transferred, progress.opened < progress.ready.count else { return }
                 let file = progress.ready[progress.opened].source
                 workingFile = file.lastPathComponent
                 status = "Opening \((progress.opened + 1).formatted()) of \(progress.ready.count.formatted())  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left.files == 0 ? "" : ", \(left.label) failed"))
@@ -2908,40 +2900,6 @@ final class Library {
                 opening()
                 if reviewing { arrivals.yield() }
             }
-            var unreadable = [String]()
-            let check: @MainActor @Sendable (Photo) async -> Void = { [self] photo in
-                let release = await worker.startPhoto(photo, .preview)
-                defer { release() }
-                guard !Task.isCancelled, generation == jobGeneration else { return }
-                do {
-                    try await release.hold { try await viewer.checkCopiedRAW(photo) }
-                    viewer.discardLoupe(photo)
-                } catch is CancellationError { return }
-                catch {
-                    unreadable.append("\(photo.url.path) · Copied but couldn’t be read. \(error.localizedDescription)")
-                }
-                checking -= 1
-                opening()
-            }
-            let verify: @MainActor @Sendable () async -> Void = { [self] in
-                let width = viewer.memory < 16 << 30 ? 1 : viewer.memory < 24 << 30 ? 2 : 4
-                await withTaskGroup(of: Void.self) { group in
-                    var running = 0
-                    for await _ in checks {
-                        while !pending.isEmpty {
-                            let limit = PhotoBudget.idle ? width : 1
-                            while running >= limit { await group.next(); running -= 1 }
-                            guard !Task.isCancelled, generation == jobGeneration else { return }
-                            let next = neighbor(1)?.id
-                            let preferred = pending.firstIndex { $0.id == current } ?? pending.firstIndex { $0.id == next }
-                            let photo = preferred.map { pending.remove(at: $0) } ?? pending.removeFirst()
-                            running += 1
-                            group.addTask { await check(photo) }
-                        }
-                    }
-                }
-            }
-            async let verifying: Void = verify()
             async let copying: Void = transfer()
             let admit: @MainActor @Sendable (Int, ImportBatch.Original) async -> Bool = { [self] i, item in
                 if Task.isCancelled { return false }
@@ -2993,11 +2951,9 @@ final class Library {
                 guard !Task.isCancelled, generation == jobGeneration else { break }
                 await batch.forOpening(progress.ready[progress.opened...], visit: admit)
             }
-            requests.finish()
             await copying
-            await verifying
             let transferFailures = failures.count
-            failures += openingFailures + unreadable
+            failures += openingFailures
             guard generation == jobGeneration else { return }
             if !reviewing { unfinished = nil }
             workingFile = nil
@@ -3033,7 +2989,7 @@ final class Library {
             }
             if let backup { changed += await backup.recheck() }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
-            let incomplete = transferFailures > 0 || !changed.isEmpty || !unreadable.isEmpty || checking > 0
+            let incomplete = transferFailures > 0 || !changed.isEmpty
             let firstCopies = await batch.newPhotos, secondCopies = await backup?.newPhotos ?? []
             let new = firstCopies.union(secondCopies), out = await batch.leftOut
             let sidecars = await batch.newSidecars.union(await backup?.newSidecars ?? []).count
@@ -3058,11 +3014,8 @@ final class Library {
             if Task.isCancelled || !remaining.isEmpty {
                 let uncopied = shots.count(Set(remaining.filter { !$0.sidecar }.map(\.url)))
                 status = uncopied.files == 0 ? "Cancelled." : "Cancelled. \(uncopied.label) not copied yet."
-                if checking > 0 { status += " \(checking.formatted()) still to open." }
                 if !omitted.isEmpty { status += " \(omitted.joined(separator: ", "))." }
                 if imported > 0 { status += " \(imported.formatted()) imported." }
-            } else if !unreadable.isEmpty, transferFailures == 0, changed.isEmpty {
-                status = "\(imported.formatted()) imported · \(unreadable.count.formatted()) copied but couldn’t be read."
             } else if incomplete {
                 let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
                 status = (["Copy incomplete (\(imported.formatted()) imported)"] + omitted + [reason]).joined(separator: " · ")
@@ -3094,10 +3047,73 @@ final class Library {
                 var details = [error, status].compactMap { $0 }
                 // A vanished drive can produce several errors per photo.
                 // Keep those paths, and name every copy that failed to open.
-                details += changed.isEmpty ? ImportReceipt.reasons(failures, nameAll: !openingFailures.isEmpty || !unreadable.isEmpty) : failures
+                details += changed.isEmpty ? ImportReceipt.reasons(failures, nameAll: !openingFailures.isEmpty) : failures
                 details += waiting.map { "\($0.url.path) · Copied but not added." }
                 details += remaining.map { "\($0.url.path) · Not copied yet." }
                 error = details.joined(separator: "\n")
+                openReports.insert(report)
+            }
+        }
+    }
+
+    // A copied RAW already has a checked file and a project row. Keep its
+    // import settings for the preview, even if the photographer edits it.
+    private typealias CopyCheck = (photo: Photo, report: UUID)
+    @ObservationIgnored private var pendingRAW = ArraySlice<CopyCheck>()
+    @ObservationIgnored private var rawChecks = [UUID: Task<Void, Never>]()
+    @ObservationIgnored private var openReports = Set<UUID>()
+    private(set) var checkingRAW = 0
+    private(set) var unreadableCopies = [(report: UUID, reason: String)]()
+
+    func showUnreadableCopies() {
+        guard !unreadableCopies.isEmpty, error == nil else { return }
+        error = unreadableCopies.map(\.reason).joined(separator: "\n")
+        openReports = Set(unreadableCopies.map(\.report))
+        unreadableCopies.removeAll()
+    }
+
+    private func checkCopies() {
+        guard !closed, job == nil else {
+            for task in rawChecks.values { task.cancel() }
+            return
+        }
+        let width = viewer.memory < 24 << 30 ? 1 : 2
+        while rawChecks.count < (PhotoBudget.idle ? width : 1), !pendingRAW.isEmpty {
+            let next = neighbor(1)?.id
+            let preferred = pendingRAW.firstIndex { $0.photo.id == current } ?? pendingRAW.firstIndex { $0.photo.id == next }
+            let item = preferred.map { pendingRAW.remove(at: $0) } ?? pendingRAW.removeFirst()
+            let id = UUID()
+            rawChecks[id] = Task(priority: .utility) { [weak self] in
+                guard let self else { return }
+                defer {
+                    rawChecks[id] = nil
+                    checkingRAW = pendingRAW.count + rawChecks.count
+                    checkCopies()
+                }
+                let photo = item.photo
+                @MainActor func present() -> Bool {
+                    guard let i = self.model.find(photo.id) else { return false }
+                    return self.photos[i].digest == photo.digest
+                }
+                let release = await worker.startPhoto(photo, .preview)
+                defer { release() }
+                guard present() else { return }
+                do {
+                    try Task.checkCancellation()
+                    try await release.hold { try await self.viewer.checkCopiedRAW(photo) }
+                    viewer.discardLoupe(photo)
+                } catch is CancellationError {
+                    pendingRAW.append(item)
+                } catch let failure {
+                    guard present(), !closed else { return }
+                    originalRevision &+= 1
+                    let reason = "\(photo.url.path) · Copied but couldn’t be read. \(failure.localizedDescription)"
+                    if openReports.contains(item.report), let message {
+                        self.message = message + "\n" + reason
+                    } else {
+                        unreadableCopies.append((item.report, reason))
+                    }
+                }
             }
         }
     }
@@ -3272,6 +3288,10 @@ final class Library {
         }
         status = "Exporting 0 of \(batch.count.formatted())"
         unfinished = UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))
+        // An in-flight decoder may still be finishing a synchronous call.
+        // Drain the cancelled checks before Export can open the same RAW.
+        for task in rawChecks.values { await task.value }
+        try Task.checkCancellation()
         let results = try await viewer.export(batch, journal: journal) { [self] finished, ids, report in
             guard generation == jobGeneration else { return }
             // Each proof represents one plan, which can have both a JPEG and a RAW.

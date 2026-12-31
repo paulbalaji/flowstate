@@ -820,6 +820,13 @@ struct Workspace: View {
                     Label("Checking originals…", systemImage: "stop.circle")
                 }.help("Stop checking originals").accessibilityLabel("Stop checking originals")
             }
+            if !lib.unreadableCopies.isEmpty {
+                Button("\(lib.unreadableCopies.count.formatted()) copied but couldn’t be read", action: lib.showUnreadableCopies)
+                    .buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
+            }
+            if lib.job == nil, lib.checkingRAW > 0 {
+                Text("Checking RAW photos · \(lib.checkingRAW.formatted()) left").fixedSize()
+            }
             if let offer = lib.burstOffer, lib.canStack {
                 Button(offer.label) { lib.acceptBursts() }.buttonStyle(StudioButtonStyle(height: 20)).fixedSize()
             }
