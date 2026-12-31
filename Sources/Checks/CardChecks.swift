@@ -74,9 +74,11 @@ extension Checks {
         _ = try await run(changed, first, second, stop: true)
         let edited = try Data(contentsOf: jpeg) + Data([7])
         try edited.write(to: pair[1])
-        try expect(try await run(changed, second, first) == separate && Data(contentsOf: pair[1]) == edited
-                   && Data(contentsOf: first.appending(path: "shot-2.jpg")) == Data(contentsOf: jpeg),
-                   "a changed copy is preserved and the card JPEG still enters the project")
+        for (a, b) in [(second, first), (first, second), (second, nil), (first, nil)] {
+            try expect(try await run(changed, a, b) == separate && Data(contentsOf: pair[1]) == edited
+                       && Data(contentsOf: first.appending(path: "shot-2.jpg")) == Data(contentsOf: jpeg),
+                       "a changed copy is preserved and the card JPEG still enters the project")
+        }
     }
 
     static func cardChecks() async throws {
