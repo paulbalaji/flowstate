@@ -259,6 +259,8 @@ def number(version):
 
 # The first version that opens the projects of today. /install/ says so too, and problems() compares the two.
 OPENS = "0.13.0"
+# The first version called flowstate. It and all later ones refuse .silvergrain projects and start with a catalogue of their own.
+RENAMED = "0.2.0"
 # Until 0.9.0 the menu had this name, and people who update from there have to find it.
 FORMER = "Back Up Catalogue… in 0.8.1 and earlier"
 # As many as only a wide picture has room for.
@@ -284,7 +286,9 @@ def download(page, newest):
         words = f'Free and open source. {update}See <a href="{changes}">every change in {page.version}</a>'
     else:
         words = f'The newest version. <a href="{file.format(HUB, page.version)}">Download {page.version}</a> or see <a href="{changes}">every change in it</a>'
-        if number(page.version) < number(OPENS):
+        if number(page.version) < number(RENAMED):
+            words += f'. {newest.version} can’t open a Silvergrain catalogue or project. Keep {page.version} for those.'
+        elif number(page.version) < number(OPENS):
             words += f'. Once {newest.version} updates your project, versions before {OPENS} can’t open it. {newest.version} saves a dated backup first. <a href="/install/#update">How to go&nbsp;back</a>'
     return f'<p class="get"><a class="button" href="{file.format(HUB, newest.version)}">Download {newest.version}</a> <span>{words}</span></p>'
 

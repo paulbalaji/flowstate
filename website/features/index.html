@@ -234,11 +234,16 @@
         row.scrollTo({ left: name.offsetLeft - row.offsetLeft - (row.clientWidth - name.offsetWidth) / 2, behavior: 'smooth' })
       }
       for (const name of names) name.addEventListener('focus', () => centre(name))
-      // The focus goes where the window goes. Else Return opens a link nobody sees, and Tab starts at the first slide again.
-      for (const slide of slides) slide.tabIndex = -1
+      // The focus goes where the window goes, in the slides and in the names above them. Else Return opens a link nobody sees,
+      // and Tab starts at the first slide again.
       function follow(slide) {
         const chosen = document.activeElement
-        if (track.contains(chosen) && !slide.contains(chosen)) slide.focus({ preventScroll: true })
+        if (chosen.matches('.tour nav a')) names[slides.indexOf(slide)].focus({ preventScroll: true })
+        if (!track.contains(chosen) || slide.contains(chosen)) return
+        // Only as long as it has the focus. Else Safari draws a ring round the slide after a click on its name.
+        slide.tabIndex = -1
+        slide.addEventListener('blur', () => slide.removeAttribute('tabindex'), { once: true })
+        slide.focus({ preventScroll: true })
       }
       function move(by) {
         aim = Math.max(0, Math.min(slides.length - 1, (aim ?? now) + by))
