@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Develop no longer shows an older edit over the latest one when you uncover the window.
 - At **Fit**, the photo sharpens sooner after an edit, even if flowstate checks the original as you let go.
 - Reduce purple shadows when ISO is missing from a Leica Q3 file. Develop distinguishes missing ISO from two ISO values that disagree.
 - Open RAWs with extra or moved metadata or omitted TIFF defaults. Canon files can use the camera name when the model number is missing. Fujifilm files keep their orientation and white balance when the preview has extra JPEG padding.
