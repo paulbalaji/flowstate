@@ -336,6 +336,9 @@ p + .times, .times + p, .times + table, table + .fine { margin-top: var(--step) 
 .times > div { position: relative; isolation: isolate; padding-bottom: 1.75rem }
 .times p { position: relative; margin: 0; padding-bottom: .375rem; color: var(--bright); background: var(--ground) }
 .times div + p { padding-top: var(--step) }
+/* The label, then the result. Where both don't fit in a row, the result takes the next one. */
+.times p:has(strong) { display: flex; flex-wrap: wrap; column-gap: .75rem }
+.times p strong + span { flex-basis: 100% }
 .times div > div { position: relative; display: flex; align-items: center; height: 1.5rem; padding: 0 var(--label) 0 var(--version); white-space: nowrap }
 .times div > span:first-child { position: absolute; left: 0; font-size: .875rem }
 .times div > span:last-child { padding-left: .5rem; color: var(--bright); background: var(--ground) }
@@ -714,7 +717,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story .times + table { position: absolute; width: 1px; height: 1px; overflow: hidden; margin: 0; clip-path: inset(50%) }
 .story .bars { position: relative }
 .story .times p { padding-bottom: .25rem }
-.story .times p strong { margin-left: .5rem; color: var(--text); font-weight: 400 }
+.story .times p strong { color: var(--text); font-weight: 400 }
 .story .times div > span:first-child:not(:last-child) { line-height: 1.5rem }
 .plot svg { display: block; width: calc(100% - var(--left) - var(--right)); height: clamp(13rem, 40vw, 20rem); margin-left: var(--left); overflow: visible }
 .plot svg svg { width: 100%; height: 100%; margin: 0; overflow: visible }
