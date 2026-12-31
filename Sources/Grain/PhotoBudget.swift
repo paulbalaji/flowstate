@@ -167,13 +167,8 @@ package struct PhotoBudget {
         if pause == nil { nextStart = nil }
         guard screens.isEmpty, !waiting.isEmpty else { return [] }
         if pause != nil {
-            // A single export can use the gaps between draws. Keep the
-            // usual pace as soon as another kind of work is waiting.
-            let exportOnly = running[.export, default: 0] == 0 && waiting.allSatisfy { $0.work == .export }
-            if !exportOnly {
-                if nextStart == nil { waitForNextStart() }
-                guard let nextStart, nextStart <= .now() else { return [] }
-            }
+            if nextStart == nil { waitForNextStart() }
+            guard let nextStart, nextStart <= .now() else { return [] }
         }
         var ready = [Request]()
         let mac = ProcessInfo.processInfo

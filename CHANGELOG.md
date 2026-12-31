@@ -9,7 +9,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Develop opens a RAW sooner when it has no saved preview. It checks the original while preparing the photo.
-- A batch of photos exports faster while you drag a slider. When only exports are waiting, the next photo can start between draws.
 
 ## [0.15.0] - 2026-12-31
 
