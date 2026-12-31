@@ -261,6 +261,8 @@ def number(version):
 OPENS = "0.13.0"
 # Until 0.9.0 the menu had this name, and people who update from there have to find it.
 FORMER = "Back Up Catalogue… in 0.8.1 and earlier"
+# As many as only a wide picture has room for.
+MANY = re.compile(r"(?<!of )\b(?:five|six|seven|eight|nine|ten|eleven|twelve)(?: small)? (?:photos|projects|thumbnails|tiles)\b|\bsame six\b", re.I)
 # The versions that update projects, each with the number it puts into the name of its backup. The app keeps this list.
 UPDATES = {version: int(at) for at, version in re.findall(r"// (\d+), in (\d+\.\d+\.\d+)\.", (ROOT.parent / "Sources" / "Grain" / "Rendering.swift").read_text())}
 
@@ -373,6 +375,11 @@ def problems(pages):
                 yield f"{page.path} has the same {name} as another page"
         if page.path == "/install/" and f"Versions before {OPENS} can’t open an updated project" not in page.main:
             yield f"/install/ and OPENS in Scripts/website.py name different versions that open today’s projects"
+        # A phone may get a crop of the picture, and hears the same description.
+        for picture in re.findall(r"<picture\b.*?</picture>", page.main, flags=re.S):
+            alt = re.search(r'\balt="([^"]*)"', picture)[1]
+            if "max-width" in picture and ("filmstrip" in alt or "on the left" in alt and "on the right" in alt or MANY.search(alt)):
+                yield f"{page.path}: “{alt}” describes the wide picture. Say only what the crop for phones shows as well"
         ours = re.sub(r'<span class="backup">.*?</span>|<p class="get">.*?</p>', "", page.main, flags=re.S)
         if named := re.search(r"before v\d+", ours):
             yield f"{page.path} says “{named[0]}” by itself. Use <span class=\"backup\"></span>, Scripts/website.py fills it in"

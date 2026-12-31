@@ -32,6 +32,7 @@ const HINTS = [
   'Raise From to leave out the dark rock. The sunlit rock is nearly as bright as the sky, so some of it still gets darker.',
   'Click or drag on the photo to add a colour. Click a sample to remove it.',
 ]
+const REST = 'At Exposure 0 the photo stays as it is. Lower Exposure, or tick Show overlay to see the mask.'
 
 async function start(demo) {
   const [reply, photo] = await Promise.all([fetch('/demo/limit-to.wasm'), load('/photos/limit-demo-original.jpg')])
@@ -48,6 +49,7 @@ async function start(demo) {
   const form = panel.querySelector('form'), { limit, low, high, width, exposure, overlay } = form.elements
   const swatches = form.querySelector('.picks'), hint = form.querySelector('.hint')
   hint.dataset.longest = HINTS[1]
+  hint.id = 'limit-hint'
   const point = stage.appendChild(Object.assign(document.createElement('span'), { className: 'point', hidden: true }))
   let picks, drag, at = [.5, .15], waiting
 
@@ -87,7 +89,7 @@ async function start(demo) {
     canvas.tabIndex = colour ? 0 : -1
     demo.classList.toggle('picking', colour)
     if (!colour) point.hidden = true
-    hint.textContent = colour && picks.length === 5 ? 'That’s all five. Click a sample to remove it.' : HINTS[mode]
+    hint.textContent = colour && picks.length === 5 ? 'That’s all five. Click a sample to remove it.' : colour || +exposure.value ? HINTS[mode] : REST
     waiting ??= requestAnimationFrame(draw)
   }
   function pick(from, to) {
@@ -147,6 +149,7 @@ async function start(demo) {
   }
   picks = SKY.map(sample)
   canvas.setAttribute('role', 'application')
+  canvas.setAttribute('aria-describedby', hint.id)
   canvas.setAttribute('aria-label', 'Golden Valley with a gradient over the sky. In Colour, move with the arrow keys and press Return to add a sample.')
   show()
   cancelAnimationFrame(waiting)

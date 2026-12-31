@@ -94,10 +94,10 @@
     <button type="button" data-margin aria-pressed="false">Start on a red site</button>
   </div>
   <div class="ms-views" hidden>
-    <div><p>Corner of the sensor, with the crop</p><canvas class="ms-sensor" width="360" height="216" role="img" aria-label="The top left corner of a colour filter mosaic with the frame of the crop"></canvas></div>
-    <div><p>What the interpolation makes of the crop</p><canvas class="ms-picture" width="40" height="24" role="img" aria-label="A small drawn landscape as the interpolation renders it"></canvas></div>
+    <div><p>Corner of the sensor, with the crop</p><canvas class="ms-sensor" width="360" height="216" role="img" aria-label="The top left corner of a colour filter mosaic with the frame of the crop" aria-describedby="mosaic-say"></canvas></div>
+    <div><p>What the interpolation makes of the crop</p><canvas class="ms-picture" width="40" height="24" role="img" aria-label="A small drawn landscape as the interpolation renders it" aria-describedby="mosaic-say"></canvas></div>
   </div>
-  <p class="ms-say" role="status" data-longest="The crop starts at column 5, row 4. The interpolation starts one row and one column earlier, on a red site, and the extra is cut off afterwards. The picture is right." hidden></p>
+  <p class="ms-say" id="mosaic-say" role="status" data-longest="The crop starts at column 5, row 4. The interpolation starts one row and one column earlier, on a red site, and the extra is cut off afterwards. The picture is right." hidden></p>
   <table class="ms-static">
     <caption>Without the fix, we read the corner as red. With it, we start the interpolation on a red site and all four crops come out right.</caption>
     <thead><tr><th>The crop’s corner is</th><th>Read as</th><th>The picture</th></tr></thead>

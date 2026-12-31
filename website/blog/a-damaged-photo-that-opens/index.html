@@ -129,6 +129,8 @@
     const canvas = document.createElement('canvas')
     canvas.width = W; canvas.height = H
     canvas.setAttribute('role', 'img')
+    say.id = 'tear-say'
+    canvas.setAttribute('aria-describedby', say.id)
     figure.querySelector('img').replaceWith(canvas)
     const draw = () => {
       const delta = Number(slider.value) - FIRST - LEN, v = verdict(delta)

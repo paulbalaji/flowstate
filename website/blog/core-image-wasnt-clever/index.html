@@ -141,7 +141,7 @@
     <button type="button" data-zoom="1000000" aria-pressed="false">× 1,000,000</button>
   </div>
   <p class="cv-axis" hidden>↑ 8-bit code out</p>
-  <svg viewBox="0 0 340 200" role="img" aria-label="The conversion curve from 16-bit grey levels to 8-bit codes, with the error of each version drawn above it" hidden>
+  <svg viewBox="0 0 340 200" role="img" aria-label="The conversion curve from 16-bit grey levels to 8-bit codes, with the error of each version drawn above it" aria-describedby="curve-say" hidden>
     <path class="cv-base"/><path class="cv-exact"/><path class="cv-fast"/>
   </svg>
   <p class="cv-axis" hidden>16-bit grey in, 0 to 65,535 →</p>
@@ -150,7 +150,7 @@
     <li><b style="background:var(--bright)"></b>Exact curves on the chip</li>
     <li><b style="background:var(--red)"></b>Fast curves on the chip</li>
   </ul>
-  <p data-longest="A million times larger the errors show, up to 53 steps high on this chart. The fast curves are further off in the darker half. Towards white the two agree." class="cv-say" role="status" hidden></p>
+  <p data-longest="A million times larger the errors show, up to 53 steps high on this chart. The fast curves are further off in the darker half. Towards white the two agree." class="cv-say" id="curve-say" role="status" hidden></p>
   <table>
     <thead><tr><th>Of 65,536 greys</th><th>Exact</th><th>Fast</th></tr></thead>
     <tbody>

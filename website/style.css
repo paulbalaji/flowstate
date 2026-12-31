@@ -498,6 +498,9 @@ footer a:not(:last-child) { margin-right: 1rem }
 footer p { text-wrap: balance }
 footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .875rem }
 
+/* A control that sets something moving, and every sentence that names it. */
+@media (prefers-reduced-motion: reduce) { .moving { display: none !important } }
+
 /* The next version wipes across while the handles move to its values. */
 @media (prefers-reduced-motion: no-preference) {
   .view picture { transition: clip-path .7s cubic-bezier(.4, 0, .1, 1), visibility 0s .7s }

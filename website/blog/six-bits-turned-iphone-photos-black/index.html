@@ -134,7 +134,7 @@
   #bits .bits-row i.on { border-color: #6a6a6a; background: #262626; color: var(--bright) }
   #bits .bits-row i:nth-child(n+7):not(.on) { border-style: dashed }
   #bits .bits-swatch { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .375rem 1rem; margin-top: .375rem }
-  #bits .bits-swatch b { width: 4rem; height: 2.75rem; border: 1px solid #8a8a8a }
+  #bits .bits-swatch b { width: 4rem; height: 3.25rem; border: 1px solid #8a8a8a }
   #bits .bits-state + .bits-state { margin-top: var(--block); padding-top: 1.5rem; border-top: 1px solid var(--line) }
   #bits .bits-ramp { margin-top: var(--step) }
   #bits canvas { display: block; width: 100%; height: 2rem; margin-top: .375rem; border: 1px solid #8a8a8a; image-rendering: pixelated }
@@ -161,9 +161,9 @@
     const view = (code, shifted, fixed) => {
       const word = arrives(code, shifted), i = index(word, fixed), out = table(Math.min(i, 1023)), want = table(code)
       return { word, i, out, want, html:
-        `<p class="bits-cap">Index ${show(code)} of 1,023. ImageIO hands back ${show(word)}</p><p class="bits-row" role="img" aria-label="${word.toString(2).padStart(16, '0')}">${boxes(word, 16)}</p>` +
-        `<p class="bits-cap">${fixed ? 'Kept, at most 1,023' : 'Shifted right by six'}: index ${show(i)}</p><p class="bits-row" role="img" aria-label="${i.toString(2).padStart(16, '0')}">${boxes(i, 10)}</p>` +
-        `<p class="bits-cap">Table entry ${show(Math.min(i, 1023))} gives ${show(out)} of 65,535</p><p class="bits-swatch"><b style="background:rgb(${level(out)} ${level(out)} ${level(out)})"></b><span>What this decoder shows</span><b style="background:rgb(${level(want)} ${level(want)} ${level(want)})"></b><span>What the file means, ${show(want)}</span></p>` }
+        `<p class="bits-cap" data-longest="Index 1,023 of 1,023. ImageIO hands back 65,472">Index ${show(code)} of 1,023. ImageIO hands back ${show(word)}</p><p class="bits-row" role="img" aria-label="${word.toString(2).padStart(16, '0')}">${boxes(word, 16)}</p>` +
+        `<p class="bits-cap" data-longest="Shifted right by six: index 1,023">${fixed ? 'Kept, at most 1,023' : 'Shifted right by six'}: index ${show(i)}</p><p class="bits-row" role="img" aria-label="${i.toString(2).padStart(16, '0')}">${boxes(i, 10)}</p>` +
+        `<p class="bits-cap" data-longest="Table entry 1,023 gives 65,535 of 65,535">Table entry ${show(Math.min(i, 1023))} gives ${show(out)} of 65,535</p><p class="bits-swatch"><b style="background:rgb(${level(out)} ${level(out)} ${level(out)})"></b><span>What this decoder shows</span><b style="background:rgb(${level(want)} ${level(want)} ${level(want)})"></b><span>What the file means, ${show(want)}</span></p>` }
     }
     const figure = document.getElementById('bits')
     const states = [...figure.querySelectorAll('.bits-state')]
@@ -176,11 +176,14 @@
       const shifted = figure.querySelector('[name=bits-store]:checked').value === '1', fixed = figure.querySelector('[name=bits-fix]:checked').value === '1'
       states[0].innerHTML = view(Number(code.value), shifted, fixed).html
       const context = canvas.getContext('2d'), image = context.createImageData(256, 1)
+      let lightest = 0
       for (let x = 0; x < 256; x++) {
         const grey = level(table(Math.min(index(arrives(x * 4, shifted), fixed), 1023)))
+        lightest = Math.max(lightest, grey)
         image.data.set([grey, grey, grey, 255], 4 * x)
       }
       context.putImageData(image, 0, 0)
+      canvas.setAttribute('aria-label', `The same ramp as this decoder shows it. Its lightest grey is ${lightest} of 255`)
     }
     {
       const context = meant.getContext('2d'), image = context.createImageData(256, 1)
