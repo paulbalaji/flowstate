@@ -385,7 +385,7 @@ def problems(pages):
                 if not words[:end.end()].endswith(MENU_ITEMS):
                     yield f"{page.path} names a menu item the app doesn’t have: {words[:end.end()][-40:]}"
         if page.path == "/features/raw/":
-            for camera, about in re.findall(r"<li><strong>(.*?)</strong>(.*?)</li>", text):
+            for camera, about in re.findall(r"<li><strong>(.*?)</strong>(.*?)</li>", re.search(r'id="cameras".*?</section>', text, re.S)[0]):
                 rows = " ".join(line for line in README.splitlines() if line.startswith(f"| {camera} |"))
                 for number in set(re.findall(r"\d+", about)) - set(re.findall(r"\d+", rows)):
                     yield f"{page.path} says {number} for the {camera}, but the README doesn’t"
