@@ -24,7 +24,7 @@
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="release">
   <header>
     <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
     <nav aria-label="Site">
@@ -70,30 +70,30 @@
         <a class="four" href="/photos/glow-zoom.avif" tabindex="-1">Full size</a>
       </p>
       <a class="one" href="/photos/dark-zoom.avif" aria-label="Dark, full size">
-        <picture>
+        <picture class="part" style="--zoom: 1.6">
           <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/dark-zoom-tall.avif">
-          <source type="image/avif" srcset="/photos/dark-zoom-1320.avif 1320w, /photos/dark-zoom.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <source type="image/avif" srcset="/photos/dark-zoom-1320.avif 1320w, /photos/dark-zoom.avif 2640w" sizes="(min-width: 40rem) 70rem, 152vw">
           <img src="/photos/dark-zoom.jpg" width="2640" height="1660" loading="lazy" alt="Cliffs at 100% in Develop in Dark. Black panels meet edge to edge">
         </picture>
       </a>
       <a class="two" href="/photos/islands-zoom.avif" aria-label="Islands, full size">
-        <picture>
+        <picture class="part" style="--zoom: 1.6">
           <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/islands-zoom-tall.avif">
-          <source type="image/avif" srcset="/photos/islands-zoom-1320.avif 1320w, /photos/islands-zoom.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <source type="image/avif" srcset="/photos/islands-zoom-1320.avif 1320w, /photos/islands-zoom.avif 2640w" sizes="(min-width: 40rem) 70rem, 152vw">
           <img src="/photos/islands-zoom.jpg" width="2640" height="1660" loading="lazy" alt="The same view in Islands. Dark panels with round corners sit apart on grey">
         </picture>
       </a>
       <a class="three" href="/photos/shell-zoom.avif" aria-label="Shell, full size">
-        <picture>
+        <picture class="part" style="--zoom: 1.6">
           <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/shell-zoom-tall.avif">
-          <source type="image/avif" srcset="/photos/shell-zoom-1320.avif 1320w, /photos/shell-zoom.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <source type="image/avif" srcset="/photos/shell-zoom-1320.avif 1320w, /photos/shell-zoom.avif 2640w" sizes="(min-width: 40rem) 70rem, 152vw">
           <img src="/photos/shell-zoom.jpg" width="2640" height="1660" loading="lazy" alt="The same view in Shell. One dark grey frame runs around the photo">
         </picture>
       </a>
       <a class="four" href="/photos/glow-zoom.avif" aria-label="Glow, full size">
-        <picture>
+        <picture class="part" style="--zoom: 1.6">
           <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/glow-zoom-tall.avif">
-          <source type="image/avif" srcset="/photos/glow-zoom-1320.avif 1320w, /photos/glow-zoom.avif 2640w" sizes="(min-width: 101rem) 96rem, 95vw">
+          <source type="image/avif" srcset="/photos/glow-zoom-1320.avif 1320w, /photos/glow-zoom.avif 2640w" sizes="(min-width: 40rem) 70rem, 152vw">
           <img src="/photos/glow-zoom.jpg" data-card="0% 0% 1.35" width="2640" height="1624" fetchpriority="high" alt="The same view in Glow. Blue from the sky and orange from the cliffs tint the panels beside the photo">
         </picture>
       </a>
@@ -113,7 +113,7 @@
     </section>
 
     <figure class="row">
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/export-results-tall.avif"><source type="image/avif" srcset="/photos/export-results.avif"><img src="/photos/export-results.jpg" loading="lazy" width="1900" height="180" alt="Seven thumbnails say Exported. The third says Skipped and has a skip symbol. An eye marks the first photo"></picture>
+      <picture class="part" style="--zoom: 1.6; --ratio: 1187 / 180"><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/export-results-tall.avif"><source type="image/avif" srcset="/photos/export-results.avif"><img src="/photos/export-results.jpg" loading="lazy" width="1900" height="180" alt="Thumbnails say Exported. The third says Skipped and has a skip symbol. An eye marks the first photo"></picture>
       <figcaption>After an export in Dark. The third photo was skipped.</figcaption>
     </figure>
 
@@ -312,7 +312,7 @@
             <p>Release Exposure and move to the next photo <strong>18% less</strong></p>
             <div><span>0.10.0</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>1,397 ms</span></div>
             <div><span>0.11.0</span><svg class="new" width="81.964%"><rect width="100%" height="100%"/></svg><span>1,145 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="35.803%" x2="35.803%" y2="100%"/><text x="35.803%" y="100%" dy="1.4em">500 ms</text><line x1="71.607%" x2="71.607%" y2="100%"/><text x="71.607%" y="100%" dy="1.4em">1,000 ms</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="35.803%" x2="35.803%" y2="100%"/><text class="between" x="35.803%" y="100%" dy="1.4em">500 ms</text><line x1="71.607%" x2="71.607%" y2="100%"/><text x="71.607%" y="100%" dy="1.4em">1,000 ms</text></svg>
           </div>
           <figcaption>Shorter is better. Time added across processor cores. Median of three runs on an M5 Pro with 48 GB. From letting go of the slider to seeing the next photo at Fit with the right arrow key.</figcaption>
         </figure>
