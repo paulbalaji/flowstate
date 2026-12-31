@@ -63,7 +63,7 @@
 <p>We spent a day changing our colour reconstruction before we tried measuring the shift in blue without running it. On a sign in a Fujifilm X-T3 RAW, the blue samples were already 1.81 px to one side of the green ones.</p>
 <p>We were trying to get rid of coloured edges on small print. We kept four changes to the way we reconstruct colour and threw out a fifth attempt. Three times we’d written down that we hadn’t tried correcting for the lens.</p>
 <p>That correction was in by 0.13.0, the first release to open Fujifilm RAFs. To show you the difference we later switched it off for one of these two renders in 0.15.0.</p>
-<figure class="compare pixels" style="--whole: 672px">
+<figure class="compare pixels" style="--across: 672">
   <div><p>Lens shift off</p><img data-card src="/blog/it-was-the-lens/small-print-shifted-200.png" width="1344" height="896" alt="White lettering on a dark packet with an orange rim on one side of every stroke and a blue rim on the other"></div>
   <div><p>Lens shift on</p><img src="/blog/it-was-the-lens/small-print-aligned-200.png" width="1344" height="896" alt="The same lettering in plain white"></div>
   <figcaption><span class="play">Drag the line, or use the arrow keys.</span> Small print near the right edge of an X-T3 photo, 672 by 448 pixels of it, untouched import in flowstate 0.15.0, once with the shift from the lens data switched off. These aren’t two releases. Against green, blue lies 5.55 px off and red 4.20 px without it, and both 0.05 px with it. <cite>Photo: <a href="https://rawdb.dnglab.org/sets/Fujifilm/X-T3">RawDB</a>, CC0</cite></figcaption>

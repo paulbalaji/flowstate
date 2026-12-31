@@ -193,8 +193,8 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .controls [type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 18px; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
 .controls [type=range]::-moz-range-thumb { width: 12px; height: 18px; border: 0; border-radius: 0; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
 .controls [type=range]:active::-webkit-slider-thumb { background: #fff }
-.panel .picks { display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; margin: 0 0 0 5.25rem; font-size: .875rem }
-.picks button { width: 1.75rem; height: 1.75rem; padding: 0; border: 1px solid #cfcfcf; border-radius: 50%; cursor: pointer }
+.panel .picks { display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; margin: 0 0 0 5.25rem; font-size: .875rem; white-space: nowrap }
+.picks button { flex: none; width: 1.75rem; height: 1.75rem; padding: 0; border: 1px solid #cfcfcf; border-radius: 50%; cursor: pointer }
 .picks button:hover { border-color: #fff; box-shadow: 0 0 0 2px #fff4 }
 .panel .ends { display: flex; justify-content: space-between; align-items: center; margin-top: var(--half) }
 .ends label { display: flex; align-items: center; gap: .5rem; cursor: pointer; padding: .375rem 0 }
@@ -266,10 +266,12 @@ main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .topic + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
 .panel p + p:not(.bar, .note), .panel h2 + p:not(.bar) { margin-top: var(--step) }
 figure { margin: 0; padding: var(--gap) var(--side) 0 }
-.raw-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gutter); padding: var(--block) var(--side) 0 }
+.raw-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--gutter); padding: var(--block) var(--side) 0 }
 .raw-pair figure { padding: 0 }
-.raw-pair.detail figure { max-width: 512px }
-@media (max-width: 46rem) { .raw-pair { grid-template-columns: minmax(0, 1fr) } }
+/* One spot at 100% in two versions, in the same place. */
+.spot { margin-top: var(--block) }
+.spot .bar { margin-bottom: var(--half) }
+.spot img { max-width: 512px }
 figcaption { max-width: 44rem; margin-top: var(--step); font-size: .875rem }
 /* Paragraphs, or steps that follow each other. */
 .prose, .steps, .measured, .facts { display: grid; gap: var(--step) var(--gutter); grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); align-items: start }
@@ -295,13 +297,12 @@ tbody tr:not(:first-child) > * { border-top: 1px solid var(--line) }
 td:last-child { color: var(--bright) }
 .prose .fine { margin-top: var(--step); font-size: .875rem }
 /* What got faster, in words, bars and a table. Scripts/release_times.py draws them. The version before is grey, the new one red. */
-.boasts { padding-top: clamp(2rem, 4vw, 3.5rem) }
-.boasts ul { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--block) var(--gutter) }
+.topic + .boasts { padding-top: clamp(2rem, 4vw, 3.5rem) }
+.boasts ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--block) var(--gutter) }
 .boasts strong { display: block; margin-bottom: var(--half); font-size: clamp(1.75rem, 3.6vw, 4rem); line-height: 1.05; letter-spacing: -.04em }
 .boasts li { color: var(--bright) }
 .boasts span { display: block; color: var(--text) }
 .boasts p { margin-top: var(--step); font-size: .875rem }
-.boasts + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
 .measured p + p, .measured h2 + p { margin-top: var(--step) }
 .measured th span { display: block; font-size: .875rem }
 .measured td { white-space: nowrap }
@@ -325,21 +326,24 @@ p + .times, .times + p, .times + table, table + .fine { margin-top: var(--step) 
 .frames svg:not(.axis) { height: 2.25rem; stroke: var(--ground) }
 .frames rect { stroke: none }
 .frames svg:not(.axis) text { fill: var(--ground); font-weight: 600 }
-@media (max-width: 47.99rem) { .frames svg:not(.axis) text { display: none } }
+/* A narrow chart has no room for words inside its bars, nor for every number below them. */
+.times { container-type: inline-size }
+.frames strong { display: block }
+@container (max-width: 42.5rem) { .frames svg:not(.axis) text { display: none } }
+@container (max-width: 30rem) { .times .between { display: none } }
 @media (prefers-contrast: more) { .times .axis { stroke: #6b6b6b } .times .axis text { fill: var(--bright) } .times span { color: var(--bright) } }
 @media (forced-colors: active) { .times .axis { stroke: CanvasText } .times .axis text { fill: CanvasText } .frames svg:not(.axis) { stroke: Canvas } .frames svg:not(.axis) text { fill: #000 } }
 .times p span { display: block; font-size: .875rem; color: var(--text) }
-.costs { display: grid; gap: var(--part) var(--gutter); grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.costs > div + div { margin-top: var(--gap) }
 .costs h2 + p { margin: var(--step) 0 }
-/* The top of the window in two versions. */
+/* The top of the window in two versions, its left and its right end. */
 .tops { padding: 0 }
 .tops p { margin: 0 0 var(--half); color: var(--bright); font-weight: 600 }
-.tops picture + p { margin-top: var(--step) }
+.tops div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gutter) }
+.tops div + p { margin-top: var(--step) }
 /* The way of a RAW through the Mac. Each chip is a frame, and the memory they share lies in between.
-   It runs across the page, or down it where there is less room. Red marks what changed, light grey what macOS did. */
-.whole:not(:has(> .drag-map)) { grid-template-columns: minmax(0, 1fr); container-type: inline-size }
-.drag-map { padding: 0; width: min(100%, 46rem) }
-@media (min-width: 60.01rem) { .drag-map { width: calc(2 * var(--col) - var(--gutter)) } }
+   Red marks what changed, light grey what macOS did. */
+.drag-map { padding: 0 }
 /* How a RAW opens. The drawing keeps its text readable at the width of a phone. */
 .raw-map { padding: 0; width: min(100%, 34rem) }
 p + .raw-map { margin-top: var(--block) }
@@ -356,14 +360,13 @@ p + .raw-map { margin-top: var(--block) }
 .raw-map .wire { fill: none; stroke: #8a8a8a; stroke-width: 2 }
 .raw-map .red { stroke: var(--red) }
 .raw-map .tip { fill: #a3a3a3 }
-.path { padding: 0; font-size: .875rem; line-height: 1.25 }
-.path > div + div { margin-top: var(--block) }
+.path { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: var(--block) var(--gutter); padding: 0; font-size: .875rem; line-height: 1.25 }
 .path p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.25rem; margin: 0 0 var(--half); color: var(--bright); font-size: 1rem; font-weight: 600 }
 .path p span { color: var(--text); font-size: .875rem; font-weight: 400 }
 .path p span::before { content: ""; display: inline-block; width: .75rem; height: .75rem; margin-right: .5rem; vertical-align: -.0625rem; background: var(--red) }
 .path p .by::before { background: #a3a3a3 }
 .path [role] { display: grid }
-.path figcaption { line-height: 1.5 }
+.path figcaption { grid-column: 1 / -1; margin: 0; line-height: 1.5 }
 .path b { padding: .5rem .625rem; border: 1px solid #4a4a4a; font-size: .8125rem; font-weight: 400 }
 .path b:nth-of-type(2) { border-color: #202020; background: #202020 }
 .path [role] span { position: relative; display: flex; align-items: center; padding: .375rem .5rem; background: #333; color: var(--bright) }
@@ -383,51 +386,28 @@ p + .raw-map { margin-top: var(--block) }
 /* Every step draws the way that leads to it: a line, then its point. */
 .path [role] span + span::before { content: ""; position: absolute; box-sizing: border-box; border: 0 solid #a3a3a3 }
 .path [role] span + span::after { content: ""; position: absolute; width: 10px; height: 8px; background: #a3a3a3 }
-@container (min-width: 74rem) {
-  .path { --gap: 1.25rem; --edge: .625rem; --over: 5rem }
-  .path [role] { grid-template: 1.875rem minmax(4rem, 1fr) var(--over) minmax(4rem, 1fr) 1.875rem / 5.5rem repeat(7, minmax(0, 1fr)) 5.5rem; column-gap: var(--gap) }
-  .path b { grid-area: 1 / 2 / 3 / 9; margin: 0 calc(-1 * var(--edge)) calc(-1 * var(--edge)); padding: .375rem var(--edge) }
-  .path b:nth-of-type(2) { grid-row: 3; align-content: center; margin-block: var(--edge) }
-  .path b:nth-of-type(3) { grid-row: 4 / 6; align-content: end; margin-block: calc(-1 * var(--edge)) 0 }
-  .path [role] span { grid-area: 2 / var(--n) }
-  .path [role] .graphics { grid-row: 4 }
-  .path [role] span + span::before { right: 100%; bottom: calc(50% - 1px); width: var(--gap); border-bottom-width: 2px }
-  .path [role] span + span::after { right: 100%; bottom: calc(50% - 5px); width: 8px; height: 10px; clip-path: polygon(0 0, 100% 50%, 0 100%) }
-  .path [role] span + .across::before { right: calc(50% - 1px); bottom: auto; top: 100%; width: calc(50% + var(--gap) + 1px); height: calc(50% + var(--over) + 1px); border-right-width: 2px }
-  .path [role] span + .across::after { right: calc(50% - 5px); bottom: auto; top: 100%; width: 10px; height: 8px; clip-path: polygon(50% 0, 100% 100%, 0 100%) }
-  .path [role] span + .across.graphics::before { bottom: 100%; top: auto; border-width: 2px 2px 0 0 }
-  .path [role] span + .across.graphics::after { bottom: 100%; top: auto; clip-path: polygon(0 0, 100% 0, 50% 100%) }
-}
 /* The way keeps to the side next to the memory, clear of the names of the chips. */
-@container (max-width: 73.99rem) {
-  .path { --gap: 1rem; --edge: .5rem; --head: 2.5rem; --over: 4.5rem }
-  .path > div { max-width: 30rem }
-  .path [role] { grid-template: auto var(--head) repeat(7, minmax(2.75rem, 1fr)) auto / minmax(0, 1fr) calc(var(--over) - 2 * var(--edge)) minmax(0, 1fr); row-gap: var(--gap) }
-  .path b { grid-area: 2 / 1 / 10; margin-bottom: calc(-1 * var(--edge)) }
-  .path b:nth-of-type(2) { grid-column: 2; padding-inline: 0; text-align: center }
-  .path b:nth-of-type(3) { grid-column: 3 }
-  .path [role] span { --lane: 75%; grid-area: calc(var(--n) + 1) / 1; margin: 0 var(--edge) }
-  .path [role] span:first-of-type { grid-row: 1 }
-  .path [role] span:last-of-type { --gap: 1.5rem; margin-top: .5rem }
-  .path [role] .graphics { --lane: 25%; grid-column: 3 }
-  .path [role] span + span::before { left: calc(var(--lane) - 1px); bottom: 100%; height: var(--gap); border-left-width: 2px }
-  .path [role] span + span::after { left: calc(var(--lane) - 5px); bottom: 100%; clip-path: polygon(0 0, 100% 0, 50% 100%) }
-  .path [role] span:nth-of-type(2)::before { height: calc(2 * var(--gap) + var(--head)) }
-  .path [role] span + .across::before { left: 100%; bottom: calc(50% - 1px); width: calc(25% + var(--over) + 1px); height: calc(50% + var(--gap) + 1px); border-width: 0 2px 2px 0 }
-  .path [role] span + .across::after { left: 100%; bottom: calc(50% - 5px); width: 8px; height: 10px; clip-path: polygon(100% 0, 100% 100%, 0 50%) }
-  .path [role] span + .across.graphics::before { left: auto; right: 100%; border-width: 0 0 2px 2px }
-  .path [role] span + .across.graphics::after { left: auto; right: 100%; clip-path: polygon(0 0, 100% 50%, 0 100%) }
-}
+.path { --gap: 1rem; --edge: .5rem; --head: 2.5rem; --over: 4.5rem }
+.path > div { max-width: 30rem }
+.path [role] { grid-template: auto var(--head) repeat(7, minmax(2.75rem, 1fr)) auto / minmax(0, 1fr) calc(var(--over) - 2 * var(--edge)) minmax(0, 1fr); row-gap: var(--gap) }
+.path b { grid-area: 2 / 1 / 10; margin-bottom: calc(-1 * var(--edge)) }
+.path b:nth-of-type(2) { grid-column: 2; padding-inline: 0; text-align: center }
+.path b:nth-of-type(3) { grid-column: 3 }
+.path [role] span { --lane: 75%; grid-area: calc(var(--n) + 1) / 1; margin: 0 var(--edge) }
+.path [role] span:first-of-type { grid-row: 1 }
+.path [role] span:last-of-type { --gap: 1.5rem; margin-top: .5rem }
+.path [role] .graphics { --lane: 25%; grid-column: 3 }
+.path [role] span + span::before { left: calc(var(--lane) - 1px); bottom: 100%; height: var(--gap); border-left-width: 2px }
+.path [role] span + span::after { left: calc(var(--lane) - 5px); bottom: 100%; clip-path: polygon(0 0, 100% 0, 50% 100%) }
+.path [role] span:nth-of-type(2)::before { height: calc(2 * var(--gap) + var(--head)) }
+.path [role] span + .across::before { left: 100%; bottom: calc(50% - 1px); width: calc(25% + var(--over) + 1px); height: calc(50% + var(--gap) + 1px); border-width: 0 2px 2px 0 }
+.path [role] span + .across::after { left: 100%; bottom: calc(50% - 5px); width: 8px; height: 10px; clip-path: polygon(100% 0, 100% 100%, 0 50%) }
+.path [role] span + .across.graphics::before { left: auto; right: 100%; border-width: 0 0 2px 2px }
+.path [role] span + .across.graphics::after { left: auto; right: 100%; clip-path: polygon(0 0, 100% 50%, 0 100%) }
 /* Labels keep to two lines on the smallest phones. */
-@container (max-width: 20.99rem) {
+@media (max-width: 23.25rem) {
   .path { --edge: .25rem; --over: 4rem; font-size: .8125rem }
   .path [role] span { padding-inline: .3125rem }
-}
-@container (min-width: 44rem) and (max-width: 73.99rem) {
-  .path { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--gutter) }
-  .path > div { max-width: none }
-  .path > div + div { margin: 0 }
-  .path figcaption { grid-column: 1 / -1 }
 }
 @media (forced-colors: active) {
   .path [role] span { outline: 1px solid; outline-offset: -1px }
@@ -475,6 +455,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 @media (min-width: 60.01rem) {
   :is(.intro, .topic) > :is(h1, p), :is(.intro, .topic) > div > :first-child, .beside h2,
   :is(.prose, .steps, .measured) > :is(h2, ol, .times), :is(.prose, .measured) > div > :first-child { margin-top: calc((1cap - 1lh) / 2) }
+  .measured > figure > p:first-child, .measured .path p { margin-top: calc((1cap - 1lh) / 2) }
   .measured thead :is(th, td) { padding-top: 0 }
 }
 @media (min-width: 75.01rem) {
@@ -493,8 +474,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 
 /* Below this width the photograph moves under the version number. */
 @media (max-width: 60rem) {
-  .intro, .topic, .prose, .measured, .costs, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
-  .boasts ul { grid-template-columns: 1fr 1fr }
+  .intro, .topic, .prose, .measured, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
   .hero img { height: calc(100svh - 24.5rem); max-height: 110vw; object-position: 34% 50% }
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 }
   .panel { padding: var(--step) var(--side) 0 }
@@ -552,6 +532,56 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   header nav { gap: clamp(.5rem, 5.5vw - .7rem, 1.25rem); font-size: clamp(.8125rem, 3.9vw, .9375rem) }
 }
 
+/* A release post. What a section is called, and a few words about its chart or its picture, stand in the first column.
+   Everything else is in the second and third, where a story has its text, and nothing is wider than that. */
+.release main > :is(section, fieldset, figure, .raw-pair) { padding-right: max(var(--side), 100vw - var(--side) - 43.5rem) }
+.release :is(.topic .line, .prose > div, .app h2 + p, .looks .under) { max-width: none }
+.release :is(.topic, .prose, .app) p:not([class], figure p), .release .under { color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
+.release h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05 }
+.release .topic { grid-template-columns: minmax(0, 1fr); gap: 0 var(--gutter) }
+.release .topic + .photo { margin-top: var(--gap) }
+.release .topic > div { display: contents }
+.release .topic > div + div > :first-child { margin-top: var(--step) }
+.release .panel .bar { flex-wrap: wrap; gap: 0 1.25rem }
+.release .panel .bar + p { margin-top: 0 }
+.release .app > p:not([class]) { margin-bottom: var(--step) }
+.release .facts ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)) }
+/* The part of a window that a release changed. The whole window would be too small to read. --zoom enlarges it. It shows
+   the upper left corner, with --x: 1 the right one, and --y moves it up. A phone enlarges it more or has a picture of its own. */
+.part { --size: var(--zoom); display: block; overflow: hidden; aspect-ratio: var(--ratio, 3 / 2) }
+.release .part img { width: calc(100% * var(--size)); max-width: none; aspect-ratio: auto; translate: calc(var(--x, 0) * (1 / var(--size) - 1) * 100%) var(--y, 0) }
+@media (max-width: 40rem) {
+  .part { --size: calc(var(--zoom) * 1.6) }
+  .tops .part { --size: var(--zoom) }
+  .part:has(source[media]) { aspect-ratio: auto }
+  .release .part:has(source[media]) img { width: 100%; translate: none }
+  .tops div { grid-template-columns: minmax(0, 1fr); gap: var(--half) }
+  /* Photographs and drawings go to the edges of a phone. */
+  .release main > .photo { padding: 0 }
+  .drag-map img, .raw-map svg { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)) }
+}
+@media (min-width: 40.01rem) and (max-width: 60rem) {
+  .release .photo { padding-left: var(--side) }
+  .release .photo .panel { padding-inline: 0 }
+}
+@media (min-width: 60.01rem) {
+  .release main > :is(section, fieldset, figure, .raw-pair) { padding-right: calc(var(--side) + var(--col)) }
+  .release main > :is(figure, .raw-pair, .boasts) { padding-left: calc(var(--side) + var(--col)) }
+  .release main > .photo { padding-left: var(--side) }
+  .release :is(.topic, .photo, .app, .facts, .costs > div) { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter); align-items: start }
+  .release .topic > div > *, .release .app > * { grid-column: 2 }
+  .release .topic > div > .when { grid-area: 1 / 1; margin: calc((1cap - 1lh) / 2) 0 0 }
+  .release .topic h1 { grid-row: 1; margin-top: calc((1cap - 1lh) / 2) }
+  .release .app > h2 { grid-area: 1 / 1 / span 2 }
+  .release .app > h2 + p { margin-top: calc((1cap - 1lh) / 2) }
+  .release .app > h2, .release .facts > :is(h2, ul), .release .costs > div > :is(h2, .times) { margin-top: calc((1cap - 1lh) / 2) }
+  .release :is(.view, .stage) { grid-area: 1 / 2 }
+  .release .photo .panel { grid-area: 1 / 1; padding: 0 }
+  .release .costs > div { grid-template-rows: auto 1fr }
+  .release .costs .times { grid-area: 1 / 2 / span 2 }
+}
+@media (min-width: 60.01rem) and (max-width: 75rem) { .release .panel .picks { margin-left: 0 } }
+
 /* Stories. What belongs beside one stands in the first column and stays in view. On anything smaller than a laptop its facts
    stand above the title in one line, and the list of its parts goes. */
 .post { padding: clamp(2.5rem, 6vw, 5.5rem) var(--side) 0 }
@@ -605,8 +635,12 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
    names stand in a row above, so that no name covers a picture. */
 .compare > div + div { margin-top: var(--step) }
 .compare div > p { margin-bottom: var(--half); color: var(--bright); font-size: .9375rem }
-/* Enlarged pixels are all the same size where the picture is as wide as its figure says. */
-.pixels { max-width: var(--whole, 696px) }
+/* Enlarged pixels, --across of them. The picture is only as wide as makes each of them the same number of dots on the screen,
+   unless that would take more than a quarter of its width. */
+@media (min-width: 40.01rem) {
+  .pixels > :not(figcaption) { --dot: 1px; --whole: round(down, 100%, var(--across) * var(--dot)); width: max(var(--whole), min(100%, (75% - var(--whole)) * 9999)) }
+}
+@media (min-width: 40.01rem) and (min-resolution: 2dppx) { .pixels > :not(figcaption) { --dot: .5px } }
 .pixels img { image-rendering: pixelated }
 .compare .names { display: flex; justify-content: space-between; gap: 1.25rem }
 .compare p + p { text-align: right }

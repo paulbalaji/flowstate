@@ -103,7 +103,8 @@ class Pictures(HTMLParser):
             if "checked" in values:
                 self.version = ("one", "two", "three", "four")[self.input - 1]
         elif tag == "picture":
-            self.skip = values.get("class", self.version) != self.version
+            # "part" says how a picture is cropped, everything else which version it shows.
+            self.skip = values.get("class", self.version) not in (self.version, "part")
         elif tag == "img" and not self.skip and "list" not in self.section.split():
             self.found.append(values)
 
@@ -201,7 +202,7 @@ class Page:
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body{' class="release"' if self.version else ''}>
   <header>
     <a class="brand" href="/"{self.current("/")}><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
     <nav aria-label="Site">

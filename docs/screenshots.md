@@ -137,7 +137,7 @@ These come from full window captures of 0.9.0 with the window’s own buttons, a
 | `export-row` | The same Export | 3024 × 1260 at (0, 0) |
 | `wall` | Nine projects, named after the samples | None. 2160 wide. Phone 1090 × 680 at (0, 0) of the narrow capture |
 | `wall-two` | Two projects | 1700 × 926 at (0, 64) of the 2560 capture |
-| `top-081`, `top-090` | Library in 0.8.1 and 0.9.0, both 1320 points wide. For 0.8.1, give the capture tool a titled window called flowstate and draw the view around its content | 2640 × 330 at (0, 0). Phone 1080 × 330 at (1560, 0) |
+| `top-081`, `top-090` | Library in 0.8.1 and 0.9.0, both 1320 points wide. For 0.8.1, give the capture tool a titled window called flowstate and draw the view around its content | 2640 × 330 at (0, 0) |
 
 The files ending in `-sketch.svg` are drawings. Say so under any picture of something that isn’t in the app yet.
 

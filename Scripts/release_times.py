@@ -27,6 +27,8 @@ PART = re.compile(r"(<!-- times: (\w+) -->\n).*?([ ]*<!-- /times -->)", re.S)
 LEVEL = .05
 # A wait of this many milliseconds shows as a stutter, and one of half a second as a freeze.
 LATE, FROZEN = 20, 500
+# The bars of a chart on a phone 360 pixels wide, and a digit of the numbers below them.
+NARROWEST, DIGIT = 184, 8
 # Times in our own words would stay behind when the numbers change.
 LOOSE = re.compile(r"\d[\d.,]*\s*(?:ms|s|seconds?|times|%|x)(?![\w%])(?:\s+(?:faster|sooner|quicker|slower|longer|less))?")
 ALLOWED = {"100%", "0.1 seconds"}
@@ -64,12 +66,16 @@ def change(before, after, unit, amount=False):
 
 
 def axis(longest, step, unit):
-    """Lines at round numbers from zero. Every bar in the chart shares them."""
+    """Lines at round numbers from zero. Every bar in the chart shares them. Numbers that would touch each other in a narrow
+    window are marked, and style.css leaves them out there."""
+    ticks = range(0, floor(longest) + 1, step)
+    texts = ["0" if not tick else f"{tick // 1000} s" if unit == "s" else f"{tick:,} {unit}" for tick in ticks]
+    every = ceil((len(texts[-1]) * DIGIT + 4) * longest / (step * NARROWEST))
     lines = []
-    for tick in range(0, floor(longest) + 1, step):
-        text = "0" if not tick else f"{tick // 1000} s" if unit == "s" else f"{tick:,} {unit}"
+    for index, (tick, text) in enumerate(zip(ticks, texts)):
         place = f"{100 * tick / longest:.3f}%"
-        lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{text}</text>')
+        name = ' class="between"' if index % every else ""
+        lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text{name} x="{place}" y="100%" dy="1.4em">{text}</text>')
     return f'            <svg class="axis" aria-hidden="true">{"".join(lines)}</svg>'
 
 
