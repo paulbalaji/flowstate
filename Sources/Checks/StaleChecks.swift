@@ -26,6 +26,8 @@ extension Checks {
         // Colour noise reduction, which a section works out for itself while its slider moves.
         var chroma = 0.0
         var masks = 0
+        // One repair, the same one moved, or none.
+        var heal = 0
         // A slider is held. Limits on a mask are drawn from Fit until it is let go.
         var dragging = false
         var zoomed = true
@@ -136,14 +138,19 @@ extension Checks {
             Step(groups: maps, exposure: 0.7, rect: there, name: "a pan with maps", makes: .settled),
             Step(groups: maps, rect: there, name: "a pan with the maps of other edits", makes: .settled),
             Step(photo: 1, groups: maps, dragging: true, rect: there, name: "another photo", makes: .fitDrag),
-            Step(groups: maps, dragging: true, rect: there, name: "back to the first photo", makes: .fitDrag)
+            Step(groups: maps, dragging: true, rect: there, name: "back to the first photo", makes: .fitDrag),
+            Step(texture: 40, chroma: 100, heal: 1, dragging: true, rect: CGRect(x: 60, y: 80, width: 240, height: 160), name: "colour noise with a repair in view", makes: .declined),
+            Step(photo: 2, texture: 40, name: "a JPEG after a RAW", makes: .fit),
+            Step(photo: 2, texture: 40, heal: 1, name: "a repair on the JPEG", makes: .fit),
+            Step(photo: 2, texture: 40, heal: 2, name: "the repair moves", makes: .fit),
+            Step(photo: 2, texture: 40, name: "the repair is removed", makes: .fit)
         ]
     }()
 
     private static func randomSteps(_ seed: UInt64, count: Int, photos: Int) -> [Step] {
         var random = StaleRandom(seed: seed)
         var steps = [Step(texture: 40, dragging: true, tile: true)]
-        let groups = EditGroup.allCases.filter { ![.whiteBalance, .exposure, .texture, .masks].contains($0) }
+        let groups = EditGroup.allCases.filter { ![.whiteBalance, .exposure, .texture, .heal, .masks].contains($0) }
         while steps.count < count {
             var step = steps[steps.count - 1]
             step.tile = Int.random(in: 0..<4, using: &random) == 0
@@ -152,16 +159,17 @@ extension Checks {
             let held = step.dragging
             step.dragging = Int.random(in: 0..<3, using: &random) > 0
             if held == step.dragging || Bool.random(using: &random) {
-                switch Int.random(in: 0..<16, using: &random) {
+                switch Int.random(in: 0..<17, using: &random) {
                 case 0, 1: step.photo = Int.random(in: 0..<photos, using: &random)
                 case 2: step.zoomed.toggle()
                 case 3, 11: step.rect.origin = CGPoint(x: Int.random(in: 0..<200, using: &random), y: Int.random(in: 0..<200, using: &random))
                 case 4: // Undo.
                     let before = steps[max(0, steps.count - Int.random(in: 1...6, using: &random))]
-                    (step.groups, step.exposure, step.texture, step.masks) = (before.groups, before.exposure, before.texture, before.masks)
+                    (step.groups, step.exposure, step.texture, step.masks, step.heal) = (before.groups, before.exposure, before.texture, before.masks, before.heal)
                 case 5: step.exposure = Double.random(in: -1.5...1.5, using: &random)
                 case 6, 7: step.texture = Double(Int.random(in: -90...90, using: &random))
                 case 8, 9, 10: step.masks = Int.random(in: 0..<8, using: &random)
+                case 16: step.heal = Int.random(in: 0..<3, using: &random)
                 default:
                     // Reset now and then. Most groups keep the section at 100% from answering.
                     if step.groups.count > 3 { step.groups = [] } else { step.groups.formSymmetricDifference([groups.randomElement(using: &random)!]) }
@@ -205,8 +213,9 @@ extension Checks {
         let kept = try start()
         for (index, step) in steps.enumerated() {
             let count = counts
-            noteForCrash("stale pixels, \(label), step \(index + 1)")
-            defer { noteForCrash("") }
+            // A crash says nothing of the step. The last of these lines before it does.
+            print("Looking for stale pixels, \(label), step \(index + 1)")
+            fflush(stdout)
             do {
                 // The canvas asks for the original once, when it zooms in. Later steps have to do with what is open.
                 let before = index == 0 ? nil : steps[index - 1]
@@ -234,6 +243,12 @@ extension Checks {
             photo.edits.finishing?.chroma = step.chroma
         }
         photo.edits.masks = try masks(step.masks, on: photo)
+        if step.heal > 0 {
+            // Half a stripe of the JPEG to the side, or the repair would paint what is there already.
+            let places = step.heal == 1 ? #""target":[0.2,0.3],"source":[0.5,0.6]"# : #""target":[0.6,0.7],"source":[0.3,0.4]"#
+            photo.edits.repairs = try repairFixture(#"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"clone",\#(places),"size":0.05}]}"#)
+                .fitted(width: photo.width, height: photo.height)
+        }
         func fault(_ arm: Arm, _ what: String, _ a: CanvasFrame?, _ b: CanvasFrame?, within: Int = 0) throws -> String? {
             guard let a, let b else { return a == nil && b == nil ? nil : what + " is missing on one side" }
             counts[arm, default: 0] += 1
