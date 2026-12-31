@@ -3,6 +3,10 @@
 const std = @import("std");
 const Body = @import("camera_profiles.zig").Body;
 const RGB = [3]f64;
+const Camera = @import("sample.zig").Camera;
+const Scale = @import("sample.zig").Scale;
+const wrap = @import("sample.zig").wrap;
+const Mosaic = @import("mosaic.zig").Mosaic;
 
 pub const Model = struct {
     a: RGB,
@@ -320,17 +324,18 @@ const Patch = struct {
 /// The noise of this very file, and how much of the lift at black its own
 /// interpolation passes on. The mosaic still holds the samples below black
 /// that the frame has lost, so the two means tell.
-pub fn measure(raw: []const u16, frame: []const [3]u16, w: usize, black: u16, white: u16) ?Model {
-    var model = estimateMosaic(raw, w, black, white) orelse return null;
-    measureLift(&model, raw, frame, w, black, white);
+pub fn measure(m: Mosaic, frame: []const Camera) ?Model {
+    var model = estimateMosaic(m) orelse return null;
+    measureLift(&model, m, frame);
     return model;
 }
 
-pub fn measureLift(model: *Model, raw: []const u16, frame: []const [3]u16, w: usize, black: u16, white: u16) void {
+pub fn measureLift(model: *Model, m: Mosaic, frame: []const Camera) void {
     const grid = 32;
     const side = 32;
-    const h = raw.len / w;
-    const scale = 65535 / @as(f64, @floatFromInt(white - black));
+    const w = m.width;
+    const h = m.height;
+    const scale = 65535 / @as(f64, @floatFromInt(m.white - m.black));
     var cut: RGB = @splat(0);
     var left: RGB = @splat(0);
     for (0..grid) |row| {
@@ -341,11 +346,11 @@ pub fn measureLift(model: *Model, raw: []const u16, frame: []const [3]u16, w: us
             var stored: [3]i64 = @splat(0);
             var kept: @Vector(3, u32) = @splat(0);
             for (top..top + side) |y| {
-                for (raw[y * w + start ..][0..side], frame[y * w + start ..][0..side], start..) |v, p, x| {
-                    const d = @as(i64, v) - black;
+                for (m.samples[y * w + start ..][0..side], frame[y * w + start ..][0..side], start..) |v, p, x| {
+                    const d = @as(i64, m.scale.open(.{ .stored = v })) - m.black;
                     signed[x % 2 + y % 2] += d;
                     stored[x % 2 + y % 2] += @max(0, d);
-                    kept += @as(@Vector(3, u16), p);
+                    kept += m.scale.openRgb(p);
                 }
             }
             for (&cut, &left, signed, stored, @as([3]u32, kept), 0..) |*c, *l, s, t, k, i| {
@@ -368,10 +373,14 @@ pub fn measureLift(model: *Model, raw: []const u16, frame: []const [3]u16, w: us
 /// through twelve brightness bands. Rank each band against the previous
 /// line, so a band that spans several stops does not favour its darkest
 /// patches, and take the quieter ones to leave out texture.
-pub fn estimateMosaic(raw: []const u16, w: usize, black: u16, white: u16) ?Model {
+pub fn estimateMosaic(m: Mosaic) ?Model {
     const grid = 48;
-    if (w < 64 or raw.len / w < 64 or white <= black) return null;
-    const h = raw.len / w;
+    const raw = m.samples;
+    const w = m.width;
+    const h = m.height;
+    const black = m.black;
+    const white = m.white;
+    if (w < 64 or h < 64 or white <= black) return null;
     const scale = 1 / @as(f64, @floatFromInt(white - black));
     var patches: [4 * grid * grid]Patch = undefined;
     var ends: [4]usize = @splat(0);
@@ -395,7 +404,7 @@ pub fn estimateMosaic(raw: []const u16, w: usize, black: u16, white: u16) ?Model
                         const lower = raw[(top + 4 * j + 2) * w + left ..][0..31];
                         for (0..8) |i| {
                             const k = 4 * i;
-                            const values = [4]i64{ upper[k], upper[k + 2], lower[k], lower[k + 2] };
+                            const values: [4]i64 = m.scale.many(4, .{ upper[k], upper[k + 2], lower[k], lower[k + 2] });
                             if (std.mem.max(i64, &values) >= white) continue :next;
                             for (values) |v| {
                                 under += @intFromBool(v < black);
@@ -433,18 +442,18 @@ pub fn estimateMosaic(raw: []const u16, w: usize, black: u16, white: u16) ?Model
 /// Sample same-colour 2x2 squares in a grid of 32x32 patches. Diagonal
 /// differences cancel constant colour and linear gradients. Compare the
 /// quieter patches in two brightness bands, rejecting black and clipping.
-pub fn estimate(raw: []const u16, w: usize, black: u16, white: u16) ?Model {
-    return estimatePatches(u16, raw, w, black, white);
+pub fn estimate(m: Mosaic) ?Model {
+    return estimatePatches(u16, m.samples, m.width, m.black, m.white, m.scale);
 }
 
 // With no calibrated gain or noise profile, measure the camera RGB that
 // the preview will actually average. Keep the same two-pixel spacing to
 // reduce correlation between interpolated neighbours.
-pub fn estimateCamera(pixels: []const [3]u16, w: usize) ?Model {
-    return estimatePatches([3]u16, pixels, w, 0, 65535);
+pub fn estimateCamera(pixels: []const Camera, w: usize, codes: Scale) ?Model {
+    return estimatePatches(Camera, pixels, w, 0, 65535, codes);
 }
 
-fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u16, white: u16) ?Model {
+fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u16, white: u16, codes: Scale) ?Model {
     const side = 32;
     if (w < side or raw.len / w < side or white <= black) return null;
     const h = raw.len / w;
@@ -462,10 +471,9 @@ fn estimatePatches(comptime Pixel: type, raw: []const Pixel, w: usize, black: u1
                 for (0..8) |j| {
                     for (0..8) |i| {
                         const k = (top + 4 * j) * w + left + 4 * i;
-                        const a: f64 = @floatFromInt(if (Pixel == u16) raw[k] else raw[k][c]);
-                        const b: f64 = @floatFromInt(if (Pixel == u16) raw[k + 2] else raw[k + 2][c]);
-                        const d: f64 = @floatFromInt(if (Pixel == u16) raw[k + 2 * w] else raw[k + 2 * w][c]);
-                        const e: f64 = @floatFromInt(if (Pixel == u16) raw[k + 2 * w + 2] else raw[k + 2 * w + 2][c]);
+                        var square: [4]u16 = undefined;
+                        for (&square, [_]usize{ k, k + 2, k + 2 * w, k + 2 * w + 2 }) |*v, at| v.* = if (Pixel == u16) raw[at] else raw[at][c].stored;
+                        const a, const b, const d, const e = @as([4]f64, @as(@Vector(4, f64), @floatFromInt(codes.many(4, square))));
                         if (@max(a, b, d, e) >= @as(f64, @floatFromInt(white))) continue :next;
                         sum += a + b + d + e;
                         const detail = a - b - d + e;
@@ -505,7 +513,7 @@ test "flat sensor patches recover three noise levels across a clipped border and
         const noise = random.floatNorm(f64) * @sqrt(signal) * c;
         v.* = if (x < 64) 16383 else @intFromFloat(@round(1008 + signal + edge + noise));
     }
-    const m = estimate(raw, w, 1008, 16383).?;
+    const m = estimate(.of(raw, w, raw.len / w, 1008, 16383, @splat(1))).?;
     const span = 16383.0 - 1008.0;
     for ([_]f64{ 1024, 4096 }) |signal| {
         const variance = m.variance(@splat(signal / span));
@@ -520,14 +528,14 @@ test "flat sensor patches recover three noise levels across a clipped border and
         const signal = value -| 1008;
         pixel.* = .{ signal, 2 * signal, 3 * signal };
     }
-    const camera = estimateCamera(rgb, w).?;
+    const camera = estimateCamera(wrap(rgb), w, .{}).?;
     for ([_]f64{ 1024, 4096 }) |signal| {
         const variance = camera.variance(.{ signal / 65535, 2 * signal / 65535, 3 * signal / 65535 });
         for (variance, [_]f64{ 1, 4, 9 }) |v, gain_squared|
             try std.testing.expectApproxEqRel(signal * gain_squared * gain_squared, v * 65535 * 65535, 0.17);
     }
     @memset(raw, 16383);
-    try std.testing.expect(estimate(raw, w, 1008, 16383) == null);
+    try std.testing.expect(estimate(.of(raw, w, raw.len / w, 1008, 16383, @splat(1))) == null);
 }
 
 test "a mosaic gives back its shot and read noise across eight stops, beside texture and clipped lamps" {
@@ -547,13 +555,13 @@ test "a mosaic gives back its shot and read noise across eight stops, beside tex
         const noise = random.floatNorm(f64) * @sqrt(truth.a[c] * signal + truth.b[c]);
         v.* = if (lamp) 15000 else @intFromFloat(@round(512 + 14488 * std.math.clamp(signal + noise, -0.03, 1)));
     }
-    const model = estimateMosaic(raw, w, 512, 15000).?;
+    const model = estimateMosaic(.of(raw, w, raw.len / w, 512, 15000, @splat(1))).?;
     for ([_]f64{ 0.002, 0.02, 0.2 }) |signal| {
         for (model.variance(@splat(signal)), truth.variance(@splat(signal))) |v, expected|
             try std.testing.expectApproxEqRel(expected, v, 0.12);
     }
     @memset(raw, 15000);
-    try std.testing.expect(estimateMosaic(raw, w, 512, 15000) == null);
+    try std.testing.expect(estimateMosaic(.of(raw, w, raw.len / w, 512, 15000, @splat(1))) == null);
 }
 
 test "the cut at black is undone for counted and for blurred light" {
@@ -590,7 +598,7 @@ test "a mosaic cut off at black still gives its read noise" {
         const noise = gen.random().floatNorm(f64) * @sqrt(truth.a[c] * signal + truth.b[c]);
         v.* = @intFromFloat(@round(512 + 14488 * std.math.clamp(signal + noise, 0, 1)));
     }
-    const model = estimateMosaic(raw, w, 512, 15000).?;
+    const model = estimateMosaic(.of(raw, w, raw.len / w, 512, 15000, @splat(1))).?;
     for ([_]f64{ 0.002, 0.02, 0.2 }) |signal| {
         for (model.variance(@splat(signal)), truth.variance(@splat(signal))) |v, expected|
             try std.testing.expectApproxEqRel(expected, v, 0.2);
@@ -608,9 +616,9 @@ test "one dead green pixel does not hide that blue was cut off at black" {
         const signal: f64 = if (c == 2) 0 else 0.1;
         v.* = @intFromFloat(@round(512 + 14488 * @max(0, signal + read * gen.random().floatNorm(f64))));
     }
-    const whole = estimateMosaic(raw, w, 512, 15000).?;
+    const whole = estimateMosaic(.of(raw, w, raw.len / w, 512, 15000, @splat(1))).?;
     for (0..w / 2) |y| raw[2 * y * w + 2 * (y % 64) + 1] = 0;
-    const model = estimateMosaic(raw, w, 512, 15000).?;
+    const model = estimateMosaic(.of(raw, w, raw.len / w, 512, 15000, @splat(1))).?;
     // It used to come out at 0.00117.
     for ([_]Model{ whole, model }) |m| try std.testing.expectApproxEqRel(read, @sqrt(m.b[2]), 0.05);
 }

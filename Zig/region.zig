@@ -1,6 +1,7 @@
 //! A window on the export, in upright photo coordinates. Never treat the
 //! viewport as a new crop: it has neither its own noise floor nor grain field.
 const std = @import("std");
+const wrap = @import("sample.zig").wrap;
 const d = @import("develop.zig");
 const raw = @import("raw_develop.zig");
 const rgb = @import("rgb_develop.zig");
@@ -219,7 +220,7 @@ pub const Original = union(enum) {
                     job.camera = frame.colour.storage[pic.origin[1] * pic.width ..][0..n];
                     return job.render();
                 }
-                const samples = try allocator.alloc([3]u16, n);
+                const samples = try allocator.alloc(@import("sample.zig").Camera, n);
                 defer allocator.free(samples);
                 for (0..pic.height) |j| {
                     const y = coordinate(j, size[1], pic.origin[1], grid);
@@ -757,7 +758,7 @@ test "native export delivers rotated bands up to Stop and keeps the final short 
     const frame = raw.Prepared{
         .model = .{ .a7iv = .compressed },
         .camera_profile = @import("camera_profiles.zig").a7iv,
-        .colour = .{ .storage = samples },
+        .colour = .{ .storage = wrap(samples) },
         .width = w,
         .height = h,
         .rotation = .right,
@@ -845,7 +846,7 @@ test "native sections match export across seams, the noise grid and the corners 
         const l = 2000 + (i * 37 % 30500);
         pixel.* = .{ @intCast(l / 2), @intCast(l), @intCast(l / 2 + i % 271) };
     }
-    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 51200, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = codes }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 51200, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = wrap(codes) }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
     const full = try std.testing.allocator.alloc(Pixel, w * h);
     defer std.testing.allocator.free(full);
     const patch = try std.testing.allocator.alloc(Pixel, 47 * 53);
@@ -992,7 +993,7 @@ test "live sections follow a crop, a turn and Transform with every control that 
         const l = 2000 + (i * 37 % 30500);
         pixel.* = .{ @intCast(l / 2), @intCast(l), @intCast(l / 2 + i % 271) };
     }
-    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 800, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = codes }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 800, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = wrap(codes) }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
     const rect = Rect{ .x = 23, .y = 31, .width = 67, .height = 53 };
     const patch = try std.testing.allocator.alloc(Pixel, rect.width * rect.height);
     defer std.testing.allocator.free(patch);

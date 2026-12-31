@@ -26,6 +26,8 @@ pub fn smooth(x: f32) f32 {
 }
 
 pub const Grid = struct {
+    // The codes of the frame, for everyone who reads it after the decoder.
+    scale: @import("sample.zig").Scale = .{},
     cells: []Cell = &.{},
     cols: usize = 0,
     rotated: bool = false,
@@ -37,7 +39,7 @@ pub const Grid = struct {
         if (w < side or h < side) return;
         const cols = extent(w);
         const rows = extent(h);
-        self.* = .{ .cells = try allocator.alloc(Cell, cols * rows), .cols = cols, .rotated = rotate };
+        self.* = .{ .scale = self.scale, .cells = try allocator.alloc(Cell, cols * rows), .cols = cols, .rotated = rotate };
         const job = Read{ .grid = self.*, .raw = raw, .w = w, .h = h, .stride = stride, .black = black, .scale = 65535 / float(white - black) };
         strips(&job, rows, @min(48, rows), Read.rows);
         // Most photos lose nothing at black. Without a cell to correct,

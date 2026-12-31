@@ -123,7 +123,7 @@ test "original Sony a7 uses its own colour even when the file transform changes"
         .model = .{ .arw = .{ .red = tuned.red } },
         .camera_profile = tuned.matrices,
         .neutral = .{ 0.57, 1, 0.5 },
-        .colour = .{ .storage = &samples },
+        .colour = .{ .storage = @import("sample.zig").wrap(&samples) },
         .width = 1,
         .height = 1,
         .baseline = 0,

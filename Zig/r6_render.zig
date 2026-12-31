@@ -5,7 +5,10 @@ const profile = @import("profile_render.zig");
 const headroom = @import("profile_headroom.zig");
 const camera = @import("r6_camera.zig");
 const detail = @import("r6_detail.zig");
-const Pixel = [3]u16;
+const Pixel = @import("sample.zig").Camera;
+const bare = @import("sample.zig").bare;
+const wrap = @import("sample.zig").wrap;
+const Mosaic = @import("mosaic.zig").Mosaic;
 const RGB = [3]f64;
 const count = camera.width * camera.height;
 
@@ -66,9 +69,10 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibratio
     const rgb = try allocator.alloc(Pixel, active.len);
     errdefer allocator.free(rgb);
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
-    try @import("bayer.zig").r6(levels.black, levels.white, active, w, h, rgb, cal.neutral);
+    const sensor = Mosaic.init(active, w, h, levels.black, levels.white, cal.neutral, shadows);
+    try @import("bayer.zig").r6(sensor, rgb);
     const noise = @import("raw_noise.zig");
-    if (cal.noise == null and levels.iso >= noise.minimum_measured_iso) cal.noise = noise.measure(active, rgb, w, levels.black, levels.white);
+    if (cal.noise == null and levels.iso >= noise.minimum_measured_iso) cal.noise = noise.measure(sensor, rgb);
     return rgb;
 }
 
@@ -110,14 +114,14 @@ fn finish(pixels: []Pixel, g: geometry.Geometry, settings: sdr.Render) c_int {
     // Use the same one-percent scene check as the 5D IV. Isolated
     // white sites can be real highlights and must not trigger a second pass.
     const patch = &job.sensor.r6;
-    if (patch.extended) patch.extended = @import("canon_mono.zig").needsShoulder(pixels, camera.width, neutral);
+    if (patch.extended) patch.extended = @import("canon_mono.zig").needsShoulder(bare(pixels), camera.width, neutral);
     const drops = if (!mono and patch.extended) allocator.alloc(u8, count) catch return 5 else null;
     defer if (drops) |values| allocator.free(values);
     if (!mono) patch.extended = false;
-    if (job.look != null) job.pooled_black = sdr.prepareShadows(allocator, pixels, camera.width, neutral, job.ramp, job.black, !mono) catch return 5;
-    develop(allocator, pixels, drops, job) catch return 5;
-    if (!mono) detail.apply(allocator, pixels, camera.width, g.planes, g.radius, g.wide) catch return 6;
-    if (drops) |values| applyDrops(pixels, values);
+    if (job.look != null) job.pooled_black = sdr.prepareShadows(allocator, pixels, job.codes, camera.width, neutral, job.ramp, job.black, !mono) catch return 5;
+    develop(allocator, bare(pixels), drops, job) catch return 5;
+    if (!mono) detail.apply(allocator, bare(pixels), camera.width, g.planes, g.radius, g.wide) catch return 6;
+    if (drops) |values| applyDrops(bare(pixels), values);
     return 0;
 }
 
@@ -145,11 +149,13 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
     const rgb = if (g.corrected) try allocator.alloc(Pixel, active.len) else pixels;
     defer if (g.corrected) allocator.free(rgb);
-    try @import("bayer.zig").rggb(active, w, h, rgb, file.cal.neutral, levels.black, levels.white);
+    const sensor = Mosaic.init(active, w, h, levels.black, levels.white, file.cal.neutral, shadows);
+    try @import("bayer.zig").rggb(sensor, rgb);
     const noise = @import("raw_noise.zig");
-    if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = noise.measure(active, rgb, w, levels.black, levels.white);
+    if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = noise.measure(sensor, rgb);
     if (!g.corrected) return;
     var projection = @import("warp_probe.zig").Projection{
+        .scale = sensor.scale,
         .width = w,
         .height = h,
         .stride = w,
@@ -187,7 +193,7 @@ test "CR3 keeps the lens sampling margin until after colour correction" {
     for (24..40) |y| @memset(raw[y * 80 + 40 ..][0..16], 500);
     var grid = @import("raw_shadows.zig").Grid{};
     defer std.testing.allocator.free(grid.cells);
-    var pixels: [32 * 32]Pixel = undefined;
+    var pixels: [32 * 32][3]u16 = undefined;
     try prepareGeneral(std.testing.allocator, &source, .{
         .sensor_width = 80,
         .sensor_height = 64,
@@ -196,7 +202,7 @@ test "CR3 keeps the lens sampling margin until after colour correction" {
         .top = 16,
         .width = 32,
         .height = 32,
-    }, &raw, &pixels, &grid);
+    }, &raw, wrap(&pixels), &grid);
     try std.testing.expect(grid.cells.len == 9 and grid.cells[4][0] < 0 and grid.cells[4][3] == 1);
     try std.testing.expectEqual(source.geometry.planes, grid.map.?.planes);
     try std.testing.expect(pixels[0][0] > 0);
@@ -223,12 +229,13 @@ pub fn prepare(data: []const u8, file: *Source, lens: bool, pixels: []Pixel, sha
         const warped = try allocator.alloc(Pixel, count);
         defer allocator.free(warped);
         try camera.correct(allocator, rgb, warped, g.planes, g.radius, value);
-        const floor = try sdr.estimateBlack(allocator, warped, camera.width, file.cal.neutral);
-        try @import("camera_chroma.zig").cross(warped, pixels, camera.width, 0, file.cal.neutral, true);
+        const floor = try sdr.estimateBlack(allocator, warped, .{}, camera.width, file.cal.neutral);
+        try @import("camera_chroma.zig").cross(bare(warped), bare(pixels), camera.width, 0, file.cal.neutral, true);
         return floor;
     }
-    if (shadows) |grid| grid.map = camera.projection(camera.width, camera.height, 0, g.planes, g.radius);
-    return camera.prepare(allocator, rgb, pixels, g.planes, g.radius, file.cal.neutral);
+    const scale: @import("sample.zig").Scale = if (shadows) |grid| grid.scale else .{};
+    if (shadows) |grid| grid.map = camera.projection(camera.width, camera.height, 0, g.planes, g.radius, scale);
+    return camera.prepare(allocator, rgb, pixels, scale, g.planes, g.radius, file.cal.neutral);
 }
 
 // A lens-corrected import has already run the cross filter in preparation.
@@ -238,7 +245,7 @@ pub fn finishPrepared(settings: sdr.Render, g: geometry.Geometry, plus: bool) c_
     defer allocator.free(pixels);
     const status = finish(pixels, g, settings);
     if (status != 0) return status;
-    for (settings.rgba, pixels) |*dst, rgb| dst.* = rgb ++ [1]u16{65535};
+    for (settings.rgba, pixels) |*dst, rgb| dst.* = bare(rgb) ++ [1]u16{65535};
     if (settings.treatment == .monochrome)
         @import("mono_contrast.zig").finish(allocator, settings.rgba, camera.width, if (plus) .r6_plus else .r6) catch return 7;
     return 0;
@@ -247,7 +254,7 @@ pub fn finishPrepared(settings: sdr.Render, g: geometry.Geometry, plus: bool) c_
 // A shared drop alone loses colour gradients. Fade over the last
 // 256 codes, using one part peak and two parts individual channel.
 // The peak moves the most and equal channels stay equal.
-fn applyDrops(pixels: []Pixel, drops: []const u8) void {
+fn applyDrops(pixels: [][3]u16, drops: []const u8) void {
     const width = 256;
     const start = 65535 - width;
     for (pixels, drops) |*rgb, drop| {
@@ -263,10 +270,10 @@ fn applyDrops(pixels: []Pixel, drops: []const u8) void {
 // The cross needs one original row on each side. Green recovery needs
 // one filtered row. Delay replacing two original rows at each seam
 // until the following strip has finished reading them.
-fn develop(allocator: std.mem.Allocator, pixels: []Pixel, drops: ?[]u8, settings: sdr.Render) !void {
+fn develop(allocator: std.mem.Allocator, pixels: [][3]u16, drops: ?[]u8, settings: sdr.Render) !void {
     const w = settings.width;
     const strip = 256 * w;
-    const filtered = try allocator.alloc(Pixel, strip + 2 * w);
+    const filtered = try allocator.alloc([3]u16, strip + 2 * w);
     defer allocator.free(filtered);
     const rgba = try allocator.alloc([4]u16, strip + 2 * w);
     defer allocator.free(rgba);
@@ -277,9 +284,9 @@ fn develop(allocator: std.mem.Allocator, pixels: []Pixel, drops: ?[]u8, settings
         const first = start -| w;
         const last = @min(end + w, pixels.len);
         var job = settings;
-        job.camera = filtered[0 .. last - first];
+        job.camera = wrap(filtered[0 .. last - first]);
         job.rgba = rgba[0 .. last - first];
-        try @import("camera_chroma.zig").cross(pixels, job.camera, w, first / w, job.recovery_neutral orelse job.transform.neutral, true);
+        try @import("camera_chroma.zig").cross(pixels, bare(job.camera), w, first / w, job.recovery_neutral orelse job.transform.neutral, true);
         for (pixels[start - pending.len .. start], pending) |*dst, src| dst.* = src[0..3].*;
         try job.render();
         if (drops) |values| {
@@ -297,14 +304,14 @@ test "R6 cross and recovery retain two rows of context through a one-row final s
     const p = @import("dcp.zig").Profile{ .model = "Test", .matrix1 = matrix, .forward1 = matrix };
     const transform = try @import("profile_probe.zig").Transform.init(p, "Test", 5000, .{ 0.5, 1, 0.5 });
     const w = 5;
-    var original: [w * 513]Pixel = undefined;
+    var original: [w * 513][3]u16 = undefined;
     for (&original, 0..) |*v, i| {
         const offset: u16 = @intCast(613 * i % 10000);
         v.* = .{ 28000 + offset, 65535 - offset, 34500 };
     }
     var response: profile.Response = undefined;
     profile.sg_fitted_response(&response);
-    var filtered: [original.len]Pixel = undefined;
+    var filtered: [original.len][3]u16 = undefined;
     try @import("camera_chroma.zig").cross(&original, &filtered, w, 0, transform.neutral, true);
     const seam = 256 * w;
     const sample = headroom.unpack(filtered[seam]);
@@ -313,7 +320,8 @@ test "R6 cross and recovery retain two rows of context through a one-row final s
     try std.testing.expect(continuous[1] != clipped[1]);
     var reference: [original.len][4]u16 = undefined;
     var job = sdr.Render{
-        .camera = &filtered,
+        .codes = .{},
+        .camera = wrap(&filtered),
         .rgba = &reference,
         .width = w,
         .transform = transform,
@@ -362,11 +370,11 @@ test "R6 cross and recovery retain two rows of context through a one-row final s
 }
 
 test "R6 Color bounds the post-detail change and preserves channel order" {
-    var pixels = [_]Pixel{ .{ 65535, 65407, 65279 }, @splat(65535), @splat(65535), .{ 65534, 65535, 65535 }, .{ 0, 61440, 65279 } };
+    var pixels = [_][3]u16{ .{ 65535, 65407, 65279 }, @splat(65535), @splat(65535), .{ 65534, 65535, 65535 }, .{ 0, 61440, 65279 } };
     applyDrops(&pixels, &.{ 16, 0, 16, 16, 16 });
-    try std.testing.expectEqual(Pixel{ 65519, 65396, 65274 }, pixels[0]);
-    try std.testing.expectEqual(@as(Pixel, @splat(65535)), pixels[1]);
-    try std.testing.expectEqual(@as(Pixel, @splat(65519)), pixels[2]);
-    try std.testing.expectEqual(Pixel{ 65518, 65519, 65519 }, pixels[3]);
-    try std.testing.expectEqual(Pixel{ 0, 61440, 65279 }, pixels[4]);
+    try std.testing.expectEqual([3]u16{ 65519, 65396, 65274 }, pixels[0]);
+    try std.testing.expectEqual(@as([3]u16, @splat(65535)), pixels[1]);
+    try std.testing.expectEqual(@as([3]u16, @splat(65519)), pixels[2]);
+    try std.testing.expectEqual([3]u16{ 65518, 65519, 65519 }, pixels[3]);
+    try std.testing.expectEqual([3]u16{ 0, 61440, 65279 }, pixels[4]);
 }

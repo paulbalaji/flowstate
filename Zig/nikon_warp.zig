@@ -4,6 +4,7 @@ const std = @import("std");
 const warp = @import("warp_probe.zig");
 const zr = @import("zr_lens.zig");
 const Lens = zr.Lens;
+const sample = @import("sample.zig");
 
 pub export fn sg_nikon_warp(
     camera: [*]const [3]u16,
@@ -17,13 +18,14 @@ pub export fn sg_nikon_warp(
     lens: *const Lens,
     vignette: ?*const [5]f64, // quadratic through eighth power, then applied strength
 ) c_int {
-    return warpRows(camera, width, height, left, top, out, start, rows, lens, vignette, .lossless);
+    return warpRows(.{}, sample.wrap(camera), width, height, left, top, out, start, rows, lens, vignette, .lossless);
 }
 
 pub const Compression = enum { lossless, he_star, general };
 
 pub fn warpRows(
-    camera: [*]const [3]u16,
+    codes: sample.Scale,
+    camera: [*]const sample.Camera,
     width: usize,
     height: usize,
     left: usize,
@@ -57,13 +59,14 @@ pub fn warpRows(
     const lower = @min(k[1], 0) + end * (@min(k[2], 0) + end * @min(k[3], 0));
     if (!(k[0] > 0 and 1 + end * end * lower > 0)) return 2;
     const map = zr.project(lens.*, fw, fh, cw, ch);
-    const status = warp.sg_warp_camera(camera, width, height, out, left, top + start, w, rows, map.cx, map.cy, map.radius, &map.planes, true, false);
+    const status = warp.warpCameraStrided(codes, camera, width, height, width, out, left, top + start, w, rows, map.cx, map.cy, map.radius, &map.planes);
     if (status != 0) return status;
 
     // HE★ conversions normalise FixVignetteRadial and WarpRectilinear
     // at the same shifted full-sensor corner. Evaluate the gain at the
     // projected green source. Keep lossless on its native NEF coordinates.
     const v = vignette orelse return 0;
+    const limit: f64 = @floatFromInt(codes.limit());
     // The HE★ shading polynomial dips slightly below unity near the centre.
     const minimum: f64 = if (compression == .he_star) 0.9999 else 1;
     const cx = if (compression == .he_star) map.cx else fw / 2 + lens.shift[0];
@@ -85,8 +88,8 @@ pub fn warpRows(
             if (!(gain >= minimum and gain <= 8)) return 3;
             for (&out[(y - start) * w + x]) |*channel| {
                 // Preserve the reader's uint16 quantisation before gain.
-                const sample = nearestEven(channel.*);
-                channel.* = @floatCast(nearestEven(@min(65535, sample * gain)));
+                const light = nearestEven(channel.*);
+                channel.* = @floatCast(nearestEven(@min(limit, light * gain)));
             }
         }
     }
@@ -161,8 +164,8 @@ test "only ZR HE star allows slight attenuation from native shading" {
     // The first sample is at squared radius 32/98 in the full sensor.
     var v = [5]f64{ -0.0003, 0, 0, 0, 1 };
     try std.testing.expectEqual(3, sg_nikon_warp(&input, 14, 14, 3, 3, &output, 0, 1, &lens, &v));
-    try std.testing.expectEqual(0, warpRows(&input, 14, 14, 3, 3, &output, 0, 1, &lens, &v, .he_star));
+    try std.testing.expectEqual(0, warpRows(.{}, @import("sample.zig").wrap(&input), 14, 14, 3, 3, &output, 0, 1, &lens, &v, .he_star));
     try std.testing.expectEqual([3]f32{ 39996, 39996, 39996 }, output[0]);
     v[0] = -0.00031;
-    try std.testing.expectEqual(3, warpRows(&input, 14, 14, 3, 3, &output, 0, 1, &lens, &v, .he_star));
+    try std.testing.expectEqual(3, warpRows(.{}, @import("sample.zig").wrap(&input), 14, 14, 3, 3, &output, 0, 1, &lens, &v, .he_star));
 }

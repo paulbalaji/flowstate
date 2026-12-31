@@ -162,7 +162,8 @@ typedef struct {
     uint32_t width, height;
     int32_t black, white;
     float red, blue, iso, strength, chroma;
-    uint32_t shared, low;
+    uint32_t shared, low, knee;
+    int32_t top;
 } Sensor;
 
 // Scalar kernels take a single row. Each pipeline has its own thread limit.
