@@ -516,7 +516,7 @@ Keep Metal maths safe. Only the positive branch of the Lab transfer uses a fast 
 Its input is non-negative and the linear branch handles values up to (6/29)³.
 Check saturated lamps against the processor and inspect the darkest and brightest edited crops.
 
-The built-in RAW profile owns its linear working plane unless the caller supplies one.
+When Develop needs a linear working plane, the built-in RAW profile owns it unless the caller supplies one.
 Both the processor and Metal fill it before Develop reads it, so use the page allocator
 without a fill on allocation or release. Keep the checks on the pixel loops.
 Compare the complete 16-bit output including the last partial band after a change.
@@ -539,7 +539,9 @@ Glow keeps its CPU stages. Retry a failed command once from the original input a
 
 When a batch has two workers, take turns rendering independent RAWs so both full-size working buffers need not be live together. Decoding, colour conversion and encoding can still overlap. A prepared brush mask stays with its worker. Runs of virtual copies share their original as before. Three-worker batches keep independent renderers to maintain throughput.
 
-Metal writes ProPhoto16 directly into page-aligned output. Keep bands to 512 rows to limit uninterrupted work between cancellation checks.
+On large RAW exports with colour edits alone, the colour shader encodes ProPhoto16 directly into page-aligned output in 256-row bands.
+Absolute rows keep the sensor orientation and gain map in step with delivery. No full linear picture is needed.
+Masks, local tone, spatial edits and geometry still use the working plane. Its separate delivery pass checks for cancellation every 512 rows.
 Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.
 
 Metal reads Develop’s ProPhoto16 pages directly. JPEG uses sRGB on white at every quality. TIFF keeps transparency and 16 bits in sRGB and Display P3. ProPhoto RGB goes straight to the writer. Find Original reads the same pixels as the encoder. ImageIO writes TIFF directly into the buffer used to save the file. A data consumer made it hold another whole TIFF.

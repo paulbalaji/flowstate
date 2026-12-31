@@ -393,19 +393,27 @@ pub const Original = union(enum) {
         d.strips(Rows{ .rect = r, .out = output, .camera = self == .camera, .pic = dst }, r.height, @min(32, r.height), Rows.run);
     }
 
-    // Native profile already applies masked Exposure. If no later stage
-    // needs the mask or the surrounding scene, develop just the samples
-    // feeding the crop, in the same coordinates as a native detail tile.
-    pub fn exposureCrop(self: Original, s: d.Settings, output: [*]Pixel) !bool {
-        const masks = s.masks orelse return false;
+    pub fn directExport(self: Original, s: d.Settings, output: [*]Pixel) !bool {
+        const frame = self.camera.frame;
+        const size = Size{ frame.width, frame.height };
+        const masks = s.masks orelse {
+            if (frame.full_long_edge > @max(frame.width, frame.height) or !self.useMetal(size, s)) return false;
+            for (0..2) |_| {
+                if (preview.exportColour(self.camera, s, output)) |done| return done else |err| {
+                    if (err != error.Metal) return err;
+                }
+            }
+            return error.Metal;
+        };
+        // Native profile already applies masked Exposure. If no later stage
+        // needs the mask or the surrounding scene, develop just the samples
+        // feeding the crop, in the same coordinates as a native detail tile.
         if (s.edge == 0 or !preview.sg_preview_local(&s) or support(s) != 0 or s.lens_amount != 0) return false;
         for (masks.masks) |mask| {
             var later = mask.edits;
             later.exposure = 0;
             if (mask.active() and !std.meta.eql(later, @TypeOf(later){})) return false;
         }
-        const frame = self.camera.frame;
-        const size = Size{ frame.width, frame.height };
         const plan = try geometry.Plan.init(size[0], size[1], s);
         // An affine crop reaches both extrema at its corners. Include
         // both bilinear taps even when the output is reduced.
@@ -770,6 +778,47 @@ test "adjacent native sections reproduce a turned RGB export with detail and gra
                 try std.testing.expectEqualSlices(Pixel, full[row..][0..rect.width], tile[y * rect.width ..][0..rect.width]);
             }
         }
+    }
+}
+
+test "native export delivers rotated bands up to Stop and keeps the final short row" {
+    if (!preview.sg_metal_available()) return error.SkipZigTest;
+    const w = 4096;
+    const h = 1025;
+    const samples = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(samples);
+    for (samples, 0..) |*pixel, i| pixel.* = .{ @truncate(i * 181), @truncate(i * 373), @truncate(i * 233) };
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .colour = .{ .storage = samples },
+        .width = w,
+        .height = h,
+        .rotation = .right,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+    };
+    const Stop = struct {
+        var polls: usize = 0;
+        fn ask() callconv(.c) bool {
+            polls += 1;
+            return polls == 2;
+        }
+    };
+    const full = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(full);
+    @memset(full, @splat(0));
+    var options = raw.Settings{ .develop = &.{ .contrast = 45 }, .exposure_ev = 0.75, .cancelled = Stop.ask };
+    try std.testing.expectEqual(9, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
+    try std.testing.expectEqual(65535, full[256 * w - 1][3]);
+    try std.testing.expectEqual(0, full[256 * w][3]);
+    options.cancelled = null;
+    try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
+    for ([_]usize{ 255, 511, 767, 1023 }) |y| {
+        var tile: [2 * 31]Pixel = undefined;
+        const rect = Rect{ .x = w - 31, .y = y, .width = 31, .height = 2 };
+        try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, &tile, null, null));
+        for (0..2) |j| try std.testing.expectEqualSlices(Pixel, tile[j * 31 ..][0..31], full[(y + j) * w + rect.x ..][0..31]);
     }
 }
 

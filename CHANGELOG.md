@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Sharpened RAW photos settle faster as you pan at 100% or 200%.
 - Full-size RAW exports start writing sooner and Develop maps colours faster.
+- Full-size RAW exports with only colour and exposure adjustments use less memory.
 - Exporting two RAWs as JPEGs uses less memory.
 - Edited RAWs appear sooner in **Grid** on Macs with 16 GB of memory.
 - Step through photos faster at **100%** and **200%** in Loupe on Macs with at least 16 GB of memory.
