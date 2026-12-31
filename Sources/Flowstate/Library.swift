@@ -2853,7 +2853,7 @@ final class Library {
                 guard transferred, progress.opened < progress.ready.count else { return }
                 let file = progress.ready[progress.opened].source
                 workingFile = file.lastPathComponent
-                status = "Opening \((progress.opened + 1).formatted()) of \(progress.ready.count.formatted())  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left.files == 0 ? "" : ", \(left.label) failed"))
+                status = "Opening \((progress.opened + 1).formatted()) of \(progress.ready.count.formatted())  ·  " + (folder == nil ? file.lastPathComponent : "Transfers finished" + (left.files == 0 ? "" : ", \(left.label) failed"))
             }
             // Keep the card moving while verified destinations open. The
             // transfer owns progress and disconnection until the last copy.
@@ -3026,8 +3026,12 @@ final class Library {
                 // What was not copied comes first, because the offer to stack a burst can cut off the end.
                 status = omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · "
                 if !new.isEmpty {
-                    status += (omitted.isEmpty && copied.photos > 1 && copied.pairs == 0 ? "All " : "") + copied.label + " copied and checked"
-                        + (firstCopies.isEmpty || secondCopies.isEmpty ? "" : drives) + "."
+                    if pendingRAW.last?.report == report {
+                        status += "Finished copying · " + copied.label + " checked"
+                    } else {
+                        status += (omitted.isEmpty && copied.photos > 1 && copied.pairs == 0 ? "All " : "") + copied.label + " copied and checked"
+                    }
+                    status += (firstCopies.isEmpty || secondCopies.isEmpty ? "" : drives) + "."
                 } else if sidecars > 0 {
                     status += (sidecars == 1 ? "1 XMP file" : "\(sidecars.formatted()) XMP files") + " copied and checked."
                 } else { status += "Checked again, nothing new to copy." }
@@ -3082,8 +3086,9 @@ final class Library {
             let next = neighbor(1)?.id
             let preferred = pendingRAW.firstIndex { $0.photo.id == current } ?? pendingRAW.firstIndex { $0.photo.id == next }
             let item = preferred.map { pendingRAW.remove(at: $0) } ?? pendingRAW.removeFirst()
+            if pendingRAW.isEmpty { pendingRAW = [] }
             let id = UUID()
-            rawChecks[id] = Task(priority: .utility) { [weak self] in
+            rawChecks[id] = Task(priority: .medium) { [weak self] in
                 guard let self else { return }
                 defer {
                     rawChecks[id] = nil
@@ -3091,13 +3096,9 @@ final class Library {
                     checkCopies()
                 }
                 let photo = item.photo
-                @MainActor func present() -> Bool {
-                    guard let i = self.model.find(photo.id) else { return false }
-                    return self.photos[i].digest == photo.digest
-                }
                 let release = await worker.startPhoto(photo, .preview)
                 defer { release() }
-                guard present() else { return }
+                guard photoAtPath(photo)?.digest == photo.digest else { return }
                 do {
                     try Task.checkCancellation()
                     try await release.hold { try await self.viewer.checkCopiedRAW(photo) }
@@ -3105,7 +3106,7 @@ final class Library {
                 } catch is CancellationError {
                     pendingRAW.append(item)
                 } catch let failure {
-                    guard present(), !closed else { return }
+                    guard !closed, photoAtPath(photo)?.digest == photo.digest else { return }
                     originalRevision &+= 1
                     let reason = "\(photo.url.path) · Copied but couldn’t be read. \(failure.localizedDescription)"
                     if openReports.contains(item.report), let message {

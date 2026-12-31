@@ -3785,7 +3785,7 @@ private struct LateField: View {
     }
     lib.ingest(more + [card.appending(path: "gone.jpg")], destination: shoot, subfolder: "Cy", photographer: "Cy")
     try waitFor("The copy with a failure did not finish") { lib.job == nil }
-    guard log.texts.contains(where: { $0.hasSuffix("Finished copying, 1 photo failed") }) else { throw Failure("Opening hides a failed copy: \(log.texts.sorted().suffix(4)), \(lib.status)") }
+    guard log.texts.contains(where: { $0.hasSuffix("Transfers finished, 1 photo failed") }) else { throw Failure("Opening hides a failed copy: \(log.texts.sorted().suffix(4)), \(lib.status)") }
     lib.error = nil
 
     // Once copying has finished, the import goes on without the card.
@@ -3798,7 +3798,7 @@ private struct LateField: View {
     // This card is on the same drive as the folder, which Import would refuse at the start.
     try waitFor("The copy did not start") { other.status.hasPrefix("Copying") }
     other.importCards = [card]
-    try waitFor("Import does not say that it has finished copying: \(other.status)") { other.status.hasSuffix("Finished copying") }
+    try waitFor("Import does not say that the transfers have finished: \(other.status)") { other.status.hasSuffix("Transfers finished") }
     let opened = other.photos.count
     try manager.moveItem(at: card, to: base.appending(path: "Card gone"))
     NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didUnmountNotification, object: nil, userInfo: [NSWorkspace.volumeURLUserInfoKey: card])
