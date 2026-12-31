@@ -1,4 +1,4 @@
-"""Colour a piece of code in a story, for Scripts/stories.py.
+"""Colour a piece of code in a story and put each line in an element of its own, for Scripts/stories.py.
 
 Six roles: keyword, type, function (where it's defined, and Zig's own @functions), number, string and comment. Everything
 else stays plain. The colours are variables in website/style.css. Only elements around the text are added, so the text
@@ -38,7 +38,10 @@ NUMBER = r"(?<![\w$])(?<!\w\.)(?:0[xX][\da-fA-F_]+(?:\.[\da-fA-F_]+)?(?:[pP][+-]
 PARTS = {language: re.compile(rf'(?P<comment>{COMMENT.get(language, LINE + "|" + BLOCK)})|(?P<plain>@"[^"\n]*")|(?P<string>{STRING.get(language, QUOTED)})'
                               rf"|(?P<number>{NUMBER})|(?P<word>[@#$]?[^\W\d]\w*)|(?P<bracket>[()])", re.S) for language in KEYWORDS}
 MARKS = {"keyword": "k", "type": "t", "function": "f", "number": "n", "string": "s"}
-OURS = re.compile(r'<i>|</i>|<span class="[ktfns]">|</span>')
+LINES = re.compile(r'<span class="l(?: row)?"(?: style="--in:\d+")?>|</span>|</?b>')
+OURS = re.compile(rf'<i>|</i>|<span class="[ktfns]">|{LINES.pattern}')
+# This many characters fit beside each other on the narrowest phone, next to the start of a wrapped line.
+NARROWEST = 32
 UNIT = re.compile(r"<[^>]+>|&#?\w+;|.", re.S)
 
 
@@ -118,7 +121,7 @@ def roles(text, language):
 def colour(code, language):
     """The inside of <code> with its roles. <mark>, <del> and <ins> stay around whole lines."""
     if language == "text":
-        return code
+        return LINES.sub("", code)
     units = UNIT.findall(OURS.sub("", code))
     text = "".join(unescape(unit) for unit in units if len(unit) == 1 or unit[0] == "&")
     kinds = [None] * len(text)
@@ -139,3 +142,63 @@ def colour(code, language):
     if now:
         out.append("</i>" if now[1] == "comment" else "</span>")
     return "".join(out)
+
+
+def held(line, text, indent):
+    """The line with <b> around what a browser would break although there is no space: after - ? ! } and \\ in the middle of
+    a word, and between the start of the line and a first word that is too long for one row."""
+    room, whole = NARROWEST - indent, {}
+    for word in re.finditer(r"\S+", text):
+        if len(word[0]) > room:
+            start, end = (0, indent + 1) if word.start() == indent else (0, 0)
+        else:
+            start, end = word.span() if re.search(r"[^\w.,:;()\[\]\"'<]\S", word[0]) else (0, 0)
+        whole.update(dict.fromkeys(range(start, end), start + 1))
+    if len(text) <= NARROWEST or not whole:
+        return line
+    out, at, kind, now = [], 0, "", (None, "")
+
+    def turn(new):
+        """Close what ends here and open what starts, the colour always inside."""
+        nonlocal now
+        if new != now:
+            out.append(re.sub(r"<(\w+).*", r"</\1>", now[1]))
+            if new[0] != now[0]:
+                out.append(("</b>" if now[0] else "") + ("<b>" if new[0] else ""))
+            out.append(new[1])
+            now = new
+    for unit in UNIT.findall(line):
+        if OURS.fullmatch(unit):
+            kind = "" if unit[1] == "/" else unit
+        elif len(unit) > 1 and unit[0] == "<":
+            turn((None, ""))
+            out.append(unit)
+        else:
+            turn((whole.get(at), kind))
+            out.append(unit)
+            at += 1
+    turn((None, ""))
+    return "".join(out)
+
+
+def lines(code):
+    """The same code with each line in an element. style.css wraps one that is too long and starts the rest of it deeper than
+    the line itself, --in characters from the left. The end of a line stays inside, so copied code has no line more or less."""
+    texts = [unescape(re.sub(r"<[^>]+>", "", line)) for line in code.split("\n")]
+    # Where words stand below each other in two or more columns, a wrapped row would no longer be one.
+    columns = [{gap.end() for gap in re.finditer(r"(?<=\S)  +(?=\S)", text)} for text in texts]
+    shared = {at for found in columns for at in found if sum(at in other for other in columns) > 2}
+    out, around = [], []
+    for line, text, found in zip(code.split("\n"), texts, columns):
+        indent = len(text) - len(text.lstrip(" "))
+        kind = "l row" if len(found & shared) > 1 else "l"
+        before = "".join(around)
+        for tag in re.findall(r"<[^>]+>", line):
+            if tag[1] == "/":
+                around.pop()
+            else:
+                around.append(tag)
+        after = "".join(re.sub(r"<(\w+)[^>]*>", r"</\1>", tag) for tag in reversed(around))
+        start = f' style="--in:{indent}"' if indent else ""
+        out.append(f'<span class="{kind}"{start}>{before}{held(line, text, indent)}{after}')
+    return "\n</span>".join(out) + "</span>"

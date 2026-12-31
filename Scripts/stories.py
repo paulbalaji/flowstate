@@ -4,7 +4,7 @@ A story is website/blog/SLUG/index.html, dated by the work it describes. Its wri
 topic, the release it belongs to and the text. This adds the headline, the list of its parts, the way to the next story and
 whatever follows from the numbers in the text: charts from tables, bytes from a list of fields, the link of a piece of code.
 What is drawn stands between <!-- drawn --> comments and is drawn again each time, and so are the ids of the headings and
-data-long on code that needs more room than the text. Change the table and run Scripts/website.py."""
+the elements inside code. Change the table and run Scripts/website.py."""
 import re
 from datetime import datetime
 from html import escape, unescape
@@ -17,13 +17,11 @@ import release_times
 HUB = "https://github.com/paulbalaji/flowstate"
 TOPICS = {"Speed": "speed", "Colour and detail": "colour", "Files and safety": "files", "Interface": "interface", "How we test": "tests"}
 LONGEST_TITLE, LONGEST_LINE, LONGEST_LABEL = 70, 110, 20
-# This many characters of code fit beside each other in the column of the text on a laptop.
-LONGEST_CODE = 70
 SCRIPT = "/blog/story.js"
 # These blocks can be played with. Without the script they are pictures, lists and tables.
 PLAYS = ("compare", "walk", "toggle", "bytes")
 BLOCKS = {*PLAYS, "bars", "lines", "diagram", "code", "table", "own", "wide", "pixels", "words"}
-CODE = re.compile(r"(<pre[^>]*><code>)(.*?)(</code></pre>)", re.S)
+CODE = re.compile(r"<pre[^>]*><code>(.*?)</code></pre>", re.S)
 DRAWN = re.compile(r"\s*<!-- drawn -->.*?<!-- /drawn -->", re.S)
 FIGURE = re.compile(r'(<figure(?: class="([^"]*)")?(?: [^>]*)?>)(.*?)(</figure>)', re.S)
 HEADING = re.compile(r"<h2\b[^>]*>(.*?)</h2>", re.S)
@@ -254,10 +252,11 @@ def source(tag, body):
 DRAW = {"bars": bars, "lines": lines, "bytes": dump, "code": source}
 
 
-def long(inside):
-    """Whether a piece of code needs more room than the text."""
-    code = re.search(r"<pre\b[^>]*>(.*?)</pre>", inside, re.S)
-    return bool(code) and max(len(unescape(line)) for line in re.sub("<[^>]+>", "", code[1]).split("\n")) > LONGEST_CODE
+def code(inside, language):
+    """A piece of code with its colours and lines. Only one with a table in it can scroll, so only that takes the focus."""
+    drawn = code_colours.lines(code_colours.colour(inside, language))
+    focus = ' tabindex="0"' if '<span class="l row"' in drawn else ""
+    return f"<pre{focus}><code>{drawn}</code></pre>"
 
 
 def named(body):
@@ -279,16 +278,13 @@ def fill(body):
     """The text of a story with everything that follows from its words and numbers."""
     def draw(figure):
         tag, names, inside, end = figure.groups("")
-        tag = tag.replace(" data-long", "")
-        if "code" in names.split() and long(inside):
-            tag = f"{tag[:-1]} data-long>"
         if any(broken(tag, names, inside)):
             return tag + inside + end
         part = next((DRAW[name](tag, inside) for name in names.split() if name in DRAW), "")
         if part:
             inside = f"\n      <!-- drawn -->{part}<!-- /drawn -->{inside}"
         if "code" in names.split():
-            inside = CODE.sub(lambda code: code[1] + code_colours.colour(code[2], written_in(tag)) + code[3], inside)
+            inside = CODE.sub(lambda found: code(found[1], written_in(tag)), inside)
         if "lines" in names.split():
             inside = re.sub(r"<table>.*?</table>", lambda table: f"<!-- drawn --><details><summary>The numbers</summary><!-- /drawn -->{table[0]}<!-- drawn --></details><!-- /drawn -->", inside, count=1, flags=re.S)
         return tag + inside + end
@@ -335,7 +331,7 @@ def broken(tag, names, inside):
         yield f"A figure “code” needs data-language: {', '.join(code_colours.KEYWORDS)}, or text for output and everything without colours"
     if kind == "code" and len(CODE.findall(inside)) != 1:
         yield "A figure “code” needs one <pre><code> … </code></pre>"
-    if kind == "code" and (odd := set(re.findall(r"</?(\w+)", code_colours.OURS.sub("", "".join(part[1] for part in CODE.findall(inside))))) - {"mark", "del", "ins", "i"}):
+    if kind == "code" and (odd := set(re.findall(r"</?(\w+)", code_colours.OURS.sub("", "".join(CODE.findall(inside))))) - {"mark", "del", "ins", "i"}):
         yield f"A figure “code” has <{'>, <'.join(sorted(odd))}> in its code. Use only <mark>, <del> and <ins>"
     if kind == "code" and ("<del>" in inside) != bool(attribute(tag, "data-before")):
         yield "A figure “code” with <del> needs data-before with the commit where those lines stood, and the other way round"

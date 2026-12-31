@@ -2,7 +2,7 @@
    Red marks the one that is current: the chosen picture and the released version. */
 /* The grid. Every page has four columns between its margins, --col from the start of one to the next. The first starts at
    --side, on the line of the name in the header. A story has its facts and its parts in the first, and everything else starts
-   on the line of the second: the text takes two columns, and what needs more room grows to the right into the fourth.
+   on the line of the second: text and code take two columns, and pictures that need more room grow into the fourth.
    Down the page: --half between a name and what it names, --step between paragraphs, --block around a figure and --part
    before a heading. */
 :root {
@@ -559,11 +559,11 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .margin .when a { display: inline; margin: 0 }
 .margin .when time { white-space: nowrap }
 .margin nav { display: none }
-/* One calm column for the text, and everything starts on its line. Wide figures and long code reach further to the right. */
+/* One calm column for the text, and everything starts on its line. Wide figures reach further to the right. */
 .story { --column: min(42rem, 100%); display: grid; grid-template-columns: [text-start] var(--column) [text-end] minmax(0, 1fr) [wide-end]; color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
 .story > * { grid-column: text; min-width: 0 }
 .story > :is(p, ul, ol) { max-width: 40rem }
-.story > :is(.topic, .wide, [data-long]) { grid-column: text-start / wide-end }
+.story > :is(.topic, .wide:not(.code)) { grid-column: text-start / wide-end }
 .story > .topic { display: block }
 .story h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05; max-width: 15em }
 .story .topic .line { margin-top: var(--step); max-width: 36rem }
@@ -684,11 +684,16 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 /* Text next to a picture starts at the height of its upper edge, not half a line below. */
 @media (min-width: 60rem) { .own div:has(> :is(img, canvas)) + div > p:first-child { margin-top: calc((1cap - 1lh) / 2) } }
 
-/* Code. A long line scrolls inside its box. The lighter edge with the arrow says so and goes once the end is reached:
-   its cover, the first layer, moves along with the text. */
-.story pre { display: block; margin: 0; padding: 1rem 1.125rem; overflow-x: auto; background: linear-gradient(#181818 0 0) 100% 0 / 1.75rem 100% no-repeat local, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16' fill='none' stroke='%23cfcfcf' stroke-width='2'%3E%3Cpath d='m12 3 5 5-5 5'/%3E%3C/svg%3E") 100% 100% / 1.75rem 1rem no-repeat scroll, linear-gradient(#333 0 0) 100% 0 / 1.75rem calc(100% - 1px) no-repeat scroll, #181818; font-size: .8125rem; line-height: 1.65; white-space: pre; overflow-wrap: normal; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
-.story pre code { display: inline-block; min-width: 100%; font: inherit; color: var(--plain); overflow-wrap: normal }
-.story pre mark { display: inline-block; width: calc(100% + 2.25rem); margin: 0 -1.125rem; padding: 0 1.125rem; background: #2c2c2c; box-shadow: inset 3px 0 var(--red); color: var(--marked) }
+/* Code. Its box is as wide as the text column. A line that is too long wraps, and the rest of it starts 4 characters deeper
+   than the line. Only a table scrolls. The lighter edge with the arrow says so and goes once the end is reached: its cover,
+   the first layer, moves along with the text. */
+.story pre { --pad: 1.125rem; display: block; margin: 0; padding: 1rem var(--pad); overflow-x: auto; background: linear-gradient(#181818 0 0) 100% 0 / 1.75rem 100% no-repeat local, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16' fill='none' stroke='%23cfcfcf' stroke-width='2'%3E%3Cpath d='m12 3 5 5-5 5'/%3E%3C/svg%3E") 100% 100% / 1.75rem 1rem no-repeat scroll, linear-gradient(#333 0 0) 100% 0 / 1.75rem calc(100% - 1px) no-repeat scroll, #181818; font-size: .8125rem; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
+.story pre code { display: block; font: inherit; color: var(--plain) }
+.story pre .l { position: relative; display: block; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad) 0 calc(var(--pad) + (var(--in, 0) + 4) * 1ch); text-indent: calc((var(--in, 0) + 4) * -1ch) }
+.story pre b { font: inherit; white-space: pre }
+.story pre .row { white-space: pre }
+.story pre .l:has(mark) { background: #2c2c2c; box-shadow: inset 3px 0 var(--red) }
+.story pre mark { background: none; color: var(--marked) }
 /* The colours of code, from Scripts/code_colours.py. Each is 4.5:1 on a marked line and lighter or darker than the others.
    None is red, because red marks what the text is about. */
 .story pre { --plain: #e3d5ae; --marked: #f3e8c8; --gone: #8f8f8f; --keyword: #bd96de; --type: #d8bced; --function: #ffd891; --number: #e1a55d; --string: #a8c581; --comment: #9c958b }
@@ -699,11 +704,11 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story pre .n { color: var(--number) }
 .story pre .s { color: var(--string) }
 .story pre i { font-style: normal; color: var(--comment) }
-/* Lines that went and lines that came, with their sign in the margin. */
-.story pre :is(del, ins) { position: relative; color: var(--marked); text-decoration: none }
+/* Lines that went and lines that came, with their sign in the margin of every row they take up. */
+.story pre :is(del, ins) { color: var(--marked); text-decoration: none }
 .story pre del, .story pre del :is(.k, .t, .f, .n, .s, i) { color: var(--gone) }
-.story pre del::before, .story pre ins::before { content: "\2212"; position: absolute; left: -.75rem }
-.story pre ins::before { content: "+"; color: var(--red) }
+.story pre :is(del, ins)::before { content: "\2212\A \2212\A \2212\A \2212\A \2212\A \2212\A \2212\A \2212\A \2212\A \2212\A \2212\A \2212\A"; position: absolute; inset: 0 auto 0 calc(var(--pad) - .75rem); overflow: hidden; white-space: pre; text-indent: 0 }
+.story pre ins::before { content: "+\A +\A +\A +\A +\A +\A +\A +\A +\A +\A +\A +\A"; color: var(--red) }
 .from { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: var(--half); font-size: .875rem }
 
 /* Bytes, each above its character. Neighbouring fields differ in their grey. */
@@ -760,8 +765,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .story { font-size: 1.0625rem }
   .story > .wide.compare, .story > .wide:has(> :is(img, picture)) { margin-inline: calc(-1 * var(--gutter)) }
   .story .wide:is(.compare, :has(> :is(img, picture))) figcaption, .story .wide.compare > div:not(.both) > p { padding: 0 var(--gutter) }
-  .story pre { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }
-  .story pre mark { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }
+  .story pre { --pad: var(--gutter); margin-inline: calc(-1 * var(--pad)) }
   .dump { grid-template-columns: repeat(8, minmax(0, 1fr)) }
   .stories li { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1.25rem 0 1.75rem }
   .stories li p { font-size: 1rem }

@@ -1,4 +1,6 @@
 from html import escape
+from html.parser import HTMLParser
+from pathlib import Path
 import re
 import unittest
 
@@ -6,6 +8,29 @@ if __package__:
     from . import code_colours
 else:
     import code_colours
+
+
+class Code(HTMLParser):
+    """The text of every <pre> as a browser reads it, and how many lines have an element."""
+    def __init__(self, html):
+        super().__init__()
+        self.inside, self.texts, self.elements = False, [], []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attributes):
+        if tag == "pre":
+            self.inside = True
+            self.texts.append("")
+            self.elements.append(0)
+        elif self.inside and tag == "span" and (dict(attributes).get("class") or "").split()[:1] == ["l"]:
+            self.elements[-1] += 1
+
+    def handle_endtag(self, tag):
+        self.inside = self.inside and tag != "pre"
+
+    def handle_data(self, data):
+        if self.inside:
+            self.texts[-1] += data
 
 
 class CodeColourTests(unittest.TestCase):
@@ -37,6 +62,42 @@ class CodeColourTests(unittest.TestCase):
 
     def test_output_stays_plain(self):
         self.assertEqual(code_colours.colour("curl https://a.b <i># c</i>", "text"), "curl https://a.b <i># c</i>")
+
+    def test_each_line_has_an_element(self):
+        plain = "if (a) {\n\n    b\n<mark>  c &lt; 1\n    d</mark>\n<del>e</del>"
+        drawn = ('<span class="l">if (a) {\n</span><span class="l">\n</span><span class="l" style="--in:4">    b\n</span><span class="l" style="--in:2"><mark>  c &lt; 1</mark>\n</span>'
+                 '<span class="l" style="--in:4"><mark>    d</mark>\n</span><span class="l"><del>e</del></span>')
+        self.assertEqual(code_colours.lines(plain), drawn)
+        self.assertEqual(code_colours.lines(code_colours.colour(drawn, "text")), drawn, "a second time changes nothing")
+
+    def test_a_line_breaks_at_a_space(self):
+        plain = 'func f(a: Int) throws -&gt; [Item]? { "\\(a)-b" }'
+        drawn = code_colours.lines(code_colours.colour(plain, "swift"))
+        self.assertEqual(re.findall("<b>(.*?)</b>", drawn), ["-&gt;", '<span class="s">"\\(</span>a<span class="s">)-b"</span>'])
+        self.assertEqual(code_colours.lines(code_colours.colour(drawn, "swift")), drawn, "a second time changes nothing")
+        self.assertIn('<b>  C</b>GImage', code_colours.lines("  " + "CGImageSourceCreateWithData" * 2))
+
+    def test_only_rows_of_a_table_stay_whole(self):
+        rows = ["name   size  what", "a      10    first", "long   200   second", "a sentence  with a gap"]
+        self.assertEqual([" row" in line for line in code_colours.lines("\n".join(rows)).split("\n</span>")], [True, True, True, False])
+        self.assertNotIn(" row", code_colours.lines("3   a\n4   b\n15  c"), "the last column can wrap")
+
+    def test_the_text_of_every_story_stays_the_same(self):
+        found = 0
+        for page in sorted(Path(__file__).parents[1].glob("website/blog/*/index.html")):
+            for figure in re.findall(r'<figure class="[^"]*\bcode\b.*?</figure>', page.read_text(), re.S):
+                written = dict(re.findall(r'data-(language|file)="([^"]*)"', figure))
+                language = code_colours.language(written.get("language", ""), written.get("file", ""))
+                drawn = re.search(r"<code>(.*?)</code></pre>", figure, re.S)[1]
+                plain = re.sub(r"</?span[^>]*>", "", drawn)
+                again = code_colours.lines(code_colours.colour(plain, language))
+                with self.subTest(page=page.parent.name, code=plain[:60]):
+                    before, after = Code(f"<pre>{plain}</pre>"), Code(f"<pre>{again}</pre>")
+                    self.assertEqual(after.texts, before.texts)
+                    self.assertEqual(after.elements, [before.texts[0].count("\n") + 1])
+                    self.assertEqual(again, drawn)
+                found += 1
+        self.assertGreater(found, 0)
 
 
 if __name__ == "__main__":

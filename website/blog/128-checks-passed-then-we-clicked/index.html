@@ -64,35 +64,35 @@
 
   <h2 id="what-counts-as-showing-a-photo">What counts as showing a photo?</h2>
   <p>Move a slider in Develop and we render the edit into a texture. We draw that into a drawable, a buffer the system can put on screen, then ask Metal to present it. At which point can we take the previous picture down?</p>
-  <figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="394-408" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14" data-long>
+  <figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="394-408" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/PhotoCanvas.swift#L394-L408">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 394 to 408</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">let</span> shown: <span class="k">@MainActor</span> <span class="k">@Sendable</span> (<span class="t">Bool</span>) -&gt; <span class="t">Void</span> = { [<span class="k">weak</span> <span class="k">self</span>] visible <span class="k">in</span>
-    <span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, generation.withLock({ $0 == batch }), presented &lt; draw <span class="k">else</span> { <span class="k">return</span> }
-    <span class="k">if</span> submission == draw { awaitingPresentation = <span class="k">nil</span> }
-    <span class="k">guard</span> visible <span class="k">else</span> { retry(draw); <span class="k">return</span> }
-…
-    presented = draw
-    request.changed(.success((frame, sharp)))
-}
-drawable.addPresentedHandler { <span class="k">@Sendable</span> result <span class="k">in</span>
-<mark>    <span class="k">let</span> visible = result.presentedTime &gt; <span class="n">0</span></mark>
-    <span class="t">DispatchQueue</span>.main.async { shown(visible) }
-}</code></pre>
+<pre><code><span class="l"><span class="k">let</span> shown: <b><span class="k">@MainActor</span></b> <b><span class="k">@Sendable</span></b> (<span class="t">Bool</span>) <b>-&gt;</b> <span class="t">Void</span> = { [<span class="k">weak</span> <span class="k">self</span>] visible <span class="k">in</span>
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, generation.withLock({ <b>$0</b> <b>==</b> batch <b>}),</b> presented &lt; draw <span class="k">else</span> { <span class="k">return</span> }
+</span><span class="l" style="--in:4">    <span class="k">if</span> submission <b>==</b> draw { awaitingPresentation = <span class="k">nil</span> }
+</span><span class="l" style="--in:4">    <span class="k">guard</span> visible <span class="k">else</span> { retry(draw); <span class="k">return</span> }
+</span><span class="l">…
+</span><span class="l" style="--in:4">    presented = draw
+</span><span class="l" style="--in:4"><b>    r</b>equest.changed(.success((frame, sharp)))
+</span><span class="l">}
+</span><span class="l">drawable.addPresentedHandler { <b><span class="k">@Sendable</span></b> result <span class="k">in</span>
+</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> visible = result.presentedTime &gt; <span class="n">0</span></mark>
+</span><span class="l" style="--in:4">    <span class="t">DispatchQueue</span>.main.async { shown(visible) }
+</span><span class="l">}</span></code></pre>
 <figcaption>How the canvas learns that a frame reached the screen. Only then does the rest of the view hear “success”.</figcaption>
   </figure>
   <p><code>addPresentedHandler</code> tells us when a drawable was displayed. Apple documents <a href="https://developer.apple.com/documentation/metal/mtldrawable/presentedtime"><code>presentedTime</code></a> as “0.0 if the drawable hasn’t been presented or if its associated frame was dropped”. We wait for a time above zero. Otherwise we could fade out the placeholder over nothing.</p>
   <p>Until then Develop tries to keep a saved 640 pixel preview above the canvas.</p>
-  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="172-180" data-commit="c86e614d4b4bbb1a0d579dc07f8d850bf384843b" data-long>
+  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="172-180" data-commit="c86e614d4b4bbb1a0d579dc07f8d850bf384843b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c86e614d4b4bbb1a0d579dc07f8d850bf384843b/Sources/Flowstate/FrameView.swift#L172-L180">Sources/Flowstate/FrameView.swift</a> <span>Lines 172 to 180</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// Hold the saved picture above the canvas until the exact Fit is visible.</i>
-<span class="k">if</span> broken == <span class="k">nil</span>, failure == <span class="k">nil</span>, !shown, zoom == <span class="n">0</span>, whole == <span class="k">nil</span>, quick == <span class="k">nil</span> {
-<mark>    <span class="k">if</span> <span class="k">let</span> thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: <span class="n">640</span>) {</mark>
-        <span class="t">Image</span>(thumbnail, scale: <span class="n">1</span>, label: <span class="t">Text</span>(photo.name)).resizable().scaledToFit().accessibilityHidden(<span class="k">true</span>)
-            .allowsHitTesting(<span class="k">false</span>)
-            .zIndex(opening == <span class="k">nil</span> ? <span class="n">0</span> : <span class="n">1</span>)
-            .transition(.asymmetric(insertion: .identity, removal: .opacity))
-    } <span class="k">else</span> {
-        <span class="t">Color</span>.clear.overlay { <span class="k">if</span> loading &amp;&amp; !previewing { <span class="t">ProgressView</span>().controlSize(.small) } }</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> Hold the saved picture above the canvas until the exact Fit is visible.</i>
+</span><span class="l"><span class="k">if</span> broken <b>==</b> <span class="k">nil</span>, failure <b>==</b> <span class="k">nil</span>, <b>!shown,</b> zoom <b>==</b> <span class="n">0</span>, whole <b>==</b> <span class="k">nil</span>, quick <b>==</b> <span class="k">nil</span> {
+</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <span class="k">let</span> thumbnail = <b>opening?.image</b> <b>??</b> engine.cachedPreview(photo, edge: <span class="n">640</span>) {</mark>
+</span><span class="l" style="--in:8">        <span class="t">Image</span>(thumbnail, scale: <span class="n">1</span>, label: <span class="t">Text</span>(photo.name)).resizable().scaledToFit().accessibilityHidden(<span class="k">true</span>)
+</span><span class="l" style="--in:12"><b>            .</b>allowsHitTesting(<span class="k">false</span>)
+</span><span class="l" style="--in:12">            .zIndex(opening <b>==</b> <span class="k">nil</span> ? <span class="n">0</span> : <span class="n">1</span>)
+</span><span class="l" style="--in:12"><b>            .</b>transition(.asymmetric(insertion: .identity, removal: .opacity))
+</span><span class="l" style="--in:4">    } <span class="k">else</span> {
+</span><span class="l" style="--in:8">        <span class="t">Color</span>.clear.overlay { <span class="k">if</span> loading <b>&amp;&amp;</b> <b>!previewing</b> { <span class="t">ProgressView</span>().controlSize(.small) } }</span></code></pre>
 <figcaption>The candidate. <code>shown</code> becomes true on the “success” above.</figcaption>
   </figure>
   <p>Look at what we ask <code>cachedPreview(photo, edge: 640)</code> for during a drag. We want a saved preview with the edit you’re in the middle of making. There isn’t one. In a visible window the drawable can be presented within a frame or two and <code>shown</code> takes that branch away. With the window covered, <code>shown</code> can stay false. The lookup fails and the <code>else</code> puts up a spinner in an empty view. We saw this on 3 of 24 covered drags, so covering the window alone wasn’t enough to trigger it every time.</p>
@@ -119,17 +119,17 @@ drawable.addPresentedHandler { <span class="k">@Sendable</span> result <span cla
 
   <h2 id="two-ways-to-lose-the-picture">Two ways to lose the picture</h2>
   <p>Reproducing it turned up two faults. The first is the one above: both spinners came up on 3 of 24 drags in a covered window. The second didn’t need a drag. When flowstate finishes checking an original on disk, the photo’s revision changes, and the view was keyed on that revision, so SwiftUI replaced the canvas and the Navigator with new, empty ones. Forcing that refresh lost both pictures 24 of 24 times.</p>
-  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="174-188" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14" data-long>
+  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="174-188" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/FrameView.swift#L174-L188">Sources/Flowstate/FrameView.swift</a> <span>Lines 174 to 188</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// The next slider sample has no matching thumbnail. A covered window</i>
-<i>// can wait indefinitely for Metal to present its first drawable.</i>
-<mark><span class="k">if</span> <span class="k">let</span> thumbnail = opening?.image ?? engine.cachedPreview(photo, edge: <span class="n">640</span>) ?? placeholder {</mark>
-    <span class="t">Image</span>(thumbnail, scale: <span class="n">1</span>, label: <span class="t">Text</span>(photo.name)).resizable().scaledToFit().accessibilityHidden(<span class="k">true</span>)
-        .allowsHitTesting(<span class="k">false</span>)
-<mark>        .onAppear { placeholder = thumbnail }</mark>
-…
-            <i>// No saved preview either. Use the finished pixels once, until presentation.</i>
-            placeholder = <span class="k">try</span>? display.frame?.picture.image()</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> The next slider sample has no matching thumbnail. A covered window</i>
+</span><span class="l"><b><i>//</i></b><i> can wait indefinitely for Metal to present its first drawable.</i>
+</span><span class="l"><mark><span class="k">if</span> <span class="k">let</span> thumbnail = <b>opening?.image</b> <b>??</b> engine.cachedPreview(photo, edge: <span class="n">640</span>) <b>??</b> placeholder {</mark>
+</span><span class="l" style="--in:4">    <span class="t">Image</span>(thumbnail, scale: <span class="n">1</span>, label: <span class="t">Text</span>(photo.name)).resizable().scaledToFit().accessibilityHidden(<span class="k">true</span>)
+</span><span class="l" style="--in:8">        .allowsHitTesting(<span class="k">false</span>)
+</span><span class="l" style="--in:8"><mark>        .onAppear { placeholder = thumbnail }</mark>
+</span><span class="l">…
+</span><span class="l" style="--in:12">            <b><i>//</i></b><i> No saved preview either. Use the finished pixels once, until presentation.</i>
+</span><span class="l" style="--in:12">            placeholder = <span class="k">try</span>? display.frame?.picture.image()</span></code></pre>
 <figcaption>The fix for the first fault. The last picture that was on top stays there until something better has been presented.</figcaption>
   </figure>
   <p>In both cases we wanted to keep the picture until its replacement was presented. The drag uses the <code>placeholder</code> above. For the refresh we took the revision out of the view’s identity, so the canvas can redraw in place with its last frame still up.</p>
@@ -226,16 +226,16 @@ drawable.addPresentedHandler { <span class="k">@Sendable</span> result <span cla
 
   <h2 id="why-add-a-timer-when-we-have-a-callback">Why add a timer when we have a callback?</h2>
   <p>In an intermediate build we had a frame ready in a visible window for 30 seconds without presenting it. A dropped drawable normally reports a time of zero and we draw again. This time the handler never ran. If that’s the last frame of a drag, there might be nothing coming after it.</p>
-  <figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="425-432" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14" data-long>
+  <figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="425-432" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/PhotoCanvas.swift#L425-L432">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 425 to 432</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// A dropped drawable normally reports a zero time. If Metal never calls</i>
-<i>// back, the last slider sample has no later draw to take its place.</i>
-<span class="t">DispatchQueue</span>.main.asyncAfter(deadline: .now() + <span class="n">1</span>) { [<span class="k">weak</span> <span class="k">self</span>] <span class="k">in</span>
-    <span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, submission == draw, awaitingPresentation == draw, generation.withLock({ $0 == batch }),
-<mark>          rendering == <span class="k">nil</span>, window?.occlusionState.contains(.visible) == <span class="k">true</span> <span class="k">else</span> { <span class="k">return</span> }</mark>
-    <span class="t">Logger</span>().notice(<span class="s">"No presentation after one second. Retrying the prepared photo."</span>)
-    retry(draw)
-}</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> A dropped drawable normally reports a zero time. If Metal never calls</i>
+</span><span class="l"><b><i>//</i></b><i> back, the last slider sample has no later draw to take its place.</i>
+</span><span class="l"><b><span class="t">D</span></b><span class="t">ispatchQueue</span>.main.asyncAfter(deadline: .now() + <span class="n">1</span>) { [<span class="k">weak</span> <span class="k">self</span>] <span class="k">in</span>
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, submission <b>==</b> draw, awaitingPresentation <b>==</b> draw, generation.withLock({ <b>$0</b> <b>==</b> batch <b>}),</b>
+</span><span class="l" style="--in:10"><mark>          rendering <b>==</b> <span class="k">nil</span>, window?.occlusionState.contains(.visible) <b>==</b> <span class="k">true</span> <span class="k">else</span> { <span class="k">return</span> }</mark>
+</span><span class="l" style="--in:4">    <span class="t">Logger</span>().notice(<span class="s">"No presentation after one second. Retrying the prepared photo."</span>)
+</span><span class="l" style="--in:4">    retry(draw)
+</span><span class="l">}</span></code></pre>
 <figcaption>A watchdog for the callback. It only fires for a window the system says is visible.</figcaption>
   </figure>
   <p>The <code>occlusionState</code> check stops us retrying in a covered window. When we deliberately dropped one callback we recovered with one retry and one render. The last visible run presented 36 of 36 frames.</p>
@@ -245,14 +245,14 @@ drawable.addPresentedHandler { <span class="k">@Sendable</span> result <span cla
     <p><strong>Since then</strong> While testing for 0.13.0 on 31 December we compared the composited window with the saved edit. We got grey 128 where we expected 255 in 10 of 10 tries. This time we’d kept a picture up for too long. An older saved preview sat over the finished texture waiting for presentation in a hidden window. Visible windows were right in 20 of 20 tries. Uncovering the window we could see the old picture for one sample. By the next sample half a second later it had cleared on its own. We never saw it stick.</p>
     <p>We now only let a preview cover the canvas if it matches the current edits. The check passed 40 of 40 times. We didn’t test Spaces, display sleep or closing the lid.</p>
   </aside>
-  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="151-156" data-commit="89451e2192760c61a4e0473c8bd3f304b4892067" data-long>
+  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="151-156" data-commit="89451e2192760c61a4e0473c8bd3f304b4892067">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/89451e2192760c61a4e0473c8bd3f304b4892067/Sources/Flowstate/FrameView.swift#L151-L156">Sources/Flowstate/FrameView.swift</a> <span>Lines 151 to 156</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// Only a preview of this photo's current edits may cover its canvas.</i>
-<i>// A hidden window can finish rendering without ever presenting a drawable.</i>
-<span class="k">private</span> <span class="k">var</span> opening: (image: <span class="t">CGImage</span>, size: <span class="t">CGSize</span>)? {
-<mark>    <span class="k">guard</span> <span class="k">let</span> savedOpening, savedOpening.edits == photo.edits <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }</mark>
-    <span class="k">return</span> savedOpening.preview
-}</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> Only a preview of this photo's current edits may cover its canvas.</i>
+</span><span class="l"><b><i>//</i></b><i> A hidden window can finish rendering without ever presenting a drawable.</i>
+</span><span class="l"><span class="k">private</span> <span class="k">var</span> opening: (image: <span class="t">CGImage</span>, size: <span class="t">CGSize</span>)? {
+</span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> <span class="k">let</span> savedOpening, savedOpening.edits <b>==</b> photo.edits <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }</mark>
+</span><span class="l" style="--in:4">    <span class="k">return</span> savedOpening.preview
+</span><span class="l">}</span></code></pre>
 <figcaption>0.13.0. The first fix said when a picture may leave. This one says which picture may stay.</figcaption>
   </figure>
       <!-- /story -->
