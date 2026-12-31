@@ -20,6 +20,8 @@
   --step: 1.25rem;
   --block: 2.5rem;
   --part: 3.75rem;
+  /* The text of a story: two columns, and in a window with room for the first column never less than in a narrower one. */
+  --text-width: max(43.5rem, 2 * var(--col) - var(--gutter));
   --big: 600 clamp(1.75rem, 2.7vw, 2.75rem)/1.08 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   color: var(--text);
@@ -31,7 +33,7 @@ h1, h2, h3, p, ul, ol, dl, dd, fieldset { margin: 0; padding: 0; border: 0 }
 ul, ol { list-style: none }
 h1, h2, h3, strong { color: var(--bright); font-weight: 600 }
 h2 { font: var(--big); letter-spacing: -.026em; text-wrap: balance }
-p, li { text-wrap: pretty }
+p, li, dd, figcaption { text-wrap: pretty }
 a { color: var(--bright); text-decoration: underline 1px #6b6b6b; text-underline-offset: .22em }
 a:hover { text-decoration-color: currentColor }
 :focus-visible { outline: 2px solid var(--bright); outline-offset: 3px }
@@ -93,7 +95,7 @@ input:nth-of-type(4):not(:checked) ~ :not(.view) .four, input:nth-of-type(4):not
 @media (max-width: 40rem) { .app.looks > a img { aspect-ratio: 1 } }
 .looks .under { max-width: 44rem; min-height: 3em; margin-top: var(--step) }
 /* A row of thumbnails belongs to the text above it. */
-.row { padding-top: var(--block) }
+main > .row { padding-top: var(--block) }
 .app > a:focus-visible { outline: 2px solid var(--bright) }
 
 /* All shortcuts sit where they are on the keyboard. keyboard.svg draws the keys,
@@ -173,6 +175,21 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .panel .note { margin-top: auto; padding-top: var(--step); font-size: .875rem }
 #mono:checked ~ .panel .colour, #mono:not(:checked) ~ .panel .mix { display: none }
 
+/* Sliders, buttons to choose one and boxes to tick look the same in every demo: the slider is Develop's. */
+:is(.controls, .own) [type=range] { appearance: none; display: block; width: 100%; height: 1.75rem; margin: 0; background: linear-gradient(#646464 0 0) center / 100% 2px no-repeat; cursor: pointer }
+:is(.controls, .own) [type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 18px; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
+:is(.controls, .own) [type=range]::-moz-range-thumb { width: 12px; height: 18px; border: 0; border-radius: 0; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
+:is(.controls, .own) [type=range]:active::-webkit-slider-thumb { background: #fff }
+.own [type=range] { height: 2.75rem }
+.own [type=range]:focus-visible { outline-offset: -4px }
+:is(.ends, .own) :is([type=radio], [type=checkbox]) { appearance: none; flex: none; width: 1.25rem; height: 1.25rem; margin: 0; border: 1.5px solid #8a8a8a; border-radius: 50%; background: center no-repeat; cursor: pointer }
+:is(.ends, .own) [type=checkbox] { border-radius: 3px }
+:is(.ends, .own) :checked { border-color: var(--bright) }
+:is(.ends, .own) [type=radio]:checked { background-image: radial-gradient(circle, var(--bright) 0 .3125rem, transparent .35rem) }
+:is(.ends, .own) [type=checkbox]:checked { background-color: var(--bright); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%230e0e0e' stroke-width='2.5'%3E%3Cpath d='m3 8.5 3.5 3.5L13 4.5'/%3E%3C/svg%3E") }
+:is(.ends, .own) input:disabled { opacity: .5; cursor: default }
+@media (forced-colors: active) { :is(.controls, .own) input { appearance: auto } }
+
 /* The Limit to demo. demo/limit-to.js swaps the picture for a canvas and adds the controls, which look like Develop's. */
 .stage { position: relative; align-self: start }
 .stage canvas { display: block; width: 100%; height: auto }
@@ -189,16 +206,11 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .controls label:has([type=range]) { display: grid; grid-template-columns: 4.25rem 1fr 2.75rem; gap: 1rem; align-items: center; min-height: 2rem }
 .controls label > span { text-align: right }
 .controls output { text-align: right; white-space: nowrap; color: var(--bright); font-variant-numeric: tabular-nums }
-.controls [type=range] { appearance: none; width: 100%; height: 1.75rem; margin: 0; background: linear-gradient(#646464 0 0) center / 100% 2px no-repeat; cursor: pointer }
-.controls [type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 18px; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
-.controls [type=range]::-moz-range-thumb { width: 12px; height: 18px; border: 0; border-radius: 0; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
-.controls [type=range]:active::-webkit-slider-thumb { background: #fff }
 .panel .picks { display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; margin: 0 0 0 5.25rem; font-size: .875rem; white-space: nowrap }
 .picks button { flex: none; width: 1.75rem; height: 1.75rem; padding: 0; border: 1px solid #cfcfcf; border-radius: 50%; cursor: pointer }
 .picks button:hover { border-color: #fff; box-shadow: 0 0 0 2px #fff4 }
 .panel .ends { display: flex; justify-content: space-between; align-items: center; margin-top: var(--half) }
 .ends label { display: flex; align-items: center; gap: .5rem; cursor: pointer; padding: .375rem 0 }
-.ends input { width: 1rem; height: 1rem; margin: 0; accent-color: #a3a3a3 }
 .ends button { padding: .375rem .875rem; border: 0; border-radius: 3px; background: #262626; color: var(--bright); font: inherit; cursor: pointer }
 .ends button:hover { background: #383838 }
 /* Two lines at any width, so the page keeps still when the text changes. */
@@ -243,7 +255,7 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .releases ul strong { display: block }
 .releases picture + ul { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 /* The newest one shows its picture across two columns. */
-@media (min-width: 60.01rem) {
+@media (min-width: 62.51rem) {
   .released:has(> picture) { grid-template-columns: calc(var(--col) - var(--gutter)) calc(2 * var(--col) - var(--gutter)) minmax(0, 1fr) }
   .released picture + ul { grid-template-columns: minmax(0, 1fr) }
 }
@@ -262,7 +274,7 @@ main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .topic .line { color: var(--bright); font-size: 1.25rem; line-height: 1.4 }
 .topic .line { max-width: 38rem; margin-top: var(--step) }
 .topic p + p:not([class]) { margin-top: var(--step) }
-.now::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
+.when.now::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
 .topic + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
 .panel p + p:not(.bar, .note), .panel h2 + p:not(.bar) { margin-top: var(--step) }
 figure { margin: 0; padding: var(--gap) var(--side) 0 }
@@ -452,7 +464,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 }
 
 /* What stands next to each other starts at the same height: the letters of a first line, or the upper edge of a picture. */
-@media (min-width: 60.01rem) {
+@media (min-width: 62.51rem) {
   :is(.intro, .topic) > :is(h1, p), :is(.intro, .topic) > div > :first-child, .beside h2,
   :is(.prose, .steps, .measured) > :is(h2, ol, .times), :is(.prose, .measured) > div > :first-child { margin-top: calc((1cap - 1lh) / 2) }
   .measured > figure > p:first-child, .measured .path p { margin-top: calc((1cap - 1lh) / 2) }
@@ -473,7 +485,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 }
 
 /* Below this width the photograph moves under the version number. */
-@media (max-width: 60rem) {
+@media (max-width: 62.5rem) {
   .intro, .topic, .prose, .measured, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
   .hero img { height: calc(100svh - 24.5rem); max-height: 110vw; object-position: 34% 50% }
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 }
@@ -560,12 +572,12 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .release main > .photo { padding: 0 }
   .drag-map img, .raw-map svg { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)) }
 }
-@media (min-width: 40.01rem) and (max-width: 60rem) {
+@media (min-width: 40.01rem) and (max-width: 62.5rem) {
   .release .photo { padding-left: var(--side) }
   .release .photo .panel { padding-inline: 0 }
 }
-@media (min-width: 60.01rem) {
-  .release main > :is(section, fieldset, figure, .raw-pair) { padding-right: calc(var(--side) + var(--col)) }
+@media (min-width: 62.51rem) {
+  .release main > :is(section, fieldset, figure, .raw-pair) { padding-right: calc(100vw - var(--side) - var(--col) - var(--text-width)) }
   .release main > :is(figure, .raw-pair, .boasts) { padding-left: calc(var(--side) + var(--col)) }
   .release main > .photo { padding-left: var(--side) }
   .release :is(.topic, .photo, .app, .facts, .costs > div) { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter); align-items: start }
@@ -580,7 +592,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .release .costs > div { grid-template-rows: auto 1fr }
   .release .costs .times { grid-area: 1 / 2 / span 2 }
 }
-@media (min-width: 60.01rem) and (max-width: 75rem) { .release .panel .picks { margin-left: 0 } }
+@media (min-width: 62.51rem) and (max-width: 75rem) { .release .panel .picks { margin-left: 0 } }
 
 /* Stories. What belongs beside one stands in the first column and stays in view. On anything smaller than a laptop its facts
    stand above the title in one line, and the list of its parts goes. */
@@ -594,9 +606,9 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story > .topic { display: block }
 .story h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05; max-width: 15em }
 .story .topic .line { margin-top: var(--step); max-width: 36rem }
-@media (min-width: 62.5rem) {
+@media (min-width: 62.51rem) {
   .post { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter) }
-  .story { max-width: calc(2 * var(--col) - var(--gutter)) }
+  .story { max-width: var(--text-width) }
   .margin { position: sticky; top: var(--block); align-self: start; max-height: calc(100svh - 2 * var(--block)); overflow-y: auto; scrollbar-width: none }
   .margin .when { display: block; margin: 0 }
   .margin .when > * { display: block; width: fit-content; text-wrap: balance }
@@ -616,7 +628,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story > ol { list-style: decimal; padding-left: 1.5rem }
 .story > :is(ul, ol) > li + li { margin-top: var(--half) }
 .story li::marker { color: var(--text) }
-.story code { font: .875em/1.5 ui-monospace, Menlo, monospace; color: var(--bright); overflow-wrap: anywhere }
+.story code { font: .875em/1.5 ui-monospace, Menlo, monospace; color: var(--bright); overflow-wrap: break-word }
 .story .option { white-space: nowrap }
 .story kbd { padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); font-size: .9375em }
 .formula { font: 1rem/1.6 ui-monospace, Menlo, monospace; color: var(--bright) }
@@ -688,9 +700,16 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story details { margin-top: var(--step); font-size: .875rem }
 .story summary { width: fit-content; padding: .5rem 0; cursor: pointer; color: var(--bright) }
 
-/* Drawings. They are 340 units wide, and any larger their text would outgrow the text around them. */
-.story :is(.diagram, .walk, .toggle) svg[viewBox] { display: block; width: 100%; max-width: 26rem; height: auto }
-.story svg text { fill: var(--text); font-size: 15px }
+/* Drawings. They are as wide as the text, and their labels are 15 px at every width, 11 or more on the narrowest phone.
+   Without a viewBox a drawing counts across in percent and down in pixels, so its boxes grow sideways only. A shape that has
+   to keep its proportions has a viewBox 340 wide and grows both ways. --most limits it where it would get too high, and
+   --units says so if it isn't 340 wide. */
+.story :is(.diagram, .walk, .toggle, .own), .own div:has(> svg text) { container-type: inline-size }
+.story :is(.diagram, .walk, .toggle) svg:not(svg svg) { display: block; width: 100%; max-width: var(--most, none); overflow: visible }
+.story svg[viewBox^="0 0 320 "] { --units: 320px }
+.story svg text { fill: var(--text); font-size: min(15px, 4.4cqw) }
+.story svg[viewBox] text { --shrunk: min(1, tan(atan2(var(--units, 340px), min(100cqw, var(--most, 100cqw))))); font-size: calc(15px * var(--shrunk)); letter-spacing: calc(-.06em * (1 - var(--shrunk))) }
+.story svg[viewBox] :is(.wire, .box) { vector-effect: non-scaling-stroke }
 .story svg .head { fill: var(--bright); font-weight: 600 }
 .story svg .dim { fill: #8a8a8a }
 .story svg .box { fill: #1c1c1c; stroke: #5a5a5a }
@@ -719,11 +738,18 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .story figure button { min-height: 2.75rem; padding: 0 1.125rem; border: 0; border-radius: 3px; background: #262626; color: var(--bright); font: inherit; cursor: pointer }
 .story figure button:hover { background: #383838 }
 .story figure button:is([aria-disabled=true], :disabled) { background: none; color: #767676; cursor: default }
-.own input[type=range] { accent-color: #b8b8b8; min-height: 2.75rem; margin-inline: 0 }
-.own :is([type=radio], [type=checkbox]) { margin-left: 0 }
+/* The one of several that is on, as in the row of a picture. */
+.story figure button[aria-pressed=true] { box-shadow: inset 0 -4px var(--red) }
+.own [hidden] { display: none !important }
+.own label:has(> :is([type=radio], [type=checkbox])) { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
+.own label:has(> :is([type=radio], [type=checkbox]):checked) { color: var(--bright) }
+.own :is(select, [type=number]) { min-height: 2.75rem; padding: 0 .75rem; border: 1px solid #5a5a5a; border-radius: 3px; background: #181818; color: var(--bright); font: inherit; font-variant-numeric: tabular-nums }
+/* What a demo says changes length. data-longest has the longest of its sentences, and its room is kept, so nothing below moves. */
+[data-longest] { display: flow-root }
+[data-longest]::before { content: attr(data-longest); float: left; width: 100%; margin-right: -100%; visibility: hidden }
 .own dl { align-items: baseline }
 /* Text next to a picture starts at the height of its upper edge, not half a line below. */
-@media (min-width: 60rem) { .own div:has(> :is(img, canvas)) + div > p:first-child { margin-top: calc((1cap - 1lh) / 2) } }
+@media (min-width: 62.51rem) { .own div:has(> :is(img, canvas)) + div > p:first-child { margin-top: calc((1cap - 1lh) / 2) } }
 
 /* Code. Its box is as wide as the text column. A line that is too long wraps, and the rest of it starts 4 characters deeper
    than the line. Only a table scrolls. The lighter edge with the arrow says so and goes once the end is reached: its cover,
@@ -731,7 +757,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
    get text-wrap-style: Safari 27 lets their rows run over the edge. */
 .story pre { --pad: 1.125rem; display: block; margin: 0; padding: 1rem var(--pad); overflow-x: auto; background: linear-gradient(#181818 0 0) 100% 0 / 1.75rem 100% no-repeat local, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16' fill='none' stroke='%23cfcfcf' stroke-width='2'%3E%3Cpath d='m12 3 5 5-5 5'/%3E%3C/svg%3E") 100% 100% / 1.75rem 1rem no-repeat scroll, linear-gradient(#333 0 0) 100% 0 / 1.75rem calc(100% - 1px) no-repeat scroll, #181818; font-size: .8125rem; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
 .story pre code { display: block; font: inherit; color: var(--plain) }
-.story pre .l { position: relative; display: block; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad) 0 calc(var(--pad) + (var(--in, 0) + 4) * 1ch); text-indent: calc((var(--in, 0) + 4) * -1ch) }
+.story pre .l { position: relative; display: block; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad) 0 calc(var(--pad) + (var(--in, 0) + 4) / var(--deep, 1) * 1ch); text-indent: calc((var(--in, 0) + 4) / var(--deep, 1) * -1ch) }
 .story pre .l:not(:has(b)) { text-wrap-style: pretty }
 .story pre b { font: inherit; white-space: pre }
 .story pre .row { white-space: pre }
@@ -779,8 +805,9 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .onward { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--step) var(--gutter); width: min(43.5rem, 100% - 2 * var(--side)); margin: var(--gap) var(--side) 0; padding-top: var(--step); border-top: 1px solid var(--line) }
 .onward a { padding: 0; text-decoration: none }
 .onward .next { grid-column: 2; text-align: right }
-@media (min-width: 62.5rem) {
-  .onward { width: calc(2 * var(--col) - var(--gutter)); margin-left: calc(var(--side) + var(--col)) }
+.onward .next:only-child { grid-column: 1; text-align: left }
+@media (min-width: 62.51rem) {
+  .onward { width: var(--text-width); margin-left: calc(var(--side) + var(--col)) }
   .onward .next { text-align: left }
 }
 .onward span { display: block; font-size: .875rem }
@@ -946,7 +973,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   & .about { margin-bottom: .375rem; font-size: 1rem }
   & .about time::before { content: "Newest"; margin-right: 1rem; padding-left: 2.125rem; color: var(--bright); background: linear-gradient(var(--red) 0 0) 0 55% / 1.5rem 4px no-repeat }
 }
-@media (max-width: 60rem) {
+@media (max-width: 62.5rem) {
   :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
   .stories:has(#speed:target) li:nth-child(1 of .speed),
   .stories:has(#colour:target) li:nth-child(1 of .colour),
@@ -1001,6 +1028,9 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .story .toggle img { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)) }
   .story pre { --pad: var(--gutter); margin-inline: calc(-1 * var(--pad)) }
   .story pre .w { white-space: inherit }
+  /* Half the indentation leaves more of each row to the code. */
+  .story pre .l { --deep: 2 }
+  .story pre .in { font-size: .5em }
   .dump { grid-template-columns: repeat(8, minmax(0, 1fr)) }
 }
 @media (forced-colors: active) {

@@ -93,16 +93,12 @@
   <style>
   #lens .lens-name { color: var(--bright); font-weight: 600 }
   #lens fieldset { min-width: 0; margin: 0 0 1.25rem; padding: 0; border: 0 }
-  #lens input[type=range] { width: 100%; max-width: 30rem; min-height: 2.75rem; margin: 0 }
-  #lens .lens-pick { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem }
-  #lens .lens-pick label { position: relative; display: grid; place-items: center; min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--line); cursor: pointer }
-  #lens .lens-pick input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
-  #lens .lens-pick label:has(:checked) { border-color: var(--bright); color: var(--bright) }
-  #lens .lens-pick label:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 3px }
+  #lens input[type=range] { max-width: 30rem }
+  #lens .lens-pick { display: flex; flex-wrap: wrap; gap: 0 var(--step); margin-top: .5rem }
   #lens .lens-pics { display: grid; gap: 1rem }
   #lens .lens-pics p { font-size: .875rem }
   #lens img, #lens canvas { display: block; width: 100%; max-width: 36rem; height: auto; aspect-ratio: 96 / 60; margin-top: .375rem; image-rendering: pixelated }
-  #lens .lens-say { margin-top: 1rem; min-height: 3em; color: var(--bright) }
+  #lens .lens-say { margin-top: 1rem; color: var(--bright) }
   #lens figcaption { margin-top: 1rem }
   </style>
   <div class="lens-ask" hidden>
@@ -113,7 +109,7 @@
     <div><p class="lens-label">As recorded, blue moved 2.43 px. Measured on this picture, to about 0.1 px: blue lies 2.49 px to the side of green, red −2.05 px.</p><img src="/blog/it-was-the-lens/planes-recorded.png" width="576" height="360" alt="Drawn white strokes with an orange rim on the left and a blue rim on the right"></div>
     <div class="lens-second"><p>Moved back first. Measured on this picture, to about 0.1 px: blue lies 0.07 px to the side of green, red 0.08 px.</p><img src="/blog/it-was-the-lens/planes-aligned.png" width="576" height="360" alt="The same strokes in white"></div>
   </div>
-  <p class="lens-say" hidden></p>
+  <p class="lens-say" data-longest="Measured on this picture, to about 0.1 px: blue lies 2.49 px to the side of green, red −2.05 px." hidden></p>
   <figcaption>Drawn strokes, not a photo, seen through a six by six filter pattern and shown with each colour smoothed over its own pixels: no reconstruction. Red is moved the other way in the proportion we measured. “Moved back first” runs the alignment from our code on the red and blue pixels. The page measures its own picture, and at a shift of zero that ruler still reads about 0.1 px.</figcaption>
   <script>
   {
@@ -216,19 +212,19 @@
 </span><span class="l"><b><i>//</i></b><i> differences. A weighted local plane reproduces a ramp, even on</i>
 </span><span class="l"><b><i>//</i></b><i> the unevenly spaced red and blue sites. Close to a measured site</i>
 </span><span class="l"><i>// its own code dominates.</i>
-</span><span class="l"><span class="k">fn</span> <span class="f">aligned</span>(f: <span class="t">Frame</span>, x: <span class="t">usize</span>, y: <span class="t">usize</span>, lens: <b>*<span class="k">const</span></b> <span class="t">Lateral</span>) <span class="t">u16</span> {
-</span><span class="l" style="--in:4">    <span class="k">const</span> c = f.colour(x, y);
-</span><span class="l" style="--in:4">    <span class="k">const</span> original = <b>f.raw[y * f.width + x];</b>
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <b>(c == <span class="n">1</span>)</b> <span class="k">return</span> original;</mark>
+</span><span class="l"><span class="k">fn</span> <span class="f">aligned</span>(<wbr>f: <span class="t">Frame</span>, x: <span class="t">usize</span>, y: <span class="t">usize</span>, lens: <b>*<span class="k">const</span></b> <span class="t">Lateral</span>) <span class="t">u16</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> c = f.colour(x, y);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> original = <b>f.raw[y * f.width + x];</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> <b>(c == <span class="n">1</span>)</b> <span class="k">return</span> original;</mark>
 </span><span class="l">…
-</span><span class="l" style="--in:4">    <span class="k">const</span> sx = dx * delta;
-</span><span class="l" style="--in:4">    <span class="k">const</span> sy = dy * delta;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> sx = dx * delta;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> sy = dy * delta;
 </span><span class="l">…
-</span><span class="l" style="--in:12">            <span class="k">if</span> (u <b>&gt;=</b> f.width <span class="k">or</span> <b>f.colour(u, v)</b> <b>!=</b> c) <span class="k">continue</span>;
-</span><span class="l" style="--in:12">            <span class="k">const</span> rx = <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(u))</b></b> - <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(x))</b></b> - sx;
-</span><span class="l" style="--in:12">            <span class="k">const</span> ry = <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(v))</b></b> - <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(y))</b></b> - sy;
-</span><span class="l" style="--in:12">            <span class="k">const</span> d = rx * rx + ry * ry;
-</span><span class="l" style="--in:12"><mark>            <span class="k">const</span> weight = <b><span class="f">@exp</span>(-<span class="n">0.45</span> * d)</b> / <b>(d + <span class="n">0.0001</span>);</b></mark></span></code></pre>
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">if</span> (<wbr>u <b>&gt;=</b> f<wbr>.width <span class="k">or</span> <b>f.colour(u, v)</b> <b>!=</b> c) <span class="k">continue</span>;
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">const</span> rx = <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(u))</b></b> - <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(x))</b></b> - sx;
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">const</span> ry = <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(v))</b></b> - <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(y))</b></b> - sy;
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">const</span> d = rx * rx + ry * ry;
+</span><span class="l" style="--in:12"><mark><span class="in">            </span><span class="k">const</span> weight = <b><span class="f">@exp</span>(-<span class="n">0.45</span> * d)</b> / <b>(d + <span class="n">0.0001</span>);</b></mark></span></code></pre>
 <figcaption>Green is never moved. A red or blue pixel looks at the pixels of its own colour in a six by six window around the place it should have been, <code>dx</code> and <code>dy</code> being its offset from the centre of the picture.</figcaption>
 </figure>
 <p>Why fit a plane through those samples? We tried weighting them by distance alone and couldn’t even reproduce a smooth ramp. The eight blue samples in every 36 pixels aren’t evenly spaced around the point we want. Fitting a plane lets us read the value at that point. If there’s already a sample almost exactly there it gets most of the weight, so a zero shift doesn’t blur the picture.</p>

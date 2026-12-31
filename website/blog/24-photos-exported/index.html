@@ -65,16 +65,16 @@
   <h2 id="which-export-did-we-count">Which export did we count?</h2>
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2661-2700" data-commit="72936cc7202d8e88700df27e5fe446c81fce7b13">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/72936cc7202d8e88700df27e5fe446c81fce7b13/Sources/Flowstate/Library.swift#L2661-L2700">Sources/Flowstate/Library.swift</a> <span>Lines 2661 to 2700</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">let</span> written = results.reduce(<span class="n">0</span>) <b>{ $0 + $1.written.count }</b>
+<pre><code><span class="l"><span class="k">let</span> written = results<wbr>.reduce(<span class="n"><wbr>0</span>) <b>{ $0 + $1.written.count }</b>
 </span><span class="l">…
-</span><span class="l"><span class="k">let</span> count = batch.options.format <b>==</b> .both ? (written <b>==</b> <span class="n">1</span> ? <span class="s">"1 file"</span> : <b><span class="s">"\(</span>written<span class="s">)</span></b><span class="s"> files"</span>) : photoCountLabel(written)
+</span><span class="l"><span class="k">let</span> count = batch<wbr>.options<wbr>.format <b>==</b> .both ? (<wbr>written <b>==</b> <span class="n">1</span> ? <span class="s">"1 file"</span> : <b><span class="s">"\(</span>written<span class="s">)</span></b><span class="s"> files"</span>) : photoCountLabel(<wbr>written)
 </span><span class="l">status = <span class="s">"\(</span>count<span class="s">) exported"</span>
 </span><span class="l">…
-</span><span class="l"><span class="k">if</span> <b>!<span class="t">Task</span>.isCancelled,</b> missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightroom.isEmpty, <b>!handoffFailed,</b> written &gt; <span class="n">0</span>,
-</span><span class="l" style="--in:3">   <b class="w"><b>!results.contains(where:</b> <b>\.retainedPrevious)</b></b> {
-</span><span class="l" style="--in:4">    exportedFolder = batch.folder
-</span><span class="l" style="--in:4">    <span class="k">if</span> sheet == .export {
-</span><span class="l" style="--in:8"><mark>        exportSummary = <span class="t">ExportSummary</span>(title: <span class="s">"Exported"</span>, folder: batch.folder, counts: status, groups: [], details: [], retry: <span class="k">nil</span>)</mark></span></code></pre>
+</span><span class="l"><span class="k">if</span> <b>!<span class="t">Task</span>.isCancelled,</b> missing<wbr>.isEmpty, skipped<wbr>.isEmpty, warnings<wbr>.isEmpty, lightroom<wbr>.isEmpty, <b>!handoffFailed,</b> written &gt; <span class="n">0</span>,
+</span><span class="l" style="--in:3"><span class="in">   </span><b class="w"><b>!results.contains(where:</b> <b>\.retainedPrevious)</b></b> {
+</span><span class="l" style="--in:4"><span class="in">    </span>exportedFolder = batch<wbr>.folder
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> sheet == .export {
+</span><span class="l" style="--in:8"><mark><span class="in">        </span>exportSummary = <span class="t">ExportSummary</span>(<wbr>title: <span class="s">"Exported"</span>, folder: batch<wbr>.folder, counts: status, groups: [], details: [], retry: <span class="k">nil</span>)</mark></span></code></pre>
 <figcaption>The end of an export in the build under review. <code>sheet == .export</code> means the Export page is open.</figcaption>
   </figure>
   <p><code>written</code> adds up the files each worker says it wrote. We turn that into a sentence when the export ends. At that point the count was right.</p>
@@ -84,9 +84,9 @@
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2574-2577" data-commit="72936cc7202d8e88700df27e5fe446c81fce7b13">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/72936cc7202d8e88700df27e5fe446c81fce7b13/Sources/Flowstate/Library.swift#L2574-L2577">Sources/Flowstate/Library.swift</a> <span>Lines 2574 to 2577</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">func</span> <span class="f">exportAgain</span>() {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> job <b>==</b> <span class="k">nil</span>, <b>!presenting,</b> <b>!selected.isEmpty,</b> <span class="t">WorkspaceKeys</span>.finishEntry(), keepTool(), draft <b>==</b> <span class="k">nil</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> exportSummary <b>!=</b> <span class="k">nil</span> <b>{ show(.export); <span class="k">return</span> }</b></mark>
-</span><span class="l" style="--in:4">    exportDraft = <span class="k">nil</span></span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> job <b>==</b> <span class="k">nil</span>, <b>!presenting,</b> <b>!selected.isEmpty,</b> <span class="t">WorkspaceKeys</span><wbr>.finishEntry(), keepTool(), draft <b>==</b> <span class="k">nil</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> exportSummary <b>!=</b> <span class="k">nil</span> <b>{ show(.export); <span class="k">return</span> }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>exportDraft = <span class="k">nil</span></span></code></pre>
 <figcaption>Export Again in the same build.</figcaption>
   </figure>
   <p>Export Again, <kbd>⌥⇧⌘E</kbd>, sends your selection to the last folder with the last settings, without opening the page. We’d added a check for a result you hadn’t dealt with yet. If the last export had failed, we wanted you to see that before starting another.</p>
@@ -99,15 +99,15 @@
   </ol>
   <p>“Exported, 24 photos exported” looked like the answer to step 4. We’d written it at step 1.</p>
   <figure class="diagram">
-    <svg data-card viewBox="0 0 340 196" role="img" aria-label="After Export Again the page says 24 photos exported, and the folder still holds 24 files with the old edits where 48 were due">
-      <text class="dim" x="1" y="12">The page, after Export Again</text>
-      <rect class="box" x="1" y="22" width="338" height="58"/>
-      <text class="head" x="16" y="46">Exported</text>
-      <text x="16" y="68">24 photos exported</text>
-      <text class="dim" x="1" y="112">The folder</text>
-      <rect class="box on" x="1" y="122" width="338" height="58"/>
-      <text class="head" x="16" y="146">24 files, all with the old Exposure</text>
-      <text x="16" y="168">48 were due</text>
+    <svg data-card height="196" role="img" aria-label="After Export Again the page says 24 photos exported, and the folder still holds 24 files with the old edits where 48 were due">
+      <text class="dim" x="0" y="12">The page, after Export Again</text>
+      <rect class="box" x="0" y="22" width="100%" height="58"/>
+      <text class="head" x="0" y="46" dx="16">Exported</text>
+      <text x="0" y="68" dx="16">24 photos exported</text>
+      <text class="dim" x="0" y="112">The folder</text>
+      <rect class="box on" x="0" y="122" width="100%" height="58"/>
+      <text class="head" x="0" y="146" dx="16">24 files, all with the old Exposure</text>
+      <text x="0" y="168" dx="16">48 were due</text>
     </svg>
     <figcaption>A drawing, not a screenshot: the build was never released. The words on the page and the counts are the ones from the review.</figcaption>
   </figure>
@@ -119,13 +119,9 @@
       #again fieldset { min-width: 0; margin: 0 0 var(--step); padding: 0; border: 0 }
       #again legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding: 0; color: var(--bright); font-weight: 600 }
       #again label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
-      #again input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #b8b8b8 }
-      #again label:has(:checked) { color: var(--bright) }
       #again .keys { display: flex; flex-wrap: wrap; gap: .5rem }
-      #again button { min-height: 2.75rem }
-      #again button[aria-disabled=true] { background: #1a1a1a }
-      @media (max-width: 40rem) { #again .keys { display: grid; grid-template-columns: 1fr 1fr } #again button { padding: 0 .5rem } }
-      #again dl { display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 9rem; align-content: start }
+      @media (max-width: 40rem) { #again .keys { display: grid; grid-template-columns: 1fr 1fr } }
+      #again dl { display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); align-content: start }
       #again dt { color: var(--bright) }
       #again dd { margin: 0 }
       #again dd.bad { color: var(--red) }
@@ -150,7 +146,7 @@
       </p>
       <dl role="status">
         <dt>Export page</dt><dd data-out="page"></dd>
-        <dt>Folder</dt><dd data-out="folder"></dd>
+        <dt>Folder</dt><dd data-longest="24 files, 24 with the edits as they are now" data-out="folder"></dd>
         <dt>Last step</dt><dd data-out="last"></dd>
       </dl>
     </div>
@@ -215,9 +211,9 @@
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2549-2552" data-commit="b7421a4ebd804ab1f14040c1996f5e5411b21d26">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b7421a4ebd804ab1f14040c1996f5e5411b21d26/Sources/Flowstate/Library.swift#L2549-L2552">Sources/Flowstate/Library.swift</a> <span>Lines 2549 to 2552</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Only the report button opens an unread result. A new delivery has its own photos and progress.</i>
-</span><span class="l"><span class="k">private</span> <span class="k">var</span> unreadExports = [<span class="t">ExportSummary</span>]()
+</span><span class="l"><span class="k">private</span> <span class="k">var</span> unreadExports = [<span class="t"><wbr>ExportSummary</span>]()
 </span><span class="l"><span class="k">private</span> <span class="k">var</span> viewedExport: <span class="t">ExportSummary</span>?
-</span><span class="l"><mark><span class="k">var</span> exportSummary: <span class="t">ExportSummary</span>? { sheet <b>==</b> .export ? viewedExport : unreadExports.last }</mark></span></code></pre>
+</span><span class="l"><mark><span class="k">var</span> exportSummary: <span class="t">ExportSummary</span>? { sheet <b>==</b> .export ? viewedExport : unreadExports<wbr>.last }</mark></span></code></pre>
 <figcaption>One stored result became two kinds with different lifetimes.</figcaption>
   </figure>
   <p>We could have dropped any result with nothing to retry as soon as you closed the page. But we’d been using one result for two jobs.</p>
@@ -232,22 +228,22 @@
   <figure class="code" data-file="Sources/AppChecks/ExportChecks.swift" data-lines="78-162" data-commit="b7421a4ebd804ab1f14040c1996f5e5411b21d26">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b7421a4ebd804ab1f14040c1996f5e5411b21d26/Sources/AppChecks/ExportChecks.swift#L78-L162">Sources/AppChecks/ExportChecks.swift</a> <span>Lines 78 to 162</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">func</span> <b><span class="f">files</span>(_ expected: [<span class="t">String</span>])</b> <span class="k">throws</span> {
-</span><span class="l" style="--in:4">    <span class="k">try</span> <b class="w">waitFor(<span class="s">"Export did not finish"</span>)</b> <b>{ lib.job == <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> names = <span class="k">try</span> manager.contentsOfDirectory(atPath: folder.path).sorted()</mark>
-</span><span class="l" style="--in:4">    <span class="k">guard</span> names <b>==</b> expected.sorted() <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Expected </span><b><span class="s">\(</span>expected<span class="s">),</span></b><span class="s"> wrote </span><b><span class="s">\(</span>names<span class="s">),</span></b><span class="s"> </span><b><span class="s">\(</span>stage.state<span class="s">)"</span>)</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> <b class="w">waitFor(<span class="s"><wbr>"Export did not finish"</span>)</b> <b>{ lib.job == <span class="k">nil</span> }</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> names = <span class="k">try</span> manager<wbr>.contentsOfDirectory(<wbr>atPath: folder<wbr>.path)<wbr>.sorted()</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> names <b>==</b> expected<wbr>.sorted() <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"Expected </span><b><span class="s">\(</span>expected<span class="s">),</span></b><span class="s"> wrote </span><b><span class="s">\(</span>names<span class="s">),</span></b><span class="s"> </span><b><span class="s">\(</span>stage.state<span class="s">)"</span>)</b> }
 </span><span class="l">}
 </span><span class="l">…
 </span><span class="l"><span class="k">case</span> .again:
-</span><span class="l" style="--in:4">    <span class="k">if</span> way <b>==</b> .project { <span class="k">try</span> pick(all[<span class="n">0</span>]); <span class="k">try</span> <b>stage.key(<span class="n">0</span>, <span class="s">"a"</span>, .command)</b> }
-</span><span class="l" style="--in:4">    <span class="k">let</span> before = <b>lib.photos.map(\.edits)</b>
-</span><span class="l" style="--in:4">    <span class="k">try</span> stage.key(<span class="n">9</span>, <span class="s">"v"</span>)
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <b>lib.photos.map(\.edits)</b> <b>!=</b> before <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s">"No edit before Export Again"</span>)</b> }
-</span><span class="l" style="--in:4">    <span class="k">try</span> again()
-</span><span class="l" style="--in:4">    <span class="k">try</span> files(first + written)
-</span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> <span class="k">try</span> <span class="t">Data</span>(contentsOf: <b class="w">folder.appending(path: all[<span class="n">0</span>]))</b> <b>!=</b> <span class="t">Data</span>(contentsOf: <b class="w">folder.appending(path: written[<span class="n">0</span>]))</b> <span class="k">else</span> {</mark>
-</span><span class="l" style="--in:8">        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Export Again wrote the old edit"</span>)
-</span><span class="l" style="--in:4">    }</span></code></pre>
-<figcaption>The check that came with the fix. <code>again()</code> sends <kbd>⌥⇧⌘E</kbd> through the app’s real menu.</figcaption>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> way <b>==</b> .project { <span class="k">try</span> pick(<wbr>all[<span class="n"><wbr>0</span>]); <span class="k">try</span> <b>stage.key(<span class="n">0</span>, <span class="s">"a"</span>, .command)</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> before = <b>lib.photos.map(\.edits)</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> stage.key(<span class="n">9</span>, <span class="s">"v"</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <b>lib.photos.map(\.edits)</b> <b>!=</b> before <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s"><wbr>"No edit before Export Again"</span>)</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> again()
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> files(first + written)
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">guard</span> <span class="k">try</span> <span class="t">Data</span>(<wbr>contentsOf: <b class="w">folder<wbr>.appending(<wbr>path: all[<span class="n"><wbr>0</span>]))</b> <b>!=</b> <span class="t">Data</span>(<wbr>contentsOf: <b class="w">folder<wbr>.appending(<wbr>path: written[<span class="n"><wbr>0</span>]))</b> <span class="k">else</span> {</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"Export Again wrote the old edit"</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span>}</span></code></pre>
+<figcaption>The check that came with the fix. <code>again()</code> sends ⌥⇧⌘E through the app’s real menu.</figcaption>
   </figure>
   <p>The check exports three photos, leaves the page, changes the photos and presses Export Again. Listing the folder should give us the first three names plus three numbered ones. That still leaves a way to pass with the wrong edits. So we also check the bytes of <code>0.jpg</code> and <code>0-2.jpg</code> differ. The test covers all six ways of leaving the page.</p>
   <p>We didn’t test real cards, real drives or a drive that stops answering.</p>

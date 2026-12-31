@@ -77,7 +77,7 @@
   <figure class="code" data-file="Zig/projects.zig" data-lines="17-19" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/projects.zig#L17-L19">Zig/projects.zig</a> <span>Lines 17 to 19</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">fn</span> <span class="f">worth</span>(p: <span class="t">Photo</span>) <span class="t">i64</span> {
-</span><span class="l" style="--in:4">    <span class="k">return</span> <b class="w"><b><span class="f">@as</span>(<span class="t">i64</span>,</b> <b><span class="f">@intFromBool</span>(p.flag == <span class="n">1</span>))</b></b> * <span class="n">100</span> + <b class="w">std.math.clamp(p.rating, <span class="n">0</span>, <span class="n">5</span>)</b> * <span class="n">10</span> + <b><span class="f">@intFromBool</span>(p.edited);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <b class="w"><b><span class="f">@as</span>(<span class="t">i64</span>,</b> <b><span class="f">@intFromBool</span>(p.flag == <span class="n">1</span>))</b></b> * <span class="n">100</span> + <b class="w">std<wbr>.math<wbr>.clamp(<wbr>p<wbr>.rating, <span class="n">0</span>, <span class="n">5</span>)</b> * <span class="n">10</span> + <b><span class="f">@intFromBool</span>(p.edited);</b>
 </span><span class="l">}</span></code></pre>
 <figcaption>“Best” in one line: a pick beats any rating, a rating beats an edit, an edit breaks a tie.</figcaption>
   </figure>
@@ -90,12 +90,12 @@
   <figure class="code" data-file="Zig/projects.zig" data-lines="179-186" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/projects.zig#L179-L186">Zig/projects.zig</a> <span>Lines 179 to 186</span></p><!-- /drawn -->
 <pre><code><span class="l"><mark><b><i>//</i></b><i> Limits from 86 pictures of 19 places. Of the pairs from two places, 4 % count as alike.</i></mark>
-</span><span class="l"><span class="k">fn</span> <span class="f">alike</span>(a: <b>*<span class="k">const</span></b> <span class="t">Look</span>, b: <b>*<span class="k">const</span></b> <span class="t">Look</span>, same_day: <span class="t">bool</span>) <span class="t">bool</span> {
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Dark photos differ less in numbers than to the eye.</i>
-</span><span class="l" style="--in:4">    <span class="k">const</span> light = std.math.clamp((a.brightness() + b.brightness()) / <span class="n">160</span>, <span class="n">0.5</span>, <span class="n">1</span>);
-</span><span class="l" style="--in:4">    <span class="k">const</span> apart = a.places(b) / light;
-</span><span class="l" style="--in:4">    <span class="k">if</span> <b>(!same_day)</b> <span class="k">return</span> apart &lt; <span class="n">14</span>;
-</span><span class="l" style="--in:4">    <span class="k">return</span> apart &lt; <span class="n">28</span> <span class="k">or</span> (apart &lt; <span class="n">40</span> <span class="k">and</span> a.colours(b) / light &lt; <span class="n">13</span>);
+</span><span class="l"><span class="k">fn</span> <span class="f">alike</span>(<wbr>a: <b>*<span class="k">const</span></b> <span class="t">Look</span>, b: <b>*<span class="k">const</span></b> <span class="t">Look</span>, same_day: <span class="t">bool</span>) <span class="t">bool</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Dark photos differ less in numbers than to the eye.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> light = std<wbr>.math<wbr>.clamp((<wbr>a<wbr>.brightness() + b<wbr>.brightness()) / <span class="n">160</span>, <span class="n">0.5</span>, <span class="n">1</span>);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> apart = a<wbr>.places(<wbr>b) / light;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <b>(!same_day)</b> <span class="k">return</span> apart &lt; <span class="n">14</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> apart &lt; <span class="n">28</span> <span class="k">or</span> (<wbr>apart &lt; <span class="n">40</span> <span class="k">and</span> a<wbr>.colours(<wbr>b) / light &lt; <span class="n">13</span>);
 </span><span class="l">}</span></code></pre>
 <figcaption>The limits and where they come from. On the same day the app is quicker to call two photos alike.</figcaption>
   </figure>
@@ -109,7 +109,7 @@
 <pre><code><span class="l"><span class="k">const</span> crop = <span class="f">@log</span>(stretch);
 </span><span class="l"><b><i>//</i></b><i> Too much would be lost. Show the photos whole, with room around them.</i>
 </span><span class="l"><span class="k">const</span> whole = stretch &lt; kept_side <span class="k">or</span> stretch &gt; <span class="n">1.0</span> / kept_side;
-</span><span class="l"><mark><span class="k">const</span> cost = crop * crop * <span class="n">60</span> + uneven * <span class="n">0.35</span> + small + <span class="k">if</span> (whole) unfilled <span class="k">else</span> <span class="n">0</span>;</mark></span></code></pre>
+</span><span class="l"><mark><span class="k">const</span> cost = crop * crop * <span class="n">60</span> + uneven * <span class="n">0.35</span> + small + <span class="k">if</span> (<wbr>whole) unfilled <span class="k">else</span> <span class="n">0</span>;</mark></span></code></pre>
 <figcaption><code>stretch</code> is how much thicker or thinner the rows must become to fill the picture. <code>kept_side</code> is 0.65 and <code>unfilled</code> is 1,000.</figcaption>
   </figure>
   <p>We penalise cropping, uneven sizes and cells whose short side is less than about a quarter of the tile’s width. We want to keep at least 65% of each side of each photo. If we’d lose more than 35% of a side we show the photos whole on grey and add 1,000 to the cost.</p>
@@ -119,10 +119,9 @@
     <style>
       #mosaic label { display: block; margin-top: var(--half) }
       #mosaic label span { color: var(--bright); font-variant-numeric: tabular-nums }
-      #mosaic input[type=range] { display: block; width: 100%; margin: 0 }
       #mosaic svg { display: block; width: 100%; max-width: 21rem; height: auto; margin: var(--step) 0; background: #1e1e1e }
       #mosaic .wide { fill: #5a5a5a } #mosaic .tall { fill: #8a8a8a }
-      #mosaic dl { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 7rem; align-content: start }
+      #mosaic dl { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line); align-content: start }
       #mosaic dt { color: var(--bright) }
       #mosaic dd { margin: 0 }
       #mosaic table { width: 100%; border-collapse: collapse; font-size: .875rem }
@@ -245,10 +244,10 @@
   <p>You can see a project on the wall without opening it. While it’s open we make a single JPEG for it, 338 by 334 points at twice that in pixels. Older projects don’t have one, so while the wall is up we read those projects in the background, one at a time.</p>
   <figure class="code" data-file="Sources/Grain/ProjectPicture.swift" data-lines="186-189" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Grain/ProjectPicture.swift#L186-L189">Sources/Grain/ProjectPicture.swift</a> <span>Lines 186 to 189</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">let</span> thumbnails = best.0.map <b>{ found[$0]! }</b>
-</span><span class="l"><span class="k">let</span> names = <b class="w">thumbnails.map(\.name).joined(separator: <b><span class="s">"\n"</span>)</b></b>
-</span><span class="l"><mark><span class="k">let</span> key = <span class="t">String</span>(<span class="t">PreviewKey</span>.hex(<span class="t">SHA256</span>.hash(data: <span class="t">Data</span>(names.utf8))).prefix(<span class="n">32</span>))</mark>
-</span><span class="l"><span class="k">return</span> <span class="k">try</span> <span class="t">ProjectPicture</span>(key: key, jpeg: key <b>==</b> known ? <span class="k">nil</span> : jpeg(<span class="t">ProjectPicture</span>.draw(thumbnails, best.1.frames), quality: <span class="n">0.88</span>))</span></code></pre>
+<pre><code><span class="l"><span class="k">let</span> thumbnails = best.0<wbr>.map <b>{ found[$0]! }</b>
+</span><span class="l"><span class="k">let</span> names = <b class="w">thumbnails<wbr>.map(<wbr>\.name)<wbr>.joined(<wbr>separator: <b><span class="s">"\n"</span>)</b></b>
+</span><span class="l"><mark><span class="k">let</span> key = <span class="t">String</span>(<span class="t"><wbr>PreviewKey</span><wbr>.hex(<span class="t"><wbr>SHA256</span><wbr>.hash(<wbr>data: <span class="t">Data</span>(<wbr>names<wbr>.utf8)))<wbr>.prefix(<span class="n"><wbr>32</span>))</mark>
+</span><span class="l"><span class="k">return</span> <span class="k">try</span> <span class="t">ProjectPicture</span>(<wbr>key: key, jpeg: key <b>==</b> known ? <span class="k">nil</span> : jpeg(<span class="t"><wbr>ProjectPicture</span><wbr>.draw(<wbr>thumbnails, best.1<wbr>.frames), quality: <span class="n">0.88</span>))</span></code></pre>
 <figcaption>The picture’s key is a hash of the names of the thumbnail files it was drawn from.</figcaption>
   </figure>
   <p>We only need the thumbnails flowstate has already saved, so the drive with the RAWs can stay on the shelf. If we pick the same photos with the same edits we get the same key and skip both drawing and writing the JPEG.</p>
@@ -259,12 +258,12 @@
   <figure class="code" data-file="Sources/Flowstate/Wall.swift" data-lines="169-175" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/Wall.swift#L169-L175">Sources/Flowstate/Wall.swift</a> <span>Lines 169 to 175</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="t">ZStack</span> {
-</span><span class="l" style="--in:4">    <span class="t">Color</span>(white: <span class="n">30</span> / <span class="n">255</span>)
-</span><span class="l" style="--in:4">    <span class="k">if</span> <span class="k">let</span> picture { <span class="t">Image</span>(decorative: picture, scale: <span class="n">2</span>).resizable() }
-</span><span class="l" style="--in:4"><mark>    <span class="k">else</span> <span class="k">if</span> <b>record.summary?.photos</b> <b>==</b> <span class="n">0</span> <b>{ <span class="t">Text</span>(<span class="s">"No photos yet"</span>) }</b></mark>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Without a picture of a project that was read, there's nothing to show, as with only rejects.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">else</span> <span class="k">if</span> record.summary <b>==</b> <span class="k">nil</span> <b class="w">{ <b><span class="t">Text</span>(<span class="s">"Preview unavailable"</span>)</b> }</b></mark>
-</span><span class="l"><b>}.frame(width:</b> layout.picture_width, height: layout.picture_height)</span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">Color</span>(white: <span class="n">30</span> / <span class="n">255</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <span class="k">let</span> picture { <span class="t">Image</span>(<wbr>decorative: picture, scale: <span class="n">2</span>)<wbr>.resizable() }
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">else</span> <span class="k">if</span> <b>record.summary?.photos</b> <b>==</b> <span class="n">0</span> <b>{ <span class="t">Text</span>(<span class="s">"No photos yet"</span>) }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Without a picture of a project that was read, there's nothing to show, as with only rejects.</i>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">else</span> <span class="k">if</span> record<wbr>.summary <b>==</b> <span class="k">nil</span> <b class="w">{ <b><span class="t">Text</span>(<span class="s">"Preview unavailable"</span>)</b> }</b></mark>
+</span><span class="l"><b>}.frame(width:</b> layout<wbr>.picture_width, height: layout<wbr>.picture_height)</span></code></pre>
 <figcaption>Three states without a picture, and only two of them have words.</figcaption>
   </figure>
   <p>Reject that photo and we have to delete the JPEG. Otherwise the one photo you rejected would be the only one you saw on the wall.</p>

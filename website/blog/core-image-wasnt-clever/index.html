@@ -72,12 +72,12 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/038f10eea4006cfbdf595f70d7b5671211abcc1b/Zig/preview.m#L66-L74">Zig/preview.m</a> <span>Lines 66 to 74</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="t">MTLCompileOptions</span> <b>*options</b> = <b>[<span class="t">MTLCompileOptions</span> new];</b>
 </span><span class="l"><b><i>//</i></b><i> The language of macOS 14, so every Mac compiles the same shader.</i>
-</span><span class="l">options.languageVersion = <span class="t">MTLLanguageVersion3_1</span>;
+</span><span class="l">options<wbr>.languageVersion = <span class="t">MTLLanguageVersion3_1</span>;
 </span><span class="l"><span class="k">if</span> (<span class="k">@available</span>(macOS <span class="n">15</span>, *)) {
-</span><span class="l" style="--in:4">    options.mathMode = <span class="t">MTLMathModeSafe</span>;
-</span><span class="l" style="--in:4"><mark><b>    o</b>ptions.mathFloatingPointFunctions = <span class="t">MTLMathFloatingPointFunctionsPrecise</span>;</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>options<wbr>.mathMode = <span class="t">MTLMathModeSafe</span>;
+</span><span class="l" style="--in:4"><mark><b><span class="in">    </span>o</b>ptions<wbr>.mathFloatingPointFunctions = <span class="t">MTLMathFloatingPointFunctionsPrecise</span>;</mark>
 </span><span class="l">} <span class="k">else</span> {
-</span><span class="l" style="--in:4">    options.fastMathEnabled = NO;
+</span><span class="l" style="--in:4"><span class="in">    </span>options<wbr>.fastMathEnabled = NO;
 </span><span class="l">}</span></code></pre>
 <figcaption>One setting for every shader in the file, the last conversion included.</figcaption>
 </figure>
@@ -122,21 +122,18 @@
   <style>
   #curve [hidden] { display: none !important }
   #curve .cv-zoom { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1rem }
-  #curve button { min-height: 2.75rem; padding: 0 .875rem; font: inherit; color: var(--bright); background: var(--ground); border: 1px solid var(--line); cursor: pointer }
-  #curve button[aria-pressed=true] { border-color: var(--red); color: #fff }
   #curve svg { display: block; width: 100%; height: auto; border: 1px solid var(--line) }
   #curve .cv-base { fill: none; stroke: #6b6b6b; stroke-width: 1 }
   #curve .cv-exact { fill: none; stroke: var(--bright); stroke-width: 1.5 }
   #curve .cv-fast { fill: none; stroke: var(--red); stroke-width: 1.5 }
   #curve .cv-key { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .75rem 0 0; padding: 0; list-style: none; font-size: .8125rem }
   #curve .cv-key b { display: inline-block; width: .75rem; height: .1875rem; margin-right: .375rem; vertical-align: middle }
-  #curve .cv-say { margin: 1rem 0 0; min-height: 3lh; color: var(--bright) }
+  #curve .cv-say { margin: 1rem 0 0; color: var(--bright) }
   #curve .cv-axis { margin: 0; font-size: .8125rem }
   #curve svg + .cv-axis { margin-top: var(--half); text-align: right }
   #curve table { margin-top: var(--step) }
   #curve thead th { color: var(--text) }
   #curve th { color: var(--bright) }
-  @media (max-width: 40rem) { #curve .cv-say { min-height: 4lh } }
   </style>
   <div class="cv-zoom" role="group" aria-label="Magnify the error" hidden>
     <button type="button" data-zoom="1" aria-pressed="true">As it is</button>
@@ -153,7 +150,7 @@
     <li><b style="background:var(--bright)"></b>Exact curves on the chip</li>
     <li><b style="background:var(--red)"></b>Fast curves on the chip</li>
   </ul>
-  <p class="cv-say" role="status" hidden></p>
+  <p data-longest="A million times larger the errors show, up to 53 steps high on this chart. The fast curves are further off in the darker half. Towards white the two agree." class="cv-say" role="status" hidden></p>
   <table>
     <thead><tr><th>Of 65,536 greys</th><th>Exact</th><th>Fast</th></tr></thead>
     <tbody>
@@ -208,18 +205,18 @@
 <figure class="code" data-language="metal" data-file="Zig/preview.metal" data-lines="1509-1525" data-commit="34c29b6dd71d2524754c181192a401e0509967ea" data-before="038f10eea4006cfbdf595f70d7b5671211abcc1b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/34c29b6dd71d2524754c181192a401e0509967ea/Zig/preview.metal#L1509-L1525">Zig/preview.metal</a> <span>Lines 1509 to 1525</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="t">float4</span> pixel = <span class="t">float4</span>(src[i]);
-</span><span class="l"><del><span class="t">float3</span> v = pow(pixel.rgb / <b>max(<span class="n">1</span>.f, pixel.a),</b> <span class="n">461</span>.f / <span class="n">256</span>.f);</del>
-</span><span class="l"><ins><span class="t">float3</span> straight = pixel.rgb / <b>max(<span class="n">1</span>.f, pixel.a);</b></ins>
-</span><span class="l"><ins><span class="t">float3</span> v = tiff ? <b>pow(straight, <span class="n">461</span>.f / <span class="n">256</span>.f)</b> : fast::powr(straight, <b><span class="t">float3</span>(<span class="n">461</span>.f / <span class="n">256</span>.f));</b></ins>
+</span><span class="l"><del><span class="t">float3</span> v = pow(<wbr>pixel<wbr>.rgb / <b>max(<span class="n">1</span>.f, pixel.a),</b> <span class="n">461</span><wbr>.f / <span class="n">256</span><wbr>.f);</del>
+</span><span class="l"><ins><span class="t">float3</span> straight = pixel<wbr>.rgb / <b>max(<span class="n">1</span>.f, pixel.a);</b></ins>
+</span><span class="l"><ins><span class="t">float3</span> v = tiff ? <b>pow(straight, <span class="n">461</span>.f / <span class="n">256</span>.f)</b> : fast::<wbr>powr(<wbr>straight, <b><span class="t">float3</span>(<span class="n">461</span>.f / <span class="n">256</span>.f));</b></ins>
 </span><span class="l">…
-</span><span class="l"><del><span class="t">float3</span> code = select(<span class="n">12.92f</span> * rgb, <span class="n">1.055f</span> * <b>pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>)</b> - <span class="n">.055f</span>, rgb &gt; <span class="n">.0031308f</span>);</del>
-</span><span class="l"><ins><span class="t">float3</span> power = tiff ? <b>pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>)</b> : <b class="w">fast::powr(rgb, <b><span class="t">float3</span>(<span class="n">1</span>.f / <span class="n">2.4f</span>));</b></b></ins>
-</span><span class="l"><ins><span class="t">float3</span> code = select(<span class="n">12.92f</span> * rgb, <span class="n">1.055f</span> * power - <span class="n">.055f</span>, rgb &gt; <span class="n">.0031308f</span>);</ins>
-</span><span class="l"><span class="k">if</span> (tiff) reinterpret_cast&lt;<span class="k">device</span> <span class="t">ushort4</span> <b>*&gt;(dst)[i]</b> = <b class="w"><span class="t">ushort4</span>(<span class="t">ushort3</span>(round(code * pixel.a)),</b> src[i].a);
-</span><span class="l"><del><span class="k">else</span> dst[i] = <span class="t">uchar4</span>(<span class="t">uchar3</span>(round(<span class="n">255</span> * mix(<span class="t">float3</span>(<span class="n">1</span>), code, pixel.a / <span class="n">65535</span>.f))), <span class="n">255</span>);</del>
+</span><span class="l"><del><span class="t">float3</span> code = select(<span class="n"><wbr>12.92f</span> * rgb, <span class="n">1.055f</span> * <b>pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>)</b> - <span class="n">.055f</span>, rgb &gt; <span class="n">.0031308f</span>);</del>
+</span><span class="l"><ins><span class="t">float3</span> power = tiff ? <b>pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>)</b> : <b class="w">fast::<wbr>powr(<wbr>rgb, <b><span class="t">float3</span>(<span class="n">1</span>.f / <span class="n">2.4f</span>));</b></b></ins>
+</span><span class="l"><ins><span class="t">float3</span> code = select(<span class="n"><wbr>12.92f</span> * rgb, <span class="n">1.055f</span> * power - <span class="n">.055f</span>, rgb &gt; <span class="n">.0031308f</span>);</ins>
+</span><span class="l"><span class="k">if</span> (<wbr>tiff) reinterpret_cast&lt;<span class="k">device</span> <span class="t">ushort4</span> <b>*&gt;(dst)[i]</b> = <b class="w"><span class="t">ushort4</span>(<span class="t"><wbr>ushort3</span>(<wbr>round(<wbr>code * pixel<wbr>.a)),</b> src[<wbr>i]<wbr>.a);
+</span><span class="l"><del><span class="k">else</span> dst[<wbr>i] = <span class="t">uchar4</span>(<span class="t"><wbr>uchar3</span>(<wbr>round(<span class="n"><wbr>255</span> * mix(<span class="t"><wbr>float3</span>(<span class="n"><wbr>1</span>), code, pixel<wbr>.a / <span class="n">65535</span><wbr>.f))), <span class="n">255</span>);</del>
 </span><span class="l"><ins><span class="k">else</span> {</ins>
-</span><span class="l" style="--in:4"><ins>    <span class="k">if</span> <b>(pixel.a != <span class="n">65535</span>.f)</b> code = mix(<span class="t">float3</span>(<span class="n">1</span>), code, pixel.a / <span class="n">65535</span>.f);</ins>
-</span><span class="l" style="--in:4"><ins>    dst[i] = <b class="w"><span class="t">uchar4</span>(<span class="t">uchar3</span>(round(<span class="n">255</span> * code)), <span class="n">255</span>);</b></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">if</span> <b>(pixel.a != <span class="n">65535</span>.f)</b> code = mix(<span class="t"><wbr>float3</span>(<span class="n"><wbr>1</span>), code, pixel<wbr>.a / <span class="n">65535</span><wbr>.f);</ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span>dst[<wbr>i] = <b class="w"><span class="t">uchar4</span>(<span class="t"><wbr>uchar3</span>(<wbr>round(<span class="n"><wbr>255</span> * code)), <span class="n">255</span>);</b></ins>
 </span><span class="l"><ins>}</ins></span></code></pre>
 <figcaption>461/256 is the power we use for ProPhoto, 1/2.4 the sRGB one. A 16-bit TIFF keeps the exact versions, where the extra precision can land in the file.</figcaption>
 </figure>

@@ -67,17 +67,17 @@
 <figure class="code" data-file="Sources/Flowstate/SequenceChecks.swift" data-lines="32-43" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Flowstate/SequenceChecks.swift#L32-L43">Sources/Flowstate/SequenceChecks.swift</a> <span>Lines 32 to 43</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">private</span> <span class="k">enum</span> <span class="t">Action</span>: <span class="t">CaseIterable</span> {
-</span><span class="l" style="--in:4">    <span class="k">case</span> rate, flag, edit, preset, sync, paste, version, snapshot, collection, undo, redo
-</span><span class="l" style="--in:4">    <span class="k">case</span> add, copy, cancel, skip, number, replace, again, move, reopen, offline
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">case</span> rate, flag, edit, preset, sync, paste, version, snapshot, collection, undo, redo
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">case</span> add, copy, cancel, skip, number, replace, again, move, reopen, offline
 </span><span class="l">}
 </span><span class="l">
-</span><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <span class="f">checkSequence</span>(_ directory: <span class="t">URL</span>, seed: <span class="t">UInt64</span>, jpeg: <span class="t">Data</span>) <span class="k">throws</span> {
-</span><span class="l" style="--in:4">    print(<span class="s">"Sequence seed </span><b><span class="s">\(</span>seed<span class="s">)"</span>)</b>
-</span><span class="l" style="--in:4">    <span class="k">var</span> random = seed
-</span><span class="l" style="--in:4">    <span class="k">func</span> <b><span class="f">pick</span>(_ count: <span class="t">Int</span>)</b> <b>-&gt;</b> <span class="t">Int</span> {
-</span><span class="l" style="--in:8"><mark>        random = random <b>&amp;*</b> <span class="n">6364136223846793005</span> <b>&amp;+</b> <span class="n">1442695040888963407</span></mark>
-</span><span class="l" style="--in:8">        <span class="k">return</span> <b><span class="t">Int</span>(random &gt;&gt; <span class="n">32</span>)</b> % count
-</span><span class="l" style="--in:4">    }</span></code></pre>
+</span><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <span class="f">checkSequence</span>(<wbr>_ directory: <span class="t">URL</span>, seed: <span class="t">UInt64</span>, jpeg: <span class="t">Data</span>) <span class="k">throws</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span>print(<span class="s"><wbr>"Sequence seed </span><b><span class="s">\(</span>seed<span class="s">)"</span>)</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> random = seed
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">func</span> <b><span class="f">pick</span>(_ count: <span class="t">Int</span>)</b> <b>-&gt;</b> <span class="t">Int</span> {
+</span><span class="l" style="--in:8"><mark><span class="in">        </span>random = random <b>&amp;*</b> <span class="n">6364136223846793005</span> <b>&amp;+</b> <span class="n">1442695040888963407</span></mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">return</span> <b><span class="t">Int</span>(random &gt;&gt; <span class="n">32</span>)</b> % count
+</span><span class="l" style="--in:4"><span class="in">    </span>}</span></code></pre>
 <figcaption>The whole random source. A failing run is its seed.</figcaption>
 </figure>
 <p>Why take the upper 32 bits? The low bits repeat quickly. Both the multiplier and the increment are odd so the bottom bit just alternates. Give us the seed of a failure and we can replay those 40 actions on their own.</p>
@@ -86,33 +86,33 @@
 <p>Every tenth action and just before reopening, we check what’s on disk against what the app has in memory.</p>
 <figure class="code" data-file="Sources/Flowstate/SequenceChecks.swift" data-lines="99-112" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Flowstate/SequenceChecks.swift#L99-L112">Sources/Flowstate/SequenceChecks.swift</a> <span>Lines 99 to 112</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">let</span> expected = <span class="k">try</span> encoder.encode(lib.photos)
-</span><span class="l"><span class="k">guard</span> <span class="k">try</span> encoder.encode(lib.catalogue.load()) <b>==</b> expected <span class="k">else</span> { <span class="k">throw</span> <b><span class="t">Failure</span>(<span class="s">"Unsaved changes"</span>)</b> }
+<pre><code><span class="l"><span class="k">let</span> expected = <span class="k">try</span> encoder<wbr>.encode(<wbr>lib<wbr>.photos)
+</span><span class="l"><span class="k">guard</span> <span class="k">try</span> encoder<wbr>.encode(<wbr>lib<wbr>.catalogue<wbr>.load()) <b>==</b> expected <span class="k">else</span> { <span class="k">throw</span> <b><span class="t">Failure</span>(<span class="s">"Unsaved changes"</span>)</b> }
 </span><span class="l"><span class="k">let</span> count = past.count
-</span><span class="l"><span class="k">while</span> undo.canUndo <b>{ <span class="k">try</span> travel(<span class="k">false</span>) }</b>
-</span><span class="l"><span class="k">guard</span> past.isEmpty <span class="k">else</span> { <span class="k">throw</span> <b><span class="t">Failure</span>(<span class="s">"Missing Undo"</span>)</b> }
+</span><span class="l"><span class="k">while</span> undo<wbr>.canUndo <b>{ <span class="k">try</span> travel(<span class="k">false</span>) }</b>
+</span><span class="l"><span class="k">guard</span> past<wbr>.isEmpty <span class="k">else</span> { <span class="k">throw</span> <b><span class="t">Failure</span>(<span class="s">"Missing Undo"</span>)</b> }
 </span><span class="l"><span class="k">for</span> _ <span class="k">in</span> <span class="n">0</span>..&lt;count <b>{ <span class="k">try</span> travel(<span class="k">true</span>) }</b>
 </span><span class="l">…
 </span><span class="l"><span class="k">let</span> db = <span class="k">try</span> <b><span class="t">Catalogue</span>(at: project)</b>
-</span><span class="l"><span class="k">guard</span> <span class="k">try</span> encoder.encode(db.load()) <b>==</b> expected, <span class="k">try</span> db.trackedFolders() <b>==</b> [drive],
-</span><span class="l" style="--in:6"><b>      <span class="t">S</span></b><span class="t">et</span>(lib.photos.map(\.id)).count <b>==</b> lib.photos.count,
-</span><span class="l" style="--in:6">      lib.photos.allSatisfy({ <b>files[$0.url]</b> <b>==</b> <b>$0.digest</b> <b>})</b> <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s">"Catalogue mismatch"</span>)</b> }
-</span><span class="l"><mark><span class="k">for</span> <b>(url, digest)</b> <span class="k">in</span> files <span class="k">where</span> <span class="k">try</span> hash(url) <b>!=</b> digest { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Original changed </span><b><span class="s">\(</span>url.lastPathComponent<span class="s">)"</span>)</b> }</mark>
-</span><span class="l"><span class="k">guard</span> <span class="k">try</span> <span class="t">Set</span>(contents(drive) + contents(card) + contents(copies)) <b>==</b> <span class="t">Set</span>(files.keys),
-</span><span class="l" style="--in:6">      <span class="k">try</span> contents(root).count <b>==</b> <span class="n">7</span>, <span class="k">try</span> contents(project).count <b>==</b> <span class="n">2</span> <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s">"Unexpected file"</span>)</b> }</span></code></pre>
-<figcaption>The project on disk equals memory, Undo goes all the way back and Redo all the way forward, every original still has its SHA-256, and no folder holds a file we can’t account for.</figcaption>
+</span><span class="l"><span class="k">guard</span> <span class="k">try</span> encoder<wbr>.encode(<wbr>db<wbr>.load()) <b>==</b> expected, <span class="k">try</span> db<wbr>.trackedFolders() <b>==</b> [<wbr>drive],
+</span><span class="l" style="--in:6"><b><span class="in">      </span><span class="t">S</span></b><span class="t">et</span>(<wbr>lib<wbr>.photos<wbr>.map(<wbr>\.id))<wbr>.count <b>==</b> lib<wbr>.photos<wbr>.count,
+</span><span class="l" style="--in:6"><span class="in">      </span>lib<wbr>.photos<wbr>.allSatisfy(<wbr>{ <b>files[$0.url]</b> <b>==</b> <b>$0.digest</b> <b>})</b> <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s"><wbr>"Catalogue mismatch"</span>)</b> }
+</span><span class="l"><mark><span class="k">for</span> <b>(url, digest)</b> <span class="k">in</span> files <span class="k">where</span> <span class="k">try</span> hash(<wbr>url) <b>!=</b> digest { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"Original changed </span><b><span class="s">\(</span>url.lastPathComponent<span class="s">)"</span>)</b> }</mark>
+</span><span class="l"><span class="k">guard</span> <span class="k">try</span> <span class="t">Set</span>(<wbr>contents(<wbr>drive) + contents(<wbr>card) + contents(<wbr>copies)) <b>==</b> <span class="t">Set</span>(<wbr>files<wbr>.keys),
+</span><span class="l" style="--in:6"><span class="in">      </span><span class="k">try</span> contents(<wbr>root)<wbr>.count <b>==</b> <span class="n">7</span>, <span class="k">try</span> contents(<wbr>project)<wbr>.count <b>==</b> <span class="n">2</span> <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s"><wbr>"Unexpected file"</span>)</b> }</span></code></pre>
+<figcaption>The catalogue on disk equals memory, Undo goes all the way back and Redo all the way forward, every original still has its SHA-256, and no folder holds a file we can’t account for.</figcaption>
 </figure>
 <p>The same function reads export records straight from SQLite. If a record gives a file and hash we never saw written, the run fails.</p>
 <h2 id="what-if-the-writer-dies-before-it-commits">What if the writer dies before it commits?</h2>
 <p>For the long run we added a 22nd action. It starts a second process on the same project. That action and the C program below aren’t in the public repository.</p>
 <figure class="code" data-language="c">
-<pre><code><span class="l"><span class="k">if</span> (sg_catalogue_open(argv[<span class="n">1</span>],<span class="k">false</span>,<span class="k">true</span>,<span class="n">4</span>,&amp;c)) <span class="k">return</span> <span class="n">3</span>;
-</span><span class="l"><span class="k">if</span> (sg_catalogue_begin_relink(c) <b>||</b> sg_catalogue_relink_photo(c,argv[<span class="n">2</span>],argv[<span class="n">3</span>],argv[<span class="n">3</span>],<span class="s">""</span>)) <span class="k">return</span> <span class="n">4</span>;
-</span><span class="l"><mark><span class="k">if</span> <b>(!db</b> <b>||</b> sqlite3_get_autocommit(db) <b>||</b> sqlite3_db_cacheflush(db)) <span class="k">return</span> <span class="n">6</span>;</mark>
+<pre><code><span class="l"><span class="k">if</span> (<wbr>sg_catalogue_open(<wbr>argv[<span class="n"><wbr>1</span>],<span class="k"><wbr>false</span>,<span class="k"><wbr>true</span>,<span class="n"><wbr>4</span>,<wbr>&amp;c)) <span class="k">return</span> <span class="n">3</span>;
+</span><span class="l"><span class="k">if</span> (<wbr>sg_catalogue_begin_relink(<wbr>c) <b>||</b> sg_catalogue_relink_photo(<wbr>c,<wbr>argv[<span class="n"><wbr>2</span>],<wbr>argv[<span class="n"><wbr>3</span>],<wbr>argv[<span class="n"><wbr>3</span>],<span class="s">""</span>)) <span class="k">return</span> <span class="n">4</span>;
+</span><span class="l"><mark><span class="k">if</span> <b>(!db</b> <b>||</b> sqlite3_get_autocommit(<wbr>db) <b>||</b> sqlite3_db_cacheflush(<wbr>db)) <span class="k">return</span> <span class="n">6</span>;</mark>
 </span><span class="l"><span class="t">char</span> journal[<span class="n">4096</span>];
 </span><span class="l"><span class="k">struct</span> stat info;
-</span><span class="l"><b>s</b>nprintf(journal,<span class="k">sizeof</span>(journal),<span class="s">"%s-journal"</span>,argv[<span class="n">1</span>]);
-</span><span class="l"><span class="k">if</span> <b>(stat(journal, &amp;info)</b> <b>||</b> info.st_size &lt;= <span class="n">0</span>) <span class="k">return</span> <span class="n">5</span>;
+</span><span class="l"><b>s</b>nprintf(<wbr>journal,<span class="k"><wbr>sizeof</span>(<wbr>journal),<span class="s">"%s-journal"</span>,<wbr>argv[<span class="n"><wbr>1</span>]);
+</span><span class="l"><span class="k">if</span> <b>(stat(journal, &amp;info)</b> <b>||</b> info<wbr>.st_size &lt;= <span class="n">0</span>) <span class="k">return</span> <span class="n">5</span>;
 </span><span class="l"><span class="k">return</span> kill(getpid(), SIGKILL);</span></code></pre>
 <figcaption>The writer from the campaign. It isn’t in the repository. The functions it calls are.</figcaption>
 </figure>
@@ -123,20 +123,17 @@
   <style>
   #killer [hidden] { display: none !important }
   #killer .kl-steps { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 var(--step) }
-  #killer button { min-height: 2.75rem; padding: 0 .875rem; font: inherit; color: var(--bright); background: var(--ground); border: 1px solid var(--line); cursor: pointer }
-  #killer button[aria-pressed=true] { border-color: var(--red); color: #fff }
   #killer .kl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem }
   #killer .kl-box { border: 1px solid var(--line); padding: .75rem; min-height: 9.5em }
   #killer .kl-box b { display: block; font-weight: 400; color: var(--text); font-size: .8125rem; margin: 0 0 var(--half) }
   #killer .kl-box p { margin: 0 0 .375rem; font-size: .875rem; color: var(--bright) }
   #killer .kl-box p.bad { color: var(--red) }
-  #killer .kl-say { margin: var(--step) 0 0; min-height: 6em; color: var(--bright) }
+  #killer .kl-say { margin: var(--step) 0 0; color: var(--bright) }
   #killer.live .kl-static { display: none }
   #killer .kl-static th, #killer .kl-static td { text-align: left; padding: .375rem .75rem .375rem 0; font-size: .875rem; vertical-align: top }
   @media (max-width: 40rem) {
     #killer .kl-grid { grid-template-columns: minmax(0, 1fr) }
     #killer .kl-box { min-height: 7.5em }
-    #killer .kl-say { min-height: 10.5em }
   }
   </style>
   <div class="kl-steps" role="group" aria-label="Kill the writer after this step" hidden>
@@ -147,10 +144,10 @@
     <button type="button" data-step="4" aria-pressed="false">COMMIT</button>
   </div>
   <div class="kl-grid" hidden>
-    <div class="kl-box"><b>In the folder after the kill</b><p class="kl-file"></p><p class="kl-journal"></p></div>
-    <div class="kl-box"><b>After opening it again</b><p class="kl-file2"></p><p class="kl-journal2"></p><p class="kl-row"></p></div>
+    <div class="kl-box"><b>In the folder after the kill</b><p data-longest="Catalogue.sqlite holds 20.jpg.moving" class="kl-file"></p><p data-longest="Catalogue.sqlite-journal: 9,728 bytes" class="kl-journal"></p></div>
+    <div class="kl-box"><b>After opening it again</b><p data-longest="Catalogue.sqlite holds 20.jpg.moving" class="kl-file2"></p><p data-longest="Catalogue.sqlite-journal: 8,720 bytes" class="kl-journal2"></p><p class="kl-row"></p></div>
   </div>
-  <p class="kl-say" role="status" hidden></p>
+  <p data-longest="This is where we killed the writer 3,616 times in the campaign. The file on disk is wrong until somebody opens it. The next open finds the journal, copies the old pages back and deletes it." class="kl-say" role="status" hidden></p>
   <table class="kl-static">
     <thead><tr><th>Killed after</th><th>File holds</th><th>Journal</th><th>Reopened</th></tr></thead>
     <tbody>
@@ -199,27 +196,27 @@
 <p>Both timeouts were waiting for an export, seed 51 at action 8 and seed 338 at action 14. Each had ten seconds of wall time. Here’s how the check we committed counted it.</p>
 <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="12-18" data-commit="b19c58641f7953ced6d1a84ce6d2b3b53716d477">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b19c58641f7953ced6d1a84ce6d2b3b53716d477/Sources/Flowstate/WorkspaceChecks.swift#L12-L18">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 12 to 18</span></p><!-- /drawn -->
-<pre><code><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <span class="f">waitFor</span>(_ failure: <span class="t">String</span>, _ ready: () <b>-&gt;</b> <span class="t">Bool</span>) <span class="k">throws</span> {
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> deadline = <span class="t">ContinuousClock</span>.now + .seconds(<span class="n">10</span>)</mark>
-</span><span class="l" style="--in:4">    <span class="k">while</span> !ready() {
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="t">ContinuousClock</span>.now &lt; deadline <span class="k">else</span> <b class="w">{ <span class="k">throw</span> <span class="t">Failure</span>(failure) }</b>
-</span><span class="l" style="--in:8">        <span class="t">RunLoop</span>.main.run(until: <b class="w"><span class="t">Date</span>(timeIntervalSinceNow: <span class="n">0.01</span>))</b>
-</span><span class="l" style="--in:4">    }
+<pre><code><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <span class="f">waitFor</span>(<wbr>_ failure: <span class="t">String</span>, _ ready: () <b>-&gt;</b> <span class="t">Bool</span>) <span class="k">throws</span> {
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> deadline = <span class="t">ContinuousClock</span><wbr>.now + .seconds(<span class="n"><wbr>10</span>)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">while</span> !ready() {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="t">ContinuousClock</span><wbr>.now &lt; deadline <span class="k">else</span> <b class="w">{ <span class="k">throw</span> <span class="t">Failure</span>(<wbr>failure) }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="t">RunLoop</span><wbr>.main<wbr>.run(<wbr>until: <b class="w"><span class="t">Date</span>(<wbr>timeIntervalSinceNow: <span class="n">0.01</span>))</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>Ten seconds on a clock that doesn’t care whether the process is running.</figcaption>
 </figure>
 <p>What else was using the Mac? We shared a queue with timing runs. To get a quiet Mac the queue sends the other jobs <code>SIGSTOP</code>, then <code>SIGCONT</code> when it’s finished. During seed 51 we saw both workers stopped. The run loop can’t turn while the process is stopped. <code>ContinuousClock</code> keeps going.</p>
 <figure class="diagram" data-card>
-  <svg viewBox="0 0 340 130" role="img" aria-label="The deadline of ten seconds runs out while the process is stopped for eleven seconds">
+  <svg height="130" role="img" aria-label="The deadline of ten seconds runs out while the process is stopped for eleven seconds">
     <text class="dim" x="0" y="14">The test’s deadline, 10 s</text>
-    <rect class="tip" x="0" y="22" width="240" height="22"/>
-    <path class="wire" d="M240 16V108"/>
+    <rect class="tip" x="0" y="22" width="70.588%" height="22"/>
+    <line class="wire" x1="70.588%" y1="16" x2="70.588%" y2="108"/>
     <text class="dim" x="0" y="72">The process, stopped for 11 s</text>
-    <rect class="box" x="0" y="80" width="12" height="22"/>
-    <rect class="tip on" x="12" y="80" width="264" height="22"/>
-    <rect class="box" x="276" y="80" width="63" height="22"/>
-    <text class="dim" x="12" y="124">SIGSTOP</text>
-    <text class="dim" x="276" y="124" text-anchor="middle">SIGCONT</text>
+    <rect class="box" x="0" y="80" width="3.529%" height="22"/>
+    <rect class="tip on" x="3.529%" y="80" width="77.647%" height="22"/>
+    <rect class="box" x="81.176%" y="80" width="18.824%" height="22"/>
+    <text class="dim" x="3.529%" y="124">SIGSTOP</text>
+    <text class="dim" x="81.176%" y="124" text-anchor="middle">SIGCONT</text>
   </svg>
   <figcaption>Our replay, drawn to scale. The line is where the deadline ends. The process wakes up a second after its deadline, with the export still at 0 of 1.</figcaption>
 </figure>
@@ -227,18 +224,18 @@
 <p>We now count at most one second per turn of the loop.</p>
 <figure class="code" data-file="Sources/Flowstate/WorkspaceChecks.swift" data-lines="13-26" data-commit="f941dff9f2229b11fd5cbfeac2b6c6db0240c375">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f941dff9f2229b11fd5cbfeac2b6c6db0240c375/Sources/Flowstate/WorkspaceChecks.swift#L13-L26">Sources/Flowstate/WorkspaceChecks.swift</a> <span>Lines 13 to 26</span></p><!-- /drawn -->
-<pre><code><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <span class="f">waitFor</span>(_ failure: <span class="t">String</span>, _ ready: () <span class="k">throws</span> <b>-&gt;</b> <span class="t">Bool</span>) <span class="k">throws</span> {
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> A suspended process can miss an entire deadline between turns. Charge</i>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> at most one second per turn, as for the blocked replacement below.</i>
-</span><span class="l" style="--in:4">    <span class="k">var</span> remaining = <span class="t">Duration</span>.seconds(<span class="n">30</span>)
-</span><span class="l" style="--in:4">    <span class="k">var</span> previous = <span class="t">ContinuousClock</span>.now
-</span><span class="l" style="--in:4">    <span class="k">while</span> <span class="k">try</span> !ready() {
-</span><span class="l" style="--in:8">        <span class="k">let</span> now = <span class="t">ContinuousClock</span>.now
-</span><span class="l" style="--in:8"><mark>        remaining <b>-=</b> <b class="w">min(previous.duration(to: now),</b> .seconds(<span class="n">1</span>))</mark>
-</span><span class="l" style="--in:8">        <span class="k">guard</span> remaining &gt; .zero <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Timed out after 30 s: </span><b><span class="s">\(</span>failure<span class="s">)"</span>)</b> }
-</span><span class="l" style="--in:8">        previous = now
-</span><span class="l" style="--in:8">        …
-</span><span class="l" style="--in:4">    }
+<pre><code><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <span class="f">waitFor</span>(<wbr>_ failure: <span class="t">String</span>, _ ready: () <span class="k">throws</span> <b>-&gt;</b> <span class="t">Bool</span>) <span class="k">throws</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> A suspended process can miss an entire deadline between turns. Charge</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> at most one second per turn, as for the blocked replacement below.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> remaining = <span class="t">Duration</span><wbr>.seconds(<span class="n"><wbr>30</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> previous = <span class="t">ContinuousClock</span><wbr>.now
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">while</span> <span class="k">try</span> !ready() {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> now = <span class="t">ContinuousClock</span><wbr>.now
+</span><span class="l" style="--in:8"><mark><span class="in">        </span>remaining <b>-=</b> <b class="w">min(<wbr>previous<wbr>.duration(<wbr>to: now),</b> .seconds(<span class="n"><wbr>1</span>))</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> remaining &gt; .zero <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"Timed out after 30 s: </span><b><span class="s">\(</span>failure<span class="s">)"</span>)</b> }
+</span><span class="l" style="--in:8"><span class="in">        </span>previous = now
+</span><span class="l" style="--in:8"><span class="in">        </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>An 11-second stop now costs one second of 30. If the loop keeps running but the export never finishes, the check still fails.</figcaption>
 </figure>
