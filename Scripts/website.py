@@ -2,8 +2,9 @@
 """Write the parts that all pages in website/ share, then check every page.
 
 A page has its own <title>, description and <main>, and a post has the time it was published. The headline and <title> of
-a release post come from the version in its address. Run this after changing a page or a file in docs/release-times. It
-fills in the rest of the head, the header, the footer, the charts of a release, the sitemap and the feed.
+a release post come from the version in its address. A story has more, see Scripts/stories.py. Run this after changing a
+page or a file in docs/release-times. It fills in the rest of the head, the header, the footer, the charts, the list of
+stories, the sitemap and the feed.
 Scripts/link_previews.py draws the preview.jpg beside each page. With --check this changes nothing and fails if a page or
 its preview is out of date."""
 import hashlib
@@ -17,6 +18,7 @@ from typing import NamedTuple, Optional
 from urllib.parse import urldefrag, urljoin, urlsplit
 
 import release_times
+import stories
 
 ROOT = Path(__file__).resolve().parent.parent / "website"
 SITE, HUB = "https://flowstate.rocks", "https://github.com/paulbalaji/flowstate"
@@ -24,6 +26,7 @@ MENU = [("/features/", "Features"), ("/blog/", "Blog"), ("/releases/", "Releases
 README = (ROOT.parent / "README.md").read_text()
 MENU_ITEMS = tuple(name for file in (ROOT.parent / "Sources" / "Flowstate").glob("*.swift") for name in re.findall(r'"([^"\\]+…)"', file.read_text()))
 TEMPLATE, MARK = ROOT.parent / "docs" / "link-preview.html", ROOT / "mark.svg"
+STORY_TEMPLATE = ROOT.parent / "docs" / "story-preview.html"
 HEAVIEST = 200_000
 # The line below the headline of a release takes at most two lines on its link preview.
 LONGEST = 90
@@ -33,8 +36,12 @@ FILLER = re.compile(r"\b(leverag\w+|seamless\w*|robust\w*|holistic\w*|comprehens
 FEEDBACK = re.compile(r"\b(?:told|asked|wrote to|suggested to) us\b", re.I)
 # A plan at the end of a page about a feature must not read like part of the app.
 STATE = re.compile(r"\b(planned|testing|idea|later|on hold)\b", re.I)
-# How things work belongs on a page here, so besides raw measurements nothing else on GitHub is linked.
+# How things work belongs on a page here, so besides raw measurements nothing else on GitHub is linked. A story also links
+# to lines of our code, at the commit it talks about.
 ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|CHANGELOG\.md|docs/screenshots\.md|docs/release-times/[\d.]+\.json)|/issues/new)?")
+# Everything a page shows or runs comes from this site.
+OUTSIDE = re.compile(r"""\b(?:src|srcset|poster|data)="(?:https?:)?//[^"]*"|url\(["']?(?:https?:)?//[^)]*\)|@import\b[^;]*|<(?:iframe|object|embed|base)\b[^>]*>""")
+SCRIPTS = {stories.SCRIPT, "/demo/limit-to.js"}
 # A longer page in docs/ has become a diary. The Apple silicon study is still to be cut.
 DIARY, UNCUT = 4_000, "apple-silicon.md"
 
@@ -61,9 +68,15 @@ class Card(NamedTuple):
     place: str
     about: str
     line: str = ""
+    # A drawing or chart from inside a story, as HTML.
+    drawing: str = ""
+    story: bool = False
 
     @property
     def digest(self):
+        if self.story:
+            parts = [self.title, self.note, self.line, self.place, self.drawing, STORY_TEMPLATE.read_text(), MARK.read_text()]
+            return hashlib.sha256("\0".join(parts).encode() + (self.picture.read_bytes() if self.picture else b"")).hexdigest()
         parts = [self.title, self.note, self.line, self.place, TEMPLATE.read_bytes(), MARK.read_bytes(), self.picture.read_bytes() if self.picture else ""]
         return hashlib.sha256(b"\0".join(part if isinstance(part, bytes) else part.encode() for part in parts)).hexdigest()
 
@@ -90,7 +103,7 @@ class Pictures(HTMLParser):
                 self.version = ("one", "two", "three", "four")[self.input - 1]
         elif tag == "picture":
             self.skip = values.get("class", self.version) != self.version
-        elif tag == "img" and not self.skip and self.section != "list":
+        elif tag == "img" and not self.skip and "list" not in self.section.split():
             self.found.append(values)
 
 
@@ -110,7 +123,17 @@ class Page:
             self.main = release_times.fill(self.version, self.main)
         self.line = self.find(r'</h1>\s*<p class="line">([^<]+)</p>') if release else ""
         self.published = self.find(r'<meta property="article:published_time" content="(.*?)">')
-        self.preview = file.with_name("preview.jpg")
+        self.preview, self.small = file.with_name("preview.jpg"), file.with_name("small.jpg")
+        self.is_story = self.path.startswith("/blog/") and self.path != "/blog/" and not release
+        if self.is_story:
+            self.name = self.title.removesuffix(" · flowstate")
+            self.title = f"{self.name} · flowstate" if self.name else ""
+            self.topic = unescape(self.find(r'<meta property="article:section" content="(.*?)">'))
+            self.release = self.find(r'<meta property="article:tag" content="(.*?)">')
+            self.body = stories.fill(stories.own(self.main))
+            self.older = self.newer = self.release_page = None
+        # The day a story went online. A release went online when it came out.
+        self.updated = self.find(r'<meta property="article:modified_time" content="(.*?)">') if self.is_story else self.published
 
     def find(self, pattern):
         found = re.search(pattern, self.text, re.S)
@@ -122,7 +145,9 @@ class Page:
 
         The picture is the first one the page shows, or the one with data-card="X Y ZOOM", which also says which part. With
         data-card="none", or without a picture, the title fills the card. A drawing named preview.svg beside the page
-        comes before all of them."""
+        comes before all of them. A story shows its topic, title, line and the element with data-card."""
+        if self.is_story:
+            return self.story_card()
         title = unescape(re.sub("<[^>]+>", "", self.find(r"<h1[^>]*>(.*?)</h1>")))
         note = unescape(re.sub("<[^>]+>", "", self.find(r'<p class="when">(.*?)</p>'))).split(",")[0] or "flowstate"
         line = unescape(self.line)
@@ -139,9 +164,22 @@ class Page:
         picture = ROOT / chosen["src"].lstrip("/")
         return Card(title, note, picture, place, chosen["alt"] if picture.suffix == ".svg" else f"Part of a picture: {chosen['alt']}", line)
 
+    def story_card(self):
+        title, line = unescape(self.name), unescape(self.description)
+        drawing = self.file.with_name("preview.svg")
+        if drawing.is_file():
+            return Card(title, self.topic, drawing, "50% 50%", stories.words(re.search(r"<title>(.*?)</title>|$", drawing.read_text())[0]), line, story=True)
+        marked = stories.picture(self.body)
+        if marked.tag == "img":
+            return Card(title, self.topic, ROOT / marked.values["src"].lstrip("/"), marked.values["data-card"] or "50% 50%", f"Part of a picture: {marked.values.get('alt')}", line, story=True)
+        about = marked.values.get("aria-label") or f"Chart: {', '.join(row[0] for row in stories.Table(marked.html).rows[1:4])}"
+        return Card(title, self.topic, None, "", about, line, marked.html, True)
+
     def shared(self):
         menu = "\n".join(f'      <a href="{path}"{self.current(path)}>{name}</a>' for path, name in MENU)
         published = f'\n  <meta property="article:published_time" content="{self.published}">' if self.published else ""
+        if self.is_story:
+            published += "".join(f'\n  <meta property="article:{name}" content="{escape(value)}">' for name, value in (("modified_time", self.updated), ("section", self.topic), ("tag", self.release)))
         return f"""<!doctype html>
 <html lang="en-GB">
 <head>
@@ -189,7 +227,9 @@ class Page:
     def current(self, path):
         if self.path == path:
             return ' aria-current="page"'
-        return ' aria-current="true"' if path != "/" and self.path.startswith(path) else ""
+        # Release notes keep their address under /blog/ and belong to Releases.
+        inside = path == "/releases/" if self.version else path != "/" and self.path.startswith(path)
+        return ' aria-current="true"' if inside else ""
 
 
 class Links(HTMLParser):
@@ -224,12 +264,14 @@ def sitemap(pages):
 
 
 def feed(pages):
+    """Stories and release notes in one order, by the time of what they describe. A story says when it went online too."""
     posts = sorted((page for page in pages if page.published), key=lambda page: page.published, reverse=True)
     entries = "\n".join(f"""  <entry>
     <title>{escape(unescape(post.title.removesuffix(' · flowstate')))}</title>
     <link href="{SITE}{post.path}"/>
     <id>{SITE}{post.path}</id>
-    <updated>{post.published}</updated>
+    <published>{post.published}</published>
+    <updated>{post.updated}</updated>
     <summary>{escape(unescape(post.description))}</summary>
   </entry>""" for post in posts)
     return f"""<?xml version="1.0" encoding="UTF-8"?>
@@ -238,7 +280,7 @@ def feed(pages):
   <link href="{SITE}/blog/"/>
   <link rel="self" href="{SITE}/feed.xml"/>
   <id>{SITE}/blog/</id>
-  <updated>{posts[0].published}</updated>
+  <updated>{max(post.updated for post in posts)}</updated>
   <author><name>flowstate</name></author>
 {entries}
 </feed>
@@ -248,7 +290,25 @@ def feed(pages):
 def problems(pages):
     parsed = {page.path: Links(page.shared()) for page in pages}
     linked = {"/"}
-    blog = next(page for page in pages if page.path == "/blog/")
+    blog, releases = (next(page for page in pages if page.path == path) for path in ("/blog/", "/releases/"))
+    minutes = {}
+    for page in pages:
+        if page.published:
+            minutes.setdefault(page.published[:16], []).append(page.path)
+    for minute, paths in minutes.items():
+        if len(paths) > 1:
+            yield f"{' and '.join(paths)} have the same time, {minute}. Move one by a minute"
+    versions = sorted((page for page in pages if page.version), key=lambda page: tuple(map(int, page.version.split("."))))
+    for earlier, later in zip(versions, versions[1:]):
+        if later.published <= earlier.published:
+            yield f"{later.path} came out at {later.published}, but {earlier.path} at {earlier.published}. Use publishedAt of the GitHub release"
+    for page in versions:
+        # The post and the list of releases show the day in words.
+        when = stories.day(stories.moment(page.published))
+        listed = re.search(rf'<h[23]><a href="{page.path}">.*?</h[23]>', releases.main, re.S)
+        for place, text in ((page.path, page.find(r'<p class="when[^"]*">(.*?)</p>')), ("/releases/", listed[0] if listed else when)):
+            if when not in text:
+                yield f"{place} shows another day for {page.version} than {when}, when it came out"
     for page in pages:
         found = parsed[page.path]
         # <p data-gap="What is missing"> marks something nobody can write yet, so the page can't go out without it.
@@ -274,14 +334,28 @@ def problems(pages):
                 yield f"The line below the headline of {page.path} needs to fit on its link preview. Use at most {LONGEST} characters"
             elif not page.description.startswith(page.line):
                 yield f"The description of {page.path} should start with the line below its headline"
-            elif not re.search(rf'<a href="{page.path}">{re.escape(page.headline)}</a>(?:(?!</li>).)*<p>{re.escape(page.line)}</p>', blog.main, re.S):
-                yield f"/blog/ should list {page.path} with its headline and the line below it"
+            elif not re.search(rf'<h[23]><a href="{page.path}">{re.escape(page.version)}</a>', releases.main):
+                yield f"/releases/ should list {page.path} with its version"
+        if page.is_story:
+            yield from stories.problems(page, [release for release in pages if release.version])
+            if (count := blog.main.count(f'<h3><a href="{page.path}">')) != 1:
+                yield f"/blog/ lists {page.path} {count} times"
+            if jpeg(page.small)[1] != page.card.digest:
+                yield f"The small picture of {page.path} is missing or out of date. Run Scripts/link_previews.py"
+        for outside in OUTSIDE.findall(re.sub(r"<code>.*?</code>", "", page.main, flags=re.S)):
+            yield f"{page.path} loads something from another site: {outside}. Keep a copy here"
+        for tag, code in re.findall(r"<script\b([^>]*)>(.*?)</script>", page.main, re.S):
+            source = re.search(r'\ssrc="([^"]*)"', tag)
+            if source and source[1] not in SCRIPTS:
+                yield f"{page.path} runs {source[1]}. Only {' and '.join(sorted(SCRIPTS))} or a script inside the page"
+            if page.is_story and (request := stories.REQUEST.search(code)):
+                yield f"{page.path} has a script with {request[0].strip('( ')}. A story asks for nothing and stores nothing"
         for name in {name for name in found.ids if found.ids.count(name) > 1}:
             yield f"{page.path} uses the id {name} twice"
         text = f"{page.title} {page.description} {page.main}"
         if re.search("[–—]|&[mn]dash;", text):
             yield f"{page.path} has a dash that should be a comma or a full stop"
-        if re.search(r"…\.|\w\.\.(?!\.)", re.sub("<[^>]+>", "", text)):
+        if re.search(r"…\.|\w\.\.(?!\.)", re.sub("<[^>]+>", "", re.sub("<code>.*?</code>", "", text, flags=re.S))):
             yield f"{page.path} has two full stops in a row"
         for word in FILLER.findall(re.sub("<[^>]+>", " ", text)):
             yield f"{page.path} says “{word}”. Say what it does instead"
@@ -320,7 +394,7 @@ def problems(pages):
         own = Links(page.main).links
         for link in dict.fromkeys(found.links):
             if link.startswith(HUB):
-                if not ON_GITHUB.fullmatch(link):
+                if not ON_GITHUB.fullmatch(link) and not (page.is_story and stories.CODE_LINK.fullmatch(link)):
                     yield f"{page.path} links to {link}. Give it a page here"
                 continue
             target, anchor = urldefrag(urljoin(SITE + page.path, link))
@@ -379,7 +453,16 @@ def project_words():
 
 
 def read():
-    return sorted(map(Page, ROOT.rglob("index.html")), key=lambda page: page.path)
+    pages = sorted(map(Page, ROOT.rglob("index.html")), key=lambda page: page.path)
+    told = sorted((page for page in pages if page.is_story), key=lambda page: page.published)
+    versions = {page.version: page for page in pages if page.version}
+    for older, story, newer in zip([None, *told], told, [*told[1:], None]):
+        story.older, story.newer, story.release_page = older, newer, versions.get(story.release)
+        story.main = stories.main(story)
+    for page in pages:
+        if page.path == "/blog/":
+            page.main = re.sub(r"(<!-- stories -->\n).*?([ ]*<!-- /stories -->)", lambda part: part[1] + stories.listing(told) + part[2], page.main, flags=re.S)
+    return pages
 
 
 def main():

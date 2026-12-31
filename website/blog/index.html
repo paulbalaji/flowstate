@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Why flowstate changed, with photos from each release and advice on updating your catalogue.">
+  <meta name="description" content="Stories from the work on flowstate, with the measurements, the code and the mistakes.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/blog/">
   <meta property="og:title" content="Blog · flowstate">
-  <meta property="og:description" content="Why flowstate changed, with photos from each release and advice on updating your catalogue.">
+  <meta property="og:description" content="Stories from the work on flowstate, with the measurements, the code and the mistakes.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
@@ -15,7 +15,7 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="Blog, flowstate">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="Why flowstate changed, with photos from each release and advice on updating your catalogue.">
+  <meta name="twitter:description" content="Stories from the work on flowstate, with the measurements, the code and the mistakes.">
   <meta name="theme-color" content="#0e0e0e">
   <title>Blog · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/">
@@ -37,113 +37,14 @@
   </header>
 
   <main>
-    <section class="list" aria-labelledby="title">
+    <section class="list stories" aria-labelledby="title">
       <div class="head">
         <h1 id="title">Blog</h1>
-        <p>What changed, why and what to check before you update.</p>
-        <p class="more"><a href="/feed.xml">Atom feed</a></p>
+        <p>What broke, what we measured and what we changed. Each post carries the date of the work it describes.</p>
+        <p class="more"><a href="/releases/">Release notes</a> <a href="/feed.xml">Atom feed</a></p>
       </div>
-      <ol class="releases posts">
-        <li>
-          <h2><a href="/blog/0-15-0/">0.15.0 Release Notes</a> <span class="when">31 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/export.avif"><img src="/photos/export.jpg" fetchpriority="high" width="2160" height="1350" alt="A sunlit cliff in Export with six photos in the filmstrip"></picture>
-          <p>RAW exports finish sooner and use less memory, especially with masks and effects.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-14-0/">0.14.0 Release Notes</a> <span class="when">31 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/import.avif"><img src="/photos/import.jpg" loading="lazy" width="2160" height="1350" alt="Choosing photos from a card in Import"></picture>
-          <p>Rate photos while Copy runs. Zoom to the focus area on Canon EOS photos.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-13-0/">0.13.0 Release Notes</a> <span class="when">31 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/blog/0-13-0/garden.avif"><img src="/blog/0-13-0/garden.jpg" loading="lazy" width="1320" height="550" alt="Clipped hedges in bright sun, from a Fujifilm X-S20 RAF"></picture>
-          <p>More Nikon and Canon RAWs open, plus Fujifilm X-Trans. Fewer coloured specks at 100%.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-12-0/">0.12.0 Release Notes</a> <span class="when">30 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/masks-row.avif"><img src="/photos/masks-row.jpg" loading="lazy" width="1320" height="550" alt="Six masks above the sliders, leaving the cliffs in view"></picture>
-          <p>Masks leave the photo clear. One tick imports a RAW and its JPEG.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-11-2/">0.11.2 Release Notes</a> <span class="when">30 December 2026</span></h2>
-          <p>Export, Try and Grid could get stuck on large photos.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-11-1/">0.11.1 Release Notes</a> <span class="when">30 December 2026</span></h2>
-          <p>A fix for a rare crash in Shell and Glow.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-11-0/">0.11.0 Release Notes</a> <span class="when">30 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/looks-row.avif"><img src="/photos/looks-row.jpg" loading="lazy" width="1320" height="550" alt="The edge of a cliff photo in Dark, Islands, Shell and Glow"></picture>
-          <p>Three new appearances. Limit a mask by brightness or colour. RAWs from more cameras.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-10-0/">0.10.0 Release Notes</a> <span class="when">29 December 2026</span></h2>
-          <p>Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-9-0/">0.9.0 Release Notes</a> <span class="when">29 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/export-row.avif"><img src="/photos/export-row.jpg" loading="lazy" width="1320" height="550" alt="Export with a photo, its settings on the right and one bar for the project and all four views above"></picture>
-          <p>Four views in one bar, a project for every shoot, and JPEGs with full colour detail.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-8-1/">0.8.1 Release Notes</a> <span class="when">28 December 2026</span></h2>
-          <p>A fix for a freeze while photos load.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-8-0/">0.8.0 Release Notes</a> <span class="when">28 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/move-row.avif"><img src="/photos/move-row.jpg" loading="lazy" width="1320" height="550" alt="A cliff at 100% just after a move. The left half, from 0.7.0, is still blurred. The right half, from 0.8.0, is sharp"></picture>
-          <p>Open, zoom, edit and export with far less waiting. Your photos look the same.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-7-0/">0.7.0 Release Notes</a> <span class="when">28 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/projects-row.avif"><img src="/photos/projects-row.jpg" loading="lazy" width="1320" height="550" alt="Projects side by side, with a selection of photos from each shoot"></picture>
-          <p>A wall for your projects, clearer flags and stars, and edits you can take to Lightroom.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-6-0/">0.6.0 Release Notes</a> <span class="when">28 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/stacks-row.avif"><img src="/photos/stacks-row.jpg" loading="lazy" width="1320" height="550" alt="A stack marked 4 beside single photos in Library"></picture>
-          <p>Stacks for bursts, presets you can try in Grid, and a folder for each photographer.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-5-2/">0.5.2 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <p>Edits you can see while the drive is away, and fixes for two crashes.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-5-1/">0.5.1 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <p>Keys that work while you drag on macOS 27, and a fix for a hang in tall windows.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-5-0/">0.5.0 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/gradient.avif"><img src="/photos/gradient.jpg" loading="lazy" width="1320" height="550" alt="A red linear gradient mask fades from the sky towards the shore of Oldman Lake"></picture>
-          <p>Masks, Heal and Glow, and import for Lightroom Classic catalogues.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-4-0/">0.4.0 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/crop.avif"><img src="/photos/crop.jpg" loading="lazy" width="1320" height="550" alt="The shoreline of Lake McDonald runs level across the crop grid at sunrise"></picture>
-          <p>Compare up to six photos at 100%, crop freely, and find the edit behind an export.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-3-1/">0.3.1 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/orientation.avif"><img src="/photos/orientation.jpg" loading="lazy" width="1008" height="420" alt="A portrait photo stands upright between two landscapes in Library"></picture>
-          <p>RAWs that open after other apps change them, and Nikon ZR portraits the right way up.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-3-0/">0.3.0 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/profiles.avif"><img src="/photos/profiles.jpg" loading="lazy" width="960" height="400" alt="Grinnell Glacier in Colour on the left and Monochrome on the right"></picture>
-          <p>Colour and Monochrome without Lightroom, TIFFs with your edits, and a grey workspace.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-2-0/">0.2.0 Release Notes</a> <span class="when">27 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/balance.avif"><img src="/photos/balance.jpg" loading="lazy" width="600" height="250" alt="White balance set to As Shot, with Temp at 6,500 and Tint at zero"></picture>
-          <p>A new name, profiles you can see while you edit, and white balance in Kelvin.</p>
-        </li>
-        <li>
-          <h2><a href="/blog/0-1-0/">0.1.0 Release Notes</a> <span class="when">26 December 2026</span></h2>
-          <picture><source type="image/avif" srcset="/photos/flags.avif"><img src="/photos/flags.jpg" loading="lazy" width="792" height="330" alt="Golden Valley with a pick flag and five stars beside Oldman Lake with three stars"></picture>
-          <p>Import from a card, pick and edit your photos, and export JPEGs.</p>
-        </li>
-      </ol>
+      <!-- stories -->
+      <!-- /stories -->
     </section>
   </main>
 

@@ -519,3 +519,187 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .brand { font-size: 0; gap: 0 }
   header nav { gap: clamp(.5rem, 5.5vw - .7rem, 1.25rem); font-size: clamp(.8125rem, 3.9vw, .9375rem) }
 }
+
+/* Stories. One calm column for the text. Wide figures reach out on both sides, and everything starts on the same line. */
+.story { --column: 42rem; --reach: 11rem; display: grid; grid-template-columns: [page-start] minmax(var(--gutter), 1fr) [wide-start] minmax(0, var(--reach)) [text-start] min(var(--column), 100% - 2 * var(--gutter)) [text-end] minmax(0, var(--reach)) [wide-end] minmax(var(--gutter), 1fr) [page-end]; padding-top: clamp(2.5rem, 6vw, 5.5rem); color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
+.story > * { grid-column: text; min-width: 0 }
+.story > .wide { grid-column: wide }
+.story > .topic { grid-column: text-start / wide-end; display: block; margin-bottom: 1rem }
+.story h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05; max-width: 15em }
+.story .when { display: flex; flex-wrap: wrap; gap: 0 1.25rem; font-size: 1rem }
+.story .when a { margin: 0 }
+.story .when time { white-space: nowrap }
+.story .topic .line { margin-top: 1.25rem; max-width: 36rem }
+.story > :is(p, ul, ol) { margin-top: 1.25rem }
+.story > h2 { margin-top: 3rem; font-size: 1.625rem; line-height: 1.2; letter-spacing: -.02em }
+.story > h2 + p { margin-top: .75rem }
+.story > ul { list-style: disc; padding-left: 1.25rem }
+.story > ol { list-style: decimal; padding-left: 1.5rem }
+.story > :is(ul, ol) > li + li { margin-top: .5rem }
+.story li::marker { color: var(--text) }
+.story code { font: .875em/1.5 ui-monospace, Menlo, monospace; color: var(--bright); overflow-wrap: anywhere }
+.story kbd { padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); font-size: .9375em }
+.formula { font: 1rem/1.6 ui-monospace, Menlo, monospace; color: var(--bright) }
+.story > .formula { margin-block: 1.75rem; padding-left: 1.25rem; border-left: 1px solid #4a4a4a }
+.story figure { margin-block: 2.5rem 1.5rem; padding: 0; font-size: 1rem; line-height: 1.5 }
+.story figure + figure { margin-top: 2rem }
+.story figcaption { color: var(--text); margin-top: 1rem }
+.story cite { font-style: normal; display: block }
+.story aside { margin-top: 2.5rem; padding: 1.25rem 0; border-block: 1px solid var(--line); font-size: 1rem; line-height: 1.5 }
+.story aside p + p { margin-top: .75rem }
+.story aside strong:first-child { display: block }
+
+/* Before and after. Without the script the two pictures follow each other. */
+.compare > div + div { margin-top: 1rem }
+.compare div > p { margin-bottom: .5rem; color: var(--bright); font-size: .875rem }
+.pixels img { image-rendering: pixelated }
+.compare .both { --cut: 50%; position: relative; display: grid; overflow: hidden; touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none }
+.compare .both > * { grid-area: 1 / 1; margin: 0 }
+.compare .both > div:first-of-type { z-index: 1; clip-path: inset(0 calc(100% - var(--cut)) 0 0) }
+.compare .both p { position: absolute; z-index: 1; bottom: 0; left: 0; margin: 0; padding: .375rem .625rem; background: var(--ground) }
+.compare .both > div:last-of-type p { left: auto; right: 0 }
+.compare .both input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none }
+.compare .both::before { content: ""; position: absolute; z-index: 2; inset-block: 0; left: var(--cut); width: 2px; translate: -50%; background: #fff; box-shadow: 0 0 0 1px #0008 }
+.compare .both::after { content: "‹ ›"; position: absolute; z-index: 2; top: 50%; left: var(--cut); translate: -50% -50%; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: #fff; color: #000; font-size: 1.375rem; line-height: 2.5rem; text-align: center; word-spacing: -.125em; box-shadow: 0 0 0 1px #0008 }
+.compare .both:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 3px }
+
+/* Charts. Scripts/stories.py draws them from the table, which stays for screen readers. */
+.story .bars table { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.story .bars { position: relative }
+.story .times + table { margin: 0 }
+.story .times p { padding-bottom: .25rem }
+.story .times p strong { margin-left: .5rem; color: var(--text); font-weight: 400 }
+.story .times div > span:first-child:not(:last-child) { line-height: 1.5rem }
+.plot svg { display: block; width: calc(100% - var(--left) - .5rem); height: clamp(13rem, 40vw, 20rem); margin-left: var(--left); overflow: visible }
+.plot svg svg { width: 100%; height: 100%; margin: 0; overflow: visible }
+.plot line { stroke: var(--line) }
+.plot path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round }
+.plot text { fill: var(--text); font-size: .875rem; text-anchor: middle }
+.plot .y { text-anchor: end }
+.plot path.new { stroke: var(--red) }
+.plot path.old { stroke: #8a8a8a }
+.plot path.mid { stroke: #8a8a8a; stroke-dasharray: 5 4 }
+.plot circle.new { fill: var(--red) }
+.plot circle:is(.old, .mid) { fill: #8a8a8a }
+.plot .key { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: 1.25rem; color: var(--bright); font-size: .875rem }
+.plot .key:empty { display: none }
+.plot .key span::before { content: ""; display: inline-block; width: 1.25rem; margin-right: .5rem; vertical-align: .25em; border-top: 3px solid #8a8a8a }
+.plot .key .mid::before { border-top-style: dashed }
+.plot .key .new::before { border-color: var(--red) }
+.plot svg + p { margin-top: 2.25rem; padding-left: var(--left); text-align: center; font-size: .875rem }
+.story details { margin-top: 1rem; font-size: .875rem }
+.story summary { width: fit-content; padding: .5rem 0; cursor: pointer; color: var(--bright) }
+.story details table { margin-top: .25rem }
+
+/* Drawings. They are 340 units wide, and any larger their text would outgrow the text around them. */
+.story :is(.diagram, .walk, .toggle) svg[viewBox] { display: block; width: 100%; max-width: 26rem; height: auto }
+.story .wide svg[viewBox].laptop { max-width: none }
+.story svg text { fill: var(--text); font-size: 15px }
+.story svg .head { fill: var(--bright); font-weight: 600 }
+.story svg .dim { fill: #8a8a8a }
+.story svg .box { fill: #1c1c1c; stroke: #5a5a5a }
+.story svg .fill { fill: #333 }
+.story svg .wire { fill: none; stroke: #8a8a8a; stroke-width: 2 }
+.story svg .tip { fill: #a3a3a3 }
+.story svg .box.on { fill: #3a1512; stroke: var(--red) }
+.story svg .wire.on { stroke: var(--red) }
+.story svg :is(.tip, .fill).on { fill: var(--red) }
+.story svg.phone + svg.laptop[viewBox] { display: none }
+@media (min-width: 60rem) { .story svg.phone[viewBox]:has(+ svg.laptop) { display: none } .story svg.phone + svg.laptop[viewBox] { display: block } }
+
+/* Steps, and states of one thing. The script shows one at a time in the space of the largest, so nothing below moves. */
+.walk ol { counter-reset: step }
+.walk li { counter-increment: step }
+.walk li + li, .toggle > div + div { margin-top: 2rem }
+.walk li > p { position: relative; margin-top: .875rem; padding-left: 1.75rem }
+.walk li > p:last-child::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600 }
+.toggle > div > p:first-child { margin-bottom: .75rem; color: var(--bright); font-weight: 600 }
+.live .stack { display: grid }
+.live .stack > * { grid-area: 1 / 1; min-width: 0; margin: 0; align-content: start }
+.live .stack > :not(.shown) { visibility: hidden }
+.toggle.live .stack > div > p:first-child { display: none }
+.story .controls { max-width: none; margin: 0 0 1.25rem }
+.toggle .controls .bar { gap: 0 1.5rem }
+.moves { display: flex; align-items: center; gap: .5rem; margin-top: 1.25rem }
+.moves output { margin-left: .75rem; font-size: .875rem; font-variant-numeric: tabular-nums }
+.story figure button { min-height: 2.75rem; padding: 0 1.125rem; border: 0; border-radius: 3px; background: #262626; color: var(--bright); font: inherit; cursor: pointer }
+.story figure button:hover { background: #383838 }
+.story figure button:is([aria-disabled=true], :disabled) { background: none; color: #767676; cursor: default }
+.own input[type=range] { accent-color: #b8b8b8; min-height: 2.75rem }
+
+/* Code. A long line scrolls inside its box. */
+.story pre { display: block; margin: 0; padding: 1rem 1.125rem; overflow-x: auto; background: #181818; font-size: .8125rem; line-height: 1.65; white-space: pre; overflow-wrap: normal; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
+.story pre code { display: inline-block; min-width: 100%; font: inherit; overflow-wrap: normal }
+.story pre mark { display: inline-block; width: calc(100% + 2.25rem); margin: 0 -1.125rem; padding: 0 1.125rem; background: #2c2c2c; box-shadow: inset 3px 0 var(--red); color: #e4e4e4 }
+.story pre i { font-style: normal; color: #8f8f8f }
+.from { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: .5rem; font-size: .875rem }
+
+/* Bytes, each above its character. Neighbouring fields differ in their grey. */
+.dump { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.375rem, 1fr)); gap: 2px 0; margin-bottom: 1rem; font: .875rem/1.4 ui-monospace, Menlo, monospace; text-align: center }
+.dump span { padding: .375rem 0; background: #1c1c1c; color: var(--bright) }
+.dump .even { background: #2c2c2c }
+.dump .gap { background: none; color: var(--text) }
+.dump i { display: block; color: #8f8f8f; font-style: normal; font-size: .75rem }
+.dump .on { background: var(--red); color: #000 }
+.dump .on i { color: #000 }
+.live .dump span:not(.gap) { cursor: pointer }
+.live .dump .chosen { box-shadow: inset 0 -3px var(--bright) }
+.live .dump .on.chosen { box-shadow: inset 0 -3px #000 }
+.story .bytes :is(th, td) { padding: .5rem 1rem .5rem 0; text-align: left; vertical-align: top; color: var(--text) }
+.story .bytes td:nth-child(-n + 2) { font: .8125rem/1.75 ui-monospace, Menlo, monospace }
+.story .bytes td:nth-child(2) { color: var(--bright) }
+.story .bytes .on td:last-child::before { content: ""; display: inline-block; width: .625rem; height: .625rem; margin-right: .5rem; background: var(--red) }
+.live tr.chosen > * { background: #222; box-shadow: -.625rem 0 #222 }
+
+.story .table thead th { color: var(--text) }
+.story .table th { color: var(--bright) }
+.story .words :is(th, td) { padding: .5rem 1rem .5rem 0; text-align: left; vertical-align: top }
+
+.onward { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem var(--gutter); width: min(42rem, 100% - 2 * var(--gutter)); margin: var(--gap) auto 0; padding-top: 1.5rem; border-top: 1px solid var(--line) }
+.onward a { padding: 0; text-decoration: none }
+.onward .next { grid-column: 2; text-align: right }
+.onward span { display: block; font-size: .875rem }
+.onward strong { display: block; margin-top: .25rem; text-wrap: balance }
+.onward a:hover strong { text-decoration: underline 1px; text-underline-offset: .22em }
+
+/* The list of stories. The day stays beside its stories while they pass. */
+.topics { flex-wrap: wrap; gap: 0 1.5rem; margin-bottom: 1.25rem }
+.topics span { scroll-margin-top: 100vh }
+.topics small { font-size: .8125rem; font-variant-numeric: tabular-nums }
+.topics a:has(:target), .topics:not(:has(:target)) a:first-child { color: var(--bright); background: linear-gradient(var(--red) 0 0) 0 100% / 100% 4px no-repeat }
+.day { display: grid; grid-template-columns: 1fr 2.6fr; gap: 0 var(--gutter); border-top: 1px solid var(--line); padding: 1.75rem 0 2rem }
+.day h2 { position: sticky; top: 1.75rem; align-self: start; font-size: 1.25rem; line-height: 1.3; letter-spacing: -.01em }
+.day ol { display: grid; gap: 1.75rem }
+.day li { position: relative; display: grid; grid-template-columns: 10.5rem minmax(0, 1fr); gap: 0 1.5rem; align-items: start }
+.day h3 { font-size: 1.25rem; line-height: 1.3; letter-spacing: -.01em; text-wrap: balance }
+.day h3 a { text-decoration: none }
+/* The whole row opens the story. */
+.day h3 a::after { content: ""; position: absolute; inset: 0 }
+.day li:hover h3 a { text-decoration: underline 1px; text-underline-offset: .22em }
+.day li p { max-width: 38rem; margin-top: .25rem }
+.day .kind { font-size: .875rem; color: #8f8f8f }
+
+@media (max-width: 60rem) {
+  .day { grid-template-columns: minmax(0, 1fr); gap: 1.25rem }
+  .day h2 { position: static; font-size: 1rem; font-weight: 400; color: var(--text) }
+}
+@media (max-width: 40rem) {
+  .story { font-size: 1.0625rem }
+  .story .wide.compare, .story .wide:has(> :is(img, picture)) { grid-column: page }
+  .story .wide:is(.compare, :has(> :is(img, picture))) figcaption { padding: 0 var(--gutter) }
+  .story pre { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }
+  .story pre mark { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }
+  .day li { grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0 1rem }
+  .day h3 { font-size: 1.0625rem }
+  .day li p { font-size: .9375rem; line-height: 1.4 }
+  .day .kind { font-size: .8125rem }
+}
+@media (forced-colors: active) {
+  .dump span { outline: 1px solid; outline-offset: -1px }
+  .plot path, .plot line { stroke: CanvasText }
+  .plot path.new { stroke: Highlight }
+  .plot circle { fill: CanvasText }
+  .plot text { fill: CanvasText }
+  .compare .both::before, .compare .both::after { forced-color-adjust: none }
+  .times svg:not(.axis) { forced-color-adjust: none }
+}

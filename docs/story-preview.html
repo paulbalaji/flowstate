@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>flowstate link preview of a story</title>
+<!-- Scripts/link_previews.py fills in the text and the picture. "small" is the picture alone, for the list of stories. -->
+<link rel="stylesheet" href="{style}">
+<style>
+  body { width: 1200px; height: 630px; min-height: 0; overflow: hidden; display: grid; grid-template-columns: 1fr 540px; background: #0c0c0c }
+  .words { display: flex; flex-direction: column; padding: 50px 44px 46px 52px }
+  .words p { color: #b8b8b8; font-size: 30px; line-height: 1.3; letter-spacing: -.01em }
+  .words h1 { margin: 14px 0 20px -.04em; color: #f4f4f2; font-size: 72px; line-height: 1.02; max-width: none }
+  .words.long h1 { font-size: 60px }
+  .words .about { margin-top: auto; display: flex; align-items: center; justify-content: space-between; font-size: 28px }
+  .words .about img { width: 72px }
+  .picture { --ground: #161616; position: relative; overflow: hidden; background: var(--ground) }
+  .picture > img { width: 100%; height: 100%; object-fit: cover }
+  .picture > svg { display: block; width: 100%; height: 100% }
+  /* A chart or drawing is laid out as on a phone and then made as large as fits. */
+  .picture > .story { position: absolute; top: 50%; left: 50%; display: block; width: 360px; padding: 0; translate: -50% -50% }
+  .picture .story > * { margin: 0 }
+  .picture figure > :is(figcaption, details, .from), .picture .bytes table { display: none }
+  .picture .dump { grid-template-columns: repeat(8, 1fr); margin: 0 }
+  .small { grid-template-columns: 1fr; width: 960px; height: 640px }
+  .small .words { display: none }
+</style>
+<body class="{kind}">
+<div class="words {length}">
+  <p>{note}</p>
+  <h1>{title}</h1>
+  <p>{line}</p>
+  <p class="about">flowstate.rocks <img src="{mark}" alt=""></p>
+</div>
+<div class="picture">{picture}</div>
+<script>
+  const story = document.querySelector('.picture > .story')
+  if (story) {
+    const room = story.parentElement
+    story.style.scale = Math.min((room.clientWidth - 72) / story.offsetWidth, (room.clientHeight - 72) / story.offsetHeight)
+  }
+</script>

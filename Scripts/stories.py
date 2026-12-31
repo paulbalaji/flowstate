@@ -1,0 +1,446 @@
+"""Draw a story of the blog, for Scripts/website.py.
+
+A story is website/blog/SLUG/index.html, dated by the work it describes. Its writer gives a title, one line, the time, a
+topic, the release it belongs to and the text. This adds the headline, the way to the next story and whatever follows
+from the numbers in the text: charts from tables, bytes from a list of fields, the link of a piece of code. What is drawn
+stands between <!-- drawn --> comments and is drawn again each time, so change the table and run Scripts/website.py."""
+import re
+from datetime import datetime
+from html import escape, unescape
+from html.parser import HTMLParser
+from math import floor, log10
+
+import release_times
+
+HUB = "https://github.com/paulbalaji/flowstate"
+TOPICS = {"Speed": "speed", "Colour and detail": "colour", "Files and safety": "files", "Interface": "interface", "How we test": "tests"}
+LONGEST_TITLE, LONGEST_LINE, LONGEST_LABEL = 70, 110, 20
+SCRIPT = "/blog/story.js"
+# These blocks can be played with. Without the script they are pictures, lists and tables.
+PLAYS = ("compare", "walk", "toggle", "bytes")
+BLOCKS = {*PLAYS, "bars", "lines", "diagram", "code", "table", "own", "wide", "pixels", "words"}
+DRAWN = re.compile(r"\s*<!-- drawn -->.*?<!-- /drawn -->", re.S)
+FIGURE = re.compile(r'(<figure(?: class="([^"]*)")?(?: [^>]*)?>)(.*?)(</figure>)', re.S)
+CODE_LINK = re.compile(re.escape(HUB) + r"/blob/[0-9a-f]{40}/[\w./+-]+#L\d+(-L\d+)?")
+NUMBER = re.compile(r"\d{1,3}(,\d{3})+(\.\d+)?|\d+(\.\d+)?")
+REQUEST = re.compile(r"\b(fetch|importScripts|import)\s*\(|\b(XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage|indexedDB)\b|document\.cookie")
+VOID = {"img", "br", "hr", "input", "source", "meta", "link"}
+
+
+def words(html):
+    return " ".join(unescape(re.sub("<[^>]+>", "", html)).split())
+
+
+def day(time):
+    return f"{time.day} {time:%B %Y}"
+
+
+def moment(published):
+    return datetime.fromisoformat(published.replace("Z", "+00:00"))
+
+
+def attribute(tag, name, missing=""):
+    found = re.search(rf'\s{name}="([^"]*)"', tag)
+    return unescape(found[1]) if found else missing
+
+
+class Table(HTMLParser):
+    """The cells of the first table, row by row, and which rows are marked."""
+    def __init__(self, text):
+        super().__init__()
+        self.rows, self.marked, self.inside, self.done = [], [], False, False
+        self.feed(text)
+        self.rows = [[" ".join(cell.split()) for cell in row] for row in self.rows]
+
+    def handle_starttag(self, tag, attributes):
+        if self.done:
+            return
+        if tag == "tr":
+            self.rows.append([])
+            self.marked.append("on" in (dict(attributes).get("class") or "").split())
+        elif tag in ("td", "th") and self.rows:
+            self.rows[-1].append("")
+            self.inside = True
+
+    def handle_endtag(self, tag):
+        self.inside = self.inside and tag not in ("td", "th")
+        self.done = self.done or tag == "table"
+
+    def handle_data(self, data):
+        if self.inside and not self.done:
+            self.rows[-1][-1] += data
+
+
+class Marked(HTMLParser):
+    """The element with data-card, as it is written."""
+    def __init__(self, text):
+        super().__init__()
+        self.text, self.tag, self.depth, self.start, self.end, self.count = text, "", 0, None, None, 0
+        self.values = {}
+        self.lines = [0]
+        for line in text.splitlines(keepends=True):
+            self.lines.append(self.lines[-1] + len(line))
+        self.feed(text)
+
+    @property
+    def at(self):
+        line, column = self.getpos()
+        return self.lines[line - 1] + column
+
+    def handle_starttag(self, tag, attributes):
+        values = dict(attributes)
+        if "data-card" in values:
+            self.count += 1
+            if self.start is None:
+                self.tag, self.depth, self.start, self.values = tag, 1, self.at, values
+                if tag in VOID:
+                    self.end = self.at + len(self.get_starttag_text())
+                return
+        if self.end is None and tag == self.tag and tag not in VOID:
+            self.depth += 1
+
+    def handle_startendtag(self, tag, attributes):
+        if tag in VOID:
+            self.handle_starttag(tag, attributes)
+
+    def handle_endtag(self, tag):
+        if self.start is not None and self.end is None and tag == self.tag:
+            self.depth -= 1
+            if not self.depth:
+                self.end = self.text.index(">", self.at) + 1
+
+    @property
+    def html(self):
+        return self.text[self.start:self.end] if self.end else ""
+
+
+def value(text):
+    return float(text.replace(",", "")) if NUMBER.fullmatch(text) else None
+
+
+def steps(longest, most=4):
+    """Round numbers from zero, never more than fit on a phone."""
+    if longest <= 0:
+        return [0]
+    size = 10 ** floor(log10(longest))
+    step = next(step for step in (size / 10, size / 5, size / 2, size, 2 * size, 5 * size) if longest / step < most)
+    return [round(tick * step, 10) for tick in range(floor(longest / step + 1e-9) + 1)]
+
+
+def short(number):
+    return f"{number:,.10f}".rstrip("0").rstrip(".") if number % 1 else f"{number:,.0f}"
+
+
+def with_unit(text, unit):
+    return text + (unit if unit == "%" else f"\N{NO-BREAK SPACE}{unit}" if unit else "")
+
+
+def bars(tag, body):
+    """The older ones grey, the newest red. With one column the marked rows are red, or all of them."""
+    table = Table(body)
+    head, rows, marked = table.rows[0][1:], table.rows[1:], table.marked[1:]
+    unit = attribute(tag, "data-unit")
+    longest = max(value(cell) for row in rows for cell in row[1:])
+    names = head if len(head) > 1 else [""]
+    numbers = [with_unit(cell, unit) for row in rows for cell in row[1:]]
+    drawn = []
+    for row, on in zip(rows, marked):
+        change = ""
+        if len(head) == 2 and unit in ("ms", "s", "MB") and attribute(tag, "data-change") != "no":
+            scale = 1000 if unit == "s" else 1
+            change = f" <strong>{release_times.change(*(value(cell) * scale for cell in row[1:]), unit, unit == 'MB')}</strong>"
+        drawn.append(f"          <p>{escape(row[0])}{change}</p>")
+        for place, (name, cell) in enumerate(zip(names, row[1:])):
+            red = place == len(names) - 1 if len(names) > 1 or not any(marked) else on
+            label = f"<span>{escape(name)}</span>" if name else ""
+            drawn.append(f'          <div>{label}<svg class="{"new" if red else "old"}" width="{100 * value(cell) / longest:.3f}%"><rect width="100%" height="100%"/></svg><span>{escape(with_unit(cell, unit))}</span></div>')
+    ticks = steps(longest)
+    lines = []
+    for tick in ticks:
+        place = f"{100 * tick / longest:.3f}%"
+        lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{with_unit(short(tick), unit) if tick == ticks[-1] else short(tick)}</text>')
+    drawn.append(f'          <svg class="axis">{"".join(lines)}</svg>')
+    left = f"{max(map(len, names)) * .5 + .75:g}rem" if len(names) > 1 else "0rem"
+    room = f"{max(map(len, numbers)) * .5 + 1:g}rem"
+    return f'<div class="times" style="--version: {left}; --label: {room}" aria-hidden="true">\n        <div>\n' + "\n".join(drawn) + "\n        </div>\n      </div>"
+
+
+def lines(tag, body):
+    """From zero, at true distances along the bottom if those are numbers."""
+    table = Table(body)
+    head, rows = table.rows[0][1:], table.rows[1:]
+    unit, along = attribute(tag, "data-unit"), attribute(tag, "data-x")
+    longest = max(value(cell) for row in rows for cell in row[1:] if cell)
+    ticks = steps(longest * 1.02, 5)
+    top = max(longest * 1.04, ticks[-1])
+    places = [value(row[0]) for row in rows]
+    if None in places:
+        places = [100 * at / (len(rows) - 1) for at in range(len(rows))]
+        every = -(-len(rows) // 6)
+        marks = [(place, row[0]) for at, (place, row) in enumerate(zip(places, rows)) if at % every == 0]
+    else:
+        low, high = min(places), max(places)
+        marks = [(100 * (tick - low) / (high - low), short(tick)) for tick in steps(high, 5) if tick >= low]
+        if low and marks[0][0] > 12:
+            marks.insert(0, (0, rows[places.index(low)][0]))
+        places = [100 * (place - low) / (high - low) for place in places]
+    colours = ["mid", "old", "new"][-len(head):] if len(head) > 1 else ["new"]
+    drawn = []
+    for tick in ticks:
+        y = f"{100 - 100 * tick / top:.3f}%"
+        drawn.append(f'<line x2="100%" y1="{y}" y2="{y}"/><text class="y" x="0" y="{y}" dx="-.6em" dy=".35em">{with_unit(short(tick), unit) if tick == ticks[-1] else short(tick)}</text>')
+    drawn += [f'<text x="{place:.3f}%" y="100%" dy="1.6em">{escape(name)}</text>' for place, name in marks]
+    for column, colour in enumerate(colours, 1):
+        points = [(place, 100 - 100 * value(row[column]) / top) if row[column] else None for place, row in zip(places, rows)]
+        path, pen = "", "M"
+        for point in points:
+            path += f"{pen}{point[0]:.3f} {point[1]:.3f}" if point else ""
+            pen = "L" if point else "M"
+        drawn.append(f'<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="{colour}" d="{path}"/></svg>')
+        drawn += [f'<circle class="{colour}" cx="{point[0]:.3f}%" cy="{point[1]:.3f}%" r="3.5"/>' for point in points if point and len(rows) <= 25]
+    left = f"{max(len(with_unit(short(tick), unit) if tick == ticks[-1] else short(tick)) for tick in ticks) * .5 + .75:g}rem"
+    key = "".join(f'<span class="{colour}">{escape(name)}</span>' for colour, name in zip(colours, head)) if len(head) > 1 else ""
+    named = f"\n        <p>{escape(along)}</p>" if along else ""
+    return f'<div class="plot" style="--left: {left}" aria-hidden="true">\n        <p class="key">{key}</p>\n        <svg>{"".join(drawn)}</svg>{named}\n      </div>'
+
+
+def dump(tag, body):
+    """Every byte with its character. Neighbouring fields differ in their grey."""
+    table = Table(body)
+    cells, ends = [], None
+    for field, (row, on) in enumerate(zip(table.rows[1:], table.marked[1:])):
+        start = int(row[0], 0)
+        if ends is not None and start != ends:
+            cells.append('<span class="gap">…</span>')
+        found = row[1].split()
+        ends = start + len(found)
+        kind = ' class="on"' if on else ' class="even"' if field % 2 else ""
+        for byte in found:
+            sign = chr(int(byte, 16)) if 0x20 < int(byte, 16) < 0x7F else "\N{MIDDLE DOT}"
+            cells.append(f'<span data-field="{field}"{kind}>{byte}<i>{escape(sign)}</i></span>')
+    return f'<div class="dump" aria-hidden="true">{"".join(cells)}</div>'
+
+
+def source(tag, body):
+    file, places, commit = (attribute(tag, f"data-{name}") for name in ("file", "lines", "commit"))
+    if not file:
+        return ""
+    first, _, last = places.partition("-")
+    where = f"#L{first}-L{last}" if last else f"#L{first}"
+    said = f"Lines {first} to {last}" if last else f"Line {first}"
+    return f'<p class="from"><a href="{HUB}/blob/{commit}/{escape(file)}{where}">{escape(file)}</a> <span>{said}</span></p>'
+
+
+DRAW = {"bars": bars, "lines": lines, "bytes": dump, "code": source}
+
+
+def fill(body):
+    """The text of a story with everything that follows from its numbers."""
+    def draw(figure):
+        tag, names, inside, end = figure.groups("")
+        part = next((DRAW[name](tag, inside) for name in names.split() if name in DRAW), "")
+        if part:
+            inside = f"\n      <!-- drawn -->{part}<!-- /drawn -->{inside}"
+        if "lines" in names.split():
+            inside = re.sub(r"<table>.*?</table>", lambda table: f"<!-- drawn --><details><summary>The numbers</summary><!-- /drawn -->{table[0]}<!-- drawn --></details><!-- /drawn -->", inside, count=1, flags=re.S)
+        return tag + inside + end
+    return FIGURE.sub(draw, DRAWN.sub("", body)) if not list(broken(body)) else body
+
+
+def broken(body):
+    """What keeps a figure from being drawn."""
+    for tag, names, inside, _ in FIGURE.findall(DRAWN.sub("", body)):
+        kind = next((name for name in names.split() if name in DRAW), "")
+        table = Table(inside)
+        if kind in ("bars", "lines"):
+            if len(table.rows) < 2 or len({len(row) for row in table.rows}) != 1 or not 2 <= len(table.rows[0]) <= (5 if kind == "bars" else 4):
+                yield f"A figure “{kind}” needs a table with a heading and {'one to four' if kind == 'bars' else 'one to three'} columns of numbers, each row equally long"
+                continue
+            for row in table.rows[1:]:
+                for cell in row[1:]:
+                    if value(cell) is None and not (kind == "lines" and not cell):
+                        yield f"A figure “{kind}” has “{cell}” where a number belongs"
+            if any(len(name) > LONGEST_LABEL for name in table.rows[0][1:]):
+                yield f"A figure “{kind}” has a column with more than {LONGEST_LABEL} characters in its name"
+            if not attribute(tag, "data-unit"):
+                yield f"A figure “{kind}” needs data-unit"
+            if not any(value(cell) for row in table.rows[1:] for cell in row[1:]):
+                yield f"A figure “{kind}” has no number above zero"
+        if kind == "lines":
+            if len(table.rows) < 3:
+                yield "A figure “lines” needs two points"
+            if not attribute(tag, "data-x"):
+                yield "A figure “lines” needs data-x with what runs along the bottom"
+        if kind == "bytes":
+            total, ends = 0, 0
+            if len(table.rows) < 2:
+                yield "A figure “bytes” needs a row for each field"
+            for row in table.rows[1:]:
+                if len(row) != 3 or not re.fullmatch(r"0[xX][0-9A-Fa-f]+|0|[1-9]\d*", row[0]) or not re.fullmatch(r"[0-9A-Fa-f]{2}( [0-9A-Fa-f]{2})*", row[1]):
+                    yield f"A figure “bytes” needs an offset such as 0x1A4, bytes such as “32 30” and a meaning in each row, not {row}"
+                    continue
+                if int(row[0], 0) < ends:
+                    yield f"The offset {row[0]} in a figure “bytes” lies inside the field before it"
+                total, ends = total + len(row[1].split()), int(row[0], 0) + len(row[1].split())
+            if total > 128:
+                yield f"A figure “bytes” shows {total} bytes. Use at most 128"
+        if kind == "code" and re.search(r"\sdata-(file|lines|commit)=", tag):
+            if not attribute(tag, "data-file") or not re.fullmatch(r"\d+(-\d+)?", attribute(tag, "data-lines")) or not re.fullmatch("[0-9a-f]{40}", attribute(tag, "data-commit")):
+                yield "A figure “code” from our code needs data-file, data-lines such as 98-106 and data-commit with the full hash"
+
+
+def picture(body):
+    """The element that stands for the story in the list and on its link preview."""
+    return Marked(body)
+
+
+def around(story, title, line):
+    """The top of a story: topic, day, release, headline and the line below it."""
+    when = moment(story.published)
+    known = story.release_page
+    place = f', {"before" if known.published > story.published else "after"} <a href="{known.path}">{story.release}</a>' if known else ""
+    return f"""      <div class="topic">
+        <p class="when"><a href="/blog/#{TOPICS.get(story.topic, "")}">{escape(story.topic)}</a> <span><time datetime="{story.published}">{day(when)}</time>{place}</span></p>
+        <h1>{title}</h1>
+        <p class="line">{line}</p>
+      </div>"""
+
+
+def main(story):
+    """Everything inside <main>. older and newer are the stories before and after."""
+    ways = [(name, other) for name, other in (("Previous", story.older), ("Next", story.newer)) if other]
+    onward = "\n".join(f"""      <a class="{name.lower()}" href="{other.path}" rel="{'prev' if name == 'Previous' else 'next'}"><span>{name}</span> <strong>{other.name}</strong></a>""" for name, other in ways)
+    onward = f"""
+    <nav class="onward" aria-label="More stories">
+{onward}
+    </nav>""" if ways else ""
+    plays = {name for _, names, _, _ in FIGURE.findall(story.body) for name in names.split()} & set(PLAYS)
+    script = f'\n    <script src="{SCRIPT}" defer></script>' if plays else ""
+    return f"""<main>
+    <article class="story">
+{around(story, story.name, story.description)}
+      <!-- story -->
+{story.body}
+      <!-- /story -->
+    </article>{onward}{script}
+  </main>"""
+
+
+def own(main):
+    """What the writer wrote, from a new page or from one that was drawn before."""
+    found = re.search(r"<!-- story -->\n?(.*?)\n?[ ]*<!-- /story -->", main, re.S) or re.search(r"<main>\n?(.*?)\s*</main>", main, re.S)
+    return found[1] if found else ""
+
+
+def listing(stories):
+    """Every story once, newest first, by day. A topic in the address leaves only its stories, without a script."""
+    if not stories:
+        return ""
+    stories = sorted(stories, key=lambda story: story.published, reverse=True)
+    used = [(name, short, sum(story.topic == name for story in stories)) for name, short in TOPICS.items()]
+    used = [entry for entry in used if entry[2]]
+    rules = " ".join(f".stories:has(#{short}:target) :is(li:not(.{short}), .day:not(:has(.{short}))) {{ display: none }}" for _, short, _ in used)
+    links = "\n".join(f'        <a href="#{short}"><span id="{short}">{name}</span> <small>{count}</small></a>' for name, short, count in used)
+    days = {}
+    for story in stories:
+        days.setdefault(day(moment(story.published)), []).append(story)
+    parts, first = [], True
+    for name, posts in days.items():
+        rows = []
+        for story in posts:
+            rows.append(f"""          <li class="{TOPICS.get(story.topic, "")}">
+            <img src="{story.path}small.jpg" {'fetchpriority="high"' if first else 'loading="lazy"'} width="480" height="320" alt="">
+            <div>
+              <h3><a href="{story.path}">{story.name}</a></h3>
+              <p>{story.description}</p>
+              <p class="kind">{escape(story.topic)}</p>
+            </div>
+          </li>""")
+            first = False
+        parts.append(f"""      <div class="day">
+        <h2>{name}</h2>
+        <ol>
+""" + "\n".join(rows) + """
+        </ol>
+      </div>""")
+    return f"""      <style>{rules}</style>
+      <nav class="topics" aria-label="Topics">
+        <a href="#all"><span id="all">All</span> <small>{len(stories)}</small></a>
+{links}
+      </nav>
+""" + "\n".join(parts) + "\n"
+
+
+def problems(story, releases):
+    """What is wrong with one story, apart from what every page has to keep to."""
+    place, body = story.path, DRAWN.sub("", story.body)
+    for name, given in (("title", story.name), ("description, the line below the headline", story.description), ("topic", story.topic), ("release", story.release)):
+        if not given:
+            yield f"{place} has no {name}"
+    if len(unescape(story.name)) > LONGEST_TITLE:
+        yield f"The title of {place} has {len(unescape(story.name))} characters. Use at most {LONGEST_TITLE}"
+    if len(unescape(story.description)) > LONGEST_LINE:
+        yield f"The line of {place} has {len(unescape(story.description))} characters. Use at most {LONGEST_LINE}"
+    if story.topic and story.topic not in TOPICS:
+        yield f"{place} has the topic “{story.topic}”. Use one of {', '.join(TOPICS)}"
+    for name, given in (("published_time", story.published), ("modified_time, when it went online,", story.updated)):
+        if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", given):
+            yield f"{place} needs article:{name} such as 2026-12-27T06:05:00Z"
+            return
+    known = {release.version: release for release in releases}
+    if story.release not in known:
+        yield f"{place} belongs to {story.release or 'no release'}, which has no release notes"
+    else:
+        earlier = [release for release in releases if release.published < story.published]
+        later = [release for release in releases if release.published > story.published]
+        near = {max(earlier, key=lambda release: release.published).version} if earlier else set()
+        near |= {min(later, key=lambda release: release.published).version} if later else set()
+        if story.release not in near:
+            yield f"{place} belongs to {story.release}, but at {story.published} it lies next to {' and '.join(sorted(near))}"
+    figures = FIGURE.findall(body)
+    if not figures:
+        yield f"{place} needs at least one figure"
+    if body.count("<figure") != len(figures):
+        yield f"{place} has a figure inside another one, or its class isn’t the first thing in the tag"
+    for problem in broken(body):
+        yield f"{place}: {problem}"
+    for tag, names, inside, _ in figures:
+        for name in set(names.split()) - BLOCKS:
+            yield f"{place} has a figure “{name}”, which isn’t a building block. Use “own” for something of your own"
+        if "<figcaption>" not in inside:
+            yield f"{place} has a figure “{names}” without a caption"
+        children = re.findall(r"<div>\s*<p>(.*?)</p>", inside, re.S)
+        if "compare" in names.split() and (len(children) != 2 or inside.count("<img") != 2 or len(set(re.findall(r' width="(\d+)" height="(\d+)"', inside))) != 1):
+            yield f"{place}: A figure “compare” needs two <div>, each with a label in <p> and a picture of the same size"
+        if "toggle" in names.split() and not 2 <= len(children) <= 4:
+            yield f"{place}: A figure “toggle” needs two to four <div>, each starting with its name in <p>"
+        if {"compare", "toggle"} & set(names.split()) and any(len(words(child)) > LONGEST_LABEL for child in children):
+            yield f"{place}: A label in a figure “{names}” has more than {LONGEST_LABEL} characters"
+        if "walk" in names.split() and not 2 <= len(re.findall(r"<li\b", inside)) <= 8:
+            yield f"{place}: A figure “walk” needs two to eight steps"
+    marked = picture(story.body)
+    drawing = story.file.with_name("preview.svg").is_file()
+    if marked.count + drawing != 1:
+        yield f"{place} needs one picture for the list and the link preview. Put data-card on one element or draw preview.svg"
+    elif marked.count and marked.tag not in ("img", "svg", "figure"):
+        yield f"{place} has data-card on <{marked.tag}>. Put it on an <img>, an <svg> or a <figure>"
+    for heading in re.findall(r"<h[13456]\b|<(?:header|footer|main|section)\b", body):
+        yield f"{place} uses {heading}>. Inside a story only <h2> works as a heading"
+    for image in re.findall(r"<img\b[^>]*>", body):
+        if not re.search(r'\salt="[^"]+"', image) or not re.search(r' width="\d*[02468]" height="\d*[02468]"', image):
+            yield f"{place} needs a description in alt and an even width and height on {image}"
+    for svg in re.findall(r"<svg\b[^>]*>", body):
+        if "aria-label=" not in svg and "aria-hidden=" not in svg:
+            yield f"{place} needs an aria-label on {svg}"
+        if "viewBox=" not in svg:
+            yield f"{place} needs a viewBox on {svg}"
+    for note in re.findall(r"<aside\b.*?</aside>", body, re.S):
+        if not words(note).startswith("Since then") or not re.search(r"\d+\.\d+\.\d+|\d{1,2} [A-Z][a-z]+ \d{4}", note):
+            yield f"{place} has an aside that doesn’t start with “Since then” or names no version or date"
+    ids = re.findall(r'<figure[^>]* id="([\w-]+)"', body)
+    for style in re.findall(r"<style>(.*?)</style>", body, re.S):
+        plain = re.sub(r"/\*.*?\*/|@(?:media|supports|container)[^{]*\{|@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", style, flags=re.S)
+        for rule in re.findall(r"([^{}]+)\{", plain):
+            for selector in re.split(r",(?![^(]*\))", rule):
+                if selector.strip() and not any(re.match(rf"#{name}(?![\w-])", selector.strip()) for name in ids):
+                    yield f"{place} has the style “{selector.strip()}”, which could change the rest of the page. Start it with the id of its figure"

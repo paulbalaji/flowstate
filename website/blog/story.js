@@ -1,0 +1,115 @@
+// Makes the figures of a story playable. They are readable without this file: pictures in a row, lists and tables.
+// Scripts/website.py adds it to the pages that need it.
+const make = (tag, values = {}, ...inside) => {
+  const element = Object.assign(document.createElement(tag), values)
+  element.append(...inside)
+  return element
+}
+const labelOf = part => part.querySelector('p').textContent.trim()
+
+// Before and after. A slider holds the position for keys and screen readers, the pointer works anywhere on the picture.
+for (const figure of document.querySelectorAll('.compare')) {
+  const parts = [...figure.querySelectorAll(':scope > div')]
+  if (parts.length !== 2) continue
+  const [before, after] = parts.map(labelOf)
+  const slider = make('input', { type: 'range', min: 0, max: 100, step: 2, value: 50 })
+  slider.setAttribute('aria-label', `How much of “${before}” shows over “${after}”`)
+  const both = make('div', { className: 'both' })
+  figure.prepend(both)
+  both.append(slider, ...parts)
+  const show = share => {
+    slider.value = share
+    slider.setAttribute('aria-valuetext', `${Math.round(share)}% ${before}`)
+    both.style.setProperty('--cut', `${share}%`)
+  }
+  const follow = event => {
+    const box = both.getBoundingClientRect()
+    show(Math.min(100, Math.max(0, 100 * (event.clientX - box.left) / box.width)))
+  }
+  slider.addEventListener('input', () => show(+slider.value))
+  both.addEventListener('pointerdown', event => {
+    if (event.button) return
+    both.setPointerCapture(event.pointerId)
+    // A finger may be about to scroll. It moves the line once it goes sideways.
+    if (event.pointerType !== 'touch') follow(event)
+    slider.focus({ preventScroll: true, focusVisible: false })
+  })
+  both.addEventListener('pointermove', event => both.hasPointerCapture(event.pointerId) && follow(event))
+  both.addEventListener('click', follow)
+  both.addEventListener('dragstart', event => event.preventDefault())
+  show(50)
+}
+
+// Puts parts on top of each other and returns a function that shows one of them.
+function stack(figure, holder, parts) {
+  holder.classList.add('stack')
+  figure.classList.add('live')
+  return chosen => parts.forEach((part, at) => part.classList.toggle('shown', at === chosen))
+}
+
+for (const figure of document.querySelectorAll('.walk')) {
+  const list = figure.querySelector('ol'), steps = [...list.children]
+  const show = stack(figure, list, steps)
+  const back = make('button', { type: 'button', textContent: 'Back' }), next = make('button', { type: 'button', textContent: 'Next' })
+  const place = make('output')
+  const moves = make('div', { className: 'moves' }, back, next, place)
+  let at = 0
+  const go = to => {
+    at = Math.min(steps.length - 1, Math.max(0, to))
+    show(at)
+    place.textContent = `${at + 1} of ${steps.length}`
+    // Not disabled, or the button would lose the focus at either end.
+    back.setAttribute('aria-disabled', at === 0)
+    next.setAttribute('aria-disabled', at === steps.length - 1)
+  }
+  back.addEventListener('click', () => go(at - 1))
+  next.addEventListener('click', () => go(at + 1))
+  moves.addEventListener('keydown', event => {
+    const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: steps.length - 1 }[event.key]
+    if (to === undefined) return
+    event.preventDefault()
+    go(to)
+  })
+  list.setAttribute('aria-live', 'polite')
+  list.after(moves)
+  go(0)
+}
+
+document.querySelectorAll('.toggle').forEach((figure, number) => {
+  const parts = [...figure.querySelectorAll(':scope > div')]
+  const holder = make('div')
+  parts[0].before(holder)
+  holder.append(...parts)
+  const show = stack(figure, holder, parts)
+  const bar = make('fieldset', { className: 'bar' }, make('legend', { textContent: 'Show' }))
+  parts.forEach((part, at) => {
+    const input = make('input', { type: 'radio', name: `toggle-${number}`, checked: !at })
+    input.addEventListener('change', () => show(at))
+    bar.append(make('label', {}, input, labelOf(part)))
+  })
+  holder.before(make('div', { className: 'controls' }, bar))
+  show(0)
+})
+
+// A byte and its row belong together. Pointing shows it, a click keeps it.
+for (const figure of document.querySelectorAll('.bytes')) {
+  const cells = [...figure.querySelectorAll('.dump [data-field]')], rows = [...figure.querySelectorAll('tbody tr')]
+  figure.classList.add('live')
+  let kept = -1
+  const show = field => {
+    for (const cell of cells) cell.classList.toggle('chosen', +cell.dataset.field === field)
+    rows.forEach((row, at) => row.classList.toggle('chosen', at === field))
+  }
+  const fieldAt = target => {
+    const cell = target.closest('[data-field]')
+    return cell ? +cell.dataset.field : rows.indexOf(target.closest('tbody tr'))
+  }
+  figure.addEventListener('pointerover', event => { const field = fieldAt(event.target); show(field < 0 ? kept : field) })
+  figure.addEventListener('pointerleave', () => show(kept))
+  figure.addEventListener('click', event => {
+    const field = fieldAt(event.target)
+    if (field < 0) return
+    kept = kept === field ? -1 : field
+    show(kept)
+  })
+}
