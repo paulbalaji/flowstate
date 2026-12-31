@@ -84,6 +84,8 @@ Add checks a JPEG’s main image at one eighth size before asking ImageIO for th
 Grid saves a finished 640 px JPEG at quality 0.94 when edits settle. Quick pictures and offline stand-ins never replace it.
 Incomplete masks have no saved key, so missing brush strokes in one project cannot affect a healthy copy. A saved JPEG needs an end marker.
 With the original connected, Grid can decode a RAW afresh or reopen its editable 2,048 px frame. The saved frame rounds samples to 13 bits before compression, so even with the same edits its thumbnail JPEG can differ from a fresh render. Both kinds of extra preview share the smaller of 5 GB and 10% of free space in Application Support. Each write removes the oldest extras first if necessary.
+When a RAW frame displaces other RAW frames, leave up to 2% free so a batch needn't scan the directory for every frame.
+Keep the reserve at 0.1% for small Grid tiles. Original thumbnails and Loupe pictures are outside this limit.
 
 ## Masks
 

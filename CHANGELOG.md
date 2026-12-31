@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Sharpened RAW photos settle faster as you pan at 100% or 200%.
+- Save RAW previews faster when the preview cache is full.
+- Export JPEGs faster below 100% quality, especially with a file size limit.
+- Pan faster at **100%** after straightening a photo.
 - Full-size RAW exports start writing sooner and Develop maps colours faster.
 - Full-size RAW exports with colour, exposure and sharpening adjustments use less memory. Sharpened exports also finish sooner.
 - Exporting two RAWs as JPEGs uses less memory.
