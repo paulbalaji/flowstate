@@ -2930,6 +2930,7 @@ final class Library {
             }
             async let copying: Void = transfer()
             let admit: @MainActor @Sendable (Int, ImportBatch.Original) async -> Bool = { [self] i, item in
+                if !reviewing { await PhotoBudget.rowDuringEdit() }
                 if Task.isCancelled { return false }
                 let file = item.source
                 do {
@@ -3134,6 +3135,7 @@ final class Library {
                     checkCopies()
                 }
                 let photo = item.photo
+                await PhotoBudget.afterEdits()
                 let release = await worker.startPhoto(photo, .preview)
                 defer { release() }
                 guard photoAtPath(photo)?.digest == photo.digest else { return }

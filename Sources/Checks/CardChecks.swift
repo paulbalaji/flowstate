@@ -170,6 +170,22 @@ extension Checks {
         print("PASS copying a damaged RAW again names it again")
     }
 
+    /// New rows and RAW checks give way to a held slider, and the checks also to the second after it.
+    private static func waitsForEdits(_ engine: Imaging) async throws {
+        let clock = ContinuousClock()
+        PhotoBudget.drag(engine, held: true)
+        defer { PhotoBudget.drag(engine, held: false) }
+        let row = await clock.measure { await PhotoBudget.rowDuringEdit() }
+        async let check = clock.measure { await PhotoBudget.afterEdits() }
+        try await Task.sleep(for: .milliseconds(300))
+        PhotoBudget.drag(engine, held: false)
+        let next = await clock.measure { await PhotoBudget.rowDuringEdit() }, wait = await check
+        guard row > .milliseconds(900), next < .milliseconds(500), wait > .milliseconds(1200) else {
+            throw Failure("FAIL a drag during Copy: rows after \(row) and \(next), a check after \(wait)")
+        }
+        print("PASS rows and RAW checks give way to a drag")
+    }
+
     static func cardChecks() async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
@@ -213,6 +229,7 @@ extension Checks {
         let engine = Imaging(previews: try Project.fixture(at: root.appending(path: "Library")).previews)
         try await cardAgain(root, engine: engine, jpeg: bytesA)
         try await damagedAgain(root, engine: engine)
+        try await waitsForEdits(engine)
         try await copyChecks(root, engine: engine, jpeg: bytesA)
         let one = try await ImportBatch(engine: engine, destination: alex, photographer: "Alex", library: [])
         guard let photo = try await one.add(a) else { throw Failure("First card skipped.") }

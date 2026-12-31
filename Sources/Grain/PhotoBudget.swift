@@ -81,13 +81,30 @@ package struct PhotoBudget {
     // A held slider or brush can go quiet between draws. A second
     // reader must wait a full second after the last edit or release.
     private var editing = Set<ObjectIdentifier>()
-    private var idleAfter = DispatchTime.now()
+    private var idleAfter = DispatchTime.now(), released = DispatchTime.now()
 
     package static func drag(_ viewer: Imaging, held: Bool) {
         shared.withLock {
             let id = ObjectIdentifier(viewer)
             if held { $0.editing.insert(id) }
-            else if $0.editing.remove(id) != nil { $0.idleAfter = .now() + .seconds(1) }
+            else if $0.editing.remove(id) != nil {
+                $0.released = .now()
+                $0.idleAfter = .now() + .seconds(1)
+            }
+        }
+    }
+
+    /// A new row redraws the window, so while a slider is held only one gets through each second.
+    package static func rowDuringEdit() async {
+        let latest = DispatchTime.now() + .seconds(1)
+        while shared.withLock({ !$0.editing.isEmpty }), .now() < latest, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    /// For work that nobody waits for. Even one start a second can be felt in a drag, so it waits
+    /// until a second after the last one. Looking at photos doesn’t hold it up.
+    package static func afterEdits() async {
+        while shared.withLock({ !$0.editing.isEmpty || $0.released + .seconds(1) > .now() }), !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 
