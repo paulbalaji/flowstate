@@ -66,13 +66,13 @@
 <h2 id="how-much-time-fits-in-five-bits">How much time fits in five bits?</h2>
 <p>On FAT32 and exFAT memory cards the basic timestamp packs the date and time into 32 bits. Seven go to the year since 1980, four to the month, five to the day, five to the hour and six to the minute. That leaves five for seconds. We can only count to 31, so the field stores seconds divided by two.</p>
 <figure class="table words">
-<table>
+<table class="tall">
 <thead><tr><td></td><th>FAT32</th><th>exFAT</th></tr></thead>
 <tbody>
-<tr><th>Last&nbsp;written</th><td>date and time, 2&nbsp;s</td><td>date and time, 2&nbsp;s, plus one byte of 10&nbsp;ms steps, 0 to 199</td></tr>
-<tr><th>Created</th><td>2&nbsp;s, plus one byte of <a href="https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times">10&nbsp;ms steps</a></td><td>the same as last written</td></tr>
-<tr><th>Last read</th><td>date only</td><td>date and time, 2&nbsp;s</td></tr>
-<tr><th>Time zone</th><td>none</td><td>one byte per time, in quarter hours</td></tr>
+<tr><th>Last&nbsp;written</th><td data-head="FAT32">date and time, 2&nbsp;s</td><td data-head="exFAT">date and time, 2&nbsp;s, plus one byte of 10&nbsp;ms steps, 0 to 199</td></tr>
+<tr><th>Created</th><td data-head="FAT32">2&nbsp;s, plus one byte of <a href="https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times">10&nbsp;ms steps</a></td><td data-head="exFAT">the same as last written</td></tr>
+<tr><th>Last read</th><td data-head="FAT32">date only</td><td data-head="exFAT">date and time, 2&nbsp;s</td></tr>
+<tr><th>Time zone</th><td data-head="FAT32">none</td><td data-head="exFAT">one byte per time, in quarter hours</td></tr>
 </tbody>
 </table>
 <figcaption>The time fields of a directory entry, from Microsoft’s <a href="https://www.scs.stanford.edu/~zyedidia/docs/_other/fat.pdf#page=23">FAT32</a> and <a href="https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification">exFAT</a> specifications. In exFAT the extra bytes are called <code>Create10ms<wbr>Increment</code> and <code>Last<wbr>Modified10ms<wbr>Increment</code>.</figcaption>
