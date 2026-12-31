@@ -112,7 +112,6 @@ case "$action" in
     screenshots)
         compile Screenshots
         cp Resources/wordmark.svg "$bin/"
-cp -R Zig/films "$app/Contents/Resources/"
         "$bin/Screenshots" "$@"
         exit ;;
     render) tool RenderPairs "$@"; exit ;;
@@ -126,6 +125,7 @@ esac
 app=.build/flowstate.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Resources/wordmark.svg Resources/howe-ridge.jpg LICENSE docs/jpegli-LICENSE.txt docs/opencv-LICENSE.txt docs/rawtoaces-LICENSE.txt "$app/Contents/Resources/"
+cp -R Zig/films "$app/Contents/Resources/"
 cp .build/flowstate.icns "$app/Contents/Resources/flowstate.icns"
 xcrun swiftc -target arm64-apple-macosx14.0 "$1" "$bin/libFlowstateMac.a" "$engine" "$preview" \
     -Xlinker -dead_strip -Xlinker -S "${libraries[@]}" -framework AppKit \

@@ -23,6 +23,10 @@ import Grain
             throw Failure("The app has no \(name)")
         }
     }
+    for name in ["SPEKTRAFILM_LICENSE.txt", "CREDITS.txt", "CHANGELOG.txt"] {
+        guard let file = bundle.url(forResource: name, withExtension: nil, subdirectory: "films"),
+              try !Data(contentsOf: file).isEmpty else { throw Failure("Missing film notice \(name)") }
+    }
     let signature = Process()
     signature.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
     signature.arguments = ["--verify", "--strict", app.path]
