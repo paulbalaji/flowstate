@@ -8,12 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **Copy** shows camera previews sooner so you can rate more photos while it works. You can export, import again or quit while flowstate checks the RAW pixels, and dragging a slider pauses the checks. If a RAW can’t be read, the report names it and the photo keeps its rating.
+- **Copy** finishes sooner because RAWs start with their camera preview. On a 48 GB Mac, 100 RAWs took about 5 seconds instead of 11. flowstate then reads the RAWs themselves, so the last full preview arrives later, after about 21 seconds instead of 11. You can rate, edit, export or import again in the meantime. If you quit, open another project or disconnect the drive, reading goes on when you’re back. If a RAW can’t be read, the report names it, its thumbnail keeps a warning and the photo keeps its rating.
 - Develop opens a RAW sooner when it has no saved preview. It checks the original while preparing the photo.
 
 ### Fixed
 
-- When yesterday’s photos are still on the card but their drive isn’t connected, **Import** marks them **Offline** and leaves them unticked. Before, copying the card again added them to the project a second time.
+- When yesterday’s photos are still on the card but their drive isn’t connected, **Import** marks them **Offline** and leaves them unticked. Before, copying the card again added them to the project a second time. If the camera leaves out its serial number, Import compares the contents first, so another photo with the same name and time keeps its tick.
 - Copying a card again no longer adds a second entry for a RAW or JPEG that the project already has on a connected drive, even if the other file of the pair has changed or is missing there.
 
 ## [0.15.0] - 2026-12-31
