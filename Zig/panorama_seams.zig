@@ -1,9 +1,11 @@
 //! Evens the light between overlapping photos and decides which photo each
 //! place in a panorama comes from.
+//! Ported from opencv modules/stitching/src/seam_finders.cpp e4f78fbcf1a773fbed69e14500e8b734963eb585
 const std = @import("std");
 const panorama = @import("panorama.zig");
 const align_ = @import("panorama_align.zig");
 const perspective = @import("perspective.zig");
+const max_flow = @import("max_flow.zig");
 const strips = @import("develop.zig").strips;
 const Allocator = std.mem.Allocator;
 const Source = panorama.Source;
@@ -13,6 +15,10 @@ const RGB = panorama.RGB;
 pub const nobody = 255;
 
 fn number(n: anytype) f64 {
+    return @floatFromInt(n);
+}
+
+fn float(n: anytype) f32 {
     return @floatFromInt(n);
 }
 
@@ -26,13 +32,13 @@ fn mean(v: RGB) f64 {
     return @reduce(.Add, v) / 3;
 }
 
-fn bilinear(s: *const Source, x: f64, y: f64) RGB {
+fn bilinear(pixels: []const RGB, width: usize, x: f64, y: f64) RGB {
     const u: usize = @intFromFloat(x);
     const v: usize = @intFromFloat(y);
     const fx: RGB = @splat(@floatCast(x - number(u)));
     const fy: RGB = @splat(@floatCast(y - number(v)));
-    const p = s.small[v * s.width + u ..];
-    const q = s.small[(v + 1) * s.width + u ..];
+    const p = pixels[v * width + u ..];
+    const q = pixels[(v + 1) * width + u ..];
     const above = p[0] + (p[1] - p[0]) * fx;
     const below = q[0] + (q[1] - q[0]) * fx;
     return above + (below - above) * fy;
@@ -66,7 +72,7 @@ pub fn light(arena: Allocator, sources: []Source) !f64 {
                 const v = q[1] / q[2];
                 if (!(u >= 0 and v >= 0 and u < number(b.width - 1) and v < number(b.height - 1))) continue;
                 const p = a.small[y * a.width + x];
-                const o = bilinear(b, u, v);
+                const o = bilinear(b.small, b.width, u, v);
                 if (@reduce(.Max, @max(p, o)) >= 0.96 or @min(mean(p), mean(o)) <= 0.004) continue;
                 try samples.append(arena, .{ .i = i, .j = j, .spread = radius(number(x), number(y), a) - radius(u, v, b), .target = @log(mean(o) * seed[j] / (mean(p) * seed[i])) });
             }
@@ -98,39 +104,533 @@ pub fn light(arena: Allocator, sources: []Source) !f64 {
     return std.math.clamp(fit[n], 0, 1.2);
 }
 
-const Claim = struct {
-    sources: []const Source,
-    canvas: Canvas,
-    out: []u8,
+/// One photo rolled out on the panorama's canvas, with its light evened.
+pub const Layer = struct {
+    left: usize,
+    top: usize,
+    width: usize,
+    height: usize,
+    /// Linear camera values.
+    pixels: []RGB,
+    /// 0 outside the photo, 1 too near its edge for a soft cut, 2 inside.
+    cover: []u8,
+    /// A channel is at the top of its range, so the light was at least this.
+    blown: []bool,
 
-    // The photo whose edge is farthest away.
+    fn at(self: *const Layer, x: usize, y: usize) ?usize {
+        if (x < self.left or y < self.top or x >= self.left + self.width or y >= self.top + self.height) return null;
+        return (y - self.top) * self.width + x - self.left;
+    }
+};
+
+/// Codes above this can be cut off. Averages of a cut off edge lie below 1.
+pub const full = 0.96;
+
+const Roll = struct {
+    source: *const Source,
+    shade: f64,
+    /// Half the size of the source's own picture, like the canvas.
+    half: []const RGB,
+    cols: usize,
+    lines: usize,
+    canvas: Canvas,
+    neutral: RGB,
+    layer: *Layer,
+
     fn rows(self: @This(), first: usize, end: usize) void {
-        var views: [panorama.most]perspective.Matrix = undefined;
-        for (self.sources, views[0..self.sources.len]) |*s, *v| v.* = s.view(s.width, s.height);
-        for (first..end) |y| for (0..self.canvas.width) |x| {
-            const ray = self.canvas.ray(number(x), number(y));
-            var best: f64 = -1e-9;
-            var owner: u8 = nobody;
-            for (self.sources, views[0..self.sources.len], 0..) |*s, *view, i| {
-                const q = align_.times(view.*, ray);
-                if (q[2] <= 0) continue;
-                const u = q[0] / q[2] / (number(s.width) - 1);
-                const v = q[1] / q[2] / (number(s.height) - 1);
-                const inside = @min(u, 1 - u, v, 1 - v);
-                if (inside > best) {
-                    best = inside;
-                    owner = @intCast(i);
-                }
-            }
-            self.out[y * self.canvas.width + x] = owner;
+        const view = self.source.view(self.cols, self.lines);
+        const right = number(self.cols - 1);
+        const bottom = number(self.lines - 1);
+        const corner = 1 / ((right * right + bottom * bottom) / 4);
+        for (first..end) |y| for (0..self.layer.width) |x| {
+            const i = y * self.layer.width + x;
+            self.layer.cover[i] = 0;
+            self.layer.blown[i] = false;
+            self.layer.pixels[i] = @splat(0);
+            const q = align_.times(view, self.canvas.ray(number(self.layer.left + x), number(self.layer.top + y)));
+            if (q[2] <= 0) continue;
+            const u = q[0] / q[2];
+            const v = q[1] / q[2];
+            const inside = @min(u, right - u, v, bottom - v);
+            if (inside < -0.5) continue;
+            self.layer.cover[i] = if (inside < 1.5) 1 else 2;
+            const cu = std.math.clamp(u, 0, right - 1e-6);
+            const cv = std.math.clamp(v, 0, bottom - 1e-6);
+            const r = ((u - right / 2) * (u - right / 2) + (v - bottom / 2) * (v - bottom / 2)) * corner;
+            const gain: f32 = @floatCast(self.source.gain * @exp(self.shade * r));
+            const code = bilinear(self.half, self.cols, cu, cv);
+            self.layer.blown[i] = @reduce(.Max, code) > full;
+            self.layer.pixels[i] = panorama.recovered(code, self.neutral) * @as(RGB, @splat(gain));
         };
     }
 };
 
-pub fn owners(arena: Allocator, sources: []const Source, canvas: Canvas) ![]u8 {
-    const out = try arena.alloc(u8, canvas.width * canvas.height);
-    strips(Claim{ .sources = sources, .canvas = canvas, .out = out }, canvas.height, @min(48, canvas.height), Claim.rows);
-    return out;
+pub fn roll(arena: Allocator, sources: []const Source, shade: f64, neutral: RGB, canvas: Canvas) ![]Layer {
+    const layers = try arena.alloc(Layer, sources.len);
+    for (layers, sources) |*layer, *s| {
+        const cols = s.width / 2;
+        const lines = s.height / 2;
+        const half = try arena.alloc(RGB, cols * lines);
+        for (0..lines) |y| for (0..cols) |x| {
+            const k = 2 * y * s.width + 2 * x;
+            half[y * cols + x] = (s.small[k] + s.small[k + 1] + s.small[k + s.width] + s.small[k + s.width + 1]) * @as(RGB, @splat(0.25));
+        };
+        const box = canvas.bounds(s);
+        layer.* = .{ .left = box[0], .top = box[1], .width = box[2] - box[0], .height = box[3] - box[1], .pixels = undefined, .cover = undefined, .blown = undefined };
+        layer.pixels = try arena.alloc(RGB, layer.width * layer.height);
+        layer.cover = try arena.alloc(u8, layer.width * layer.height);
+        layer.blown = try arena.alloc(bool, layer.width * layer.height);
+        const job = Roll{ .source = s, .shade = shade, .half = half, .cols = cols, .lines = lines, .canvas = canvas, .neutral = neutral, .layer = layer };
+        strips(job, layer.height, @min(48, layer.height), Roll.rows);
+    }
+    return layers;
+}
+
+const Shared = struct {
+    left: usize,
+    top: usize,
+    right: usize,
+    bottom: usize,
+
+    fn of(a: *const Layer, b: *const Layer) ?Shared {
+        const s = Shared{
+            .left = @max(a.left, b.left),
+            .top = @max(a.top, b.top),
+            .right = @min(a.left + a.width, b.left + b.width),
+            .bottom = @min(a.top + a.height, b.top + b.height),
+        };
+        return if (s.left + 4 > s.right or s.top + 4 > s.bottom) null else s;
+    }
+};
+
+/// Colours that change slowly across a photo, at the corners of a grid of
+/// canvas pixels.
+pub const Field = struct {
+    pub const step = 8;
+    left: usize,
+    top: usize,
+    cols: usize,
+    lines: usize,
+    values: []RGB,
+
+    fn over(allocator: Allocator, layer: *const Layer) !Field {
+        const cols = (layer.width + step - 1) / step + 1;
+        const lines = (layer.height + step - 1) / step + 1;
+        const self = Field{ .left = layer.left, .top = layer.top, .cols = cols, .lines = lines, .values = try allocator.alloc(RGB, cols * lines) };
+        @memset(self.values, @splat(0));
+        return self;
+    }
+
+    pub fn at(self: *const Field, x: f64, y: f64) RGB {
+        const u = std.math.clamp((x - number(self.left)) / step, 0, number(self.cols - 1) - 1e-6);
+        const v = std.math.clamp((y - number(self.top)) / step, 0, number(self.lines - 1) - 1e-6);
+        return bilinear(self.values, self.cols, u, v);
+    }
+};
+
+/// What a photo needs besides its gain and falloff.
+pub const Light = struct {
+    /// Natural logarithm of a gain.
+    gain: Field,
+    /// The same for what is estimated in blown out places.
+    fill: Field,
+};
+
+// Something known about a value, or about the difference between two.
+const Tie = struct { a: usize, b: ?usize = null, target: RGB, trust: f32, weight: f32 };
+
+// The smoothest grids that agree with what is known. `robust` is how far a tie
+// may be off before it counts as an exception, or 0 to keep all of them.
+fn settle(arena: Allocator, grids: []const Field, x: []RGB, ties: []Tie, smooth: f32, calm: f32, robust: f32) !void {
+    const r = try arena.alloc(RGB, x.len);
+    const p = try arena.alloc(RGB, x.len);
+    const q = try arena.alloc(RGB, x.len);
+    const z = try arena.alloc(RGB, x.len);
+    const diagonal = try arena.alloc(f32, x.len);
+    const System = struct {
+        grids: []const Field,
+        ties: []const Tie,
+        smooth: RGB,
+        calm: RGB,
+
+        fn apply(self: @This(), in: []const RGB, out: []RGB) void {
+            for (out, in) |*o, v| o.* = v * self.calm;
+            var start: usize = 0;
+            for (self.grids) |g| {
+                const u = in[start..][0..g.values.len];
+                const o = out[start..][0..g.values.len];
+                start += g.values.len;
+                for (0..g.lines) |j| for (0..g.cols) |i| {
+                    const k = j * g.cols + i;
+                    if (i + 1 < g.cols) {
+                        const d = (u[k] - u[k + 1]) * self.smooth;
+                        o[k] += d;
+                        o[k + 1] -= d;
+                    }
+                    if (j + 1 < g.lines) {
+                        const d = (u[k] - u[k + g.cols]) * self.smooth;
+                        o[k] += d;
+                        o[k + g.cols] -= d;
+                    }
+                };
+            }
+            for (self.ties) |t| {
+                const other: RGB = if (t.b) |b| in[b] else @splat(0);
+                const d = (in[t.a] - other) * @as(RGB, @splat(t.weight));
+                out[t.a] += d;
+                if (t.b) |b| out[b] -= d;
+            }
+        }
+
+        fn scalar(a: []const RGB, b: []const RGB) RGB {
+            var sum: @Vector(3, f64) = @splat(0);
+            for (a, b) |u, v| sum += @as(@Vector(3, f64), u * v);
+            return @floatCast(sum);
+        }
+    };
+    const system = System{ .grids = grids, .ties = ties, .smooth = @splat(smooth), .calm = @splat(calm) };
+    for (ties) |*t| t.weight = t.trust;
+    for (0..if (robust > 0) 4 else 1) |_| {
+        @memset(diagonal, calm + 4 * smooth);
+        system.apply(x, q);
+        for (r, q) |*v, o| v.* = -o;
+        for (ties) |t| {
+            const push = t.target * @as(RGB, @splat(t.weight));
+            r[t.a] += push;
+            diagonal[t.a] += t.weight;
+            if (t.b) |b| {
+                r[b] -= push;
+                diagonal[b] += t.weight;
+            }
+        }
+        for (z, r, diagonal) |*v, d, k| v.* = d / @as(RGB, @splat(k));
+        @memcpy(p, z);
+        var rz = System.scalar(r, z);
+        const start = rz;
+        const tiny: RGB = @splat(1e-20);
+        for (0..200) |_| {
+            if (@reduce(.And, rz <= @max(tiny, start * @as(RGB, @splat(1e-7))))) break;
+            system.apply(p, q);
+            const alpha = rz / @max(tiny, System.scalar(p, q));
+            for (x, p) |*v, d| v.* += alpha * d;
+            for (r, q) |*v, d| v.* -= alpha * d;
+            for (z, r, diagonal) |*v, d, k| v.* = d / @as(RGB, @splat(k));
+            const next = System.scalar(r, z);
+            const beta = next / @max(tiny, rz);
+            for (p, z) |*v, d| v.* = d + beta * v.*;
+            rz = next;
+        }
+        for (ties) |*t| {
+            const other: RGB = if (t.b) |b| x[b] else @splat(0);
+            const gap = x[t.a] - other - t.target;
+            t.weight = t.trust / (1 + @reduce(.Add, gap * gap) / 3 / @max(1e-12, robust * robust));
+        }
+    }
+}
+
+/// Light that still differs where photos overlap, such as haze, flare or a
+/// cloud that moved on, is spread over both photos instead of ending at the
+/// cut. Every photo gets the smoothest gains that agree with its neighbours.
+/// Then blown out places continue the light around them.
+pub fn even(keep: Allocator, arena: Allocator, layers: []Layer) ![]Light {
+    const step = Field.step;
+    const lights = try keep.alloc(Light, layers.len);
+    const grids = try arena.alloc(Field, layers.len);
+    const starts = try arena.alloc(usize, layers.len);
+    var count: usize = 0;
+    for (lights, grids, starts, layers) |*l, *g, *start, *layer| {
+        l.* = .{ .gain = try .over(keep, layer), .fill = try .over(keep, layer) };
+        g.* = l.gain;
+        start.* = count;
+        count += g.values.len;
+    }
+    var ties: std.ArrayList(Tie) = .empty;
+    for (layers, 0..) |*b, j| for (layers[0..j], 0..) |*a, i| {
+        const box = Shared.of(a, b) orelse continue;
+        // The grids of two photos don't line up, so a tie goes to the nearest
+        // corner of each. A window as wide as two cells makes that harmless.
+        var cy = box.top;
+        while (cy < box.bottom) : (cy += step) {
+            var cx = box.left;
+            while (cx < box.right) : (cx += step) {
+                var sum_a: RGB = @splat(0);
+                var sum_b: RGB = @splat(0);
+                var spread: f32 = 0;
+                var middle: f32 = 0;
+                var total: f32 = 0;
+                for (@max(box.top, cy -| step)..@min(box.bottom, cy + step + 1)) |y| for (@max(box.left, cx -| step)..@min(box.right, cx + step + 1)) |x| {
+                    const k = a.at(x, y).?;
+                    const m = b.at(x, y).?;
+                    if (a.cover[k] < 2 or b.cover[m] < 2 or a.blown[k] or b.blown[m]) continue;
+                    const p = a.pixels[k];
+                    const q = b.pixels[m];
+                    if (@reduce(.Min, @min(p, q)) <= 1e-4) continue;
+                    const w = (1 - @abs(float(x) - float(cx)) / (step + 1)) * (1 - @abs(float(y) - float(cy)) / (step + 1));
+                    const ratio = @log(@reduce(.Add, p) / @reduce(.Add, q));
+                    sum_a += p * @as(RGB, @splat(w));
+                    sum_b += q * @as(RGB, @splat(w));
+                    spread += w * ratio * ratio;
+                    middle += w * ratio;
+                    total += w;
+                };
+                if (total < 12) continue;
+                middle /= total;
+                // Something that moved makes the pixels of a cell disagree.
+                const noise = @max(0, spread / total - middle * middle);
+                try ties.append(arena, .{
+                    .a = starts[i] + nearest(&grids[i], cx, cy),
+                    .b = starts[j] + nearest(&grids[j], cx, cy),
+                    .target = @log(sum_b / sum_a),
+                    .trust = 1 / (1 + noise / (0.06 * 0.06)),
+                    .weight = 1,
+                });
+            }
+        }
+    };
+    const x = try arena.alloc(RGB, count);
+    @memset(x, @splat(0));
+    if (ties.items.len > 0) try settle(arena, grids, x, ties.items, 2, 2e-3, 0.05);
+    for (lights, starts) |*l, start| @memcpy(l.gain.values, x[start..][0..l.gain.values.len]);
+    for (layers, lights) |*layer, *l| {
+        for (0..layer.height) |y| for (0..layer.width) |c| {
+            layer.pixels[y * layer.width + c] *= @exp(l.gain.at(number(layer.left + c), number(layer.top + y)));
+        };
+    }
+    for (layers, lights, 0..) |*layer, *l, i| try fill(arena, layers, layer, i, &l.fill);
+    return lights;
+}
+
+fn nearest(grid: *const Field, x: usize, y: usize) usize {
+    return (y - grid.top + Field.step / 2) / Field.step * grid.cols + (x - grid.left + Field.step / 2) / Field.step;
+}
+
+// Another photo may show what is blown out in this one. Its light fades into
+// what this photo makes of the place further away. As a gain, it leaves the
+// detail of the channels that aren't cut off alone.
+fn fill(arena: Allocator, layers: []const Layer, layer: *const Layer, index: usize, out: *Field) !void {
+    const sums = try arena.alloc([2]RGB, out.values.len);
+    const counts = try arena.alloc(f32, out.values.len);
+    @memset(sums, @splat(@splat(0)));
+    @memset(counts, 0);
+    for (0..layer.height) |y| for (0..layer.width) |c| {
+        const k = y * layer.width + c;
+        if (!layer.blown[k]) continue;
+        const node = nearest(out, layer.left + c, layer.top + y);
+        for (layers, 0..) |*other, j| {
+            if (j == index) continue;
+            const m = other.at(layer.left + c, layer.top + y) orelse continue;
+            if (other.cover[m] < 2 or other.blown[m]) continue;
+            sums[node][0] += other.pixels[m];
+            sums[node][1] += layer.pixels[k];
+            counts[node] += 1;
+        }
+    };
+    var ties: std.ArrayList(Tie) = .empty;
+    for (sums, counts, 0..) |s, n, node| {
+        if (n > 0) try ties.append(arena, .{ .a = node, .target = @log(@max(s[0], @as(RGB, @splat(1e-6))) / s[1]), .trust = 0.05 * n, .weight = 1 });
+    }
+    if (ties.items.len > 0) try settle(arena, &.{out.*}, out.values, ties.items, 2, 0.02, 0);
+}
+
+// What a viewer sees of a linear value, 0 to 255.
+fn shown(v: RGB) RGB {
+    return @sqrt(std.math.clamp(v, @as(RGB, @splat(0)), @as(RGB, @splat(1)))) * @as(RGB, @splat(255));
+}
+
+fn distance(a: RGB, b: RGB) f32 {
+    const d = a - b;
+    return @sqrt(@reduce(.Add, d * d));
+}
+
+// Splits what two photos share along the cheapest cut. It prefers edges and
+// places where both look alike. A photo that is blown out there gives way.
+fn split(scratch: Allocator, a: *const Layer, b: *const Layer, mine: []u8, yours: []u8) !void {
+    const box = Shared.of(a, b) orelse return;
+    // Room around the overlap ties the cut to where each photo stands alone.
+    const gap = 5;
+    const left = @as(isize, @intCast(box.left)) - gap;
+    const top = @as(isize, @intCast(box.top)) - gap;
+    const w = box.right - box.left + 2 * gap;
+    const h = box.bottom - box.top + 2 * gap;
+    const Side = struct { pixels: []RGB, across: []f32, down: []f32, held: []bool, blown: []bool };
+    var sides: [2]Side = undefined;
+    for (&sides, [_]*const Layer{ a, b }, [_][]const u8{ mine, yours }) |*side, layer, held| {
+        side.* = .{ .pixels = try scratch.alloc(RGB, w * h), .across = try scratch.alloc(f32, w * h), .down = try scratch.alloc(f32, w * h), .held = try scratch.alloc(bool, w * h), .blown = try scratch.alloc(bool, w * h) };
+        for (0..h) |y| for (0..w) |x| {
+            const i = y * w + x;
+            side.pixels[i] = @splat(0);
+            side.across[i] = 0;
+            side.down[i] = 0;
+            side.held[i] = false;
+            side.blown[i] = false;
+            const u = left + @as(isize, @intCast(x));
+            const v = top + @as(isize, @intCast(y));
+            if (u < 0 or v < 0) continue;
+            const k = layer.at(@intCast(u), @intCast(v)) orelse continue;
+            side.pixels[i] = shown(layer.pixels[k]);
+            side.held[i] = held[k] != 0;
+            side.blown[i] = layer.blown[k];
+        };
+        for (1..h - 1) |y| for (1..w - 1) |x| {
+            const i = y * w + x;
+            const p = side.pixels;
+            const two: RGB = @splat(2);
+            const zero: RGB = @splat(0);
+            side.across[i] = distance(p[i - w + 1] + two * p[i + 1] + p[i + w + 1] - p[i - w - 1] - two * p[i - 1] - p[i + w - 1], zero);
+            side.down[i] = distance(p[i + w - 1] + two * p[i + w] + p[i + w + 1] - p[i - w - 1] - two * p[i - w] - p[i - w + 1], zero);
+        };
+    }
+    const one = &sides[0];
+    const two = &sides[1];
+    var graph = try max_flow.Graph.init(scratch, w * h, 2 * w * h);
+    const difference = try scratch.alloc(f32, w * h);
+    for (difference, one.pixels, two.pixels) |*d, p, q| d.* = distance(p, q);
+    for (0..h) |y| for (0..w) |x| {
+        const i = y * w + x;
+        var tie: f32 = 0;
+        if (one.held[i] and !two.held[i]) tie = 1e4;
+        if (two.held[i] and !one.held[i]) tie = -1e4;
+        if (one.held[i] and two.held[i] and one.blown[i] != two.blown[i]) tie = if (one.blown[i]) -3 else 3;
+        graph.tie(i, tie);
+        const both = one.held[i] and two.held[i];
+        for ([_]usize{ i + 1, i + w }, [_]bool{ x + 1 < w, y + 1 < h }, 0..) |k, inside, axis| {
+            if (!inside) continue;
+            const slopes = if (axis == 0) [_][]const f32{ one.across, two.across } else [_][]const f32{ one.down, two.down };
+            const slope = slopes[0][i] + slopes[0][k] + slopes[1][i] + slopes[1][k] + 1;
+            var price = (difference[i] + difference[k]) / slope + 1;
+            if (!both or !one.held[k] or !two.held[k]) price += 1000;
+            graph.connect(i, k, price);
+        }
+    };
+    try graph.cut();
+    for (box.top..box.bottom) |y| for (box.left..box.right) |x| {
+        const k = a.at(x, y).?;
+        const m = b.at(x, y).?;
+        if (mine[k] == 0 or yours[m] == 0) continue;
+        const i = (y - box.top + gap) * w + x - box.left + gap;
+        if (graph.first(i)) yours[m] = 0 else mine[k] = 0;
+    };
+}
+
+// Spreads (`grow`) or shrinks a mask by `reach` pixels in both directions.
+fn stretch(mask: []bool, spare: []bool, w: usize, h: usize, reach: usize, grow: bool) void {
+    for ([_]usize{ 1, w }, [_]usize{ w, h }, [_]usize{ h, w }, [_]usize{ w, 1 }) |next, length, count, across| {
+        for (0..count) |line| {
+            const start = line * across;
+            var since: usize = reach + 1;
+            // Outside the picture nothing is set.
+            if (!grow) since = 0;
+            for (0..length + reach) |i| {
+                if (i < length and mask[start + i * next] == grow) since = 0 else since += 1;
+                const hit = since <= 2 * reach;
+                if (i >= reach) spare[start + (i - reach) * next] = if (grow) hit else !(hit or i >= length);
+            }
+        }
+        @memcpy(mask, spare);
+    }
+}
+
+// People and cars can stand in two places. Gives a region where two photos
+// disagree to one of them, so that nobody is cut in half.
+fn whole(scratch: Allocator, a: *const Layer, b: *const Layer, owner: [2]u8, labels: []u8, width: usize, scale: f64) !void {
+    const box = Shared.of(a, b) orelse return;
+    const w = box.right - box.left;
+    const h = box.bottom - box.top;
+    const mask = try scratch.alloc(bool, w * h);
+    const spare = try scratch.alloc(bool, w * h);
+    const both = try scratch.alloc(bool, w * h);
+    var shared: usize = 0;
+    for (0..h) |y| for (0..w) |x| {
+        const i = y * w + x;
+        both[i] = a.cover[a.at(box.left + x, box.top + y).?] == 2 and b.cover[b.at(box.left + x, box.top + y).?] == 2;
+        shared += @intFromBool(both[i]);
+        mask[i] = false;
+        if (!both[i] or x == 0 or y == 0 or x + 1 == w or y + 1 == h) continue;
+        var sum: RGB = @splat(0);
+        for (0..3) |v| for (0..3) |u| {
+            const weight: f32 = ([_]f32{ 0.25, 0.5, 0.25 })[u] * ([_]f32{ 0.25, 0.5, 0.25 })[v];
+            const p = shown(a.pixels[a.at(box.left + x + u - 1, box.top + y + v - 1).?]);
+            const q = shown(b.pixels[b.at(box.left + x + u - 1, box.top + y + v - 1).?]);
+            sum += (p - q) * @as(RGB, @splat(weight));
+        };
+        mask[i] = @reduce(.Max, @abs(sum)) > 26;
+    };
+    stretch(mask, spare, w, h, @max(2, @as(usize, @intFromFloat(scale * 0.025))), true);
+    for (mask, both) |*m, v| m.* = m.* and v;
+    // Something that moved over an even background leaves two regions with
+    // nothing to see in between. Close the gap.
+    const closed = try scratch.dupe(bool, mask);
+    const span = @min(25, @as(usize, @intFromFloat(scale * 0.045)));
+    stretch(closed, spare, w, h, span, true);
+    stretch(closed, spare, w, h, span, false);
+    for (mask, closed, both) |*m, c, v| m.* = (m.* or c) and v;
+
+    const visited = try scratch.alloc(bool, w * h);
+    @memset(visited, false);
+    var stack: std.ArrayList(u32) = .empty;
+    var region: std.ArrayList(u32) = .empty;
+    for (0..w * h) |start| {
+        if (!mask[start] or visited[start]) continue;
+        region.clearRetainingCapacity();
+        try stack.append(scratch, @intCast(start));
+        visited[start] = true;
+        while (stack.pop()) |i| {
+            try region.append(scratch, i);
+            const x = i % w;
+            const y = i / w;
+            for ([_]bool{ x > 0, x + 1 < w, y > 0, y + 1 < h }, [_]i64{ -1, 1, -@as(i64, @intCast(w)), @intCast(w) }) |inside, offset| {
+                if (!inside) continue;
+                const k: usize = @intCast(@as(i64, i) + offset);
+                if (!mask[k] or visited[k]) continue;
+                visited[k] = true;
+                try stack.append(scratch, @intCast(k));
+            }
+        }
+        // A disagreement over much of the overlap comes from a camera that
+        // moved. Moving the cut to the photo's edge would only make it worse.
+        if (region.items.len < 6 or region.items.len * 2 > shared) continue;
+        var votes = [2]usize{ 0, 0 };
+        for (region.items) |i| {
+            const label = labels[(box.top + i / w) * width + box.left + i % w];
+            for (owner, &votes) |o, *v| v.* += @intFromBool(label == o);
+        }
+        if (votes[0] == 0 or votes[1] == 0) continue;
+        const winner = owner[if (votes[0] >= votes[1]) 0 else 1];
+        for (region.items) |i| {
+            const label = &labels[(box.top + i / w) * width + box.left + i % w];
+            if (label.* == owner[0] or label.* == owner[1]) label.* = winner;
+        }
+    }
+}
+
+pub fn owners(arena: Allocator, layers: []const Layer, canvas: Canvas, cancelled: panorama.Cancelled) ![]u8 {
+    const labels = try arena.alloc(u8, canvas.width * canvas.height);
+    @memset(labels, nobody);
+    const held = try arena.alloc([]u8, layers.len);
+    for (layers, held) |*layer, *mine| {
+        mine.* = try arena.alloc(u8, layer.cover.len);
+        for (mine.*, layer.cover) |*m, c| m.* = @intFromBool(c == 2);
+    }
+    var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer scratch.deinit();
+    for (0..layers.len) |j| for (0..j) |i| {
+        if (cancelled) |f| if (f()) return error.Cancelled;
+        defer _ = scratch.reset(.retain_capacity);
+        try split(scratch.allocator(), &layers[i], &layers[j], held[i], held[j]);
+    };
+    // The outermost pixels only count where no other photo reaches.
+    for ([_]bool{ false, true }) |cut| for (layers, held, 0..) |*layer, mine, i| {
+        for (0..layer.height) |y| for (0..layer.width) |x| {
+            const k = y * layer.width + x;
+            if (if (cut) mine[k] != 0 else layer.cover[k] != 0) labels[(layer.top + y) * canvas.width + layer.left + x] = @intCast(i);
+        };
+    };
+    for (0..layers.len) |j| for (0..j) |i| {
+        if (cancelled) |f| if (f()) return error.Cancelled;
+        defer _ = scratch.reset(.retain_capacity);
+        try whole(scratch.allocator(), &layers[i], &layers[j], .{ @intCast(i), @intCast(j) }, labels, canvas.width, canvas.scale);
+    };
+    return labels;
 }
 
 /// The largest rectangle that some photo covers everywhere: left, top, right, bottom.
