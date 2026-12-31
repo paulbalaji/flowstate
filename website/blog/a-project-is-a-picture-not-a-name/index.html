@@ -130,7 +130,7 @@
       #mosaic [hidden] { display: none }
       @media (min-width: 85rem) {
         #mosaic .mosaic-pair { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter); align-items: start }
-        #mosaic dl { grid-template-columns: minmax(0, 6rem) minmax(0, 1fr); margin-top: var(--step); padding-top: 0; border-top: 0 }
+        #mosaic dl { grid-template-columns: minmax(0, 6rem) minmax(0, 1fr); margin-top: calc(var(--step) + (1cap - 1lh) / 2); padding-top: 0; border-top: 0 }
       }
     </style>
     <div hidden>
