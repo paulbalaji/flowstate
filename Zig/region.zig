@@ -262,9 +262,12 @@ pub const Original = union(enum) {
     pub fn floor(self: Original, size: Size, s: d.Settings) !f32 {
         if (@min(size[0], size[1]) < 2) return 0;
         // Pack the 32 x 32 pairs of diagonals in the same order as export.
-        var grid = try (Rect{ .width = 64, .height = 64 }).picture(size);
+        // On a tiny original the grid would be larger than the picture.
+        const sparse = @max(size[0], size[1]) >= 64;
+        const area = if (sparse) Rect{ .width = 64, .height = 64 } else Rect{ .width = size[0], .height = size[1] };
+        var grid = try area.picture(size);
         defer allocator.free(grid.pixels);
-        try self.read(&grid, true);
+        try self.read(&grid, sparse);
         try d.applyRange(&grid, s, allocator, null, .calibration, .calibration, .grading);
         return noise.noiseFloor(&grid);
     }
@@ -1010,11 +1013,8 @@ test "live sections follow a crop, a turn and Transform with every control that 
     for ([_]d.Settings{
         .{},
         .{ .masks = &mask },
-        .{ .masks = &spatial },
-        .{ .masks = &mask, .turns = 1, .sharpen = 35 },
         .{ .contrast = 30, .saturation = -20 },
         .{ .crop = .{ 0.1, 0.12, 0.9, 0.88 }, .straighten = 4 },
-        .{ .crop = .{ 0.1, 0.12, 0.9, 0.88 }, .straighten = 4, .contrast = 40, .texture = 30, .sharpen = 60 },
         .{ .turns = 1, .crop_ratio = 0.8, .lens_amount = -40, .vignette = -35 },
         .{ .vertical = 45, .horizontal = -30, .rotation = 6 },
         .{ .turns = 3, .scale = 50, .distortion = 60, .sharpen = 20 },
@@ -1031,6 +1031,28 @@ test "live sections follow a crop, a turn and Transform with every control that 
             var seconds: f64 = undefined;
             const drawn = preview.sg_preview_render(live, &options, &seconds) orelse return error.Metal;
             for (patch, 0..) |pixel, i| for (pixel, drawn[i]) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
+        }
+    }
+    // Local texture and masks change the global sample for sharpening.
+    // Check the section against the export when it needs the full scene.
+    for ([_]d.Settings{
+        .{ .masks = &spatial },
+        .{ .masks = &mask, .turns = 1, .sharpen = 35 },
+        .{ .crop = .{ 0.1, 0.12, 0.9, 0.88 }, .straighten = 4, .contrast = 40, .texture = 30, .sharpen = 60 },
+    }) |edits| {
+        const plan = try geometry.Plan.init(w, h, edits);
+        const full = try std.testing.allocator.alloc(Pixel, plan.width * plan.height);
+        defer std.testing.allocator.free(full);
+        for ([_]f64{ 0, 0.7 }) |ev| {
+            const options = raw.Settings{ .develop = &edits, .exposure_ev = ev };
+            var seconds: f64 = undefined;
+            try std.testing.expect(!preview.sg_preview_local(&edits) and preview.sg_preview_render(live, &options, &seconds) == null);
+            try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, plan.width, plan.height, &options));
+            try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, patch.ptr, null, null));
+            for (patch, 0..) |pixel, i| {
+                const expected = full[(rect.y + i / rect.width) * plan.width + rect.x + i % rect.width];
+                for (pixel, expected) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 257);
+            }
         }
     }
     // These need the whole photo. Never guess them from a section.
