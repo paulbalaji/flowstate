@@ -1261,7 +1261,7 @@ package actor ImportBatch {
         }
         guard start < items.endIndex else { return }
         let remaining = items[start...]
-        guard destination != nil, engine.memory >= 16 << 30,
+        guard destination != nil,
               remaining.contains(where: { Imaging.raw.contains($0.url.pathExtension.lowercased()) }),
               remaining.allSatisfy({ item in
                   let ext = item.url.pathExtension.lowercased()

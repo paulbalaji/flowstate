@@ -128,8 +128,10 @@ package enum ImportedPhotos {
         return found
     }
 
-    /// The start of a camera file has the maker’s notes and the camera’s picture. Two files of one size that agree there are
-    /// one photo, so nobody waits for the whole card while the original is at hand.
+    /// Whether a card file with the name, size and second of an unchanged original is the same photo. Its first megabyte
+    /// has the camera’s notes and picture, or image data, which differ even within a burst. So it proves which photo this
+    /// is, without a wait for the whole card. It doesn’t prove that the rest of the card file is undamaged, but then the
+    /// good one is in the project. Scripts/test_first_megabyte.py checks this on real photos.
     private static func sameStart(_ file: URL, _ original: URL) async -> Bool {
         func start(_ url: URL) async -> Data? {
             try? await PhotoBudget.reading(url) {

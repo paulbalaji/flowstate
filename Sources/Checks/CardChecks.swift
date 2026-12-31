@@ -223,7 +223,8 @@ extension Checks {
         let photo = Photo(url: here, digest: try Imaging.digest(here), width: 900, height: 600, camera: "Test Camera", lens: "",
                           capture: "2026:04:20 05:12:09", settings: "", correctable: false)
         let receipts = try [here: (stamp: FileStamp(here)!, hash: photo.digest)]
-        for (what, change, expected) in [("the same photo", nil, true), ("another photo of the same size", jpeg.count + 9, false)] as [(String, Int?, Bool)] {
+        for (what, change, expected) in [("the same photo", nil, true), ("another photo of the same size", jpeg.count + 9, false),
+                                         ("a file damaged on the card", whole.count - 9, true)] as [(String, Int?, Bool)] {
             var bytes = whole
             if let change { bytes[change] = 1 }
             try bytes.write(to: card)
