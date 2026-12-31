@@ -131,12 +131,13 @@ struct Hairline: View {
 struct Figures: View {
     private var words: AttributedString
 
-    init(_ sentence: String, heavy numbers: [Range<String.Index>], size: CGFloat = Style.body) {
+    /// `quiet` numbers keep the colour of the words, for a place beside a photo.
+    init(_ sentence: String, heavy numbers: [Range<String.Index>], size: CGFloat = Style.body, quiet: Bool = false) {
         words = AttributedString(sentence)
         for number in numbers {
             guard let place = Range(number, in: words) else { continue }
             words[place].font = .figures(size, weight: .semibold)
-            words[place].foregroundColor = .active
+            if !quiet { words[place].foregroundColor = .active }
         }
     }
 

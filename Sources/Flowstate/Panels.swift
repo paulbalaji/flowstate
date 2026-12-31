@@ -206,7 +206,9 @@ struct Inspector: View {
             Button { open.wrappedValue.toggle() } label: {
                 HStack(spacing: 0) {
                     ForEach(shot, id: \.self) { part in
-                        Text(part).lineLimit(1).allowsTightening(true).font(.figures(Style.body))
+                        // The number in 8.8 mm, ƒ/1.8, 1/640 s or ISO 125.
+                        Figures(part, heavy: part.range(of: #"\d[\d./]*"#, options: .regularExpression).map { [$0] } ?? [], quiet: true)
+                            .lineLimit(1).allowsTightening(true).font(.figures(Style.body))
                         Spacer(minLength: 4)
                     }
                     DisclosureMark(open: open.wrappedValue)

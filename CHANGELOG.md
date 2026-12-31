@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A view without photos says how many it looked through, such as **0 of 12 photos are rejected** or **0 of 12 photos match “harbour”**, and names the filters.
 - The first window shows the flowstate mark and name above **New Project…**.
 - On the project wall, a short line leads to **Current**.
+- Under the histogram, focal length, aperture, shutter and ISO are easier to tell from their units.
 
 ## [0.15.0] - 2026-12-31
 
