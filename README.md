@@ -63,7 +63,7 @@ On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This ste
 
 ### Other RAW notes
 
-RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet.
+RAW photos follow the orientation recorded in the file, including reflections. DNGs that require a different pixel scale can’t open yet. Large uncompressed, tiled linear DNGs need enough memory to edit and export the full picture.
 
 If a Leica Q3 file has lost its ISO, flowstate estimates sensitivity from noise in the image and flags the missing ISO under **Profile**. On the Leica Q3 and Ricoh GR III, colour noise reduction changes more gradually as Auto ISO rises. At high ISO, shadows can change as you drag a slider. When you let go, Fit updates to show more of the detail you’ll see in the export. Colour and noise can differ from Lightroom.
 

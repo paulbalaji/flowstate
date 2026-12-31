@@ -1,15 +1,16 @@
-# Panorama preview experiment
+# Panorama experiment
 
-This command stitches a row or grid of overlapping, upright RGB proofs. It runs separately from the app and never edits the inputs. Each proof must be at most 1024 pixels on its long edge. Supply 2 to 32 photos and a new PNG path.
-
-On Apple silicon with the macOS SDK, use the project's Zig 0.17.1 toolchain and a Python environment with opencv-python-headless 5.1.0.95 and NumPy. From the checkout root run
+Run from the checkout root on Apple silicon with the macOS SDK, the project's Zig 0.17.1 and ExifTool on PATH. The Python probe uses NumPy, opencv-python-headless 5.1.0.95 and rawpy 0.27.1. The checks also use tifffile. Use a new destination on a local volume that supports hard links.
 
 ```sh
 bash Experiments/Panorama/build.sh
 python3 Experiments/Panorama/checks.py
-python3 Experiments/Panorama/stitch.py result.png proofs/*.jpg
+python3 Experiments/Panorama/merge.py result.dng originals/*.ARW
+python3 Experiments/Panorama/stitch.py proof.png proofs/*.jpg
 ```
 
-OpenCV estimates camera rotations and focal lengths from SIFT correspondences, then fits a spherical canvas. The script rejects disconnected selections and measures brightness differences in overlaps. Long verticals guide levelling. A coarse graph cut chooses one source per pixel, then nearby differences vote as a group. Zig bounds the preview and streams 128 rows at a time to Metal. Transparent pixels are outside the coverage.
+Supply 2 to 32 overlapping photographs taken from one position, in a row or a grid. The DNG command takes three-colour mosaic RAWs from the same camera, up to 50 MP each. It writes one rectangular crop at the source sampling scale, up to 320 MP. Allow six bytes per input pixel for scratch space plus six per output pixel and tile padding. Interrupt to cancel. The PNG command takes upright rendered proofs up to 1024 pixels on the long side and retains the uncropped outline. Rendered highlights cannot give the same exposure estimates as RAWs.
 
-Use still subjects photographed from one position. Inspect lines and motion in the overlaps. A subject can still appear twice if it moves beyond the overlap. There is no parallax correction, automatic crop, RAW processing or full-size merge here.
+SIFT correspondences and bundle adjustment set a spherical projection. Long verticals help level it. Shutter, ISO and aperture seed a shared fit of exposure and radial shading in linear light. A graph cut routes seams, then nearby differences vote for one source. Each 256 × 256 tile uses the same camera fit and ownership map. Zig streams one frame at a time through Metal and writes the tiles into a temporary sibling. Only a completed result acquires the destination name.
+
+The RAW command keeps demosaiced camera channels and the first capture's white balance. It reserves highlight headroom with BaselineExposure. The matrices are the project's measured Sony, Canon or general sensor averages. This is an estimate, with no camera-specific profile matching, HDR merging, lens distortion or parallax correction. Check joins at 100%, especially near objects, large movements and exposures with clipped channels. Merging runs outside the app. Reopening and exporting still need memory for the picture.

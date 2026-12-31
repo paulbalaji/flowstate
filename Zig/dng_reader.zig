@@ -166,7 +166,14 @@ const Geometry = struct {
     fn read(raw: Ifd, estimated: *bool) !Geometry {
         const width = try value(raw, 256, null);
         const height = try value(raw, 257, null);
-        if (width < 2 or height < 2 or width > 65535 or height > 65535 or width * height > 100_000_000) return error.InvalidDimensions;
+        if (width < 2 or height < 2 or width > 65535 or height > 65535 or width * height > 320_000_000) return error.InvalidDimensions;
+        // Permit larger linear tiles only if the file itself accounts for
+        // every RGB16 sample. Never raise the expansion limit on compressed data.
+        if (width * height > 100_000_000 and
+            (raw.data.len / 6 < width * height or raw.find(324) == null or
+                try value(raw, 259, 1) != 1 or try value(raw, 262, null) != 34892 or
+                try value(raw, 277, 1) != 3 or !try raw.matches(258, &.{ 16, 16, 16 })))
+            return error.InvalidDimensions;
         var area = [4]usize{ 0, 0, height, width };
         if (raw.find(50829) != null) {
             const rect = integers(raw, 50829, 4) catch [4]usize{ 0, 0, 0, 0 };
@@ -603,8 +610,14 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
     const black = try Black(3).levelsFor(raw, g, if (table == null) limit - 1 else 65535, limit - 1);
     defer black.deinit();
     const camera = try allocator.alloc(Camera, g.width * g.height);
-    defer allocator.free(camera);
+    errdefer allocator.free(camera);
     try unpack(raw, g, bits, 3, @ptrCast(camera));
+    // Identity calibration and no crop or lens warp: unpack already
+    // produced the final plane. Avoid a second panorama-sized allocation.
+    if (bits == 16 and table == null and g.cols == g.width and g.rows == g.height and
+        raw.find(50714) == null and raw.find(50715) == null and raw.find(50716) == null and
+        raw.find(51008) == null and raw.find(51009) == null and raw.find(51022) == null and
+        std.mem.eql(f64, &black.span, &.{ 65535, 65535, 65535 })) return camera;
     try rgbCorrections(raw, 51008, g, camera);
     const active = camera[0 .. g.w * g.h];
     for (0..g.h) |y| {
@@ -615,7 +628,9 @@ fn rgbFrame(raw: Ifd, g: Geometry) ![]Camera {
         };
     }
     try rgbCorrections(raw, 51009, g, active);
-    return crop(raw, g, active);
+    const result = try crop(raw, g, active);
+    allocator.free(camera);
+    return result;
 }
 
 // DNG 1.7.1 p. 99. Every CFA site shares one sample plane. Linear RGB

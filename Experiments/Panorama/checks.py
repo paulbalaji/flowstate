@@ -1,8 +1,12 @@
 """Small, deterministic pixel regressions. Run with python3 checks.py."""
 
+import subprocess
+import tempfile
 import cv2 as cv
 import numpy as np
 from overlap import gains, owners, radius2
+from merge import exposure as seed
+import stitch
 
 
 def exposure():
@@ -18,7 +22,15 @@ def exposure():
         np.repeat(np.float32((0.14 * 2**e) * radial)[:, :, None], 3, axis=2)
         for e in (-1, 0, 1)
     ]
-    g, b = gains(views, poses, np.array([2.0, 1.0, 0.5]))
+    initial = seed(
+        [
+            {"ExposureTime": 1 / 200, "ISO": 100, "FNumber": 4},
+            {"ExposureTime": 1 / 100, "ISO": 100, "FNumber": 4},
+            {"ExposureTime": 1 / 100, "ISO": 800, "FNumber": 8},
+        ]
+    )
+    assert np.allclose(initial, [2.0, 1.0, 0.5])
+    g, b = gains(views, poses, initial)
     print("linear gains", g, "corner correction", b)
     assert abs(b - 0.48) < 0.02 and np.max(abs(np.log2(g / [2.0, 1.0, 0.5]))) < 0.02
 
@@ -63,7 +75,46 @@ def movement():
         assert np.unique(region).size == 1 and region[0] < 2
 
 
+def tiles():
+    # Exercise partial edge tiles, colour order and both sides of a
+    # seam in the same tile. TIFF parsing is independent of the writer.
+    import tifffile
+
+    w, h = 640, 384
+    k = np.float32([[620, 0, w / 2], [0, 620, h / 2], [0, 0, 1]])
+    poses = [
+        (k, cv.Rodrigues(np.array([0.0, t, 0.0]))[0].astype("f")) for t in [-0.29, 0.29]
+    ]
+    colours = np.uint16([[6000, 8000, 12000], [12000, 8000, 6000]])
+    linear = [np.broadcast_to(c / np.float32(65535), (h, w, 3)).copy() for c in colours]
+    with tempfile.TemporaryFile() as src, tempfile.TemporaryFile() as dst:
+        src.seek(stitch.prefix)
+        for c in colours:
+            src.write(np.broadcast_to(c, (h, w, 3)).copy())
+        labels, width, height = stitch.layout(
+            src,
+            linear,
+            620.0,
+            poses,
+            (-492, 780, 984, 384),
+            [(w, h)] * 2,
+            np.ones(2),
+            3,
+        )
+        assert np.unique(labels).size == 2 and width % 256 and height % 256
+        subprocess.run([stitch.exe], stdin=src, stdout=dst, check=True, timeout=15)
+        dst.seek(0)
+        with tifffile.TiffFile(dst, name="panorama.dng") as t:
+            page = t.pages[0]
+            assert (
+                page.is_tiled and page.photometric == 34892 and page.bitspersample == 16
+            )
+            assert np.array_equal(page.asarray(), colours[labels])
+        print("all tiles", width, height)
+
+
 if __name__ == "__main__":
     cv.setNumThreads(2)
     exposure()
     movement()
+    tiles()

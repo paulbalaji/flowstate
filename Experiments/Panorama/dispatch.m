@@ -1,14 +1,16 @@
 #import <Metal/Metal.h>
 
-@interface Pano : NSObject
+@interface Pano : NSObject {
+@public
+    id<MTLBuffer> buffers[3];
+}
 @property id<MTLComputePipelineState> pipeline;
 @property id<MTLCommandQueue> queue;
-@property id<MTLBuffer> input, output;
 @end
 @implementation Pano
 @end
 
-void *prepare(const char *source, const void *pixels, size_t length, size_t capacity) {
+void *prepare(const char *source, size_t input, size_t output, size_t labels) {
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
         NSError *error = nil;
@@ -20,30 +22,36 @@ void *prepare(const char *source, const void *pixels, size_t length, size_t capa
             return NULL;
         }
         p.queue = [device newCommandQueue];
-        p.input = [device newBufferWithBytes:pixels length:length options:MTLResourceStorageModeShared];
-        p.output = [device newBufferWithLength:capacity options:MTLResourceStorageModeShared];
-        if (!p.queue || !p.input || !p.output) return NULL;
+        if (!p.queue) return NULL;
+        size_t sizes[] = {input, output, labels};
+        for (int i = 0; i < 3; ++i) {
+            p->buffers[i] = [device newBufferWithLength:sizes[i] options:MTLResourceStorageModeShared];
+            if (!p->buffers[i]) return NULL;
+        }
         return (__bridge_retained void *)p;
     }
 }
 
-const void *render(void *handle, const uint32_t *canvas, const void *views, uint32_t first, uint32_t rows) {
+void *buffer(void *handle, uint32_t index) {
+    return ((__bridge Pano *)handle)->buffers[index].contents;
+}
+
+bool render(void *handle, const void *canvas, const void *camera, const void *tiles, uint32_t count) {
     @autoreleasepool {
         Pano *p = (__bridge Pano *)handle;
         id<MTLCommandBuffer> command = [p.queue commandBuffer];
         id<MTLComputeCommandEncoder> encoder = [command computeCommandEncoder];
-        if (!encoder) return NULL;
+        if (!encoder) return false;
         [encoder setComputePipelineState:p.pipeline];
-        [encoder setBuffer:p.input offset:0 atIndex:0];
-        [encoder setBuffer:p.output offset:0 atIndex:1];
-        [encoder setBytes:canvas length:24 atIndex:2];
-        [encoder setBytes:views length:canvas[0] * 52 atIndex:3];
-        [encoder setBytes:&first length:sizeof(first) atIndex:4];
-        [encoder dispatchThreads:MTLSizeMake(canvas[1], rows, 1) threadsPerThreadgroup:MTLSizeMake(16, 8, 1)];
+        for (int i = 0; i < 3; ++i) [encoder setBuffer:p->buffers[i] offset:0 atIndex:i];
+        [encoder setBytes:canvas length:56 atIndex:3];
+        [encoder setBytes:camera length:52 atIndex:4];
+        [encoder setBytes:tiles length:count*8 atIndex:5];
+        [encoder dispatchThreads:MTLSizeMake(256, 256, count) threadsPerThreadgroup:MTLSizeMake(16, 8, 1)];
         [encoder endEncoding];
         [command commit];
         [command waitUntilCompleted];
-        return command.status == MTLCommandBufferStatusCompleted ? p.output.contents : NULL;
+        return command.status == MTLCommandBufferStatusCompleted;
     }
 }
 

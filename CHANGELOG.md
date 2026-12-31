@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Open larger uncompressed, tiled linear DNGs when memory allows.
 - Open more Nikon NEFs and Canon CR2 and CR3 stills, including some reduced Canon RAWs. Develop tells you when it estimated white balance on a Canon, Fujifilm, Nikon or Sony photo.
 - Import, edit and export Fujifilm X-Trans RAF photos. Check fine lines and high ISO shadows at 100%.
 

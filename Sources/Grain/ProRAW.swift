@@ -8,6 +8,13 @@ import ImageIO
 extension Imaging {
     static let originalLimit = 256 << 20
 
+    // Linear DNG stores six bytes per pixel. Leave five times the input
+    // for decoding, rendering and delivery. Keep metadata-only reads small.
+    static func decodeLimit(_ url: URL) -> Int {
+        guard url.pathExtension.lowercased() == "dng" else { return originalLimit }
+        return Int(PhotoBudget.limit(ProcessInfo.processInfo.physicalMemory) / 6)
+    }
+
     package static func dngDigest(_ url: URL, _ data: Data, checking photo: Photo? = nil) -> String? {
         guard url.pathExtension.lowercased() == "dng", data.count <= originalLimit else { return nil }
         // ImageIO can turn a blank digit into zero at import. A date that
@@ -22,8 +29,8 @@ extension Imaging {
         return result.map { String(format: "%02x", $0) }.joined()
     }
 
-    static func verifiedOriginal(_ photo: Photo, limit: Int = originalLimit) async throws -> Data {
-        let raw = try await originalBytes(photo, limit: limit)
+    static func verifiedOriginal(_ photo: Photo, limit: Int? = nil) async throws -> Data {
+        let raw = try await originalBytes(photo, limit: limit ?? decodeLimit(photo.url))
         try verifyOriginal(photo, raw)
         return raw
     }

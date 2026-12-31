@@ -208,9 +208,12 @@ def owners(images, scale, poses, roi):
                 & overlap
             )
             count, idx, stats, _ = cv.connectedComponentsWithStats(region)
+            # A mismatch covering much of the overlap is often parallax.
+            # Keep the cut there. Voting would move it to the photo edge.
+            limit = np.count_nonzero(overlap) / 2
             for k in range(1, count):
                 px, py, pw, ph, area = stats[k]
-                if area < 12:
+                if not 12 <= area <= limit:
                     continue
                 box = np.s_[py : py + ph, px : px + pw]
                 ids = patch[box]
