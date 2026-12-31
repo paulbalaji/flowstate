@@ -214,7 +214,7 @@ extension Imaging {
 
     /// Reads one original at a time and saves the panorama next to the first
     /// photo. Nothing stays behind when it fails or stops.
-    @concurrent package nonisolated func merge(_ panorama: Panorama, avoiding taken: Set<PathKey>) async throws -> URL {
+    @concurrent package nonisolated func merge(_ panorama: Panorama, avoiding taken: Set<PathKey>) async throws -> PublishedFile {
         let first = panorama.photos[0].url, folder = first.deletingLastPathComponent()
         let location = WriteLocation(folder)
         try await Self.findOriginals(panorama.photos)
@@ -252,8 +252,9 @@ extension Imaging {
                 do { try Self.publishExclusive(temporary, to: url.lastPathComponent, in: directory) }
                 catch let error as POSIXError where error.code == .EEXIST { continue }
                 published = true
+                let file = try PublishedFile(url, in: parent, descriptor: fd)
                 try? Self.flush(directory)
-                return url
+                return file
             }
             throw CancellationError()
         } catch is CancellationError { throw CancellationError() }

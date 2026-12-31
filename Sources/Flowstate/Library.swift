@@ -2767,8 +2767,8 @@ final class Library {
             incoming = ([], false)
             defer { if generation == jobGeneration { incoming = nil } }
             status = "Merging \(PhotoCount(files: panorama.photos.count, pairs: 0).label)…"
-            let file = try await viewer.merge(panorama, avoiding: Set(photos.map { PathKey($0.url.path) }))
-            defer { if model.find(PathKey(file.path)) == nil { try? FileManager.default.removeItem(at: file) } }
+            let merged = try await viewer.merge(panorama, avoiding: Set(photos.map { PathKey($0.url.path) })), file = merged.url
+            defer { if model.find(PathKey(file.path)) == nil { merged.remove() } }
             try Task.checkCancellation()
             guard generation == jobGeneration else { return }
             let batch = try await ImportBatch(engine: worker, destination: nil, photographer: panorama.photos[0].photographer, library: photos)

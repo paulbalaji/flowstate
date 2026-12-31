@@ -50,6 +50,36 @@ extension Checks {
             func allows(_ scale: Double) -> Bool { Panorama.tooLarge(CGSize(width: side * scale, height: side * scale), memory: memory << 30) == nil }
             try expect(allows(0.97) && !allows(1.02), "the largest panorama for \(memory) GB is the largest that opens again")
         }
+        // Stop takes back the finished file, but never what somebody has put in its place.
+        for (what, stays) in [("nothing", nil), ("a file", "Panorama.dng"), ("a folder", "Panorama.dng"), ("a link", "Panorama.dng"), ("a longer version", "Panorama.dng"),
+                              ("another folder", "Panorama.dng")] as [(String, String?)] {
+            let folder = root.appending(path: "Stopped \(what)"), file = folder.appending(path: "Panorama.dng"), manager = FileManager.default
+            try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("panorama".utf8).write(to: file)
+            let handle = try FileHandle(forUpdating: file)
+            let made = try PublishedFile(file, in: DestinationDirectory(folder), descriptor: handle.fileDescriptor)
+            let aside = root.appending(path: "Aside \(what)")
+            switch what {
+            case "nothing": break
+            case "a longer version":
+                try handle.seekToEnd()
+                try handle.write(contentsOf: Data("+".utf8))
+            case "another folder":
+                try manager.moveItem(at: folder, to: aside)
+                try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+                try Data("somebody".utf8).write(to: file)
+            default:
+                try manager.moveItem(at: file, to: aside)
+                if what == "a file" { try Data("somebody".utf8).write(to: file) }
+                if what == "a link" { try manager.createSymbolicLink(at: file, withDestinationURL: aside) }
+                if what == "a folder" { try manager.createDirectory(at: file, withIntermediateDirectories: true) }
+            }
+            made.remove()
+            try expect(manager.contentsOfDirectory(atPath: folder.path) == (stays.map { [$0] } ?? []), "Stop with \(what) in the place of its panorama")
+            if what == "another folder" { try expect(manager.contentsOfDirectory(atPath: aside.path) == [], "Stop finds its panorama in a folder that was moved") }
+            else if stays != nil, what != "a longer version" { try expect(Data(contentsOf: aside) == Data("panorama".utf8), "a panorama that somebody moved stays") }
+        }
+
         let full = WriteLocation(root).panoramaFailure(POSIXError(.ENOSPC))
         try expect(full.hasSuffix(" is full. Free up space and try again. Originals are safe. No partial file was saved."), "a full drive says so")
     }
