@@ -512,6 +512,10 @@ Keep edits with each record. Deferring reads saved little, and Grid uses them fo
 Both isolated SwiftUI cells and an AppKit scroll view missed 8.3 ms per arrow step.
 Preset discovery stays off the main thread. Scanning overlapped the first rating and Exposure drag.
 
+Keep Metal maths safe. Only the positive branch of the Lab transfer uses a fast cube root.
+Its input is non-negative and the linear branch handles values up to (6/29)³.
+Check saturated lamps against the processor and inspect the darkest and brightest edited crops.
+
 The built-in RAW profile owns its linear working plane unless the caller supplies one.
 Both the processor and Metal fill it before Develop reads it, so use the page allocator
 without a fill on allocation or release. Keep the checks on the pixel loops.
