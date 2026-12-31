@@ -291,7 +291,9 @@ def problems(pages):
     parsed = {page.path: Links(page.shared()) for page in pages}
     linked = {"/"}
     blog, releases = (next(page for page in pages if page.path == path) for path in ("/blog/", "/releases/"))
-    wanted = [page.path for page in stories.listed([page for page in pages if page.is_story], [page for page in pages if page.version])]
+    # Worked out here again: the function that draws the list can't vouch for itself.
+    mixed = sum(page.is_story for page in pages) < stories.ENOUGH
+    wanted = [path for _, path in sorted(((page.published, page.path) for page in pages if page.is_story or mixed and page.version), reverse=True)]
     if re.findall(r'<h3><a href="([^"]+)">', blog.main) != wanted:
         yield f"/blog/ should list these once each, newest first: {', '.join(wanted)}"
     minutes = {}
