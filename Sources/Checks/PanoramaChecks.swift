@@ -9,9 +9,9 @@ extension Checks {
                   capture: "2026:05:0" + time, settings: "", correctable: false)
         }
         let first = photo("b.ARW", "1 10:00:00"), second = photo("a.ARW", "1 10:00:02"), jpeg = photo("a.JPG", "1 10:00:02")
-        let shots = Panorama.shots([second, jpeg, first.copyVersion(), first, photo("b 2.ARW", "1 10:00:00", digest: "b.ARW")])
+        let chosen = [second, jpeg, first.copyVersion(), first, photo("b 2.ARW", "1 10:00:00", digest: "b.ARW")], shots = Panorama.shots(chosen)
         try expect(shots.map(\.name) == ["b.ARW", "a.ARW"], "a panorama takes each shot once, in the order it was taken")
-        try expect((0..<24).allSatisfy { _ in Panorama.shots([first, second, jpeg].shuffled()) == shots }, "photos chosen in any order make the same panorama")
+        try expect((0..<24).allSatisfy { _ in Panorama.shots(chosen.shuffled()) == [first, second] }, "photos chosen in any order make the same panorama")
         try expect(Panorama.refusal(shots) == nil, "two RAWs of one camera can make a panorama")
         try expect(Panorama.refusal(Panorama.shots([first, first.copyVersion()])) == "Choose at least two different photos.",
                    "a photo and its copy are no panorama")

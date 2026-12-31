@@ -35,11 +35,14 @@ package final class Panorama: @unchecked Sendable {
     /// were chosen in never matters.
     package static func shots(_ selection: [Photo]) -> [Photo] {
         func shot(_ photo: Photo) -> PathKey { PathKey(photo.url.deletingPathExtension().path) }
-        func order(_ photo: Photo) -> String { photo.displayCapture + " " + (photo.exif?.subsecond ?? "") + " " + photo.name + " " + photo.digest }
+        func order(_ photo: Photo) -> [String] {
+            [photo.displayCapture, photo.exif?.subsecond ?? "", photo.url.deletingPathExtension().lastPathComponent, photo.url.path, photo.virtualCopy ?? ""]
+        }
         var files = Set<String>()
-        let originals = selection.filter { files.insert($0.digest).inserted }
+        // Sorted first, so that of a photo and its copies always the same one stays.
+        let originals = selection.sorted { order($0).lexicographicallyPrecedes(order($1)) }.filter { files.insert($0.digest).inserted }
         let raws = Set(originals.filter { $0.isRaw }.map(shot))
-        return originals.filter { $0.isRaw || !raws.contains(shot($0)) }.sorted { order($0) < order($1) }
+        return originals.filter { $0.isRaw || !raws.contains(shot($0)) }
     }
 
     /// Why these photos can't be joined, before anything is read.
