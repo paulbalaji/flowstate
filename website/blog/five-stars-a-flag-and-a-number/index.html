@@ -192,9 +192,9 @@
           drawn += onLine ? flag(edge, edge + height + (below - symbol) / 2) : flag(edge + 2, edge + 2)
           if (both) drawn += '<rect class="mark" x="' + (edge + width - symbol) + '" y="' + (edge + height + below / 2 - 1) + '" width="' + symbol + '" height="2"/>'
           svg.innerHTML = drawn
-          say('side').textContent = side + ' pt'
+          say('side').textContent = side + ' pt'
           say('frame').textContent = width + ' pt wide, ' + height + ' high'
-          say('stars').textContent = stars + ' pt each, ' + used + ' of ' + line + ' pt' + (onLine ? ' beside the flag' : '') + (small ? ', under the 8 pt the code allows' : '')
+          say('stars').textContent = stars + ' pt each, ' + used + ' of ' + line + ' pt' + (onLine ? ' beside the flag' : '') + (small ? ', under the 8 pt the code allows' : '')
           say('stars').className = small ? 'bad' : ''
           say('edit').textContent = both ? 'fits at the right' : 'no room, it goes'
         }
