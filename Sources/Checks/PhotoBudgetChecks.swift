@@ -30,6 +30,64 @@ extension Checks {
         let end = ContinuousClock.now + .seconds(2)
         while !returned, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(5)) }
         try expect(!started && returned, "a queued export waits for the screen and leaves promptly on cancellation")
+        screen?()
+        screen = nil
+        PhotoBudget.memoryPressure(false)
+        try await editingChecks(viewer)
+    }
+
+    /// While somebody edits, background photos run one after another, on every Mac.
+    /// The next one starts as soon as the last one is done, and the oldest goes first.
+    @MainActor private static func editingChecks(_ viewer: Imaging) async throws {
+        // A picture of a drag every few milliseconds, as from a held slider.
+        let drag = Task {
+            while !Task.isCancelled {
+                PhotoBudget.drew(ObjectIdentifier(viewer), interactive: true)
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        defer {
+            drag.cancel()
+            PhotoBudget.returnToGrid(viewer)
+        }
+        for gigabytes: UInt64 in [8, 16, 24, 48] {
+            var problem: String?
+            // A stopped or busy Mac can end the drag once, hardly three times.
+            for _ in 0..<3 {
+                problem = await photosDuringDrag(gigabytes << 30)
+                if problem == nil { break }
+            }
+            if let problem { throw Failure("FAIL during a drag at \(gigabytes) GB, \(problem)") }
+        }
+        print("PASS background photos follow one another during a drag, on every Mac")
+    }
+
+    @MainActor private static func photosDuringDrag(_ memory: UInt64) async -> String? {
+        var order = [String](), together = 0, most = 0
+        let first = await PhotoBudget.start(.export, bytes: 64_000_000, memory: memory)
+        var jobs = [Task<Void, Never>]()
+        for (name, work) in [("export", PhotoBudget.Work.export), ("export", .export), ("preview", .preview), ("tile", .grid)] {
+            jobs.append(Task {
+                let release = await PhotoBudget.start(work, bytes: 64_000_000, memory: memory)
+                defer { release() }
+                order.append(name)
+                together += 1
+                most = max(most, together)
+                try? await Task.sleep(for: .milliseconds(30))
+                together -= 1
+            })
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        try? await Task.sleep(for: .milliseconds(60))
+        let early = order.count
+        let time = await ContinuousClock().measure {
+            first()
+            for job in jobs { await job.value }
+        }
+        guard early == 0, most == 1, order == ["export", "export", "preview", "tile"], time < .milliseconds(900) else {
+            return "\(order) took \(time), \(most) at once and \(early) beside an export"
+        }
+        return nil
     }
 
     /// Stop the file call itself. Keep every blocked thread until the healthy project has finished.
