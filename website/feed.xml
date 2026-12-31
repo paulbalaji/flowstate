@@ -4,7 +4,7 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T15:29:00Z</updated>
+  <updated>2026-12-31T16:36:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
     <title>We thought we were missing five tests</title>
@@ -277,6 +277,14 @@
     <published>2026-12-29T15:22:54Z</published>
     <updated>2026-12-29T15:22:54Z</updated>
     <summary>Edit as photos open. See detail as you drag at 100%. New iPhone 18 Pro ProRAW colours.</summary>
+  </entry>
+  <entry>
+    <title>Every sample was right and the photo was magenta</title>
+    <link href="https://flowstate.rocks/blog/one-row-too-late/"/>
+    <id>https://flowstate.rocks/blog/one-row-too-late/</id>
+    <published>2026-12-29T15:11:00Z</published>
+    <updated>2026-12-31T16:36:00Z</updated>
+    <summary>Our Canon RAW decoder agreed with LibRaw on every sensor value in both files.</summary>
   </entry>
   <entry>
     <title>We checked the memory of small Macs and forgot their speed</title>
