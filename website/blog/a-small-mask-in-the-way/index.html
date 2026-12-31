@@ -100,22 +100,6 @@
 <p>That also meant waiting for the mask to give back its memory. A job can finish by itself. The mask was waiting for us to close the panel.</p>
 <p class="formula">2,500 MB − 400 MB − 24 MB = 2,076 MB = 32,437,500 pixels × 64 bytes</p>
 <p>Up to and including that size an export fits beside the plane if the process footprint stays below 424 MB. Above it, it needs to be alone and can’t be.</p>
-<figure class="diagram">
-  <svg data-card height="136" role="img" aria-label="A bar for the 2,500 MB limit. 400 MB of headroom, a sliver of 24 MB kept by the mask, and a request of 2,112 MB that ends 36 MB past the limit.">
-    <text class="head" x="0" y="12">33 megapixels on the 8 GB limit</text>
-    <rect class="fill" x="0" y="34" width="14.706%" height="34"/>
-    <rect class="tip on" x="15.147%" y="34" width="3" height="34" transform="translate(-1.5)"/>
-    <rect class="box" x="15.735%" y="34.5" width="77.353%" height="33"/>
-    <line class="wire on" x1="91.912%" y1="24" x2="91.912%" y2="78"/>
-    <text x="0" y="56" dx="4">400</text>
-    <text x="54.412%" y="56" text-anchor="middle">Export, 2,112 MB</text>
-    <text x="91.765%" y="92" text-anchor="end">Limit, 2,500 MB</text>
-    <text x="14.706%" y="92">Mask, 24 MB</text>
-    <text class="dim" x="0" y="112">36 MB over the limit with the mask.</text>
-    <text class="dim" x="0" y="130">12 MB over without it, and then it starts alone.</text>
-  </svg>
-  <figcaption>To scale. The red sliver after the headroom is the mask’s plane.</figcaption>
-</figure>
 <figure class="own" id="budget">
   <style>
   #budget [hidden] { display: none !important }
