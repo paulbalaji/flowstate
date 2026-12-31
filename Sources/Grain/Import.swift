@@ -985,12 +985,18 @@ package actor ImportBatch {
                                 companions: photo ? [] : formats, family: index)
                 item.earlier = earlier.first
                 item.onSecond = earlier.second
-                let checkProject = photo && other != nil && !originals.isEmpty
+                let checkProject = photo && (other != nil || inPlace) && !originals.isEmpty
                 if checkProject || earlier.first != nil || earlier.second, let stamp {
                     let hash = try await digest(file, stamp: stamp)
                     item.checked = hash
                     if checkProject {
-                        item.inProject = await hasOriginal(hash, source: stamp)
+                        // A backup stays a backup while the original is
+                        // offline or being restored on the other drive.
+                        if inPlace || restoreSecond[file] != nil {
+                            item.inProject = originals[hash]?.contains { $0.url != file } == true
+                        } else {
+                            item.inProject = await hasOriginal(hash, source: stamp)
+                        }
                         // A checked RAW does not claim its unentered JPEG.
                         if inPlace && !item.inProject { item.earlier = nil }
                     }

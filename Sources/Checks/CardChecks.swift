@@ -177,6 +177,15 @@ extension Checks {
         let swapped = try await again(to: spare2, second: drop1)
         try expect(try swapped == ([], 0) && names(spare2) == family && names(drop1) == family,
                    "swapping the drives cannot add a backup beside its original")
+        let alone = try await again(to: spare2, second: nil)
+        try expect(alone == ([], 0), "choosing the backup alone does not add another entry")
+        try manager.moveItem(at: original, to: away)
+        let offline = try await again(to: spare2, second: nil)
+        try expect(offline == ([], 0), "an offline original still owns its entry")
+        let restoring = try await again(to: spare2, second: drop1)
+        try expect(try restoring == ([], 0) && Data(contentsOf: original) == bytesA,
+                   "restoring the original on the second drive keeps its project entry")
+        try manager.removeItem(at: away)
         try manager.moveItem(at: spare2, to: spare.appending(path: "DROP 1"))
         let fresh2 = try made(spare.appending(path: "DROP 2"))
         let mirrored = try await again(to: drop2, second: fresh2)
