@@ -2824,6 +2824,7 @@ final class Library {
             let shots = submitted?.selection.shots ?? ImportedPhotos.Listing(review: listed)
             var failedFiles = Set<URL>()
             var first: Photo?
+            var trimGrid = folder != nil && !reviewing && viewer.memory < 16 << 30
             @MainActor func showFirst(_ photo: Photo) {
                 guard follow() else { return }
                 clearFilters()
@@ -2938,6 +2939,13 @@ final class Library {
                         index()
                         showFirst(photo)
                     } else if progress.added.count.isMultiple(of: 4) || current == visible.last?.id { index() }
+                    // Navigator and the histogram open the first selection even
+                    // in Grid. The finished picture can outlive the full RAW.
+                    if trimGrid, let first, first.isRaw, first.id == current,
+                       !develop, !loupe, !workspace.full, comparison == nil, !drafting, viewer.hasEngineFrame(first) {
+                        trimGrid = false
+                        await viewer.returnToGrid()
+                    }
                 } catch is CancellationError { return false }
                 catch {
                     failedFiles.insert(file)

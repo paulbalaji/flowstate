@@ -71,11 +71,21 @@ extension Imaging {
     }
 
     static func digest(_ handle: FileHandle) throws -> String {
+        // Reuse one buffer for every chunk and give its pages back as
+        // soon as this read ends, including after a card is removed.
+        let size = 1 << 20
+        let buffer = try allocatePages(size)
+        defer { munmap(buffer, size) }
+        let descriptor = handle.fileDescriptor
         var hash = SHA256()
-        while let data = try handle.read(upToCount: 1 << 20), !data.isEmpty {
+        while true {
             try Task.checkCancellation()
-            try PhotoBudget.progress(data.count)
-            hash.update(data: data)
+            let n = Darwin.read(descriptor, buffer, size)
+            if n == 0 { break }
+            if n < 0 && errno == EINTR { continue }
+            guard n > 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            try PhotoBudget.progress(n)
+            hash.update(bufferPointer: UnsafeRawBufferPointer(start: buffer, count: n))
         }
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
