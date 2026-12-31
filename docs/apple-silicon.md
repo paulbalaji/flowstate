@@ -491,7 +491,7 @@ Below 16 GiB, when Fit decodes the current RAW it can keep one unfiltered origin
 At Fit, neighbouring pixels can share sensor samples. Restore Colour Noise in bands on the sensor grid, then average the rounded samples with their exact overlaps. The open RAW lends each reduction its own temporary buffers and makes their contents discardable between draws.
 At 100%, read the visible area and its filter margin at the original stride. Check against the whole filtered photo across rotations, including partial cells and signed shadows.
 After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoom joins that read. Moving on cancels it without blocking the next canvas. Low Power Mode and serious thermal pressure skip it.
-Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
+Reuse unchanged colour during Texture and sharpening drags. A Texture drag also keeps the horizontal sums of its filter, since Amount only enters the vertical pass. Another filter that needs the same memory drops them, and export strips never use them. Keep gradients that have been read with the preview until their record changes, so that another slider doesn't give them a new revision and redo the colour. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
 For a straightened photo, only the corners determine the bounds of an affine section.
 Distortion and perspective still check every sample. Prepare the slider taps in independent
 rows and compare adjacent sections with the full export, including at the photo edges.
