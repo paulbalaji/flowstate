@@ -1713,7 +1713,40 @@ const Bands = struct {
     copy_to: ?[*]Pixel,
     geometry_plan: geometry.Plan,
     late: ?Pass,
+    cache: ?TextureCache = null,
     const Measure = Stages.Key;
+    const texture_rows = 128;
+
+    // The output is idle until delivery. Keep the first part of the
+    // textured RGB there and the rest in the unused projection slot.
+    // Leave the first delivery band and its halo untouched. Every
+    // subsequent band consumes 12 bytes per pixel before replacing 8,
+    // so the gap to the next unread row can only grow.
+    const TextureCache = struct {
+        offset: u32,
+        split: u32,
+        ready: bool = false,
+
+        fn init(b: *Bands) ?TextureCache {
+            if (b.copy_to != null or b.stages.has(.geometry) or !b.stages.surrounds()) return null;
+            const w, const h = b.size;
+            const pad = texture_rows + b.stages.support() + b.stages.rows.get(.grain).radius;
+            if (pad >= h) return null;
+            const offset = pad * w * @sizeOf(Pixel);
+            const split = (h - pad) * w * @sizeOf(Pixel) / 12;
+            const spill = (w * h - split) * 12;
+            if (spill > 256 * 1024 * 1024) return null;
+            b.plan.sizes[9] = spill;
+            return .{ .offset = @intCast(offset), .split = @intCast(split) };
+        }
+
+        fn transfer(c: TextureCache, plan: *Plan, src: u32, r: region.Rect, first: usize) void {
+            plan.add("textureCache", @intFromBool(c.ready), r.width, r.height, .{ src, 1, 9, 0 }, [4]u32{
+                @intCast(r.width), @intCast(r.y), @intCast(first), c.split,
+            });
+            plan.passes[plan.count - 1].second_offset = c.offset;
+        }
+    };
 
     fn run(b: *Bands) !void {
         const plan = b.plan;
@@ -1721,6 +1754,7 @@ const Bands = struct {
         var spatial = false;
         for (std.enums.values(Measure), b.stages.rows.values) |key, row| {
             if (!row.enabled) continue;
+            if (key == .texture) b.cache = TextureCache.init(b);
             if (key == .tone) {
                 // The scene key ignores local adjustments. Pack only
                 // sceneRows' samples ahead of the masked half-size level.
@@ -1745,6 +1779,9 @@ const Bands = struct {
                 plan.sizes[4] = 64 * 64 * 12;
                 try plan.noiseFloor(4, 64, 64, 1, b.settings);
             } else if (row.measure or key == .output) try b.sweep(key);
+            if (key == .soften or key == .enhance or key == .dehaze) {
+                if (b.cache) |*c| c.ready = true;
+            }
             spatial = true;
         }
     }
@@ -1756,7 +1793,7 @@ const Bands = struct {
         const step = if (stage == .glow) glow.dimensions(w, h)[2] else @max(1, (@max(w, h) + 128) / 256);
         const reduction = @max(1, @as(usize, @intFromFloat(@ceil(@max(g.step[0], g.step[1])))));
         const rows = switch (stage) {
-            .output => @max(1, @as(usize, if (b.stages.has(.texture) or b.stages.has(.chroma)) 128 else if (b.stages.has(.luminance)) 64 else 256) / reduction),
+            .output => @max(1, @as(usize, if (b.stages.has(.texture) or b.stages.has(.chroma)) texture_rows else if (b.stages.has(.luminance)) 64 else 256) / reduction),
             .chroma, .luminance, .tone => 256,
             else => @max(1, 256 / step) * step,
         };
@@ -1778,7 +1815,15 @@ const Bands = struct {
                 const r = region.Rect{ .width = @min(w - x, columns), .x = x, .y = y, .height = height };
                 const target = if (stage == .output) r.expanded(.{ g.width, g.height }, b.stages.rows.get(.grain).radius) else r;
                 const projected = if (moved) target.source(g, b.size).expanded(b.size, 1) else target;
-                const source = b.stages.source(b.size, projected, stage);
+                // Start the first Texture window at the same eight-row
+                // boundary as the delivery band, even when map cells
+                // are not a multiple of eight rows tall.
+                var need = projected;
+                if (b.cache) |c| if (!c.ready) {
+                    need.height += need.y % 8;
+                    need.y -= need.y % 8;
+                };
+                const source = b.stages.source(b.size, need, stage);
                 try b.encode(stage, r, target, source, i + 1 == count);
                 var seconds: f64 = 0;
                 try b.picture.submit(plan, &seconds, null);
@@ -1792,11 +1837,18 @@ const Bands = struct {
         }
     }
 
-    fn encode(b: *Bands, stage: Measure, r: region.Rect, target: region.Rect, source: region.Rect, final: bool) !void {
+    fn prepare(b: *Bands, stage: Measure, r: region.Rect, source: region.Rect, row: usize) !?u32 {
         const plan = b.plan;
         const s = b.settings;
         const w = source.width;
         const h = source.height;
+        if (b.cache) |c| {
+            if (c.ready) {
+                plan.sizes[4] = @max(plan.sizes[4], w * h * 12);
+                c.transfer(plan, 4, source, 0);
+                return 4;
+            }
+        }
         const pass = &plan.passes[plan.count];
         pass.* = b.profile;
         plan.count += 1;
@@ -1807,16 +1859,14 @@ const Bands = struct {
         colour.count = @intCast(w * h);
         pass.extent = .{ @intCast(w), @intCast(h) };
         var src: u32 = 4;
-        if (plan.masks.list.items.len != 0) plan.masks.list.items[0].origin = .{ @intCast(source.x), @intCast(source.y) };
-        const row = if (b.copy_to == null) r.y else 0;
         if (b.stages.last() == null) {
             pass.second_offset = @intCast(row * w * @sizeOf(Pixel));
-            return;
+            return null;
         }
         plan.sizes[4] = @max(plan.sizes[4], w * h * 12);
         if (b.stages.has(.tone)) {
             try plan.local(w, h, s, b.picture.frame.?.meter, .{ .size = b.size, .source = source, .measure = if (stage == .tone) r else null });
-            if (stage == .tone) return;
+            if (stage == .tone) return null;
         }
         if (stage == .glow) {
             const cols, const rows, const step, _ = glow.dimensions(b.size[0], b.size[1]);
@@ -1833,7 +1883,7 @@ const Bands = struct {
                 var storage: [5]glow.Glow = undefined;
                 b.picture.lent = plan.scatter(w, b.size[1], try s.glow.active(&storage), true);
             }
-            return;
+            return null;
         }
         if (b.picture.lent) |mix| {
             var field = mix;
@@ -1852,9 +1902,25 @@ const Bands = struct {
         if (b.stages.has(.texture)) {
             const fused = stage == .output and last == .texture and b.copy_to == null;
             plan.window(src, w, h, if (fused) Plan.encode_window else 0, @import("texture.zig").radius, @import("texture.zig").strength(s.texture), 0, 0);
-            if (fused) return b.centre(r, source);
+            if (fused) {
+                b.centre(r, source);
+                return null;
+            }
             src = Plan.next(src);
         }
+        if (b.cache) |c| c.transfer(plan, src, r, r.y - source.y);
+        return src;
+    }
+
+    fn encode(b: *Bands, stage: Measure, r: region.Rect, target: region.Rect, source: region.Rect, final: bool) !void {
+        const plan = b.plan;
+        const s = b.settings;
+        const w = source.width;
+        const h = source.height;
+        if (plan.masks.list.items.len != 0) plan.masks.list.items[0].origin = .{ @intCast(source.x), @intCast(source.y) };
+        const row = if (b.copy_to == null) r.y else 0;
+        const last = b.stages.last();
+        var src = try b.prepare(stage, r, source, row) orelse return;
         src = plan.surrounds(src, w, h, s, b.stages, .{ .size = b.size, .source = source, .measure = r }, stage);
         if (stage == .soften or stage == .enhance or stage == .dehaze) return;
         if (stage == .chroma or stage == .luminance) {

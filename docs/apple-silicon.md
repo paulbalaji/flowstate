@@ -542,12 +542,9 @@ Glow keeps its CPU stages. Retry a failed command once from the original input a
 
 When a batch has two workers, take turns rendering independent RAWs so both full-size working buffers need not be live together. Decoding, colour conversion and encoding can still overlap. A prepared brush mask stays with its worker. Runs of virtual copies share their original as before. Three-worker batches keep independent renderers to maintain throughput.
 
-Large RAW exports with colour edits alone encode ProPhoto16 directly into page-aligned output in 256-row bands.
-Sharpening adds two to five rows on either side, clipped to the photo. Start the sensor and gain map at the first padded row and deliver only the centre rows to the output. No full linear picture is needed.
-With luminance noise reduction, the first band measures the 32 × 32 diagonal pairs after colour adjustments across the whole photo.
-Use 64-row bands for noise reduction to keep screen draws responsive. Each band uses the same estimate before sharpening. Include six more rows on each side and align the start to eight rows so the vertical sums restart at the same pixels. Without sharpening the vertical pass encodes the centre rows directly.
-Masks, local tone, other spatial edits and geometry still use the working plane. Its separate delivery pass checks for cancellation every 512 rows.
-Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.
+RAW exports on Metal request bands from the output back to the sensor. Add each filter's neighbours in reverse order, including the extra rows for noise reduction. Window sums restart every eight pixels. Each band delivers only its centre. A rotated or resized band requests the sensor rectangle behind each tile.
+Measure whole-photo guides in edit order. Clarity needs the result of Texture and Dehaze needs the result of Clarity. With neither projection nor staging, the first such measurement saves the textured RGB as three floats per pixel. Use the idle output pages beyond the first band and its neighbours, plus at most 256 MiB of scratch. Otherwise repeat the earlier filters in bands.
+The last sweep replaces those floats with eight bytes per output pixel, so it cannot catch the unread rows. An unaligned destination gets a separate staging band. Stop discards unfinished output. Check both layouts across the band boundaries, including a partial last band.
 
 Only the JPEG encoder's conversion of weighted coefficients to signed 16-bit integers skips the range check.
 The 8 × 8 input holds centred colour samples. Its norm is at most 1,024, and the normalised transform

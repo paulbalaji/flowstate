@@ -1311,6 +1311,16 @@ struct Map {
     float amount;
     uint x, y;
 };
+kernel void textureCache(device RGB *band [[buffer(0)]], device RGB *output [[buffer(1)]],
+                         device RGB *spill [[buffer(2)]], constant uint4 &p [[buffer(5)]],
+                         uint2 pos [[thread_position_in_grid]]) {
+    uint i = pos.y * p.x + pos.x;
+    uint k = p.y * p.x + i;
+    device RGB *pixel = k < p.w ? output + k : spill + (k - p.w);
+    if (features) band[i] = *pixel;
+    else *pixel = band[p.z * p.x + i];
+}
+
 // Collect only the diagonal pairs which lie in this band. Texture
 // and the surrounds have already run, including their margins.
 kernel void collectNoise(device const RGB *src [[buffer(0)]], device RGB *grid [[buffer(1)]],
