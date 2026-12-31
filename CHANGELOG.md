@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- If you stop **Copy** or a drive disconnects, the report keeps the count of photos saved in the project and names checked copies still waiting to be added.
 - At **Fit**, the photo sharpens sooner after an edit, even if flowstate checks the original as you let go.
 - A file over 128 MiB no longer slows down the rest of an **Add** from the internal drive.
 - Reduce purple shadows when ISO is missing from a Leica Q3 file. Develop tells you when the ISO is missing.

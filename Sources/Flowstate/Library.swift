@@ -2710,7 +2710,7 @@ final class Library {
             status = "Preparing import…"
             guard !files.isEmpty else { throw Failure("No supported photographs found.") }
             let generation = jobGeneration
-            var folder: URL?, other: URL?, sources = Set<URL>(), parent: CardImport.Destination?, waiting = 0
+            var folder: URL?, other: URL?, sources = Set<URL>(), parent: CardImport.Destination?
             let cards = importCards
             // A rejected destination leaves the source and ticks available for another try.
             @MainActor func accepted() {
@@ -2757,10 +2757,9 @@ final class Library {
             }
             try Task.checkCancellation()
             if let folder { try await plan.checkSpace(folder, backup: other) }
-            var completed = 0
             let listed = listed ?? files
-            var done = Set<URL>()
-            var added = Set<URL>()
+            var progress = ImportBatch.Plan.Progress(plan)
+            var invalid = Set<URL>()
             var failures = plan.failures
             var first: Photo?
             @MainActor func showFirst(_ photo: Photo) {
@@ -2775,71 +2774,61 @@ final class Library {
                     if let first {
                         if reviewing { showFirst(first) }
                         startMonitoring()
-                        offerBursts(Array(added), earlier: known.values.map(\.url))
+                        offerBursts(Array(progress.added.subtracting(invalid)), earlier: known.values.map(\.url))
                     }
                 }
             }
             var reviewed = [Photo]()
-            var ready = [ImportBatch.Original](), opened = 0, left = 0
+            var missing = [ImportBatch.File]()
+            var left = 0
             var openingFailures = [String]()
             var transferred = false
             // The reader takes everything available each time it catches up.
             let (copies, arrivals) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
             @MainActor func opening() {
                 guard generation == jobGeneration else { return }
-                if !reviewing { unfinished?.left = (transferred ? ready.count : files.count) - opened }
-                guard transferred, opened < ready.count else { return }
-                let file = ready[opened].source
+                if !reviewing { unfinished?.left = (transferred ? progress.ready.count : files.count) - progress.opened }
+                guard transferred, progress.opened < progress.ready.count else { return }
+                let file = progress.ready[progress.opened].source
                 workingFile = file.lastPathComponent
-                status = "Opening \((opened + 1).formatted()) of \(ready.count.formatted())  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left == 0 ? "" : ", \(photoCountLabel(left)) failed"))
+                status = "Opening \((progress.opened + 1).formatted()) of \(progress.ready.count.formatted())  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left == 0 ? "" : ", \(photoCountLabel(left)) failed"))
             }
             // Keep the card moving while verified destinations open. The
             // transfer owns progress and disconnection until the last copy.
             let transfer: @MainActor @Sendable () async -> Void = { [self] in
                 defer { arrivals.finish() }
-                // A shot can span several entries, with its XMP last. Do not
-                // expose an incomplete shot if a write fails or the card goes.
-                var remaining = [Int: Int]()
-                for file in plan.items { remaining[file.family, default: 0] += 1 }
-                var pending = [(family: Int, item: ImportBatch.Original)]()
-                var failed = Set<Int>()
-                var head = 0
                 for planned in plan.items {
                     if Task.isCancelled { break }
                     let file = planned.url
                     workingFile = file.lastPathComponent
                     let verb = folder == nil ? "Checking" : "Copying"
-                    status = "\(verb) \((completed + 1).formatted()) of \(plan.items.count.formatted())  ·  \(file.lastPathComponent)"
+                    status = "\(verb) \((progress.completed + 1).formatted()) of \(plan.items.count.formatted())  ·  \(file.lastPathComponent)"
+                    let before = progress.ready.count
                     do {
                         try Task.checkCancellation()
                         if !planned.sidecar { try await discovery?.validateAddition(file) }
                         if folder == nil {
-                            if let item = try await batch.transfer(file) { ready.append(item) }
+                            let item = try await batch.transfer(file)
+                            progress.finish(planned, original: item, failed: false)
                         } else {
                             let result = try await batch.copy(planned, second: backup)
-                            if let item = result.item, !planned.sidecar { pending.append((planned.family, item)) }
-                            if result.failures.isEmpty { done.insert(file) }
+                            progress.finish(planned, original: result.item, failed: !result.failures.isEmpty)
                             failures.append(contentsOf: result.failures)
                         }
                     } catch is CancellationError { break }
-                    catch { failures.append("\(file.path) · \(error.localizedDescription)") }
-                    completed += 1
-                    guard folder != nil else { continue }
-                    if !done.contains(file) { failed.insert(planned.family) }
-                    remaining[planned.family, default: 0] -= 1
-                    let before = ready.count
-                    while head < pending.count, remaining[pending[head].family] == 0 {
-                        if !failed.contains(pending[head].family) { ready.append(pending[head].item) }
-                        head += 1
+                    catch {
+                        progress.finish(planned, original: nil, failed: true)
+                        failures.append("\(file.path) · \(error.localizedDescription)")
                     }
-                    if !reviewing, ready.count > before { arrivals.yield() }
+                    if !reviewing, progress.ready.count > before { arrivals.yield() }
                 }
-                if folder != nil, generation == jobGeneration, !done.isEmpty || failures.isEmpty && !Task.isCancelled {
+                missing = progress.missing
+                if folder != nil, generation == jobGeneration, missing.count < plan.items.count || failures.isEmpty && !Task.isCancelled {
                     accepted()
                     importCards.removeAll()
                 }
                 transferred = true
-                left = plan.missing(done)
+                left = missing.count { !$0.sidecar }
                 opening()
                 if reviewing { arrivals.yield() }
             }
@@ -2850,7 +2839,7 @@ final class Library {
                 do {
                     // Keep the first selection ready to edit while Copy runs.
                     // The final admission can then use the same place.
-                    let keep = (!reviewing && first == nil) || transferred && i + 1 == ready.count
+                    let keep = (!reviewing && first == nil) || transferred && i + 1 == progress.ready.count
                     let photo = try await batch.open(item, viewer: keep ? viewer : nil) { [self] photo in
                         if folder == nil { try await discovery?.validateAddition(file) }
                         try Task.checkCancellation()
@@ -2870,11 +2859,9 @@ final class Library {
                         return true
                     }
                     guard generation == jobGeneration else { return false }
-                    opened += 1
+                    let entered = progress.finishOpening(photo?.url)
                     opening()
-                    // Two reviewed sources can recover the same checked copy
-                    // before the batch has reached the project.
-                    guard let photo, added.insert(photo.url).inserted else { return true }
+                    guard entered, let photo else { return true }
                     if reviewing { reviewed.append(photo); return true }
                     if first == nil {
                         // Follow once, before the remaining copies open. Never
@@ -2882,10 +2869,10 @@ final class Library {
                         first = photo
                         index()
                         showFirst(photo)
-                    } else if added.count % 25 == 0 { index() }
+                    } else if progress.added.count % 25 == 0 { index() }
                 } catch is CancellationError { return false }
                 catch {
-                    opened += 1
+                    progress.finishOpening(nil)
                     opening()
                     openingFailures.append("\(file.path) · \(error.localizedDescription)")
                 }
@@ -2893,10 +2880,9 @@ final class Library {
             }
             for await _ in copies {
                 guard !Task.isCancelled, generation == jobGeneration else { break }
-                await batch.forOpening(ready[opened...], visit: admit)
+                await batch.forOpening(progress.ready[progress.opened...], visit: admit)
             }
             await copying
-            waiting = ready.count - opened
             let transferFailures = failures.count
             failures += openingFailures
             guard generation == jobGeneration else { return }
@@ -2905,7 +2891,7 @@ final class Library {
             workingFile = nil
             var changed = await batch.recheck()
             if let discovery {
-                let invalid = Set(changed)
+                invalid = Set(changed)
                 reviewed.removeAll { invalid.contains($0.url) }
                 // After Stop, an Add leaves every photo in the list, while checked copies stay as with any Copy.
                 // The file stamps notice another drive at the same path, also while the window is closed.
@@ -2925,17 +2911,17 @@ final class Library {
                 }
                 unfinished = nil
                 if folder == nil {
-                    reportImport(.init(added: added.count, skipped: completed - added.count - failures.count,
-                                       failed: failures.count, pairs: submitted?.selection.shots.pairs(in: added) ?? 0,
+                    let imported = progress.imported(excluding: invalid)
+                    reportImport(.init(added: imported.count, skipped: progress.completed - imported.count - failures.count,
+                                       failed: failures.count, pairs: submitted?.selection.shots.pairs(in: imported) ?? 0,
                                        folder: nil, cancelled: Task.isCancelled))
                     if !failures.isEmpty { error = ([status] + ImportReceipt.reasons(failures)).joined(separator: "\n") }
                     return
                 }
             }
-            added.subtract(changed)
             if let backup { changed += await backup.recheck() }
             failures += changed.map { "\($0.path) · The checked copy changed or disappeared." }
-            let failed = transferFailures + changed.count
+            let incomplete = transferFailures > 0 || !changed.isEmpty
             let firstCopies = await batch.newPhotos, secondCopies = await backup?.newPhotos ?? []
             let new = firstCopies.union(secondCopies), out = await batch.leftOut
             let sidecars = await batch.newSidecars.union(await backup?.newSidecars ?? []).count
@@ -2954,15 +2940,15 @@ final class Library {
             }
             if unticked.count > marked.count { omitted.append("\(count(unticked.filter { known[$0] == nil }).formatted()) left unselected") }
             if let others { omitted.append(others + " not copied") }
-            let checks = failed == 1 ? "1 failed check" : "\(failed.formatted()) failed checks"
-            if Task.isCancelled || completed < plan.items.count {
+            let waiting = progress.waiting
+            let imported = count(progress.imported(excluding: invalid))
+            if Task.isCancelled || progress.completed < plan.items.count {
                 status = left == 0 ? "Cancelled." : "Cancelled. \(photoCountLabel(left)) not copied yet."
-                if failed > 0 { status += " \(checks)." }
                 if !omitted.isEmpty { status += " \(omitted.joined(separator: ", "))." }
-                if waiting > 0 { status += " \(photoCountLabel(waiting)) copied but not added. Import again to add \(waiting == 1 ? "it" : "them")." }
-            } else if failed > 0 {
+                if imported > 0 { status += " \(imported.formatted()) imported." }
+            } else if incomplete {
                 let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
-                status = (["Copy incomplete (\(checks), \(added.count.formatted()) imported)"] + omitted + [reason]).joined(separator: " · ")
+                status = (["Copy incomplete (\(imported.formatted()) imported)"] + omitted + [reason]).joined(separator: " · ")
             } else {
                 let there = count(ticked) - copied - (backup == nil ? count(Set(out.keys)) : 0)
                 if there > 0 { omitted.insert("\(there) already" + (backup == nil ? " there" : drives), at: 0) }
@@ -2979,9 +2965,17 @@ final class Library {
                     try project.saves.submit("the import destination") { try $0.remember(parent, for: photographer) }
                 }
             }
+            if !waiting.isEmpty {
+                status += " \(photoCountLabel(waiting.count)) copied but not added. Import again to add \(waiting.count == 1 ? "it" : "them")."
+            }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
-            if left > 0 || !failures.isEmpty || error != nil {
-                error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
+            if !missing.isEmpty || !waiting.isEmpty || !failures.isEmpty || error != nil {
+                var details = [error, status].compactMap { $0 }
+                details += waiting.map { "\($0.url.path) · Copied but not added." }
+                if Task.isCancelled {
+                    details += missing.map { "\($0.url.path) · Not copied yet." }
+                }
+                error = (details + failures).joined(separator: "\n")
             }
         }
     }

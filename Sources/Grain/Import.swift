@@ -547,6 +547,21 @@ package actor ImportBatch {
         return nil
     }
 
+    // A backup may be selected as the first destination next time.
+    // Only a verified project original can claim a selected format.
+    private func hasOriginal(_ hash: String, source: FileStamp) async -> Bool {
+        for photo in originals[hash] ?? [] {
+            let url = photo.url
+            if held[url]?.hash == hash { return true }
+            guard let stamp = try? FileStamp(url), stamp.identity != source.identity,
+                  !stamp.placeholder, stamp.size == source.size,
+                  (try? await digest(url, stamp: stamp)) == hash else { continue }
+            held[url] = (stamp, hash)
+            return true
+        }
+        return false
+    }
+
     private struct Earlier {
         var first: ImportedPhotos.Copy?
         var second = false
@@ -685,6 +700,7 @@ package actor ImportBatch {
         package let family: Int
         fileprivate var earlier: ImportedPhotos.Copy?
         fileprivate var onSecond = false
+        fileprivate var inProject = false
         fileprivate var checked: String?
         package var sidecar: Bool { url.pathExtension.lowercased() == "xmp" }
     }
@@ -698,10 +714,71 @@ package actor ImportBatch {
             if let backup, let message = second.checking(backup).shortage(in: backup) { throw Failure(message + ".") }
         }
 
-        /// How many photos are missing from the copies. One without its XMP file counts as missing.
-        package func missing(_ copied: Set<URL>) -> Int {
-            let open = Set(items.lazy.filter { !copied.contains($0.url) }.map(\.family))
-            return items.count { !$0.sidecar && open.contains($0.family) }
+        package struct Progress {
+            private enum Step {
+                case failed, checked(Original?), opened(URL?)
+
+                var verified: Bool {
+                    if case .failed = self { return false }
+                    return true
+                }
+            }
+
+            private let items: [File]
+            private let shots: [Int: [URL]]
+            private var steps = [URL: Step]()
+            private var next = 0
+            package var completed: Int { steps.count }
+            package private(set) var added = Set<URL>()
+            package private(set) var ready = [Original]()
+            package private(set) var opened = 0
+
+            package init(_ plan: Plan) {
+                items = plan.items
+                shots = Dictionary(grouping: items, by: \.family).mapValues { $0.map(\.url) }
+            }
+
+            // Publish in selection order, only after every member of a
+            // shot has passed on both drives. A checked file behind the
+            // first unfinished shot still belongs in the Stop report.
+            package mutating func finish(_ file: File, original: Original?, failed: Bool) {
+                steps[file.url] = failed ? .failed : .checked(file.sidecar ? nil : original)
+                while next < items.count {
+                    let item = items[next]
+                    guard let shot = shots[item.family], shot.allSatisfy({ steps[$0] != nil }) else { break }
+                    if case let .checked(original?) = steps[item.url],
+                       shot.allSatisfy({ steps[$0]?.verified == true }) {
+                        ready.append(original)
+                    }
+                    next += 1
+                }
+            }
+
+            @discardableResult
+            package mutating func finishOpening(_ url: URL?) -> Bool {
+                let entered = url.flatMap { added.insert($0).inserted ? $0 : nil }
+                steps[ready[opened].source] = .opened(entered)
+                opened += 1
+                return entered != nil
+            }
+
+            // Pairing uses card URLs. Review commits only after the last
+            // check, whereas a normal Copy saves each admission at once.
+            package func imported(excluding invalid: Set<URL>) -> Set<URL> {
+                Set(steps.compactMap { source, step in
+                    guard case let .opened(url?) = step, !invalid.contains(url) else { return nil }
+                    return source
+                })
+            }
+
+            package var missing: [File] { items.filter { steps[$0.url]?.verified != true } }
+
+            package var waiting: [Original] {
+                items.compactMap {
+                    if case let .checked(item) = steps[$0.url] { return item }
+                    return nil
+                }
+            }
         }
     }
 
@@ -891,7 +968,7 @@ package actor ImportBatch {
             if !earlier.second, !group.allSatisfy(there.contains), let second {
                 earlier.second = await second.unlisted(group) != nil
             }
-            let originals = group.map(\.pathExtension).filter { $0.lowercased() != "xmp" }
+            let formats = group.map(\.pathExtension).filter { $0.lowercased() != "xmp" }
             for file in group {
                 let ext = "." + file.pathExtension
                 let photo = ext.lowercased() != ".xmp"
@@ -905,13 +982,19 @@ package actor ImportBatch {
                 }
                 var item = File(url: file, name: restore[file] ?? primary[index] + ext,
                                 backupName: restoreSecond[file] ?? backup.map { $0[index] + ext }, exact: group.count > 1,
-                                companions: photo ? [] : originals, family: index)
-                // Stop can leave the RAW rated and its checked JPEG still
-                // outside the project. Recover that exact copy on retry.
-                let recover = inPlace && photo && known[PathKey(firstFolder.appending(component: item.name).path)] == nil
-                item.earlier = recover ? nil : earlier.first
+                                companions: photo ? [] : formats, family: index)
+                item.earlier = earlier.first
                 item.onSecond = earlier.second
-                if earlier.first != nil || earlier.second, let stamp { item.checked = try await digest(file, stamp: stamp) }
+                let checkProject = photo && other != nil && !originals.isEmpty
+                if checkProject || earlier.first != nil || earlier.second, let stamp {
+                    let hash = try await digest(file, stamp: stamp)
+                    item.checked = hash
+                    if checkProject {
+                        item.inProject = await hasOriginal(hash, source: stamp)
+                        // A checked RAW does not claim its unentered JPEG.
+                        if inPlace && !item.inProject { item.earlier = nil }
+                    }
+                }
                 if item.sidecar { sidecars[index, default: []].append(item) }
                 else { items[file] = item; waiting[index, default: 0] += 1 }
             }
@@ -945,7 +1028,7 @@ package actor ImportBatch {
         // Planning may have read this XMP before another editor saved it.
         // A card can give a same-size rewrite the same timestamps.
         let digest = try await file.sidecar ? stamp.originalDigest(file.url) : self.digest(file.url, stamp: stamp)
-        if file.earlier != nil || file.onSecond {
+        if file.earlier != nil || file.onSecond || file.inProject {
             guard file.checked == digest else { throw Failure("The original changed during import.") }
             if !file.sidecar { leftOut[file.url] = file.earlier }
         }
@@ -962,7 +1045,7 @@ package actor ImportBatch {
                 // One reader on the card. Start the second copy while the
                 // first drive flushes and reads back its own file.
                 let result = try await transferFile(file, stamp, digest, second: false, afterWrite: startBackup)
-                if let item = result.item, queued.insert(item.stamp.identity).inserted { primary = item }
+                if !file.inProject, let item = result.item, queued.insert(item.stamp.identity).inserted { primary = item }
                 if let failure = result.failure { failures.append(failure) }
             }
             // An existing first copy or an early failure skips the write.
