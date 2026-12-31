@@ -745,3 +745,30 @@ test "the shares of a cut add up and the largest rectangle avoids the gaps" {
     defer arena.deinit();
     try t.expectEqual([4]usize{ 0, 0, 4, 3 }, try rectangle(arena.allocator(), &labels, 5));
 }
+
+test "someone who walked on between two photos stays whole" {
+    const t = std.testing;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var random = std.Random.DefaultPrng.init(3);
+    // Both photos see columns 40 to 119. The person covers ten from here.
+    const stood = [_]usize{ 72, 84 };
+    var layers: [2]Layer = undefined;
+    for (&layers, stood, [_]usize{ 0, 40 }) |*layer, at, left| {
+        layer.* = .{ .left = left, .top = 0, .width = 120, .height = 60, .pixels = try a.alloc(RGB, 120 * 60), .cover = try a.alloc(u8, 120 * 60), .blown = try a.alloc(bool, 120 * 60) };
+        @memset(layer.cover, 2);
+        @memset(layer.blown, false);
+        for (layer.pixels, 0..) |*p, i| {
+            const x = left + i % 120;
+            const y = i / 120;
+            const person = x >= at and x < at + 10 and y >= 8 and y < 52;
+            // The photos agree best between the two places, where a cut would show the person twice.
+            const between = x >= stood[0] and x < stood[1] + 10;
+            p.* = @splat(if (person) 0.7 else if (between) 0.2 else 0.2 + 0.02 * random.random().float(f32));
+        }
+    }
+    const labels = try owners(a, &layers, .{ .scale = 200, .left = 0, .top = 0, .width = 160, .height = 60 }, null);
+    const first = labels[8 * 160 + stood[0]];
+    for (8..52) |y| for (stood[0]..stood[1] + 10) |x| try t.expectEqual(first, labels[y * 160 + x]);
+}
