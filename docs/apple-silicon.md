@@ -456,6 +456,7 @@ At 100% and 200%, Loupe requests the full-size preview alongside the saved rende
 From 16 GiB, Loupe requests the next two photos in the same direction, including any saved Fit pictures. Each full-size preview needs a separate reservation. Below 16 GiB it waits for the selected preview before requesting one neighbour. Changing direction cancels reads outside the new path.
 It skips camera previews at Fit, including neighbours, because they cannot show focus at that zoom.
 At Fit, Loupe still prepares nearby photos as you step.
+When Develop has no saved reduction, it checks the original’s digest while preparing the RAW from the same bytes. Only after verification can it keep the frame, save a reduction or report a decode error.
 Loupe can decode the camera picture while it checks the same bytes against the original's digest. It keeps the result only if the digest and file stamp both match.
 
 Grid reuses the original for a settled tile instead of opening it twice. Up to three JPEGs can draw together.
