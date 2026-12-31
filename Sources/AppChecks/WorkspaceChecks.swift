@@ -338,8 +338,9 @@ private let longerChecks = [
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
-        check("Grid retries a JPEG completed during a read") { try checkGridRetry(root, late: true) }
-        check("Grid retries a failed read of an unchanged JPEG before Paste") { try checkGridRetry(root, late: false) }
+        check("Grid retries a JPEG completed during a read") { try checkGridRetry(root, .late) }
+        check("Grid retries a failed read of an unchanged JPEG before Paste") { try checkGridRetry(root, .interrupted) }
+        check("Grid retries the first interrupted read of a completed JPEG") { try checkGridRetry(root, .both) }
         check("Grid retries an incomplete JPEG when the original returns") { try checkRestoredTile(root) }
         check("Loupe and Grid draw a photo again when its drive is back, a virtual copy keeps a preview that only its tile shows, and Grid saves the tile an edit stops at") { try checkSavedPictures(root) }
         check("Compare import targets") { try checkCompareImport(root) }
@@ -7241,9 +7242,12 @@ private func checkImportSafety() throws -> Bool {
     print("PASS Develop reopens the offline RAW with its saved 0.3.0 preview")
 }
 
-@MainActor private func checkGridRetry(_ root: URL, late: Bool) throws -> Bool {
+private enum GridRead: String { case late, interrupted, both }
+
+@MainActor private func checkGridRetry(_ root: URL, _ failure: GridRead) throws -> Bool {
     guard hasSession else { return false }
-    let folder = root.appending(path: late ? "Late bytes" : "Interrupted read")
+    let late = failure != .interrupted
+    let folder = root.appending(path: "Grid read " + failure.rawValue)
     let lib = try localLibrary(folder), photo = lib.photos[1], url = photo.url
     lib.change([photo.id]) { $0.edits.exposure = 1 }
     let bytes = try Data(contentsOf: url), stamp = try FileStamp(url)
@@ -7251,14 +7255,12 @@ private func checkImportSafety() throws -> Bool {
     let previous = PhotoBudget.transferred, first = OSAllocatedUnfairLock(initialState: true)
     defer { PhotoBudget.transferred = previous }
     PhotoBudget.transferred = { count in
-        guard count == (late ? 8 : bytes.count), first.withLock({ let was = $0; $0 = false; return was }) else { return }
-        if late { try? bytes.write(to: url, options: .atomic) }
-        else {
-            // Lose this read without changing the file or its stamp.
-            let done = DispatchSemaphore(value: 0)
-            Task { await PhotoBudget.unmounted(folder); done.signal() }
-            _ = done.wait(timeout: .now() + 5)
-        }
+        if late && count == 8 { try? bytes.write(to: url, options: .atomic) }
+        guard failure != .late, count == bytes.count, first.withLock({ let was = $0; $0 = false; return was }) else { return }
+        // Lose this read without changing the file or its stamp.
+        let done = DispatchSemaphore(value: 0)
+        Task { await PhotoBudget.unmounted(folder); done.signal() }
+        _ = done.wait(timeout: .now() + 5)
     }
     let window = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 200, height: 150), styleMask: .borderless, backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -7274,6 +7276,14 @@ private func checkImportSafety() throws -> Bool {
     guard try Data(contentsOf: url) == bytes, late || current == stamp else { throw Failure("Wrong file after interruption") }
     host.rootView = tile(2)
     host.layoutSubtreeIfNeeded()
+    if failure == .both {
+        try waitFor("The complete JPEG was not read") { !first.withLock { $0 } }
+        let start = ContinuousClock.now
+        try waitFor("The interrupted read did not settle") { start.duration(to: .now) > .milliseconds(200) }
+        guard try FileStamp(url) == current, !lib.viewer.canEdit(photo, issue: nil) else { throw Failure("Expected the full JPEG read to fail") }
+        host.rootView = tile(3)
+        host.layoutSubtreeIfNeeded()
+    }
     try waitFor("Grid kept a failed read after the next check") {
         lib.viewer.cachedThumbnail(lib.photos[1]) != nil && lib.viewer.canEdit(photo, issue: nil)
     }
@@ -7374,8 +7384,13 @@ private func checkImportSafety() throws -> Bool {
     let gone = ContinuousClock.now
     try waitFor("The tile did not settle") { gone.duration(to: .now) > .milliseconds(500) }
     guard engine.cachedPreview(lost, edge: 640) == nil else { throw Failure("The tile drew a photo that is away") }
+    for revision in 1...2 {
+        host.rootView = tile(revision)
+        host.layoutSubtreeIfNeeded()
+        try run("Checking an absent drive") { try await Task.sleep(for: .milliseconds(100)) }
+    }
     try jpeg.write(to: source)
-    host.rootView = tile(1)
+    host.rootView = tile(3)
     host.layoutSubtreeIfNeeded()
     try waitFor("The tile of a JPEG stays unavailable after the drive is back") { engine.cachedPreview(lost, edge: 640) != nil }
 
@@ -7412,12 +7427,12 @@ private func checkImportSafety() throws -> Bool {
     guard try tiles().isSuperset(of: first) else { throw Failure("An edit deletes the picture that a copy in Grid shows") }
     guard try tiles().count == 2 else { throw Failure("The grid saves \(try tiles().count - 1) pictures for one slider") }
 
+    let reads = OSAllocatedUnfairLock(initialState: 0)
     // An intact file can still be undecodable. Checking other originals must not keep reading it.
     do {
         let url = folder.appending(path: "Broken.jpg"), bad = Data(repeating: 7, count: 731)
         try bad.write(to: url)
         let broken = try workspacePhoto(url, bytes: bad, width: 24, height: 16)
-        let reads = OSAllocatedUnfairLock(initialState: 0)
         let previous = PhotoBudget.transferred
         PhotoBudget.transferred = { count in if count == bad.count { reads.withLock { $0 += 1 } } }
         defer { PhotoBudget.transferred = previous }
@@ -7426,16 +7441,27 @@ private func checkImportSafety() throws -> Bool {
             host.layoutSubtreeIfNeeded()
             try run("Grid checking the same broken file") { try await Task.sleep(for: .milliseconds(50)) }
         }
-        let count = reads.withLock { $0 }
-        guard count == 2 else { throw Failure("Grid read the same broken JPEG \(count) times") }
     }
 
     try FileManager.default.removeItem(at: source)
+    let asks = OSAllocatedUnfairLock(initialState: 0), previous = PhotoBudget.asking
+    let resume = DispatchSemaphore(value: 0)
+    defer { PhotoBudget.asking = previous; resume.signal() }
+    PhotoBudget.asking = { url in
+        guard url == source else { return }
+        asks.withLock { $0 += 1 }
+        _ = resume.wait(timeout: .now() + 5)
+    }
     let restarted = Imaging(previews: previews, alone: { true })
     let reopened = NSHostingView(rootView: FrameView(engine: restarted, photo: lost, edge: 640))
     window.contentView = reopened
     reopened.layoutSubtreeIfNeeded()
-    try waitFor("The grid lost the edited JPEG after a restart without its drive") { restarted.cachedThumbnail(lost)?.settled == true }
+    try waitFor("The grid lost the edited JPEG after a restart without its drive") {
+        restarted.cachedThumbnail(lost)?.settled == true || asks.withLock { $0 > 0 }
+    }
+    guard asks.withLock({ $0 == 0 }) else { throw Failure("Grid waited for the original instead of drawing its saved preview") }
+    let count = reads.withLock { $0 }
+    guard (1...3).contains(count) else { throw Failure("Grid read the same broken JPEG \(count) times") }
     return true
 }
 

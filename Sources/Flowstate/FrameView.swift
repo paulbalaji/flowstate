@@ -444,7 +444,7 @@ private struct Thumbnail: View {
     private static let settleDelay = Duration.milliseconds(600)
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
     @ViewState private var draft: (request: Request, preview: Imaging.Preview)?
-    /// Retry once on the next check for a transient error. Further attempts need a changed file.
+    /// Give each file stamp one retry on the next check, including a missing stamp.
     @ViewState private var failure: (request: Request, reason: String, revision: Int, stamp: FileStamp?, retried: Bool)?
     @ViewState private var loading: Request?
 
@@ -527,7 +527,7 @@ private struct Thumbnail: View {
         .task(id: task, priority: .medium) {
             guard broken == nil, failed == nil || returned, outdated || rendered?.request != request else { return }
             // Bytes can arrive between a failed read and its error handler.
-            let stamp = ready == nil ? try? await photo.askStamp() : nil
+            let stamp = failed != nil && ready == nil ? try? await photo.askStamp() : nil
             guard !Task.isCancelled else { return }
             if let failed, failed.retried, stamp == nil || stamp == failed.stamp { return }
             loading = nil
@@ -569,7 +569,7 @@ private struct Thumbnail: View {
                 }
             } catch {
                 if !Task.isCancelled {
-                    failure = (request, error.localizedDescription, originalRevision, stamp, failed != nil)
+                    failure = (request, error.localizedDescription, originalRevision, stamp, failed != nil && failed?.stamp == stamp)
                     trial?.failed(photo.id, error.localizedDescription)
                 }
             }
