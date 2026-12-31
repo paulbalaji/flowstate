@@ -53,6 +53,55 @@ import Grain
         }
         print("PASS Auto Sync turn via \(way)")
     }
+
+    // A new turn cannot start from an offline Develop photo, even with Auto Sync.
+    let lib = try localLibrary(root.appending(path: "Turn offline"))
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    lib.undo = stage.window.undoManager
+    try stage.key(0, "a", .command)
+    try stage.key(0, "A", [.option, .command, .shift])
+    guard lib.autoSync, lib.selected.count == 2, let url = lib.active?.url else { throw Failure("Auto Sync not ready") }
+    let away = url.appendingPathExtension("away")
+    try FileManager.default.moveItem(at: url, to: away)
+    lib.monitor?.request()
+    try waitFor("Missing original not noticed") { lib.originalOffline }
+    func verify(_ expected: [Int], _ step: String) throws {
+        let saved = try lib.project.savedPhotos().map(\.edits.turns)
+        guard saved == expected, lib.photos.map(\.edits.turns) == expected else {
+            throw Failure("\(step) expected \(expected), saved \(saved)")
+        }
+    }
+    let notice = lib.status
+    try stage.key(30, "]", .command)
+    try verify([0, 0], "Develop offline")
+    try stage.key(33, "[", .command)
+    try verify([0, 0], "Develop offline left")
+    try stage.key(9, "v")
+    try stage.key(15, "R", [.command, .shift])
+    try stage.key(9, "V", [.command, .shift])
+    try stage.key(9, "v", [.command, .option])
+    try stage.key(32, "u", .command)
+    try stage.key(46, "M", [.command, .option, .shift])
+    guard lib.status == notice, lib.photos.allSatisfy({ $0.edits == $0.initialEdits }) else {
+        throw Failure("Offline shortcuts changed the photo or replaced the notice")
+    }
+    try stage.key(5, "g")
+    try stage.key(30, "]", .command)
+    try verify([0, 1], "Grid with a missing original")
+    guard lib.status.contains("Skipped 1 photo because the original is offline") else { throw Failure("No Grid skip notice") }
+    let undo = try stage.keyEvent(6, "z", .command)
+    if try !stage.window.handles(undo, in: lib) { lib.undo?.undo() }
+    try verify([0, 0], "Undo mixed Grid turn")
+    try FileManager.default.moveItem(at: away, to: url)
+    lib.monitor?.request()
+    try waitFor("Original did not return") { !lib.originalOffline }
+    try stage.key(33, "[", .command)
+    try verify([3, 3], "Grid after reconnect")
+    try stage.key(2, "d")
+    try stage.key(0, "A", [.option, .command, .shift])
+    try stage.key(30, "]", .command)
+    try verify([0, 0], "Develop after reconnect")
     return true
 }
 

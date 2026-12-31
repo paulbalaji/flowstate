@@ -149,6 +149,10 @@ final class Library {
         if originalOffline {
             switch action {
             case .crop, .heal, .balance, .mask, .gradient: return true
+            // Keys reach the workspace even when the inspector is disabled.
+            case .rotate, .mono, .reset, .auto, .adjust, .paste, .pastePrevious,
+                 .syncSettings, .syncImmediate, .autoSync, .matchTotalExposures:
+                if develop { return true }
             default: break
             }
         }
