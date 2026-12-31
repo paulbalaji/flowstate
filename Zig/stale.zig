@@ -132,9 +132,22 @@ fn varyMask(rng: std.Random, state: *State) void {
     };
 }
 
+fn paint(rng: std.Random, state: *State) void {
+    if (state.strokes == 20) return;
+    state.strokes += 1;
+    if (state.masks[0]) |*mask| {
+        mask.painted = true;
+    } else state.masks[0] = .{ .at = @splat(0.5), .size = @splat(0.3), .painted = true, .edits = if (rng.boolean()) .{ .exposure = between(rng, -2, 2) } else .{ .texture = between(rng, -90, 90) } };
+}
+
 fn next(rng: std.Random, history: []const State) State {
     var state = history[history.len - 1];
     state.idle = 0;
+    // One stroke follows another.
+    if (history.len > 1 and state.strokes > history[history.len - 2].strokes and rng.uintLessThan(u8, 3) != 0) {
+        paint(rng, &state);
+        return state;
+    }
     // A drag that can use the maps.
     for (history[history.len -| 5..]) |old| if (old.idle != 0 and rng.boolean()) {
         const drags = .{ "highlights", "shadows", "texture", "clarity", "dehaze", "luminance", "chroma", "sharpen", "lens_amount" };
@@ -158,10 +171,7 @@ fn next(rng: std.Random, history: []const State) State {
         // Move a point of the curve. It stays at the same address.
         6 => state.knots[rng.uintLessThan(usize, 4)] = between(rng, 0.3, 0.7),
         7...11 => varyMask(rng, &state),
-        12, 13 => if (state.strokes < 6) {
-            state.strokes += 1;
-            if (state.masks[0]) |*mask| mask.painted = true;
-        },
+        12, 13 => paint(rng, &state),
         14 => state.view = .{ rng.uintLessThan(usize, 110), rng.uintLessThan(usize, 110) },
         15, 31 => state.idle = rng.int(u32) | 1,
         // These share their scratch memory.
@@ -217,7 +227,7 @@ const Edits = struct {
         const painting = self.painted != state.strokes or self.state.strokes != state.strokes;
         while (self.painted < state.strokes) {
             self.painted += 1;
-            const n: f32 = @floatFromInt(self.painted);
+            const n: f32 = @floatFromInt(1 + self.painted % 6);
             const points = [_]brush.Point{ .{ .x = 0.13 * n, .y = 0.5 + 0.06 * n, .pressure = 1 }, .{ .x = 0.13 * n + 0.1, .y = 0.7 - 0.06 * n, .pressure = 0.6 } };
             try canvas.paint(self.painted, .{ .radius = 0.07, .feather = 0.5, .flow = if (self.painted % 3 == 0) -0.7 else 0.8 }, &points, true);
         }
@@ -290,7 +300,7 @@ const Fit = struct {
     const w = 93;
     const h = 65;
     const walk = 250;
-    const quick = 1000;
+    const quick = 750;
     edits: Edits = .{ .width = w, .height = h },
     samples: []([3]f32),
     curve: @import("raw_preview.zig").Curve = .{},
@@ -379,7 +389,7 @@ const Original = struct {
 const Detail = struct {
     const arms = .{ "section", "other_section" };
     const walk = 250;
-    const quick = 1000;
+    const quick = 750;
     // A new section can hold less of the photo. Running sums restart every eight pixels
     // from its corner, so the same pixel adds in another order. Measured, see docs/zig.md.
     const phase: u16 = 1;
@@ -478,7 +488,7 @@ const Whole = struct {
 
     fn init(self: *Whole, seed: u64) !void {
         // A strip can go straight to its place only if that starts on a page.
-        self.* = .{ .original = try .init(seed), .full = undefined, .strips = undefined, .offset = seed % 2, .mapped = seed / 2 % 2 == 0 };
+        self.* = .{ .original = try .init(seed), .full = undefined, .strips = undefined, .offset = seed % 2, .mapped = seed % 4 != 0 };
         self.full = try allocator.alloc(Pixel, 2 * Original.w * Original.h);
         self.strips = try allocator.alloc(Pixel, 2 * Original.w * Original.h);
     }
@@ -523,6 +533,10 @@ const Whole = struct {
         if (self.mapped) {
             state.masks = @splat(null);
             state.s.curves[0].count = 3;
+            // Each map depends on the controls before it.
+            inline for (.{ "highlights", "texture", "clarity", "dehaze", "luminance", "chroma", "sharpen", "grain" }, 1..) |name, bit| {
+                if (state.idle >> bit & 1 != 0 and @field(state.s, name) == 0) @field(state.s, name) = 35;
+            }
         }
         const options = try self.edits.apply(state);
         const s = &self.edits.s;
@@ -564,8 +578,8 @@ const Whole = struct {
             const rng = prng.random();
             inline for (settings) |name| {
                 var moved = state;
-                vary(rng, &moved.s, name);
-                if (try self.maps(moved, false)) |fault| return .{ .what = "maps, then " ++ name, .worst = fault.worst };
+                for (0..4) |_| if (std.meta.eql(moved, state)) vary(rng, &moved.s, name);
+                if (!std.meta.eql(moved, state)) if (try self.maps(moved, false)) |fault| return .{ .what = "maps, then " ++ name, .worst = fault.worst };
             }
             inline for (.{ "ev", "white", "knots", "masks" }, 0..) |name, other| {
                 var moved = state;
@@ -657,9 +671,18 @@ fn walk(comptime Part: type) !void {
     while (made < total) : (seed += 1) {
         var prng = std.Random.DefaultPrng.init(seed);
         states.clearRetainingCapacity();
+        // Start with maps for Texture, for Highlights, Clarity, Dehaze and grain, or for noise, all with sharpening.
+        const starts = [_]u32{ 0b011100001, 0b010000101, 0b110011011 };
+        // Then paint Texture twice, so that the second stroke redraws only a patch.
+        var state = State{ .idle = @as(u32, @intCast(seed << 9)) | starts[@intCast(seed % 3)], .strokes = 1 };
+        state.masks[0] = .{ .at = @splat(0.5), .size = @splat(0.3), .painted = true, .edits = .{ .texture = 60 } };
         // A small picture reads its crop again when grain comes on.
-        try states.append(allocator, .{ .s = .{ .edge = if (seed % 4 < 2) 0 else 80 } });
-        for (1..@min(Part.walk, total - made)) |_| try states.append(allocator, next(prng.random(), states.items));
+        if (seed % 4 > 1) state.s.edge = 80;
+        try states.append(allocator, state);
+        state.idle = 0;
+        state.strokes = 2;
+        try states.append(allocator, state);
+        for (2..@max(2, @min(Part.walk, total - made))) |_| try states.append(allocator, next(prng.random(), states.items));
         if (try replay(Part, seed, states.items, &refused)) |found| {
             std.debug.print("\nStale pixels: {s}, up to {d} of 65535 apart. Seed {d}, step {d}. Shortest way there:\n", .{ found.fault.what, found.fault.worst, seed, found.steps });
             states.shrinkRetainingCapacity(found.steps);

@@ -15,7 +15,7 @@ extension Checks {
         var masks = 0
         // A slider is held. Limits on a mask are drawn from Fit until it is let go.
         var dragging = false
-        var zoomed = false
+        var zoomed = true
         var rect = CGRect(x: 180, y: 120, width: 240, height: 160)
         // The filmstrip draws another photo meanwhile.
         var tile = false
@@ -45,12 +45,12 @@ extension Checks {
         photos.append(try await engine.ingest(jpeg))
         for i in photos.indices { photos[i].edits = Edits() }
         let long = ProcessInfo.processInfo.environment["FLOWSTATE_STALE"].flatMap(Int.init)
-        let total = long.map { max(1, $0 / 10) } ?? 60
+        let total = long.map { max(1, $0 / 10) } ?? 36
         let start = ContinuousClock.now
         var made = 0
         while made < total {
             let seed = UInt64((long == nil ? 1 : 1000) + made)
-            let steps = staleSteps(seed, count: min(60, total - made), photos: photos.count)
+            let steps = staleSteps(seed, count: min(36, total - made), photos: photos.count)
             if let fault = try await replay(steps, photos: photos, folder: folder) {
                 var fewer = Array(steps.prefix(fault.steps)), chunk = fewer.count / 2
                 while chunk > 0 {
@@ -72,11 +72,25 @@ extension Checks {
 
     private static func staleSteps(_ seed: UInt64, count: Int, photos: Int) -> [Step] {
         var random = StaleRandom(seed: seed)
-        var steps = [Step()]
+        // Too rare to wait for: a first tile beside a held slider, a limit let go, and maps and a pan with other edits.
+        let there = CGRect(x: 220, y: 150, width: 240, height: 160)
+        var steps = [
+            Step(texture: 40, dragging: true, tile: true),
+            Step(texture: 40, dragging: true, rect: there),
+            Step(texture: 40, masks: 4, dragging: true),
+            Step(texture: 40, masks: 4),
+            Step(groups: [.highlights], dragging: true, idle: true),
+            Step(groups: [.highlights], texture: 40, dragging: true, rect: there),
+            Step(groups: [.highlights, .shadows], exposure: 0.7, rect: there),
+            Step(groups: [.highlights, .shadows], rect: there),
+            Step(photo: 1, groups: [.highlights, .shadows], dragging: true, rect: there),
+            Step(groups: [.highlights, .shadows], dragging: true, rect: there)
+        ]
         let groups = EditGroup.allCases.filter { ![.whiteBalance, .exposure, .texture, .masks].contains($0) }
         while steps.count < count {
             var step = steps[steps.count - 1]
-            (step.tile, step.idle) = (false, false)
+            step.tile = Int.random(in: 0..<4, using: &random) == 0
+            step.idle = Int.random(in: 0..<4, using: &random) == 0
             // Holding and letting go happen without any other change, too.
             let held = step.dragging
             step.dragging = Int.random(in: 0..<3, using: &random) > 0
@@ -84,15 +98,13 @@ extension Checks {
                 switch Int.random(in: 0..<16, using: &random) {
                 case 0, 1: step.photo = Int.random(in: 0..<photos, using: &random)
                 case 2: step.zoomed.toggle()
-                case 3: step.rect.origin = CGPoint(x: Int.random(in: 0..<200, using: &random), y: Int.random(in: 0..<200, using: &random))
-                case 4: step.tile = true
-                case 5: step.idle = true
-                case 6: // Undo.
+                case 3, 11: step.rect.origin = CGPoint(x: Int.random(in: 0..<200, using: &random), y: Int.random(in: 0..<200, using: &random))
+                case 4: // Undo.
                     let before = steps[max(0, steps.count - Int.random(in: 1...6, using: &random))]
                     (step.groups, step.exposure, step.texture, step.masks) = (before.groups, before.exposure, before.texture, before.masks)
-                case 7: step.exposure = Double.random(in: -1.5...1.5, using: &random)
-                case 8, 9: step.texture = Double(Int.random(in: -90...90, using: &random))
-                case 10, 11, 12: step.masks = Int.random(in: 0..<7, using: &random)
+                case 5: step.exposure = Double.random(in: -1.5...1.5, using: &random)
+                case 6, 7: step.texture = Double(Int.random(in: -90...90, using: &random))
+                case 8, 9, 10: step.masks = Int.random(in: 0..<7, using: &random)
                 default: step.groups.formSymmetricDifference([groups.randomElement(using: &random)!])
                 }
             }
@@ -145,11 +157,16 @@ extension Checks {
                 let worst = try furthest(a, b)
                 return worst > within ? (what, worst, index + 1) : nil
             }
-            if step.tile { _ = try await kept.thumbnail(photos[(step.photo + 1) % photos.count]) }
+            // Other edits each time, so that no saved tile answers.
+            var neighbour = photos[(step.photo + 1) % 2]
+            neighbour.edits.exposure = 0.01 * Double(index + 1)
+            if step.tile, !step.dragging { _ = try await kept.thumbnail(neighbour) }
             var fits = [CanvasFrame]()
             for viewer in [kept, fresh] {
-                viewer.trackBrushDrag(step.dragging ? photo.digest : nil)
+                if step.dragging { viewer.trackBrushDrag(photo.digest) }
                 fits.append(try await viewer.canvas(photo, revision: 0, scrubbing: step.dragging))
+                // The settled photo can be asked for before the slider reports its release.
+                if !step.dragging { viewer.trackBrushDrag(nil) }
             }
             if let found = try fault(step.dragging ? "Fit during a drag" : "Fit", fits[0], fits[1]) { return found }
             guard step.zoomed, let size = kept.engine.frame(photo)?.originalSize ?? Optional(CGSize(width: photo.width, height: photo.height)) else { continue }
@@ -162,6 +179,9 @@ extension Checks {
                 // Nil falls back to Fit. A section and the maps round differently from the finished picture.
                 if let live = try await kept.engine.dragDetail(photo, rect: step.rect, over: fits[0]) {
                     if let found = try fault("100% during a drag", live, settled, within: 2) { return found }
+                    if step.tile { _ = try await kept.thumbnail(neighbour) }
+                    let again = try await kept.engine.dragDetail(photo, rect: step.rect, over: fits[0])
+                    if let found = try fault("100% during a drag beside another photo's tile", again, live) { return found }
                 }
             } else if let found = try fault("100%", await kept.detail(photo, rect: step.rect, pan: true), settled) { return found }
         }
