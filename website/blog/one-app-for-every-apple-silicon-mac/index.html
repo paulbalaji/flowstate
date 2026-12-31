@@ -131,7 +131,7 @@
 <p>We wrote it four ways and ran each at full size, 6,000&nbsp;×&nbsp;4,000, in jobs of 32 rows:</p>
 <figure class="table">
 <table>
-<thead><tr><td></td><th>1</th><th>5</th><th>15</th></tr></thead>
+<thead><tr><th>Workers</th><th>1</th><th>5</th><th>15</th></tr></thead>
 <tbody>
 <tr><th>As it was</th><td>75.18</td><td>17.09</td><td>6.86</td></tr>
 <tr><th>In blocks</th><td>47.52</td><td>11.31</td><td>4.32</td></tr>
@@ -178,7 +178,7 @@
 </table>
 <figcaption>PSNR in dB at quality 0.92, higher is closer. M5 Pro, macOS 27.3.1. All four RAWs were drawn with flowstate 0.15.0, so the first two aren’t quite the pictures of 26 December. Reds: a market stall at 32&nbsp;MP by <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, CC0. 60&nbsp;MP: a Leica Q3 photo. We can’t confirm which sample to link.</figcaption>
 </figure>
-<p>The matrix has to be attached to the pixel buffer. Set on the session, <code>kVTCompression<wbr>Property<wbr>Key_<wbr>YCb<wbr>Cr<wbr>Matrix</code> returned no error and the file was the same to the byte. The last row fixes something else we’d left to VideoToolbox. In 4:2:0 four pixels share a pair of colour differences. On the last two photos they were closest to those of the top left pixel. We averaged all four with Accelerate and gave the chip finished planes. That put it level with ImageIO on three photos and 0.5 dB behind on the fourth, in files 2 to 7% larger. The missing profile was no reason either. It’s a segment in front of the picture data, and we could have written it ourselves.</p>
+<p>The matrix has to be attached to the pixel buffer. Set on the session, <code>kVTCompression<wbr>Property<wbr>Key_<wbr>YCb<wbr>Cr<wbr>Matrix</code> returned no error and the file was the same to the byte. The last row fixes something else we’d left to VideoToolbox. In 4:2:0 four pixels share a pair of colour differences. On the last two photos they were closest to those of the top left pixel. We averaged all four with Accelerate and gave the chip finished planes. That put it level with ImageIO on three photos and 0.5 dB behind on the fourth, in files 2 to 7% larger. The missing profile needn’t have ruled it out either. It’s a segment in front of the picture data, and we could have written it ourselves.</p>
 <p>We still wouldn’t export with it. The chip wrote 4:2:0 at every quality we tried, even from 4:4:4 planes, and since 0.9.0 our exports keep full colour resolution. On the photo with the reds our own encoder reaches 41.8 dB with 12.7&nbsp;MB. The chip’s largest file has 22.9&nbsp;MB and stops at 41.0. With idle cores ours took 7.6&nbsp;ms for the first photo and the chip 17.5, conversion included (medians of five). But ours needs 82&nbsp;ms of processor time for that and the chip about 34, so with every core busy it could go the other way. The previews we save for ourselves are 4:2:0 already. If we try the chip anywhere, it’s there.</p>
 
 <h2 id="what-can-we-decide-at-run-time">What can we decide at run time?</h2>

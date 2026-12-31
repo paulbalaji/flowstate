@@ -94,7 +94,7 @@
 </table>
 <figcaption>What we observed on four disk images, not what the formats promise. No physical card or card reader was tested.</figcaption>
 </figure>
-<p>We hadn’t expected the last column to change too. We normally use the device and inode number to tell whether two names refer to one file. On both FAT images we saw this with an empty file. Give it some content or rename it while empty and the number changed. If we’d taken the number when we created the file it would already be out of date after the first write.</p>
+<p>We hadn’t expected the file number to change as well. We normally use the device and inode number to tell whether two names refer to one file. On both FAT images we saw this with an empty file. Give it some content or rename it while empty and the number changed. If we’d taken the number when we created the file it would already be out of date after the first write.</p>
 
 <h2 id="which-copy-can-we-reuse">Which copy can we reuse?</h2>
 <figure class="code" data-file="Sources/Grain/Relink.swift" data-lines="6-14" data-commit="968526b435a3199c87df749adb661bf5b8644bb7">
@@ -157,7 +157,7 @@
 <tr><th>Times must be equal (0.3.0)</th><td class="bad" id="tick-1a">“Changed”. Wrong</td><td id="tick-1b">Changed</td></tr>
 <tr><th>Less than one step apart</th><td id="tick-2a">Same</td><td class="bad" id="tick-2b">“Same”. Wrong</td></tr>
 <tr><th>If the time differs, read it (0.3.1)</th><td id="tick-3a">Read, same</td><td id="tick-3b">Read, changed</td></tr>
-<tr><th>On a coarse clock, read it anyway</th><td id="tick-4a">Read, same</td><td id="tick-4b">Read, changed</td></tr>
+<tr><th>On a coarse clock, read it anyway (0.4.0)</th><td id="tick-4a">Read, same</td><td id="tick-4b">Read, changed</td></tr>
 </tbody>
 </table>
 <figcaption>A made-up write time, rounded down to the drive’s step the way our test does it. Only the write time varies here. We’ve kept the change time on a whole millisecond. Move the rewrite, change the step, or tick the box, and see which rule gets which file wrong.</figcaption>
@@ -211,7 +211,7 @@
 </figure>
 <p>On retry the number and size still have to match. If the times match too, we’re done. Otherwise we take the open file, or open it ourselves, and use <code>fstat</code> to compare its device and number with what <code>stat</code> saw. That checks for a swap between the two calls. We hash the contents and check the name again in case the file changed during the read. Only if all that agrees do we keep the rounded times for next time.</p>
 <p>That extra read can cost tens of megabytes for a RAW. Once we’ve updated the stamp, the same rounded time won’t trigger another read.</p>
-<p>We forced write times to round to 10&nbsp;ms and 2&nbsp;s on an ordinary drive. The old comparison failed six times. We used disk images for the table above and haven’t tried a card in a reader.</p>
+<p>We forced write times to round to 10&nbsp;ms and 2&nbsp;s on an ordinary drive. The old comparison failed six times and passed 14. We used disk images for the table above and haven’t tried a card in a reader.</p>
 <aside>
 <p><strong>Since then</strong> 0.3.1 fixed retried imports. In 0.4.0 we extended the check to export and reconnecting a drive. Before replacing an export whose write and change times both fall on whole milliseconds we read the old file even if the stamp matches. That’s the fourth rule above. All 14 test cases passed with the 0.4.0 check, including a same-size rewrite with the old time put back.</p>
 </aside>

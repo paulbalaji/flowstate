@@ -60,7 +60,7 @@
         <p class="line">Seven of nine Leica Q3 photos were refused because of zeros in columns outside the picture.</p>
       </div>
       <!-- story -->
-<p>We refused seven out of nine Leica Q3 files because we couldn’t repair pixels you’d never see. Every one of the pixels we got stuck on was to the right of the photo.</p>
+<p>Every pixel we got stuck on was to the right of the photo, where you’d never see it. We couldn’t repair them, so we refused seven out of nine Leica Q3 files.</p>
 <p>We fixed that before 0.1.0. The fix in 0.5.0 was for a different question. What if the pixels we were copying from were dead too? We tested that one by putting zeros there ourselves.</p>
 <h2 id="why-read-past-the-edge-of-the-photo">Why read past the edge of the photo?</h2>
 <p>A full-size Q3 DNG stores 9,536 columns by 6,344 rows. Ask the file how much of that is active sensor data and ActiveArea (tag 50829) gives you the lot. Ask how much to show and DefaultCropOrigin and DefaultCropSize (50719 and 50720) give you a rectangle starting at column 4, row 4, measuring 9,520 by 6,336. That leaves four columns on the left and twelve on the right.</p>
@@ -72,21 +72,20 @@
     <text x="99" y="72" text-anchor="middle">Shown: 9,520 × 6,336</text>
     <text class="dim" x="99" y="88" text-anchor="middle">from column 4, row 4</text>
     <rect class="fill" x="197" y="20" width="5" height="110"/>
-    <path class="wire" d="M202 20 L238 20 M202 130 L238 130"/>
-    <rect class="fill" x="271.3" y="20" width="66.7" height="110"/>
-    <rect class="box" x="238" y="20" width="100" height="110"/>
-    <path class="wire" d="M271.3 20 L271.3 130"/>
+    <path class="wire" stroke-dasharray="4 3" d="M202 20 L238 20 M202 130 L238 130"/>
+    <rect class="fill" x="238" y="20" width="33.3" height="110"/>
+    <rect class="box on" x="271.3" y="20" width="66.7" height="110"/>
     <text class="dim" x="238" y="144">9,524</text>
     <text class="dim" x="338" y="144" text-anchor="end">9,535</text>
   </svg>
-  <figcaption>Not to scale. On the right, the twelve spare columns enlarged. Grey: the last eight columns, 9,528 to 9,535, where the zeros are. The numbers are the ones flowstate requires of a full-size Q3 file.</figcaption>
+  <figcaption>Not to scale. On the right, the twelve spare columns enlarged, joined to their place in the file by the dashed lines. Red: the last eight columns, 9,528 to 9,535, where the zeros are. The numbers are the ones flowstate requires of a full-size Q3 file.</figcaption>
 </figure>
 <p>We decode the whole frame from one lossless JPEG stream. Even after that we still use all 9,536 columns to work out the colours. So what should we do with a zero out there?</p>
 <p>The <a href="https://helpx.adobe.com/camera-raw/digital-negative.html">DNG</a> tells us. In OpcodeList1 (tag 51008) the Q3 puts <code>FixBadPixelsConstant</code> with a constant of 0. That tells us to replace samples with that value using their neighbours. Black in these files is 512.</p>
 <p>We only repair zeros when we have that instruction, before subtracting black or working out colours. For a green pixel we averaged its four diagonal neighbours, also green. For red and blue we went two steps along each axis to find the same colour. We skipped zeros and anything outside the frame.</p>
 <p>That works for an isolated dead pixel. What do you average when all the neighbours are zero? We refused the file.</p>
 <h2 id="why-did-we-get-stuck-in-only-seven-of-the-eight-columns">Why did we get stuck in only seven of the eight columns?</h2>
-<p>On a public ISO 8000 file, 11,563 of the 60,496,384 samples were zero. All but 43 had four healthy neighbours. The other 43 had three. We haven’t identified the sample to link it here.</p>
+<p>On a public ISO 8000 file, 11,563 of the 60,496,384 samples were zero. All but 43 had four healthy neighbours. The other 43 had three. We can’t tell which public file it was, so there’s no link.</p>
 <p>In the seven files that failed we <a href="https://github.com/paulbalaji/flowstate/blob/61e2bdb7f71091d7ac421706b84b58dad2e1d353/docs/raw-profiles.md#L48-L56">recorded two patterns</a>. One left 24,333 samples without a usable neighbour, the other 5,738. Those counts only include the zeros we couldn’t repair. All of them were in columns 9,529 to 9,535.</p>
 <p>The strip starts at 9,528. A red or blue pixel there can reach column 9,526. A green one can reach 9,527 on a diagonal. Both are outside the strip. Move one column right and a green pixel can already have all four neighbours inside it.</p>
 <figure class="own" id="strip">
@@ -94,7 +93,7 @@
   #strip .strip-name { color: var(--bright); font-weight: 600 }
   #strip fieldset { min-width: 0; margin: 0 0 1.25rem; padding: 0; border: 0 }
   #strip .strip-pick { display: flex; flex-wrap: wrap; gap: 0 var(--step); margin-top: .5rem }
-  #strip .strip-cap { display: flex; justify-content: space-between; max-width: 30rem; font-size: .8125rem }
+  #strip .strip-cap { display: flex; justify-content: space-between; font-size: .8125rem }
   #strip .strip-grid { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px; margin-top: .25rem; font: .75rem/1 ui-monospace, Menlo, monospace }
   #strip .strip-grid i { display: grid; place-items: center; aspect-ratio: 1; border: 1px solid var(--line); font-style: normal }
   #strip .strip-grid i.neighbours, #strip .strip-grid i.row, #strip .strip-grid i.ring { border-color: #6a6a6a; background: #262626; color: var(--bright) }

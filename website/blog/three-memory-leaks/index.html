@@ -126,12 +126,12 @@
       <tr><th>400</th><td>515</td><td>347</td></tr>
       <tr><th>600</th><td>474</td><td>415</td></tr>
       <tr><th>800</th><td>490</td><td>359</td></tr>
-      <tr><th>1000</th><td>434</td><td>439</td></tr>
-      <tr><th>1200</th><td>548</td><td>378</td></tr>
-      <tr><th>1400</th><td>501</td><td>385</td></tr>
-      <tr><th>1600</th><td>431</td><td>398</td></tr>
-      <tr><th>1800</th><td></td><td>468</td></tr>
-      <tr><th>2000</th><td></td><td>529</td></tr>
+      <tr><th>1,000</th><td>434</td><td>439</td></tr>
+      <tr><th>1,200</th><td>548</td><td>378</td></tr>
+      <tr><th>1,400</th><td>501</td><td>385</td></tr>
+      <tr><th>1,600</th><td>431</td><td>398</td></tr>
+      <tr><th>1,800</th><td></td><td>468</td></tr>
+      <tr><th>2,000</th><td></td><td>529</td></tr>
     </tbody>
   </table><!-- drawn --></details><!-- /drawn -->
   <figcaption>Median physical footprint over each 200 exports, sampled between batches. We left out the last batch of two. The run before the move was stopped at 1,548, so its last point covers 148 exports.</figcaption>
@@ -175,7 +175,7 @@
 <li><strong>Held by our own code.</strong> Footprint and the count of live objects rise together with the work. Count the objects after every round, then run the path a person would take, because only that tells you whether it’s the app.</li>
 <li><strong>A cache in somebody else’s framework.</strong> Live malloc rises, <code>leaks</code> is silent and <code>heap</code> names a class that isn’t ours. Run the build from before your change over the same interval and compare counts.</li>
 <li><strong>Held by the allocator.</strong> Compare what malloc has taken from the system with what’s in use using <code>malloc_zone_statistics</code>. On the Metal build we got 164&nbsp;MB for 21&nbsp;MB in use and later 210 for 48. For full-size 16-bit pictures we <a href="https://github.com/paulbalaji/flowstate/commit/178e60b001d5cd549157389f6f346fc4ef39013e">get pages from <code>mmap</code></a> and give them back with <code>munmap</code>.</li>
-<li><strong>Purgeable.</strong> Resident size is high and footprint isn’t. Before calling it a leak, measure free plus file-backed plus purgeable for the whole Mac before, after and two seconds after quitting, three pairs.</li>
+<li><strong>Purgeable.</strong> Resident size is high and footprint isn’t. Before calling it a leak, measure free plus file-backed plus purgeable for the whole Mac before, after the work and two seconds later, three pairs.</li>
 </ul>
       <!-- /story -->
       </article>
