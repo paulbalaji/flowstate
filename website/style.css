@@ -88,6 +88,7 @@ legend, .pick input { position: absolute; width: 1px; height: 1px; overflow: hid
 /* Safari takes :focus-visible away as soon as an arrow key moves the choice. It never puts the focus there for a click, so
    :focus says the same. */
 @supports (font: -apple-system-body) {
+  [type=radio]:focus { outline: 2px solid var(--bright); outline-offset: 3px }
   .pick > input:nth-of-type(1):focus ~ * label:nth-of-type(1),
   .pick > input:nth-of-type(2):focus ~ * label:nth-of-type(2),
   .pick > input:nth-of-type(3):focus ~ * label:nth-of-type(3),
