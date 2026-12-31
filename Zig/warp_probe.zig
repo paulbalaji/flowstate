@@ -209,7 +209,7 @@ const Rectilinear = extern struct {
     weights: [33][4]f32,
 };
 
-extern fn sg_metal_lens(source: [*]const Camera, bytes: usize, target: [*]Camera, columns: usize, rows: usize, map: *const Rectilinear, map_bytes: usize, valid: *bool) bool;
+extern fn sg_metal_lens(source: [*]const Camera, bytes: usize, target: [*]Camera, columns: usize, rows: usize, map: *const Rectilinear, map_bytes: usize, features: u32, valid: *bool) bool;
 
 fn metalCrop(source: []const Camera, target: []Camera, columns: usize, map: Projection) !void {
     if (source.len > std.math.maxInt(i32) / 3 or !(map.radius > 0) or !std.math.isFinite(map.radius)) return error.InvalidWarp;
@@ -239,7 +239,7 @@ fn metalCrop(source: []const Camera, target: []Camera, columns: usize, map: Proj
         for (phase, dst) |w, *value| value.* = @floatCast(w);
     }
     var valid: bool = undefined;
-    if (!sg_metal_lens(source.ptr, std.mem.sliceAsBytes(source).len, target.ptr, columns, target.len / columns, &p, @sizeOf(Rectilinear), &valid)) return error.Metal;
+    if (!sg_metal_lens(source.ptr, std.mem.sliceAsBytes(source).len, target.ptr, columns, target.len / columns, &p, @sizeOf(Rectilinear), @import("preview.zig").unbent(p.knee), &valid)) return error.Metal;
     if (!valid) return error.InvalidWarp;
 }
 

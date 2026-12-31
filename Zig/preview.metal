@@ -2,7 +2,11 @@
 using namespace metal;
 #pragma STDC FP_CONTRACT OFF
 
-constant uint features [[function_constant(0)]];
+constant uint compiled [[function_constant(0)]];
+// Most photos have no rebuilt light. Passes that read the whole frame are
+// compiled for them without the bend below.
+constant bool unbent = (compiled & (1u << 16)) != 0;
+constant uint features = compiled & ~(1u << 16);
 constant bool canvas = (features & (1u << 28)) != 0;
 typedef packed_float3 RGB;
 
@@ -11,10 +15,14 @@ typedef packed_float3 RGB;
 // codes above the knee counts for eight.
 struct Sample { ushort stored; };
 struct Stored { Sample c[3]; };
-inline int brightest(uint knee) { return knee == 65535 ? 65535 : 262135; }
-inline int open(Sample v, uint knee) { return int(v.stored) + 7 * max(0, int(v.stored) - int(knee)); }
+inline int brightest(uint knee) { return unbent || knee == 65535 ? 65535 : 262135; }
+inline int open(Sample v, uint knee) {
+    if (unbent) return v.stored;
+    return int(v.stored) + 7 * max(0, int(v.stored) - int(knee));
+}
 inline int3 open(Stored v, uint knee) { return int3(open(v.c[0], knee), open(v.c[1], knee), open(v.c[2], knee)); }
 inline Sample close(int light, uint knee) {
+    if (unbent) return {ushort(light)};
     return {ushort(min(light, int(knee)) + ((max(0, light - int(knee)) + 4) >> 3))};
 }
 inline Stored close(int3 v, uint knee) { return {{close(v.x, knee), close(v.y, knee), close(v.z, knee)}}; }
@@ -3175,7 +3183,7 @@ kernel void cameraReduce(device const Stored *src [[buffer(0)]],
             if (x == first.x && y == first.y) base = v;
             uint w = dx * dy;
             sum += ulong3(v) * w;
-            above += ulong3(light - v) * w;
+            if (!unbent) above += ulong3(light - v) * w;
             if (features & 1) {
                 squares += ulong3(v * v) * w;
                 pairs += ulong3(v.xxy * v.yzz) * w;
