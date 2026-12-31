@@ -1,5 +1,10 @@
 /* Neutral greys only, nothing near white. Colour comes from the photographs.
    Red marks the one that is current: the chosen picture and the released version. */
+/* The grid. Every page has four columns between its margins, --col from the start of one to the next. The first starts at
+   --side, on the line of the name in the header. A story has its facts and its parts in the first, and everything else starts
+   on the line of the second: text and code take two columns, and pictures that need more room grow into the fourth.
+   Down the page: --half between a name and what it names, --step between paragraphs, --block around a figure and --part
+   before a heading. */
 :root {
   color-scheme: dark;
   --ground: #0e0e0e;
@@ -10,6 +15,13 @@
   --gutter: clamp(1.125rem, 2.5vw, 2.25rem);
   --side: max(var(--gutter), (100vw - 96rem) / 2);
   --gap: clamp(3.5rem, 8.5vw, 8.5rem);
+  --col: calc((100vw - 2 * var(--side) + var(--gutter)) / 4);
+  --half: .625rem;
+  --step: 1.25rem;
+  --block: 2.5rem;
+  --part: 3.75rem;
+  /* The text of a story: two columns, and in a window with room for the first column never less than in a narrower one. */
+  --text-width: max(43.5rem, 2 * var(--col) - var(--gutter));
   --big: 600 clamp(1.75rem, 2.7vw, 2.75rem)/1.08 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   font: 1rem/1.5 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   color: var(--text);
@@ -21,7 +33,7 @@ h1, h2, h3, p, ul, ol, dl, dd, fieldset { margin: 0; padding: 0; border: 0 }
 ul, ol { list-style: none }
 h1, h2, h3, strong { color: var(--bright); font-weight: 600 }
 h2 { font: var(--big); letter-spacing: -.026em; text-wrap: balance }
-p, li { text-wrap: pretty }
+p, li, dd, figcaption { text-wrap: pretty }
 a { color: var(--bright); text-decoration: underline 1px #6b6b6b; text-underline-offset: .22em }
 a:hover { text-decoration-color: currentColor }
 :focus-visible { outline: 2px solid var(--bright); outline-offset: 3px }
@@ -37,11 +49,11 @@ nav a:hover, nav [aria-current] { color: var(--bright) }
 nav [aria-current] { background: linear-gradient(var(--red) 0 0) 0 100% / 100% 4px no-repeat }
 
 /* The photograph takes the height that the headline and download leave free. */
-.hero img { height: calc(100svh - min(9.4vw, 11.25rem) - 9.25rem); min-height: 15rem; max-height: 66.6vw; object-fit: cover; object-position: 50% 38% }
-.intro { display: grid; grid-template-columns: 1.35fr 1fr; gap: 1.5rem var(--gutter); padding: 2.25rem var(--side) 0 }
-h1 { font-size: clamp(2.25rem, 4.6vw, 5.5rem); line-height: 1.02; letter-spacing: -.036em; text-wrap: balance; max-width: 9.2em; margin-left: -.04em }
+.hero img { height: calc(100svh - min(9.4vw, 11.25rem) - 9.5rem); min-height: 15rem; max-height: 66.6vw; object-fit: cover; object-position: 50% 38% }
+.intro { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--step) var(--gutter); padding: var(--block) var(--side) 0 }
+h1 { font-size: clamp(2.25rem, 4.6vw, 5.5rem); line-height: 1.02; letter-spacing: -.036em; word-spacing: .05em; text-wrap: balance; max-width: 9.2em; margin-left: -.04em }
 .intro p { max-width: 36rem }
-.get { display: flex; align-items: center; gap: 1rem; margin-top: 1.25rem; font-size: .875rem; line-height: 1.4; text-wrap: wrap }
+.get { display: flex; align-items: center; gap: var(--step); margin-top: var(--step); font-size: .875rem; line-height: 1.4; text-wrap: wrap }
 .button { white-space: nowrap; background: #383838; color: var(--bright); font-size: 1rem; font-weight: 600; text-decoration: none; padding: .7rem 1.35rem; border-radius: 3px }
 .button:hover { background: #474747 }
 .button:active { background: #303030 }
@@ -51,7 +63,12 @@ section, .app { padding: var(--gap) var(--side) 0 }
 /* Radio buttons choose which picture shows. They stay in the keyboard order. */
 legend, .pick input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .pick { min-width: 0; position: relative }
-.pick input { scroll-margin-block: 6rem }
+/* They stand where their labels are. Otherwise a click on a label at the top of the window makes Chromium scroll up to them. */
+.pick { anchor-scope: --switches }
+.pick .bar { anchor-name: --switches }
+@supports (top: anchor(--switches center)) { .pick > input { top: anchor(--switches center) } }
+/* Without that, the label with the ring stands below them, under a line or two of text. */
+.pick input:focus-visible { scroll-margin-block: 6rem 16rem }
 .bar { display: flex; gap: 1.75rem }
 .bar label { position: relative; padding: .625rem 0; cursor: pointer }
 .bar label::after { content: ""; position: absolute; left: 0; bottom: .25rem; right: 0; height: 4px }
@@ -73,17 +90,17 @@ input:nth-of-type(2):not(:checked) ~ :not(.view) .two, input:nth-of-type(2):not(
 input:nth-of-type(3):not(:checked) ~ :not(.view) .three, input:nth-of-type(3):not(:checked) ~ .three,
 input:nth-of-type(4):not(:checked) ~ :not(.view) .four, input:nth-of-type(4):not(:checked) ~ .four { display: none }
 
-.app h2 + p { max-width: 44rem; margin: 1rem 0 1.25rem }
-.app .bar { margin-bottom: .5rem }
+.app h2 + p { max-width: 44rem; margin: var(--step) 0 }
+.app .bar { margin-bottom: var(--half) }
 .app > a { display: block; cursor: zoom-in; outline: 1px solid var(--line) }
 /* The views differ by a few pixels in height. Nothing below them moves. */
 .app:not(.same-size) > a img { aspect-ratio: 132 / 83; object-fit: contain; object-position: 0 0 }
 .app > a:hover { outline-color: #555 }
 /* A whole window is too small to tell four appearances apart on a phone. It gets the corner instead. */
 @media (max-width: 40rem) { .app.looks > a img { aspect-ratio: 1 } }
-.looks .under { max-width: 44rem; min-height: 3em; margin-top: .875rem }
+.looks .under { max-width: 44rem; margin-top: var(--step) }
 /* A row of thumbnails belongs to the text above it. */
-.row { padding-top: 1.75rem }
+main > .row { padding-top: var(--block) }
 .app > a:focus-visible { outline: 2px solid var(--bright) }
 
 /* All shortcuts sit where they are on the keyboard. keyboard.svg draws the keys,
@@ -93,7 +110,7 @@ kbd { font: inherit }
 .cards dl { display: contents }
 .rate { display: none }
 @media (min-width: 80rem) {
-  .cards { position: relative; display: grid; grid-template: repeat(5, minmax(0, 1fr)) / repeat(58, minmax(0, 1fr)); aspect-ratio: 58 / 20; margin: 2.25rem -.225% 0; background: url(keyboard.svg) 0 0 / 100% 100%; font-size: clamp(.6875rem, .86vw, .875rem); line-height: 1.28; letter-spacing: -.01em }
+  .cards { position: relative; display: grid; grid-template: repeat(5, minmax(0, 1fr)) / repeat(58, minmax(0, 1fr)); aspect-ratio: 58 / 20; margin: var(--block) -.225% 0; background: url(keyboard.svg) 0 0 / 100% 100%; font-size: clamp(.6875rem, .86vw, .875rem); line-height: 1.28; letter-spacing: -.01em }
   .cards dl > div { grid-area: var(--y) / calc(var(--x) + 1) / auto / span 4; position: relative; padding: 12% 6% 0 11% }
   .cards .tab { grid-column-end: span 6; padding: 8% 4% 0 7.33% }
   .cards dt { color: var(--bright); font-size: 1.5em; font-weight: 600; line-height: 1.2 }
@@ -111,7 +128,7 @@ kbd { font: inherit }
   .rate b { display: block; font-size: 1.5em; font-weight: 600; line-height: 1.2; color: var(--bright) }
 }
 @media (max-width: 79.99rem) {
-  .cards { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 0 var(--gutter); margin-top: 1.75rem; font-size: .9375rem }
+  .cards { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 0 var(--gutter); margin-top: var(--step); font-size: .9375rem }
   .cards dl { display: block }
   .cards dl > div { display: grid; grid-template-columns: 5.5rem 1fr; align-items: center; padding: .3rem 0 }
   .cards .chord { grid-template-columns: 6.75rem 1fr }
@@ -119,17 +136,19 @@ kbd { font: inherit }
   .cards .mod { margin-right: 3px; letter-spacing: .12em }
 }
 
-/* The photograph runs off the left edge. The settings sit on its right, as in Develop. */
-.photo { display: grid; grid-template-columns: minmax(0, 1fr) clamp(24rem, 25vw, 30rem); margin-top: var(--gap); padding: 0 calc(var(--side) - var(--gutter)) 0 0 }
+/* The photograph is as wide as the pictures below a heading. The settings sit on its right, as in Develop: on the last line, or
+   on the last third where a quarter of the page is too narrow for them. */
+.photo { --panel: var(--col); display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--panel) + var(--side)); margin-top: var(--gap); padding: 0 0 0 var(--side) }
+@media (max-width: 87.99rem) { .photo { --panel: calc(var(--col) * 4 / 3) } }
 .view { display: grid; overflow: hidden }
 .view picture { grid-area: 1 / 1; visibility: hidden; clip-path: inset(0) }
 .view img { height: 100%; max-height: 92vh; object-fit: cover }
 input:nth-of-type(1):checked ~ .view .one, input:nth-of-type(2):checked ~ .view .two, input:nth-of-type(3):checked ~ .view .three { visibility: visible }
 /* Not quite 100%, or the browser waits with loading until a version is chosen. */
 input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ .view .three { clip-path: inset(0 99.9% 0 0) }
-.panel { display: flex; flex-direction: column; padding: 0 var(--gutter) }
-.panel h2 { margin-top: -.2em }
-.panel .bar { gap: 1.5rem; margin: 1.25rem 0 1rem }
+.panel { display: flex; flex-direction: column; padding: 0 var(--side) 0 var(--gutter) }
+.panel h2 { margin-top: calc((1cap - 1lh) / 2) }
+.panel .bar { gap: 1.5rem; margin: var(--step) 0 }
 .panel dl { overflow-x: clip }
 .panel dl > div { display: grid; grid-template-columns: 5rem 1fr; gap: 1.125rem; align-items: center; padding: .5rem 0; font-size: .9375rem }
 .panel dt { text-align: right }
@@ -158,16 +177,33 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 #original:checked ~ .panel i { --at: var(--a) }
 #edited:checked ~ .panel i { --at: var(--b) }
 #mono:checked ~ .panel i { --at: var(--c) }
-.panel .note { margin-top: auto; padding-top: 1.25rem; font-size: .875rem }
+.panel .note { margin-top: var(--step); font-size: .875rem }
 #mono:checked ~ .panel .colour, #mono:not(:checked) ~ .panel .mix { display: none }
+/* Monochrome has one row more. Its place stays free, so nothing below moves. */
+#mono:not(:checked) ~ .panel .mix:last-child { display: grid; visibility: hidden }
+
+/* Sliders, buttons to choose one and boxes to tick look the same in every demo: the slider is Develop's. */
+:is(.controls, .own) [type=range] { appearance: none; display: block; width: 100%; height: 1.75rem; margin: 0; background: linear-gradient(#646464 0 0) center / 100% 2px no-repeat; cursor: pointer }
+:is(.controls, .own) [type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 18px; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
+:is(.controls, .own) [type=range]::-moz-range-thumb { width: 12px; height: 18px; border: 0; border-radius: 0; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
+:is(.controls, .own) [type=range]:active::-webkit-slider-thumb { background: #fff }
+.own [type=range] { height: 2.75rem }
+.own [type=range]:focus-visible { outline-offset: -4px }
+:is(.ends, .own) :is([type=radio], [type=checkbox]) { appearance: none; flex: none; width: 1.25rem; height: 1.25rem; margin: 0; border: 1.5px solid #8a8a8a; border-radius: 50%; background: center no-repeat; cursor: pointer }
+:is(.ends, .own) [type=checkbox] { border-radius: 3px }
+:is(.ends, .own) :checked { border-color: var(--bright) }
+:is(.ends, .own) [type=radio]:checked { background-image: radial-gradient(circle, var(--bright) 0 .3125rem, transparent .35rem) }
+:is(.ends, .own) [type=checkbox]:checked { background-color: var(--bright); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%230e0e0e' stroke-width='2.5'%3E%3Cpath d='m3 8.5 3.5 3.5L13 4.5'/%3E%3C/svg%3E") }
+:is(.ends, .own) input:disabled { opacity: .5; cursor: default }
+@media (forced-colors: active) { :is(.controls, .own) input { appearance: auto } }
 
 /* The Limit to demo. demo/limit-to.js swaps the picture for a canvas and adds the controls, which look like Develop's. */
 .stage { position: relative; align-self: start }
 .stage canvas { display: block; width: 100%; height: auto }
 .picking canvas { cursor: crosshair; touch-action: pan-y }
 .point { position: absolute; width: 1.25rem; height: 1.25rem; translate: -50% -50%; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; pointer-events: none }
-.controls { margin-top: 1.25rem; font-size: .9375rem }
-.controls .bar { flex-wrap: wrap; gap: 0 1.25rem; margin: 0 0 .5rem }
+.controls { margin-top: var(--step); font-size: .9375rem }
+.controls .bar { flex-wrap: wrap; gap: 0 1.25rem; margin: 0 0 var(--half) }
 .controls .bar > span { padding: .625rem 0; color: var(--bright) }
 .controls .bar input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer }
 .controls .bar :checked { pointer-events: none }
@@ -177,20 +213,19 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .controls label:has([type=range]) { display: grid; grid-template-columns: 4.25rem 1fr 2.75rem; gap: 1rem; align-items: center; min-height: 2rem }
 .controls label > span { text-align: right }
 .controls output { text-align: right; white-space: nowrap; color: var(--bright); font-variant-numeric: tabular-nums }
-.controls [type=range] { appearance: none; width: 100%; height: 1.75rem; margin: 0; background: linear-gradient(#646464 0 0) center / 100% 2px no-repeat; cursor: pointer }
-.controls [type=range]::-webkit-slider-thumb { appearance: none; width: 12px; height: 18px; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
-.controls [type=range]::-moz-range-thumb { width: 12px; height: 18px; border: 0; border-radius: 0; background: #b8b8b8; clip-path: path("M0 3.75 Q0 0 3.75 0 H8.25 Q12 0 12 3.75 V6.75 Q11.5 12 6.75 18 H5.25 Q.5 12 0 6.75 Z") }
-.controls [type=range]:active::-webkit-slider-thumb { background: #fff }
-.panel .picks { display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; margin: 0 0 0 5.25rem; font-size: .875rem }
-.picks button { width: 1.75rem; height: 1.75rem; padding: 0; border: 1px solid #cfcfcf; border-radius: 50%; cursor: pointer }
+.panel .picks { display: flex; align-items: center; gap: .5rem; min-height: 2.5rem; margin: 0 0 0 5.25rem; font-size: .875rem; white-space: nowrap }
+.picks button { flex: none; width: 1.75rem; height: 1.75rem; padding: 0; border: 1px solid #cfcfcf; border-radius: 50%; cursor: pointer }
 .picks button:hover { border-color: #fff; box-shadow: 0 0 0 2px #fff4 }
-.panel .ends { display: flex; justify-content: space-between; align-items: center; margin-top: .5rem }
+.panel .ends { display: flex; justify-content: space-between; align-items: center; margin-top: var(--half) }
 .ends label { display: flex; align-items: center; gap: .5rem; cursor: pointer; padding: .375rem 0 }
-.ends input { width: 1rem; height: 1rem; margin: 0; accent-color: #a3a3a3 }
 .ends button { padding: .375rem .875rem; border: 0; border-radius: 3px; background: #262626; color: var(--bright); font: inherit; cursor: pointer }
 .ends button:hover { background: #383838 }
-/* Two lines at any width, so the page keeps still when the text changes. */
-.panel .hint { min-height: 4.5em; margin-top: .75rem }
+/* The page keeps still when the controls arrive, and when the sliders and the text change. */
+@media (scripting: enabled) { .panel .still { min-height: 18.0625rem } }
+.either { display: grid }
+.either > * { grid-area: 1 / 1 }
+.either > .off { visibility: hidden }
+.panel .hint { margin-top: var(--half) }
 
 /* Features. Each slide leaves the edge of the next one in view. */
 .tour { --slide: min(96rem, 100vw - 2 * var(--gutter) - clamp(1.5rem, 6vw, 6rem)); padding-top: .75rem }
@@ -204,94 +239,110 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 /* The slide before stays hidden on wide screens. The space at the end lets the last one line up too. */
 .slides { position: relative; display: flex; gap: var(--gutter); overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: var(--gutter); margin-left: calc(var(--side) - var(--gutter)); padding: 0 calc(100vw - var(--side) - var(--slide)) .75rem var(--gutter); scrollbar-width: thin; scrollbar-color: #383838 transparent }
 .slides:focus-visible { outline-offset: -2px }
+/* The script makes the track as high as the slide it shows. */
+.slides.live { overflow-y: hidden; align-items: flex-start }
 /* The large margin keeps the header in view when a link opens a slide. */
-.slide { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) clamp(18rem, 24vw, 28rem); align-items: start; align-content: start; width: var(--slide); padding: 0; scroll-snap-align: start; scroll-snap-stop: always; scroll-margin-top: 50vh }
+.slide { flex: none; display: grid; grid-template-columns: calc(var(--col) * 8 / 3 - var(--gutter)) minmax(0, 1fr); align-items: start; align-content: start; width: var(--slide); padding: 0; scroll-snap-align: start; scroll-snap-stop: always; scroll-margin-top: 50vh }
 .slide img { height: auto; aspect-ratio: 3 / 2; max-height: calc(100svh - 9.5rem); object-fit: cover; object-position: 50% 0 }
 /* Captures show the whole workspace. Only photographs are cropped on short screens. */
 .slide > picture img { object-fit: contain; object-position: 0 0 }
 .slide .panel { padding-right: 0 }
-.slide .panel h2 { margin: -.15em 0 1rem }
-.slide .panel p + p { margin-top: 1rem }
+.slide .panel h2 { margin-bottom: var(--step) }
+.slide .panel p + p { margin-top: var(--step) }
 .slide .panel .bar { margin-bottom: 0 }
 
 /* Every release and every plan is one row. */
-.list > .head { display: grid; grid-template-columns: 1fr auto; gap: .5rem var(--gutter); align-items: end; margin-bottom: 1.75rem }
-.more { display: flex; white-space: nowrap; gap: 1.5rem; grid-area: 1 / 2 / span 2 }
-.releases > li { display: grid; grid-template-columns: 1fr 1.2fr 1.6fr; gap: 1rem var(--gutter); padding: 1.75rem 0; border-top: 1px solid var(--line); scroll-margin-top: 1rem }
-.releases > li > ul { grid-column: 3 }
-.releases > li > :is(h2, h3) + ul, .posts > li > h2 + p { grid-column: 2 / -1 }
+.list > .head { display: grid; grid-template-columns: 1fr auto; gap: var(--half) var(--gutter); align-items: last baseline; margin-bottom: var(--block) }
+.list > .head > p:not(.more) { grid-column: 1; margin: 0 }
+.more { display: flex; white-space: nowrap; gap: 1.5rem; grid-area: 1 / 2 }
+.releases > li { display: grid; grid-template-columns: repeat(2, calc(var(--col) - var(--gutter))) minmax(0, 1fr); gap: var(--step) var(--gutter); padding: var(--block) 0; border-top: 1px solid var(--line); scroll-margin-top: 1rem }
+/* In a list with pictures every row starts its words on the same line, also a row without one. */
+.releases > li > ul { grid-column: 2 / -1 }
+.releases:has(picture) > li > ul { grid-column: 3; grid-template-columns: repeat(2, minmax(0, 1fr)) }
 .releases :is(h2, h3) { font: var(--big); letter-spacing: -.04em; line-height: 1 }
 .releases :is(h2, h3) > a { text-decoration: none }
 .releases :is(h2, h3) > a:hover { text-decoration: underline 2px }
-.when { display: block; margin-top: .6rem; color: var(--text); font-size: 1rem; font-weight: 400; line-height: 1.5; letter-spacing: 0 }
+.when { display: block; margin-top: var(--half); color: var(--text); font-size: 1rem; font-weight: 400; line-height: 1.5; letter-spacing: 0 }
 .when a { display: block; width: fit-content; margin-top: .25rem }
 .released .when::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
-.releases ul { display: grid; gap: .75rem; align-content: start; max-width: 40rem }
+.releases ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--step) var(--gutter); align-content: start }
+/* Four are two and two, not three and one. */
+.releases ul:has(> li:nth-child(4):last-child) > li:nth-child(odd) { grid-column: 1 }
 .releases ul strong { display: block }
-.released ul, #next ul { grid-template-columns: 1fr 1fr; column-gap: var(--gutter); max-width: none }
-.plans { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem var(--gutter) }
-.releases .plans h3 { margin-bottom: 1rem; font-size: 1.25rem; line-height: 1.3; letter-spacing: -.01em }
+/* The newest one shows its picture across two columns. */
+@media (min-width: 62.51rem) {
+  .released:has(> picture) { grid-template-columns: calc(var(--col) - var(--gutter)) calc(2 * var(--col) - var(--gutter)) minmax(0, 1fr) }
+  .releases .released picture + ul { grid-template-columns: minmax(0, 1fr) }
+}
+.releases .plans ul { grid-template-columns: minmax(0, 1fr) }
+.plans { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--block) var(--gutter) }
+.releases .plans h3 { margin-bottom: var(--step); font-size: 1.25rem; line-height: 1.3; letter-spacing: -.01em }
 
 main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .list h1, #install h1 { max-width: none }
 
 /* A page about one feature, one plan or one release. */
-.topic { display: grid; grid-template-columns: 1.35fr 1fr; gap: 1rem var(--gutter); align-items: end }
+.topic { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--step) var(--gutter); align-items: start }
 .topic h1 { max-width: none }
-.topic .when { margin: 0 0 1rem }
+.topic .when { margin: 0 0 var(--step) }
 .topic .when a { display: inline }
-.topic .line, .posts > li > p { color: var(--bright); font-size: 1.25rem; line-height: 1.4 }
-.topic .line { max-width: 38rem; margin-top: 1rem }
-.topic p + p:not([class]) { margin-top: 1rem }
-.now::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
+.topic .line { color: var(--bright); font-size: 1.25rem; line-height: 1.4 }
+.topic .line { max-width: 38rem; margin-top: var(--step) }
+.topic p + p:not([class]) { margin-top: var(--step) }
+.when.now::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
 .topic + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
-.panel p + p:not(.bar, .note) { margin-top: 1rem }
-.panel h2 + p:not(.bar) { margin-top: 1rem }
+.panel p + p:not(.bar, .note), .panel h2 + p:not(.bar) { margin-top: var(--step) }
 figure { margin: 0; padding: var(--gap) var(--side) 0 }
-.raw-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gutter); padding: 2rem var(--side) 0 }
+.raw-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--gutter); padding: var(--block) var(--side) 0 }
 .raw-pair figure { padding: 0 }
-.raw-pair.detail { grid-template-columns: repeat(2, minmax(0, 512px)); justify-content: center }
-@media (max-width: 46rem) { .raw-pair, .raw-pair.detail { grid-template-columns: minmax(0, 1fr) } .raw-pair.detail figure { max-width: 512px; margin-inline: auto } }
-figcaption { max-width: 44rem; margin-top: .875rem; font-size: .875rem }
+/* One spot at 100% in two versions, in the same place. */
+.spot { margin-top: var(--block) }
+.spot .bar { margin-bottom: var(--half) }
+.spot img { max-width: 512px }
+figcaption { max-width: 44rem; margin-top: var(--step); font-size: .875rem }
 /* Paragraphs, or steps that follow each other. */
-.prose, .steps { display: grid; gap: 1.75rem var(--gutter); grid-template-columns: 1fr 2.6fr }
+.prose, .steps, .measured, .facts { display: grid; gap: var(--step) var(--gutter); grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); align-items: start }
 .prose > div { max-width: 40rem }
-.prose p + p { margin-top: 1rem }
+.prose p + p { margin-top: var(--step) }
 .steps ol { max-width: 40rem; counter-reset: step }
 .steps li { counter-increment: step; position: relative; padding-left: 2.25rem }
-.steps li + li { margin-top: 1rem }
+.steps li + li { margin-top: var(--step) }
 .steps li::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600 }
-#cameras table { margin-top: 1rem }
+#cameras table { margin-top: var(--step) }
 #cameras :is(th, td) { text-align: left; vertical-align: top }
 #cameras th:first-child { padding-left: 0 }
 /* Measured times. */
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
 th { padding: .5rem 0; text-align: left; font-weight: 400 }
 td, thead th { padding: .5rem 0 .5rem 1rem; text-align: right }
-tbody [scope=rowgroup] { padding-top: 1.25rem; color: var(--bright); font-weight: 600 }
+/* Numbers end on one line. What names the rows starts on the line of the text, and so does its heading. */
+th, td { vertical-align: baseline }
+thead :is(th, td) { vertical-align: bottom }
+thead :is(th, td):first-child { padding-left: 0; text-align: left }
+tbody [scope=rowgroup] { padding-top: var(--step); color: var(--bright); font-weight: 600 }
 tbody tr:not(:first-child) > * { border-top: 1px solid var(--line) }
 td:last-child { color: var(--bright) }
-.prose .fine { margin-top: 1.25rem; font-size: .875rem }
+.prose .fine { margin-top: var(--step); font-size: .875rem }
 /* What got faster, in words, bars and a table. Scripts/release_times.py draws them. The version before is grey, the new one red. */
-.boasts { padding-top: clamp(2rem, 4vw, 3.5rem) }
-.boasts ul { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.75rem var(--gutter) }
-.boasts strong { display: block; margin-bottom: .5rem; font-size: clamp(1.75rem, 3.6vw, 4rem); line-height: 1.05; letter-spacing: -.04em }
+.topic + .boasts { padding-top: clamp(2rem, 4vw, 3.5rem) }
+.boasts ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--block) var(--gutter) }
+.boasts strong { display: block; margin-bottom: var(--half); font-size: clamp(1.75rem, 3.6vw, 4rem); line-height: 1.05; letter-spacing: -.04em }
 .boasts li { color: var(--bright) }
 .boasts span { display: block; color: var(--text) }
-.boasts p { margin-top: 1.25rem; font-size: .875rem }
-.boasts + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
-.measured { display: grid; gap: 1.75rem var(--gutter); grid-template-columns: 1fr 2.6fr; align-items: start }
-.measured p + p, .measured h2 + p { margin-top: 1rem }
+.boasts p { margin-top: var(--step); font-size: .875rem }
+.measured p + p, .measured h2 + p { margin-top: var(--step) }
 .measured th span { display: block; font-size: .875rem }
 .measured td { white-space: nowrap }
 .measured td:last-child { width: 8.5rem }
 .measured .fine { font-size: .875rem }
-p + .times, .times + p, .times + table { margin-top: 1.75rem }
-table + .fine { margin-top: 1rem }
+p + .times, .times + p, .times + table, table + .fine { margin-top: var(--step) }
 .times { --version: 3.25rem; --label: 5.5rem; padding: 0; font-variant-numeric: tabular-nums }
 .times > div { position: relative; isolation: isolate; padding-bottom: 1.75rem }
 .times p { position: relative; margin: 0; padding-bottom: .375rem; color: var(--bright); background: var(--ground) }
-.times div + p { padding-top: 1.5rem }
+.times div + p { padding-top: var(--step) }
+/* The label, then the result. Where both don't fit in a row, the result takes the next one. */
+.times p:has(strong) { display: flex; flex-wrap: wrap; column-gap: .75rem }
+.times p strong + span { flex-basis: 100% }
 .times div > div { position: relative; display: flex; align-items: center; height: 1.5rem; padding: 0 var(--label) 0 var(--version); white-space: nowrap }
 .times div > span:first-child { position: absolute; left: 0; font-size: .875rem }
 .times div > span:last-child { padding-left: .5rem; color: var(--bright); background: var(--ground) }
@@ -305,45 +356,41 @@ table + .fine { margin-top: 1rem }
 .frames svg:not(.axis) { height: 2.25rem; stroke: var(--ground) }
 .frames rect { stroke: none }
 .frames svg:not(.axis) text { fill: var(--ground); font-weight: 600 }
-@media (max-width: 47.99rem) { .frames svg:not(.axis) text { display: none } }
+/* A narrow chart has no room for words inside its bars, nor for every number below them. */
+.times { container-type: inline-size }
+.frames strong { display: block }
+@container (max-width: 42.5rem) { .frames svg:not(.axis) text { display: none } }
+@container (max-width: 30rem) {
+  .times .between { display: none }
+  /* Long names stand above their bars, or the bars would have no room. */
+  .times.wordy > div > div { flex-wrap: wrap; height: auto; padding-left: 0 }
+  .times.wordy > div > div > span:first-child { position: static; flex-basis: 100%; line-height: 1.75 }
+  .times.wordy .axis { left: 0; width: calc(100% - var(--label)) }
+}
 @media (prefers-contrast: more) { .times .axis { stroke: #6b6b6b } .times .axis text { fill: var(--bright) } .times span { color: var(--bright) } }
 @media (forced-colors: active) { .times .axis { stroke: CanvasText } .times .axis text { fill: CanvasText } .frames svg:not(.axis) { stroke: Canvas } .frames svg:not(.axis) text { fill: #000 } }
 .times p span { display: block; font-size: .875rem; color: var(--text) }
-.costs { display: grid; gap: 3.5rem var(--gutter); grid-template-columns: 1fr 1fr }
-.costs h2 + p { margin: 1rem 0 1.75rem }
-/* The top of the window in two versions. */
+.costs > div + div { margin-top: var(--gap) }
+.costs h2 + p { margin: var(--step) 0 }
+/* The top of the window in two versions, its left and its right end. */
 .tops { padding: 0 }
-.tops p { margin: 0 0 .5rem; color: var(--bright); font-weight: 600 }
-.tops picture + p { margin-top: 1.5rem }
+.tops p { margin: 0 0 var(--half); color: var(--bright); font-weight: 600 }
+.tops div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gutter) }
+.tops div + p { margin-top: var(--step) }
 /* The way of a RAW through the Mac. Each chip is a frame, and the memory they share lies in between.
-   It runs across the page, or down it where there is less room. Red marks what changed, light grey what macOS did. */
-.whole { grid-template-columns: minmax(0, 1fr); container-type: inline-size }
-.drag-map { padding: 0; width: min(100%, 46rem); margin-inline: auto }
-/* How a RAW opens. The drawing keeps its text readable at the width of a phone. */
-.raw-map { padding: 0; width: min(100%, 34rem); margin-inline: auto }
-p + .raw-map { margin-top: 2rem }
-.raw-map svg { display: block; width: 100%; height: auto }
-.raw-map figcaption { margin-top: 1.25rem }
-.raw-map text { font-size: 16px; fill: var(--text) }
-.raw-map .head { font-size: 17.5px; font-weight: 600; fill: var(--bright) }
-.raw-map .mid { text-anchor: middle }
-.raw-map .on { fill: #000 }
-.raw-map .card { fill: #1c1c1c; stroke: #4a4a4a }
-.raw-map .new { fill: var(--red) }
-.raw-map .old { fill: #a3a3a3 }
-.raw-map .near { fill: #5c2a28 }
-.raw-map .frame { fill: none; stroke: #888; stroke-width: 3 }
-.raw-map .wire { fill: none; stroke: #8a8a8a; stroke-width: 2 }
-.raw-map .red { stroke: var(--red) }
-.raw-map .tip { fill: #a3a3a3 }
-.path { padding: 0; font-size: .875rem; line-height: 1.25 }
-.path > div + div { margin-top: 2.5rem }
-.path p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.25rem; margin: 0 0 .625rem; color: var(--bright); font-size: 1rem; font-weight: 600 }
+   Red marks what changed, light grey what macOS did. */
+.drag-map { padding: 0 }
+.prose div > figure { padding: 0 }
+/* The smallest phones: the drawing takes the margin of the page too, and its words stay readable. */
+@media (max-width: 22.5rem) { .drag-map { width: calc(100% + 2 * var(--side) - .5rem); margin-inline: calc(.25rem - var(--side)) } }
+p + .drag-map, .prose p + figure { margin-top: var(--block) }
+.path { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: var(--block) var(--gutter); padding: 0; font-size: .875rem; line-height: 1.25 }
+.path p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.25rem; margin: 0 0 var(--half); color: var(--bright); font-size: 1rem; font-weight: 600 }
 .path p span { color: var(--text); font-size: .875rem; font-weight: 400 }
 .path p span::before { content: ""; display: inline-block; width: .75rem; height: .75rem; margin-right: .5rem; vertical-align: -.0625rem; background: var(--red) }
 .path p .by::before { background: #a3a3a3 }
 .path [role] { display: grid }
-.path figcaption { margin-top: 1.25rem; line-height: 1.5 }
+.path figcaption { grid-column: 1 / -1; margin: 0; line-height: 1.5 }
 .path b { padding: .5rem .625rem; border: 1px solid #4a4a4a; font-size: .8125rem; font-weight: 400 }
 .path b:nth-of-type(2) { border-color: #202020; background: #202020 }
 .path [role] span { position: relative; display: flex; align-items: center; padding: .375rem .5rem; background: #333; color: var(--bright) }
@@ -363,51 +410,28 @@ p + .raw-map { margin-top: 2rem }
 /* Every step draws the way that leads to it: a line, then its point. */
 .path [role] span + span::before { content: ""; position: absolute; box-sizing: border-box; border: 0 solid #a3a3a3 }
 .path [role] span + span::after { content: ""; position: absolute; width: 10px; height: 8px; background: #a3a3a3 }
-@container (min-width: 74rem) {
-  .path { --gap: 1.25rem; --edge: .625rem; --over: 5rem }
-  .path [role] { grid-template: 1.875rem minmax(4rem, 1fr) var(--over) minmax(4rem, 1fr) 1.875rem / 5.5rem repeat(7, minmax(0, 1fr)) 5.5rem; column-gap: var(--gap) }
-  .path b { grid-area: 1 / 2 / 3 / 9; margin: 0 calc(-1 * var(--edge)) calc(-1 * var(--edge)); padding: .375rem var(--edge) }
-  .path b:nth-of-type(2) { grid-row: 3; align-content: center; margin-block: var(--edge) }
-  .path b:nth-of-type(3) { grid-row: 4 / 6; align-content: end; margin-block: calc(-1 * var(--edge)) 0 }
-  .path [role] span { grid-area: 2 / var(--n) }
-  .path [role] .graphics { grid-row: 4 }
-  .path [role] span + span::before { right: 100%; bottom: calc(50% - 1px); width: var(--gap); border-bottom-width: 2px }
-  .path [role] span + span::after { right: 100%; bottom: calc(50% - 5px); width: 8px; height: 10px; clip-path: polygon(0 0, 100% 50%, 0 100%) }
-  .path [role] span + .across::before { right: calc(50% - 1px); bottom: auto; top: 100%; width: calc(50% + var(--gap) + 1px); height: calc(50% + var(--over) + 1px); border-right-width: 2px }
-  .path [role] span + .across::after { right: calc(50% - 5px); bottom: auto; top: 100%; width: 10px; height: 8px; clip-path: polygon(50% 0, 100% 100%, 0 100%) }
-  .path [role] span + .across.graphics::before { bottom: 100%; top: auto; border-width: 2px 2px 0 0 }
-  .path [role] span + .across.graphics::after { bottom: 100%; top: auto; clip-path: polygon(0 0, 100% 0, 50% 100%) }
-}
 /* The way keeps to the side next to the memory, clear of the names of the chips. */
-@container (max-width: 73.99rem) {
-  .path { --gap: 1rem; --edge: .5rem; --head: 2.5rem; --over: 4.5rem }
-  .path > div { max-width: 30rem }
-  .path [role] { grid-template: auto var(--head) repeat(7, minmax(2.75rem, 1fr)) auto / minmax(0, 1fr) calc(var(--over) - 2 * var(--edge)) minmax(0, 1fr); row-gap: var(--gap) }
-  .path b { grid-area: 2 / 1 / 10; margin-bottom: calc(-1 * var(--edge)) }
-  .path b:nth-of-type(2) { grid-column: 2; padding-inline: 0; text-align: center }
-  .path b:nth-of-type(3) { grid-column: 3 }
-  .path [role] span { --lane: 75%; grid-area: calc(var(--n) + 1) / 1; margin: 0 var(--edge) }
-  .path [role] span:first-of-type { grid-row: 1 }
-  .path [role] span:last-of-type { --gap: 1.5rem; margin-top: .5rem }
-  .path [role] .graphics { --lane: 25%; grid-column: 3 }
-  .path [role] span + span::before { left: calc(var(--lane) - 1px); bottom: 100%; height: var(--gap); border-left-width: 2px }
-  .path [role] span + span::after { left: calc(var(--lane) - 5px); bottom: 100%; clip-path: polygon(0 0, 100% 0, 50% 100%) }
-  .path [role] span:nth-of-type(2)::before { height: calc(2 * var(--gap) + var(--head)) }
-  .path [role] span + .across::before { left: 100%; bottom: calc(50% - 1px); width: calc(25% + var(--over) + 1px); height: calc(50% + var(--gap) + 1px); border-width: 0 2px 2px 0 }
-  .path [role] span + .across::after { left: 100%; bottom: calc(50% - 5px); width: 8px; height: 10px; clip-path: polygon(100% 0, 100% 100%, 0 50%) }
-  .path [role] span + .across.graphics::before { left: auto; right: 100%; border-width: 0 0 2px 2px }
-  .path [role] span + .across.graphics::after { left: auto; right: 100%; clip-path: polygon(0 0, 100% 50%, 0 100%) }
-}
+.path { --gap: 1rem; --edge: .5rem; --head: 2.5rem; --over: 4.5rem }
+.path > div { max-width: 30rem }
+.path [role] { grid-template: auto var(--head) repeat(7, minmax(2.75rem, 1fr)) auto / minmax(0, 1fr) calc(var(--over) - 2 * var(--edge)) minmax(0, 1fr); row-gap: var(--gap) }
+.path b { grid-area: 2 / 1 / 10; margin-bottom: calc(-1 * var(--edge)) }
+.path b:nth-of-type(2) { grid-column: 2; padding-inline: 0; text-align: center }
+.path b:nth-of-type(3) { grid-column: 3 }
+.path [role] span { --lane: 75%; grid-area: calc(var(--n) + 1) / 1; margin: 0 var(--edge) }
+.path [role] span:first-of-type { grid-row: 1 }
+.path [role] span:last-of-type { --gap: 1.5rem; margin-top: .5rem }
+.path [role] .graphics { --lane: 25%; grid-column: 3 }
+.path [role] span + span::before { left: calc(var(--lane) - 1px); bottom: 100%; height: var(--gap); border-left-width: 2px }
+.path [role] span + span::after { left: calc(var(--lane) - 5px); bottom: 100%; clip-path: polygon(0 0, 100% 0, 50% 100%) }
+.path [role] span:nth-of-type(2)::before { height: calc(2 * var(--gap) + var(--head)) }
+.path [role] span + .across::before { left: 100%; bottom: calc(50% - 1px); width: calc(25% + var(--over) + 1px); height: calc(50% + var(--gap) + 1px); border-width: 0 2px 2px 0 }
+.path [role] span + .across::after { left: 100%; bottom: calc(50% - 5px); width: 8px; height: 10px; clip-path: polygon(100% 0, 100% 100%, 0 50%) }
+.path [role] span + .across.graphics::before { left: auto; right: 100%; border-width: 0 0 2px 2px }
+.path [role] span + .across.graphics::after { left: auto; right: 100%; clip-path: polygon(0 0, 100% 50%, 0 100%) }
 /* Labels keep to two lines on the smallest phones. */
-@container (max-width: 20.99rem) {
+@media (max-width: 23.25rem) {
   .path { --edge: .25rem; --over: 4rem; font-size: .8125rem }
   .path [role] span { padding-inline: .3125rem }
-}
-@container (min-width: 44rem) and (max-width: 73.99rem) {
-  .path { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2.25rem }
-  .path > div { max-width: none }
-  .path > div + div { margin: 0 }
-  .path figcaption { grid-column: 1 / -1 }
 }
 @media (forced-colors: active) {
   .path [role] span { outline: 1px solid; outline-offset: -1px }
@@ -415,34 +439,47 @@ p + .raw-map { margin-top: 2rem }
   .path p span::before, .path [role] :is(.moved, .mac) { forced-color-adjust: none }
 }
 /* A few sentences next to a picture. */
-.beside { display: grid; grid-template-columns: 1fr 1.6fr; gap: 1.75rem var(--gutter); align-items: center }
-.beside h2 { margin-bottom: 1.25rem }
-.beside p + p { margin-top: 1rem }
-.beside div { max-width: 32rem }
+.beside { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: var(--step) var(--gutter); align-items: start }
+.beside h2 { margin-bottom: var(--step) }
+.beside p + p { margin-top: var(--step) }
+.beside div { max-width: 40rem }
 /* A picture under 1,000 pixels wide would look soft any larger. */
 .beside.small picture { max-width: 30rem }
 /* The same part of one photo in several versions. */
-.strip ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 1.5rem .5rem }
-.strip p { max-width: 40rem; margin: 1.25rem 0 1.75rem }
-.strip span { display: block; margin-top: .5rem; font-size: .9375rem }
-.shortcuts { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .75rem calc(var(--gutter) * 1.5) }
-.shortcuts div { display: grid; grid-template-columns: minmax(5.5rem, max-content) 1fr; column-gap: .75rem; align-items: baseline }
+.strip ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--step) var(--gutter) }
+@media (min-width: 40.01rem) and (max-width: 62.5rem) { .strip ul:has(> :nth-child(5):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)) } }
+@media (min-width: 30rem) and (max-width: 47rem) { .strip ul:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+.strip p { max-width: 40rem; margin: var(--step) 0 }
+.strip span { display: block; margin-top: var(--half); font-size: .9375rem }
+.shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--half) var(--gutter) }
+.shortcuts div { display: grid; grid-template-columns: 8.125rem minmax(0, 1fr); column-gap: .75rem; align-items: baseline }
 .shortcuts dt { white-space: nowrap }
 .shortcuts kbd { display: inline-block; min-width: 1.75rem; padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); text-align: center }
 
-.facts, #install { display: grid; gap: 1.75rem var(--gutter); grid-template-columns: 1fr 2.6fr }
-.facts ul { display: grid; gap: 2rem calc(var(--gutter) * 1.5); grid-template-columns: 1fr 1fr }
+#install { display: grid; gap: var(--step) var(--gutter); grid-template-columns: repeat(2, calc(var(--col) - var(--gutter))) minmax(0, 1fr) }
+.facts ul { display: grid; gap: var(--block) var(--gutter); grid-template-columns: repeat(3, minmax(0, 1fr)) }
+/* The number of items picks the columns, so none stands alone in the last row. */
+@media (min-width: 40.01rem) {
+  body:not(.release) .facts ul:has(> :is(:nth-child(4), :nth-child(10)):last-child) > :nth-child(odd) { grid-column: 1 }
+  body:not(.release) .facts ul:has(> :nth-child(7):last-child) { grid-template-rows: repeat(4, auto); grid-auto-flow: column }
+}
+@media (min-width: 40.01rem) and (max-width: 75rem) {
+  body:not(.release) .facts ul:has(> :is(:nth-child(3), :nth-child(5)):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+}
 .facts li > strong:first-child { display: block }
 .facts li { max-width: 32rem }
-#install { grid-template-columns: 1fr 1.2fr 1.4fr }
 #install ol { counter-reset: step }
 #install li { counter-increment: step; position: relative; padding-left: 1.75rem }
 #install li::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600; font-variant-numeric: tabular-nums }
-#install li + li { margin-top: .75rem }
-pre { margin: 1.25rem 0 0; font: .8125rem/1.7 ui-monospace, Menlo, monospace; color: var(--bright); white-space: pre-wrap; overflow-wrap: anywhere }
+#install li + li { margin-top: var(--half) }
+pre { margin: var(--step) 0 0; font: .8125rem/1.7 ui-monospace, Menlo, monospace; color: var(--bright); white-space: pre-wrap; overflow-wrap: anywhere }
+#install pre { padding: 1rem 1.125rem; background: #181818 }
+.release details { margin-top: var(--step) }
 main { flex: 1; padding-bottom: var(--gap) }
+footer a { white-space: nowrap }
 footer a:not(:last-child) { margin-right: 1rem }
-footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
+footer p { text-wrap: balance }
+footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .875rem }
 
 /* The next version wipes across while the handles move to its values. */
 @media (prefers-reduced-motion: no-preference) {
@@ -452,30 +489,65 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .panel i { transition: --at .7s cubic-bezier(.4, 0, .1, 1) }
 }
 
+/* A picture of a whole window starts where the text does and takes three of the four columns, so a laptop shows it with a few
+   words. Its heading stands in the first column. */
+@media (min-width: 62.51rem) {
+  main > figure:not(.row) { padding-left: calc(var(--side) + var(--col)) }
+  body:not(.release) :is(main > figure, .beside > picture) img { max-height: 75svh; object-fit: contain; object-position: 0 0 }
+  .app { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); column-gap: var(--gutter); align-items: start }
+  .app > * { grid-column: 2 }
+  .app > h2 { grid-area: 1 / 1 / span 9; margin-top: calc((1cap - 1lh) / 2) }
+  .app > h2 + p { margin-top: calc((1cap - 1lh) / 2) }
+  .app > h2 ~ .bar { margin-top: -.625rem }
+  .app > :first-child:not(:has(+ p, + legend + p)) ~ .bar { margin-top: calc((1cap - 1lh) / 2 - .625rem) }
+}
+/* What stands next to each other starts at the same height: the letters of a first line, or the upper edge of a picture. */
+@media (min-width: 62.51rem) {
+  :is(.intro, .topic) > :is(h1, p), :is(.intro, .topic) > div > :first-child, .beside h2,
+  :is(.prose, .steps, .measured) > :is(h2, ol, .times), :is(.prose, .measured) > div > :first-child { margin-top: calc((1cap - 1lh) / 2) }
+  .measured > figure > p:first-child, .measured .path p { margin-top: calc((1cap - 1lh) / 2) }
+  .measured thead :is(th, td) { padding-top: 0 }
+}
+@media (min-width: 75.01rem) {
+  .facts > :is(h2, ul), #install > h1, #install > div > :first-child { margin-top: calc((1cap - 1lh) / 2) }
+  .facts > dl { margin-top: calc((1cap - 1lh) / 2 - .1rem) }
+}
+@media (min-width: 40.01rem) { .releases > li > :is(h2, h3, ul, .plans) { margin-top: calc((1cap - 1lh) / 2) } }
+/* Three columns of text need room. Below it their heading stands above two. */
 @media (max-width: 75rem) {
+  .facts { grid-template-columns: minmax(0, 1fr) }
+  .facts ul, .shortcuts, #install { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  #install h1 { grid-column: 1 / -1 }
   .tour .head { flex-wrap: wrap }
-  .tour nav { order: 1; flex-basis: 100%; flex-wrap: wrap; gap: 0 1.5rem }
+  .tour nav { order: 1; flex-basis: 100%; gap: 1.5rem; margin-right: calc(-1 * var(--side)); padding-right: var(--side); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none }
 }
 
 /* Below this width the photograph moves under the version number. */
-@media (max-width: 60rem) {
-  .intro, .topic, .facts, .prose, .measured, .costs, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
-  .boasts ul { grid-template-columns: 1fr 1fr }
+@media (max-width: 62.5rem) {
+  .intro, .topic, .prose, .measured, .steps, .beside, #install { grid-template-columns: minmax(0, 1fr) }
   .hero img { height: calc(100svh - 24.5rem); max-height: 110vw; object-position: 34% 50% }
-  .photo { grid-template-columns: minmax(0, 1fr); padding: 0 }
-  .panel { padding: 1.75rem var(--side) 0 }
+  /* One column: the heading and what it switches, the picture, its credit, then the rest. */
+  .photo { grid-template-columns: minmax(0, 1fr); padding: 0 var(--side) }
+  .topic + .photo { margin-top: var(--block) }
+  .photo .panel { display: contents }
+  .photo .panel > :is(h2, .bar) { order: -1 }
+  .photo .panel > h2:not(:has(+ .bar)) { margin-bottom: var(--step) }
+  .photo .panel > :not(h2, .bar, .note) { order: 1; margin-top: var(--step) }
+  .panel { padding: var(--step) var(--side) 0 }
   .controls { max-width: 32rem }
   .slide { grid-template-columns: minmax(0, 1fr) }
-  .slide img { max-height: none }
-  .slide .panel { padding: 1.25rem 0 0 }
-  .slide .panel h2 { margin: 0 0 .5rem }
+  .slide img { max-height: none; aspect-ratio: auto }
+  .slide .panel { padding: var(--step) 0 0 }
+  .slide .panel h2 { margin-bottom: var(--half) }
+  /* Of the next slide only the picture looks in. */
+  .slides.live .slide:not(.now, :focus-within) .panel { opacity: 0 }
   .panel dl { columns: 2; column-gap: 2.5rem }
   .panel dl > div { break-inside: avoid }
   .list > .head { grid-template-columns: minmax(0, 1fr) }
   .more { grid-area: auto }
-  .releases > li { grid-template-columns: 1fr 1.6fr }
-  .releases > li > ul { grid-column: 2 }
-  .released ul, #next ul, .plans { grid-template-columns: minmax(0, 1fr) }
+  .releases > li { grid-template-columns: calc(var(--col) * 4 / 3 - var(--gutter)) minmax(0, 1fr) }
+  .releases:nth-child(n) > li > ul { grid-column: 2 }
+  .releases:nth-child(n) :nth-child(n) + ul, .plans { grid-template-columns: minmax(0, 1fr) }
   .plans { grid-column: 2 }
   .releases picture { grid-column: 1; grid-row: 2 }
   .releases picture + ul { grid-row: 1 / span 2 }
@@ -486,36 +558,541 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .more { flex-wrap: wrap; row-gap: .5rem }
   /* The footer has this link too. */
   .hub { display: none }
-  .slide img { aspect-ratio: 4 / 5; max-height: 62svh; object-position: 50% 50% }
-  .intro { padding-top: 1.5rem; row-gap: 1rem }
-  /* Shortcuts and build commands need a Mac. Their links stay. */
-  .cards, pre, .mac { display: none }
+  .intro { padding-top: var(--step) }
+  /* The keys for looking, sorting and editing. All of them are a link away. */
+  .cards { display: block }
+  .cards dl:nth-child(3) { display: none }
+  #install pre { padding: .75rem; font-size: .75rem }
   .panel dl { columns: 1 }
   .get br { display: none }
-  .get span { flex: 1 1 10rem }
-  .facts ul { grid-template-columns: minmax(0, 1fr) }
+  .get { flex-wrap: wrap }
+  .get span { flex: 1 1 11rem }
+  .facts ul, .shortcuts { grid-template-columns: minmax(0, 1fr) }
   .releases > li { display: block }
-  .releases :is(h2, h3) { display: flex; align-items: baseline; gap: .75rem }
-  .releases #after h2 { flex-wrap: wrap; row-gap: .5rem }
+  /* The day follows the version in its line, and Download starts at the edge of the page below both. */
   .when { margin: 0; font-size: .9375rem }
-  .releases picture { display: block; margin: 1rem calc(var(--side) * -1) 0 }
-  .releases ul, .posts > li > p { margin-top: 1rem }
-  .plans { margin-top: 1rem }
-  .releases .plans :is(h3, ul) { margin: 0 0 .75rem }
+  .releases .when { display: inline; margin-left: .75rem }
+  .releases picture { display: block; margin: var(--step) 0 0 }
+  .releases ul { margin-top: var(--step) }
+  .plans { margin-top: var(--step) }
+  .releases .plans :is(h3, ul) { margin: 0 0 var(--half) }
   .measured td { padding-left: .625rem }
   .measured td:last-child { width: auto }
   .timings :is(table, thead, tbody) { display: block }
-  .timings tr { display: grid; grid-template-columns: 1fr 1fr 1.5fr }
+  .timings tr { display: grid; grid-template-columns: 5rem 6rem 1fr }
   .timings thead td { display: none }
   .timings tbody th { grid-column: 1 / -1 }
   .timings tbody td { border: 0; padding-top: 0 }
-  .timings tr > :nth-child(2) { padding-left: 0; text-align: left }
-  .posts h2 { display: block }
-  .posts .when { margin-top: .25rem }
+  .timings tr > :nth-child(2) { padding-left: 0 }
 }
 /* Five words fill the menu of a phone, so the mark stands for the name. */
 @media (max-width: 36rem) {
   header { gap: .5rem }
   .brand { font-size: 0; gap: 0 }
   header nav { gap: clamp(.5rem, 5.5vw - .7rem, 1.25rem); font-size: clamp(.8125rem, 3.9vw, .9375rem) }
+}
+
+/* A release post. What a section is called, and a few words about its chart or its picture, stand in the first column.
+   Everything else is in the second and third, where a story has its text, and nothing is wider than that. */
+.release main > :is(section, fieldset, figure, .raw-pair) { padding-right: max(var(--side), 100vw - var(--side) - 43.5rem) }
+.release :is(.topic .line, .prose > div, .app h2 + p, .looks .under) { max-width: none }
+.release :is(.topic, .prose, .app) p:not([class], figure p), .release .under { color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
+.release h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05 }
+.release .topic { grid-template-columns: minmax(0, 1fr); gap: 0 var(--gutter) }
+.release .topic + .photo { margin-top: var(--gap) }
+.release .topic > div { display: contents }
+.release .topic > div + div > :first-child { margin-top: var(--step) }
+.release .panel .bar { flex-wrap: wrap; gap: 0 1.25rem }
+/* In one column the credit stands between the two. */
+@media (min-width: 62.51rem) { .release .panel .bar + p { margin-top: 0 } }
+.release .app > p:not([class]) { margin-bottom: var(--step) }
+.release .facts ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)) }
+/* The part of a window that a release changed. The whole window would be too small to read. --zoom enlarges it. It shows
+   the upper left corner, with --x: 1 the right one, and --y moves it up. A phone enlarges it more or has a picture of its own. */
+.part { --size: var(--zoom); display: block; overflow: hidden; aspect-ratio: var(--ratio, 3 / 2) }
+.release .part img { width: calc(100% * var(--size)); max-width: none; aspect-ratio: auto; translate: calc(var(--x, 0) * (1 / var(--size) - 1) * 100%) var(--y, 0) }
+@media (max-width: 40rem) {
+  .part { --size: calc(var(--zoom) * 1.6) }
+  .tops .part { --size: var(--zoom) }
+  .part:has(source[media]) { aspect-ratio: auto }
+  .release .part:has(source[media]) img { width: 100%; translate: none }
+  .tops div { grid-template-columns: minmax(0, 1fr); gap: var(--half) }
+}
+@media (min-width: 62.51rem) {
+  .release main > :is(section, fieldset, figure, .raw-pair) { padding-right: calc(100vw - var(--side) - var(--col) - var(--text-width)) }
+  .release main > :is(figure, .raw-pair, .boasts) { padding-left: calc(var(--side) + var(--col)) }
+  .release :is(.topic, .photo, .app, .facts, .costs > div) { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter); align-items: start }
+  .release .topic > div > *, .release .app > * { grid-column: 2 }
+  .release .topic > div > .when { grid-area: 1 / 1; margin: calc((1cap - 1lh) / 2) 0 0 }
+  .release .topic h1 { grid-row: 1; margin-top: calc((1cap - 1lh) / 2) }
+  .release .app > h2 { grid-area: 1 / 1 / span 2 }
+  .release .app > h2 + p { margin-top: calc((1cap - 1lh) / 2) }
+  .release .app > h2, .release .facts > :is(h2, ul), .release .costs > div > :is(h2, .times) { margin-top: calc((1cap - 1lh) / 2) }
+  .release :is(.view, .stage) { grid-area: 1 / 2 }
+  .release .photo .panel { grid-area: 1 / 1; padding: 0 }
+  .release .costs > div { grid-template-rows: auto 1fr }
+  .release .costs .times { grid-area: 1 / 2 / span 2 }
+}
+@media (min-width: 62.51rem) and (max-width: 75rem) { .release .panel .picks { margin-left: 0 } }
+
+/* Stories. What belongs beside one stands in the first column and stays in view. On anything smaller than a laptop its facts
+   stand above the title in one line, and the list of its parts goes. */
+.post { padding: clamp(2.5rem, 6vw, 5.5rem) var(--side) 0 }
+.margin .when { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0 0 var(--step) }
+.margin .when a { display: inline; margin: 0 }
+.margin .when time { white-space: nowrap }
+.margin nav { display: none }
+/* One column. The text fills it, and nothing in a story is wider. */
+.story { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 43.5rem; color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
+.story > .topic { display: block }
+.story h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05; max-width: 15em }
+.story .topic .line { margin-top: var(--step); max-width: 36rem }
+@media (min-width: 62.51rem) {
+  .post { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter) }
+  .story { max-width: var(--text-width) }
+  .margin { position: sticky; top: var(--block); align-self: start; max-height: calc(100svh - 2 * var(--block)); overflow-y: auto; scrollbar-width: none }
+  .margin .when { display: block; margin: 0 }
+  .margin .when > * { display: block; width: fit-content; text-wrap: balance }
+  .margin nav { display: block; margin-top: var(--block); font-size: .9375rem; line-height: 1.4 }
+  .margin li + li { margin-top: var(--half) }
+  .margin nav a { display: block; padding: 0; text-wrap: balance }
+  .margin ol { scroll-target-group: auto }
+  .margin nav a:target-current { color: var(--bright) }
+  /* The facts and the title start at the same height. */
+  .margin .when, .story h1 { margin-top: calc((1cap - 1lh) / 2) }
+}
+.story > :is(p, ul, ol) { margin-top: var(--step) }
+.story > :is(.topic, figure, aside) + :is(p, ul, ol) { margin-top: var(--block) }
+.story > h2 { margin-top: var(--part); scroll-margin-top: var(--block); font-size: 1.625rem; line-height: 1.2; letter-spacing: -.02em }
+.story > h2 + :is(p, ul, ol) { margin-top: var(--half) }
+.story > ul { list-style: disc; padding-left: 1.25rem }
+.story > ol { list-style: decimal; padding-left: 1.5rem }
+.story > :is(ul, ol) > li + li { margin-top: var(--half) }
+.story li::marker { color: var(--text) }
+.story code { font: .875em/1.5 ui-monospace, Menlo, monospace; color: var(--bright); overflow-wrap: break-word }
+.story .option { white-space: nowrap }
+.story kbd { white-space: nowrap; margin-inline-end: .125rem; padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); font-size: .9375em }
+.formula { font: 1rem/1.6 ui-monospace, Menlo, monospace; color: var(--bright) }
+.story > .formula { padding-left: var(--step); border-left: 1px solid #4a4a4a }
+.story figure { margin-top: var(--block); padding: 0; font-size: 1rem; line-height: 1.5 }
+.story > h2 + figure { margin-top: var(--step) }
+.story figcaption { color: var(--text); max-width: 40rem; margin-top: var(--step) }
+.story cite { font-style: normal; display: block }
+/* What to do with a figure that can be played with. */
+@media (scripting: none) { .story .play { display: none } }
+.story aside { margin-top: var(--block); padding: var(--step) 0; border-block: 1px solid var(--line); font-size: 1rem; line-height: 1.5 }
+/* The line above Previous and Next closes the box too. */
+.story > aside:last-child { padding-bottom: 0; border-bottom: 0 }
+.story aside p + p { margin-top: var(--half) }
+.story aside strong:first-child { display: block }
+
+/* Before and after. Without the script the two pictures follow each other. With it they lie on top of each other, and their
+   names stand in a row above, so that no name covers a picture. */
+.compare > div + div { margin-top: var(--step) }
+.compare div > p { margin-bottom: var(--half); color: var(--bright); font-size: .9375rem }
+/* Enlarged pixels, --across of them. The picture is only as wide as makes each of them the same number of dots on the screen,
+   unless that would take more than a quarter of its width. */
+@media (min-width: 40.01rem) {
+  .pixels > :not(figcaption) { --dot: 1px; --whole: round(down, 100%, var(--across) * var(--dot)); width: max(var(--whole), min(100%, (75% - var(--whole)) * 9999)) }
+}
+@media (min-width: 40.01rem) and (min-resolution: 2dppx) { .pixels > :not(figcaption) { --dot: .5px } }
+.pixels img { image-rendering: pixelated }
+.compare .names { display: flex; justify-content: space-between; gap: 1.25rem }
+.compare p + p { text-align: right }
+.compare .both { --cut: 50%; position: relative; display: grid; margin: 0; overflow: hidden; touch-action: pan-y; cursor: ew-resize; user-select: none; -webkit-user-select: none }
+.compare .both > * { grid-area: 1 / 1; margin: 0 }
+.compare .both > div:first-of-type { z-index: 1; clip-path: inset(0 calc(100% - var(--cut)) 0 0) }
+/* Until the script has run, the same picture in the same place, so nothing below moves when it does. */
+@media (scripting: enabled) {
+  .compare:not(:has(.both)) {
+    display: grid; grid-template-columns: minmax(0, 1fr);
+    & > div { grid-area: 1 / 1; margin: 0 }
+    & > div:first-of-type { z-index: 1 }
+    & > div:first-of-type img { clip-path: inset(0 50% 0 0) }
+    & > div + div p { text-align: right }
+  }
+}
+.compare .both input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none }
+.compare .both::before { content: ""; position: absolute; z-index: 2; inset-block: 0; left: var(--cut); width: 2px; translate: -50%; background: #fff; box-shadow: 0 0 0 1px #0008 }
+.compare .both::after { content: "‹ ›"; position: absolute; z-index: 2; top: 50%; left: var(--cut); translate: -50% -50%; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: #fff; color: #000; font-size: 1.375rem; line-height: 2.5rem; text-align: center; word-spacing: -.125em; box-shadow: 0 0 0 1px #0008 }
+.compare .both:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 3px }
+
+/* Charts. Scripts/stories.py draws them from the table, which stays for screen readers. */
+.story .times + table { position: absolute; width: 1px; height: 1px; overflow: hidden; margin: 0; clip-path: inset(50%) }
+.story .bars { position: relative }
+.story .times p { padding-bottom: .25rem }
+.story .times p strong { color: var(--text); font-weight: 400 }
+.story .times div > span:first-child:not(:last-child) { line-height: 1.5rem }
+.plot svg { display: block; width: calc(100% - var(--left) - var(--right)); height: clamp(13rem, 40vw, 20rem); margin-left: var(--left); overflow: visible }
+.plot svg svg { width: 100%; height: 100%; margin: 0; overflow: visible }
+.plot line { stroke: var(--line) }
+.plot path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round }
+.plot text { fill: var(--text); font-size: .875rem; text-anchor: middle }
+.plot .y { text-anchor: end }
+.plot path.new { stroke: var(--red) }
+.plot path.old { stroke: #8a8a8a }
+.plot path.mid { stroke: #8a8a8a; stroke-dasharray: 5 4 }
+.plot circle.new { fill: var(--red) }
+.plot circle:is(.old, .mid) { fill: #8a8a8a }
+.plot .key { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-bottom: var(--step); color: var(--bright); font-size: .875rem }
+.plot .key:empty { display: none }
+.plot .key span::before { content: ""; display: inline-block; width: 1.25rem; margin-right: .5rem; vertical-align: .25em; border-top: 3px solid #8a8a8a }
+.plot .key .mid::before { border-top-style: dashed }
+.plot .key .new::before { border-color: var(--red) }
+.plot svg + p { margin-top: 2.25rem; padding-left: var(--left); text-align: center; font-size: .875rem }
+.story details { margin-top: var(--step); font-size: .875rem }
+.story summary { width: fit-content; padding: .5rem 0; cursor: pointer; color: var(--bright) }
+
+/* Drawings. They are as wide as the text, and their labels are 15 px at every width, 11 or more on the narrowest phone.
+   Without a viewBox a drawing counts across in percent and down in pixels, so its boxes grow sideways only. A shape that has
+   to keep its proportions has a viewBox 340 wide and grows both ways. --most limits it where it would get too high, and
+   --units says so if it isn't 340 wide. */
+.story :is(.diagram, .walk, .toggle, .own), .own div:has(> svg text) { container-type: inline-size }
+.story :is(.diagram, .walk, .toggle) svg:not(svg svg) { display: block; width: 100%; max-width: var(--most, none); overflow: visible }
+.story svg[viewBox^="0 0 320 "] { --units: 320px }
+.story svg text { fill: var(--text); font-size: min(15px, 4.4cqw) }
+.story svg[viewBox] text { --shrunk: min(1, tan(atan2(var(--units, 340px), min(100cqw, var(--most, 100cqw))))); font-size: calc(15px * var(--shrunk)); letter-spacing: calc(-.06em * (1 - var(--shrunk))) }
+.story svg[viewBox] :is(.wire, .box) { vector-effect: non-scaling-stroke }
+.story svg .head { fill: var(--bright); font-weight: 600 }
+.story svg .dim { fill: #8a8a8a }
+.story svg .box { fill: #1c1c1c; stroke: #5a5a5a }
+.story svg .fill { fill: #333 }
+.story svg .wire { fill: none; stroke: #8a8a8a; stroke-width: 2 }
+.story svg .tip { fill: #a3a3a3 }
+.story svg .box.on { fill: #3a1512; stroke: var(--red) }
+.story svg .wire.on { stroke: var(--red) }
+.story svg :is(.tip, .fill).on { fill: var(--red) }
+
+/* Steps, and states of one thing. The script shows one at a time in the space of the largest, so nothing below moves. */
+.walk ol { counter-reset: step }
+.walk li { counter-increment: step }
+.walk li + li, .toggle:not(.live) > div + div { margin-top: var(--block) }
+.walk li > p { position: relative; margin-top: var(--step); padding-left: 1.75rem }
+.walk li > p:last-child::before { content: counter(step); position: absolute; left: 0; color: var(--bright); font-weight: 600 }
+.toggle > div > p:first-child { margin-bottom: var(--half); color: var(--bright); font-weight: 600 }
+.live .stack { display: grid }
+.live .stack > * { grid-area: 1 / 1; min-width: 0; margin: 0; align-content: start }
+.live .stack > :not(.shown) { visibility: hidden }
+.toggle.live .stack > div > p:first-child { display: none }
+.story .controls { max-width: none; margin: 0 0 var(--step) }
+.toggle .controls .bar { gap: 0 1.5rem }
+.moves { display: flex; align-items: center; gap: var(--half); margin-top: var(--step) }
+.moves output { margin-left: var(--half); font-size: .875rem; font-variant-numeric: tabular-nums }
+.story figure button { min-height: 2.75rem; padding: 0 1.125rem; border: 0; border-radius: 3px; background: #262626; color: var(--bright); font: inherit; cursor: pointer }
+.story figure button:hover { background: #383838 }
+.story figure button:is([aria-disabled=true], :disabled) { background: #1a1a1a; color: #8a8a8a; cursor: default }
+/* The one of several that is on, as in the row of a picture. */
+.story figure button[aria-pressed=true] { box-shadow: inset 0 -4px var(--red) }
+.own [hidden] { display: none !important }
+.own label:has(> :is([type=radio], [type=checkbox])) { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
+.own label:has(> :is([type=radio], [type=checkbox]):checked) { color: var(--bright) }
+.own :is(select, [type=number]) { min-height: 2.75rem; padding: 0 .75rem; border: 1px solid #5a5a5a; border-radius: 3px; background: #181818; color: var(--bright); font: inherit; font-variant-numeric: tabular-nums }
+/* What a demo says changes length. data-longest has the longest of its sentences, and its room is kept, so nothing below moves. */
+[data-longest] { display: flow-root }
+[data-longest]::before { content: attr(data-longest); float: left; width: 100%; margin-right: -100%; visibility: hidden }
+.own dl { align-items: baseline }
+/* Text next to a picture starts at the height of its upper edge, not half a line below. */
+@media (min-width: 62.51rem) { .own div:has(> :is(img, canvas)) + div > p:first-child { margin-top: calc((1cap - 1lh) / 2) } }
+
+/* Code. Its box is as wide as the text column. A line that is too long wraps, and the rest of it starts 4 characters deeper
+   than the line. Only a table scrolls. The lighter edge with the arrow says so and goes once the end is reached: its cover,
+   the first layer, moves along with the text. A <b> is what stays in one row, for example short brackets. It's a box
+   of its own: as plain text next to a <wbr>, Safari 27 draws the end of a row a second time on the next. Lines with one don't
+   get text-wrap-style: Safari 27 lets their rows run over the edge. */
+.story pre { --pad: 1.125rem; display: block; margin: 0; padding: 1rem var(--pad); overflow-x: auto; background: linear-gradient(#181818 0 0) 100% 0 / 1.75rem 100% no-repeat local, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16' fill='none' stroke='%23cfcfcf' stroke-width='2'%3E%3Cpath d='m12 3 5 5-5 5'/%3E%3C/svg%3E") 100% 100% / 1.75rem 1rem no-repeat scroll, linear-gradient(#333 0 0) 100% 0 / 1.75rem calc(100% - 1px) no-repeat scroll, #181818; font-size: .8125rem; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
+.story pre code { display: block; font: inherit; color: var(--plain) }
+.story pre .l { position: relative; display: block; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad) 0 calc(var(--pad) + (var(--in, 0) + 4) / var(--deep, 1) * 1ch); text-indent: calc((var(--in, 0) + 4) / var(--deep, 1) * -1ch) }
+.story pre .l:not(:has(b)) { text-wrap-style: pretty }
+.story pre b { display: inline-block; font: inherit; text-indent: 0; white-space: pre }
+.story pre .row { white-space: pre }
+.story pre .l:has(mark) { background: #2c2c2c; box-shadow: inset 3px 0 var(--red) }
+.story pre mark { background: none; color: var(--marked) }
+/* The colours of code, from Scripts/code_colours.py. Each is 4.5:1 on a marked line and lighter or darker than the others.
+   None is red, because red marks what the text is about. */
+.story pre { --plain: #e3d5ae; --marked: #f3e8c8; --gone: #8f8f8f; --keyword: #bd96de; --type: #d8bced; --function: #ffd891; --number: #e1a55d; --string: #a8c581; --comment: #9c958b }
+.story .code[data-language="text"] pre { --plain: #cfcfcf; --marked: #e4e4e4 }
+.story pre .k { color: var(--keyword) }
+.story pre .t { color: var(--type) }
+.story pre .f { color: var(--function) }
+.story pre .n { color: var(--number) }
+.story pre .s { color: var(--string) }
+.story pre i { font-style: normal; color: var(--comment) }
+/* Lines that went and lines that came, with their sign in the margin. */
+.story pre :is(del, ins) { color: var(--marked); text-decoration: none }
+.story pre del, .story pre del :is(.k, .t, .f, .n, .s, i) { color: var(--gone) }
+.story pre :is(del, ins)::before { content: "\2212"; position: absolute; left: .1875rem; text-indent: 0 }
+.story pre ins::before { content: "+"; color: var(--red) }
+.from { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: var(--half); font-size: .875rem }
+
+/* Bytes, each above its character. Neighbouring fields differ in their grey. */
+.dump { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px 0; margin-bottom: var(--step); font: .875rem/1.4 ui-monospace, Menlo, monospace; text-align: center }
+/* An entry of twelve bytes fills the row. */
+.dump:has(> :nth-child(12):last-child) { grid-template-columns: repeat(12, minmax(0, 1fr)) }
+.dump span { padding: .375rem 0; background: #1c1c1c; color: var(--bright) }
+.dump .even { background: #2c2c2c }
+.dump .gap { background: none; color: var(--text) }
+.dump i { display: block; color: #9a9a9a; font-style: normal; font-size: .75rem }
+.dump .on { background: #3a1512; color: #fff; box-shadow: inset 0 2px var(--red), inset 0 -2px var(--red) }
+.dump .on i { color: #cfcfcf }
+.live .dump span:not(.gap) { cursor: pointer }
+.live .dump .chosen { box-shadow: inset 0 -3px var(--bright) }
+.live .dump .on.chosen { box-shadow: inset 0 2px var(--red), inset 0 -4px var(--bright) }
+.story .bytes :is(th, td) { padding: .5rem 1rem .5rem 0; text-align: left; vertical-align: top; color: var(--text) }
+.story .bytes td:nth-child(-n + 2) { font: .8125rem/1.75 ui-monospace, Menlo, monospace }
+.story .bytes td:nth-child(2) { color: var(--bright) }
+.story .bytes .on td:last-child { padding-left: 1.125rem; background: linear-gradient(var(--red) 0 0) 0 .95rem / .625rem .625rem no-repeat }
+.live tr.chosen > * { background: #222; box-shadow: -.625rem 0 #222 }
+
+.story .table thead th { color: var(--text) }
+.story .table th { color: var(--bright) }
+.story .words :is(th, td) { padding: .5rem 1rem .5rem 0; text-align: left; vertical-align: top }
+.story .words td { color: var(--text) }
+
+.onward { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--step) var(--gutter); width: min(43.5rem, 100% - 2 * var(--side)); margin: var(--gap) var(--side) 0; padding-top: var(--step); border-top: 1px solid var(--line) }
+.onward a { padding: 0; text-decoration: none }
+.onward .next { grid-column: 2; text-align: right }
+.onward .next:only-child { grid-column: 1; text-align: left }
+@media (min-width: 62.51rem) {
+  .onward { width: var(--text-width); margin-left: calc(var(--side) + var(--col)) }
+  .onward .next { text-align: left }
+}
+.onward span { display: block; font-size: .875rem }
+.onward strong { display: block; margin-top: .25rem; text-wrap: balance }
+.onward a:hover strong { text-decoration: underline 1px; text-underline-offset: .22em }
+
+/* The list of stories, one order along the rows: the newest large, then some with large covers, everything older with
+   small ones, so sixty stories stay a page one can look over. With a topic chosen the same holds within that topic, which is
+   why the places are counted per topic here. A new topic in Scripts/stories.py needs its line in each of these lists.
+   The newest has large words, and its cover stands beside them on the last column but one or the last, as wide as the covers
+   below it. So every cover keeps to the same lines, and all of them change together when the window does. After it: four to a
+   row, then six; in a narrower window three, then four; narrower still two, then four; on a phone rows of one size. */
+.stories { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--gutter) }
+.stories > .head { display: contents }
+.stories > .head > * { grid-column: 1 / -1 }
+/* On a phone the two links stand after the list. Each width shows one pair, so the order heard is the order seen. */
+.stories > .more.end { display: none }
+.stories > ol { grid-column: 1 / -1 }
+/* The topics: a thin line says it is a link, the chosen one has the red bar of the page's own menu, as wide as its words.
+   Where they don't fit in one row they take two of about the same length, so none stands alone. */
+.topics { grid-area: 2 / 1 / auto / -1; flex-wrap: wrap; gap: 0 1.75rem; margin: 1.5rem 0 calc(var(--gutter) - .25rem) }
+@media (max-width: 50rem) { .topics { max-width: 25rem } }
+.topics a { display: flex; align-items: center; gap: .375rem; min-height: 2.5rem; padding: 0; white-space: nowrap; background: linear-gradient(#4a4a4a 0 0) 0 100% / 100% 1px no-repeat }
+.topics a:hover { background: linear-gradient(#8f8f8f 0 0) 0 100% / 100% 4px no-repeat }
+.topics small { color: #8f8f8f; font-size: .8125rem; font-variant-numeric: tabular-nums }
+.topics span { scroll-margin-top: 100vh }
+.topics a:has(:target), .topics:not(:has(:target)) a:first-child { color: var(--bright); background: linear-gradient(var(--red) 0 0) 0 100% / 100% 4px no-repeat }
+.topics a:has(:target) small, .topics:not(:has(:target)) a:first-child small { color: var(--bright) }
+/* From a tablet up, the two links stand at the end of the title's row, on its baseline. The first covers start high on the
+   screen. */
+@media (min-width: 40.01rem) {
+  .list.stories { align-items: baseline; padding-top: 1.75rem }
+  .stories > .head > h1 { grid-area: 1 / 1; font-size: clamp(2.25rem, 3.2vw, 3rem); line-height: 1; white-space: nowrap }
+  .stories > .head > .more { grid-area: 1 / -2; align-self: baseline }
+  .topics { margin: .75rem 0 0 }
+  .stories > ol { margin-top: 1.5rem }
+}
+.stories ol { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0 var(--gutter) }
+.stories li { position: relative; grid-column: span 2; padding: 0 0 1.75rem }
+.stories li img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: contain; margin-bottom: .75rem; background: #191919 }
+.stories h2 { font-size: 1rem; line-height: 1.3; letter-spacing: -.01em; text-wrap: balance }
+.stories h2 a { text-decoration: none }
+/* The whole entry opens the story. */
+.stories h2 a::after { content: ""; position: absolute; inset: 0 }
+.stories li:hover h2 a { text-decoration: underline 1px; text-underline-offset: .22em }
+.stories li p { display: none; max-width: 42rem; margin-top: .375rem; font-size: .9375rem; line-height: 1.45; text-wrap: pretty }
+/* The dash before the topic has the same room on both sides. At the start of a second row it lies outside and isn't seen. */
+.stories li .about { --dash: calc(1.2em + .625rem); display: flex; flex-wrap: wrap; margin: 0 0 .25rem calc(-1 * var(--dash)); clip-path: inset(0 0 0 var(--dash)); color: #8f8f8f; font-size: .8125rem }
+.stories .about > * { padding-left: var(--dash) }
+.stories .about span { background: linear-gradient(#6b6b6b 0 0) .6em 52% / .625rem 2px no-repeat }
+/* Wide: the newest takes three quarters of the first row, the second story the rest, then two rows of four. The second
+   shows no line, or the row would be that much higher and empty under the newest. */
+@media (min-width: 68.76rem) {
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+10),
+  .stories:has(#speed:target) li:nth-child(-n+10 of .speed),
+  .stories:has(#colour:target) li:nth-child(-n+10 of .colour),
+  .stories:has(#files:target) li:nth-child(-n+10 of .files),
+  .stories:has(#interface:target) li:nth-child(-n+10 of .interface),
+  .stories:has(#tests:target) li:nth-child(-n+10 of .tests),
+  .stories:has(#made:target) li:nth-child(-n+10 of .made)) {
+    grid-column: span 3; padding-bottom: 2rem;
+    & img { margin-bottom: .875rem }
+    & h2 { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.015em }
+    & p:not(.about) { display: block }
+    & .about { margin-bottom: .375rem; font-size: .875rem }
+  }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(2),
+  .stories:has(#speed:target) li:nth-child(2 of .speed),
+  .stories:has(#colour:target) li:nth-child(2 of .colour),
+  .stories:has(#files:target) li:nth-child(2 of .files),
+  .stories:has(#interface:target) li:nth-child(2 of .interface),
+  .stories:has(#tests:target) li:nth-child(2 of .tests),
+  .stories:has(#made:target) li:nth-child(2 of .made)) p:not(.about) { display: none }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made)) {
+    grid-column: span 9; display: grid; grid-template-columns: subgrid; align-items: start;
+    & img { grid-area: 1 / 7 / auto / span 3; margin: 0 }
+    /* The capitals of its first line stand level with the top of its cover. */
+    & div { grid-area: 1 / 1 / auto / span 6; max-width: 34rem; margin-top: -.375rem }
+  }
+}
+/* In between: the newest across the row, two parts words and one its cover, then two rows of three. */
+@media (min-width: 47.51rem) and (max-width: 68.75rem) {
+  .stories li { grid-column: span 3 }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+7),
+  .stories:has(#speed:target) li:nth-child(-n+7 of .speed),
+  .stories:has(#colour:target) li:nth-child(-n+7 of .colour),
+  .stories:has(#files:target) li:nth-child(-n+7 of .files),
+  .stories:has(#interface:target) li:nth-child(-n+7 of .interface),
+  .stories:has(#tests:target) li:nth-child(-n+7 of .tests),
+  .stories:has(#made:target) li:nth-child(-n+7 of .made)) {
+    grid-column: span 4; padding-bottom: 2rem;
+    & img { margin-bottom: .875rem }
+    & h2 { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.015em }
+    & p:not(.about) { display: block }
+    & .about { margin-bottom: .375rem; font-size: .875rem }
+  }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made)) {
+    grid-column: span 12; display: grid; grid-template-columns: subgrid; align-items: start;
+    & img { grid-area: 1 / 9 / auto / span 4; margin: 0 }
+    /* The capitals of its first line stand level with the top of its cover. */
+    & div { grid-area: 1 / 1 / auto / span 8; margin-top: -.375rem }
+  }
+}
+/* Narrower: half words and half its cover, then two rows of two. */
+@media (min-width: 40.01rem) and (max-width: 47.5rem) {
+  .stories li { grid-column: span 3 }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+5),
+  .stories:has(#speed:target) li:nth-child(-n+5 of .speed),
+  .stories:has(#colour:target) li:nth-child(-n+5 of .colour),
+  .stories:has(#files:target) li:nth-child(-n+5 of .files),
+  .stories:has(#interface:target) li:nth-child(-n+5 of .interface),
+  .stories:has(#tests:target) li:nth-child(-n+5 of .tests),
+  .stories:has(#made:target) li:nth-child(-n+5 of .made)) {
+    grid-column: span 6; padding-bottom: 2rem;
+    & img { margin-bottom: .875rem }
+    & h2 { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.015em }
+    & p:not(.about) { display: block }
+    & .about { margin-bottom: .375rem; font-size: .875rem }
+  }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made)) {
+    grid-column: span 12; display: grid; grid-template-columns: subgrid; align-items: start;
+    & img { grid-area: 1 / 7 / auto / span 6; margin: 0 }
+    /* The capitals of its first line stand level with the top of its cover. */
+    & div { grid-area: 1 / 1 / auto / span 6; margin-top: -.375rem }
+  }
+}
+/* The newest at every width. */
+:is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made)) {
+  padding-bottom: 2.25rem;
+  & h2 { font: var(--big); letter-spacing: -.026em }
+  & p:not(.about) { display: block; margin-top: .625rem; color: var(--bright); font-size: 1.25rem; line-height: 1.4 }
+  & .about { margin-bottom: .375rem; font-size: 1rem }
+  & .about time::before { content: "Newest"; margin-right: 1rem; padding-left: 2.125rem; color: var(--bright); background: linear-gradient(var(--red) 0 0) 0 55% / 1.5rem 4px no-repeat }
+}
+@media (max-width: 62.5rem) {
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made)) p:not(.about) { font-size: 1.0625rem }
+}
+/* A phone: the newest with its cover, then every story the same: a cover one can still read, never under 64 px wide,
+   and its title on a line of the grid. */
+@media (max-width: 40rem) {
+  .stories > .head > .more { display: none }
+  .stories > .more.end { display: flex; grid-column: 1 / -1; margin-top: 1.5rem }
+  .topics { max-width: 22.5rem; gap: 0 1.125rem; margin: .75rem 0 1.25rem }
+  .topics a { min-height: 2.75rem }
+  .stories ol { grid-template-columns: minmax(0, 1fr) }
+  .stories ol li { grid-column: 1 / -1; display: grid; --cover: clamp(4rem, var(--col) - var(--gutter), 7rem); grid-template-columns: var(--cover) minmax(0, 1fr); gap: 0 calc(var(--col) - var(--cover)); align-items: start; padding: .5625rem 0 .625rem; border-top: 1px solid var(--line) }
+  .stories ol li img { margin: .3125rem 0 0 }
+  .stories ol li h2 { font-size: 1rem; line-height: 1.3 }
+  .stories ol li .about { white-space: nowrap }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made)) {
+    display: block; padding: 0 0 1.5rem; border-top: 0;
+    & .about { font-size: .875rem }
+    & img { max-width: 22.5rem; margin: 0 0 .875rem }
+  }
+}
+@media (max-width: 22rem) { .releases .released .when { display: block; margin: .25rem 0 0 } }
+@media (max-width: 22rem) { .topics { max-width: 15.25rem } }
+/* A large phone or a narrow window: the newest's cover beside its words again, or it would fill the screen. */
+@media (min-width: 32.51rem) and (max-width: 40rem) {
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made)) {
+    display: grid; grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); gap: 0 var(--gutter);
+    & img { grid-area: 1 / 2; margin: 0 }
+    & div { grid-area: 1 / 1; margin-top: -.375rem }
+  }
+}
+
+@media (max-width: 40rem) {
+  .story { font-size: 1.0625rem }
+  .story pre { --pad: var(--gutter); margin-inline: calc(-1 * var(--pad)) }
+  .story pre .w { display: inline; white-space: inherit }
+  /* Half the indentation leaves more of each row to the code. */
+  .story pre .l { --deep: 2 }
+  .story pre .in { font-size: .5em }
+  .dump:nth-child(n), .dump:has(> :nth-child(12):last-child) { grid-template-columns: repeat(8, minmax(0, 1fr)) }
+  /* The file above its lines, whether both would fit in one row or not. */
+  .from { display: block }
+  .from > * { display: block; width: fit-content }
+  /* A table with three columns of numbers or more gives what names a row or the rows a line of its own. */
+  .story .table:not(.words) table:has(thead :nth-child(4)) {
+    --columns: 3;
+    &:has(thead :nth-child(5)) { --columns: 4 }
+    &:has(thead :nth-child(6)) { --columns: 5 }
+    & :is(thead, tbody) { display: block }
+    & tr { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 0 .5rem }
+    & :is(th, td) { padding-inline: 0 }
+    & tr > :first-child { grid-column: 1 / -1; padding-bottom: 0; border-bottom: 0 }
+    & tr > :first-child:empty { display: none }
+    & tr > :not(:first-child) { padding-top: .125rem; border: 0; font-size: .8125rem }
+  }
+}
+@media (max-width: 23rem) { .story table, .measured table { font-size: .8125rem } .story .words :is(th, td) { padding-right: .5rem } }
+@media (forced-colors: active) {
+  .dump span { outline: 1px solid; outline-offset: -1px }
+  .plot path, .plot line { stroke: CanvasText }
+  .plot path.new { stroke: Highlight }
+  .plot circle { fill: CanvasText }
+  .plot text { fill: CanvasText }
+  .compare .both::before, .compare .both::after { forced-color-adjust: none }
+  .times svg:not(.axis) { forced-color-adjust: none }
 }

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="What do you do with a sensor value of −131,071? We read three RAW decoders and got three answers.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-31T12:00:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:48:00Z">
+  <meta property="article:section" content="Files and safety">
+  <meta property="article:tag" content="0.15.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/three-decoders-one-impossible-number/">
+  <meta property="og:title" content="Three RAW decoders, one impossible number · flowstate">
+  <meta property="og:description" content="What do you do with a sensor value of −131,071? We read three RAW decoders and got three answers.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/three-decoders-one-impossible-number/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Three RAW decoders, one impossible number, Files. What do you do with a sensor value of −131,071? We read three RAW decoders and got three answers. The number −131,071 and three answers to it: stop, flag it, wrap it round">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="What do you do with a sensor value of −131,071? We read three RAW decoders and got three answers.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Three RAW decoders, one impossible number · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/three-decoders-one-impossible-number/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-31T12:00:00Z">31 December 2026</time>, <a href="/blog/0-15-0/">0.15.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-do-you-get-131-071-from-zeros">How do you get −131,071 from zeros?</a></li>
+            <li><a href="#when-would-you-stop">When would you stop?</a></li>
+            <li><a href="#what-if-you-still-want-the-photo">What if you still want the photo?</a></li>
+            <li><a href="#why-does-rawler-count-up">Why does rawler count up?</a></li>
+            <li><a href="#what-would-we-want-in-flowstate">What would we want in flowstate?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Three RAW decoders, one impossible number</h1>
+        <p class="line">What do you do with a sensor value of −131,071? We read three RAW decoders and got three answers.</p>
+      </div>
+      <!-- story -->
+<p>A 12-bit sensor’s values run from 0 to 4,095. Handed −131,071, a decoder could stop there. It could tell the caller and carry on. Or it could keep the low 16 bits.</p>
+<p>We found all three answers reading the public source of RawSpeed, LibRaw and rawler. We didn’t run any of them. The example comes from a test in rawler. Give it nothing but zero bytes and the values it stores work out to 1, 2, 3, 4 and so on. Where did the counting come from?</p>
+
+<h2 id="how-do-you-get-131-071-from-zeros">How do you get −131,071 from zeros?</h2>
+<p>The first version of Sony’s ARW format stores differences. A short code tells us how many bits to read for the next difference, up to 17. As in lossless JPEG, if the top bit of the difference is 0 it’s negative.</p>
+<p>With nothing but zeros we get the longest code followed by 17 zero bits. That gives us the most negative difference we can have.</p>
+<p class="formula">0 − (2<sup>17</sup> − 1) = −131,071</p>
+<p>We add it to a running sum that starts at 0. That sum is supposed to be a sensor value. We’re already well below zero and the next difference takes us down by another 131,071.</p>
+
+<h2 id="when-would-you-stop">When would you stop?</h2>
+<figure class="code" data-language="c">
+<pre><code><span class="l">pred += diff;
+</span><span class="l">
+</span><span class="l"><span class="k">if</span> (!isIntN(pred, <span class="n">12</span>))
+</span><span class="l" style="--in:2"><span class="in">  </span><span class="t">ThrowRDE</span>(<span class="s"><wbr>"Error decompressing"</span>);</span></code></pre>
+<figcaption><a href="https://github.com/darktable-org/rawspeed/blob/f04002f5e698dd81e994959dfb88806e345901b3/src/librawspeed/decompressors/SonyArw1Decompressor.cpp#L84-L87">RawSpeed, SonyArw1Decompressor.cpp, lines 84 to 87</a>. Copyright Klaus Post, Pedro Côrte-Real and Roman Lebedev, LGPL 2 or later.</figcaption>
+</figure>
+<p>RawSpeed, used by darktable, checks whether the sum fits in 12 unsigned bits. It doesn’t, so we’d get an error on the first sample.</p>
+<p>There’s a good reason to stop as soon as that happens. We know the reader and the file disagree. How would we tell which of the samples that follow we could trust?</p>
+
+<h2 id="what-if-you-still-want-the-photo">What if you still want the photo?</h2>
+<figure class="code" data-language="c">
+<pre><code><span class="l"><span class="k">if</span> <b>((sum += ljpeg_diff(huff))</b> <b>&gt;&gt;</b> <span class="n">12</span>)
+</span><span class="l" style="--in:2"><span class="in">  </span>derror();
+</span><span class="l"><span class="k">if</span> (row &lt; height)
+</span><span class="l" style="--in:2"><span class="in">  </span>RAW(row, col) = sum;</span></code></pre>
+<figcaption><a href="https://github.com/LibRaw/LibRaw/blob/9646d776c7c61976080a8f2be67928df0750493e/src/decoders/decoders_dcraw.cpp#L1465-L1468">LibRaw 0.21.4, decoders_dcraw.cpp, lines 1465 to 1468</a>. Copyright LibRaw LLC and Dave Coffin, LGPL 2.1 or CDDL 1.0.</figcaption>
+</figure>
+<p>LibRaw also checks the sum against 12 bits. Look at the line after <code>derror()</code>. How do we ever get there?</p>
+<p>If the first error comes at the end of the input, <code>derror()</code> stops the read. If there’s input left, it calls back with the position in the file, provided you’ve set a callback. It counts further errors without calling back again. The loop can still store the value. We haven’t followed <code>ljpeg_diff</code> through for the zero bytes, so we can’t say which values LibRaw would store for that test.</p>
+<p>Say you’re trying to recover the only copy of a wedding photo from a damaged card. Even if you can’t trust another sample you might be very glad to have the ones you got before the error.</p>
+
+<h2 id="why-does-rawler-count-up">Why does rawler count up?</h2>
+<figure class="code" data-language="text">
+<pre><code><span class="l"><b>//</b> Crafted data overflows the sum, only its low 16 bits are used
+</span><span class="l">sum = sum.wrapping_add(diff);</span></code></pre>
+<figcaption><a href="https://github.com/dnglab/dnglab/blob/1da3b50034e37aa57b6d15a16d9567ae15234d50/rawler/src/decoders/arw.rs#L440-L441">rawler 0.9.0 (dnglab), arw.rs, lines 440 and 441</a>. LGPL 2.1 only.</figcaption>
+</figure>
+<p>There’s a test to go with that comment. It gives rawler 70,000 zero bytes for an image of 128 by 130 and expects the decode to succeed.</p>
+<p>What happens when the sum gets too big to fit? Ordinary addition in Rust can stop there if overflow checks are on. The explicit <code>wrapping_add</code> lets the sum wrap. For the zero bytes it’s the <code>wrapping_sub</code> two lines later that does the subtraction. That answers a different question from whether the value fits in 12 bits.</p>
+<p>When rawler writes a sample it keeps the low 16 bits. Subtracting 131,071 is the same as subtracting two lots of 65,536 and adding one. Keep just those bits and all you see is the one we added. So in decode order we get 1, 2, 3, 4.</p>
+<figure class="own" id="sum">
+<style>
+#sum fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
+#sum label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.25rem; color: var(--bright) }
+#sum button { min-width: 8rem; margin: .5rem .5rem 0 0 }
+#sum table { width: 100%; margin-top: .75rem; font-variant-numeric: tabular-nums }
+#sum p { font-variant-numeric: tabular-nums; margin-top: .75rem }
+#sum [hidden] { display: none !important }
+</style>
+<fieldset aria-label="File" hidden>
+<label><input type="radio" name="sum-file" value="zeros" checked> All zeros</label>
+<label><input type="radio" name="sum-file" value="flip"> A photo with one damaged sample</label>
+</fieldset>
+<button type="button" id="sum-next" hidden>Next sample</button><button type="button" id="sum-again" hidden>Start again</button>
+<p data-longest="Sample 1: difference −131,071, sum −131,071, outside 0 to 4,095." id="sum-say" role="status">After the first sample of the all-zero data the sum is −131,071.</p>
+<table>
+<thead><tr><td></td><th>After this sample</th></tr></thead>
+<tbody>
+<tr><th>Stop at the first value outside 12 bits</th><td id="sum-stop">Stopped at sample 1</td></tr>
+<tr><th>Report it, store it, go on</th><td id="sum-flag">1 error, stored 1</td></tr>
+<tr><th>Wrap and store the low 16 bits</th><td id="sum-wrap">Stored 1</td></tr>
+</tbody>
+</table>
+<figcaption>The three answers, as three lines of logic in the page. They are our model of the lines quoted above, not the decoders themselves. <span class="play">Step through the all-zero data, then through a made-up photo in which the fourth sample is damaged, and see what each answer leaves you with.</span> The made-up photo is the kindest case: the damage shifts the sum and the bit stream stays in step.</figcaption>
+<script>
+{
+  const files = { zeros: () => -131071, flip: i => [812, 3, -2, 4096, 5, -1, 2, -4, 6, 1, -3, 2][i % 12] }
+  const say = document.getElementById('sum-say'), cell = name => document.getElementById('sum-' + name)
+  let count = 0, sum = 0, stopped = 0, errors = 0
+  const number = value => (value < 0 ? '−' : '') + Math.abs(value).toLocaleString('en-GB')
+  const step = () => {
+    const file = document.querySelector('[name=sum-file]:checked').value, diff = files[file](count)
+    count++; sum += diff
+    const outside = sum < 0 || sum > 4095, stored = ((sum % 65536) + 65536) % 65536
+    if (outside && !stopped) stopped = count
+    errors += outside
+    say.textContent = 'Sample ' + count + ': difference ' + number(diff) + ', sum ' + number(sum) + (outside ? ', outside 0 to 4,095.' : ', a possible sensor value.')
+    cell('stop').textContent = stopped ? 'Stopped at sample ' + stopped + ', no picture' : 'Stored ' + number(sum)
+    cell('flag').textContent = (errors ? errors + (errors === 1 ? ' error' : ' errors') + ', stored ' : 'Stored ') + number(stored)
+    cell('wrap').textContent = 'Stored ' + number(stored)
+  }
+  const again = () => { count = sum = stopped = errors = 0; step() }
+  document.getElementById('sum-next').addEventListener('click', step)
+  document.getElementById('sum-again').addEventListener('click', again)
+  for (const radio of document.querySelectorAll('[name=sum-file]')) radio.addEventListener('change', again)
+  for (const hidden of document.querySelectorAll('#sum [hidden]')) hidden.hidden = false
+  again()
+}
+</script>
+</figure>
+
+<h2 id="what-would-we-want-in-flowstate">What would we want in flowstate?</h2>
+<p>We didn’t find a reader for this version of ARW in flowstate. We did find the same decision in the predictor 6 path of our lossless JPEG reader for 14-bit DNG mosaics. We have a prediction and a difference. What happens if their sum doesn’t fit?</p>
+<figure class="code" data-file="Zig/lossless_jpeg.zig" data-lines="243-245" data-commit="0ff1f535e84157adb370c5fa661eeef0a73f564f">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/0ff1f535e84157adb370c5fa661eeef0a73f564f/Zig/lossless_jpeg.zig#L243-L245">Zig/lossless_jpeg.zig</a> <span>Lines 243 to 245</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">const</span> value = prediction + <span class="k">try</span> <b class="w">reader<wbr>.difference(<span class="k"><wbr>true</span>, <span class="n">15</span>, <span class="n">14</span>, <b>&amp;lut);</b></b>
+</span><span class="l"><mark><span class="k">if</span> <b>(value &lt; <span class="n">0</span> <span class="k">or</span> value &gt;= <span class="n">16384</span>)</b> <span class="k">return</span> <span class="k">error</span><wbr>.InvalidSample;</mark>
+</span><span class="l">v.* = <span class="f">@intCast</span>(value);</span></code></pre>
+<figcaption>A value outside 14 bits ends the decode, and the file doesn’t open.</figcaption>
+</figure>
+<p>We stop, as RawSpeed does in the Sony example.</p>
+<p>Try the second example above. We’ve made the fourth difference wrong by 4,096 and left the rest of the stream in step. Stop there and you get no photo. Carry on and you still have the first three samples. Until the example repeats, the sum from the fourth onwards is 4,096 too high.</p>
+<p>Could we show you what we got and tell you where we stopped trusting it? We haven’t built that. We haven’t tried these three approaches on real damaged files either, so we don’t know how much of a photo we’d usually get back.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/two-reds-become-one/" rel="prev"><span>Previous</span> <strong>Two reds become one before the JPEG</strong></a>
+      <a class="next" href="/blog/a-drag-nobody-made/" rel="next"><span>Next</span> <strong>We held the export back for a drag nobody made</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

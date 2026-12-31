@@ -42,25 +42,36 @@
         <p class="when now"><a href="/blog/0-1-0/">Since 0.1.0</a></p>
         <h1 id="title">Import a shoot</h1>
       </div>
-      <p>Press ⇧⌘I and choose Copy for a memory card. If you choose Add, the originals stay on the card. Click <strong>Choose files or folders…</strong> for photos already on your Mac.</p>
+      <p>Press ⇧⌘I and choose <strong>Copy</strong> for a memory card. If you choose <strong>Add</strong>, the originals stay on the card. Click <strong>Choose files or folders…</strong> for photos already on your Mac.</p>
     </section>
 
     <figure>
-      <picture><source type="image/avif" srcset="/photos/import.avif"><img src="/photos/import.jpg" fetchpriority="high" width="2160" height="1350" alt="Twelve ticked photos in Import, with the source on the left and Add or Copy on the right"></picture>
-      <figcaption>Since 0.9.0, Import is a view beside Library. The photos you can see load first, and your choices stay if you leave before you import.</figcaption>
+      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/import-tall.avif"><source type="image/avif" srcset="/photos/import.avif"><img src="/photos/import.jpg" fetchpriority="high" width="1846" height="968" alt="Ticked photos in Import. On the right, Copy has a destination and a second copy in a Backup folder"></picture>
+      <figcaption>Copy with a second copy. The photos you can see load first, and your choices stay if you leave before you import.</figcaption>
     </figure>
 
     <section class="prose" id="add" aria-labelledby="add-title">
       <h2 id="add-title">Add or Copy</h2>
       <div>
-        <p><strong>Add</strong> leaves photos where they are. Use it for files already on the right drive. You can rate photos as they arrive. If you return to Import straight away, the photos you just added are unticked.</p>
-        <p><strong>Copy</strong> is the default for cards and USB sticks. flowstate compares every copy with the original, skips files that are already there and keeps a RAW with its JPEG and XMP file. If two names clash, the new file gets a number. Import can also open JPEGs with lossless coding.</p>
-        <p>A RAW and JPEG with the same name in one folder share a thumbnail and a tick. For example, IMG_0042.NEF and img_0042.jpg count as one photo and two files. If two JPEGs match, all three stay separate. If the project has one file, Add brings in the other. Copy checks both files at each destination. In Library, press S to open the stack and edit either file. <a href="/features/export/#pairs">Which one does Export use?</a></p>
-        <p>Rate or edit the first photo while Copy continues. Grid shows each shot once flowstate has checked its files in both folders, if you chose two. Leave the card connected until Copy finishes.</p>
-        <p>After Stop, the report lists checked files still waiting to join the project. Run Copy again to finish. If only one file of a pair reached the project, choose its folder again to keep the pair together. If the folder is missing or the filename is taken, the other file can appear as a separate photo.</p>
-        <p>On the internal drive, Copy can open two RAWs at once with 16 GB of memory or up to four with 24 GB or more. This starts after the first two photos. The selection can include JPEGs. Each file must be 128 MiB or smaller.</p>
-        <p>With Add, earlier shots can appear at the end of Grid. Choose Capture time again to sort them. During Add, a photo you open at Fit no longer waits behind a busy export. If a drive disconnects during Add, flowstate retries failed reads when the drive returns.</p>
-        <p>Add doesn’t read edits that Lightroom saved in XMP files. <a href="/features/lightroom-import/">Import the Lightroom catalogue</a> for supported edits.</p>
+        <p><strong>Add</strong> leaves photos where they are. Use it for files already on the right drive. You can rate photos as they arrive.</p>
+        <p><strong>Copy</strong> is the default for cards and USB sticks. flowstate compares every copy with the original, skips files that are already there and keeps a RAW with its JPEG and XMP file. If two names clash, the new file gets a number.</p>
+        <p>Neither reads edits that Lightroom saved in XMP files. <a href="/features/lightroom-import/">Import the Lightroom catalogue</a> for supported edits.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="while" aria-labelledby="while-title">
+      <h2 id="while-title">While Copy runs</h2>
+      <div>
+        <p>Rate or edit the first photo while Copy continues. Grid shows each shot once flowstate has checked its files, in both folders if you chose two. Leave the card connected until Copy finishes.</p>
+        <p>If you stop a copy, the report lists the checked files that aren’t in the project yet. Run Copy again to add them. If you choose the same folder, flowstate skips identical copies.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="pairs" aria-labelledby="pairs-title">
+      <h2 id="pairs-title">RAW and JPEG pairs</h2>
+      <div>
+        <p>A RAW and a JPEG with the same name in one folder share a thumbnail and a tick. IMG_0042.NEF and img_0042.jpg count as one photo and two files. If a third photo has the same name, all three stay separate.</p>
+        <p>If the project has only one of the two, Add brings in the other. Copy checks both files at each destination. In Library, press S to open the stack and edit either file. <a href="/features/export/#pairs">Which one does Export use?</a></p>
       </div>
     </section>
 
@@ -68,18 +79,22 @@
       <h2 id="options-title">Import options</h2>
       <ul>
         <li><strong>A second copy</strong> Choose <strong>Second copy…</strong> to make another checked copy. If you pick the drive with the originals or the first copy, you’ll see a warning. Choose a separate drive to enable Import.</li>
-        <li><strong>Several photographers</strong> Click a photographer in Import and their folder is back. If only one of them has used this camera in the project before, the list says so. From 0.6.0, the project remembers the folder and whether to use a subfolder. You can filter by photographer later.</li>
-        <li><strong>Free space</strong> Before you copy, check the destination in Import. From 0.6.0 you can compare the size of your selection with the free space on the drive. If the photos won’t fit, the copy won’t start.</li>
-        <li><strong>Stopping early</strong> If you stop a copy, flowstate 0.6.0 tells you how many photos it copied but hasn’t added to the project yet. Import again to add them without making another copy.</li>
-        <li><strong>New photos</strong> In 0.6.0 you can tick Track this folder when adding a folder. For a card or USB stick, use File → Track Folder… New photos wait for your review.</li>
+        <li><strong>Several photographers</strong> Click a photographer you’ve imported before, and Import goes back to the folder you used for them, with or without a subfolder. If only one of them has used this camera in the project, the list says so. You can filter by photographer later.</li>
+        <li><strong>Free space</strong> Under the destination you see the size of your selection and the free space on the drive. If the photos won’t fit, the copy won’t start.</li>
+        <li><strong>Half a pair</strong> If you stopped when only one file of a pair was in the project, choose its folder again to keep the two together. If the folder is missing or the name is taken, the other file can appear as a separate photo.</li>
+        <li><strong>In order</strong> While Add runs, earlier shots can appear at the end of Grid. Choose Capture time again to sort them.</li>
+        <li><strong>A lost drive</strong> If a drive disconnects during Add, flowstate tries the missing photos again when it’s back.</li>
+        <li><strong>Lossless JPEGs</strong> Some cameras and apps save JPEGs with lossless coding. They open too.</li>
+        <li><strong>Several at once</strong> After the first two photos, Copy can open several RAWs at once on the internal drive, with or without JPEGs: two with 16&nbsp;GB of memory, up to three with 24&nbsp;GB and up to four with 36&nbsp;GB or more. If a file over 128&nbsp;MiB is waiting to open, flowstate opens that batch one at a time.</li>
+        <li><strong>New photos</strong> Tick <strong>Track this folder</strong> when you add a folder. For a card or USB stick, use File → Track Folder… New photos wait for your review.</li>
       </ul>
     </section>
 
     <section class="beside" id="already" aria-labelledby="already-title">
       <div>
         <h2 id="already-title">What you already have</h2>
-        <p>Photos already in the project start without a tick. A pair stays ticked if either file is missing. Since 0.11.0, a stack marks them and the ticks are easier to see.</p>
-        <p>To copy them to a new folder as well, tick them or click Select them.</p>
+        <p>Photos already in the project start without a tick. A stack below the picture marks them. A pair stays ticked if either file is missing.</p>
+        <p>To copy them to a new folder as well, tick them or click <strong>Select them</strong>.</p>
         <p>If an original goes missing, choose Copy and select its old folder to restore it from the card. Your edits stay with the photo.</p>
       </div>
       <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/import-ticks-tall.avif"><source type="image/avif" srcset="/photos/import-ticks.avif"><img src="/photos/import-ticks.jpg" loading="lazy" width="1600" height="510" alt="Twelve photos in Import. Six are ticked. The others are dimmed, with a stack beside the words In Glacier"></picture>
@@ -88,21 +103,21 @@
     <section class="beside" id="photographers" aria-labelledby="photographers-title">
       <div>
         <h2 id="photographers-title">Who took the photos?</h2>
-        <p>From 0.6.0, the list has everyone in the project. Whoever imported last comes first, unless only one person has used this camera. flowstate doesn’t choose anyone for you.</p>
-        <p>For a new name, click Someone new… Use ↑ and ↓ to move through the list.</p>
+        <p>The list has everyone in the project. Whoever imported last comes first, unless only one person has used this camera. flowstate doesn’t choose anyone for you.</p>
+        <p>For a new name, click <strong>Someone new…</strong> Use ↑ and ↓ to move through the list.</p>
       </div>
       <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/import-photographers-tall.avif"><source type="image/avif" srcset="/photos/import-photographers.avif"><img src="/photos/import-photographers.jpg" loading="lazy" width="1176" height="510" alt="The photographer list in Import. Ann Lee is ticked, with the note used this camera before, and the destination is her folder, Day 1"></picture>
     </section>
 
-    <section class="beside" id="time" aria-labelledby="time-title">
+    <section class="beside small" id="time" aria-labelledby="time-title">
       <div>
         <h2 id="time-title">When a camera clock is wrong</h2>
-        <p>If two cameras were an hour apart, sorting by time mixes up the shoot. Select the photos from the camera with the wrong time, right-click and choose Adjust Capture Time…</p>
+        <p>If two cameras were an hour apart, sorting by time mixes up the shoot. Select the photos from the camera with the wrong time, right-click and choose <strong>Adjust Capture Time…</strong></p>
         <p>Enter the difference in minutes, or give one photo the right time and the others move with it. If you don’t know the difference, match two or more moments that both cameras caught.</p>
         <p>Exported JPEGs and TIFFs carry the corrected time. Since 0.11.0, <a href="/features/export/#formats">RAW copies</a> do too.</p>
         <p id="originals">Your originals keep the time the camera wrote. To change it safely, flowstate would need a second copy of every file, repair after a crash and a separate Undo. It would be the only feature that could damage an original.</p>
       </div>
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/capture-time-tall.avif"><source type="image/avif" srcset="/photos/capture-time.avif"><img src="/photos/capture-time.jpg" data-card="none" loading="lazy" width="1500" height="1000" alt="Adjust Capture Time shifts three photos by 60 minutes without changing the originals"></picture>
+      <picture><source type="image/avif" srcset="/photos/capture-time.avif"><img src="/photos/capture-time.jpg" data-card="none" loading="lazy" width="992" height="416" alt="Adjust Capture Time shifts three photos by 60 minutes without changing the originals"></picture>
     </section>
 
     <section class="facts" id="more" aria-labelledby="more-title">
@@ -116,7 +131,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

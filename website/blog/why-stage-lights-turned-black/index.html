@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="For a lamp of 400 to 460 nm our colour matrices compute less light than none. We drew that as black.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T03:17:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:48:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.6.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/why-stage-lights-turned-black/">
+  <meta property="og:title" content="Why blue stage lights turned black · flowstate">
+  <meta property="og:description" content="For a lamp of 400 to 460 nm our colour matrices compute less light than none. We drew that as black.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/why-stage-lights-turned-black/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Why blue stage lights turned black, Colour. For a lamp of 400 to 460 nm our colour matrices compute less light than none. We drew that as black. Brightness of a narrow lamp over its wavelength, below zero up to 460 nm">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="For a lamp of 400 to 460 nm our colour matrices compute less light than none. We drew that as black.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Why blue stage lights turned black · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/why-stage-lights-turned-black/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-28T03:17:00Z">28 December 2026</time>, <a href="/blog/0-6-0/">0.6.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#where-did-the-minus-come-from">Where did the minus come from?</a></li>
+            <li><a href="#why-did-we-draw-black">Why did we draw black?</a></li>
+            <li><a href="#how-low-can-we-put-the-floor">How low can we put the floor?</a></li>
+            <li><a href="#how-often-did-we-see-it-in-a-photo">How often did we see it in a photo?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Why blue stage lights turned black</h1>
+        <p class="line">For a lamp of 400 to 460&nbsp;nm our colour matrices compute less light than none. We drew that as black.</p>
+      </div>
+      <!-- story -->
+<p>How much light did we get from a simulated blue lamp? On a Canon EOS 5D Mark IV we calculated as little as −11.7% of its strongest channel. We had quite a lot of blue and according to our colour matrix we had less light than none.</p>
+<p>flowstate drew that as black. You could get it with stage lights and LED signs at any ISO. In 0.6.0 we put a floor under the brightness of a colour at 6% of its strongest channel. Where did we get 6 from?</p>
+<h2 id="where-did-the-minus-come-from">Where did the minus come from?</h2>
+<p>A 3 by 3 colour matrix takes the three readings from the sensor and gives us a colour. The middle row gives us the brightness, Y. Here’s the one we use for the Sony α7 IV. In the script we wrote to check this we apply white balance first.</p>
+<figure class="code" data-language="text">
+<pre><code><span class="l">Y = 0.373 × red + 0.920 × green − 0.293 × blue</span></code></pre>
+<figcaption>The second row of <code>forward2</code> for the α7 IV in <code>Zig/camera_profiles.zig</code> at 0.6.0, rounded to three places.</figcaption>
+</figure>
+<p>Look at the last term. The more blue we get, everything else being equal, the less light we think there was. Why would we want that?</p>
+<p>Our guess is that it works well enough for the colours the matrix was fitted to. A blue sky can give you plenty of green as well. With a narrow band of light at 430&nbsp;nm you can get so little red and green that the blue term wins.</p>
+<p>We tried it with a simulated lamp 20&nbsp;nm wide. For each wavelength we worked out what the sensor would see from its measured sensitivity and put that through the matrix.</p>
+<figure class="own" id="lamp">
+  <style>
+    #lamp .group { margin: 0 }
+    #lamp fieldset { border: 0; margin: 0 0 .5rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0 1.25rem }
+    #lamp label { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem }
+    #lamp label.nm { display: block }
+    #lamp svg { display: block; width: 100%; height: auto }
+    #lamp svg line { stroke: var(--line); stroke-width: 1 }
+    #lamp svg line.at { stroke: var(--text) }
+    #lamp svg path { fill: none; stroke: var(--bright); stroke-width: 1.5 }
+    #lamp svg path.was { stroke: var(--red) }
+    #lamp svg circle { fill: var(--bright) }
+    #lamp svg circle.was { fill: var(--red) }
+    #lamp [role=status] { margin: .5rem 0 0 }
+  </style>
+  <p class="group">Camera</p>
+  <fieldset aria-label="Camera">
+    <label><input type="radio" name="lamp-camera" value="0" checked> EOS 5D Mark IV</label>
+    <label><input type="radio" name="lamp-camera" value="1"> α7 IV</label>
+    <label><input type="radio" name="lamp-camera" value="2"> EOS R6 Mark III</label>
+  </fieldset>
+  <label class="nm">Wavelength of the lamp <input type="range" min="400" max="700" step="5" value="425"></label>
+  <svg data-card viewBox="0 0 320 200" role="img" aria-label="Brightness the matrix gives a narrow lamp, over its wavelength from 400 to 700 nm. It lies below zero up to about 460 nm."><line x1="38" y1="150" x2="310" y2="150"/><line x1="38" y1="20" x2="38" y2="169.5"/><text x="38" y="186" text-anchor="middle">400</text><text x="128.66666666666669" y="186" text-anchor="middle">500</text><text x="219.33333333333334" y="186" text-anchor="middle">600</text><text x="310" y="186" text-anchor="end">700</text><text x="310" y="198" text-anchor="end">lamp, nm</text><text x="0" y="153">0</text><text x="0" y="23">100%</text><path class="was" d="M38.0 159.5L42.5 162.8L47.1 164.1L51.6 164.7L56.1 165.0L60.7 165.2L65.2 165.1L69.7 164.8L74.3 164.4L78.8 163.7L83.3 162.5L87.9 160.3L92.4 156.2L96.9 149.8L101.5 140.7L106.0 128.8L110.5 114.3L115.1 96.8L119.6 75.5L124.1 54.7L128.7 55.2L133.2 55.3L137.7 55.3L142.3 55.1L146.8 54.8L151.3 54.3L155.9 53.6L160.4 52.6L164.9 51.1L169.5 49.1L174.0 46.6L178.5 43.4L183.1 39.3L187.6 33.6L192.1 26.0L196.7 28.2L201.2 46.4L205.7 59.3L210.3 68.6L214.8 75.7L219.3 81.3L223.9 86.0L228.4 90.0L232.9 93.3L237.5 95.9L242.0 97.8L246.5 99.2L251.1 100.2L255.6 100.9L260.1 101.4L264.7 101.7L269.2 101.9L273.7 101.9L278.3 101.7L282.8 101.3L287.3 100.8L291.9 100.1L296.4 99.3L300.9 98.3L305.5 97.0L310.0 95.3"/><path d="M38.0 142.2L42.5 142.2L47.1 142.2L51.6 142.2L56.1 142.2L60.7 142.2L65.2 142.2L69.7 142.2L74.3 142.2L78.8 142.2L83.3 142.2L87.9 142.2L92.4 142.2L96.9 142.2L101.5 140.7L106.0 128.8L110.5 114.3L115.1 96.8L119.6 75.5L124.1 54.7L128.7 55.2L133.2 55.3L137.7 55.3L142.3 55.1L146.8 54.8L151.3 54.3L155.9 53.6L160.4 52.6L164.9 51.1L169.5 49.1L174.0 46.6L178.5 43.4L183.1 39.3L187.6 33.6L192.1 26.0L196.7 28.2L201.2 46.4L205.7 59.3L210.3 68.6L214.8 75.7L219.3 81.3L223.9 86.0L228.4 90.0L232.9 93.3L237.5 95.9L242.0 97.8L246.5 99.2L251.1 100.2L255.6 100.9L260.1 101.4L264.7 101.7L269.2 101.9L273.7 101.9L278.3 101.7L282.8 101.3L287.3 100.8L291.9 100.1L296.4 99.3L300.9 98.3L305.5 97.0L310.0 95.3"/><line class="at" x1="60.66666666666667" y1="20" x2="60.66666666666667" y2="169.5"/><circle class="was" cx="60.66666666666667" cy="165.158" r="3.5"/><circle cx="60.66666666666667" cy="142.2" r="3.5"/></svg>
+  <p data-longest="Canon EOS R6 Mark III, lamp at 425&nbsp;nm: the matrix gives −11.2% of the strongest channel. Before the fix that was black, since 0.6.0 it counts as 6.0%." role="status">Canon EOS 5D Mark IV, lamp at 425&nbsp;nm: the matrix gives −11.7% of the strongest channel. Before the fix that was black, since 0.6.0 it counts as 6.0%.</p>
+  <figcaption><span class="play">Move the lamp through the spectrum.</span> Red is what the matrix gives, as a share of the strongest channel in our ProPhoto working space. White is what 0.6.0 counts. They differ only at the left. Calculated, not photographed. <cite>Made-up lamps, our matrices and measured sensors. The red curve is a table we worked out, the white one the rule applied in the page. Sensor data: rawtoaces-data by Weta Digital, Apache-2.0, with the R6 Mark II standing in for the R6 Mark III.</cite></figcaption>
+  <script>
+    {
+      // Calculated: the light our 0.6.0 matrices give a lamp 20 nm wide, as a share of its strongest channel, every 5 nm from 400 to 700.
+      const cameras = [
+        ['Canon EOS 5D Mark IV', [-.0734, -.0983, -.1081, -.1129, -.1155, -.1166, -.1161, -.1142, -.1109, -.1057, -.0965, -.0791, -.0479, .0017, .0719, .1627, .2743, .4091, .5732, .7332, .7294, .7283, .7287, .7301, .7323, .7358, .7412, .7494, .7611, .7765, .7957, .8198, .8516, .8953, .9538, .9372, .797, .698, .6263, .5718, .5284, .4922, .4617, .4364, .4163, .4013, .3906, .3832, .3779, .3741, .3714, .37, .3699, .3715, .3745, .3787, .384, .3903, .3979, .4075, .4208]],
+        ['Sony α7 IV', [-.0113, -.0227, -.0319, -.04, -.0479, -.0552, -.0611, -.0649, -.0657, -.0626, -.0537, -.0362, -.0084, .0293, .0742, .1245, .1827, .2583, .3676, .536, .7586, .7559, .7564, .7585, .7606, .7611, .759, .7543, .7477, .7409, .7364, .7375, .7507, .7862, .8553, .9649, .8013, .6479, .5624, .5109, .4769, .4525, .4338, .4192, .4079, .3996, .3937, .3897, .387, .3853, .3844, .3846, .3859, .3885, .3921, .3967, .4021, .4084, .4164, .4277, .444]],
+        ['Canon EOS R6 Mark III', [-.0743, -.0911, -.0997, -.1051, -.109, -.1117, -.1127, -.1117, -.1091, -.1052, -.0982, -.0835, -.0548, -.0071, .0625, .1546, .2694, .4071, .5701, .7277, .7237, .7222, .7223, .7232, .7249, .7277, .7324, .74, .7511, .7656, .7837, .8062, .8364, .8787, .9369, .9712, .8139, .7059, .6299, .5737, .5296, .4936, .4636, .4392, .4202, .4063, .3968, .3905, .3861, .3829, .3805, .3792, .3793, .3807, .3833, .3869, .3914, .3973, .4055, .418, .4333]]]
+      // Zig/gamut.zig, light(): never count less than 6% of the strongest channel, and join at 6.99%.
+      const light = (y, peak) => {
+        const share = y / Math.max(1e-30, peak)
+        const rise = Math.max(0, share - .0501)
+        const lifted = peak * (.06 + rise * rise / (4 * .0099))
+        return peak <= 0 || share >= .0699 ? y : lifted
+      }
+      const pct = v => (v < 0 ? '−' : '') + Math.abs(100 * v).toFixed(1) + '%'
+      const show = (camera, nm) => {
+        const [name, table] = cameras[camera], X = n => 38 + 272 * (n - 400) / 300, Y = v => 150 - 130 * v
+        const line = f => table.map((v, i) => (i ? 'L' : 'M') + X(400 + 5 * i).toFixed(1) + ' ' + Y(f(v)).toFixed(1)).join('')
+        const y = table[(nm - 400) / 5], now = light(y, 1)
+        const svg = `<line x1="38" y1="${Y(0)}" x2="310" y2="${Y(0)}"/><line x1="38" y1="${Y(1)}" x2="38" y2="${Y(-.15)}"/>`
+          + [400, 500, 600, 700].map(n => `<text x="${X(n)}" y="186" text-anchor="${n === 700 ? 'end' : 'middle'}">${n}</text>`).join('') + `<text x="310" y="198" text-anchor="end">lamp, nm</text>`
+          + `<text x="0" y="${Y(0) + 3}">0</text><text x="0" y="${Y(1) + 3}">100%</text>`
+          + `<path class="was" d="${line(v => v)}"/><path d="${line(v => light(v, 1))}"/>`
+          + `<line class="at" x1="${X(nm)}" y1="${Y(1)}" x2="${X(nm)}" y2="${Y(-.15)}"/><circle class="was" cx="${X(nm)}" cy="${Y(y)}" r="3.5"/><circle cx="${X(nm)}" cy="${Y(now)}" r="3.5"/>`
+        const then = y <= 0 ? `Before the fix that was black, since 0.6.0 it counts as ${pct(now)}.` : y < .0699 ? `Before the fix it counted as that, since 0.6.0 as ${pct(now)}.` : 'The fix changes nothing here.'
+        return { svg, say: `${name}, lamp at ${nm}\u00a0nm: the matrix gives ${pct(y)} of the strongest channel. ${then}` }
+      }
+      const figure = document.getElementById('lamp'), svg = figure.querySelector('svg'), say = figure.querySelector('[role=status]'), range = figure.querySelector('input[type=range]')
+      const draw = () => {
+        const r = show(+figure.querySelector('input[type=radio]:checked').value, +range.value)
+        svg.innerHTML = r.svg
+        say.textContent = r.say
+      }
+      figure.addEventListener('input', draw)
+      draw()
+    }
+  </script>
+</figure>
+<p>On the 5D Mark IV and the α7 IV we get zero or less from 400 to 460&nbsp;nm. The lowest is −11.7% at 425&nbsp;nm on the 5D Mark IV. For the R6 Mark III we get up to 465&nbsp;nm, using the R6 Mark II’s sensor data.</p>
+<h2 id="why-did-we-draw-black">Why did we draw black?</h2>
+<p>We already had a function to deal with negative channels. It brings a colour back into the range a screen can show while keeping the brightness the same. The first thing it needs to know is how bright the colour is.</p>
+<figure class="code" data-file="Zig/gamut.zig" data-lines="61-69" data-commit="ed946717a32ebab526cd7c5ae67e68084087083f" data-before="3ef82141429caf59eab7ea630b04ff9f3372f8bf">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/ed946717a32ebab526cd7c5ae67e68084087083f/Zig/gamut.zig#L61-L69">Zig/gamut.zig</a> <span>Lines 61 to 69</span></p><!-- /drawn -->
+<pre><code><span class="l"><del><span class="k">pub</span> <span class="k">fn</span> <b><span class="f">sceneColour</span>(rgb: <span class="t">RGB</span>)</b> <span class="t">RGB</span> {</del>
+</span><span class="l" style="--in:4"><del><span class="in">    </span><span class="k">const</span> y = scene<wbr>.luminance(<wbr>rgb);</del>
+</span><span class="l"><ins><span class="k">pub</span> <span class="k">fn</span> <b><span class="f">sceneColour</span>(input: <span class="t">RGB</span>)</b> <span class="t">RGB</span> {</ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">const</span> plain = scene<wbr>.luminance(<wbr>input);</ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">const</span> y = light(<wbr>plain, <b class="w"><b><span class="f">@max</span>(input[<span class="n">0</span>],</b> input[<span class="n"><wbr>1</span>], input[<span class="n"><wbr>2</span>]));</b></ins>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <b>(y &lt;= <span class="n">0</span>)</b> <span class="k">return</span> <b><span class="f">@splat</span>(y);</b>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><b><i>//</i></b><i> Adding the same light to all channels keeps the hue.</i></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">var</span> rgb = input;</ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">if</span> <b>(y != plain)</b> <span class="k">for</span> <b>(&amp;rgb)</b> <b>|*v|</b> {</ins>
+</span><span class="l" style="--in:8"><ins><span class="in">        </span>v.* += y - plain;</ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span>};</ins></span></code></pre>
+<figcaption>The line in the middle was there before and still is. <code>@splat(y)</code> writes the brightness into all three channels. With a brightness at or below zero that is black.</figcaption>
+</figure>
+<p>Which is fine if there’s no light. We’d taken Y’s word for it when we had a blue channel telling us otherwise. RAW Colour noise reduction divided by the same Y.</p>
+<h2 id="how-low-can-we-put-the-floor">How low can we put the floor?</h2>
+<figure class="code" data-file="Zig/gamut.zig" data-lines="35-56" data-commit="ed946717a32ebab526cd7c5ae67e68084087083f">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/ed946717a32ebab526cd7c5ae67e68084087083f/Zig/gamut.zig#L35-L56">Zig/gamut.zig</a> <span>Lines 35 to 56</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>///</i></b><i> The light of a colour, given its luminance and strongest channel. A camera</i>
+</span><span class="l"><b><i>///</i></b><i> matrix can leave deep blue and violet lamps with almost no luminance, or</i>
+</span><span class="l"><b><i>///</i></b><i> less than none. They still shone on the subject, so never count less than</i>
+</span><span class="l"><b><i>///</i></b><i> 6% of the strongest channel. sRGB blue has the least of all colours a</i>
+</span><span class="l"><b><i>///</i></b><i> screen can show, </i><b><i>7.0%.</i></b><i> From 6.99% up nothing changes, below it the two</i>
+</span><span class="l"><b><i>///</i></b><i> join smoothly. Every stage that divides or scales by the light of an</i>
+</span><span class="l"><b><i>///</i></b><i> unbounded camera colour must use this. Keep preview<wbr>.metal in step.</i>
+</span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <b class="w"><span class="f">light</span>(<wbr>y: <span class="t">anytype</span>, peak: <b><span class="f">@TypeOf</span>(y))</b></b> <b><span class="f">@TypeOf</span>(y)</b> {
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> share = y / <b><span class="f">@max</span>(all(<span class="n">1e-30</span>), peak);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> rise = <b class="w"><b><span class="f">@max</span>(all(<span class="n">0</span>),</b> share - all(<span class="n"><wbr>0.0501</span>));</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">const</span> lifted = peak * (<wbr>all(<span class="n"><wbr>0.06</span>) + rise * rise / <b>all(<span class="n">4</span> * <span class="n">0.0099</span>));</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <span class="k">if</span> <b class="w">(<wbr>enough <span class="k">or</span> share <b>&gt;=</b> all(<span class="n"><wbr>0.0699</span>))</b> y <span class="k">else</span> lifted;
+</span><span class="l">}</span></code></pre>
+<figcaption>The rule. The lines left out make it work on single values and on vectors alike.</figcaption>
+</figure>
+<p>We wanted to leave pure sRGB blue alone. In our working space its brightness is 7.0% of its strongest channel. From 6.99% up nothing changes. Below 5.01% we use 6%. In between, the parabola in the marked line joins the two without a change of slope at either join. A test checks the blue of three colour spaces.</p>
+<p>What’s missing is then added to all three channels alike, which keeps the hue. The shader that draws the screen has the same rule a second time, as <code>lampLight</code>.</p>
+<p>Why not compress the colours towards the edge of the gamut instead? We tried that on a fade from blue to violet and got a dark band of 2 to 18 L*, on a scale where 100 is white. Floors of 2, 6 and 8% all got rid of it.</p>
+<h2 id="how-often-did-we-see-it-in-a-photo">How often did we see it in a photo?</h2>
+<p>We tried 335 public RAW files with the fix and one commit before it. The engine could open 108 of them, from six cameras. We drew those at 1,400 pixels on the long edge. On 18 of them the share that changed by more than 8 of 255 steps came to at least 0.010%, rounded to three places. The most is 0.52%, in a dim music studio from <a href="https://froknowsphoto.com/canon-5d-mark-iv-real-world-review/">a review of the 5D Mark IV</a>, where the median L* of those pixels goes from 2.0 to 7.9. A Ferris wheel with LEDs in <a href="https://www.prophotos.ru/reviews/23028-sony-a7-iv-test">a test of the α7 IV</a> goes from a median L* of 18.1 to 23.1 on 0.20% of the picture. We saw it on four cameras. None of the 18 is a stage in haze, and none is ours to show.</p>
+<p>Even if you’ve never taken a photo under a blue lamp you pay for this once. We have to read the RAW to find out, so we redraw each saved RAW preview as you get to it. If the original is offline we keep the old preview.</p>
+<p>And 6% only tells us the lamp was on. How bright was it? We still don’t know. It can still look darker than it does in the camera’s JPEG.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/why-you-cant-edit-without-your-drive/" rel="prev"><span>Previous</span> <strong>Why you can’t edit without your drive</strong></a>
+      <a class="next" href="/blog/the-rule-that-was-wrong/" rel="next"><span>Next</span> <strong>The rule that was wrong</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="More Nikon and Canon RAWs open, plus Fujifilm X-Trans. Fewer coloured specks at 100%.">
   <meta property="og:type" content="article">
-  <meta property="article:published_time" content="2026-12-31T00:00:00Z">
+  <meta property="article:published_time" content="2026-12-31T06:14:42Z">
   <meta property="og:url" content="https://flowstate.rocks/blog/0-13-0/">
   <meta property="og:title" content="0.13.0 Release Notes · flowstate">
   <meta property="og:description" content="More Nikon and Canon RAWs open, plus Fujifilm X-Trans. Fewer coloured specks at 100%.">
@@ -24,13 +24,13 @@
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="release">
   <header>
     <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
     <nav aria-label="Site">
       <a href="/features/">Features</a>
-      <a href="/blog/" aria-current="true">Blog</a>
-      <a href="/releases/">Releases</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/" aria-current="true">Releases</a>
       <a href="/roadmap/">Roadmap</a>
       <a href="/install/">Install</a>
       <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
@@ -49,7 +49,7 @@
         <p>Fine detail in Bayer RAWs has fewer coloured specks. If you edit just the RAW in a RAW and JPEG pair, Export uses those edits for your JPEG.</p>
         <p><strong>Back up your projects first.</strong> Your edits stay, but some RAW photos will look different.</p>
         <p>flowstate is now available under the <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GNU General Public License, version 3 or later</a>. Versions up to 0.12.0 keep the MIT licence.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.13.0/flowstate-0.13.0.zip">Download 0.13.0</a> <span>Free and open source. <a href="#update">Should you update?</a></span></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.13.0/flowstate-0.13.0.zip">Download 0.13.0</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.13.0">every change in it</a></span></p>
       </div>
     </section>
 
@@ -64,26 +64,10 @@
       </figure>
     </div>
 
-    <section class="prose" aria-labelledby="wait-title">
-      <h2 id="wait-title">What takes longer?</h2>
-      <div>
-        <p>To keep coloured specks out of fine edges, flowstate checks the colour of pixels further away. That extra work takes time.</p>
-        <!-- times: prep -->
-        <p>On an M5 Pro with 48 GB, preparing a Sony α7 IV RAW went from 94 ms to 102 ms and a Leica Q3 RAW from 118 ms to 126 ms. A second Q3 photo at ISO 100,000 went from 137 ms to 146 ms.</p>
-        <!-- /times -->
-        <!-- times: release -->
-        <p>After we let go of Exposure, the photo at Fit took 176 ms to sharpen, up from 163 ms. Including the move to the next photo, the wait went from 185 ms to 198 ms.</p>
-        <!-- /times -->
-        <!-- times: grid -->
-        <p>Redrawing six edited RAWs in Grid took 931 ms, down from 1,027 ms. Opening a single RAW at Fit and exporting JPEGs took about as long as before.</p>
-        <!-- /times -->
-      </div>
-    </section>
-
     <section class="prose" id="raw" aria-labelledby="raw-title">
       <h2 id="raw-title">Will my files open?</h2>
       <div>
-        <p>Those numbers count test files. A camera can write several kinds of RAW and we haven’t checked them all. See the <a href="/features/raw/">settings we’ve checked on eight cameras</a>. For any other camera, try a few photos before importing a shoot.</p>
+        <p>The 754 RAWs in our test don’t cover everything. A camera can write several kinds of RAW and we haven’t checked them all. See the <a href="/features/raw/">settings we’ve checked on eight cameras</a>. For any other camera, try a few photos before importing a shoot.</p>
         <p>On Nikon, choose lossless compression for future shoots. High Efficiency and High Efficiency★ files won’t open. On Canon, some smaller mRAW and sRAW photos open too. For a RAW burst, extract a single frame on the camera first. Fujifilm Bayer RAFs won’t open.</p>
         <p>In Develop, look under <strong>Profile</strong>. “Colour and exposure are estimated.” means flowstate had to estimate a starting value. If the line also mentions white balance, check a grey or white part of the photo before applying the same settings to the rest.</p>
         <p>Check straight lines and dark corners, especially with wide-angle lenses. If the file has no lens corrections, flowstate can’t apply them. You’ll see a warning under Profile if it had to skip an enabled correction.</p>
@@ -93,20 +77,22 @@
     <section class="prose" id="detail" aria-labelledby="detail-title">
       <h2 id="detail-title">Fewer coloured specks</h2>
       <div>
-        <p>Look at the thin branches against the sky. At 100% you can see purple and green dots along the edges in 0.12.0. You may have seen them in wire mesh or woven cloth too.</p>
-        <p>0.13.0 keeps more of those edges neutral, even with Colour under Noise Reduction at zero. This change applies to Bayer RAWs. It skips X-Trans, linear and reduced RAWs.</p>
+        <p>Look at the pale branch. In 0.12.0 it has a purple edge and a green one. You may have seen the same in wire mesh or woven cloth at 100%.</p>
+        <p>0.13.0 keeps more of those edges neutral, even with Colour under Noise Reduction at zero. This applies to RAWs with a Bayer pattern, which most cameras use. X-Trans RAFs, linear DNGs and the smaller mRAW and sRAW files stay as they were.</p>
+        <fieldset class="pick spot">
+          <legend>Version</legend>
+          <input id="branches-012" name="branches" type="radio">
+          <input id="branches-013" name="branches" type="radio" checked>
+          <p class="bar">
+            <label for="branches-012">0.12.0</label>
+            <label for="branches-013">0.13.0</label>
+          </p>
+          <img class="one" src="/blog/0-13-0/branches-012.png" width="512" height="360" alt="A pale branch against blue sky with a purple edge and a green one">
+          <img class="two" src="/blog/0-13-0/branches-013.png" width="512" height="360" alt="The same branch with edges close to grey">
+          <p class="fine">Part of a Nikon ZR photo at ISO 400, enlarged eight times. <a href="https://rawdb.dnglab.org/sets/Nikon/ZR">MaySeikatsu, RawDB</a> (CC0)</p>
+        </fieldset>
       </div>
     </section>
-    <div class="raw-pair detail">
-      <figure>
-        <a href="/blog/0-13-0/branches-012.png"><img src="/blog/0-13-0/branches-012.png" width="512" height="360" alt="Purple and green flecks along fine branches against blue sky"></a>
-        <figcaption>0.12.0 · Nikon ZR at ISO 400, 100% crop</figcaption>
-      </figure>
-      <figure>
-        <a href="/blog/0-13-0/branches-013.png"><img src="/blog/0-13-0/branches-013.png" width="512" height="360" alt="The same branches with fewer coloured flecks"></a>
-        <figcaption>0.13.0 · Same crop. Both by <a href="https://rawdb.dnglab.org/sets/Nikon/ZR">MaySeikatsu, RawDB</a> (CC0)</figcaption>
-      </figure>
-    </div>
 
     <section class="prose" id="pairs" aria-labelledby="pairs-title">
       <h2 id="pairs-title">RAW and JPEG pairs</h2>
@@ -126,8 +112,9 @@
 
     <section class="measured" aria-labelledby="prepare-title">
       <div>
-        <h2 id="prepare-title">Preparing a RAW</h2>
-        <p>The Sony α7 IV and Leica Q3 files took longer to prepare than in 0.12.0. We started with the RAW in memory and stopped when the full-size picture was ready, before drawing a preview.</p>
+        <h2 id="prepare-title">What takes longer?</h2>
+        <p>To keep coloured specks out of fine edges, flowstate checks the colour of pixels further away. That extra work takes time, and the Sony α7 IV and Leica Q3 files took longer to prepare than in 0.12.0.</p>
+        <p>We started with the RAW in memory and stopped when the full-size picture was ready, before drawing a preview.</p>
       </div>
       <div>
         <!-- times: prepare -->
@@ -154,10 +141,16 @@
             <p>Prepare a Leica Q3 RAW at ISO 100,000 <strong>7% more time</strong></p>
             <div><span>0.12.0</span><svg class="old" width="52.488%"><rect width="100%" height="100%"/></svg><span>137 ms</span></div>
             <div><span>0.13.0</span><svg class="new" width="55.820%"><rect width="100%" height="100%"/></svg><span>146 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="19.165%" x2="19.165%" y2="100%"/><text x="19.165%" y="100%" dy="1.4em">50 ms</text><line x1="38.331%" x2="38.331%" y2="100%"/><text x="38.331%" y="100%" dy="1.4em">100 ms</text><line x1="57.496%" x2="57.496%" y2="100%"/><text x="57.496%" y="100%" dy="1.4em">150 ms</text><line x1="76.662%" x2="76.662%" y2="100%"/><text x="76.662%" y="100%" dy="1.4em">200 ms</text><line x1="95.827%" x2="95.827%" y2="100%"/><text x="95.827%" y="100%" dy="1.4em">250 ms</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="19.165%" x2="19.165%" y2="100%"/><text class="between" x="19.165%" y="100%" dy="1.4em">50</text><line x1="38.331%" x2="38.331%" y2="100%"/><text class="between" x="38.331%" y="100%" dy="1.4em">100</text><line x1="57.496%" x2="57.496%" y2="100%"/><text class="between" x="57.496%" y="100%" dy="1.4em">150</text><line x1="76.662%" x2="76.662%" y2="100%"/><text class="between" x="76.662%" y="100%" dy="1.4em">200</text><line x1="95.827%" x2="95.827%" y2="100%"/><text x="95.827%" y="100%" dy="1.4em">250 ms</text></svg>
           </div>
           <figcaption>Shorter is better. One RAW per camera, with a second photo at ISO 100,000 from the Leica Q3. Each bar shows the middle of 15 runs. From bytes in memory to the full-size frame.</figcaption>
         </figure>
+        <!-- /times -->
+        <!-- times: release -->
+        <p>After we let go of Exposure, the photo at Fit took 176&nbsp;ms to sharpen, up from 163&nbsp;ms. Including the move to the next photo, the wait went from 185 ms to 198 ms.</p>
+        <!-- /times -->
+        <!-- times: grid -->
+        <p>Redrawing six edited RAWs in Grid took 931 ms, down from 1,027 ms. Opening a single RAW at Fit and exporting JPEGs took about as long as before.</p>
         <!-- /times -->
       </div>
     </section>
@@ -180,7 +173,7 @@
             <p>Prepare a Leica Q3 RAW at ISO 100,000 <strong>level</strong></p>
             <div><span>0.12.0</span><svg class="old" width="98.731%"><rect width="100%" height="100%"/></svg><span>550 ms</span></div>
             <div><span>0.13.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>557 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="17.941%" x2="17.941%" y2="100%"/><text x="17.941%" y="100%" dy="1.4em">100 ms</text><line x1="35.882%" x2="35.882%" y2="100%"/><text x="35.882%" y="100%" dy="1.4em">200 ms</text><line x1="53.823%" x2="53.823%" y2="100%"/><text x="53.823%" y="100%" dy="1.4em">300 ms</text><line x1="71.764%" x2="71.764%" y2="100%"/><text x="71.764%" y="100%" dy="1.4em">400 ms</text><line x1="89.706%" x2="89.706%" y2="100%"/><text x="89.706%" y="100%" dy="1.4em">500 ms</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="17.941%" x2="17.941%" y2="100%"/><text class="between" x="17.941%" y="100%" dy="1.4em">100</text><line x1="35.882%" x2="35.882%" y2="100%"/><text class="between" x="35.882%" y="100%" dy="1.4em">200</text><line x1="53.823%" x2="53.823%" y2="100%"/><text class="between" x="53.823%" y="100%" dy="1.4em">300</text><line x1="71.764%" x2="71.764%" y2="100%"/><text class="between" x="71.764%" y="100%" dy="1.4em">400</text><line x1="89.706%" x2="89.706%" y2="100%"/><text x="89.706%" y="100%" dy="1.4em">500 ms</text></svg>
           </div>
           <figcaption>Shorter is better. Time across processor cores for one full-size RAW, before drawing it.</figcaption>
         </figure>
@@ -206,7 +199,7 @@
             <p>Export two RAWs and four virtual copies <strong>level</strong></p>
             <div><span>0.12.0</span><svg class="old" width="54.214%"><rect width="100%" height="100%"/></svg><span>2,508 MB</span></div>
             <div><span>0.13.0</span><svg class="new" width="54.204%"><rect width="100%" height="100%"/></svg><span>2,507 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="21.618%" x2="21.618%" y2="100%"/><text x="21.618%" y="100%" dy="1.4em">1,000 MB</text><line x1="43.235%" x2="43.235%" y2="100%"/><text x="43.235%" y="100%" dy="1.4em">2,000 MB</text><line x1="64.853%" x2="64.853%" y2="100%"/><text x="64.853%" y="100%" dy="1.4em">3,000 MB</text><line x1="86.470%" x2="86.470%" y2="100%"/><text x="86.470%" y="100%" dy="1.4em">4,000 MB</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="21.618%" x2="21.618%" y2="100%"/><text class="between" x="21.618%" y="100%" dy="1.4em">1,000</text><line x1="43.235%" x2="43.235%" y2="100%"/><text class="between" x="43.235%" y="100%" dy="1.4em">2,000</text><line x1="64.853%" x2="64.853%" y2="100%"/><text class="between" x="64.853%" y="100%" dy="1.4em">3,000</text><line x1="86.470%" x2="86.470%" y2="100%"/><text x="86.470%" y="100%" dy="1.4em">4,000 MB</text></svg>
           </div>
           <figcaption>Shorter is better. Highest memory use across three runs, including setup.</figcaption>
         </figure>
@@ -217,8 +210,9 @@
     <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">How long each job took</h2>
-        <p>We warmed up both versions and alternated them on an M5 Pro with 48 GB. We show the middle of three runs, or five for moving on after Exposure. For Colour Noise we show the slowest of three sliders at the 95th percentile, measured over 60 steps each. We count a change below 5% as level.</p>
-        <p>We ran Colour Noise with the memory limits of an 8 GB Mac. We didn’t repeat card import, Copy, Add, brush strokes or stepping through photos with the arrow keys.</p>
+        <p>We warmed up both versions and alternated them on an M5 Pro with 48&nbsp;GB. We show the middle of three runs, or five for moving on after Exposure. We dragged Colour, Detail and Smoothness under Noise Reduction and timed 60 steps of each after the first move. We show the slowest of the three. 95% of its steps took this long or less. We count a change below 5% as level. We round gains down and losses up, and show a small gain as a percentage.</p>
+        <p>We measure the older version again for each release, so its figures can differ a little from the post before.</p>
+        <p>We ran those sliders with the memory limits of an 8&nbsp;GB Mac. We didn’t repeat card import, Copy, Add, brush strokes or stepping through photos with the arrow keys.</p>
         <p><a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.13.0.json">Measurements and method</a></p>
       </div>
       <div>
@@ -227,7 +221,7 @@
           <thead><tr><td></td><th scope="col">0.12.0</th><th scope="col">0.13.0</th><th scope="col">Change</th></tr></thead>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">In Develop</th></tr>
-            <tr><th scope="row">Let go of Exposure and move to the next photo<span>We waited for final detail at Fit before moving to another copy of the same RAW. The sharp picture took 163 ms to appear in 0.12.0 and 176 ms in 0.13.0.</span></th><td>185 ms</td><td>198 ms</td><td>8% more time</td></tr>
+            <tr><th scope="row">Let go of Exposure and move to the next photo<span>We waited for final detail at Fit before moving to another copy of the same RAW. The sharp picture took 163&nbsp;ms to appear in 0.12.0 and 176&nbsp;ms in 0.13.0.</span></th><td>185 ms</td><td>198 ms</td><td>8% more time</td></tr>
           </tbody>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">In Grid and at Fit</th></tr>
@@ -243,7 +237,7 @@
         </table>
         <!-- /times -->
         <details>
-          <summary>Colour Noise slider times</summary>
+          <summary>Colour under Noise Reduction</summary>
         <!-- times: Q3fit -->
         <p>Leica Q3 at Fit · 15.9 ms in 0.12.0 and 15.8 ms in 0.13.0.</p>
         <!-- /times -->
@@ -259,7 +253,7 @@
         </details>
         <details>
           <summary>Processor time for each job</summary>
-          <p>Time added across processor cores, excluding the graphics chip. Processor time and memory for the Colour Noise sliders are in the measurement file.</p>
+          <p>Time added across processor cores, excluding the graphics chip. Processor time and memory for the Colour sliders are in the measurement file.</p>
         <!-- times: cpuMs -->
         <table>
           <thead><tr><td></td><th scope="col">0.12.0</th><th scope="col">0.13.0</th><th scope="col">Change</th></tr></thead>
@@ -332,14 +326,14 @@
       <h2 id="update-title">Should you update?</h2>
       <div>
         <p>Yes, especially if you’ve been waiting for your camera. <strong>Back up each project first.</strong> Choose File → Back Up Project… and keep a separate copy of your original photos.</p>
-        <p>Your saved edits stay the same. Rendering version 9 draws some RAW photos slightly differently. Choose <strong>Show photos</strong> after the update to open <strong>After update</strong>. From 0.12.0 this lists every RAW except RAF, even with the drive offline. Some will look the same.</p>
-        <p>To go back to 0.12.0, open a copy of the dated <strong>before v9</strong> backup beside your project. It won’t include later edits.</p>
+        <p>Your saved edits stay the same, but 0.13.0 draws some RAW photos slightly differently. After the update, choose <strong>Show photos</strong> in the notice to go through them. Coming from 0.12.0, the list has every RAW except RAF, even with the drive offline. Some will look the same.</p>
+        <p>To go back to 0.12.0, open a copy of the dated backup beside your project. It has <strong>before v9</strong> in its name. It won’t include later edits.</p>
       </div>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

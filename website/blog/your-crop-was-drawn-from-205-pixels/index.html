@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Crop a 60 megapixel photo to a tenth of each side and the screen had 205 pixels for it. The export had 952.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T12:20:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
+  <meta property="article:section" content="Speed">
+  <meta property="article:tag" content="0.4.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/your-crop-was-drawn-from-205-pixels/">
+  <meta property="og:title" content="Your crop was drawn from 205 pixels · flowstate">
+  <meta property="og:description" content="Crop a 60 megapixel photo to a tenth of each side and the screen had 205 pixels for it. The export had 952.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/your-crop-was-drawn-from-205-pixels/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Your crop was drawn from 205 pixels, Speed. Crop a 60 megapixel photo to a tenth of each side and the screen had 205 pixels for it. The export had 952. An edge drawn from 205 pixels, in blocks">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Crop a 60 megapixel photo to a tenth of each side and the screen had 205 pixels for it. The export had 952.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Your crop was drawn from 205 pixels · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/your-crop-was-drawn-from-205-pixels/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-27T12:20:00Z">27 December 2026</time>, <a href="/blog/0-4-0/">0.4.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#we-resized-the-whole-photo-first">We resized the whole photo first</a></li>
+            <li><a href="#how-much-detail-did-we-lose">How much detail did we lose?</a></li>
+            <li><a href="#why-not-just-make-the-copy-bigger">Why not just make the copy bigger?</a></li>
+            <li><a href="#how-long-do-you-wait-for-the-sharp-crop">How long do you wait for the sharp crop?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Your crop was drawn from 205 pixels</h1>
+        <p class="line">Crop a 60 megapixel photo to a tenth of each side and the screen had 205 pixels for it. The export had 952.</p>
+      </div>
+      <!-- story -->
+<p>Crop a 24 megapixel Ricoh GR III photo to a tenth of each side and we had 205 pixels left on the long edge to show you at Fit. Do the same with a 60 megapixel Leica Q3 and we still had 205.</p>
+<p>The files had 600 and 952 pixels across those crops. Where did the rest go?</p>
+
+<h2 id="we-resized-the-whole-photo-first">We resized the whole photo first</h2>
+<p>While you drag a slider in Develop we redraw a copy of the photo, 2,048 pixels on the long edge. That’s how we could get through an Exposure change in a millisecond or two.</p>
+<p>We used that same copy once you’d stopped dragging. Take 10% of 2,048 and you get 204.8, which rounds to 205. The size of the original doesn’t come into it.</p>
+<figure class="own" id="left">
+<style>
+#left label { display: block; color: var(--bright) }
+#left table { width: 100%; margin-top: var(--half); font-variant-numeric: tabular-nums }
+#left th { text-align: left }
+#left td, #left thead th + th { text-align: right }
+#left td:last-child { color: var(--red) }
+</style>
+<label for="left-keep">The crop keeps <output id="left-out" for="left-keep">10%</output> of each side</label>
+<input id="left-keep" type="range" min="5" max="100" step="5" value="10" hidden>
+<table role="status">
+<thead><tr><th>Long edge, pixels</th><th>In the file</th><th>Drawn from, before</th><th>Now</th></tr></thead>
+<tbody>
+<tr><th>Ricoh GR III, 6,000</th><td id="left-g0">600</td><td id="left-g1">205</td><td id="left-g2">600</td></tr>
+<tr><th>Leica Q3, 9,520</th><td id="left-q0">952</td><td id="left-q1">205</td><td id="left-q2">952</td></tr>
+</tbody>
+</table>
+<figcaption>The arithmetic of the two paths. <span class="play">Move the slider to change the crop.</span> “Now” is the still picture: the crop from the file, reduced to 2,048 if it’s larger.</figcaption>
+<script>
+{
+  const keep = document.getElementById('left-keep'), count = n => n.toLocaleString('en-GB')
+  const show = () => {
+    const part = keep.value / 100
+    document.getElementById('left-out').textContent = keep.value + '%'
+    for (const [id, edge] of [['g', 6000], ['q', 9520]]) {
+      const file = Math.round(edge * part)
+      document.getElementById('left-' + id + '0').textContent = count(file)
+      document.getElementById('left-' + id + '1').textContent = count(Math.round(2048 * part))
+      document.getElementById('left-' + id + '2').textContent = count(Math.min(2048, file))
+    }
+  }
+  keep.hidden = false
+  keep.addEventListener('input', show)
+}
+</script>
+</figure>
+<p>Even at 50% we were drawing from 1,024 pixels where the Q3 file had 4,760.</p>
+
+<h2 id="how-much-detail-did-we-lose">How much detail did we lose?</h2>
+<figure class="compare">
+<div><p>From 205 pixels</p><img data-card src="/blog/your-crop-was-drawn-from-205-pixels/crop-from-205-pixels.jpg" width="1344" height="896" alt="A blue hose over a stone garden wall, soft, with blocky edges along the hose"></div>
+<div><p>From the original</p><img src="/blog/your-crop-was-drawn-from-205-pixels/crop-from-the-original.jpg" width="1344" height="896" alt="The same hose and wall with the grain of the stone and single blades of grass visible"></div>
+<figcaption><span class="play">Drag the line, or use the arrow keys.</span> A crop that keeps a tenth of the long edge of a 9,984 pixel photo, rebuilt outside the app: once through a 2,048 pixel copy, enlarged from 205&nbsp;×&nbsp;137 pixels, and once straight from the 999&nbsp;×&nbsp;668 pixels of the file. Both are enlarged to the same 1,344 pixels here. It isn’t a screenshot of the old version. <cite>Photo: abbradar, <a href="https://rawdb.dnglab.org/sets/Sony/ILCE-7RM6">RawDB</a>, CC0</cite></figcaption>
+</figure>
+<p>To put a number on it we took four photos at ISO 100, a RAW and a JPEG each from the GR III and the Q3. For each one we compared the old preview with its own export reduced to the same size. How strong were the edges in each? We took the RMS of the differences between neighbouring pixels in the green channel, across and down.</p>
+<figure class="bars" data-unit="%" data-red="no" data-change="no">
+      <!-- drawn --><div class="times" style="--version: 6.25rem; --label: 4.5rem" aria-hidden="true">
+        <div>
+          <p>GR III JPEG</p>
+          <div><span>Crop to 10%</span><svg class="old" width="29.980%"><rect width="100%" height="100%"/></svg><span>30.4%</span></div>
+          <div><span>Not cropped</span><svg class="old" width="91.420%"><rect width="100%" height="100%"/></svg><span>92.7%</span></div>
+          <p>GR III RAW</p>
+          <div><span>Crop to 10%</span><svg class="old" width="32.643%"><rect width="100%" height="100%"/></svg><span>33.1%</span></div>
+          <div><span>Not cropped</span><svg class="old" width="97.929%"><rect width="100%" height="100%"/></svg><span>99.3%</span></div>
+          <p>Q3 JPEG</p>
+          <div><span>Crop to 10%</span><svg class="old" width="12.327%"><rect width="100%" height="100%"/></svg><span>12.5%</span></div>
+          <div><span>Not cropped</span><svg class="old" width="84.714%"><rect width="100%" height="100%"/></svg><span>85.9%</span></div>
+          <p>Q3 RAW</p>
+          <div><span>Crop to 10%</span><svg class="old" width="24.852%"><rect width="100%" height="100%"/></svg><span>25.2%</span></div>
+          <div><span>Not cropped</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>101.4%</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="49.310%" x2="49.310%" y2="100%"/><text x="49.310%" y="100%" dy="1.4em">50</text><line x1="98.619%" x2="98.619%" y2="100%"/><text x="98.619%" y="100%" dy="1.4em">100%</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>Crop to 10%</th><th>Not cropped</th></tr></thead>
+<tbody>
+<tr><th>GR III JPEG</th><td>30.4</td><td>92.7</td></tr>
+<tr><th>GR III RAW</th><td>33.1</td><td>99.3</td></tr>
+<tr><th>Q3 JPEG</th><td>12.5</td><td>85.9</td></tr>
+<tr><th>Q3 RAW</th><td>25.2</td><td>101.4</td></tr>
+</tbody>
+</table>
+<figcaption>Edge strength on screen as a share of the export’s, before the fix. 100% is equal. Offscreen draws, not a photograph of a display.</figcaption>
+</figure>
+<p>Both Ricoh files and the Leica JPEG came from c’t Fotografie’s <a href="https://foto-download.heise.de/df1904/html/kameras.htm">GR III</a> and <a href="https://foto-download.heise.de/df2306/html/kameras.htm">Q3</a> tests. The Leica RAW appears to be from <a href="https://www.photographyblog.com/reviews/leica_q3_review">Photography Blog</a>. We kept its checksum but didn’t record the link with the measurement.</p>
+<p>Without a crop both RAW previews came within 2% of their exports. The uncropped Q3 JPEG was already softer. With the 10% crop that JPEG kept an eighth of the edge strength.</p>
+<p>You didn’t have to crop that tightly. Just pick a square on the Q3 and we’d take 6,336 pixels in the file down to 1,363, smaller than the window we were drawing into.</p>
+
+<h2 id="why-not-just-make-the-copy-bigger">Why not just make the copy bigger?</h2>
+<p>How big would it have to be to leave us 2,048 pixels after a 25% crop of the Q3? We’d need 8,192 pixels across. The live preview takes at most 4,096.</p>
+<p>In 0.4.0 we kept the 2,048 pixel copy for drags. Once you stop we go back to the original, crop it there and use the export code to limit the long edge of the preview to 2,048 pixels.</p>
+<figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="40-42" data-commit="21c8cd4bd5ee3491e7fe1202f0063abc381217ca">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/21c8cd4bd5ee3491e7fe1202f0063abc381217ca/Sources/Grain/Imaging.swift#L40-L42">Sources/Grain/Imaging.swift</a> <span>Lines 40 to 42</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">var</span> needsCropFit: <span class="t">Bool</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><b>max(width, height)</b> > <span class="n">2048</span> <b>&amp;&amp;</b> (<wbr>edits<wbr>.framing <b>!=</b> <span class="k">nil</span> <b>||</b> edits<wbr>.crop <b>!=</b> .original)
+</span><span class="l">}</span></code></pre>
+<figcaption>Which photos take the second path: larger than the copy, and cropped or turned.</figcaption>
+</figure>
+<figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="327-338" data-commit="21c8cd4bd5ee3491e7fe1202f0063abc381217ca">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/21c8cd4bd5ee3491e7fe1202f0063abc381217ca/Sources/Grain/Engine.swift#L327-L338">Sources/Grain/Engine.swift</a> <span>Lines 327 to 338</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">let</span> image: <span class="t">CGImage</span>
+</span><span class="l"><span class="k">if</span> photo.isRaw {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> frame = <span class="k">try</span> <b>native(photo, keep: keep)</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">guard</span> frame<wbr>.needsFit <b>||</b> photo<wbr>.needsCropFit <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> <span class="t">Imaging</span><wbr>.checkMemory(<wbr>frame<wbr>.width, frame<wbr>.height, memory: imaging<wbr>.memory)
+</span><span class="l" style="--in:4"><span class="in">    </span>image = <span class="k">try</span> frame<wbr>.image(<wbr>photo<wbr>.edits, edge: <span class="n">2048</span>, geometryOnly: <span class="k">false</span>)
+</span><span class="l">} <span class="k">else</span> {
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">guard</span> photo<wbr>.needsCropFit <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> keep { retainOnly(<wbr>photo<wbr>.digest) }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> space = <span class="t">Imaging</span><wbr>.proPhotoSpace() <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s"><wbr>"Could not read the image."</span>)</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span>image = <span class="k">try</span> imaging<wbr>.exportFrame(<wbr>photo, edge: <span class="n">2048</span>, format: .<span class="t">RGBA16</span>, outputSpace: space)
+</span><span class="l">}</span></code></pre>
+<figcaption>Before this commit the function began with <code>frame.needsFit</code> alone, and the canvas only asked for a second pass on RAWs. A JPEG got none. Now it goes through <code>exportFrame</code>, the function Export uses.</figcaption>
+</figure>
+<p>That also puts Sharpening and Grain at the scales we use for export. We sharpen at the original size and add grain at the size you get back. With Sharpening at 100 or Grain at 45 the settled preview stayed within one code out of 255 of a 2,048 pixel export.</p>
+<p>There’s one more place we could lose the detail. Fade the sharp crop in at the resolution of the old one and you won’t see it sharpen until the last frame. We draw the fade at the incoming resolution. The canvas waits 120&nbsp;ms on opening or 40&nbsp;ms after a drag before asking for the sharp crop, then fades it in over 120&nbsp;ms with motion enabled.</p>
+
+<h2 id="how-long-do-you-wait-for-the-sharp-crop">How long do you wait for the sharp crop?</h2>
+<p>All 60 crops reached 2,048 pixels or the size of the crop in the file. Edge strength came to between 99.995% and 100.001% of the export’s. All 30 JPEG crops matched exactly.</p>
+<figure class="bars" data-unit="ms" data-red="no" data-change="no">
+      <!-- drawn --><div class="times wordy" style="--version: 7.25rem; --label: 5rem" aria-hidden="true">
+        <div>
+          <p>GR III JPEG</p>
+          <div><span>First picture</span><svg class="old" width="9.836%"><rect width="100%" height="100%"/></svg><span>120 ms</span></div>
+          <div><span>Sharp picture</span><svg class="old" width="22.131%"><rect width="100%" height="100%"/></svg><span>270 ms</span></div>
+          <p>GR III RAW</p>
+          <div><span>First picture</span><svg class="old" width="21.721%"><rect width="100%" height="100%"/></svg><span>265 ms</span></div>
+          <div><span>Sharp picture</span><svg class="old" width="25.902%"><rect width="100%" height="100%"/></svg><span>316 ms</span></div>
+          <p>Q3 JPEG</p>
+          <div><span>First picture</span><svg class="old" width="19.672%"><rect width="100%" height="100%"/></svg><span>240 ms</span></div>
+          <div><span>Sharp picture</span><svg class="old" width="53.525%"><rect width="100%" height="100%"/></svg><span>653 ms</span></div>
+          <p>Q3 RAW</p>
+          <div><span>First picture</span><svg class="old" width="90.492%"><rect width="100%" height="100%"/></svg><span>1,104 ms</span></div>
+          <div><span>Sharp picture</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>1,220 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="40.984%" x2="40.984%" y2="100%"/><text x="40.984%" y="100%" dy="1.4em">500</text><line x1="81.967%" x2="81.967%" y2="100%"/><text x="81.967%" y="100%" dy="1.4em">1,000 ms</text></svg>
+        </div>
+      </div><!-- /drawn -->
+<table>
+<thead><tr><td></td><th>First picture</th><th>Sharp picture</th></tr></thead>
+<tbody>
+<tr><th>GR III JPEG</th><td>120</td><td>270</td></tr>
+<tr><th>GR III RAW</th><td>265</td><td>316</td></tr>
+<tr><th>Q3 JPEG</th><td>240</td><td>653</td></tr>
+<tr><th>Q3 RAW</th><td>1,104</td><td>1,220</td></tr>
+</tbody>
+</table>
+<figcaption>Shorter is better. Opening a photo cropped to 10%, one fresh viewer each, on a quiet Mac after import. The sharp picture includes the first. The waits and the fade described above come on top. The record doesn’t name the Mac.</figcaption>
+</figure>
+<p>The longest extra wait was for the Q3 JPEG. We put all 60 megapixels through the export path and the sharp picture took about another 413&nbsp;ms. The RAWs took roughly 50 to 120&nbsp;ms extra. We think that’s because we already need the decoded RAW for the first picture, so we only have to develop it again.</p>
+<p>On that JPEG the app’s memory footprint was 1,156&nbsp;MiB after ten exposure changes and peaked at 1,965&nbsp;MiB including import. We don’t have a figure from before the change to say how much of that was new.</p>
+<p>What about the drag we kept the small copy for? We wanted it under 35&nbsp;ms typically and never over 50&nbsp;ms. Across 160 frames each, moving the crop took a median of 0.75&nbsp;ms and at worst 1.8&nbsp;ms. Exposure took 1.59&nbsp;ms and at worst 2.86&nbsp;ms. We didn’t time either before the change.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/we-only-wanted-the-date/" rel="prev"><span>Previous</span> <strong>We only wanted the date</strong></a>
+      <a class="next" href="/blog/film-grain-with-a-weave-in-it/" rel="next"><span>Next</span> <strong>Film grain with a weave in it</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

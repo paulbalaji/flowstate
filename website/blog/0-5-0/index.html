@@ -24,13 +24,13 @@
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="release">
   <header>
     <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
     <nav aria-label="Site">
       <a href="/features/">Features</a>
-      <a href="/blog/" aria-current="true">Blog</a>
-      <a href="/releases/">Releases</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/" aria-current="true">Releases</a>
       <a href="/roadmap/">Roadmap</a>
       <a href="/install/">Install</a>
       <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
@@ -46,7 +46,7 @@
       </div>
       <div>
         <p>Edit the sky and foreground separately with masks. Remove sensor dust with Heal and add a glow to bright light. You can also bring in a Lightroom Classic catalogue, straighten a building and sort with less waiting.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.5.0/flowstate-0.5.0.zip">Download 0.5.0</a> <span>Free and open source. <a href="#before">Before you update</a></span></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.5.0/flowstate-0.5.0.zip">Download 0.5.0</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0">every change in it</a></span></p>
       </div>
     </section>
 
@@ -64,7 +64,7 @@
           <label for="masks-after">After</label>
         </p>
         <p>On Chief Mountain, the sky needs less light and the hills need more. The gradient over the sky takes Exposure down 1.2 stops. A second gradient lifts the hills by 1.6 stops.</p>
-        <p class="note">Chief Mountain, exported in 0.5.0</p>
+        <p class="note">Chief Mountain, National Park Service</p>
       </div>
     </section>
 
@@ -76,13 +76,23 @@
       </div>
     </section>
 
-    <section class="beside" aria-labelledby="heal-title">
-      <div>
+    <section class="pick photo" role="radiogroup" aria-labelledby="heal-title">
+      <input id="heal-one" name="heal" type="radio">
+      <input id="heal-two" name="heal" type="radio" checked>
+      <div class="view">
+        <picture class="one"><source type="image/avif" srcset="/photos/heal-before.avif"><img src="/photos/heal-before.jpg" loading="lazy" width="1500" height="1000" alt="Glacier ice with dark stones scattered on it"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" loading="lazy" width="1500" height="1000" alt="Fine grit remains on the ice where the larger heal have gone"></picture>
+      </div>
+      <div class="panel">
         <h2 id="heal-title">Heal small spots</h2>
+        <p class="bar">
+          <label for="heal-one">Before</label>
+          <label for="heal-two">After</label>
+        </p>
         <p>If a speck of sensor dust shows up in the same place across a shoot, fix it once. Press Q and click the spot. flowstate covers it with a clean patch from the photo. Tick Heal in Copy or Sync to apply the repair to other frames.</p>
         <p>It took eleven clicks to remove eleven stones from this ice. Each repair must fit inside 1% of the photo, usually too small for a person or a sign. <a href="/features/heal/">How Heal works</a></p>
+        <p class="note">Part of Grinnell Glacier, National Park Service</p>
       </div>
-      <picture><source type="image/avif" srcset="/photos/heal-after.avif"><img src="/photos/heal-after.jpg" loading="lazy" width="1500" height="1000" alt="Glacier ice after eleven stones were removed"></picture>
     </section>
 
     <section class="pick photo" role="radiogroup" aria-labelledby="glow-title">
@@ -101,7 +111,7 @@
         <p>Halation puts a red edge on the sun here. The other four styles are Diffusion, Bloom, Motion and Streak.</p>
         <p>You can use one of each. With two of the same style, Auto Sync would have to guess which one changed.</p>
         <p><a href="/features/glow/">More about Glow</a></p>
-        <p class="note">Sun Point, exported in 0.5.0</p>
+        <p class="note">Sun Point, National Park Service</p>
       </div>
     </section>
 
@@ -115,7 +125,7 @@
     </section>
 
     <figure>
-      <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/lightroom-tall.avif"><source type="image/avif" srcset="/photos/lightroom.avif"><img src="/photos/lightroom.jpg" loading="lazy" width="2160" height="1440" alt="Twelve photos with stars and flags in Library. Folders and a collection appear on the left"></picture>
+      <picture class="part" style="--zoom: 1.26"><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/lightroom-tall.avif"><source type="image/avif" srcset="/photos/lightroom.avif"><img src="/photos/lightroom.jpg" loading="lazy" width="2160" height="1440" alt="Photos with stars and flags in Library. Folders and a collection appear on the left"></picture>
       <figcaption>Library after importing a sample catalogue made with public photos.</figcaption>
     </figure>
 
@@ -155,24 +165,17 @@
     <section class="facts" id="before" aria-labelledby="before-title">
       <h2 id="before-title">Before you update</h2>
       <ul>
-        <li><strong>Back up first.</strong> In 0.4.0, choose File → Back Up Catalogue… and back up your originals separately. Export any versions you want to keep.</li>
-        <li><strong>Keep the dated backup.</strong> flowstate makes one before updating your catalogue. To go back to 0.4.0, open a copy of that backup. It won’t include later edits, and 0.4.0 can’t open the updated catalogue.</li>
-        <li><strong>Some crops change.</strong> Photos with Distortion above 0, or with Rotate, offsets or Scale below 100 in Transform, can crop differently. Check them yourself, because After update doesn’t list RAWs for this.</li>
-        <li><strong>Keys while you drag.</strong> On macOS 27, keys do nothing while you hold a slider, the tone curve or a colour wheel. This is fixed <a href="/blog/0-5-1/">in 0.5.1</a>.</li>
+        <li><strong>Back up first</strong> In 0.4.0, choose File → Back Up Catalogue… and back up your originals separately. Export any versions you want to keep.</li>
+        <li><strong>Keep the dated backup</strong> flowstate makes one before updating your catalogue. To go back to 0.4.0, open a copy of that backup. It won’t include later edits, and 0.4.0 can’t open the updated catalogue.</li>
+        <li><strong>Some crops change</strong> Photos with Distortion above 0, or with Rotate, offsets or Scale below 100 in Transform, can crop differently. Check them yourself, because <strong>After update</strong> in Library doesn’t list RAWs for this.</li>
+        <li><strong>Keys while you drag</strong> On macOS 27, keys do nothing while you hold a slider, the tone curve or a colour wheel. This is fixed <a href="/blog/0-5-1/">in 0.5.1</a>.</li>
         <li><strong>Coming from 0.3.1?</strong> Read <a href="/blog/0-4-0/#before">the notes for 0.4.0</a> too.</li>
       </ul>
-    </section>
-
-    <section class="prose" aria-labelledby="all-title">
-      <h2 id="all-title">Release notes and plans</h2>
-      <div>
-        <p><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.5.0">Full release notes for 0.5.0</a> · <a href="/roadmap/">Roadmap</a></p>
-      </div>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

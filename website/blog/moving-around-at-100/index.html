@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A move at 100% developed all 60 megapixels again. Keeping a quarter helped, but a slider got slower.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T20:28:00Z">
+  <meta property="article:modified_time" content="2026-12-31T13:34:00Z">
+  <meta property="article:section" content="Speed">
+  <meta property="article:tag" content="0.8.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/moving-around-at-100/">
+  <meta property="og:title" content="What we kept just outside the frame · flowstate">
+  <meta property="og:description" content="A move at 100% developed all 60 megapixels again. Keeping a quarter helped, but a slider got slower.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/moving-around-at-100/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="What we kept just outside the frame, Speed. A move at 100% developed all 60 megapixels again. Keeping a quarter helped, but a slider got slower. Mountains in a frame, and the next peak, in red, just outside it">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A move at 100% developed all 60 megapixels again. Keeping a quarter helped, but a slider got slower.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>What we kept just outside the frame · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/moving-around-at-100/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T20:28:00Z">28 December 2026</time>, <a href="/blog/0-8-0/">0.8.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-much-of-the-photo-do-we-actually-need">How much of the photo do we actually need?</a></li>
+            <li><a href="#how-much-can-we-afford-to-keep">How much can we afford to keep?</a></li>
+            <li><a href="#why-we-reverted-it">Why we reverted it</a></li>
+            <li><a href="#was-sharpening-rebuilding-the-cache">Was Sharpening rebuilding the cache?</a></li>
+            <li><a href="#when-would-we-keep-the-whole-photo">When would we keep the whole photo?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>What we kept just outside the frame</h1>
+        <p class="line">A move at 100% developed all 60 megapixels again. Keeping a quarter helped, but a slider got slower.</p>
+      </div>
+      <!-- story -->
+<p>We threw away a change that cut the time for a nearby pan at 100% by 97%. It made dragging Sharpening 12% slower. Why would moving round a photo have anything to do with dragging a slider?</p>
+<p>A 1,920&nbsp;×&nbsp;1,280 view shows 2.5 of a Leica Q3’s 60.3 megapixels. Before 0.8.0, drag the photo 640 pixels to the right and we’d develop all 60.3 again for the sake of one new strip.</p>
+
+<h2 id="how-much-of-the-photo-do-we-actually-need">How much of the photo do we actually need?</h2>
+<p>Developing a RAW means applying your edits to the linear picture. Highlights, Shadows, Clarity and Dehaze use blurred maps of the surroundings and a pyramid of the picture at several sizes. A pixel can depend on another thousands of rows away, so with any of those edits on we can’t develop the view in isolation.</p>
+<figure class="code" data-file="Zig/region.zig" data-lines="297-301" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Zig/region.zig#L297-L301">Zig/region.zig</a> <span>Lines 297 to 301</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> A pyramid or surround map depends on the whole scene. A pan</i>
+</span><span class="l"><b><i>//</i></b><i> can reuse that work up to the first finite detail filter.</i>
+</span><span class="l"><b><i>//</i></b><i> The 64 by 64 noise sample would exceed a tiny original.</i>
+</span><span class="l"><span class="k">const</span> whole_noise = denoise <span class="k">and</span> (<wbr>s<wbr>.texture <b>!=</b> <span class="n">0</span> <span class="k">or</span> <b><span class="f">@max</span>(size[<span class="n">0</span>], size[<span class="n">1</span>])</b> &lt; <span class="n">64</span>);
+</span><span class="l"><mark><span class="k">if</span> (<wbr>s<wbr>.highlights <b>!=</b> <span class="n">0</span> <span class="k">or</span> s<wbr>.shadows <b>!=</b> <span class="n">0</span> <span class="k">or</span> s<wbr>.clarity <b>!=</b> <span class="n">0</span> <span class="k">or</span> s<wbr>.dehaze <b>!=</b> <span class="n">0</span> <span class="k">or</span> s<wbr>.glow<wbr>.on() <span class="k">or</span> whole_noise) {</mark></span></code></pre>
+<figcaption>The test for “this edit needs the whole scene”. We may already have the maps we need.</figcaption>
+</figure>
+<p>The filters that follow read a fixed number of neighbours. For those we can get away with a border around the view.</p>
+<figure class="code" data-file="Zig/region.zig" data-lines="396-400" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Zig/region.zig#L396-L400">Zig/region.zig</a> <span>Lines 396 to 400</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Maximum native filter supports, in application order.</i>
+</span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <b><span class="f">support</span>(s: d.<span class="t">Settings</span>)</b> <span class="t">usize</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.texture != <span class="n">0</span>)</b> <span class="f">@import</span>(<span class="s"><wbr>"texture<wbr>.zig"</span>)<wbr>.radius <span class="k">else</span> <span class="n">0</span>) + <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.chroma != <span class="n">0</span>)</b> <span class="n">43</span> <span class="k">else</span> <span class="n">0</span>) +
+</span><span class="l" style="--in:8"><span class="in">        </span><b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.luminance != <span class="n">0</span>)</b> <span class="n">6</span> <span class="k">else</span> <span class="n">0</span>) + <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.sharpen != <span class="n">0</span>)</b> <span class="n">6</span> <span class="k">else</span> <span class="n">0</span>);
+</span><span class="l">}</span></code></pre>
+<figcaption>Pixels of border per filter: 21 for Texture, 43 for colour noise, 6 for luminance noise, 6 for sharpening. They add up because each filter reads the output of the one before.</figcaption>
+</figure>
+<p>So we’d been throwing away the expensive part on every move, even though everything up to Dehaze depends on the photo and the edits and stays the same wherever you look.</p>
+
+<h2 id="how-much-can-we-afford-to-keep">How much can we afford to keep?</h2>
+<p>After the whole-photo stages we keep an area around the view as linear RGB, three 32-bit floats per pixel, with the noise floor alongside. If your next view fits inside that area, border included, we can copy it out and run just the remaining stages.</p>
+<p>Give that area a quarter of the photo’s pixels and on the Q3 we’re keeping 15.1 megapixels at 12 bytes each, or 181&nbsp;MB. Here’s how we choose the shape.</p>
+<figure class="code" data-file="Zig/region.zig" data-lines="123-141" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Zig/region.zig#L123-L141">Zig/region.zig</a> <span>Lines 123 to 141</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">fn</span> <span class="f">nearby</span>(<wbr>size: <span class="t">Size</span>, r: <span class="t">Rect</span>, local: <span class="t">bool</span>) <b>?<span class="t">Rect</span></b> {
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">const</span> budget = size[<span class="n"><wbr>0</span>] * size[<span class="n"><wbr>1</span>] / <span class="n">4</span>;</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <b class="w">(<wbr>r<wbr>.width * r<wbr>.height <b>&gt;=</b> budget)</b> <span class="k">return</span> <span class="k">null</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> next = r<wbr>.expanded(<wbr>size, <b><span class="f">@min</span>(r.width, r.height)</b> / <span class="n">2</span>);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> (<wbr>local <span class="k">and</span> next<wbr>.width * next<wbr>.height &lt;= budget) <span class="k">return</span> next;
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Leave space to pan horizontally even on a wide display. Shift</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> unused margin back into the picture when close to an edge.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> w = <b><span class="f">@min</span>(size[<span class="n">0</span>],</b> <b class="w"><b><span class="f">@max</span>(size[<span class="n">0</span>]</b> / <span class="n">2</span>, <span class="n">2</span> * r<wbr>.width),</b> budget / r<wbr>.height);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> h = <b><span class="f">@min</span>(size[<span class="n">1</span>], budget / w);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> .{
+</span><span class="l" style="--in:8"><span class="in">        </span>.x = <b><span class="f">@min</span>(size[<span class="n">0</span>]</b> - w, r<wbr>.x <b>-|</b> <b>((w - r.width) / <span class="n">2</span>)),</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>.y = <b><span class="f">@min</span>(size[<span class="n">1</span>]</b> - h, r<wbr>.y <b>-|</b> <b>((h - r.height) / <span class="n">2</span>)),</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>.width = w,
+</span><span class="l" style="--in:8"><span class="in">        </span>.height = h,
+</span><span class="l" style="--in:4"><span class="in">    </span>};
+</span><span class="l">}</span></code></pre>
+<figcaption><code class="option">-|</code> is Zig’s saturating subtraction: at the left or top edge the result stops at zero, and the <code>@min</code> does the same on the other side.</figcaption>
+</figure>
+<p>For a 1,920&nbsp;×&nbsp;1,280 view on the Q3’s 9,520&nbsp;×&nbsp;6,336 it returns 4,760&nbsp;×&nbsp;3,168, half the width and half the height, centred on the view: 1,420 pixels to spare on the left and right and 944 above and below. Near an edge the area slides back into the photo instead of shrinking.</p>
+<figure class="own" id="ring">
+<style>
+#ring svg { display: block; width: 100%; height: auto }
+#ring .ring-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin-top: var(--step) }
+#ring .ring-say { margin-top: var(--half) }
+</style>
+<svg data-card viewBox="0 0 340 228" role="img" aria-label="The outline of a 9,520 by 6,336 pixel photo. A grey area of half its width and height is kept. A small red rectangle in the middle of the grey area is the view.">
+<rect class="box" x=".5" y=".5" width="339" height="226.300"/>
+<rect class="fill" id="ring-kept" x="85" y="44.900" width="170" height="113.100"/>
+<rect class="box on" id="ring-view" x="135.700" y="78.600" width="68.600" height="45.700"/>
+</svg>
+<div class="ring-keys"><button type="button" hidden data-x="-1" data-y="0">Left</button><button type="button" hidden data-x="1" data-y="0">Right</button><button type="button" hidden data-x="0" data-y="-1">Up</button><button type="button" hidden data-x="0" data-y="1">Down</button></div>
+<p data-longest="Inside what is kept: only noise reduction, sharpening and the stages after them run. 10 moves reused, 4 developed again." class="ring-say" id="ring-say" role="status">The view is 1,920&nbsp;×&nbsp;1,280 pixels of a 9,520&nbsp;×&nbsp;6,336 photo. The grey area, 4,760&nbsp;×&nbsp;3,168, is kept.</p>
+<figcaption>To scale. Red is the view, grey what is kept. Each press moves the view up to 640 pixels. We measured a 640&nbsp;px step to the right. For this example we’ve kept Highlights and Sharpening on, with no other edits, so the view needs 6 pixels of border. The area comes from <code>nearby</code> above and the test from <code>holds</code> in the same file.</figcaption>
+<script>
+{
+  const figure = document.getElementById('ring'), size = [9520, 6336], scale = 340 / 9520, border = 6
+  // Zig/region.zig: Rect.expanded, Rect.holds and Scene.nearby with local = false.
+  const expanded = (r, margin) => { const x = Math.max(0, r.x - margin), y = Math.max(0, r.y - margin); return { x, y, w: Math.min(size[0], r.x + r.w + margin) - x, h: Math.min(size[1], r.y + r.h + margin) - y } }
+  const holds = (r, o) => o.x >= r.x && o.y >= r.y && o.x + o.w <= r.x + r.w && o.y + o.h <= r.y + r.h
+  const nearby = r => {
+    const budget = Math.floor(size[0] * size[1] / 4)
+    const w = Math.min(size[0], Math.max(Math.floor(size[0] / 2), 2 * r.w), Math.floor(budget / r.h)), h = Math.min(size[1], Math.floor(budget / w))
+    return { x: Math.min(size[0] - w, Math.max(0, r.x - Math.floor((w - r.w) / 2))), y: Math.min(size[1] - h, Math.max(0, r.y - Math.floor((h - r.h) / 2))), w, h }
+  }
+  const view = { x: 3800, y: 2200, w: 1920, h: 1280 }
+  let kept = nearby(view), hits = 0, misses = 0
+  const place = (id, r) => { const part = document.getElementById(id); for (const [name, value] of [['x', r.x], ['y', r.y], ['width', r.w], ['height', r.h]]) part.setAttribute(name, (value * scale).toFixed(1)) }
+  const say = text => { document.getElementById('ring-say').textContent = text }
+  place('ring-kept', kept); place('ring-view', view)
+  for (const button of figure.querySelectorAll('button')) {
+    button.hidden = false
+    button.addEventListener('click', () => {
+      const x = Math.min(size[0] - view.w, Math.max(0, view.x + 640 * button.dataset.x)), y = Math.min(size[1] - view.h, Math.max(0, view.y + 640 * button.dataset.y))
+      if (x === view.x && y === view.y) return say('That is the edge of the photo.')
+      view.x = x; view.y = y
+      const hit = holds(kept, expanded(view, border))
+      if (hit) hits++; else { misses++; kept = nearby(view) }
+      place('ring-kept', kept); place('ring-view', view)
+      say((hit ? 'Inside what is kept: only noise reduction, sharpening and the stages after them run.' : 'Outside: the whole photo is developed again and a new area is kept around the view.') + ' ' + hits + (hits === 1 ? ' move' : ' moves') + ' reused, ' + misses + ' developed again.')
+    })
+  }
+}
+</script>
+</figure>
+<p>A quarter is a trade. From the starting point a third move to the right falls off the kept area and pays the full price once, after which the area is centred again.</p>
+
+<h2 id="why-we-reverted-it">Why we reverted it</h2>
+<p>The first version did all of the above. We timed it off screen on an M5 Pro with 48&nbsp;GB. On the Q3 at ISO 100 a second move took 17.30&nbsp;ms instead of 635.74, on the 32.7&nbsp;MP Sony α7 IV at ISO 100 it took 15.10 instead of 351.44. Processor time for that Q3 move fell from 3.4&nbsp;s to 0.02&nbsp;s. The worst peak increase was 183&nbsp;MB and made the very first move at worst 2.5% slower.</p>
+<p>We also time slider drags and allow at most a 5% rise in the 95th percentile. On the Q3 at ISO 12,500, Sharpening went from 8.25 to 9.24&nbsp;ms, up 12% across both run orders. That ruled this version out.</p>
+<p>Two variants went the same way. Keeping the whole developed photo instead of a quarter added 725&nbsp;MB. Cutting the quarter out on one thread instead of several slowed the Sony’s first move by 3.65%.</p>
+
+<h2 id="was-sharpening-rebuilding-the-cache">Was Sharpening rebuilding the cache?</h2>
+<p>Every step changes the edits, so the pixels we’ve kept are out of date. We expected to see repeated fills during the drag. There weren’t any in the Sharpening log.</p>
+<p>What about throwing the old pixels away? We were freeing 181&nbsp;MB when the edit started, on the same queue that draws detail for the slider. We suspected the cost of unmapping those pages. We didn’t time it separately.</p>
+<figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="298-300" data-commit="d2243daee55b5ac841ccd7098125b05151027cf3">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d2243daee55b5ac841ccd7098125b05151027cf3/Sources/Grain/Engine.swift#L298-L300">Sources/Grain/Engine.swift</a> <span>Lines 298 to 300</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> Unmapping a large section on the detail queue delays live edits.</i>
+</span><span class="l"><b><i>//</i></b><i> Drop its key now and free the pixels at the next settled request.</i>
+</span><span class="l"><mark><span class="k">package</span> <span class="k">func</span> <span class="f">invalidatePan</span>() <b>{ pan?.id = <span class="k">nil</span> }</b></mark></span></code></pre>
+<figcaption>The second version. When an edit begins, the kept area loses the photo it belongs to and nothing else happens.</figcaption>
+</figure>
+<p>So we tried marking the pixels unusable straight away and hanging on to the memory through the drag. The next settled detail request releases it. Only then do we fill a new area, and only for the current photo without masks.</p>
+<figure class="table">
+<table>
+<thead><tr><td></td><th>Before,&nbsp;ms</th><th>After,&nbsp;ms</th></tr></thead>
+<tbody>
+<tr><th>Q3 ISO 100, second move</th><td>644.92</td><td>20.01</td></tr>
+<tr><th>Q3 ISO 12,500, second move</th><td>676.40</td><td>17.76</td></tr>
+<tr><th>Q3 ISO 100, move right after Sharpening</th><td>666.12</td><td>679.86</td></tr>
+<tr><th>α7 IV ISO 12,800, move right after Sharpening</th><td>394.58</td><td>387.67</td></tr>
+</tbody>
+</table>
+<figcaption>The second version against the build before it. M5 Pro with 48&nbsp;GB, drawn off screen at 1,920&nbsp;×&nbsp;1,280 and timed until Metal had finished, without putting it in a window. Medians of five alternating pairs, ten at ISO 100. Pairs disturbed by other work were run again.</figcaption>
+</figure>
+<p>We traced the ISO 12,500 Q3 file to <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a> and the ISO 12,800 Sony file to <a href="https://www.dkamera.de/testbericht/sony-alpha-7-iv/beispielaufnahmen.html">dkamera.de</a>. We can’t link the two ISO 100 files or confirm the macOS version for these runs.</p>
+<p>The bottom two rows show what we gave up. Move straight after an edit and we’re back to developing the whole photo. All 15 slider cases passed, with a worst increase of 0.82&nbsp;ms at the 95th percentile. The first move was at worst 2.66% slower. Across seven cameras the pixels matched in 132 sections and 33 exported TIFFs.</p>
+
+<h2 id="when-would-we-keep-the-whole-photo">When would we keep the whole photo?</h2>
+<p>The largest peak increase was 182&nbsp;MB on the test Mac. With 8&nbsp;GB nothing is kept and a move costs what it always did. We simulated that limit on the 48&nbsp;GB Mac and didn’t run a real one. From 16&nbsp;GB the quarter is kept, for photos up to 65 megapixels, which caps it at 195&nbsp;MB.</p>
+<p>By the release, one more case had come back in. With 24&nbsp;GB or more, when developing needed every pixel anyway, flowstate keeps that whole picture instead of cutting a quarter out of it, up to 780&nbsp;MB. That’s the variant we’d rejected for its 725&nbsp;MB, now only where the memory is there, and it’s what lets moves work across the whole photo and with a Brush or Subject mask. It’s all dropped when macOS reports memory pressure.</p>
+<p>Those measurements were off screen. In one separate pair in a real window, from the request to presentation for a 640&nbsp;px move on the Q3, 0.7.0 took 611.5&nbsp;ms and a build on the way to 0.8.0 took 41.1&nbsp;ms. We haven’t broken down the extra time it takes to get the picture on screen.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/one-star-100-megabytes/" rel="prev"><span>Previous</span> <strong>One star, 100 megabytes</strong></a>
+      <a class="next" href="/blog/21-times-faster-twice-as-long/" rel="next"><span>Next</span> <strong>The next photo got 21 times faster. Zooming in took twice as long</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

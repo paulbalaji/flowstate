@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A sky mask that misses one pixel row scores 0.99875 and leaves a bright line along the horizon.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-30T11:25:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:21:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.11.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/999-percent-of-the-sky/">
+  <meta property="og:title" content="99.9% of the sky was right, and you could see the rest · flowstate">
+  <meta property="og:description" content="A sky mask that misses one pixel row scores 0.99875 and leaves a bright line along the horizon.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/999-percent-of-the-sky/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="99.9% of the sky was right, and you could see the rest, Colour. A sky mask that misses one pixel row scores 0.99875 and leaves a bright line along the horizon. A darkened sky with one bright row left along the horizon">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="A sky mask that misses one pixel row scores 0.99875 and leaves a bright line along the horizon.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>99.9% of the sky was right, and you could see the rest · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/999-percent-of-the-sky/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-30T11:25:00Z">30 December 2026</time>, <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-does-the-score-measure">What does the score measure?</a></li>
+            <li><a href="#how-can-you-miss-the-whole-horizon-and-still-get-99-9">How can you miss the whole horizon and still get 99.9%?</a></li>
+            <li><a href="#does-it-matter-where-the-pixels-are-missing">Does it matter where the pixels are missing?</a></li>
+            <li><a href="#does-a-real-photo-do-the-same">Does a real photo do the same?</a></li>
+            <li><a href="#what-would-we-check-before-shipping-it">What would we check before shipping it?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>99.9% of the sky was right, and you could see the rest</h1>
+        <p class="line">A sky mask that misses one pixel row scores 0.99875 and leaves a bright line along the horizon.</p>
+      </div>
+      <!-- story -->
+<p>We left one row of sky out of a mask and it still scored 0.99875. Darken the sky by one stop and you get a bright line right across the picture. On a scale of 0 to 255 that row comes out at 198 against 156 just above it.</p>
+<p>That’s a horizon we drew on 31 December for this post. In an earlier test we got 0.99946 and still saw a bright horizon. From the shares we recorded we reckon the picture was 468 by 640 pixels with 138,540 pixels of sky. That puts the difference between the masks at about 75 pixels, a sixth of one row.</p>
+
+<h2 id="what-does-the-score-measure">What does the score measure?</h2>
+<p>Take the area both masks cover and divide it by the area either covers. Identical masks score 1. Two that don’t overlap score 0.</p>
+<p>We drew a pale sky over dark ground at 2,400 by 1,600 pixels. We worked out how much sky falls in each pixel, then moved the mask up by half a row, one row, two and three. Each time we darkened the sky by one stop through that mask and compared the strip just above the ground with the sky a few rows further up.</p>
+<figure class="table">
+<table>
+<thead><tr><th>Mask stops short by</th><th>Overlap</th><th>Line</th><th>Sky above it</th></tr></thead>
+<tbody>
+<tr><th>Nothing</th><td>1.00000</td><td>156</td><td>156</td></tr>
+<tr><th>Half a row</th><td>0.99938</td><td>175</td><td>156</td></tr>
+<tr><th>One row</th><td>0.99875</td><td>198</td><td>156</td></tr>
+<tr><th>Two rows</th><td>0.99751</td><td>213</td><td>156</td></tr>
+<tr><th>Three rows</th><td>0.99626</td><td>213</td><td>156</td></tr>
+</tbody>
+</table>
+<figcaption>A drawn horizon at 2,400 by 1,600 pixels, sky one stop darker through the mask. At 60 places along the line we took the brightest of four pixels near the edge and a reading higher up. The table gives the averages.</figcaption>
+</figure>
+<figure class="compare pixels" style="--across: 300">
+<div><p>Exact mask</p><img src="/blog/999-percent-of-the-sky/horizon-exact.png" width="900" height="600" alt="A grey-blue sky meeting dark green ground along a gently curved line"></div>
+<div><p>One row short</p><img data-card="50% 50% 1.5" src="/blog/999-percent-of-the-sky/horizon-one-row-short.png" width="900" height="600" alt="The same sky and ground with a thin bright line running all along the edge between them"></div>
+<figcaption><span class="play">Drag the line, or use the arrow keys.</span> 300 by 200 pixels of the drawn horizon, enlarged, sky one stop darker. With the mask one row short, the row it missed keeps its old brightness.</figcaption>
+</figure>
+<p>Even half a row left a line 19 levels brighter than the sky above it. Miss two rows and the line is at 213, as bright as the sky was before we darkened it.</p>
+
+<h2 id="how-can-you-miss-the-whole-horizon-and-still-get-99-9">How can you miss the whole horizon and still get 99.9%?</h2>
+<p>Our drawn sky covers 1,927,556 pixels. A row across the picture accounts for 2,400 of them. Divide 2,400 by 1,927,556 and you get the 0.00125 we lost from a score of 1.</p>
+<p>Double the width and the missing row gets twice as long. Double the height as well and you’ve got four times as much sky. Make the same mistake and it costs you half as much.</p>
+<figure class="table">
+<table>
+<thead><tr><th>Picture height</th><th>Overlap with one row missed</th></tr></thead>
+<tbody>
+<tr><th>640&nbsp;px</th><td>0.99687</td></tr>
+<tr><th>1,080&nbsp;px</th><td>0.99815</td></tr>
+<tr><th>2,160&nbsp;px</th><td>0.99907</td></tr>
+<tr><th>4,000&nbsp;px</th><td>0.99950</td></tr>
+</tbody>
+</table>
+<figcaption>Worked out for a picture that is half sky, not measured: 1 minus 1 over half the height.</figcaption>
+</figure>
+<p>What would you set as a pass mark? At 4,000 pixels high we could miss a whole row and get 0.9995. Both 0.99 and 0.999 would let it through.</p>
+
+<h2 id="does-it-matter-where-the-pixels-are-missing">Does it matter where the pixels are missing?</h2>
+<p>Take about the same number of pixels out of the middle of the sky. We tried a square hole of 48 by 48 pixels and got 0.99880. Scatter them across the sky and we got 0.99879. How would you tell from those scores which picture had the line?</p>
+<figure class="own" id="paint">
+<style>
+#paint canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; touch-action: none; cursor: crosshair }
+#paint canvas:focus-visible { outline: 2px solid var(--red); outline-offset: 2px }
+#paint div { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem }
+#paint p { font-variant-numeric: tabular-nums; margin-top: .75rem }
+#paint [hidden] { display: none !important }
+</style>
+<canvas id="paint-sky" width="240" height="160" tabindex="0" role="img" aria-label="A small drawn sky over dark ground, the sky one stop darker except where the mask is missing. Drag, or use the arrow keys, to move the missing pixels" hidden></canvas>
+<div hidden>
+<button type="button" data-start="row">One row at the horizon</button>
+<button type="button" data-start="hole">One hole</button>
+<button type="button" data-start="scattered">Scattered</button>
+</div>
+<p data-longest="240 of 19,226 pixels of sky are missing from the mask. Overlap 0.98752. Of the missing pixels, 240 touch the land." id="paint-say" role="status">At 2,400 by 1,600 pixels: one row missing scores 0.99875, a square hole of about the same area 0.99880, about as many scattered pixels 0.99879.</p>
+<figcaption><span class="play">The same number of missing pixels in three places. A small sky of 240 by 160 pixels, one stop darker through a mask that is 240 pixels short. Drag across the sky to take pixels out of the mask, or focus the picture and use the arrow keys. Every pixel you take out gives the oldest missing one back, so 240 stay missing. Only the last number, how many of them touch the land, knows where they are.</span></figcaption>
+<script>
+{
+  const wide = 240, high = 160
+  const skyline = x => Math.floor(80 + 5 * Math.sin(x / 31) + 2 * Math.sin(x / 8.3 + 1))
+  const random = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
+  // The reference: 1 where a pixel is sky.
+  const truth = new Uint8Array(wide * high)
+  for (let x = 0; x < wide; x++) for (let y = 0; y < skyline(x); y++) truth[y * wide + x] = 1
+  // Overlap: the area both masks cover, divided by the area at least one of them covers.
+  const overlap = (a, b) => {
+    let both = 0, either = 0
+    for (let i = 0; i < a.length; i++) { both += a[i] & b[i]; either += a[i] | b[i] }
+    return both / either
+  }
+  // Three ways to leave out the same number of pixels. Each returns their positions, oldest first.
+  const missing = {
+    row: () => Array.from({ length: wide }, (_, x) => (skyline(x) - 1) * wide + x),
+    hole: () => Array.from({ length: wide }, (_, i) => (20 + Math.floor(i / 16)) * wide + 150 + i % 16),
+    scattered: () => {
+      const next = random(2), sky = [...truth.keys()].filter(i => truth[i]), out = new Set()
+      while (out.size < wide) out.add(sky[Math.floor(next() * sky.length)])
+      return [...out]
+    }
+  }
+  const canvas = document.getElementById('paint-sky'), say = document.getElementById('paint-say'), context = canvas.getContext('2d')
+  const encode = value => Math.round(255 * (value <= .0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - .055))
+  // The picture before the edit, in linear light: a sky that pales towards the horizon over dark, uneven ground.
+  const scene = new Float32Array(wide * high * 3), grain = random(1)
+  for (let y = 0; y < high; y++) for (let x = 0; x < wide; x++) {
+    const down = y / 80, shade = .6 + .8 * grain()
+    scene.set(truth[y * wide + x] ? [.30 + .28 * down, .46 + .22 * down, .74 + .06 * down] : [.045 * shade, .05 * shade, .03 * shade], (y * wide + x) * 3)
+  }
+  let mask = truth.slice(), list = [], brush = [120, 40], keys = false
+  const draw = () => {
+    const picture = context.createImageData(wide, high)
+    for (let i = 0; i < mask.length; i++) picture.data.set([0, 1, 2].map(c => encode(scene[i * 3 + c] * (mask[i] ? .5 : 1))).concat(255), i * 4)
+    context.putImageData(picture, 0, 0)
+    if (keys) { context.strokeStyle = '#fff'; context.lineWidth = 1; context.strokeRect(brush[0] - 2.5, brush[1] - 2.5, 6, 6) }
+    const edge = list.filter(i => Math.floor(i / wide) === skyline(i % wide) - 1).length
+    say.textContent = list.length + ' of ' + truth.reduce((sum, value) => sum + value, 0).toLocaleString('en-GB') + ' pixels of sky are missing from the mask. Overlap ' + overlap(mask, truth).toFixed(5) + '. Of the missing pixels, ' + edge + ' touch the land.'
+  }
+  const start = kind => { mask = truth.slice(); list = missing[kind](); for (const i of list) mask[i] = 0; draw() }
+  // Take a 4 by 4 block of sky out of the mask, and give back as many of the oldest missing pixels.
+  const paint = (x, y) => {
+    for (let v = y - 2; v < y + 2; v++) for (let u = x - 2; u < x + 2; u++) {
+      const i = v * wide + u
+      if (u < 0 || u >= wide || v < 0 || v >= high || !truth[i] || !mask[i]) continue
+      mask[i] = 0; list.push(i); mask[list.shift()] = 1
+    }
+    draw()
+  }
+  const at = event => { const box = canvas.getBoundingClientRect(); return [Math.floor((event.clientX - box.left) / box.width * wide), Math.floor((event.clientY - box.top) / box.height * high)] }
+  canvas.addEventListener('pointerdown', event => { keys = false; canvas.setPointerCapture(event.pointerId); paint(...at(event)) })
+  canvas.addEventListener('pointermove', event => { if (event.buttons || event.pointerType === 'touch') paint(...at(event)) })
+  canvas.addEventListener('keydown', event => {
+    const step = { ArrowLeft: [-4, 0], ArrowRight: [4, 0], ArrowUp: [0, -4], ArrowDown: [0, 4] }[event.key]
+    if (!step) return
+    event.preventDefault(); keys = true
+    brush = [Math.min(wide - 2, Math.max(2, brush[0] + step[0])), Math.min(high - 2, Math.max(2, brush[1] + step[1]))]
+    paint(...brush)
+  })
+  canvas.addEventListener('blur', () => { keys = false; draw() })
+  for (const button of document.querySelectorAll('#paint button')) button.addEventListener('click', () => start(button.dataset.start))
+  for (const hidden of document.querySelectorAll('#paint [hidden]')) hidden.hidden = false
+  start('row')
+}
+</script>
+</figure>
+<p>Try moving all 240 missing pixels up into the blue. The line disappears and the score stays at 0.98752. You pay more for the row here because the picture is only 160 pixels high. At 1,600 we got 0.99875.</p>
+
+<h2 id="does-a-real-photo-do-the-same">Does a real photo do the same?</h2>
+<p>The edge we drew goes from sky to ground within a pixel. In the photo below the change from sky to maize takes about six pixels. We made a mask from the difference in colour between the field and the sky, then moved it up a row at a time.</p>
+<p>With the full mask the brightest of the last sky rows came out at 150 against 145 further up. Miss one row and we got 155 with an overlap of 0.99925. Miss three and we got 171 with an overlap of 0.99776.</p>
+<figure class="compare pixels" style="--across: 336">
+<div><p>Exact mask</p><img src="/blog/999-percent-of-the-sky/field-exact.png" width="1344" height="896" alt="An enlarged crop of a grey sky over a yellow maize field, with a pole and wires"></div>
+<div><p>Three rows short</p><img src="/blog/999-percent-of-the-sky/field-three-rows-short.png" width="1344" height="896" alt="The same crop with a pale line along the top of the field"></div>
+<figcaption><span class="play">Drag the line, or use the arrow keys.</span> A crop of 336 by 224 pixels, enlarged, sky one stop darker. The mask is one we made for this picture, not a mask tool of flowstate. <cite>Photo: <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, CC0, cropped and edited</cite></figcaption>
+</figure>
+<p>On that softer edge the first row made much less difference. The overlap alone couldn’t tell us that.</p>
+
+<h2 id="what-would-we-check-before-shipping-it">What would we check before shipping it?</h2>
+<p>We didn’t ship a button to select the sky. Edges like these were one reason. In 0.11.0 you can draw a gradient down from the sky and keep it within a range of brightness or colour with <a href="/blog/0-11-0/">Limit to</a>.</p>
+<p>We can measure what happens when you use the mask. Darken the sky and compare the strip at the edge with the sky beside it. That’s where the 198 against 156 came from. What we haven’t measured is how far apart those numbers can get before you see a line at a given zoom and edge softness.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/2-ms-after-the-scan/" rel="prev"><span>Previous</span> <strong>Track Folder missed a write we started 2 ms after the scan</strong></a>
+      <a class="next" href="/blog/the-camera-clock-we-refused-to-correct/" rel="next"><span>Next</span> <strong>The camera clock we refused to correct</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

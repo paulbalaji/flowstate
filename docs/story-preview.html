@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>flowstate link preview of a story</title>
+<!-- Scripts/link_previews.py fills in the text and the cover. The cover is 600 by 400 units and the right half 600 by 630, so
+     the cover's ground goes on above and below it. What runs off the top or bottom of a cover is drawn 120 units further. -->
+<link rel="stylesheet" href="{style}">
+<style>
+  body { width: 1200px; height: 630px; min-height: 0; overflow: hidden; display: grid; grid-template-columns: 600px 600px; background: #0c0c0c }
+  .words { display: flex; flex-direction: column; padding: 50px 40px 46px 52px }
+  .words p { color: #b8b8b8; font-size: 30px; line-height: 1.3; letter-spacing: -.01em }
+  .words h1 { margin: 14px 0 20px -.04em; color: #f4f4f2; font-size: 72px; line-height: 1.02; max-width: none }
+  .words.long h1 { font-size: 60px }
+  .words .about { margin-top: auto; display: flex; align-items: center; justify-content: space-between; font-size: 28px }
+  .words .about img { width: 72px }
+  .picture { background: #191919 }
+  .picture > svg { display: block; width: 600px; height: 630px }
+</style>
+<body class="{kind}">
+<div class="words {length}">
+  <p>{note}</p>
+  <h1>{title}</h1>
+  <p>{line}</p>
+  <p class="about">flowstate.rocks <img src="{mark}" alt=""></p>
+</div>
+<div class="picture">{picture}</div>

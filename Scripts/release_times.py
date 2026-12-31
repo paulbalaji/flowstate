@@ -27,6 +27,8 @@ PART = re.compile(r"(<!-- times: (\w+) -->\n).*?([ ]*<!-- /times -->)", re.S)
 LEVEL = .05
 # A wait of this many milliseconds shows as a stutter, and one of half a second as a freeze.
 LATE, FROZEN = 20, 500
+# The bars of a chart on a phone 320 pixels wide, and a digit of the numbers below them.
+NARROWEST, DIGIT = 144, 8
 # Times in our own words would stay behind when the numbers change.
 LOOSE = re.compile(r"\d[\d.,]*\s*(?:ms|s|seconds?|times|%|x)(?![\w%])(?:\s+(?:faster|sooner|quicker|slower|longer|less))?")
 ALLOWED = {"100%", "0.1 seconds"}
@@ -64,12 +66,18 @@ def change(before, after, unit, amount=False):
 
 
 def axis(longest, step, unit):
-    """Lines at round numbers from zero. Every bar in the chart shares them."""
+    """Lines at round numbers from zero. Every bar in the chart shares them. The last has the unit. Zero and the last always
+    show, and numbers between them that would touch in a narrow window are marked, so style.css leaves them out there."""
+    ticks = range(0, floor(longest) + 1, step)
+    texts = [f"{tick // 1000 if unit == 's' else tick:,}" for tick in ticks]
+    texts[-1] += f" {unit}" if ticks[-1] else ""
+    room, last = (len(texts[-1]) * DIGIT + 4) * longest / (step * NARROWEST), len(ticks) - 1
+    every = next((count for count in range(1, last + 1) if last % count == 0 and count >= room), last or 1)
     lines = []
-    for tick in range(0, floor(longest) + 1, step):
-        text = "0" if not tick else f"{tick // 1000} s" if unit == "s" else f"{tick:,} {unit}"
+    for index, (tick, text) in enumerate(zip(ticks, texts)):
         place = f"{100 * tick / longest:.3f}%"
-        lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{text}</text>')
+        name = ' class="between"' if index % every else ""
+        lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text{name} x="{place}" y="100%" dy="1.4em">{text}</text>')
     return f'            <svg class="axis" aria-hidden="true">{"".join(lines)}</svg>'
 
 
@@ -215,6 +223,8 @@ def fill(version, main):
 
 
 def problems(version, main):
+    # The page keeps a number and its unit together. Here they are read apart.
+    main = main.replace("&nbsp;", " ")
     data = load(version)
     name = f"docs/release-times/{version}.json"
     if not data:

@@ -24,13 +24,13 @@
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="release">
   <header>
     <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
     <nav aria-label="Site">
       <a href="/features/">Features</a>
-      <a href="/blog/" aria-current="true">Blog</a>
-      <a href="/releases/">Releases</a>
+      <a href="/blog/">Blog</a>
+      <a href="/releases/" aria-current="true">Releases</a>
       <a href="/roadmap/">Roadmap</a>
       <a href="/install/">Install</a>
       <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
@@ -46,17 +46,17 @@
       </div>
       <div>
         <p>If the drive with an edited RAW isn’t connected, you see the photo with most of your edits. Since 0.4.0, it could say Preview unavailable. We’ve also fixed a rare crash with RAW files and one in Import on macOS 15.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.5.2/flowstate-0.5.2.zip">Download 0.5.2</a> <span>Free and open source. <a href="#update">Should you update?</a></span></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.5.2/flowstate-0.5.2.zip">Download 0.5.2</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.5.2">every change in it</a></span></p>
       </div>
     </section>
 
     <section class="prose" aria-labelledby="fixes-title">
       <h2 id="fixes-title">What’s fixed</h2>
       <div>
-        <p>This happened when flowstate had only saved the unedited picture. Now it puts most of your edits on that picture and marks it Preview out of date. Connect the drive to see all of them.</p>
+        <p>The photo said Preview unavailable if flowstate had only saved the unedited picture. Now flowstate puts most of your edits on that picture and marks it Preview out of date. Connect the drive to see all of them.</p>
         <p>We also fixed a rare crash with RAW files. It could happen if a drive or card went away at the exact moment flowstate read lens data from a RAW on it: when you opened a RAW in Develop with the Profile tab showing in Lens Corrections, when you copied photos to a drive that disappeared, or when you used Locate Original on a photo that was never fully added.</p>
         <p>We caused the first two on purpose, by making flowstate think a drive had gone. flowstate only reads the file at that point, so the crash didn’t change your originals.</p>
-        <p>On macOS 15, a file on a damaged card could also make flowstate quit in Import, if it claimed an impossible size. It now has no thumbnail.</p>
+        <p>On macOS 15, a file on a damaged card could also make flowstate quit in Import, if it claimed an impossible size. Import now shows a file like that without a thumbnail.</p>
       </div>
     </section>
 
@@ -64,13 +64,13 @@
       <h2 id="update-title">Should you update?</h2>
       <div>
         <p>Yes, if you keep photos on external drives. Otherwise there’s no hurry. 0.5.2 uses the same catalogue as 0.5.0 and 0.5.1, so you can go back.</p>
-        <p>Coming from 0.4.0 or earlier? Read <a href="/blog/0-5-0/#before">what to do before updating to 0.5.0</a> first. The <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.5.2">release notes for 0.5.2</a> have the full list.</p>
+        <p>Coming from 0.4.0 or earlier? Read <a href="/blog/0-5-0/#before">what to do before updating to 0.5.0</a> first.</p>
       </div>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>
