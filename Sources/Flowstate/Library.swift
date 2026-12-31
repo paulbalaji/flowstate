@@ -2942,8 +2942,12 @@ final class Library {
             if let others { omitted.append(others + " not copied") }
             let waiting = progress.waiting
             let imported = count(progress.imported(excluding: invalid))
-            if Task.isCancelled || progress.completed < plan.items.count {
-                status = left == 0 ? "Cancelled." : "Cancelled. \(photoCountLabel(left)) not copied yet."
+            let remaining = plan.items.dropFirst(progress.completed)
+            let failed = count(Set(missing.filter { !$0.sidecar }.map(\.url)).subtracting(remaining.map(\.url)))
+            if failed > 0 { omitted.append("\(failed.formatted()) failed") }
+            if Task.isCancelled || !remaining.isEmpty {
+                let uncopied = remaining.count { !$0.sidecar }
+                status = uncopied == 0 ? "Cancelled." : "Cancelled. \(photoCountLabel(uncopied)) not copied yet."
                 if !omitted.isEmpty { status += " \(omitted.joined(separator: ", "))." }
                 if imported > 0 { status += " \(imported.formatted()) imported." }
             } else if incomplete {
@@ -2971,11 +2975,12 @@ final class Library {
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
             if !missing.isEmpty || !waiting.isEmpty || !failures.isEmpty || error != nil {
                 var details = [error, status].compactMap { $0 }
+                // A vanished drive can produce several errors per photo.
+                // Keep those paths, and name every copy that failed to open.
+                details += changed.isEmpty ? ImportReceipt.reasons(failures, nameAll: notAdded > 0) : failures
                 details += waiting.map { "\($0.url.path) · Copied but not added." }
-                if Task.isCancelled {
-                    details += missing.map { "\($0.url.path) · Not copied yet." }
-                }
-                error = (details + failures).joined(separator: "\n")
+                details += remaining.map { "\($0.url.path) · Not copied yet." }
+                error = details.joined(separator: "\n")
             }
         }
     }
@@ -3276,7 +3281,7 @@ struct ImportReceipt {
     }
 
     /// One line for each reason, however many photos it stopped.
-    static func reasons(_ failures: [String]) -> [String] {
+    static func reasons(_ failures: [String], nameAll: Bool = false) -> [String] {
         var order = [String](), groups = [String: [String]]()
         for failure in failures {
             let parts = failure.components(separatedBy: " · "), name = (parts[0] as NSString).lastPathComponent
@@ -3289,8 +3294,9 @@ struct ImportReceipt {
         return order.map { reason in
             let lines = groups[reason, default: []]
             if lines.count == 1 || lines[0] == reason { return lines[0] }
-            let names = lines.prefix(3).map { ($0.components(separatedBy: " · ")[0] as NSString).lastPathComponent }.joined(separator: ", ")
-            let more = lines.count > 3 ? " and \((lines.count - 3).formatted()) more" : ""
+            let shown = nameAll ? lines.count : min(3, lines.count)
+            let names = lines.prefix(shown).map { ($0.components(separatedBy: " · ")[0] as NSString).lastPathComponent }.joined(separator: ", ")
+            let more = lines.count > shown ? " and \((lines.count - shown).formatted()) more" : ""
             return "\(lines.count.formatted()) photos · \(reason) (\(names)\(more))"
         }
     }
