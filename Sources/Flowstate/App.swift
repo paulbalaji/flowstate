@@ -1198,7 +1198,7 @@ struct Workspace: View {
                     Stars(count: item.rating, size: grid.cell >= 190 ? 10 : 8)
                 }.font(.system(size: Style.small)).foregroundStyle(text).frame(height: 23)
                 if state.grid_style == 2 {
-                    let settings = item.cameraSettings.display
+                    let settings = lib.shootingSettings(item)
                     Text(settings.isEmpty ? item.displayCamera : settings)
                         .lineLimit(1).font(.figures(Style.small)).foregroundStyle(current || selected ? text : .quietInk)
                         .frame(maxWidth: .infinity, alignment: .leading)

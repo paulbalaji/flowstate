@@ -155,6 +155,7 @@ struct TransformPanel: View {
                     Button("Reset") {
                         var updated = photo.edits
                         updated.reset([.transform, .rotation])
+                        if !photo.isRaw, updated.finishing == FinishingEdits() { updated.finishing = nil }
                         lib.commit(photo, updated)
                     }.buttonStyle(StudioButtonStyle())
                 }
