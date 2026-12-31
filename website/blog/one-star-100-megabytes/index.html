@@ -138,7 +138,7 @@
 }
 </script>
 </figure>
-<p>Saving didn't change. <code>Photo</code> encodes straight through its record, so a project written by the new build has the same keys as before and an older one opens as it did.</p>
+<p>Saving didn’t change. <code>Photo</code> encodes straight through its record, so a project written by the new build has the same keys as before and an older one opens as it did.</p>
 
 <h2 id="what-got-slower">What got slower?</h2>
 <figure class="bars" data-unit="ms" data-card>
@@ -193,7 +193,7 @@
 <h2 id="what-if-we-only-have-one-list">What if we only have one list?</h2>
 <p>We’d expect it to take a little more memory. We’ve traded one 100.4&nbsp;MB block for 400&nbsp;KB of references and 50,000 separately allocated records, each with its own overhead.</p>
 <p>The saving comes when two lists differ by one photo. That used to cost another 100.4&nbsp;MB. Now it’s 400&nbsp;KB plus the changed record. Peak resident size during the run of ratings fell from 602 to 406&nbsp;MB. We didn’t measure physical footprint. You wouldn’t expect that saving at rest.</p>
-<p>We haven't run this on a Mac with 8&nbsp;GB, and the records are generated. A real project has longer paths, more edits and brush strokes in some photos, so its records differ in what hangs off them. The stride doesn't.</p>
+<p>We haven’t run this on a Mac with 8&nbsp;GB, and the records are generated. A real project has longer paths, more edits and brush strokes in some photos, so its records differ in what hangs off them. The stride doesn’t.</p>
       <!-- /story -->
       </article>
     </div>

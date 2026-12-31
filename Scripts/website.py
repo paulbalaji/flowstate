@@ -315,6 +315,9 @@ def problems(pages):
         # <p data-gap="What is missing"> marks something nobody can write yet, so the page can't go out without it.
         for gap in re.findall(r'\bdata-gap(?:="([^"]*)")?', page.text):
             yield f"{page.path} still has a gap: {gap or 'nobody said what is missing'}"
+        # ⌘' is a key. Anywhere else the text has curved ones.
+        if straight := re.search(r"[^\0]{0,20}(?<!⌘)['\"][^\0]{0,20}", unescape(stories.APART.sub("\0", page.main))):
+            yield f"{page.path} has a straight quotation mark in “{straight[0].strip()}”"
         if left := page.text.count("TODO"):
             yield f"{page.path} still says TODO {left} times"
         for name in ("title", "description", "main"):

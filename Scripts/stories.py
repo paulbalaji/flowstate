@@ -284,7 +284,8 @@ def breakable(code):
 
 def held_text(text):
     text = re.sub(rf"(?<=\d) ({UNITS})(?![\w%])", r"&nbsp;\1", text)
-    return re.sub(r"(?<=\d) × (?=\d)", "&nbsp;×&nbsp;", text)
+    text = re.sub(r"(?<=\d) × (?=\d)", "&nbsp;×&nbsp;", text)
+    return re.sub(r"(?<=\w)'(?=\w)", "’", text)
 
 
 def fill(body):
