@@ -128,9 +128,26 @@ package enum ImportedPhotos {
         return found
     }
 
+    /// The start of a camera file has the maker’s notes and the camera’s picture. Two files of one size that agree there are
+    /// one photo, so nobody waits for the whole card while the original is at hand.
+    private static func sameStart(_ file: URL, _ original: URL) async -> Bool {
+        func start(_ url: URL) async -> Data? {
+            try? await PhotoBudget.reading(url) {
+                let file = try FileHandle(forReadingFrom: url)
+                defer { try? file.close() }
+                return try file.read(upToCount: 1 << 20)
+            }
+        }
+        guard let a = await start(file), !a.isEmpty else { return false }
+        return await start(original) == a
+    }
+
     /// The photos on a card that the project already has, together with everything that belongs to them, in whichever
-    /// folder. Names, sizes and file headers tell which photo is which, and the audit whether the original is still the
-    /// file that was imported. While its drive is away, name, second, camera and serial number have to do.
+    /// folder. The audit tells whether an original is still the file that was imported.
+    ///
+    /// A photo that’s left out can go with the card, so “already in” needs evidence. Name, size, second, camera and serial
+    /// number are enough if the card and the project have every one of them. If anything is unknown on either side, the
+    /// contents have to match. Many cameras leave out the serial number, and two of them can count alike.
     @concurrent package static func find(_ files: [URL], in photos: [Photo], audit: OriginalAudit, estimate: ImportEstimate = ImportEstimate(),
                                          onCard: @Sendable (URL) -> Bool = { CardImport.removable(containing: $0) != nil },
                                          progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> Listing {
@@ -161,6 +178,7 @@ package enum ImportedPhotos {
         }
         guard failures.isEmpty, !families.isEmpty else { return listing }
         let intact = await audit.intact(families.flatMap { $0.photos.flatMap(named) }), absent = CardImport.Absent()
+        let sizes = await audit.sizes()
         var folders = [URL: Bool]()
         func leaves(_ file: URL) -> Bool {
             let folder = file.deletingLastPathComponent()
@@ -175,18 +193,26 @@ package enum ImportedPhotos {
             let candidates = there.filter { intact[$0.url] != nil && !leaves($0.url) }
             if let same = candidates.first(where: { $0.url.path == file.path }) { return same }
             guard telling.contains(file.pathExtension.lowercased()), let stamp = try? FileStamp(file), !stamp.placeholder else { return nil }
-            let same = candidates.filter { intact[$0.url]?.size == stamp.size }
-            if ["jpg", "jpeg"].contains(file.pathExtension.lowercased()), same.contains(where: { $0.capture.isEmpty }),
-               let hash = try? await stamp.originalDigest(file), let known = same.first(where: { $0.digest == hash }) { return known }
-            let dated = (same + there.filter { absent.contains($0.url) }).filter { !$0.capture.isEmpty }
-            if !dated.isEmpty, let shot = await estimate.header(file) {
-                let named = names[file.lastPathComponent.lowercased()] ?? []
-                if let known = dated.first(where: {
-                    $0.capture == shot.time && $0.camera == shot.camera && ($0.exif == nil || $0.exif?.serial == shot.serial)
-                        && named.contains($0)
-                }) { return known }
+            let away = there.filter { absent.contains($0.url) }, exact = names[file.lastPathComponent.lowercased()] ?? []
+            let same = candidates.filter { intact[$0.url]?.size == stamp.size } + away.filter { (sizes[$0.digest] ?? stamp.size) == stamp.size }
+            var unsure = [Photo](), rewritten = candidates
+            if !same.isEmpty || away.contains(where: \.canRecogniseRewrite) {
+                let shot = await estimate.header(file)
+                for photo in same where exact.contains(photo) {
+                    switch shot?.matches(photo) {
+                    case true? where intact[photo.url] != nil || sizes[photo.digest] != nil: return photo
+                    case false?: break
+                    default: unsure.append(photo)
+                    }
+                }
+                rewritten += away.filter { shot?.matches($0) != false }
             }
-            return try? stamp.matchingOriginal(file, among: candidates.filter(\.canRecogniseRewrite))
+            for photo in unsure where intact[photo.url] != nil {
+                if await sameStart(file, photo.url) { return photo }
+            }
+            if unsure.contains(where: { intact[$0.url] == nil }), let hash = try? await estimate.contents(file, stamp),
+               let known = unsure.first(where: { $0.digest == hash }) { return known }
+            return try? stamp.matchingOriginal(file, among: rewritten.filter(\.canRecogniseRewrite))
         }
         for (i, family) in families.enumerated() {
             try Task.checkCancellation()

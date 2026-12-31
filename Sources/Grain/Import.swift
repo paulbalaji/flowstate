@@ -564,13 +564,14 @@ package actor ImportBatch {
     }
 
     /// A copied file gets no entry of its own only if the project has the same contents in an original that can be read now.
-    /// Asks for its size, and for its checksum if Copy has read it anyway.
-    private func readable(_ hash: String, besides source: FileStamp) -> Photo? {
-        originals[hash]?.first { photo in
+    /// Copy has usually read that original by now. If not, this does, because a file of the right size can hold anything.
+    private func readable(_ hash: String, besides source: FileStamp) async -> Photo? {
+        for photo in originals[hash] ?? [] {
             guard let stamp = try? FileStamp(photo.url), stamp.identity != source.identity, !stamp.placeholder, stamp.size == source.size,
-                  CardImport.removable(containing: photo.url) == nil else { return false }
-            return (hashes[stamp] ?? hash) == hash
+                  CardImport.removable(containing: photo.url) == nil else { continue }
+            if (try? await digest(photo.url, stamp: stamp)) == hash { return photo }
         }
+        return nil
     }
 
     // Stop can fall between the two project saves. Prefer the saved
@@ -1050,7 +1051,7 @@ package actor ImportBatch {
                     let hash = try await digest(file, stamp: stamp)
                     item.checked = hash
                     // A checked RAW does not claim its unentered JPEG.
-                    if photo, inPlace, admission == .first, readable(hash, besides: stamp) == nil { item.earlier = nil }
+                    if photo, inPlace, admission == .first, await readable(hash, besides: stamp) == nil { item.earlier = nil }
                 }
                 if item.sidecar { sidecars[index, default: []].append(item) }
                 else { items[file] = item; waiting[index, default: 0] += 1 }
@@ -1126,7 +1127,7 @@ package actor ImportBatch {
                 primary = Original(source: file.url, url: url, digest: digest, stamp: copy.stamp)
             }
             // After both copies, so that a lost original is back by now.
-            let photo = file.wanted ? nil : readable(digest, besides: stamp)
+            let photo = file.wanted ? nil : await readable(digest, besides: stamp)
             if photo != nil { primary = nil }
             if let item = primary, !queued.insert(item.stamp.identity).inserted { primary = nil }
             return (primary, failures, photo)

@@ -75,6 +75,14 @@ package actor OriginalAudit {
         return key.volume.isEmpty ? nil : known[key]
     }
 
+    /// How large each original was when it was last here, by contents.
+    func sizes() -> [String: Int64] {
+        var found = [String: Int64]()
+        for (key, hash) in load() { found[hash] = key.stamp.size }
+        for receipt in receipts.values { found[receipt.hash] = receipt.stamp.size }
+        return found
+    }
+
     /// Match the current stamp against Add or the last completed audit without reading the original again.
     package func intact(_ photos: [Photo]) -> [URL: FileStamp] {
         let known = load()
@@ -162,6 +170,12 @@ package actor OriginalAudit {
             }
         }
         try Task.checkCancellation()
+        // Import asks for the size of an original whose drive is away. Without a volume, its stamp proves nothing later.
+        let away = Set(photos.lazy.filter { results[$0.url] == .offline }.map(\.digest))
+        if !away.isEmpty {
+            for (key, hash) in known where away.contains(hash) { verified[CacheKey(stamp: key.stamp, volume: "")] = hash }
+            for receipt in receipts.values where away.contains(receipt.hash) { verified[CacheKey(stamp: receipt.stamp, volume: "")] = receipt.hash }
+        }
         receipts.removeAll()
         if known != verified {
             self.known = verified

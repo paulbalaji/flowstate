@@ -275,7 +275,7 @@ struct ImportGrid: View {
             if !selection.known.isEmpty {
                 let known = selection.knownPhotos, selected = selection.knownSelected, offline = selection.knownOffline
                 let text = known.short + (known.photos == 1 ? " is" : " are") + " already in " + selection.places
-                    + (offline == 0 ? "" : offline == known.photos ? " · Offline" : " · \(offline.formatted()) offline")
+                    + (offline == 0 ? "" : offline == known.photos ? " · Offline" : " · \(offline.formatted()) Offline")
                     + (selection.secondCopy && offline < known.photos ? ". Import only adds the copies that are missing." : "")
                 HStack(spacing: 6) {
                     Text(text).font(.figures(Style.body)).captionInk().lineLimit(1).help(text)

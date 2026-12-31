@@ -1,4 +1,6 @@
+import CryptoKit
 import Foundation
+import os
 @testable import Grain
 
 extension Checks {
@@ -75,6 +77,10 @@ extension Checks {
         func lose(_ url: (String) -> URL) throws { for ext in shot { try manager.removeItem(at: url("F." + ext)) } }
         func unplug(_ url: (String) -> URL) throws { try manager.moveItem(at: url("F"), to: url("F").appendingPathExtension("away")) }
         func edit(_ url: (String) -> URL) throws { try (jpeg + Data([7])).write(to: url("F.jpg")) }
+        func ruin(_ url: (String) -> URL) throws {
+            try manager.removeItem(at: url("F.dng"))
+            try Data(count: jpeg.count).write(to: url("F.jpg"))
+        }
 
         try await again("a new card", copies: "", project: "", to: "F", ticked: true, rows: "F", files: "F")
         try await again("a new card with a second copy", copies: "", project: "", to: "F S", ticked: true, rows: "F", files: "F S")
@@ -99,6 +105,7 @@ extension Checks {
         for folders in ["F", "F S", "S F"] { try await again("lost, back to \(folders)", after: lose, to: folders, ticked: true, files: "F") }
         try await again("lost, to another folder", after: lose, to: "T", ticked: true, rows: "T", files: "T")
         try await again("lost, to the backup", after: lose, to: "S", ticked: true, rows: "S")
+        try await again("the RAW is lost and the JPEG holds zeros", after: ruin, to: "T", ticked: true, rows: "T", files: "T")
         try await again("another JPEG in its place", after: { try other.write(to: $0("F.jpg")) }, to: "T", ticked: true, rows: "T.jpg", files: "T")
 
         // Only the RAW is in the project, in a third folder. Its JPEG comes in on its own.
@@ -165,6 +172,68 @@ extension Checks {
             }
         }
         print("PASS copying a damaged RAW again names it again")
+    }
+
+    /// Import can leave out a photo whose drive is away, and then nobody copies it before the card is formatted. Two
+    /// cameras can take a photo with one name in one second, so anything unknown needs the same contents.
+    private static func onlyWithEvidence(_ root: URL, jpeg: Data) async throws {
+        let manager = FileManager.default, base = root.appending(path: "Only with evidence")
+        defer { try? manager.removeItem(at: base) }
+        try manager.createDirectory(at: base, withIntermediateDirectories: true)
+        let card = base.appending(path: "IMG_7001.jpg"), away = URL(fileURLWithPath: "/Volumes/\(UUID().uuidString)/Shoot/IMG_7001.jpg")
+        let plain = base.appending(path: "plain.jpg")
+        try fixture(at: plain, stripes: false)
+        let undated = try Data(contentsOf: plain), hash = PreviewKey.hex(SHA256.hash(data: jpeg)), other = jpeg + Data([0])
+        /// The project has `jpeg`, or `undated` without a second, on a drive that is away. Returns whether Import leaves out `bytes`, and whether it read them.
+        func leavesOut(_ bytes: Data, dated: Bool = true, serial: (String?, String?) = (nil, nil), sized: Bool = true) async throws -> (Bool, read: Bool) {
+            try bytes.write(to: card)
+            var photo = Photo(url: away, digest: dated ? hash : PreviewKey.hex(SHA256.hash(data: undated)), width: 900, height: 600,
+                              camera: dated ? "Test Camera" : "", lens: "", capture: dated ? "2026:04:20 05:12:09" : "", settings: "", correctable: false)
+            photo.exif = CameraSettings(serial: serial.0, focalLength: nil, aperture: nil, iso: nil, shutter: nil)
+            var shot = photo
+            shot.exif = CameraSettings(serial: serial.1, focalLength: nil, aperture: nil, iso: nil, shutter: nil)
+            // The audit has seen the original at another path before its drive went.
+            let old = base.appending(path: "Original.jpg"), cache = base.appending(path: UUID().uuidString)
+            try manager.createDirectory(at: cache, withIntermediateDirectories: true)
+            try (dated ? jpeg : undated).write(to: old)
+            let receipts = try sized ? [away: (stamp: FileStamp(old)!, hash: photo.digest)] : [:]
+            _ = try await OriginalAudit(cache: cache, receipts: receipts).review([photo])
+            let header = ImportEstimate.Header(shot), reads = OSAllocatedUnfairLock(initialState: false)
+            PhotoBudget.asking = { url in if url == card { reads.withLock { $0 = true } } }
+            defer { PhotoBudget.asking = { _ in } }
+            let found = try await ImportedPhotos.find([card], in: [photo], audit: OriginalAudit(cache: cache), estimate: ImportEstimate { _ in header },
+                                                      onCard: { _ in false }) { _, _ in }.known
+            return (found[card]?.offline == true, reads.withLock { $0 })
+        }
+        let cases: [(String, (Bool, read: Bool), (Bool, read: Bool))] = [
+            ("the same photo, no serial number", try await leavesOut(jpeg), (true, true)),
+            ("another size, no serial number", try await leavesOut(other), (false, false)),
+            ("another photo, size unknown", try await leavesOut(other, sized: false), (false, true)),
+            ("another photo, only the card has a serial number", try await leavesOut(other, serial: (nil, "7"), sized: false), (false, true)),
+            ("another body", try await leavesOut(jpeg, serial: ("6", "7")), (false, false)),
+            ("everything known", try await leavesOut(jpeg, serial: ("7", "7")), (true, false)),
+            ("everything known but the size", try await leavesOut(jpeg, serial: ("7", "7"), sized: false), (true, true)),
+            ("undated", try await leavesOut(undated, dated: false), (true, true)),
+            ("another undated photo", try await leavesOut(undated + Data([0]), dated: false, sized: false), (false, true)),
+        ]
+        // With the original at hand, the first megabyte has the maker’s notes and the camera’s picture.
+        let folder = base.appending(path: "Connected"), here = folder.appending(path: "IMG_7001.jpg"), whole = jpeg + Data(count: 2 << 20)
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        try whole.write(to: here)
+        let photo = Photo(url: here, digest: try Imaging.digest(here), width: 900, height: 600, camera: "Test Camera", lens: "",
+                          capture: "2026:04:20 05:12:09", settings: "", correctable: false)
+        let receipts = try [here: (stamp: FileStamp(here)!, hash: photo.digest)]
+        for (what, change, expected) in [("the same photo", nil, true), ("another photo of the same size", jpeg.count + 9, false)] as [(String, Int?, Bool)] {
+            var bytes = whole
+            if let change { bytes[change] = 1 }
+            try bytes.write(to: card)
+            let found = try await ImportedPhotos.find([card], in: [photo], audit: OriginalAudit(cache: base, receipts: receipts),
+                                                      onCard: { _ in false }) { _, _ in }.known
+            guard (found[card] != nil) == expected else { throw Failure("FAIL \(what), beside its original: left out \(!expected)") }
+        }
+        let wrong = cases.filter { $0.1 != $0.2 }.map { "\($0.0): left out \($0.1.0), read \($0.1.read)" }
+        guard wrong.isEmpty else { throw Failure("FAIL already in without evidence:\n" + wrong.joined(separator: "\n")) }
+        print("PASS a photo is only already in with evidence, and nobody reads the card if the header has it all")
     }
 
     /// Loupe crops the saved picture of a RAW itself. A later check of the pixels must not save it cropped.
@@ -452,6 +521,7 @@ extension Checks {
         try expect(partialPair.jpeg == [partner: a] && partialPair.partial == [a], "Add keeps the pair ticked and adds just the missing RAW")
         try manager.removeItem(at: partner)
 
+        try await onlyWithEvidence(root, jpeg: same)
         try await previewKeepsItsCrop(root)
 
         let offline = root.appending(path: "Offline")

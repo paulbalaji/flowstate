@@ -10,6 +10,13 @@ package actor ImportEstimate {
     struct Header: Equatable, Sendable {
         let time: String, camera: String, serial: String?
         init(_ photo: Photo) { time = photo.capture; camera = photo.camera; serial = photo.exif?.serial }
+
+        /// Nil if either side leaves out the second, the camera or its serial number, and nothing contradicts.
+        func matches(_ photo: Photo) -> Bool? {
+            let mine = [time, camera, serial ?? ""], other = [photo.capture, photo.camera, photo.exif?.serial ?? ""]
+            let known = zip(mine, other).filter { !$0.isEmpty && !$1.isEmpty }
+            return known.contains { $0 != $1 } ? false : known.count == mine.count ? true : nil
+        }
     }
 
     private enum Match { case absent, same, different, undated }
@@ -41,7 +48,7 @@ package actor ImportEstimate {
         }
     }
 
-    private var headers = [URL: Header?]()
+    private var headers = [URL: Header?](), whole = [FileStamp: String]()
     private var mounts = 0
     private var folders = [URL](), shots = [Shot]()
 
@@ -50,6 +57,14 @@ package actor ImportEstimate {
         let value = read(url)
         headers[url] = .some(value)
         return value
+    }
+
+    /// Read a whole file from the card once per listing, however often the photographer looks at it.
+    func contents(_ url: URL, _ stamp: FileStamp) async throws -> String {
+        if let known = whole[stamp] { return known }
+        let hash = try await stamp.originalDigest(url)
+        whole[stamp] = hash
+        return hash
     }
 
     static func readHeader(_ url: URL) -> Header? {
