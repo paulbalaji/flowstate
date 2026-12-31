@@ -90,7 +90,7 @@
 </span><span class="l" style="--in:4"><span class="in">    </span>take(<wbr>next<wbr>.id, <span class="t">Place</span>(<wbr>work: next<wbr>.work, limit: next<wbr>.limit, cost: next<wbr>.bytes))
 </span><span class="l" style="--in:4"><span class="in">    </span>count += <span class="n">1</span>
 </span><span class="l" style="--in:4"><b><span class="in">    </span>r</b>eady<wbr>.append(<wbr>waiting<wbr>.remove(<wbr>at: index))</span></code></pre>
-<figcaption>0.11.1. <code>reserved</code> is the sum of the capped charges for admitted work and the memory still held. <code>ri_<wbr>phys_<wbr>footprint</code> is what macOS says the process really uses, from <code>proc_pid_rusage</code>. The larger of the two counts.</figcaption>
+<figcaption>0.11.1. <code>reserved</code> is the sum of the capped charges for admitted work and the memory still held. <code>ri_phys_footprint</code> is what macOS says the process really uses, from <code>proc_pid_rusage</code>. The larger of the two counts.</figcaption>
 </figure>
 <p>With the 8&nbsp;GB settings we allow 2.5&nbsp;GB. At 64 bytes per pixel a 60 megapixel export comes to about 3.9&nbsp;GB. If we made everything fit the sum, how would that photo ever get out? The <code>reserved &gt; 0 &amp;&amp;</code> lets it through when nothing else has memory reserved.</p>
 <h2 id="when-did-alone-change-meaning">When did “alone” change meaning?</h2>
@@ -229,7 +229,7 @@
 <h2 id="what-else-could-get-stuck">What else could get stuck?</h2>
 <p>To decide whether this needed a release of its own we tried nine actions against four things that can hold memory. Nine actions: a cold Grid thumbnail, a Grid redraw after pasting an edit to one photo and two virtual copies, Copy from a folder, JPEG export, adding a DNG, adding a JPEG, Try, Subject, and a cropped Grid thumbnail. Four things held: a photo at 100%, a mask with a brightness limit, a stalled read on screen, a stalled read in the background. Three limits: 8, 16 and 48&nbsp;GB. That’s 108, in a new process for each of the twelve combinations of limit and holder, with a 60 megapixel JPEG and DNG from <a href="https://foto-download.heise.de/df2404/html/kameras.htm">c’t Fotografie</a> and the app’s real queue. “Waits” means still queued after 60 polls with nothing left that could change the answer.</p>
 <figure class="table">
-  <table>
+  <table class="few">
     <thead><tr><td></td><th>8&nbsp;GB</th><th>16&nbsp;GB</th><th>48&nbsp;GB</th></tr></thead>
     <tbody>
       <tr><th>Photo at 100%</th><td>0</td><td>0</td><td>0</td></tr>

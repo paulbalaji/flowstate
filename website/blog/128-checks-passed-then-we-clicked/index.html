@@ -80,7 +80,7 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>How the canvas learns that a frame reached the screen. Only then does the rest of the view hear “success”.</figcaption>
   </figure>
-  <p><code>add<wbr>Presented<wbr>Handler</code> tells us when a drawable was displayed. Apple documents <a href="https://developer.apple.com/documentation/metal/mtldrawable/presentedtime"><code>presentedTime</code></a> as “0.0 if the drawable hasn’t been presented or if its associated frame was dropped”. We wait for a time above zero. Otherwise we could fade out the placeholder over nothing.</p>
+  <p><code>addPresentedHandler</code> tells us when a drawable was displayed. Apple documents <a href="https://developer.apple.com/documentation/metal/mtldrawable/presentedtime"><code>presentedTime</code></a> as “0.0 if the drawable hasn’t been presented or if its associated frame was dropped”. We wait for a time above zero. Otherwise we could fade out the placeholder over nothing.</p>
   <p>Until then Develop tries to keep a saved 640 pixel preview above the canvas.</p>
   <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="172-180" data-commit="c86e614d4b4bbb1a0d579dc07f8d850bf384843b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c86e614d4b4bbb1a0d579dc07f8d850bf384843b/Sources/Flowstate/FrameView.swift#L172-L180">Sources/Flowstate/FrameView.swift</a> <span>Lines 172 to 180</span></p><!-- /drawn -->

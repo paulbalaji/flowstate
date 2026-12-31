@@ -68,7 +68,7 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4a22e13f62af8f3de74e2ece4b3cac35c38383cb/Sources/Flowstate/FolderEvents.swift#L35-L58">Sources/Flowstate/FolderEvents.swift</a> <span>Lines 35 to 58</span></p><!-- /drawn -->
 <pre><code><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> stream = <span class="t">FSEventStreamCreate</span>(<span class="k"><wbr>nil</span>, { _, info, count, rawPaths, flags, _ <span class="k">in</span>
 </span><span class="l" style="--in:8"><span class="in">        </span>…
-</span><span class="l" style="--in:8"><mark><span class="in">        </span><b>},</b> <b>&amp;context,</b> paths<wbr>.union(<wbr>roots)<wbr>.map(<wbr>\.value) <span class="k">as</span> <span class="t">CFArray</span>, <span class="t">FSEventStreamEventId</span>(<wbr>k<wbr>FSEvent<wbr>Stream<wbr>Event<wbr>Id<wbr>Since<wbr>Now),</mark>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><b>},</b> <b>&amp;context,</b> paths<wbr>.union(<wbr>roots)<wbr>.map(<wbr>\.value) <span class="k">as</span> <span class="t">CFArray</span>, <span class="t">FSEventStreamEventId</span>(<wbr>kFSEvent<wbr>Stream<wbr>Event<wbr>Id<wbr>Since<wbr>Now),</mark>
 </span><span class="l" style="--in:7"><mark><span class="in">       </span><span class="n">0.35</span>, FSEventStreamCreateFlags(<wbr>options)) <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></mark>
 </span><span class="l" style="--in:4"><span class="in">    </span>…
 </span><span class="l"><span class="k">deinit</span> {

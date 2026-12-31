@@ -67,7 +67,7 @@
 </figure>
 <h2 id="which-correction-did-you-use">Which correction did you use?</h2>
 <p>Lightroom calls this Upright. You can choose Auto, Full, Level, Vertical or Guided, where you draw the lines yourself. Each result is a 3 by 3 matrix, nine numbers that say where a point ends up in the picture.</p>
-<p>Look in a catalogue or a sidecar beside the photo and you can find six slots, <code>Upright<wbr>Transform_<wbr>0</code> to <code>Upright<wbr>Transform_<wbr>5</code>. The field that tells you which one to use is <code>Perspective<wbr>Upright</code>. It goes from 0 to 5. At 0 you ignore the lot.</p>
+<p>Look in a catalogue or a sidecar beside the photo and you can find six slots, <code>UprightTransform_0</code> to <code>UprightTransform_5</code>. The field that tells you which one to use is <code>PerspectiveUpright</code>. It goes from 0 to 5. At 0 you ignore the lot.</p>
 <figure class="code" data-language="text">
 <pre><code><span class="l"><mark>crs:PerspectiveUpright="0"</mark>
 </span><span class="l">crs:UprightTransformCount="6"
@@ -94,7 +94,7 @@
 <figcaption>Before the fix. Everything whose name starts with Upright is inactive, with two exceptions.</figcaption>
 </figure>
 <p>We read the old code to work this out. We didn’t run the old importer. The comment says to report actual omissions. The line below it lets slots 0 to 4 through as inactive but makes an exception for slot 5.</p>
-<p>Where does it check whether you’ve selected slot 5? It doesn’t. <code>Perspective<wbr>Upright</code> doesn’t even start with <code>Upright</code>. For a record like the one above we’d expect a warning about slot 5 even though the mode is off and the matrix in that slot wouldn’t move a single point.</p>
+<p>Where does it check whether you’ve selected slot 5? It doesn’t. <code>PerspectiveUpright</code> doesn’t even start with <code>Upright</code>. For a record like the one above we’d expect a warning about slot 5 even though the mode is off and the matrix in that slot wouldn’t move a single point.</p>
 <h2 id="read-the-mode-first">Read the mode first</h2>
 <p>In 0.5.0 we could apply perspective corrections as well as report them. The choice of slot now decides what happens to the picture.</p>
 <figure class="code" data-file="Zig/preset.zig" data-lines="214-231" data-commit="666d1118a70c3a2d0b169ae70bb25d829d56cea3">

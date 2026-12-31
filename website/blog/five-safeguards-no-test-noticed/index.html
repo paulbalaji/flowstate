@@ -89,14 +89,14 @@
 <p>On 26 December we’d also written down five more possible gaps, one line each. We had the list and no log of the five changes. On 31 December, 21 commits after 0.15.0, we picked the lines we thought each note meant.</p>
 <p>We changed one thing at a time for the Python and Zig unit tests. For the app checks we grouped the changes. In the first run we tried the first three rows together with the cyan factor at 0.35. In the second we tried just the first two with cyan at zero.</p>
 <figure class="table words">
-  <table>
+  <table class="tall">
     <thead><tr><th>What we changed</th><th>What it’s for</th><th>Tests</th></tr></thead>
     <tbody>
-      <tr><td>Old B&amp;W mix: cyan held back by 0.45, set to 0.35 and to 0</td><td>Saturated greens and blues that go too dark when you pull a colour down in black and white</td><td>No failures</td></tr>
-      <tr><td>GR III comparison: the Monochrome shadow guard at ISO 320 and 400</td><td>Noise in the shadows that a small shift makes bigger</td><td>No failures</td></tr>
-      <tr><td>R6 Mark III comparison: “weakest step of 1 or less” in the Monochrome ridge lift</td><td>Faint edges next to a bright line</td><td>No failures</td></tr>
-      <tr><td>Nikon ZR lens data: the length check</td><td>Our lens diagnostics, given a cut-off record</td><td>Python only, no failures</td></tr>
-      <tr><td>Reference capture: the form of a profile’s ID</td><td>Our comparison tool, given a profile with a malformed ID</td><td>Python only, no failures</td></tr>
+      <tr><td>Old B&amp;W mix: cyan held back by 0.45, set to 0.35 and to 0</td><td data-head="What it’s for">Saturated greens and blues that go too dark when you pull a colour down in black and white</td><td data-head="Tests">No failures</td></tr>
+      <tr><td>GR III comparison: the Monochrome shadow guard at ISO 320 and 400</td><td data-head="What it’s for">Noise in the shadows that a small shift makes bigger</td><td data-head="Tests">No failures</td></tr>
+      <tr><td>R6 Mark III comparison: “weakest step of 1 or less” in the Monochrome ridge lift</td><td data-head="What it’s for">Faint edges next to a bright line</td><td data-head="Tests">No failures</td></tr>
+      <tr><td>Nikon ZR lens data: the length check</td><td data-head="What it’s for">Our lens diagnostics, given a cut-off record</td><td data-head="Tests">Python only, no failures</td></tr>
+      <tr><td>Reference capture: the form of a profile’s ID</td><td data-head="What it’s for">Our comparison tool, given a profile with a malformed ID</td><td data-head="Tests">Python only, no failures</td></tr>
     </tbody>
   </table>
   <figcaption>For each change the Python suite counted 459 tests from 57 files, 14 skipped. Only the first three rows also went through 1,074 Zig unit tests. Each combined app run logged 2,130 passes. We rebuilt the comparison tool for the second combination and repeated 58 more Python tests, 33 skipped for missing inputs. We left out two Python files. One drives the app and one needs a git checkout.</figcaption>

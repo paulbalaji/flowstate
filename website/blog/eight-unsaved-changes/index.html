@@ -164,7 +164,7 @@
   <p>The notice now appears after half a second, or straight away if we pause editing. Editing still pauses at eight changes or three seconds. You can carry on browsing and zooming.</p>
   <ul>
     <li><strong>The clock belongs to the oldest change.</strong> Both deadlines are dated from <code>changes.first.submitted</code>. Typing faster can’t push the notice back.</li>
-    <li><strong>A held slider gets to land.</strong> Letting go of a control that’s already moving is passed as <code>finishing<wbr>Gesture</code> and may take one place beyond the pause. Refusing it would throw away something the screen is showing.</li>
+    <li><strong>A held slider gets to land.</strong> Letting go of a control that’s already moving is passed as <code>finishingGesture</code> and may take one place beyond the pause. Refusing it would throw away something the screen is showing.</li>
     <li><strong>Everything waiting goes in one transaction.</strong> For a fresh batch the writer takes the list as it stands and stores a token with it. If the drive vanishes during the commit, the token tells the retry whether that batch had already arrived, so Try Again can’t write it twice.</li>
     <li><strong>A failure stops the line.</strong> We refuse new edits until Try Again. A gesture already on screen can still finish. We retry the failed batch before anything behind it.</li>
   </ul>

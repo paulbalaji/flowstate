@@ -372,7 +372,7 @@
     <id>https://flowstate.rocks/blog/0-8-1/</id>
     <published>2026-12-28T20:56:43Z</published>
     <updated>2026-12-28T20:56:43Z</updated>
-    <summary>A fix for a freeze while photos load. Update if you use 0.8.0. 0.8.1 uses the same projects, so you can go back.</summary>
+    <summary>A fix for a freeze while photos load. Update if you use 0.8.0. 0.8.1 uses the same projects, so you can go from 0.8.1 back to 0.8.0.</summary>
   </entry>
   <entry>
     <title>The next photo got 21 times faster. Zooming in took twice as long</title>
@@ -404,7 +404,7 @@
     <id>https://flowstate.rocks/blog/0-8-0/</id>
     <published>2026-12-28T20:16:41Z</published>
     <updated>2026-12-28T20:16:41Z</updated>
-    <summary>Open, zoom, edit and export with far less waiting. Your photos look the same. You can go back to 0.7.0 whenever you like.</summary>
+    <summary>Open, zoom, edit and export with far less waiting. Your photos look the same. You can go from 0.8.0 back to 0.7.0 whenever you like.</summary>
   </entry>
   <entry>
     <title>We built the grid again, and threw it away</title>
@@ -524,7 +524,7 @@
     <id>https://flowstate.rocks/blog/0-5-2/</id>
     <published>2026-12-27T21:32:57Z</published>
     <updated>2026-12-27T21:32:57Z</updated>
-    <summary>Edits you can see while the drive is away, and fixes for two crashes. 0.5.2 uses the same catalogue as 0.5.0, so you can go back.</summary>
+    <summary>Edits you can see while the drive is away, and fixes for two crashes. 0.5.2 uses the same catalogue as 0.5.0, so you can go from 0.5.2 back to it.</summary>
   </entry>
   <entry>
     <title>0.5.1 Release Notes</title>
