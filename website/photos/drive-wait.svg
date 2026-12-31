@@ -1,44 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="560" height="250" viewBox="0 202 560 250">
-  <title>Export while the drive sleeps</title>
-  <defs>
-    <marker id="tip" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="9" refY="5" orient="auto">
-      <path fill="#bbb" d="M0 0 10 5 0 10Z"/>
-    </marker>
-    <g id="drive" fill="none" stroke="#ccc" stroke-width="2.5">
-      <rect x="0" y="0" width="92" height="54" rx="9"/>
-      <path d="M1 33h90"/>
-      <circle cx="76" cy="43" r="2.5" fill="#ccc"/>
-    </g>
-    <g id="sleep">
-      <use href="#drive"/>
-      <text x="46" y="24" fill="#eee" font-size="19">z z Z</text>
-    </g>
-  </defs>
-  <g font-family="system-ui, sans-serif" text-anchor="middle" font-size="21" fill="#eee">
-    <use href="#sleep" x="39" y="221"/>
-    <text x="85" y="305">Asleep</text>
-    <rect x="191" y="213" width="182" height="71" rx="12" fill="#322b20" stroke="#d8b474" stroke-width="2"/>
-    <text x="282" y="243" fill="#f2d299">Export waits</text>
-    <text x="282" y="269" fill="#f2d299">for the drive</text>
-    <g fill="none" stroke="#bbb" stroke-width="2.5" marker-end="url(#tip)">
-      <path d="M140 248h43" stroke-dasharray="6 5"/>
-      <path d="M373 248h55"/>
-      <path d="M247 284v94h-70"/>
-      <path d="M318 284v94h75"/>
-    </g>
-    <rect x="436" y="222" width="105" height="52" rx="26" fill="#303030" stroke="#aaa" stroke-width="2"/>
-    <text x="489" y="255">Stop</text>
-    <text x="176" y="344">On waking</text>
-    <text x="422" y="344">While waiting</text>
-    <use href="#drive" x="39" y="351"/>
-    <path d="M70 366l10 10 20-18" fill="none" stroke="#91dbbc" stroke-width="4"/>
-    <g fill="#91dbbc">
-      <rect x="407" y="356" width="65" height="44" rx="4"/>
-      <rect x="480" y="356" width="65" height="44" rx="4"/>
-    </g>
-    <path d="M412 395l16-17 9 8 12-19 18 28zm73 0 24-26 31 26z" fill="#285341"/>
-    <circle cx="531" cy="368" r="5" fill="#285341"/>
-    <text x="95" y="437">Export resumes</text>
-    <text x="450" y="437">Other photos load</text>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" width="696" height="212" viewBox="0 0 696 212" font-family="system-ui, 'Helvetica Neue', sans-serif" stroke-linejoin="round" stroke-linecap="round">
+<title>Export while a drive sleeps</title>
+<defs><marker id="tip" viewBox="0 0 10 10" markerWidth="5" markerHeight="5" refX="9" refY="5" orient="auto-start-reverse"><path fill="#a3a3a3" d="M0 0 10 5 0 10Z"/></marker></defs><g fill="none" stroke="#a0a0a0" stroke-width="2"><rect x="24" y="8" width="84" height="52" rx="7" fill="#1c1c1c"/><path d="M25 40.2h82"/></g><circle cx="95" cy="50.1" r="2.5" fill="#cfcfcf"/><text x="66.0" y="30.9" font-size="14" fill="#cfcfcf" text-anchor="middle">z z Z</text><text x="66" y="84" font-size="15" fill="#cfcfcf" text-anchor="middle">Asleep</text><path d="M120 34H224" fill="none" stroke="#a3a3a3" stroke-width="2" stroke-dasharray="6 6" marker-end="url(#tip)"/><rect x="236" y="4" width="224" height="60" rx="8" fill="#262626" stroke="#7a7a7a" stroke-width="1.5"/><text x="348" y="39.4" font-size="15" fill="#e8e8e8" text-anchor="middle">Export waits for the drive</text><path d="M460 34H560" fill="none" stroke="#a3a3a3" stroke-width="2" marker-end="url(#tip)"/><rect x="572" y="12" width="104" height="44" rx="8" fill="#262626" stroke="#7a7a7a" stroke-width="1.5"/><text x="624" y="39.4" font-size="15" fill="#e8e8e8" text-anchor="middle">Stop</text><path d="M290 64V152H124" fill="none" stroke="#a3a3a3" stroke-width="2" marker-end="url(#tip)"/><path d="M406 64V152H524" fill="none" stroke="#a3a3a3" stroke-width="2" marker-end="url(#tip)"/><text x="207" y="142" font-size="15" fill="#a3a3a3" text-anchor="middle">When it wakes</text><text x="465" y="142" font-size="15" fill="#a3a3a3" text-anchor="middle">Meanwhile</text><g fill="none" stroke="#a0a0a0" stroke-width="2"><rect x="24" y="126" width="84" height="52" rx="7" fill="#1c1c1c"/><path d="M25 158.2h82"/></g><circle cx="95" cy="168.1" r="2.5" fill="#cfcfcf"/><path d="M56.0 141.6l8 8l14-14" fill="none" stroke="#e8e8e8" stroke-width="3"/><text x="66" y="202" font-size="15" fill="#cfcfcf" text-anchor="middle">Export finishes</text><rect x="540" y="130" width="64" height="44" rx="3" fill="#f01d10"/><path d="M545.1 168.7L563 148.5L574.6 159L583.5 152L598.9 168.7Z" fill="#3a0805"/><circle cx="589.9" cy="141.4" r="4.5" fill="#3a0805"/><rect x="612" y="130" width="64" height="44" rx="3" fill="#f01d10"/><path d="M617.1 168.7L635 148.5L646.6 159L655.5 152L670.9 168.7Z" fill="#3a0805"/><circle cx="661.9" cy="141.4" r="4.5" fill="#3a0805"/><text x="608" y="202" font-size="15" fill="#cfcfcf" text-anchor="middle">Other photos load</text>
 </svg>

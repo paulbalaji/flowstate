@@ -81,6 +81,7 @@
         <div><dt><kbd>Return</kbd></dt><dd>Swap with the first</dd></div>
         <div><dt><kbd>K</kbd></dt><dd>Move one photo alone</dd></div>
         <div><dt><kbd>⇧</kbd> <kbd>←</kbd></dt><dd>Pan with the arrows</dd></div>
+        <div><dt><kbd>B</kbd></dt><dd>Add to target collection</dd></div>
         <div><dt><kbd>G</kbd></dt><dd>Back to Grid</dd></div>
       </dl>
     </section>
@@ -89,17 +90,25 @@
       <h2 id="loupe-title">Go through the shoot in Loupe</h2>
       <div>
         <p>Press E to see one photo at a time. At Fit, Loupe prepares the next two photos and the previous one while you browse. At 100% or 200%, it can prepare two ahead on Macs with at least 16 GB of memory.</p>
-        <p>From 0.8.0, the next part of an edited photo is usually sharp at once when you move around at 100%. This needs 16 GB of memory, and a gradient is fine. With Brush or Subject masks it needs 24 GB.</p>
+        <p>When you move around at 100%, the next part of an edited photo is usually sharp at once. This needs 16 GB of memory if the photo has no masks or only gradient masks. With Brush or Subject masks it needs 24 GB.</p>
         <p>On an unedited RAW, <strong>Camera preview</strong> means you’re seeing the camera’s own picture and colours.</p>
         <p>During Add or Copy, you can compare photos as soon as they’re ready.</p>
+      </div>
+    </section>
+
+    <section class="prose" id="target" aria-labelledby="target-title">
+      <h2 id="target-title">Collect your favourites</h2>
+      <div>
+        <p>Right-click the collection you want to use and choose Set as Target Collection (B). Select your favourites in any folder and press B to add them.</p>
+        <p>Pressing B again won’t remove them.</p>
       </div>
     </section>
 
     <section class="prose" id="limits" aria-labelledby="limits-title">
       <h2 id="limits-title">No sharpness score</h2>
       <div>
-        <p>We removed the sharpness score in 0.3.0. flowstate doesn’t rank frames or mark the sharpest one.</p>
-        <p>You can <a href="/features/stacks/">stack a burst</a> and compare the shots to pick your favourite. To compare two edits of the same photo, press Y in Develop.</p>
+        <p>flowstate doesn’t score sharpness, rank frames or mark the sharpest one.</p>
+        <p>You can <a href="/features/stacks/">stack a burst</a> and compare the shots to pick your favourite. To compare two finished edits of one photo, make a virtual copy with ⌘' and select both. Y in Develop shows the photo before and after your current edit.</p>
       </div>
     </section>
 
