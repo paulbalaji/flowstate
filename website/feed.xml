@@ -4,7 +4,7 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T16:36:00Z</updated>
+  <updated>2026-12-31T18:35:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
     <title>We thought we were missing five tests</title>
@@ -463,6 +463,22 @@
     <summary>The smallest thumbnail leaves 44 points under a photo. Five stars take all 44, so two marks had to move.</summary>
   </entry>
   <entry>
+    <title>The sky we burnt</title>
+    <link href="https://flowstate.rocks/blog/the-sky-we-burnt/"/>
+    <id>https://flowstate.rocks/blog/the-sky-we-burnt/</id>
+    <published>2026-12-28T08:38:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>At +2 in a gradient, 58.5% of the sky was white in 0.6.0, 34.7% in Lightroom Classic and 0.0% in 0.7.0.</summary>
+  </entry>
+  <entry>
+    <title>We sent Lightroom a black and white photo. It came back in colour</title>
+    <link href="https://flowstate.rocks/blog/black-and-white-came-back-in-colour/"/>
+    <id>https://flowstate.rocks/blog/black-and-white-came-back-in-colour/</id>
+    <published>2026-12-28T08:24:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>Our file said black and white in two places. We’d left out a flag inside the profile.</summary>
+  </entry>
+  <entry>
     <title>128 checks passed. Then we clicked for real</title>
     <link href="https://flowstate.rocks/blog/128-checks-passed-then-we-clicked/"/>
     <id>https://flowstate.rocks/blog/128-checks-passed-then-we-clicked/</id>
@@ -557,6 +573,14 @@
     <published>2026-12-27T16:55:34Z</published>
     <updated>2026-12-27T16:55:34Z</updated>
     <summary>Masks, Heal and Glow, and import for Lightroom Classic catalogues. Straighten buildings with Auto or your own guides, and check your crops before you update.</summary>
+  </entry>
+  <entry>
+    <title>Dehaze was stronger in a Lightroom mask</title>
+    <link href="https://flowstate.rocks/blog/dehaze-in-a-lightroom-mask/"/>
+    <id>https://flowstate.rocks/blog/dehaze-in-a-lightroom-mask/</id>
+    <published>2026-12-27T16:39:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>Dehaze +50 on the whole photo made 75.5% of the change we measured at +50 in a mask covering it all.</summary>
   </entry>
   <entry>
     <title>Film grain with a weave in it</title>
@@ -701,5 +725,13 @@
     <published>2026-12-26T21:50:00Z</published>
     <updated>2026-12-31T14:48:00Z</updated>
     <summary>We tried a rule for blown highlights again. Every new edge on the plate was grey 254 beside 255.</summary>
+  </entry>
+  <entry>
+    <title>Why we compare Lightroom with itself first</title>
+    <link href="https://flowstate.rocks/blog/lightroom-against-itself/"/>
+    <id>https://flowstate.rocks/blog/lightroom-against-itself/</id>
+    <published>2026-12-26T21:40:00Z</published>
+    <updated>2026-12-31T18:35:00Z</updated>
+    <summary>Two exports of one RAW looked identical. They differed in 171 pixels. Would we use either as a reference?</summary>
   </entry>
 </feed>

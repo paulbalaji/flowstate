@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" width="1200" height="800"><title>One photo of a mountain under a sky: its left half grey, its right half with a blue sky</title><rect x="0" y="-120" width="600" height="640" fill="#191919"/>
+
+<rect x="24" y="40" width="276" height="170" fill="#8f8f8f"/><rect x="300" y="40" width="276" height="170" fill="#5a7ca4"/>
+<rect x="24" y="210" width="552" height="150" fill="#333"/>
+<path d="M24 360L190 150L300 290L440 110L576 300V360z" fill="#555"/>
+</svg>

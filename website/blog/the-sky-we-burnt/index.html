@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="At +2 in a gradient, 58.5% of the sky was white in 0.6.0, 34.7% in Lightroom Classic and 0.0% in 0.7.0.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-28T08:38:00Z">
+  <meta property="article:modified_time" content="2026-12-31T18:35:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.7.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/the-sky-we-burnt/">
+  <meta property="og:title" content="The sky we burnt · flowstate">
+  <meta property="og:description" content="At +2 in a gradient, 58.5% of the sky was white in 0.6.0, 34.7% in Lightroom Classic and 0.0% in 0.7.0.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/the-sky-we-burnt/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The sky we burnt, Colour. At +2 in a gradient, 58.5% of the sky was white in 0.6.0, 34.7% in Lightroom Classic and 0.0% in 0.7.0. A sky of grey cloud bands, more than half of it burnt to a blank block">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="At +2 in a gradient, 58.5% of the sky was white in 0.6.0, 34.7% in Lightroom Classic and 0.0% in 0.7.0.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>The sky we burnt · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/the-sky-we-burnt/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-28T08:38:00Z">28 December 2026</time>, <a href="/blog/0-7-0/">0.7.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-counts-as-white">What counts as white?</a></li>
+            <li><a href="#where-the-extra-two-stops-went">Where the extra two stops went</a></li>
+            <li><a href="#what-if-the-mask-covers-the-whole-photo">What if the mask covers the whole photo?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>The sky we burnt</h1>
+        <p class="line">At +2 in a gradient, 58.5% of the sky was white in 0.6.0, 34.7% in Lightroom Classic and 0.0% in 0.7.0.</p>
+      </div>
+      <!-- story -->
+<p>We brightened the sky over this lake by two stops with a gradient. In flowstate 0.6.0 we lost the clouds across much of the sky. We counted 58.5% of it as white, against 34.7% in Lightroom Classic and 0.0% in 0.7.0.</p>
+<p>Why should it matter whether you move the Exposure slider on the whole photo or in a mask? On the whole photo we raised Exposure before we compressed the highlights. In the mask we did it afterwards.</p>
+<figure class="toggle">
+  <div><p>flowstate 0.6.0</p><img src="/blog/the-sky-we-burnt/lake-0-6-0.jpg" width="1344" height="896" alt="A lake at dusk under a sky that is mostly blank white, with a few hard-edged blue clouds"></div>
+  <div><p>Lightroom Classic</p><img src="/blog/the-sky-we-burnt/lake-lightroom.jpg" width="1344" height="896" alt="The same lake under a pale sky with soft bands of cloud, white towards the top"></div>
+  <div><p>flowstate 0.7.0</p><img src="/blog/the-sky-we-burnt/lake-0-7-0.jpg" width="1344" height="896" alt="The same lake under a pale blue sky with bands of cloud all the way up"></div>
+  <figcaption>One gradient, Exposure +2, at full strength above 45% of the height and gone by 75%. The colours differ because flowstate’s profile isn’t Adobe’s. <cite>Photo: ddddavid-he, CC0</cite></figcaption>
+</figure>
+
+<h2 id="what-counts-as-white">What counts as white?</h2>
+<p>We took the top 2,100 of the photo’s 4,640 rows, where the gradient is at or near full strength. We counted a pixel as white if red, green and blue all reached at least 254 out of 255. We also counted how often any one of them got that far.</p>
+<figure class="table">
+  <table>
+    <thead><tr><td></td><th>flowstate 0.6.0</th><th>Lightroom Classic</th><th>flowstate 0.7.0</th></tr></thead>
+    <tbody>
+      <tr><th>All three channels at white</th><td>58.5%</td><td>34.7%</td><td>0.0%</td></tr>
+      <tr><th>At least one channel at white</th><td>94.2%</td><td>61.0%</td><td>36.0%</td></tr>
+    </tbody>
+  </table>
+  <figcaption>Share of the upper 2,100 rows, from full-size 16-bit exports of 6,960 by 4,640 pixels. All three were exported on 31 December 2026, Lightroom’s from Classic 16.1, process version 15.4. The photo is 95A0801 from a <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">set of Canon EOS R6 Mark III samples</a> in the public domain.</figcaption>
+</figure>
+<p>Even in 0.7.0, 36.0% of those pixels still have at least one channel at the limit. The counts tell us how much white ended up in each export. They can’t tell us how much detail was in the RAW or how bright the sky ought to be.</p>
+<p>Switch between the pictures and you can see the bands of cloud that Lightroom and 0.7.0 kept and 0.6.0 lost.</p>
+
+<h2 id="where-the-extra-two-stops-went">Where the extra two stops went</h2>
+<p>A RAW can hold a wider range of brightness than the screen can show. We use a curve to fit the highlights into that range. If we brighten a cloud before the curve, the curve still has room to bring it back down.</p>
+<figure class="diagram">
+  <svg height="184" role="img" aria-label="In 0.6.0 the mask's Exposure came last, after the highlight curve. In 0.7.0 it is added to the Exposure for the whole photo, before the curve.">
+    <text class="head" x="0" y="16">0.6.0</text>
+    <rect class="box" x="0" y="28" width="47%" height="44"/><text x="2.5%" y="55">Exposure</text>
+    <rect class="box" x="0" y="80" width="47%" height="44"/><text x="2.5%" y="107">Highlight curve</text>
+    <rect class="box on" x="0" y="132" width="47%" height="44"/><text x="2.5%" y="159">Mask’s Exposure</text>
+    <text class="head" x="53%" y="16">0.7.0</text>
+    <rect class="box" x="53%" y="28" width="47%" height="44"/><text x="55.5%" y="55">Exposure</text>
+    <rect class="box on" x="53%" y="80" width="47%" height="44"/><text x="55.5%" y="107">Mask’s Exposure</text>
+    <rect class="box" x="53%" y="132" width="47%" height="44"/><text x="55.5%" y="159">Highlight curve</text>
+  </svg>
+  <figcaption>Where a mask’s Exposure acts on a RAW photo, from top to bottom. Other steps are left out.</figcaption>
+</figure>
+<p>With +2 in a mask we took the result of the curve and multiplied each channel by four. Anything above a quarter of white in linear light went past white. Where all three channels went over, every shade of cloud came out the same.</p>
+
+<h2 id="what-if-the-mask-covers-the-whole-photo">What if the mask covers the whole photo?</h2>
+<p>In 0.7.0 we add the mask’s stops to the photo’s Exposure at each pixel before we apply the curve to a RAW. If the mask covers every pixel at full strength, setting it to +2 should give us the same picture as setting Exposure to +2 on the whole photo.</p>
+<p>In our tests the two matched exactly on the CPU and to within one 16-bit step on the GPU.</p>
+<p>We still run the code below on the finished picture. For RAWs we have to skip Exposure here or we’d apply it twice.</p>
+<figure class="code" data-file="Zig/masks.zig" data-lines="385-388" data-commit="9466db9755dbbeba97338e5ad0ccaa790f37fc16" data-before="89e6cd258ca2fcc99e33ecb0df911af2950162c1">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/9466db9755dbbeba97338e5ad0ccaa790f37fc16/Zig/masks.zig#L385-L388">Zig/masks.zig</a> <span>Lines 385 to 388</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">pub</span> <span class="k">fn</span> <span class="f">gains</span>(<wbr>self: <span class="t">Frame</span>, pic: <b>*d.<span class="t">Picture</span>,</b> first: <span class="t">usize</span>, end: <span class="t">usize</span>) <span class="t">void</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> wb = self<wbr>.has(<span class="s"><wbr>"temperature"</span>) <span class="k">or</span> self<wbr>.has(<span class="s"><wbr>"tint"</span>);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> <b>(pic.rows(first, end),</b> first * pic<wbr>.width..) <b>|*rgb,</b> i| {
+</span><span class="l" style="--in:8"><del><span class="in">        </span><span class="k">const</span> ev = <b class="w">clamp(<wbr>self<wbr>.delta(<span class="s"><wbr>"exposure"</span>, i),</b> <b>-<span class="n">10</span>,</b> <span class="n">10</span>);</del>
+</span><span class="l" style="--in:8"><ins><span class="in">        </span><span class="k">const</span> ev = <span class="k">if</span> <b>(pic.camera == <span class="k">null</span>)</b> self<wbr>.exposure(<wbr>i) <span class="k">else</span> <span class="n">0</span>;</ins></span></code></pre>
+<figcaption>A picture with a camera behind it is a RAW photo. A JPEG or a TIFF has none, so its mask still brightens the finished picture.</figcaption>
+</figure>
+<p>If you’ve saved a mask that changes Exposure on a RAW, your edit can look different after the update. Check bright windows as well as skies. 0.7.0 draws those previews again and lists the photos under <strong>After update</strong>.</p>
+<p>Lightroom’s sky looks brighter and goes white at the top. Ours has next to no white and looks flatter. We haven’t tested which you’d prefer.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/black-and-white-came-back-in-colour/" rel="prev"><span>Previous</span> <strong>We sent Lightroom a black and white photo. It came back in colour</strong></a>
+      <a class="next" href="/blog/five-stars-a-flag-and-a-number/" rel="next"><span>Next</span> <strong>Five stars, a flag and a number walk into a filmstrip</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>
