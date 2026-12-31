@@ -300,7 +300,7 @@ This isn’t in a release yet. Select 2 to 32 overlapping RAWs from one camera a
 
 The panorama is one DNG next to the first photo, named after it with `-Panorama`, and joins the same project. White balance and highlights stay adjustable as in any RAW. It starts without the edits of its photos, but photos you turned by 90° say which way is up. It keeps the capture time of the first photo, and of the camera settings only those that all its photos share. The originals don’t change. Undo never deletes the file.
 
-If a photo doesn’t fit the others, or the result would be too large for this Mac, flowstate names the reason before it merges anything. Every photo needs something in its overlap to match, so a photo of nothing but clear sky can’t join. JPEGs and ProRAW photos can’t be joined, and panoramas in the selection stay out. Turn the camera without moving it: branches, railings and other things close by can break where two photos meet if you stepped to the side. Hold it level too, or a long horizon can keep a slight bow.
+If a photo doesn’t fit the others, or the result would be too large for this Mac, flowstate names the reason before it merges anything. Every photo needs something in its overlap to match, so a photo of nothing but clear sky can’t join. JPEGs and ProRAW photos can’t be joined, and panoramas in the selection stay out. Turn the camera without moving it: branches, railings and other things close by can break where two photos meet if you stepped to the side. Hold it level too, or a long horizon can bow.
 
 ### Find the edit behind an export
 
