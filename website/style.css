@@ -484,7 +484,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
    words. Its heading stands in the first column. */
 @media (min-width: 62.51rem) {
   main > figure:not(.row) { padding-left: calc(var(--side) + var(--col)) }
-  body:not(.release) :is(main > figure, .beside > picture) img { max-height: 70svh; object-fit: contain; object-position: 0 0 }
+  body:not(.release) :is(main > figure, .beside > picture) img { max-height: 75svh; object-fit: contain; object-position: 0 0 }
   .app { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); column-gap: var(--gutter); align-items: start }
   .app > * { grid-column: 2 }
   .app > h2 { grid-area: 1 / 1 / span 9; margin-top: calc((1cap - 1lh) / 2) }
