@@ -61,7 +61,7 @@
       </div>
       <!-- story -->
 <p>We gave our colour noise test the clean picture it was supposed to reward. It failed. We changed the noise, gave it exactly the same clean picture and it passed.</p>
-<p>At ISO 6400, three stops underexposed, we got 1.86, 1.87, 2.06 and 1.95. The limit is 2. On 31 December we made the chart and ran those numbers for this post because we’d shipped the colour noise filter in 0.6.0 knowing it failed that test. At the time we wrote down that the rule was wrong.</p>
+<p>At ISO 6400, three stops underexposed, we got 1.86, 1.87, 2.06 and 1.95. The limit is 2. We made the chart and ran those numbers for this post on 31 December, because we’d shipped the colour noise filter in 0.6.0 knowing it failed that test. At the time we wrote down that the rule was wrong.</p>
 
 <h2 id="how-much-should-the-colour-of-a-tile-change">How much should the colour of a tile change?</h2>
 <p>Suppose a filter gets rid of colour noise by pulling everything towards grey. You’ve lost some real colour too. As we read it, that’s what one of our 18 rules was meant to catch.</p>
@@ -73,8 +73,8 @@
 <p>The matrix on its own is linear. The clipping and the curve aren’t. Clip a negative value and you can only raise it. Where the curve bends upwards in the shadows, a pixel that noise pushed up gains more than one pushed down loses. And if that happens more in blue than in green the average changes colour.</p>
 <p>Remove the noise before those steps and you can get closer to the original colour while moving further from the picture we score against.</p>
 <figure>
-<img data-card="50% 75% 1.6" src="/blog/the-rule-that-was-wrong/true-noisy-average.png" width="1392" height="400" alt="Three dark patches in two rows. Each shows a flat colour, the same patch covered in coloured noise, and the flat average of that noise, which is visibly more purple in the lower row">
-<figcaption>Three patches of the chart, three stops under. In each group: the true colour, the noisy tile, and the average of the noisy tile. Above at ISO 6400, below at ISO 25,600, where the average has turned purple.</figcaption>
+<img data-card="50% 75% 1.6" src="/blog/the-rule-that-was-wrong/true-noisy-average.png" width="1392" height="400" alt="Three patches in two rows. Each shows a flat colour, the same patch covered in coloured noise, and the flat average of that noise, which is visibly more purple in the lower row">
+<figcaption>Three patches of the chart, three stops under. In each group: the true colour, the noisy tile, and the average of the noisy tile. Above at ISO 6400, below at ISO 25600, where the average has turned purple. Everything is shown two and a half times lighter than it came out, so the brightest specks of noise clip.</figcaption>
 </figure>
 
 <h2 id="what-would-a-perfect-filter-score">What would a perfect filter score?</h2>
@@ -82,7 +82,7 @@
 <p>We can now develop the same chart without adding any noise. That’s our perfect filter.</p>
 <figure class="own" id="rolls">
 <style>
-#rolls canvas { display: block; width: 100%; max-width: 576px; height: auto; image-rendering: pixelated }
+#rolls canvas { display: block; width: 100%; height: auto; image-rendering: pixelated }
 #rolls fieldset { min-width: 0; margin: .5rem 0 0; padding: 0; border: 0 }
 #rolls label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.25rem; color: var(--bright) }
 #rolls button { min-width: 8rem }
@@ -94,8 +94,8 @@
 <fieldset aria-label="ISO" hidden>
 <label><input type="radio" name="rolls-iso" value="1600"> ISO 1600</label>
 <label><input type="radio" name="rolls-iso" value="6400" checked> 6400</label>
-<label><input type="radio" name="rolls-iso" value="25600"> 25,600</label>
-<label><input type="radio" name="rolls-iso" value="51200"> 51,200</label>
+<label><input type="radio" name="rolls-iso" value="25600"> 25600</label>
+<label><input type="radio" name="rolls-iso" value="51200"> 51200</label>
 </fieldset>
 <fieldset aria-label="Light" hidden>
 <label><input type="radio" name="rolls-light" value="0"> Full light</label>
@@ -103,8 +103,8 @@
 <label><input type="radio" name="rolls-light" value="-3" checked> 3 stops under</label>
 </fieldset>
 <button type="button" id="rolls-roll" hidden>Roll new noise</button>
-<p data-longest="ISO 51,200, 3 stops under: the perfect filter scores 16.26 and fails. With noise that averages to zero in every tile: 14.49. Passed 0 of 10 rolls at this setting." id="rolls-say" role="status">ISO 6400, three stops under, four rolls of ours: the perfect filter scores 1.86, 1.87, 2.06 and 1.95. The limit is 2.</p>
-<figcaption>The chart, the sensor and the rule, computed in your browser. <span class="play">Choose ISO and light, then roll new noise a few times.</span> Each roll photographs the chart again and scores the perfect filter. The second number is the same roll with the noise adjusted so that it averages to exactly zero in every tile and channel. Here we compare the score with the limit after rounding to two decimal places.</figcaption>
+<p data-longest="ISO 51200, 3 stops under: the perfect filter scores 16.26 and fails. With noise that averages to zero in every tile: 14.49. Passed 0 of 10 rolls at this setting." id="rolls-say" role="status">ISO 6400, three stops under, four rolls of ours: the perfect filter scores 1.86, 1.87, 2.06 and 1.95. The limit is 2.</p>
+<figcaption>The chart, the sensor and the rule, computed in your browser. <span class="play">Choose ISO and light, then roll new noise a few times.</span> Each roll photographs the chart again and scores the perfect filter. The first roll is one we picked because it fails. In each patch the left half is the true colour and the right half the average of its noisy tile. We show both lighter by as many stops as the chart is underexposed, or you couldn’t see them. The second number is the same roll with the noise adjusted so that it averages to exactly zero in every tile and channel. Here we compare the score with the limit after rounding to two decimal places.</figcaption>
 <script>
 {
   const tile = 32, patches = 144, pixels = tile * tile
@@ -189,17 +189,17 @@
   }
   const figure = document.getElementById('rolls'), canvas = document.getElementById('rolls-chart'), say = document.getElementById('rolls-say')
   const choice = name => +figure.querySelector('[name=rolls-' + name + ']:checked').value
-  let seed = Date.now() | 0, tally = { key: '', rolls: 0, passed: 0 }
+  let seed = 8, tally = { key: '', rolls: 0, passed: 0 }
   const next = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
   const encode = value => Math.round(255 * (value <= .0031308 ? 12.92 * value : 1.055 * Math.min(1, value) ** (1 / 2.4) - .055))
   // Each colour of the chart: its true colour on the left, the average of its noisy tile on the right.
-  const show = (clean, noisy) => {
+  const show = (clean, noisy, lift) => {
     const picture = canvas.getContext('2d').createImageData(288, 48)
     for (let p = 0; p < 36; p++) {
       const mean = [0, 0, 0]
       for (let i = 0; i < pixels; i++) for (let c = 0; c < 3; c++) mean[c] += noisy[(p * 4 * pixels + i) * 3 + c] / pixels
       const truth = [0, 1, 2].map(c => clean[p * 4 * pixels * 3 + c])
-      for (let y = 0; y < 16; y++) for (let x = 0; x < 24; x++) picture.data.set([...(x < 12 ? truth : mean).map(encode), 255], ((Math.floor(p / 12) * 16 + y) * 288 + p % 12 * 24 + x) * 4)
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 24; x++) picture.data.set([...(x < 12 ? truth : mean).map(value => encode(value * lift)), 255], ((Math.floor(p / 12) * 16 + y) * 288 + p % 12 * 24 + x) * 4)
     }
     canvas.getContext('2d').putImageData(picture, 0, 0)
   }
@@ -208,8 +208,8 @@
     if (tally.key !== key) tally = { key, rolls: 0, passed: 0 }
     const camera = chart(light), raw = shoot(camera, iso, next), flat = shoot(camera, iso, null), clean = develop(flat), noisy = develop(raw)
     const score = rule(noisy, clean), levelled = rule(develop(level(raw, flat)), clean)
-    show(clean, noisy)
-    const where = 'ISO ' + (iso < 10000 ? iso : iso.toLocaleString('en-GB')) + ', ' + (light ? -light + ' stops under' : 'full light')
+    show(clean, noisy, 2 ** -light)
+    const where = 'ISO ' + iso + ', ' + (light ? -light + ' stops under' : 'full light')
     if (Number.isNaN(score)) { say.textContent = where + ': fewer than 20 tiles qualify, so the rule gives no score.'; return }
     const passes = +score.toFixed(2) <= 2
     tally.rolls++; tally.passed += passes
@@ -218,6 +218,7 @@
   document.getElementById('rolls-roll').addEventListener('click', roll)
   for (const hidden of figure.querySelectorAll('[hidden]')) hidden.hidden = false
   roll()
+  seed = Date.now() | 0
 }
 </script>
 </figure>
@@ -227,25 +228,26 @@
 <tbody>
 <tr><th>ISO 1600</th><td>0.24 to 0.27</td><td>0.50 to 0.54</td><td>0.51 to 0.70</td></tr>
 <tr><th>ISO 6400</th><td>0.57 to 0.64</td><td>1.21 to 1.42</td><td>1.86 to 2.06</td></tr>
-<tr><th>ISO 25,600</th><td>1.84 to 2.16</td><td>4.35 to 5.56</td><td>7.66 to 9.51</td></tr>
+<tr><th>ISO 25600</th><td>1.84 to 2.16</td><td>4.35 to 5.56</td><td>7.66 to 9.51</td></tr>
 </tbody>
 </table>
 <figcaption>What the rule gives a perfect filter, lowest and highest of four runs with different noise. The limit is 2.</figcaption>
 </figure>
-<p>At ISO 1600 it passes comfortably. In two cells the answer depends on which draw of noise we got. At ISO 25,600, two and three stops under, it failed all four times.</p>
+<p>At ISO 1600 it passes comfortably. In two cells the answer depends on which draw of noise we got. At ISO 25600, two and three stops under, it failed all four times.</p>
 
 <h2 id="would-a-bigger-tile-fix-it">Would a bigger tile fix it?</h2>
 <p>Even before we clip anything, a finite set of random samples won’t average to exactly zero. How much of the shift could we get rid of by taking that chance out?</p>
 <p>We took the same noise and centred it on zero in each tile and each raw channel. At ISO 6400, three stops under, the four scores now ranged from 1.39 to 1.56. Before that we’d had 1.86 to 2.06. About three quarters of the shift survived. With tiles 256 pixels across and sixteen times as many samples the perfect filter still scored 1.30 to 1.47.</p>
-<p>We’d put the cut at black first on our list of causes. Even at ISO 25,600, three stops under, taking that cut out only moved the range from 7.7 to 9.5 down to 7.3 to 8.6.</p>
-<aside>
-<p><strong>Since then</strong> We wrote the chart out as RAW files and developed them in flowstate 0.15.0 with colour noise reduction on and off, four draws of noise each. At ISO 6400, three stops under, our filter scored 1.77 to 2.01. Against the known colours the error was 0.69 to 0.86 with the filter and 1.59 to 1.65 without it.</p>
-<p>At ISO 25,600, again three stops under, the rule gave us 6.5 to 6.6. Against the known colours we got an error of 1.2 to 1.7 with the filter and 5.8 to 6.5 without it.</p>
-</aside>
+<p>We’d put the cut at black first on our list of causes. Even at ISO 25600, three stops under, taking that cut out only moved the range from 7.7 to 9.5 down to 7.3 to 8.6.</p>
 
 <h2 id="why-not-raise-the-limit">Why not raise the limit?</h2>
 <p>We’d still be marking the filter down for getting closer to the right colour.</p>
 <p>For a chart we can compare with the colours we put there. For a real photo we proposed comparing with the raw samples. They still include values below black and we haven’t bent them through the tone curve yet.</p>
+
+<aside>
+<p><strong>Since then</strong> We wrote the chart out as RAW files and developed them in flowstate 0.15.0 with colour noise reduction on and off, four draws of noise each. At ISO 6400, three stops under, our filter scored 1.77 to 2.01. Against the known colours the error was 0.69 to 0.86 with the filter and 1.59 to 1.65 without it.</p>
+<p>At ISO 25600, again three stops under, the rule gave us 6.5 to 6.6. Against the known colours we got an error of 1.2 to 1.7 with the filter and 5.8 to 6.5 without it.</p>
+</aside>
       <!-- /story -->
       </article>
     </div>

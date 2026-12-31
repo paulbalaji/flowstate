@@ -49,6 +49,8 @@
             <li><a href="#what-did-those-sliders-have-in-common">What did those sliders have in common?</a></li>
             <li><a href="#how-much-slower-is-the-old-version-than-itself">How much slower is the old version than itself?</a></li>
             <li><a href="#what-about-heal-threshold">What about Heal Threshold?</a></li>
+            <li><a href="#were-the-slow-presses-doing-more-work">Were the slow presses doing more work?</a></li>
+            <li><a href="#could-we-slow-a-release-down-by-renaming-the-test">Could we slow a release down by renaming the test?</a></li>
           </ol>
         </nav>
       </div>
@@ -60,10 +62,10 @@
       <!-- story -->
 <p>We held a release because 102 of 580 slider comparisons came out too slow. About seventy minutes later we got zero. We’d changed the way we timed the sliders. We’d also changed the build.</p>
 <h2 id="what-did-those-sliders-have-in-common">What did those sliders have in common?</h2>
-<p>We tried each of the 145 sliders in Develop on two RAWs, a <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Leica Q3 at ISO 100,000</a> and a <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Canon EOS R6 Mark III at ISO 12,800</a>. We ran both the 8&nbsp;GB and 48&nbsp;GB memory limits on the same Mac. We timed 20 changes after the first one, from the edit to a finished draw at Fit where there was one. Brush Size, Feather and Flow affect the next stroke. We flagged it if the 95th percentile rose by more than 5% and more than 1&nbsp;ms.</p>
+<p>We tried each of the 145 sliders in Develop on two RAWs, a <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Leica Q3 at ISO 100000</a> and a <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Canon EOS R6 Mark III at ISO 12800</a>. We ran both the 8&nbsp;GB and 48&nbsp;GB memory limits on the same Mac. We timed 20 changes after the first one, from the edit to a finished draw at Fit where there was one. Brush Size, Feather and Flow affect the next stroke. We flagged it if the 95th percentile rose by more than 5% and more than 1&nbsp;ms.</p>
 <figure class="table">
   <table>
-    <thead><tr><td></td><th>8&nbsp;GB limits</th><th>48&nbsp;GB</th></tr></thead>
+    <thead><tr><td></td><th>8&nbsp;GB limits</th><th>48&nbsp;GB limits</th></tr></thead>
     <tbody>
       <tr><th>EOS R6 Mark III, of 145</th><td>35</td><td>60</td></tr>
       <tr><th>Q3, of 145</th><td>1</td><td>6</td></tr>
@@ -93,10 +95,11 @@
 <p>We can’t put all 102 down to load. Four commits landed between sweeps, covering a project move, documentation and the colour of flags in Grid. We couldn’t see a change to the slider code in them, but we don’t have a quiet rerun of the original comparison on the original builds.</p>
 <p>For Heal Threshold we’d compared different frames. The first sweep ran it after Colour Noise, which can evict the open frame under the 8&nbsp;GB limits. The second ran it before. We’d avoided the sequence we needed to test.</p>
 <p>So we dragged Colour Noise, opened Heal and dragged Threshold on both versions. The median first step took 20.55&nbsp;ms on 0.8.1 and 20.24 on the candidate. The medians for the next steps were 20.47 and 20.42. Neither reopened the RAW.</p>
-<aside>
-<p><strong>Since then, 29 December.</strong> A change that made releasing a slider cheaper made the next arrow key slower. Of 160 presses, the number taking at least 35&nbsp;ms of main thread processor time went from 14 to 49. The 95th percentile rose from 36.1 to 48.3&nbsp;ms.</p>
+<h2 id="were-the-slow-presses-doing-more-work">Were the slow presses doing more work?</h2>
+<p>The next day, 29 December, a change that made releasing a slider cheaper made the next arrow key slower. Of 160 presses, the number taking at least 35&nbsp;ms of main thread processor time went from 14 to 49. The 95th percentile rose from 36.1 to 48.3&nbsp;ms.</p>
 <p>Were we doing more work? The 17 slowest presses ran a median of 264 million instructions against 263 million for the 111 under 35&nbsp;ms. They got through 2.47 billion cycles per second of processor time against 3.87, with 88% of instructions on performance cores against 100%. We don’t know why. <a href="https://github.com/paulbalaji/flowstate/commit/df8bb913a706ae43e085370d02a5edebbda6fe9b">Skipping a panel rebuild on each arrow</a> and two other changes took us from 263 to 136 million instructions per press and cut the long waits.</p>
-<p><strong>Since then, 30 December, while testing 0.12.0.</strong> We got 237&nbsp;ms from an Exposure edit to the settled picture after a merge against 124 on its parent. Both used the same compiled engine. We’d changed how the test named itself.</p>
+<h2 id="could-we-slow-a-release-down-by-renaming-the-test">Could we slow a release down by renaming the test?</h2>
+<p>On 30 December, while testing 0.12.0, we got 237&nbsp;ms from an Exposure edit to the settled picture after a merge against 124 on its parent. Both used the same compiled engine. We’d changed how the test named itself.</p>
 <figure class="code" data-language="swift" data-file="Sources/Flowstate/App.swift" data-lines="29-36" data-commit="c28bc2525aeb65a528a9fed6860f54b6c7c3067f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c28bc2525aeb65a528a9fed6860f54b6c7c3067f/Sources/Flowstate/App.swift#L29-L36">Sources/Flowstate/App.swift</a> <span>Lines 29 to 36</span></p><!-- /drawn -->
 <pre><code><span class="l"><mark><span class="k">func</span> <b><span class="f">checkIdentifier</span>(_ pid: pid_t)</b> <b>-&gt;</b> <span class="t">String</span> <b>{ checkPrefix + <span class="t">String</span>(pid) }</b></mark>
@@ -109,7 +112,7 @@
 </span><span class="l" style="--in:4"><b><span class="in">    </span>(</b><wbr>CFBundleGetInfoDictionary(<wbr>bundle) <span class="k">as</span> <span class="t">NSDictionary</span> <span class="k">as</span>? <span class="t">NSMutableDictionary</span>)?[<span class="s"><wbr>"CFBundleIdentifier"</span>] = name</span></code></pre>
 <figcaption>Every test process calls itself something new, so that its settings can’t touch yours.</figcaption>
 </figure>
-<p>With a new name macOS took 85 and 30&nbsp;ms to build two graphics programs. With a familiar name it took 0.2 and 0.2. Could we slow down a release just by renaming the test?</p>
+<p>With a new name macOS took 85 and 30&nbsp;ms to build two graphics programs. With a familiar name it took 0.2 and 0.2.</p>
 <p>We tried 0.11.2. Under a known name the median of five runs was 165&nbsp;ms from mouse-up to the next picture. Under a new name we got 281 and 283&nbsp;ms. We haven’t checked where macOS keeps the compiled programs. Timing runs now share a name within each comparison and we warm up each version first.</p>
 <figure class="bars" data-unit="ms" data-red="no" data-change="no" data-card>
       <!-- drawn --><div class="times" style="--version: 5.75rem; --label: 4rem" aria-hidden="true">
@@ -128,8 +131,7 @@
   </table>
   <figcaption>Mouse-up to the next picture after an Exposure drag on a 60 megapixel RAW. Median of five runs and the middle of two.</figcaption>
 </figure>
-<p>That stopwatch wasn’t all wrong either. With the name held still, one of the candidate’s five runs took 433&nbsp;ms, and the same search found a real pause in the app, <a href="https://github.com/paulbalaji/flowstate/commit/835225ef2ea9bf751b8303c1a958015f267811fc">fixed that evening</a>. We haven’t shown that the 433 was that pause.</p>
-</aside>
+<p>That timing wasn’t all wrong either. With the name held still, one of the candidate’s five runs took 433&nbsp;ms, and the same search found a real pause in the app, <a href="https://github.com/paulbalaji/flowstate/commit/835225ef2ea9bf751b8303c1a958015f267811fc">fixed that evening</a>. We haven’t shown that the 433 was that pause.</p>
       <!-- /story -->
       </article>
     </div>

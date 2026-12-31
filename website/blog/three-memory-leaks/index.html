@@ -59,8 +59,8 @@
         <p class="line">We cut resident memory by half and raised the app’s physical footprint by 120 MB. We reverted the fix.</p>
       </div>
       <!-- story -->
-<p>On 31 December we got flowstate’s resident size down from 6.1&nbsp;GB to 2.9&nbsp;GB while panning across a mask. Less than an hour later we took the fix out. The app’s physical footprint had gone up by 120&nbsp;MB.</p>
-<p>That was our third suspected leak in four days. With the first one we could count the projects we’d left open. With the second we could name the objects that kept accumulating and still couldn’t account for most of the memory. With the third we had to ask how much memory the rest of the Mac got back.</p>
+<p>We got flowstate’s resident size down from 6.1&nbsp;GB to 2.9&nbsp;GB while panning across a mask. Less than an hour later we took the fix out. The app’s physical footprint had gone up by 120&nbsp;MB.</p>
+<p>That was 31 December and our third suspected leak in four days. With the first one we could count the projects we’d left open. With the second we could name the objects that kept accumulating and still couldn’t account for most of the memory. With the third we had to ask how much memory the rest of the Mac got back.</p>
 <h2 id="did-the-app-keep-the-projects-too">Did the app keep the projects too?</h2>
 <p>Three days earlier a check on macOS 15 in CI had gone from 15 seconds a round to 75. It opened several projects on each pass through the same process. On our Mac running macOS 27.3.1 we couldn’t reproduce the slowdown in 30 rounds, but we’d kept weak references to the projects so we could count how many were still alive.</p>
 <figure class="lines" data-unit="" data-x="Rounds, or switches in the app">

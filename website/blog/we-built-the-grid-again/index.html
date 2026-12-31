@@ -50,7 +50,6 @@
             <li><a href="#what-if-we-remove-grid-altogether">What if we remove Grid altogether?</a></li>
             <li><a href="#what-did-we-actually-replace">What did we actually replace?</a></li>
             <li><a href="#was-appkit-faster">Was AppKit faster?</a></li>
-            <li><a href="#what-else-reads-the-current-photo">What else reads the current photo?</a></li>
             <li><a href="#was-8-3-ms-worth-chasing">Was 8.3 ms worth chasing?</a></li>
             <li><a href="#what-we-dont-know">What we don’t know</a></li>
           </ol>
@@ -62,7 +61,7 @@
         <p class="line">An AppKit grid was 1.24 ms faster per arrow key. The SwiftUI one varied by 3.72 ms between its own runs.</p>
       </div>
       <!-- story -->
-<p>We took Grid out of flowstate and an arrow key still cost 6.51 of the original 9.59&nbsp;ms. We went ahead and built an AppKit replacement anyway. In five runs it took the median from 13.62 to 12.38&nbsp;ms, well inside SwiftUI’s range of 10.41 to 14.13&nbsp;ms. We kept SwiftUI.</p>
+<p>We took Grid out of flowstate and an arrow key still cost 6.51 of the original 9.59&nbsp;ms. We went ahead and built an AppKit replacement anyway. In five runs in a later, busier session it took the median from 13.62 to 12.38&nbsp;ms, well inside SwiftUI’s range of 10.41 to 14.13&nbsp;ms. We kept SwiftUI.</p>
 <p>We wanted to hold down an arrow key in a project of 50,000 photos and move one photo per frame on a 120&nbsp;Hz display. That gives us 8.3&nbsp;ms. On a quiet Mac we were taking about 9.5&nbsp;ms. How much could we save by replacing SwiftUI’s lazy stack?</p>
 <h2 id="how-grid-draws">How Grid draws</h2>
 <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="884-889" data-commit="f0154b6dfd365863b75f9110586a2d7e2f2bc673">
@@ -72,12 +71,13 @@
 </span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> start = row * grid<wbr>.columns
 </span><span class="l" style="--in:8"><span class="in">        </span><span class="t">HStack</span>(<wbr>spacing: grid<wbr>.gap) {
 </span><span class="l" style="--in:12"><span class="in">            </span><b><i>//</i></b><i> Reuse the cells when filtering. Each thumbnail keys its work by photo.</i>
-</span><span class="l" style="--in:12"><b><span class="in">            </span><span class="t">F</span></b><span class="t">orEach</span>(<wbr>start..&lt;min(<wbr>start + grid<wbr>.columns, items<wbr>.count), id: <b>\.self)</b> { index <span class="k">in</span></span></code></pre>
+</span><span class="l" style="--in:12"><b><span class="in">            </span><span class="t">F</span></b><span class="t">orEach</span>(<wbr>start..&lt;min(<wbr>start + grid<wbr>.columns, items<wbr>.count), id: <b>\.self)</b> { index <span class="k">in</span>
+</span><span class="l" style="--in:16"><span class="in">                </span>…</span></code></pre>
 <figcaption>The grid at the commit we measured. A lazy stack of rows, each row an <code>HStack</code> of tiles, identified by row and column number and not by photo.</figcaption>
 </figure>
 <p>We compute the columns ourselves and give SwiftUI rows. Rows and cells are identified by position, so a filter that changes which photo sits at position 40 reuses the cell, and finding a distant row doesn’t mean asking every photo before it who it is. An arrow key changes the current photo. SwiftUI then updates its view graph, lays out, and a <code>ScrollViewReader</code> scrolls the new row into view.</p>
 <h2 id="what-if-we-remove-grid-altogether">What if we remove Grid altogether?</h2>
-<p>All of this is measured without a person or a screen. A test program opens the real workspace in an offscreen window of 1,320 by 830 points on a synthetic project of 50,000 references to one JPEG, and sends <code>keyDown</code> events through <code>NSApp.sendEvent</code>: one press and 39 repeats. After each it forces layout, display and a Core Animation flush, then checks that the right photo is current. We didn’t wait for presentation. One Mac, an M5 Pro with 48&nbsp;GiB. The log doesn’t give the macOS version.</p>
+<p>All of this is measured without a person or a screen. A test program opens the real workspace in an offscreen window of 1,320 by 830 points on a synthetic project of 50,000 references to one JPEG, and sends <code>keyDown</code> events through <code>NSApp.sendEvent</code>: one press and 39 repeats. After each it forces layout, display and a Core Animation flush, then checks that the right photo is current. We didn’t wait for presentation. One Mac, an M5 Pro with 48&nbsp;GB. The log doesn’t give the macOS version.</p>
 <figure class="table">
   <table>
     <thead><tr><td></td><th>ms per key</th></tr></thead>
@@ -181,7 +181,6 @@
 </figure>
 <p>The first layout was 15&nbsp;ms slower in the median, with overlapping ranges (173 to 214&nbsp;ms against 199 to 261), and memory went up by 8&nbsp;MB. We didn’t measure scrolling in the prototype at all. The SwiftUI grid had been timed at 11.67&nbsp;ms per 520-point step earlier that morning, and the prototype would have needed more than a scroll callback before that comparison was fair.</p>
 <p>The fourth row of the drawing is a check on the session and not on the grid. Loupe has no grid, only a photo and the filmstrip, and it took 9.29&nbsp;ms per key here against 7.84&nbsp;ms on a quieter Mac earlier that morning. So even our control ran slower, and nothing in it says how far the AppKit grid would be from 8.3&nbsp;ms on a quiet one. We didn’t run that.</p>
-<h2 id="what-else-reads-the-current-photo">What else reads the current photo?</h2>
 <p>Three hundred sampled keypresses pointed at SwiftUI graph updates and list layout. We’d read that as evidence against the lazy stack. But look at who reads the current photo in <code>App.swift</code>. The toolbar buttons need it, as does every tile in Grid and the filmstrip. The filmstrip scrolls too. We think that helps explain the 6.51&nbsp;ms with Grid removed. We only measured the total. The prototype kept those readers and still rebuilt two SwiftUI tiles inside their hosting views on each key.</p>
 <p>An hour earlier we’d tried a smaller change. Give each SwiftUI cell its own <code>selected</code> and <code>current</code> flags so only two cells need updating. Grid went from 10.38 to 10.02&nbsp;ms, inside the spread. In this comparison it’s the second row, 13.91 against 13.62.</p>
 <p>And a finished AppKit grid was far away. The prototype adds and removes cells on scroll. We still needed to handle reuse when filtering, resizing or opening a stack, restore the scroll position and check how VoiceOver would reach cells off screen. Drag, context menus, stacks and marks ride along in the hosted tiles, and none of them was checked.</p>

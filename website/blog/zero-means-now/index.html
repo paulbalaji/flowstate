@@ -87,7 +87,7 @@
 <figure class="code" data-file="Sources/Flowstate/OrientationReader.swift" data-lines="10-10" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Flowstate/OrientationReader.swift#L10">Sources/Flowstate/OrientationReader.swift</a> <span>Line 10</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">private</span> <span class="k">let</span> answers = <span class="t">OSAllocatedUnfairLock</span>(<wbr>initialState: (<wbr>ready: [<span class="t"><wbr>Photo</span>](), sent: <mark><b class="w"><span class="t">DispatchTime</span>(<wbr>uptimeNanoseconds: <span class="n">0</span>)</b></mark><b class="w">))</b></span></code></pre>
-<figcaption>0.9.0</figcaption>
+<figcaption>0.9.0. The first value of <code>sent</code>.</figcaption>
 </figure>
 
 <h2 id="why-zero-is-now">Why zero is now</h2>
@@ -116,10 +116,10 @@
 <text x="86.471%" y="42" text-anchor="middle">250&nbsp;ms</text>
 <text class="head" x="0" y="88" dx="10">sent: 1</text>
 <line class="wire" x1="26.471%" y1="84" x2="97.059%" y2="84"/>
-<svg x="30.588%" overflow="visible"><path class="tip on" d="M0 84L-10 78L-10 90z"/></svg>
+<svg x="30.588%" overflow="visible"><path class="tip" d="M0 84L-10 78L-10 90z"/></svg>
 <text x="27.647%" y="108">at once</text>
 </svg>
-<figcaption>The deadline we set for the first answer, counted from the moment it’s ready.</figcaption>
+<figcaption>The deadline we set for the first answer, counted from the moment it’s ready. Red is the wait we didn’t mean to add.</figcaption>
 </figure>
 
 <h2 id="why-does-one-nanosecond-work">Why does one nanosecond work?</h2>

@@ -83,17 +83,17 @@
     <text x="58.824%" y="36" text-anchor="middle">press</text>
     <line class="wire" x1="0" y1="60" x2="100%" y2="60"/>
     <line class="wire" x1="0" y1="48" x2="0" y2="72"/><line class="wire" x1="7.059%" y1="48" x2="7.059%" y2="72"/>
-    <line class="wire on" x1="58.824%" y1="48" x2="58.824%" y2="124"/><line class="wire on" x1="87.941%" y1="48" x2="87.941%" y2="178"/>
+    <line class="wire" x1="58.824%" y1="48" x2="58.824%" y2="124"/><line class="wire on" x1="87.941%" y1="48" x2="87.941%" y2="178"/>
     <text x="8.824%" y="92">release</text>
     <text class="dim" x="8.824%" y="110">2.1 ms</text>
     <text x="85.882%" y="92" text-anchor="end">release</text>
     <text class="dim" x="85.882%" y="110" text-anchor="end">27.2 ms</text>
-    <rect class="box on" x="38.235%" y="124" width="41.176%" height="40"/>
+    <rect class="box" x="38.235%" y="124" width="41.176%" height="40"/>
     <text class="head" x="58.824%" y="149" text-anchor="middle">Our bar: zoom</text>
     <rect class="box on" x="58.529%" y="178" width="41.471%" height="40"/>
     <text class="head" x="79.118%" y="203" text-anchor="middle">AppKit: zoom</text>
   </svg>
-  <figcaption>One double-click on macOS 26.7.3, to scale. The check lets go 9&nbsp;ms after the second press. That’s when AppKit asks for the second zoom.</figcaption>
+  <figcaption>One double-click on macOS 26.7.3, to scale. The check lets go 9&nbsp;ms after the second press. That’s when AppKit asks for the second zoom, in red.</figcaption>
 </figure>
 <h2 id="why-were-we-handling-the-double-click-at-all">Why were we handling the double-click at all?</h2>
 <p>Since 0.9.0 the project, the four views and the window buttons have shared one row. SwiftUI fills the title bar. You still need to be able to drag the window by the empty space and double-click it to do whatever you picked in System Settings. We put a view there to do both. Have a look at the comment we took out.</p>
@@ -141,10 +141,10 @@
 <p>That left us with a way to check the fix without having to guess when AppKit would decide to rebuild the bar.</p>
 <figure class="table words">
   <table>
-    <thead><tr><th>macOS</th><th>Version</th><th>After a rebuild</th><th>Without</th></tr></thead>
+    <thead><tr><th>macOS</th><th>Version</th><th>Asked twice, after a rebuild</th><th>Asked twice, without</th></tr></thead>
     <tbody>
-      <tr><td>15.8.3</td><td>0.11.1</td><td>6 of 6 twice</td><td>0 of 6</td></tr>
-      <tr><td>26.7.3</td><td>0.11.1</td><td>6 of 6 twice</td><td>0 of 6</td></tr>
+      <tr><td>15.8.3</td><td>0.11.1</td><td>6 of 6</td><td>0 of 6</td></tr>
+      <tr><td>26.7.3</td><td>0.11.1</td><td>6 of 6</td><td>0 of 6</td></tr>
       <tr><td>27.3.1</td><td><code>bf595f94</code>, before the fix</td><td>0 of 4</td><td>0 of 4</td></tr>
     </tbody>
   </table>

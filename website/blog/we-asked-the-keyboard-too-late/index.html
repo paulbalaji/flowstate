@@ -197,7 +197,7 @@
 </span><span class="l"><span class="k">fi</span></span></code></pre>
 <figcaption>Ten lines in the script that builds the app. It runs before the compiler does.</figcaption>
   </figure>
-  <p>The wrong spelling is shorter and works while the keys stay the same. A click test covers the places we already know about. To catch the next one we added ten lines of awk to stop the build. There’s one deliberate exception. The crop cursor follows the keyboard between events, so it needs the live state.</p>
+  <p><code>NSEvent.modifierFlags</code> is shorter to type and works while the keys stay the same. A click test covers the places we already know about. To catch the next one we added ten lines of awk to stop the build. There’s one deliberate exception. The crop cursor follows the keyboard between events, so it needs the live state.</p>
 
   <h2 id="when-does-a-click-end">When does a click end?</h2>
   <p>After the change the Export check passed 40 of 40 runs under the same load, and a new one ⌘-clicks in Grid, clicks plainly, and Shift-clicks in the filmstrip, with the modifier set on the event and not on the keyboard.</p>

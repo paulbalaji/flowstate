@@ -132,7 +132,7 @@
     <id>https://flowstate.rocks/blog/our-score-was-counting-the-noise/</id>
     <published>2026-12-31T00:10:00Z</published>
     <updated>2026-12-31T14:21:00Z</updated>
-    <summary>A detail score gave the clean picture 24 of 100 and the noisiest one 100. One control shows why.</summary>
+    <summary>A detail score gave the noisiest picture 100 and the clean one about a quarter of that. One control shows why.</summary>
   </entry>
   <entry>
     <title>One JPEG held up 92 RAWs</title>
@@ -204,15 +204,15 @@
     <id>https://flowstate.rocks/blog/return-backspace-and-the-mask-was-gone/</id>
     <published>2026-12-30T12:22:00Z</published>
     <updated>2026-12-31T14:48:00Z</updated>
-    <summary>A name field takes the keyboard a moment after Return. On 0.10.0 a key in that moment went to the photo.</summary>
+    <summary>A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.</summary>
   </entry>
   <entry>
-    <title>Three themes that looked like one</title>
+    <title>Three appearances that looked like one</title>
     <link href="https://flowstate.rocks/blog/three-themes-that-looked-like-one/"/>
     <id>https://flowstate.rocks/blog/three-themes-that-looked-like-one/</id>
     <published>2026-12-30T12:08:00Z</published>
     <updated>2026-12-31T14:13:00Z</updated>
-    <summary>Three glass looks needed one idea each. The grey around the photo was the part none of them could have.</summary>
+    <summary>Three glass appearances needed one idea each. The grey around the photo was the part none of them could have.</summary>
   </entry>
   <entry>
     <title>Black hair that came out purple</title>
@@ -623,7 +623,7 @@
     <summary>RAWs that open after other apps change them, and Nikon ZR portraits the right way up. See which files the fixes cover.</summary>
   </entry>
   <entry>
-    <title>Cancel missed 19 jobs and the test passed</title>
+    <title>Cancel missed 19 runs of 20 and the test passed</title>
     <link href="https://flowstate.rocks/blog/the-test-for-cancel-missed-the-job/"/>
     <id>https://flowstate.rocks/blog/the-test-for-cancel-missed-the-job/</id>
     <published>2026-12-27T06:40:00Z</published>
@@ -676,7 +676,7 @@
     <id>https://flowstate.rocks/blog/one-app-for-every-apple-silicon-mac/</id>
     <published>2026-12-26T22:10:00Z</published>
     <updated>2026-12-31T14:13:00Z</updated>
-    <summary>Five compiler targets, one hand-written SME loop and a hardware JPEG encoder on one M5 Pro.</summary>
+    <summary>Five compiler targets, one hand-written matrix loop and a hardware JPEG encoder on one M5 Pro.</summary>
   </entry>
   <entry>
     <title>One grey patch, two answers at Shadows +50</title>
@@ -684,7 +684,7 @@
     <id>https://flowstate.rocks/blog/shadows-slider-looks-at-the-whole-photo/</id>
     <published>2026-12-26T22:00:00Z</published>
     <updated>2026-12-31T14:31:00Z</updated>
-    <summary>The same grey patch comes out of Shadows +50 at 0.3747 on black and at 0.2256 on white.</summary>
+    <summary>At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.</summary>
   </entry>
   <entry>
     <title>2,442 edges from one shade of grey</title>

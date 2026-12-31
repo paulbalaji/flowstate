@@ -61,7 +61,7 @@
       </div>
       <!-- story -->
 <p>The JPEG didn’t have to be slow. Just being there after the first RAW made <code>allSatisfy</code> return false, so we opened the whole batch one file at a time. With 92 RAWs and one JPEG on our internal SSD, the median from starting Copy to drawing the last photo went from 28.469&nbsp;s in 0.11.2 to 14.908&nbsp;s in 0.12.0.</p>
-<p>Copy imports photos from a card into one or two folders and verifies them before opening them for Grid. From 0.10.0 we could read two RAWs at once on eligible Macs. We raised that to four while working on 0.12.0. Shoot RAW + JPEG and you could miss out on both.</p>
+<p>Copy imports photos from a card into one or two folders and verifies them before opening them for Grid. From 0.10.0 we could read two RAWs at once on eligible Macs. We raised that to four while working on 0.12.0. Shoot RAW + JPEG and Copy could go back to reading one file at a time.</p>
 
 <h2 id="why-the-second-photo-waits">Why the second photo waits</h2>
 <p><code>ImportBatch.forOpening</code> hands each verified copy to a <code>visit</code> closure on the main actor. We open the first photo on its own so you can edit it. We read the second alone too, so only one read competes with your first slider drag. From the third onwards a task group can read ahead.</p>
@@ -141,7 +141,7 @@
 </span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span>
 </span><span class="l">}</span></code></pre>
-<figcaption>Copy needs at least three files and 24&nbsp;GiB of memory. The first copy must be on an internal drive. Every subsequent file must be a RAW of at most 128&nbsp;MiB on that same device. The first file skips the type and size checks.</figcaption>
+<figcaption>Copy needs at least three files and 24&nbsp;GB of memory. The first copy must be on an internal drive. Every subsequent file must be a RAW of at most 128&nbsp;MiB on that same device. The first file skips the type and size checks.</figcaption>
 </figure>
 <p>Why not just drop the RAW check? Copy reserved 32 bytes per pixel for 64 million pixels, plus the file size. That allows 2.048&nbsp;GB for pixels. A 200 megapixel JPEG panorama, for example, would need a reservation of 6.4&nbsp;GB for those alone.</p>
 <p>We’d been timing this on a set made up entirely of RAWs. When we spotted the problem in <code>allSatisfy</code>, we added the fourth RAW’s matching JPEG straight after it.</p>
@@ -180,7 +180,7 @@
 <tr><th>92 RAWs and one JPEG, after</th><td>16.171</td><td>78.554</td><td>2,781</td></tr>
 </tbody>
 </table>
-<figcaption>One run per row on an M5 Pro with 48&nbsp;GiB. Both builds allowed four readers. We timed Copy through completion of the final Metal draw at Fit (1,920&nbsp;×&nbsp;1,280). The source and both destinations shared one internal SSD. No physical card, no control over the disk cache. The RAWs totalled 4.83&nbsp;GB, or 4.84&nbsp;GB with the JPEG.</figcaption>
+<figcaption>One run per row on an M5 Pro with 48&nbsp;GB. Both builds allowed four readers. We timed Copy through completion of the final Metal draw at Fit (1,920&nbsp;×&nbsp;1,280). The source and both destinations shared one internal SSD. No physical card, no control over the disk cache. The RAWs totalled 4.83&nbsp;GB, or 4.84&nbsp;GB with the JPEG.</figcaption>
 </figure>
 <p>Opening started 6.685&nbsp;s into the RAW run. With the matching JPEG it started at 6.760&nbsp;s before the fix and 6.746&nbsp;s after. So opening all 93 files and drawing the last photo took 23.458&nbsp;s and 9.425&nbsp;s respectively. We used 6.4% more processor time, but the reads could overlap.</p>
 <p>For the release comparison we used the same 92 RAWs with a different JPEG, a <a href="https://www.flickr.com/photos/glaciernps/51420895269/">National Park Service photo</a> placed second. The first photo drew while the rest opened. After one warm-up pair we alternated three pairs in fresh processes. The first draw barely changed. The last took 28.447 to 28.534&nbsp;s in 0.11.2 and 14.765 to 15.156&nbsp;s in 0.12.0.</p>
@@ -207,10 +207,10 @@
 </figure>
 
 <h2 id="how-many-reads-fit-in-memory">How many reads fit in memory?</h2>
-<figure class="bars" data-unit="MB">
+<figure class="bars" data-unit="MB" data-change="no">
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
-          <p>Peak memory of the app during Copy <strong>56% more</strong></p>
+          <p>Peak memory of the app during Copy</p>
           <div><span>0.11.2</span><svg class="old" width="64.423%"><rect width="100%" height="100%"/></svg><span>1,570 MB</span></div>
           <div><span>0.12.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>2,437 MB</span></div>
           <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="41.034%" x2="41.034%" y2="100%"/><text x="41.034%" y="100%" dy="1.4em">1,000</text><line x1="82.068%" x2="82.068%" y2="100%"/><text x="82.068%" y="100%" dy="1.4em">2,000 MB</text></svg>
@@ -226,7 +226,7 @@
 </figure>
 <p>Peak footprint rose 55% in the release comparison. Several photos can now be in memory together. In the single run with the matching JPEG after the fix, the footprint was back down to 444&nbsp;MB two seconds after validation.</p>
 <p>We still have to fit each read into the budget. An ordinary RAW reserves about 2.1&nbsp;GB. The first job can run alone. For the next we take the larger of our current footprint and the reservations plus 400&nbsp;MB of headroom, then add the new reservation.</p>
-<p>Four such reads fit the 12&nbsp;GB budget on Macs with at least 36&nbsp;GiB of memory. On a 24&nbsp;GiB Mac, three fit the 8&nbsp;GB budget and a fourth would take us to about 8.8&nbsp;GB including headroom. That’s an upper bound from the code. We only measured the 48&nbsp;GiB Mac.</p>
+<p>Four such reads fit the 12&nbsp;GB budget on Macs with at least 36&nbsp;GB of memory. On a 24&nbsp;GB Mac, three fit the 8&nbsp;GB budget and a fourth would take us to about 8.8&nbsp;GB including headroom. That’s an upper bound from the code. We only measured the 48&nbsp;GB Mac.</p>
 <p>The queue also limits workers to half the active processor count, rounded down with a minimum of one. Under memory pressure, in Low Power Mode or at a thermal state of serious or worse, it allows one. While a screen draw holds its place, new reads wait.</p>
 <p>We haven’t timed a physical card. It’s the drive holding the copies that we check, so a card copied to internal storage can qualify. We still open files one at a time on an external destination.</p>
 <p>The RAW samples came from <a href="https://rawdb.dnglab.org/">RawDB</a>, <a href="https://www.fotopolis.pl/">Fotopolis</a>, <a href="https://www.heise.de/">Heise</a>, <a href="https://froknowsphoto.com/">FroKnowsPhoto</a>, <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">Lightcraft</a>, <a href="https://www.photographyblog.com/">Photography Blog</a>, <a href="https://discuss.pixls.us/">PIXLS.US</a>, <a href="https://www.prophotos.ru/">Prophotos</a> and <a href="https://www.dkamera.de/">dkamera</a>. The matching JPEG came from Heise.</p>
