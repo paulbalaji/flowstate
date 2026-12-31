@@ -7,14 +7,14 @@
 // dimensions and byte counts are for tightly packed buffers.
 typedef struct {
     const char *name;
-    uint32_t features, width, height, slots[4], guideOffset;
+    uint32_t features, width, height, slots[4], secondOffset;
     uint32_t parameters[64], origin[2], extent[2];
 } Pass;
 
 @class SGCamera;
 @interface SGPreview : NSObject {
 @public
-    id<MTLBuffer> buffers[12];
+    id<MTLBuffer> buffers[19];
     SGCamera *original;
     id<MTLCommandQueue> queue;
 }
@@ -173,8 +173,22 @@ static MTLSize groupSize(id<MTLComputePipelineState> state, NSUInteger rows) {
 }
 
 static bool completed(id<MTLCommandBuffer> command, const char *pass) {
+    // Queues can run concurrently. Let the current draw finish before
+    // another native command competes for the GPU. Take one snapshot so
+    // a continuous drag cannot starve the next band.
+    static id<MTLCommandBuffer> drawing;
+    const bool canvas = command.commandQueue == canvasQueue;
+    if (command.commandQueue == nativeQueue) {
+        id<MTLCommandBuffer> current;
+        @synchronized (canvasQueue) { current = drawing; }
+        [current waitUntilCompleted];
+    }
     [command commit];
+    if (canvas) @synchronized (canvasQueue) { drawing = command; }
     [command waitUntilCompleted];
+    if (canvas) @synchronized (canvasQueue) {
+        if (drawing == command) drawing = nil;
+    }
     if (command.status == MTLCommandBufferStatusCompleted) return true;
     NSLog(@"Metal %s failed (status %lu): %@", pass, (unsigned long)command.status, command.error);
     return false;
@@ -372,7 +386,8 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
                 }
             }
         } else camera = nil;
-        for (unsigned i = 3; i < 11; ++i) {
+        for (unsigned i = 3; i < 19; ++i) {
+            if (i == 11) continue; // Lent by the camera or a Fit preview.
             if (sizes[i] <= picture->buffers[i].length) continue;
             picture->buffers[i] = [library.device newBufferWithLength:sizes[i] options:MTLResourceStorageModePrivate];
             if (!picture->buffers[i]) return false;
@@ -407,7 +422,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             if (texture && i == count - 1) [encoder setTexture:texture atIndex:0];
             [encoder setComputePipelineState:state];
             for (unsigned j = 0; j < 4; ++j)
-                [encoder setBuffer:picture->buffers[pass->slots[j]] offset:(j == 1 ? pass->guideOffset : 0) atIndex:j];
+                [encoder setBuffer:picture->buffers[pass->slots[j]] offset:(j == 1 ? pass->secondOffset : 0) atIndex:j];
             [encoder setBytes:pass->parameters length:sizeof(pass->parameters) atIndex:5];
             [encoder setBytes:pass->origin length:sizeof(pass->origin) atIndex:7];
             [encoder dispatchThreads:MTLSizeMake(pass->extent[0], pass->extent[1], 1)

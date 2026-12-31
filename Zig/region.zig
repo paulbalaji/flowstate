@@ -57,48 +57,38 @@ pub const Rect = extern struct {
         return other.x >= r.x and other.y >= r.y and other.x + other.width <= r.x + r.width and other.y + other.height <= r.y + r.height;
     }
 
-    // As source, but quick enough for every step of a drag: 33 points a side
-    // and a margin for what lies between them.
-    pub fn reach(r: Rect, p: geometry.Plan, canvas: Size) Rect {
-        const steps = 32;
-        var low: geometry.Point = .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) };
-        var high: geometry.Point = @splat(0);
-        var empty = false;
-        for (0..steps + 1) |j| {
-            for (0..steps + 1) |i| {
-                const pt = point(p, r.x + (r.width - 1) * i / steps, r.y + (r.height - 1) * j / steps) orelse {
-                    empty = true;
-                    continue;
-                };
-                low = @min(low, pt);
-                high = @max(high, pt);
-            }
-        }
-        if (low[0] > high[0]) return .{ .width = @min(canvas[0], 1), .height = @min(canvas[1], 1) };
-        // Next to an empty corner the photo's own edge can lie a whole step further out.
-        const spare: f64 = if (empty) @floatFromInt(4 * @max(r.width, r.height) / steps + 4) else 4;
-        const a = @max(@as(geometry.Point, @splat(0)), low - @as(geometry.Point, @splat(spare)));
-        const b = @min(@as(geometry.Point, .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) }), high + @as(geometry.Point, @splat(spare)));
-        const x: usize = @intFromFloat(a[0]);
-        const y: usize = @intFromFloat(a[1]);
-        return .{ .x = x, .y = y, .width = @as(usize, @intFromFloat(@ceil(b[0]))) - x, .height = @as(usize, @intFromFloat(@ceil(b[1]))) - y };
-    }
-
-    fn source(r: Rect, p: geometry.Plan, canvas: Size) Rect {
-        // An affine map reaches both extrema at corners. With distortion
-        // or perspective keep checking the interior for each bilinear tap.
-        const affine = p.distortion == 0 and p.inverse[6] == 0 and p.inverse[7] == 0;
-        const dx = if (affine) @max(1, r.width - 1) else 1;
-        const dy = if (affine) @max(1, r.height - 1) else 1;
-        var low: geometry.Point = .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) };
-        var high: geometry.Point = @splat(0);
+    // Plan.init keeps the projective denominator positive. Before lens
+    // distortion each coordinate reaches its extremes at the corners.
+    // The radial factor is monotone in distance. Bound it on small boxes
+    // to include curved edges and all subpixel taps of a reduced output.
+    pub fn source(r: Rect, p: geometry.Plan, canvas: Size) Rect {
+        const Point = geometry.Point;
+        var low: Point = .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) };
+        var high: Point = @splat(0);
+        const stride = if (p.distortion == 0) @max(r.width, r.height) else 128;
         var y = r.y;
-        while (y < r.y + r.height) : (y += dy) {
+        while (y < r.y + r.height) : (y += stride) {
             var x = r.x;
-            while (x < r.x + r.width) : (x += dx) {
-                const pt = point(p, x, y) orelse continue;
-                low = @min(low, pt);
-                high = @max(high, pt);
+            while (x < r.x + r.width) : (x += stride) {
+                var a = p.centre;
+                var b = -p.centre;
+                for ([_]usize{ y, @min(y + stride, r.y + r.height) }) |j| {
+                    const v = std.math.clamp(p.size[1] - @as(f64, @floatFromInt(p.height - j)) * p.step[1], 0, p.size[1]);
+                    for ([_]usize{ x, @min(x + stride, r.x + r.width) }) |i| {
+                        const u = @min(p.size[0], @as(f64, @floatFromInt(i)) * p.step[0]);
+                        const q = @import("perspective.zig").map(&p.inverse, .{ u, v }) - p.centre;
+                        a = @min(a, q);
+                        b = @max(b, q);
+                    }
+                }
+                const near = @max(@as(Point, @splat(0)), @max(a, -b));
+                const far = @max(@abs(a), @abs(b));
+                for ([_]Point{ near, far }) |delta| {
+                    const radius = @min(1, @sqrt(@reduce(.Add, delta * delta)) * p.inv_radius);
+                    const factor: Point = @splat(1 + p.distortion * (1 - radius) * (1 - radius) * (1 + 2 * radius));
+                    low = @min(low, p.centre + a * factor);
+                    high = @max(high, p.centre + b * factor);
+                }
             }
         }
         return bounds(low, high, canvas);
@@ -206,8 +196,11 @@ pub const Original = union(enum) {
             .camera => |src| {
                 const frame = src.frame;
                 if (preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
-                var response: raw.ProfileTables = undefined;
-                var job = try raw.profileJob(frame, src.settings, &response, pic.rows(0, pic.height), null);
+                // A masked export can arrive on a small worker stack.
+                // Reserve the CPU tables only when we actually use them.
+                const response = try allocator.create(raw.ProfileTables);
+                defer allocator.destroy(response);
+                var job = try raw.profileJob(frame, src.settings, response, pic.rows(0, pic.height), null);
                 // A spatial response needs the sensor index, even for a
                 // narrow section or the sparse noise grid. Repacking the
                 // samples first would restart the map at every section.
@@ -278,18 +271,17 @@ pub const Original = union(enum) {
 
     fn useMetal(self: Original, size: Size, s: d.Settings) bool {
         const area = size[0] * size[1];
-        const wide = s.clarity != 0 or s.dehaze != 0 or s.highlights != 0 or s.shadows != 0;
+        const stages = preview.Stages.init(s, &.{}, false, 0);
         // Stay within the native frame budget and the plan's pass count.
         // Glow needs its own working light.
-        if (!wide and (self != .camera or s.masks != null)) return false;
-        if (s.glow.on() or area <= 2048 * 2048 or area > 65_000_000 or @max(size[0], size[1]) > 16384) return false;
+        if (!stages.wide() and (self != .camera or s.masks != null)) return false;
+        if (stages.has(.glow) or area <= 2048 * 2048 or area > 65_000_000 or @max(size[0], size[1]) > 16384) return false;
         return switch (self) {
             .camera => |src| preview.nativeAvailable(src.frame),
             .picture => preview.nativeMetal(),
         };
     }
 
-    // The first stage still to run, for both native detail and export.
     pub fn startScene(self: Original, pic: *d.Picture, s: d.Settings) !@import("develop_cache.zig").Stage {
         const size = pic.canvas orelse Size{ pic.width, pic.height };
         if (pic.full_long_edge != @max(size[0], size[1]) or !self.useMetal(size, s)) {
@@ -303,7 +295,7 @@ pub const Original = union(enum) {
             // RAW always reads immutable samples. RGB starts in the
             // working plane, which a failed command may have changed.
             if (self == .picture) try self.read(pic, false);
-            if (preview.nativeScene(pic, s, source)) |_| return .luminance else |err| {
+            if (preview.nativeScene(pic, s, source)) |first| return first else |err| {
                 if (err != error.Metal) return err;
             }
         }
@@ -326,12 +318,13 @@ pub const Original = union(enum) {
             if (scene) |slot| slot.save(&whole, Scene.nearby(size, r, false), null);
             return;
         }
-        const denoise = s.chroma != 0 or s.luminance != 0;
+        const stages = preview.Stages.init(s, &.{}, false, 0);
+        const denoise = stages.noise();
         // A pyramid or surround map depends on the whole scene. A pan
         // can reuse that work up to the first finite detail filter.
         // The 64 by 64 noise sample would exceed a tiny original.
-        const whole_noise = denoise and (s.texture != 0 or @max(size[0], size[1]) < 64);
-        if (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0 or s.glow.on() or whole_noise) {
+        const whole_noise = denoise and (stages.has(.texture) or @max(size[0], size[1]) < 64);
+        if (stages.wide() or stages.has(.glow) or whole_noise) {
             const r = Rect{ .x = src.origin[0], .y = src.origin[1], .width = src.width, .height = src.height };
             if (scene == null or !scene.?.restore(self, src, r)) {
                 // An idle slider preparation may already have measured the
@@ -339,11 +332,11 @@ pub const Original = union(enum) {
                 const ready = if (maps) |n| n.ready.load(.acquire) else false;
                 // Without another wide filter or a noise sample, no
                 // pixel after Glow can affect a distant part of the frame.
-                const crop = s.texture != 0 and !denoise and s.clarity == 0 and s.dehaze == 0 and
+                const crop = stages.has(.texture) and !denoise and !stages.surrounds() and
                     r.width * r.height < size[0] * size[1] / 4 and !self.useMetal(size, s);
                 const keep = if (scene != null) Scene.nearby(size, r, ready or crop) else null;
                 const full = Rect{ .width = size[0], .height = size[1] };
-                const area = (keep orelse r).expanded(size, if (s.texture != 0) @import("texture.zig").radius else 0);
+                const area = (keep orelse r).expanded(size, if (stages.has(.texture)) @import("texture.zig").radius else 0);
                 var work = try (if (ready) area else full).picture(size);
                 defer allocator.free(work.pixels);
                 var guides: @import("guides.zig").Guides = undefined;
@@ -374,7 +367,7 @@ pub const Original = union(enum) {
         } else {
             const first = try self.startScene(src, s);
             if (denoise) src.noise_floor = try self.floor(size, s);
-            if (first != .luminance) try d.applyRange(src, s, allocator, null, first, .calibration, .dehaze);
+            return d.applyRange(src, s, allocator, null, first, .calibration, .distortion);
         }
         try d.applyRange(src, s, allocator, null, .luminance, .calibration, .distortion);
     }
@@ -396,43 +389,6 @@ pub const Original = union(enum) {
             }
         };
         d.strips(Rows{ .rect = r, .out = output, .camera = self == .camera, .pic = dst }, r.height, @min(32, r.height), Rows.run);
-    }
-
-    // Native profile already applies masked Exposure. If no later stage
-    // needs the mask or the surrounding scene, develop just the samples
-    // feeding the crop, in the same coordinates as a native detail tile.
-    pub fn exposureCrop(self: Original, s: d.Settings, output: [*]Pixel) !bool {
-        const masks = s.masks orelse return false;
-        if (s.edge == 0 or !preview.sg_preview_local(&s) or support(s) != 0 or s.lens_amount != 0) return false;
-        for (masks.masks) |mask| {
-            var later = mask.edits;
-            later.exposure = 0;
-            if (mask.active() and !std.meta.eql(later, @TypeOf(later){})) return false;
-        }
-        const frame = self.camera.frame;
-        const size = Size{ frame.width, frame.height };
-        const plan = try geometry.Plan.init(size[0], size[1], s);
-        // An affine crop reaches both extrema at its corners. Include
-        // both bilinear taps even when the output is reduced.
-        if (plan.distortion != 0 or plan.inverse[6] != 0 or plan.inverse[7] != 0) return false;
-        var low: geometry.Point = .{ @floatFromInt(size[0]), @floatFromInt(size[1]) };
-        var high: geometry.Point = @splat(0);
-        for ([_]f64{ 0, plan.size[1] }) |y| for ([_]f64{ 0, plan.size[0] }) |x| {
-            const point = plan.place(x, y) orelse return false;
-            low = @min(low, point);
-            high = @max(high, point);
-        };
-        const source = Rect.bounds(low, high, size);
-        const rect = Rect{ .width = plan.width, .height = plan.height };
-        const view = Section{ .size = size, .plan = plan, .canvas = .{ plan.width, plan.height }, .rect = rect, .target = rect, .source = source, .moved = true };
-        var src = try source.picture(size);
-        defer allocator.free(src.pixels);
-        try self.read(&src, false);
-        var remaining = s;
-        remaining.masks = null;
-        try d.applyRange(&src, remaining, allocator, null, .calibration, .calibration, .distortion);
-        try view.finish(self, &src, remaining, output);
-        return true;
     }
 
     fn draw(self: Original, size: Size, s: d.Settings, r: Rect, output: [*]Pixel, scene: ?*Scene, maps: ?*const Native) !void {
@@ -465,8 +421,7 @@ fn extract(whole: d.Picture, src: *d.Picture) void {
 
 // Maximum native filter supports, in application order.
 pub fn support(s: d.Settings) usize {
-    return @as(usize, if (s.texture != 0) @import("texture.zig").radius else 0) + @as(usize, if (s.chroma != 0) 43 else 0) +
-        @as(usize, if (s.luminance != 0) 6 else 0) + @as(usize, if (s.sharpen != 0) 6 else 0);
+    return preview.Stages.init(s, &.{}, false, 0).support();
 }
 
 pub const Section = struct {
@@ -611,7 +566,8 @@ const Native = struct {
 
     fn matches(n: *Native, edits: raw.Settings, s: d.Settings) bool {
         if (s.masks != null) return false;
-        if (!n.ready.load(.acquire) and (s.highlights != 0 or s.shadows != 0 or s.clarity != 0 or s.dehaze != 0)) return false;
+        const stages = preview.Stages.init(s, &.{}, false, 0);
+        if (!n.ready.load(.acquire) and stages.wide()) return false;
         var camera = edits;
         camera.develop = null;
         camera.cancelled = null;
@@ -631,8 +587,8 @@ const Native = struct {
         const texture = lit or s.texture != old.texture;
         const clarity = texture or s.clarity != old.clarity;
         const haze = clarity or s.dehaze != old.dehaze;
-        if ((texture and s.clarity != 0) or (clarity and s.dehaze != 0) or
-            (haze and (s.chroma != 0 or s.luminance != 0))) return false;
+        if ((texture and (stages.has(.soften) or stages.has(.enhance))) or (clarity and stages.has(.dehaze)) or
+            (haze and stages.noise())) return false;
         const colour = s.chroma != old.chroma or (s.chroma != 0 and (s.smoothness != old.smoothness or s.chroma_detail != old.chroma_detail));
         const light = s.luminance != old.luminance or (s.luminance != 0 and (s.luma_detail != old.luma_detail or s.luma_contrast != old.luma_contrast));
         n.guides.reuse = .{
@@ -791,6 +747,94 @@ test "adjacent native sections reproduce a turned RGB export with detail and gra
     }
 }
 
+test "native export delivers rotated bands up to Stop and keeps the final short row" {
+    if (!preview.sg_metal_available()) return error.SkipZigTest;
+    const w = 4096;
+    const h = 1025;
+    const samples = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(samples);
+    for (samples, 0..) |*pixel, i| pixel.* = .{ @truncate(i * 181), @truncate(i * 373), @truncate(i * 233) };
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .colour = .{ .storage = samples },
+        .width = w,
+        .height = h,
+        .rotation = .right,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+    };
+    // A sloping edge between two flat fields crosses every band.
+    // Exercise the edge and uniform sky independently of sensor order.
+    for (0..h) |y| {
+        for (w - 256..w) |x| {
+            samples[frame.sensorIndex(x, y)] = if (x < w - 192 + y / 8) .{ 7300, 19300, 21600 } else .{ 500, 900, 300 };
+        }
+    }
+    const Stop = struct {
+        var first: *Pixel = undefined;
+        fn ask() callconv(.c) bool {
+            return first[3] != 0;
+        }
+    };
+    const full = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(full);
+    for ([_]d.Settings{
+        .{ .contrast = 45 },
+        .{ .contrast = 45, .sharpen = 90, .radius = 0.5 },
+        .{ .contrast = 45, .sharpen = 90, .radius = 3 },
+        .{ .contrast = 45, .texture = 65 },
+        .{ .contrast = 45, .texture = -90, .sharpen = 90, .radius = 3 },
+        .{ .contrast = 45, .texture = 55, .clarity = 60, .dehaze = 40, .luminance = 75 },
+        .{ .contrast = 45, .texture = -55, .clarity = -60, .dehaze = -40, .luminance = 75 },
+        .{ .contrast = 45, .luminance = 75 },
+        .{ .contrast = 45, .luminance = 75, .sharpen = 90, .radius = 0.5 },
+        .{ .contrast = 45, .luminance = 75, .sharpen = 90, .radius = 3 },
+    }) |edits| {
+        Stop.first = &full[0];
+        @memset(full, @splat(0));
+        var options = raw.Settings{ .develop = &edits, .exposure_ev = 0.75, .cancelled = Stop.ask };
+        try std.testing.expectEqual(9, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
+        const rows: usize = if (edits.texture != 0) 128 else if (edits.luminance != 0) 64 else 256;
+        try std.testing.expectEqual(65535, full[rows * w - 1][3]);
+        try std.testing.expectEqual(0, full[rows * w][3]);
+        options.cancelled = null;
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
+        for ([_]usize{ rows - 1, 255, 511, 767, 1023 }) |y| {
+            var tile: [2 * 256]Pixel = undefined;
+            const rect = Rect{ .x = w - 256, .y = y, .width = 256, .height = 2 };
+            try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, &tile, null, null));
+            for (0..2) |j| {
+                const expected = tile[j * 256 ..][0..256];
+                const actual = full[(y + j) * w + rect.x ..][0..256];
+                if (edits.luminance == 0) {
+                    try std.testing.expectEqualSlices(Pixel, expected, actual);
+                } else for (expected, actual) |a, b| {
+                    for (a, b) |x, z| try std.testing.expect(@max(x, z) - @min(x, z) <= 5);
+                }
+            }
+        }
+    }
+    {
+        // An offset destination still stops after one completed band. Leave
+        // the caller's prefix alone and deliver the same short last row.
+        const shifted = try allocator.alloc(Pixel, w * h + 1);
+        defer allocator.free(shifted);
+        const edits = d.Settings{ .texture = 55, .clarity = 60, .dehaze = 40, .luminance = 75 };
+        @memset(shifted, @splat(0));
+        Stop.first = &shifted[1];
+        var options = raw.Settings{ .develop = &edits, .cancelled = Stop.ask };
+        try std.testing.expectEqual(9, raw.sg_raw_profile(&frame, 1, shifted.ptr + 1, w, h, &options));
+        try std.testing.expectEqual(65535, shifted[128 * w][3]);
+        try std.testing.expectEqual(0, shifted[128 * w + 1][3]);
+        options.cancelled = null;
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, shifted.ptr + 1, w, h, &options));
+        try std.testing.expectEqualSlices(Pixel, full, shifted[1..]);
+        try std.testing.expectEqual(@as(Pixel, @splat(0)), shifted[0]);
+    }
+}
+
 test "native sections match export across seams, the noise grid and the corners of a rotated camera" {
     const w = 351;
     const h = 223;
@@ -833,6 +877,15 @@ test "native sections match export across seams, the noise grid and the corners 
         const plan = try geometry.Plan.init(w, h, s);
         const settings = raw.Settings{ .develop = &s, .exposure_ev = 0.35 };
         try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, plan.width, plan.height, &settings));
+        // Native detail projects in f64. Check tile boundaries against a
+        // single native viewport too when Metal projects in f32.
+        const warped = s.distortion != 0 or s.straighten != 0 or s.rotation != 0;
+        const reference = try std.testing.allocator.alloc(Pixel, if (warped) plan.width * plan.height else 0);
+        defer std.testing.allocator.free(reference);
+        if (warped) {
+            const all = Rect{ .x = 0, .y = 0, .width = plan.width, .height = plan.height };
+            try std.testing.expectEqual(0, sg_native_region(&frame, &settings, null, null, w, h, all, reference.ptr, null, null));
+        }
         var scene = Scene{ .whole = s.glow.on() };
         defer sg_scene_release(&scene);
         // Measure the scene at one viewport, then jump to unrelated
@@ -855,8 +908,10 @@ test "native sections match export across seams, the noise grid and the corners 
             if (s.glow.on()) try std.testing.expect(scene.pixels != null);
             try std.testing.expectEqualSlices(Pixel, patch, &repeated);
             for (patch, 0..) |pixel, i| {
-                const expected = full[(rect.y + i / rect.width) * plan.width + rect.x + i % rect.width];
-                for (expected, pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
+                const at = (rect.y + i / rect.width) * plan.width + rect.x + i % rect.width;
+                const tolerance: u16 = if (warped) 8 else 1;
+                for (full[at], pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= tolerance);
+                if (warped) for (reference[at], pixel) |a, b| try std.testing.expect(@max(a, b) - @min(a, b) <= 1);
             }
         }
     }
