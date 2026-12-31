@@ -56,7 +56,7 @@
       <article class="story">
       <div class="topic">
         <h1>Track Folder missed a write we started 2 ms after the scan</h1>
-        <p class="line">A file slipped into the 15 ms between a scan and a watch. Why 60 passes in a row didn’t settle it.</p>
+        <p class="line">A file slipped into the 15&nbsp;ms between a scan and a watch. Why 60 passes in a row didn’t settle it.</p>
       </div>
       <!-- story -->
   <p>Our test started writing a photo to a tracked folder 1.96&nbsp;ms after we’d finished scanning it. Too late for the scan. It would be another 12.8&nbsp;ms before we logged the new watch as ready.</p>
@@ -139,7 +139,7 @@
       <text class="dim" data-is="second-at" x="224" y="68">14.8 ms</text>
       <path class="tip on" data-is="file" d="M74 21h12l-6 10z"/>
     </svg>
-    <p data-longest="5.0 ms before the scan returns. The scan is still running. Whether it lists the file depends on whether it has read this folder yet, and the trace doesn’t say." role="status">At 2&nbsp;ms the file falls between the scan and the watch. Both could miss it.</p>
+    <p data-longest="5.0&nbsp;ms before the scan returns. The scan is still running. Whether it lists the file depends on whether it has read this folder yet, and the trace doesn’t say." role="status">At 2&nbsp;ms the file falls between the scan and the watch. Both could miss it.</p>
     <figcaption><span class="play">Move the file with the slider or the arrow keys, then change the order.</span> The red triangle is the file. The race uses the times we logged. It treats the return of the watch call as the moment the watch starts listening. We don’t know exactly when that happened. Watch first is drawn in equal steps, because we know its order and have no times for it.</figcaption>
     <script>
       {

@@ -143,14 +143,15 @@ def bars(tag, body):
             red = on or columns[place] or newest and place == len(head) - 1
             label = f"<span>{escape(name)}</span>" if name else ""
             drawn.append(f'          <div>{label}<svg class="{"new" if red else "old"}" width="{100 * value(cell) / longest:.3f}%"><rect width="100%" height="100%"/></svg><span>{escape(with_unit(cell, unit))}</span></div>')
-    left = max(map(len, names)) * .5 + .75 if len(names) > 1 else 0
+    longest_name = max(map(len, names)) if len(names) > 1 else 0
+    left, wordy = longest_name and longest_name * .5 + .75, longest_name > 12
     room = max(len(number) + number.count("%") for number in numbers) * .5 + 1
     lines = []
-    for tick, label in [(0, "0"), (total, short(total))] if total else marks(longest, unit, 284 - 16 * (left + room)):
+    for tick, label in [(0, "0"), (total, short(total))] if total else marks(longest, unit, 284 - 16 * ((0 if wordy else left) + room)):
         place = f"{100 * tick / longest:.3f}%"
         lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{label}</text>')
     drawn.append(f'          <svg class="axis">{"".join(lines)}</svg>')
-    return f'<div class="times" style="--version: {left:g}rem; --label: {room:g}rem" aria-hidden="true">\n        <div>\n' + "\n".join(drawn) + "\n        </div>\n      </div>"
+    return f'<div class="times{" wordy" if wordy else ""}" style="--version: {left:g}rem; --label: {room:g}rem" aria-hidden="true">\n        <div>\n' + "\n".join(drawn) + "\n        </div>\n      </div>"
 
 
 def lines(tag, body):
@@ -267,7 +268,9 @@ def held(body):
     column has in its head."""
     parts, at = [], 0
     for tag in APART.finditer(body):
-        parts += [held_text(body[at:tag.start()]), breakable(tag[0]) if tag[2] == "code" else tag[0]]
+        # What a demo says at its longest has to break where the text does.
+        longest = re.sub(r'(?<= data-longest=")[^"]*', lambda said: held_text(said[0]), tag[0])
+        parts += [held_text(body[at:tag.start()]), breakable(tag[0]) if tag[2] == "code" else longest]
         at = tag.end()
     body = "".join(parts) + held_text(body[at:])
     return re.sub(rf"(<th\b[^>]*>[^<]*,) ({UNITS})(?=</th>)", r"\1&nbsp;\2", body)
@@ -386,7 +389,7 @@ def main(story):
       <article class="story">
       <div class="topic">
         <h1>{story.name}</h1>
-        <p class="line">{story.description}</p>
+        <p class="line">{held_text(story.description)}</p>
       </div>
       <!-- story -->
 {story.body}

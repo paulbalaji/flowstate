@@ -56,7 +56,7 @@
       <article class="story">
       <div class="topic">
         <h1>The next photo got 21 times faster. Zooming in took twice as long</h1>
-        <p class="line">We opened the next photo in 24 ms by leaving out the full RAW. The first zoom then paid for it.</p>
+        <p class="line">We opened the next photo in 24&nbsp;ms by leaving out the full RAW. The first zoom then paid for it.</p>
       </div>
       <!-- story -->
 <p>We got the next photo ready in 23.9&nbsp;ms instead of 505.8. And the first zoom to 100%? That went from 426.6&nbsp;ms to 891.4. We’d moved the work to the point where you want to check focus.</p>
@@ -161,7 +161,7 @@
       <li><b style="background:var(--red)"></b>Waiting for 100%</li>
     </ul>
   </div>
-  <p data-longest="Zoom at once and you’re done sooner in the candidate, 900 ms against 1,115. But the zoom itself now takes 857 ms where it took 585, and that’s the step you feel." class="od-say" role="status" hidden></p>
+  <p data-longest="Zoom at once and you’re done sooner in the candidate, 900&nbsp;ms against 1,115. But the zoom itself now takes 857&nbsp;ms where it took 585, and that’s the step you feel." class="od-say" role="status" hidden></p>
   <table class="od-static">
     <thead><tr><th>Median,&nbsp;ms</th><th>0.7.0</th><th>0.8.0 candidate</th></tr></thead>
     <tbody>
@@ -181,8 +181,8 @@
     }
     const say = {
       none: 'This is just the opening time from the immediate zoom test. Move on before the quarter of a second is up and we won’t start the background read.',
-      now: 'Zoom at once and you’re done sooner in the candidate, 900 ms against 1,115. But the zoom itself now takes 857 ms where it took 585, and that’s the step you feel.',
-      later: 'Look for a second first and the candidate has read the RAW behind your back. The zoom takes 444 ms where it took 630.'
+      now: 'Zoom at once and you’re done sooner in the candidate, 900\u00a0ms against 1,115. But the zoom itself now takes 857\u00a0ms where it took 585, and that’s the step you feel.',
+      later: 'Look for a second first and the candidate has read the RAW behind your back. The zoom takes 444\u00a0ms where it took 630.'
     }
     const round = ms => Math.round(ms).toLocaleString('en-GB')
     function show(what) {
@@ -190,7 +190,7 @@
         const run = (runs[what] || runs.now)[version], wait = what === 'later' ? 1000 : 0, zoom = what === 'none' ? 0 : run.zoom
         const part = (name, ms) => ms ? '<i class="od-' + name + '" style="width:' + (ms / 22).toFixed(2) + '%"></i>' : ''
         root.querySelector('.od-' + version).innerHTML = part('open', run.open) + part('wait', wait) + part('zoom', zoom)
-        root.querySelector('.od-name' + version).textContent = '0.' + version + '.0' + (version === 8 ? ' candidate' : '') + ': open ' + round(run.open) + ' ms' + (zoom ? ', zoom ' + round(zoom) + ' ms' : '')
+        root.querySelector('.od-name' + version).textContent = '0.' + version + '.0' + (version === 8 ? ' candidate' : '') + ': open ' + round(run.open) + '\u00a0ms' + (zoom ? ', zoom ' + round(zoom) + '\u00a0ms' : '')
       }
       root.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.do === what)))
       root.querySelector('.od-say').textContent = say[what]
