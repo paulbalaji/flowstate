@@ -140,14 +140,19 @@ const Filter = struct {
                 const fade = std.math.clamp(@min((root - 0.038) / 0.267, (1 - root) / 0.234), 0, 1);
                 const lift = fade * fade * (3 - 2 * fade) * edge * change / @sqrt(1 + 41 * change * change);
                 const signal = if (self.threshold > 0) square / (square + self.threshold) else 1;
-                const field_data = if (self.buffer.len == 0) self.saved.? else self.buffer;
-                var room: f32 = 0;
-                for (y -| 1..@min(pic.height, y + 2)) |row| {
-                    for (x -| 1..@min(pic.width, x + 2)) |col| {
-                        const delta = field_data[row * pic.width + col][3] - root;
-                        room = @max(room, if (lift < 0) -delta else delta);
-                    }
+                // A slider revisits these same three rows. Clamp once on
+                // each side and reduce the two extrema without a tap loop.
+                const fields = if (self.buffer.len == 0) self.saved.? else self.buffer;
+                const left = x -| 1;
+                const right = @min(pic.width - 1, x + 1);
+                var lo = root;
+                var hi = root;
+                inline for (.{ y -| 1, y, @min(y + 1, pic.height - 1) }) |row| {
+                    const line = fields[row * pic.width ..][0..pic.width];
+                    lo = @min(lo, line[left][3], line[x][3], line[right][3]);
+                    hi = @max(hi, line[left][3], line[x][3], line[right][3]);
                 }
+                const room = if (lift < 0) root - lo else hi - root;
                 // Ease into the limit. Cutting off the lift at a local extreme
                 // flattens the trough of a fine line and steps along a diagonal.
                 // Interpolate the full gains (1.017, 1.046, 1.087, 1.106)
