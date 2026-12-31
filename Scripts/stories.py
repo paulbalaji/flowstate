@@ -253,10 +253,11 @@ def source(tag, body):
     file, places, commit = (attribute(tag, f"data-{name}") for name in ("file", "lines", "commit"))
     if not file:
         return ""
-    first, _, last = places.partition("-")
-    last = "" if last == first else last
-    where = f"#L{first}-L{last}" if last else f"#L{first}"
-    said = f"Lines {first} to {last}" if last else f"Line {first}"
+    # Two excerpts in one box, such as 32-33,336-338, are both named. The link goes to the first.
+    ranges = [part.split("-") for part in places.split(",")]
+    where = "#L" + "-L".join(dict.fromkeys(ranges[0]))
+    named = " and ".join(" to ".join(dict.fromkeys(part)) for part in ranges)
+    said = f"Lines {named}" if len(set(places.replace(",", "-").split("-"))) > 1 else f"Line {named}"
     return f'<p class="from"><a href="{HUB}/blob/{commit}/{escape(file)}{where}">{escape(file)}</a> <span>{said}</span></p>'
 
 
@@ -410,8 +411,8 @@ def broken(tag, names, inside):
     if kind == "code" and ("<del>" in inside) != bool(attribute(tag, "data-before")):
         yield "A figure “code” with <del> needs data-before with the commit where those lines stood, and the other way round"
     if kind == "code" and re.search(r"\sdata-(file|lines|commit)=", tag):
-        if not attribute(tag, "data-file") or not re.fullmatch(r"\d+(-\d+)?", attribute(tag, "data-lines")) or not re.fullmatch("[0-9a-f]{40}", attribute(tag, "data-commit")):
-            yield "A figure “code” from our code needs data-file, data-lines such as 98-106 and data-commit with the full hash"
+        if not attribute(tag, "data-file") or not re.fullmatch(r"\d+(-\d+)?(,\d+(-\d+)?)*", attribute(tag, "data-lines")) or not re.fullmatch("[0-9a-f]{40}", attribute(tag, "data-commit")):
+            yield "A figure “code” from our code needs data-file, data-lines such as 98-106 or 32-33,336-338 and data-commit with the full hash"
 
 
 def beside(story):

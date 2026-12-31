@@ -300,7 +300,7 @@ main > section:first-child { padding-top: clamp(2.5rem, 6vw, 5.5rem) }
 .topic .line { max-width: 38rem; margin-top: var(--step) }
 .topic p + p:not([class]) { margin-top: var(--step) }
 .when.now::before { content: ""; display: inline-block; vertical-align: .2em; width: 1.5rem; height: 4px; margin-right: .625rem; background: var(--red) }
-.topic + .photo { margin-top: clamp(1.75rem, 3.5vw, 3rem) }
+.topic + .photo { margin-top: var(--gap) }
 .panel p + p:not(.bar, .note), .panel h2 + p:not(.bar) { margin-top: var(--step) }
 figure { margin: 0; padding: var(--gap) var(--side) 0 }
 .raw-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--gutter); padding: var(--block) var(--side) 0 }
@@ -541,7 +541,6 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .hero img { height: calc(100svh - 24.5rem); max-height: 110vw; object-position: 34% 50% }
   /* One column: the heading and what it switches, the picture, its credit, then the rest. */
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 var(--side) }
-  .topic + .photo { margin-top: var(--block) }
   .photo .panel { display: contents }
   .photo .panel > :is(h2, .bar) { order: -1 }
   .photo .panel > h2:not(:has(+ .bar)) { margin-bottom: var(--step) }
@@ -612,7 +611,6 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .release :is(.topic, .prose, .app) p:not([class], figure p), .release .under { color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
 .release h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05 }
 .release .topic { grid-template-columns: minmax(0, 1fr); gap: 0 var(--gutter) }
-.release .topic + .photo { margin-top: var(--gap) }
 .release .topic > div { display: contents }
 .release .topic > div + div > :first-child { margin-top: var(--step) }
 .release .panel .bar { flex-wrap: wrap; gap: 0 1.25rem }

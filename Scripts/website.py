@@ -410,7 +410,7 @@ def problems(pages):
         if page.path == "/features/raw/":
             for camera, about in re.findall(r"<li><strong>(.*?)</strong>(.*?)</li>", re.search(r'id="cameras".*?</section>', text, re.S)[0]):
                 rows = " ".join(line for line in README.splitlines() if line.startswith(f"| {camera} |"))
-                for number in set(re.findall(r"\d+", about)) - set(re.findall(r"\d+", rows)):
+                for number in set(re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3})", "", about))) - set(re.findall(r"\d+", rows)):
                     yield f"{page.path} says {number} for the {camera}, but the README doesn’t"
         if FEEDBACK.search(re.sub("<[^>]+>", " ", text)):
             yield f"{page.path} mentions someone’s feedback. Give the reason itself"
