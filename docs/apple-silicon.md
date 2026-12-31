@@ -542,6 +542,10 @@ When a batch has two workers, take turns rendering independent RAWs so both full
 Metal writes ProPhoto16 directly into page-aligned output. Keep bands to 512 rows to limit uninterrupted work between cancellation checks.
 Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.
 
+Only the JPEG encoder's conversion of weighted coefficients to signed 16-bit integers skips the range check.
+The 8 × 8 input holds centred colour samples. Its norm is at most 1,024, and the normalised transform
+and quantisation cannot increase it. Keep the check in tests and check odd widths and final blocks.
+
 For a limited JPEG, count the bits for all Huffman symbols and their values before writing the scan.
 Include the headers, metadata, restarts and end marker. Padding and stuffed bytes can only add space.
 Skip a quality only if this minimum already exceeds the limit. Check the actual length before keeping it.

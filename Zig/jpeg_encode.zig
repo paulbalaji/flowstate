@@ -91,7 +91,13 @@ const Segment = struct {
         var values: [8]@Vector(8, i16) = undefined;
         var nonzero: u64 = 0;
         inline for (0..8) |i| {
-            const q: @Vector(8, i16) = @intFromFloat(@round(t[i] * w[i]));
+            const q: @Vector(8, i16) = quantise: {
+                // The scaled DCT has unit-norm rows after weighting. An 8×8
+                // block of centred bytes has norm at most 1024. A divisor
+                // of at least one leaves ample room in i16 even with rounding.
+                @setRuntimeSafety(@import("builtin").is_test);
+                break :quantise @intFromFloat(@round(t[i] * w[i]));
+            };
             values[i] = q;
             nonzero |= masks[i][@as(u8, @bitCast(q != @as(@Vector(8, i16), @splat(0))))];
         }
