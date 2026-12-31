@@ -6,7 +6,6 @@ const margin = 14;
 const bar = 32;
 const first_row = 40;
 
-
 const Layout = extern struct {
     picture_width: f64,
     picture_height: f64,
