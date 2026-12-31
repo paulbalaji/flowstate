@@ -47,8 +47,6 @@ const Inspector = extern struct {
     panel_inset: f64,
     wheel: f64,
     single_wheel: f64,
-    detail_inset: f64,
-    detail_magnified: f64,
 };
 
 const MarkPlaces = extern struct { flag_x: f64, top: f64, warning_right: f64, warning_room: f64, lift: f64, centre_y: f64, small: u32 };
@@ -201,8 +199,6 @@ pub export fn sg_inspector_layout(width: f64, height: f64, measured_panel_width:
         .panel_inset = inset,
         .wheel = wheel,
         .single_wheel = wheel * 1.7,
-        .detail_inset = 34,
-        .detail_magnified = 810,
     };
 }
 

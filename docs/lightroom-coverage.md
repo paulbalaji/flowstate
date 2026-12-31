@@ -40,7 +40,7 @@ Not planned: a map, face groups, search by description.
 | Colour [#32](https://github.com/paulbalaji/flowstate/issues/32) | Colour Mixer, B&W Mix, grading, calibration, curves | Point Color |
 | Crop and Transform [#34](https://github.com/paulbalaji/flowstate/issues/34) | Free and fixed aspects, angle up to 45°, Auto and guides | Typed aspects, other grid overlays |
 | Lenses [#34](https://github.com/paulbalaji/flowstate/issues/34) | The corrections in the file, manual distortion and vignetting | Adobe lens profiles, defringe |
-| Detail [#33](https://github.com/paulbalaji/flowstate/issues/33) | Sharpening, two kinds of noise reduction, four grains, vignette | AI Denoise, Super Resolution |
+| Detail [#33](https://github.com/paulbalaji/flowstate/issues/33) | Sharpening, two kinds of noise reduction, four grains, vignette and a 100% close-up in place of the Navigator (N) | AI Denoise, Super Resolution |
 | Masks [#52](https://github.com/paulbalaji/flowstate/issues/52) | Linear, radial, Brush, Subject. In 0.11.0, limit any of them by brightness or colour | One-click masks for the sky or people, standalone range masks |
 | Repairs [#22](https://github.com/paulbalaji/flowstate/issues/22) | Heal and Clone, each repair up to 1% of the photo | Removing objects [#134](https://github.com/paulbalaji/flowstate/issues/134), on hold |
 | Glow [#37](https://github.com/paulbalaji/flowstate/issues/37) | Up to five per photo, one of each style | |

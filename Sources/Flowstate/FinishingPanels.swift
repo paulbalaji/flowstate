@@ -2,11 +2,9 @@ import SwiftUI
 import Grain
 
 struct DetailPanel: View {
-    @Environment(\.inspectorLayout) private var layout
     @Binding var value: FinishingEdits
     let lib: Library
     let photo: Photo
-    @ViewState private var zoom = true
     @AppStorage("inspector.sharpening") private var sharpening = false
     @AppStorage("inspector.noise") private var noise = false
 
@@ -18,17 +16,6 @@ struct DetailPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { zoom.toggle() } label: {
-                subtitle("Close-up", open: zoom)
-            }.help("Show or hide the close-up").accessibilityValue(zoom ? "Expanded" : "Collapsed")
-            if zoom {
-                Color.well.aspectRatio(1, contentMode: .fit)
-                    .overlay {
-                        FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo), scrubbing: lib.drafting)
-                            .frame(width: layout.detailMagnified, height: layout.detailMagnified)
-                    }
-                    .clipShape(Rectangle()).padding(.horizontal, layout.detailInset).padding(.top, 6).padding(.bottom, 4)
-            }
             group("Sharpening", open: $sharpening) {
                 amount("Amount", \.sharpen, maximum: 150,
                        colors: [Color(white: 0.45), Color(white: 0.5), Color(red: 0.70, green: 0.34, blue: 0.32)])

@@ -31,7 +31,7 @@ extension EnvironmentValues {
 
 struct Inspector: View {
     /// The room of a permanent scroll bar, as with a mouse. The panels leave it free also while there is no bar.
-    /// The curve and the close-up are as high as they are wide. When the panels followed the width a bar left them,
+    /// The curve is as high as it is wide. When the panels followed the width a bar left them,
     /// it made everything fit, went away and was needed again, forever. Bars that fade away take no room.
     @Environment(\.workspaceAppearance) private var appearance
     @ViewState private var bar = Self.barRoom
