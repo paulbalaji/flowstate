@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- In Develop, ⌘[ and ⌘] no longer turn an offline photo with Auto Sync on.
+- In Develop, editing shortcuts leave all selected photos unchanged when the photo on screen is offline.
 - Grid now retries an incomplete JPEG when the whole file arrives.
 
 ## [0.15.0] - 2026-12-31

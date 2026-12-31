@@ -444,8 +444,8 @@ private struct Thumbnail: View {
     private static let settleDelay = Duration.milliseconds(600)
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
     @ViewState private var draft: (request: Request, preview: Imaging.Preview)?
-    /// A file can be present but incomplete. Retry once when the original passes its next check.
-    @ViewState private var failure: (request: Request, reason: String, revision: Int)?
+    /// A revision covers the whole library. Retry a failed read only if this file changed.
+    @ViewState private var failure: (request: Request, reason: String, revision: Int, stamp: FileStamp?)?
     @ViewState private var loading: Request?
 
     private struct Work: Equatable {
@@ -475,8 +475,8 @@ private struct Thumbnail: View {
         // In Try the last picture stays until the next preset is drawn.
         let current = ready ?? (rendered?.request.sameSource(as: request) == true || trial != nil && rendered?.request.path == photo.id
                                 ? rendered?.preview : tried?.picture(photo))
-        let returned = failure?.request == request && failure?.revision != originalRevision
-        let failed = failure?.request == request && !returned ? failure : nil
+        let failed = failure?.request == request ? failure : nil
+        let returned = failed.map { $0.revision != originalRevision } ?? false
         // Let upgraded photos ask for their earlier preview even if the new
         // decoder has already refused the original. Keep the refusal visible.
         let broken = photo.rendering?.earlier == nil ? engine.engineFailure(photo) : nil
@@ -525,7 +525,10 @@ private struct Thumbnail: View {
             }
         }
         .task(id: task, priority: .medium) {
-            guard error == nil, outdated || rendered?.request != request else { return }
+            guard broken == nil, outdated || rendered?.request != request else { return }
+            if let failed {
+                guard returned, let stamp = try? await photo.askStamp(), stamp != failed.stamp, !Task.isCancelled else { return }
+            }
             loading = nil
             #if TIMING
             let requested = CACurrentMediaTime()
@@ -564,8 +567,9 @@ private struct Thumbnail: View {
                     }
                 }
             } catch {
+                let stamp = issue == nil ? try? await photo.askStamp() : nil
                 if !Task.isCancelled {
-                    failure = (request, error.localizedDescription, originalRevision)
+                    failure = (request, error.localizedDescription, originalRevision, stamp)
                     trial?.failed(photo.id, error.localizedDescription)
                 }
             }

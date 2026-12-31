@@ -72,6 +72,10 @@ import Grain
             throw Failure("\(step) expected \(expected), saved \(saved)")
         }
     }
+    try stage.click("Auto Sync")
+    guard !lib.autoSync else { throw Failure("Auto Sync stayed on offline") }
+    try stage.key(0, "A", [.option, .command, .shift])
+    guard lib.autoSync else { throw Failure("Auto Sync shortcut stopped working offline") }
     let notice = lib.status
     try stage.key(30, "]", .command)
     try verify([0, 0], "Develop offline")

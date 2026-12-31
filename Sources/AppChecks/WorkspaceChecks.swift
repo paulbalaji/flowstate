@@ -7359,6 +7359,25 @@ private func checkImportSafety() throws -> Bool {
     try run("The grid is still saving") { await engine.tilesSaved() }
     guard try tiles().isSuperset(of: first) else { throw Failure("An edit deletes the picture that a copy in Grid shows") }
     guard try tiles().count == 2 else { throw Failure("The grid saves \(try tiles().count - 1) pictures for one slider") }
+
+    // An intact file can still be undecodable. Checking other originals must not keep reading it.
+    do {
+        let url = folder.appending(path: "Broken.jpg"), bad = Data(repeating: 7, count: 731)
+        try bad.write(to: url)
+        let broken = try workspacePhoto(url, bytes: bad, width: 24, height: 16)
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let previous = PhotoBudget.transferred
+        PhotoBudget.transferred = { count in if count == bad.count { reads.withLock { $0 += 1 } } }
+        defer { PhotoBudget.transferred = previous }
+        for revision in 0...10 {
+            host.rootView = FrameView(engine: engine, photo: broken, edge: 640, originalRevision: revision)
+            host.layoutSubtreeIfNeeded()
+            try run("Grid checking the same broken file") { try await Task.sleep(for: .milliseconds(50)) }
+        }
+        let count = reads.withLock { $0 }
+        guard count == 1 else { throw Failure("Grid read the same broken JPEG \(count) times") }
+    }
+
     try FileManager.default.removeItem(at: source)
     let restarted = Imaging(previews: previews, alone: { true })
     let reopened = NSHostingView(rootView: FrameView(engine: restarted, photo: lost, edge: 640))

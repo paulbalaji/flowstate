@@ -26,7 +26,7 @@ package enum WorkspaceShortcut: Equatable {
         switch self {
         case .crop, .balance, .heal, .mask, .gradient, .swapCropAspect, .finishTool,
              .invertMask, .deleteMask, .renameMask, .brushSize, .deleteSpot, .adjust,
-             .pastePrevious, .syncSettings, .syncImmediate, .autoSync:
+             .pastePrevious, .syncSettings, .syncImmediate:
             .active
         case .stepMask(_, let reorder):
             reorder ? .active : .none
@@ -36,7 +36,7 @@ package enum WorkspaceShortcut: Equatable {
              .zoom, .before, .stack, .unstack, .toggleStack, .promote, .addTarget, .comparePhotos,
              .maskOverlay, .hideSpots, .navigate, .space, .panels, .escape, .strip, .sidebar,
              .inspector, .toolbar, .rate, .flag, .star, .selectAll, .copy, .ingest, .export,
-             .reveal, .resize, .magnify:
+             .reveal, .resize, .magnify, .autoSync:
             .none
         }
     }
