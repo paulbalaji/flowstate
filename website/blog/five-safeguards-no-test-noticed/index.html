@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Five changes went unnoticed. To make the test for faint edges fail we had to change a second line.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-31T14:50:00Z">
+  <meta property="article:modified_time" content="2026-12-31T15:11:00Z">
+  <meta property="article:section" content="How we test">
+  <meta property="article:tag" content="0.15.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/five-safeguards-no-test-noticed/">
+  <meta property="og:title" content="We thought we were missing five tests · flowstate">
+  <meta property="og:description" content="Five changes went unnoticed. To make the test for faint edges fail we had to change a second line.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/five-safeguards-no-test-noticed/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="We thought we were missing five tests, Testing. Five changes went unnoticed. To make the test for faint edges fail we had to change a second line. Five safeguards taken out, no test failed: four grey gaps and one red line that guards nothing">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Five changes went unnoticed. To make the test for faint edges fail we had to change a second line.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>We thought we were missing five tests · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/five-safeguards-no-test-noticed/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-31T14:50:00Z">31 December 2026</time>, after <a href="/blog/0-15-0/">0.15.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-happens-if-we-break-it-on-purpose">What happens if we break it on purpose?</a></li>
+            <li><a href="#what-did-we-leave-for-later">What did we leave for later?</a></li>
+            <li><a href="#why-didnt-the-test-for-faint-edges-fail">Why didn’t the test for faint edges fail?</a></li>
+            <li><a href="#what-did-the-app-checks-actually-exercise">What did the app checks actually exercise?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>We thought we were missing five tests</h1>
+        <p class="line">Five changes went unnoticed. To make the test for faint edges fail we had to change a second line.</p>
+      </div>
+      <!-- story -->
+<p>On 31 December we tried taking five safeguards out of flowstate. Nothing we ran failed. One was supposed to protect faint edges. We even had a passing test for faint edges.</p>
+<p>So which was it? Had we written a test that couldn’t fail, or had we taken out the wrong line?</p>
+<h2 id="what-happens-if-we-break-it-on-purpose">What happens if we break it on purpose?</h2>
+<p>If you want to know what a test is worth, give it the fault it’s supposed to catch. We’d done that on 26 December for a slightly different reason. We wanted to delete some tests.</p>
+<p>We <a href="https://github.com/paulbalaji/flowstate/commit/0bb06fbc5056afe7bff6e821b784119f7b0ffd05">cut tests for argument parsing</a>, panel sizes and experiments we’d finished. Had we lost anything? We tried 27 faults before and after the cut. The tests caught all 27 both times.</p>
+<p>What about the tests we were about to add? We tried seven more faults on the code as it stood. Six got through.</p>
+<ul>
+<li>a damaged table in an iPhone file that promises more codes than it holds, so the decoder tries to read past the end of the table</li>
+<li>a file swapped for another between checking it and linking it, when you tell flowstate where moved photos are</li>
+<li>an original that changed on disk and stopped being flagged at the next start</li>
+<li>location data left in an export, going by the test we added. We no longer have the exact change we made to break it</li>
+<li>a damaged copy of a test photo, accepted by the tool that prepares our comparisons</li>
+<li>a Lightroom Classic catalogue that changed while a separate script was taking a copy</li>
+</ul>
+<p>Each got a test that day, in <a href="https://github.com/paulbalaji/flowstate/commit/8a44d00995f086a403ca640e161d786d22ad6877">three</a> <a href="https://github.com/paulbalaji/flowstate/commit/08246391faded1026429060efede8094b7fbd27d">public</a> <a href="https://github.com/paulbalaji/flowstate/commit/7513e2e0985d4b80ddf0df88ccace7a457d99188">commits</a>. This is the first:</p>
+<figure class="code" data-file="Zig/iphone_jpeg.zig" data-lines="155-161" data-commit="8a44d00995f086a403ca640e161d786d22ad6877">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/8a44d00995f086a403ca640e161d786d22ad6877/Zig/iphone_jpeg.zig#L155-L161">Zig/iphone_jpeg.zig</a> <span>Lines 155 to 161</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">test</span> <span class="s">"iPhone table that promises more codes than it holds stops at its end"</span> {
+</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Two </i><b><i>2-bit</i></b><i> codes, one category, and no byte after the segment.</i>
+</span><span class="l" style="--in:4">    <span class="k">var</span> bytes: [<span class="n">22</span>]<span class="t">u8</span> = <b><span class="f">@splat</span>(<span class="n">0</span>);</b>
+</span><span class="l" style="--in:4">    <b><span class="f">@memcpy</span>(bytes[<span class="n">0</span>..<span class="n">7</span>],</b> <span class="s">"\xff\xc4\x00\x14\x00\x00\x02"</span>);
+</span><span class="l" style="--in:4">    <span class="k">var</span> table: <span class="t">Table</span> = <span class="k">undefined</span>;
+</span><span class="l" style="--in:4">    <span class="k">try</span> std.testing.expectError(<span class="k">error</span>.InvalidTable, <b class="w"><b>readTable(&amp;bytes,</b> <span class="n">0</span>, <b>&amp;table));</b></b>
+</span><span class="l">}</span></code></pre>
+<figcaption>With the check gone, this test ends in “index out of bounds: index 22”. Before it existed, nothing did.</figcaption>
+</figure>
+<h2 id="what-did-we-leave-for-later">What did we leave for later?</h2>
+<p>On 26 December we’d also written down five more possible gaps, one line each. We had the list and no log of the five changes. On 31 December, 21 commits after 0.15.0, we picked the lines we thought each note meant.</p>
+<p>We changed one thing at a time for the Python and Zig unit tests. For the app checks we grouped the changes. In the first run we tried the first three rows together with the cyan factor at 0.35. In the second we tried just the first two with cyan at zero.</p>
+<figure class="table words">
+  <table>
+    <thead><tr><th>What we changed</th><th>What it’s for</th><th>Tests</th></tr></thead>
+    <tbody>
+      <tr><td>Old B&amp;W mix: cyan held back by 0.45, set to 0.35 and to 0</td><td>Saturated greens and blues that go too dark when you pull a colour down in black and white</td><td>No failures</td></tr>
+      <tr><td>GR III comparison: the Monochrome shadow guard at ISO 320 and 400</td><td>Noise in the shadows that a small shift makes bigger</td><td>No failures</td></tr>
+      <tr><td>R6 Mark III comparison: “weakest step of 1 or less” in the Monochrome ridge lift</td><td>Faint edges next to a bright line</td><td>No failures</td></tr>
+      <tr><td>Nikon ZR lens data: the length check</td><td>Our lens diagnostics, given a cut-off record</td><td>Python only, no failures</td></tr>
+      <tr><td>Reference capture: the form of a profile’s ID</td><td>Our comparison tool, given a profile with a malformed ID</td><td>Python only, no failures</td></tr>
+    </tbody>
+  </table>
+  <figcaption>For each change the Python suite counted 459 tests from 57 files, 14 skipped. Only the first three rows also went through 1,074 Zig unit tests. Each combined app run logged 2,130 passes. We rebuilt the comparison tool for the second combination and repeated 58 more Python tests, 33 skipped for missing inputs. We left out two Python files. One drives the app and one needs a git checkout.</figcaption>
+</figure>
+<p>Start at the bottom. The last two are in scripts we use to check lens data and prepare comparisons. Neither runs when you open a photo in flowstate. And without the length check, what happens to a record that’s only 18 or 19 bytes long? With the right prefix it gets as far as <code>struct.unpack_from</code>. That still needs two bytes after the 18 we’ve read. Instead of our message about the record you get a Python error about the size of the buffer.</p>
+<h2 id="why-didnt-the-test-for-faint-edges-fail">Why didn’t the test for faint edges fail?</h2>
+<p>Take the third row. Our note said “the weak-step check”. We took that to mean <code>weakest &lt;= 1</code>. When we render an R6 Mark III file for comparison with Adobe Monochrome at 0 EV, we brighten narrow ridges. We limit how far we go by the smallest step to a neighbouring pixel so we don’t flatten a faint edge. Look at the two marked lines.</p>
+<figure class="code" data-file="Zig/mono_contrast.zig" data-lines="7-78" data-commit="560cf1bd0543688d8ee7d5677871c4af3efef79f">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/560cf1bd0543688d8ee7d5677871c4af3efef79f/Zig/mono_contrast.zig#L7-L78">Zig/mono_contrast.zig</a> <span>Lines 7 to 78</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">fn</span> <span class="f">smooth</span>(t: <span class="t">f32</span>) <span class="t">f32</span> {
+</span><span class="l" style="--in:4">    <span class="k">const</span> x = <b>std.math.clamp(t, <span class="n">0</span>, <span class="n">1</span>);</b>
+</span><span class="l" style="--in:4">    <span class="k">return</span> x * x * (<span class="n">3</span> - <span class="n">2</span> * x);
+</span><span class="l">}
+</span><span class="l">…
+</span><span class="l"><span class="k">var</span> weakest: <span class="t">f32</span> = <span class="n">100</span>;
+</span><span class="l"><span class="k">var</span> relief: <span class="t">f32</span> = <span class="n">0</span>;
+</span><span class="l"><span class="k">for</span> (adjacent) |j| {
+</span><span class="l" style="--in:4">    weakest = <b><span class="f">@min</span>(weakest,</b> <b><span class="f">@abs</span>(c - light[j]));</b>
+</span><span class="l" style="--in:4">    relief += c - light[j];
+</span><span class="l">}
+</span><span class="l"><mark><span class="k">if</span> <b>(weakest &lt;= <span class="n">1</span> <span class="k">or</span> relief &lt;= <span class="n">0</span>)</b> <span class="k">return</span> <span class="n">0</span>;</mark>
+</span><span class="l"><mark><span class="k">const</span> gain = <b>smooth(weakest - <span class="n">1</span>)</b> * <b><span class="f">@min</span>(<span class="n">0.25</span></b> * <b>(c - original),</b> <span class="n">0.125</span> * weakest);</mark>
+</span><span class="l"><span class="k">return</span> gain * <b>smooth((original - <span class="n">56</span>) / <span class="n">10</span>)</b> * <b>smooth(relief / <span class="n">16</span>)</b> * <b>smooth((drop - <span class="n">8</span>) / <span class="n">8</span>);</b></span></code></pre>
+<figcaption>The first line also checks <code>relief</code>. <code>smooth</code> clamps at zero, so a weakest step of 1 or less makes the gain zero by itself.</figcaption>
+</figure>
+<p>Take <code>weakest &lt;= 1</code> out of the first one. Say the weakest step is exactly 1. What do we pass to <code>smooth</code> on the next line? Zero. Any smaller step and <code>smooth</code> clamps its input to zero anyway. Either way we get no lift.</p>
+<p>Now take out <code>smooth(weakest - 1)</code> as well. <a href="https://github.com/paulbalaji/flowstate/blob/560cf1bd0543688d8ee7d5677871c4af3efef79f/Zig/mono_contrast.zig#L206-L209">The test for faint edges</a> fails. It puts a pixel at 70 next to one at 69. It expected no lift and got 0.125.</p>
+<p>We’d had a test for it all along. The condition we took out was redundant.</p>
+<h2 id="what-did-the-app-checks-actually-exercise">What did the app checks actually exercise?</h2>
+<p>We test the eight colour bands of the old black and white mix. Change the factor we tuned for cyan to 0.35 and the tests still pass. Set it to 0 and turn it off altogether and they still pass. Both times the app checks gave us 2,130 passes.</p>
+<p>Why would the app checks fail? On 27 December we <a href="https://github.com/paulbalaji/flowstate/commit/223e574f28a9c4abbbd3bf44cf0a05527f7eecfe">removed the call to that code</a>. From 0.3.0, B&amp;W Mix in Develop uses a different calculation.</p>
+<p>The GR III and R6 changes are in the <a href="https://github.com/paulbalaji/flowstate/blob/560cf1bd0543688d8ee7d5677871c4af3efef79f/Sources/RenderPairs/ProfileTIFF.swift#L147-L157">offline comparison with Adobe profiles</a>. The app uses its own profiles. On the GR III we even test that the shadow guard comes on for the two combinations of ISO and white level we measured. Would we notice if it came on and did nothing?</p>
+<figure class="code" data-file="Zig/gr3_mono.zig" data-lines="30-101" data-commit="560cf1bd0543688d8ee7d5677871c4af3efef79f">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/560cf1bd0543688d8ee7d5677871c4af3efef79f/Zig/gr3_mono.zig#L30-L101">Zig/gr3_mono.zig</a> <span>Lines 30 to 101</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> At ISO 320 and 400, small shadow shifts can amplify noise. Shrink</i>
+</span><span class="l"><b><i>//</i></b><i> them towards the original projection, tapering at both ends.</i>
+</span><span class="l"><span class="k">fn</span> <span class="f">quiet</span>(x: <span class="t">f64</span>, y: <span class="t">f64</span>) <span class="t">f64</span> {
+</span><span class="l" style="--in:4">    <span class="k">const</span> floor = x / <span class="n">32</span> * <b class="w">std.math.clamp((x - <span class="n">1.0</span> / <span class="n">128.0</span>)</b> * <span class="n">32</span>, <span class="n">0</span>, <span class="n">1</span>);
+</span><span class="l" style="--in:4">    <span class="k">const</span> weight = <b class="w"><b>std.math.clamp((<span class="n">0.125</span> - x)</b> * <span class="n">16</span>, <span class="n">0</span>, <span class="n">1</span>);</b>
+</span><span class="l" style="--in:4">    <span class="k">return</span> y - <b class="w">std.math.clamp(y - x, <b>-floor,</b> floor)</b> * weight;
+</span><span class="l">}
+</span><span class="l">…
+</span><span class="l" style="--in:4"><mark>    <span class="k">const</span> output = <span class="k">if</span> (neutral) <b>|g|</b> <b class="w">midtones(late, <b>quiet(late, v),</b> g)</b> <span class="k">else</span> v;</mark>
+</span><span class="l">…
+</span><span class="l" style="--in:4">    <span class="k">try</span> <b class="w">expect(projection(<span class="n">320</span>, <span class="n">128</span>, <span class="n">16249</span>, <span class="k">false</span>)</b> <b>==</b> .guarded);
+</span><span class="l" style="--in:4">    <span class="k">try</span> <b class="w">expect(projection(<span class="n">400</span>, <span class="n">128</span>, <span class="n">16122</span>, <span class="k">false</span>)</b> <b>==</b> .guarded);</span></code></pre>
+<figcaption>We replaced <code>quiet(late, v)</code> with <code>v</code>. The two checks below it still pass. They test which setting we pick.</figcaption>
+</figure>
+<p>Would the comparison look worse? We haven’t rendered an ISO 320 GR III file both ways to check. The tests that compare real camera files with references don’t run in CI and we didn’t run them here.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/not-without-ai-not-without-me/" rel="prev"><span>Previous</span> <strong>I couldn’t have made this without AI, and it couldn’t have made this without me</strong></a>
+    </nav>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

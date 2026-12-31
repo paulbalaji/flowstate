@@ -4,8 +4,16 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T14:55:00Z</updated>
+  <updated>2026-12-31T15:11:00Z</updated>
   <author><name>flowstate</name></author>
+  <entry>
+    <title>We thought we were missing five tests</title>
+    <link href="https://flowstate.rocks/blog/five-safeguards-no-test-noticed/"/>
+    <id>https://flowstate.rocks/blog/five-safeguards-no-test-noticed/</id>
+    <published>2026-12-31T14:50:00Z</published>
+    <updated>2026-12-31T15:11:00Z</updated>
+    <summary>Five changes went unnoticed. To make the test for faint edges fail we had to change a second line.</summary>
+  </entry>
   <entry>
     <title>I couldn’t have made this without AI, and it couldn’t have made this without me</title>
     <link href="https://flowstate.rocks/blog/not-without-ai-not-without-me/"/>
@@ -213,6 +221,14 @@
     <published>2026-12-30T11:12:02Z</published>
     <updated>2026-12-30T11:12:02Z</updated>
     <summary>Three new appearances. Limit a mask by brightness or colour. RAWs from more cameras.</summary>
+  </entry>
+  <entry>
+    <title>Track Folder missed a write we started 2 ms after the scan</title>
+    <link href="https://flowstate.rocks/blog/2-ms-after-the-scan/"/>
+    <id>https://flowstate.rocks/blog/2-ms-after-the-scan/</id>
+    <published>2026-12-30T03:30:00Z</published>
+    <updated>2026-12-31T15:11:00Z</updated>
+    <summary>A file slipped into the 15 ms between a scan and a watch. Why 60 passes in a row didn’t settle it.</summary>
   </entry>
   <entry>
     <title>Zero means now</title>
@@ -533,6 +549,14 @@
     <published>2026-12-27T11:40:00Z</published>
     <updated>2026-12-31T14:21:00Z</updated>
     <summary>A photo’s capture time was read in the wrong place twice. Where it is read now, and what that gave up.</summary>
+  </entry>
+  <entry>
+    <title>The same photo, exported twice, wasn’t the same file</title>
+    <link href="https://flowstate.rocks/blog/exported-twice-not-the-same-file/"/>
+    <id>https://flowstate.rocks/blog/exported-twice-not-the-same-file/</id>
+    <published>2026-12-27T10:31:00Z</published>
+    <updated>2026-12-31T15:11:00Z</updated>
+    <summary>Two JPEGs from one photo, 13 bytes apart. We took both to pieces to find the 31 numbers that moved.</summary>
   </entry>
   <entry>
     <title>Contrast +50 pulled every camera pair further apart</title>

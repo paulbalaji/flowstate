@@ -46,18 +46,26 @@
       <!-- stories -->
       <style>.stories:has(#speed:target) li:not(.speed) { display: none } .stories:has(#colour:target) li:not(.colour) { display: none } .stories:has(#files:target) li:not(.files) { display: none } .stories:has(#interface:target) li:not(.interface) { display: none } .stories:has(#tests:target) li:not(.tests) { display: none } .stories:has(#made:target) li:not(.made) { display: none } .stories:has(#made:target) .above.made { display: block }</style>
       <nav class="topics" aria-label="Topics">
-        <a href="#all"><span id="all">All</span> <small>58</small></a>
+        <a href="#all"><span id="all">All</span> <small>61</small></a>
         <a href="#speed"><span id="speed">Speed</span> <small>15</small></a>
         <a href="#colour"><span id="colour">Colour</span> <small>10</small></a>
-        <a href="#files"><span id="files">Files</span> <small>12</small></a>
+        <a href="#files"><span id="files">Files</span> <small>13</small></a>
         <a href="#interface"><span id="interface">Interface</span> <small>9</small></a>
-        <a href="#tests"><span id="tests">Testing</span> <small>10</small></a>
+        <a href="#tests"><span id="tests">Testing</span> <small>12</small></a>
         <a href="#made"><span id="made">How it’s made</span> <small>2</small></a>
       </nav>
       <p class="above made"><strong>We’re each other’s force multipliers.</strong> How flowstate gets made, by me and a team of AI agents.</p>
       <ol>
+        <li class="tests">
+          <img src="/blog/five-safeguards-no-test-noticed/cover.svg" fetchpriority="high" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T14:50:00Z">31 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/five-safeguards-no-test-noticed/">We thought we were missing five tests</a></h2>
+            <p>Five changes went unnoticed. To make the test for faint edges fail we had to change a second line.</p>
+          </div>
+        </li>
         <li class="made">
-          <img src="/blog/not-without-ai-not-without-me/cover.svg" fetchpriority="high" width="1200" height="800" alt="">
+          <img src="/blog/not-without-ai-not-without-me/cover.svg" decoding="async" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-31T12:30:00Z">31 December 2026</time> <span>How it’s made</span></p>
             <h2><a href="/blog/not-without-ai-not-without-me/">I couldn’t have made this without AI, and it couldn’t have made this without me</a></h2>
@@ -89,7 +97,7 @@
           </div>
         </li>
         <li class="tests">
-          <img src="/blog/three-memory-leaks/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <img src="/blog/three-memory-leaks/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-31T07:59:00Z">31 December 2026</time> <span>Testing</span></p>
             <h2><a href="/blog/three-memory-leaks/">Three memory leaks, and what they really were</a></h2>
@@ -206,6 +214,14 @@
             <p class="about"><time datetime="2026-12-30T11:25:00Z">30 December 2026</time> <span>Colour</span></p>
             <h2><a href="/blog/999-percent-of-the-sky/">99.9% of the sky was right, and you could see the rest</a></h2>
             <p>A sky mask that misses one pixel row scores 0.99875 and leaves a bright line along the horizon.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/2-ms-after-the-scan/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T03:30:00Z">30 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/2-ms-after-the-scan/">Track Folder missed a write we started 2 ms after the scan</a></h2>
+            <p>A file slipped into the 15 ms between a scan and a watch. Why 60 passes in a row didn’t settle it.</p>
           </div>
         </li>
         <li class="speed">
@@ -446,6 +462,14 @@
             <p class="about"><time datetime="2026-12-27T11:40:00Z">27 December 2026</time> <span>Speed</span></p>
             <h2><a href="/blog/we-only-wanted-the-date/">We only wanted the date</a></h2>
             <p>A photo’s capture time was read in the wrong place twice. Where it is read now, and what that gave up.</p>
+          </div>
+        </li>
+        <li class="tests">
+          <img src="/blog/exported-twice-not-the-same-file/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-27T10:31:00Z">27 December 2026</time> <span>Testing</span></p>
+            <h2><a href="/blog/exported-twice-not-the-same-file/">The same photo, exported twice, wasn’t the same file</a></h2>
+            <p>Two JPEGs from one photo, 13 bytes apart. We took both to pieces to find the 31 numbers that moved.</p>
           </div>
         </li>
         <li class="colour">
