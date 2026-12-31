@@ -18,12 +18,15 @@ pub const Mosaic = struct {
 
     /// What every decoder calls on the way to its frame. Rebuilds clipped
     /// colours in place and tells the rest of the app through `found`.
-    /// Reference renders pass none, and so do photos without As Shot. A
-    /// core levelled for a guessed white would take on a tint.
+    /// Reference renders pass none.
     pub fn init(allocator: std.mem.Allocator, samples: []u16, width: usize, height: usize, black: u16, white: u16, neutral: [3]f64, found: ?*Grid) !Mosaic {
         var mosaic = of(samples, width, height, black, white, neutral);
         const grid = found orelse return mosaic;
-        mosaic.scale = try @import("raw_rebuild.zig").rebuild(allocator, mosaic, samples);
+        // A core levelled for a guessed white would take on a tint.
+        if (!grid.guessed_white)
+            mosaic.scale = try @import("raw_rebuild.zig").rebuild(allocator, mosaic, samples, grid.cleaning)
+        else if (grid.cleaning) |request|
+            try request.run(allocator, mosaic, samples);
         grid.scale = mosaic.scale;
         return mosaic;
     }

@@ -3361,6 +3361,7 @@ struct Strip {
     float4 a, b;
     uint first, rows, top, core, kept, down;
     uint2 shift;
+    int cut;
 };
 typedef texture2d<half> Read;
 typedef texture2d<half, access::write> Write;
@@ -3547,7 +3548,7 @@ kernel void cleanGreens(clean::Read back [[texture(0)]], clean::Write across [[t
     across.write(half4(half(sum)), pos);
 }
 
-// Neighbours change while this reads them, but never across white.
+// Neighbours change while this reads them, but never across the cut.
 kernel void cleanWrite(device ushort *raw [[buffer(0)]], constant clean::Strip &s [[buffer(2)]], clean::Read back [[texture(0)]],
                        clean::Read across [[texture(1)]], clean::Read low [[texture(2)]], uint2 pos [[thread_position_in_grid]]) {
     using namespace clean;
@@ -3563,13 +3564,13 @@ kernel void cleanWrite(device ushort *raw [[buffer(0)]], constant clean::Strip &
     v.y -= c;
     v.z += c;
     int w = s.width, h = s.height, x0 = 2 * pos.x, y0 = 2 * (pos.y + s.first + s.top);
-    v = clamp(round(s.black + float(s.white - s.black) * v), s.black > 0 ? 1.f : 0.f, float(s.white - 1));
+    v = clamp(round(s.black + float(s.white - s.black) * v), s.black > 0 ? 1.f : 0.f, float(s.cut - 1));
     for (int k = 0; k < 4; ++k) {
         int x = x0 + (k & 1), y = y0 + (k >> 1);
         device ushort *site = raw + y * w + x;
         bool keep = *site == 0 && s.black > 0;
         for (int j = max(y - 1, 0); j <= min(y + 1, (h & ~1) - 1); ++j)
-            for (int i = max(x - 1, 0); i <= min(x + 1, (w & ~1) - 1); ++i) keep = keep || raw[j * w + i] >= s.white;
+            for (int i = max(x - 1, 0); i <= min(x + 1, (w & ~1) - 1); ++i) keep = keep || raw[j * w + i] >= s.cut;
         if (!keep) *site = ushort(v[k]);
     }
 }

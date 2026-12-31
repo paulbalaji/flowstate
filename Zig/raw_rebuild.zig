@@ -20,6 +20,11 @@ const block = 3;
 const clip = 0.987;
 const scale = Scale.rebuilt;
 
+/// Samples from here on count as clipped. Cleaning leaves them alone too.
+pub fn cut(black: u16, white: u16) u16 {
+    return black + @as(u16, @intFromFloat(@ceil(clip * @as(f32, @floatFromInt(white - black)))));
+}
+
 /// What the untouched samples say. The marks are the samples at or above
 /// `cut`. The same plan can rebuild a cleaned copy of the photo.
 pub const Plan = struct {
@@ -38,10 +43,9 @@ pub const Plan = struct {
         if (m.width < side or m.height < side or m.white <= m.black) return null;
         const cols = (m.width + side - 1) / side;
         const rows = (m.height + side - 1) / side;
-        const span: f32 = @floatFromInt(m.white - m.black);
         var plan = Plan{
             .mosaic = m,
-            .cut = m.black + @as(u16, @intFromFloat(@ceil(clip * span))),
+            .cut = cut(m.black, m.white),
             .cols = cols,
             .rows = rows,
             .marked = try allocator.alloc(bool, cols * rows),
@@ -102,9 +106,13 @@ pub const Plan = struct {
 
 /// Rebuild the samples in place. Returns the scale they have now. A photo
 /// where no site gained light keeps its samples and its plain scale.
-pub fn rebuild(allocator: std.mem.Allocator, m: Mosaic, samples: []u16) !Scale {
-    const plan = try Plan.find(allocator, m) orelse return .{};
-    defer plan.deinit(allocator);
+/// Cleaning comes after the search and leaves every marked site and those
+/// around it alone, so both frames of a photo get the same new light.
+pub fn rebuild(allocator: std.mem.Allocator, m: Mosaic, samples: []u16, cleaning: ?*@import("clean.zig").Request) !Scale {
+    const found = try Plan.find(allocator, m);
+    defer if (found) |plan| plan.deinit(allocator);
+    if (cleaning) |request| try request.run(allocator, m, samples);
+    const plan = found orelse return .{};
     const light = try plan.estimate(allocator, samples);
     defer allocator.free(light);
     if (std.mem.max(u16, bare(light)) <= scale.close(m.white).stored) return .{};
@@ -352,7 +360,7 @@ test "clipped colours come back from the two beside them" {
     const truth = lamp(neutral, 1.8, false);
     const capped = lamp(neutral, 1.8, true);
     var raw = capped;
-    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw));
+    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, null));
     var before: f64 = 0;
     var after: f64 = 0;
     var clipped: f64 = 0;
@@ -373,7 +381,7 @@ test "clipped colours come back from the two beside them" {
 test "where every colour clips they meet at one level, also with a neutral no frame could hold" {
     for ([_][3]f64{ .{ 0.5, 1, 0.65 }, .{ 0.7, 1, 0.2 } }) |neutral| {
         var raw = lamp(neutral, 9, true);
-        try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw));
+        try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, null));
         var level: [3]f64 = undefined;
         for ([_]usize{ 90 * test_width + 100, 90 * test_width + 101, 91 * test_width + 101 }, 0..) |i, c|
             level[c] = @as(f64, @floatFromInt(scale.open(.{ .stored = raw[i] }) - 512)) / 15000 / neutral[c];
@@ -389,11 +397,11 @@ test "a photo without rebuilt light keeps its samples and its plain scale" {
     // A hot pixel in every colour, far from any light.
     for ([_]usize{ 20 * test_width + 20, 20 * test_width + 51, 51 * test_width + 31 }) |i| raw[i] = 15512;
     const same = raw;
-    try testing.expectEqual(Scale{}, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw));
+    try testing.expectEqual(Scale{}, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, null));
     try testing.expectEqualSlices(u16, &same, &raw);
     // Too small for a tile, and nothing but white.
     var tiny: [36]u16 = @splat(15512);
-    try testing.expectEqual(Scale{}, try rebuild(testing.allocator, .of(&tiny, 6, 6, 512, 15512, neutral), &tiny));
+    try testing.expectEqual(Scale{}, try rebuild(testing.allocator, .of(&tiny, 6, 6, 512, 15512, neutral), &tiny, null));
 }
 
 test "samples stretched to the whole range make room above white" {
@@ -401,8 +409,8 @@ test "samples stretched to the whole range make room above white" {
     var narrow = lamp(neutral, 1.8, true);
     var wide: Scene = undefined;
     for (&wide, narrow) |*w, n| w.* = @intCast((@as(u32, n) - 512) * 65535 / 15000);
-    const a = try rebuild(testing.allocator, .of(&narrow, test_width, test_height, 512, 15512, neutral), &narrow);
-    const b = try rebuild(testing.allocator, .of(&wide, test_width, test_height, 0, 65535, neutral), &wide);
+    const a = try rebuild(testing.allocator, .of(&narrow, test_width, test_height, 512, 15512, neutral), &narrow, null);
+    const b = try rebuild(testing.allocator, .of(&wide, test_width, test_height, 0, 65535, neutral), &wide, null);
     for (narrow, wide) |n, w| {
         const light = @as(f64, @floatFromInt(a.open(.{ .stored = n }) - 512)) / 15000;
         try testing.expectApproxEqAbs(light, @as(f64, @floatFromInt(b.open(.{ .stored = w }))) / 65535, 1e-3);

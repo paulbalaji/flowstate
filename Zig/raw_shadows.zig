@@ -32,14 +32,19 @@ pub const Grid = struct {
     cols: usize = 0,
     rotated: bool = false,
     map: ?Projection = null,
+    // The photo doesn't say which white it was shot under.
+    guessed_white: bool = false,
+    // Set for the second frame of a photo. It takes everything else that
+    // a decoder finds out from the first.
+    cleaning: ?*@import("clean.zig").Request = null,
 
     pub fn capture(self: *Grid, allocator: std.mem.Allocator, raw: []const u16, stride: usize, w: usize, h: usize, black: u16, white: u16, rotate: bool) !void {
         // Even origins preserve RGGB. Repeat the last complete footprint
         // at a partial edge so its uncertainty stays the same.
-        if (w < side or h < side) return;
+        if (w < side or h < side or self.cleaning != null) return;
         const cols = extent(w);
         const rows = extent(h);
-        self.* = .{ .scale = self.scale, .cells = try allocator.alloc(Cell, cols * rows), .cols = cols, .rotated = rotate };
+        self.* = .{ .scale = self.scale, .guessed_white = self.guessed_white, .cells = try allocator.alloc(Cell, cols * rows), .cols = cols, .rotated = rotate };
         const job = Read{ .grid = self.*, .raw = raw, .w = w, .h = h, .stride = stride, .black = black, .scale = 65535 / float(white - black) };
         strips(&job, rows, @min(48, rows), Read.rows);
         // Most photos lose nothing at black. Without a cell to correct,

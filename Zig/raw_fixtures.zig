@@ -194,3 +194,62 @@ pub fn linearDng() ![]u8 {
     }
     return data;
 }
+
+/// A small photo with the noise of a high ISO, and the light behind it. Its
+/// lamp clips where asked. No camera wrote it, so it has no profile either.
+pub const Noisy = struct {
+    pub const w = 192;
+    pub const h = 160;
+    pub const black = 512;
+    pub const white = 15512;
+    pub const model = @import("raw_noise.zig").Model{ .a = .{ 0.0024, 0.0022, 0.0026 }, .b = .{ 9e-6, 8e-6, 1e-5 } };
+    const start = 512;
+
+    bytes: [start + 2 * w * h]u8 align(8) = @splat(0),
+    truth: [w * h]f64 = undefined,
+
+    pub fn init(lamp: bool) !*Noisy {
+        const self = try std.testing.allocator.create(Noisy);
+        self.* = .{};
+        const data = &self.bytes;
+        @memcpy(data[0..8], "II*\x00\x08\x00\x00\x00");
+        const fields = [_][4]u32{
+            .{ 256, 4, 1, w },         .{ 257, 4, 1, h },            .{ 258, 3, 1, 16 },           .{ 259, 3, 1, 1 },
+            .{ 262, 3, 1, 32803 },     .{ 273, 4, 1, start },        .{ 277, 3, 1, 1 },            .{ 278, 4, 1, h },
+            .{ 279, 4, 1, 2 * w * h }, .{ 33421, 3, 2, 0x00020002 }, .{ 33422, 1, 4, 0x02010100 }, .{ 50706, 1, 4, 0x00000401 },
+            .{ 50714, 3, 1, black },   .{ 50717, 3, 1, white },      .{ 50721, 10, 9, 300 },       .{ 50728, 5, 3, 372 },
+            .{ 50778, 3, 1, 21 },
+        };
+        data[8] = fields.len;
+        for (fields, 0..) |f, i| dng.field(data, 10 + 12 * i, .little, @intCast(f[0]), @intCast(f[1]), f[2], f[3]);
+        for (0..9) |i| {
+            data[300 + 8 * i] = @intFromBool(i % 4 == 0);
+            data[304 + 8 * i] = 1;
+        }
+        // Green is twice as strong as red and half again as strong as blue.
+        for ([3][2]u8{ .{ 1, 2 }, .{ 1, 1 }, .{ 2, 3 } }, 0..) |ratio, i| {
+            data[372 + 8 * i] = ratio[0];
+            data[376 + 8 * i] = ratio[1];
+        }
+        const span: f64 = white - black;
+        var gen = std.Random.DefaultPrng.init(161);
+        for (&self.truth, 0..) |*truth, i| {
+            const x = i % w;
+            const y = i / w;
+            const c = x % 2 + y % 2;
+            // Steps from dark to bright beside a slope.
+            const level: f64 = if (y < h / 2) 0.04 * @as(f64, @floatFromInt(1 + x / 24)) else 0.02 + 0.3 * @as(f64, @floatFromInt(x)) / w;
+            const inside = lamp and x >= 120 and x < 160 and y >= 110 and y < 140;
+            const strength = [_]f64{ 0.5, 1, 2.0 / 3.0 };
+            truth.* = strength[c] * if (inside) 1.6 else level;
+            const sigma = @sqrt(model.a[c] * truth.* + model.b[c]);
+            const code = black + span * std.math.clamp(truth.* + sigma * gen.random().floatNorm(f64), -0.03, 1);
+            std.mem.writeInt(u16, data[start + 2 * i ..][0..2], @intFromFloat(@round(code)), .little);
+        }
+        return self;
+    }
+
+    pub fn deinit(self: *Noisy) void {
+        std.testing.allocator.destroy(self);
+    }
+};

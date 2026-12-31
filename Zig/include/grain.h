@@ -76,6 +76,10 @@ int32_t sg_raw_prepare(const uint8_t *bytes, size_t len, const sg_raw_input *opt
 uint16_t sg_dng_orientation(const sg_raw_frame *frame);
 // Static explanation for a DNG refusal, or NULL for another status.
 const char *sg_raw_problem(int32_t status);
+// The same photo with a second camera frame, from its mosaic without the noise.
+// Pass the bytes given to sg_raw_prepare. Keep source alive until
+// sg_raw_release(*out). *out stays NULL for a file without a Bayer mosaic.
+int32_t sg_raw_clean(const sg_raw_frame *source, const uint8_t *bytes, size_t len, sg_raw_frame **out);
 // Filter native colour before reducing or rendering. Keep source alive until
 // sg_raw_release(*out). Pass zero chroma in subsequent Develop settings.
 int32_t sg_raw_colour(const sg_raw_frame *source, float amount, float detail, float smoothness, sg_raw_frame **out);

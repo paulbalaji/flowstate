@@ -50,6 +50,13 @@ const Plane = struct {
     averages: []Linear = &.{},
     floor: f64 = 0,
     pooled: f64 = 0,
+
+    // Gives back what this plane doesn't share with the one it came from.
+    fn release(self: Plane, kept: Plane) void {
+        if (self.buffer) |buffer| if (kept.buffer != buffer) buffer.release();
+        if (self.storage.ptr != kept.storage.ptr) pages.release(Camera, self.storage);
+        if (self.averages.ptr != kept.averages.ptr) pages.release(Linear, self.averages);
+    }
 };
 
 const signed = @import("raw_shadows.zig");
@@ -84,6 +91,13 @@ pub const Prepared = struct {
     estimated_profile: bool = false,
     input: Input = .{},
     colour: Plane = .{},
+    // The same photo from a mosaic without its noise, in the codes of
+    // `colour`. The camera step mixes the two, so no profile, metering or
+    // repair ever has to choose between them.
+    clean: Plane = .{},
+    // Owns everything in this frame but the clean plane. `source` instead
+    // is the frame before Colour Noise and repairs.
+    lender: ?*const Prepared = null,
     raw: []const u8 = &.{},
     mosaic: []u16 = &.{},
     width: usize,
@@ -123,6 +137,17 @@ pub const Prepared = struct {
 
     fn sensorWidth(self: *const Prepared) usize {
         return self.rotation.size(self.width, self.height)[0];
+    }
+
+    /// Whether the file holds a Bayer mosaic that can be cleaned.
+    pub fn bayer(self: *const Prepared) bool {
+        return switch (self.model) {
+            .raf => false,
+            .iphone => |phone| phone.bayer,
+            .dng => |layout| layout == .bayer,
+            .arw, .a7iv, .canon5d4, .cr2, .nef => !self.reduced_raw,
+            .zr, .r6, .cr3, .gr3, .q3 => true,
+        };
     }
 
     pub fn sensorIndex(self: *const Prepared, x: usize, y: usize) usize {
@@ -577,24 +602,21 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
     return 0;
 }
 
+// Nothing to release yet, whatever a decoder does next.
+fn blank() !*Prepared {
+    const frame = try allocator.create(Prepared);
+    frame.* = .{ .model = .q3, .width = 0, .height = 0, .neutral = @splat(1), .baseline = 0 };
+    return frame;
+}
+
 pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const Input, out: ?*?*Prepared, w: ?*usize, h: ?*usize) c_int {
     if (bytes == null or out == null or w == null or h == null) return 1;
-    const frame = allocator.create(Prepared) catch return 5;
-    frame.model = .q3;
-    frame.source = null;
-    frame.colour = .{};
-    frame.raw = &.{};
-    frame.cube = null;
-    frame.spread = null;
-    frame.noise_curve = null;
-    frame.cache = null;
-    frame.mosaic = &.{};
+    const frame = blank() catch return 5;
     const input = if (options) |value| value.* else Input{};
     if ((input.shading_rows != null or input.row_count != 0 or input.zoom) and !input.imported) {
         allocator.destroy(frame);
         return 10;
     }
-    frame.chroma_calibration = null;
     var grid = signed.Grid{};
     defer allocator.free(grid.cells);
     // Reference reconstructions read the mosaic their own way. They get
@@ -690,6 +712,17 @@ pub fn colourCalibration(frame: *const Prepared) !?chroma.Calibration {
     return cal;
 }
 
+fn finishColour(frame: *const Prepared, cal: *const chroma.Calibration, plane: Plane) !void {
+    try @import("bayer_colour.zig").finish(frame.pixels(plane), frame.sensorWidth(), .{
+        .weights = cal.weights,
+        .shot = cal.shot[1],
+        .read = cal.read[1],
+        .red = @floatCast(frame.neutral[0]),
+        .blue = @floatCast(frame.neutral[2]),
+        .knee = frame.colour.scale.knee,
+    });
+}
+
 fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signed.Grid) c_int {
     if (frame.input.built_in and !frame.input.imported) {
         frame.chroma_calibration = colourCalibration(frame) catch {
@@ -700,28 +733,10 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
             const width, const height = frame.rotation.size(frame.width, frame.height);
             // Finish the Bayer colour estimate once the lens has aligned
             // the channels. No profile, metering or colour edits yet.
-            const is_bayer = switch (frame.model) {
-                .raf => false,
-                .iphone => |phone| phone.bayer,
-                .dng => |layout| layout == .bayer,
-                .arw, .a7iv, .canon5d4, .cr2, .nef => !frame.reduced_raw,
-                .zr, .r6, .cr3, .gr3, .q3 => true,
+            if (frame.bayer()) finishColour(frame, cal, frame.colour) catch |err| {
+                sg_raw_release(frame);
+                return cameraFailure(err, 5);
             };
-            if (is_bayer) {
-                const ratios = @import("bayer_colour.zig");
-                const params = ratios.Sensor{
-                    .weights = cal.weights,
-                    .shot = cal.shot[1],
-                    .read = cal.read[1],
-                    .red = @floatCast(frame.neutral[0]),
-                    .blue = @floatCast(frame.neutral[2]),
-                    .knee = frame.colour.scale.knee,
-                };
-                ratios.finish(frame.pixels(frame.colour), width, params) catch |err| {
-                    sg_raw_release(frame);
-                    return cameraFailure(err, 5);
-                };
-            }
             signed.finish(allocator, grid, cal, width, height) catch {
                 sg_raw_release(frame);
                 return 5;
@@ -740,6 +755,37 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
     w.* = frame.width;
     h.* = frame.height;
     out.* = frame;
+    return 0;
+}
+
+/// Decodes the file again and cleans its mosaic before the colours are
+/// interpolated. Everything a decoder finds out comes from `src`, which has
+/// to outlive the result. `out` stays null without a Bayer mosaic.
+pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize, out: *?*Prepared) c_int {
+    if (src.reduced or src.source != null or src.lender != null or !src.input.built_in or src.input.imported) return 2;
+    if (!src.bayer()) return 0;
+    var request = @import("clean.zig").Request{ .body = src.model, .iso = src.iso, .noise = src.noise };
+    var grid = signed.Grid{ .cleaning = &request };
+    const twin = blank() catch return 5;
+    defer sg_raw_release(twin);
+    const status = decode(bytes[0..len], twin, src.input, &grid);
+    if (status != 0) return status;
+    if (!request.done) return 0;
+    if (twin.width != src.width or twin.height != src.height or !std.meta.eql(grid.scale, src.colour.scale)) return 5;
+    if (src.chroma_calibration) |*cal| finishColour(src, cal, twin.colour) catch |err| return cameraFailure(err, 5);
+    const dst = allocator.create(Prepared) catch return 5;
+    dst.* = src.*;
+    dst.lender = src;
+    dst.clean = .{ .storage = twin.colour.storage, .scale = src.colour.scale };
+    twin.colour.storage = &.{};
+    if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test) {
+        // Colour Noise starts from the means that come with the reading.
+        _ = @import("preview.zig").meterCamera(&dst.clean.buffer, dst.pixels(dst.clean), dst.colour.scale, dst.sensorWidth()) catch |err| {
+            sg_raw_release(dst);
+            return cameraFailure(err, 6);
+        };
+    }
+    out.* = dst;
     return 0;
 }
 
@@ -921,16 +967,16 @@ pub export fn sg_raw_repair(src: *const Prepared, set: *const @import("spot_reco
 
 pub export fn sg_raw_release(frame: ?*Prepared) void {
     const f = frame orelse return;
-    if (f.colour.buffer) |buffer| {
-        if (f.source == null or f.source.?.colour.buffer != buffer) buffer.release();
-    }
     if (f.source) |src| {
-        if (f.colour.storage.ptr != src.colour.storage.ptr) pages.release(Camera, f.colour.storage);
-        if (f.colour.averages.ptr != src.colour.averages.ptr) pages.release(Linear, f.colour.averages);
+        f.colour.release(src.colour);
+        f.clean.release(src.clean);
         if (f.noise_curve != src.noise_curve) if (f.noise_curve) |curve| allocator.destroy(curve);
         allocator.destroy(f);
         return;
     }
+    f.clean.release(.{});
+    if (f.lender != null) return allocator.destroy(f);
+    f.colour.release(.{});
     if (f.model == .canon5d4) {
         if (f.model.canon5d4.shadows.storage) |storage| allocator.free(storage);
     }
@@ -946,8 +992,6 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
     if (f.chroma_calibration) |cal| allocator.free(cal.shadows);
     allocator.free(f.raw);
     allocator.free(f.mosaic);
-    pages.discard(allocator, f.colour.averages);
-    pages.discard(allocator, f.colour.storage);
     allocator.destroy(f);
 }
 

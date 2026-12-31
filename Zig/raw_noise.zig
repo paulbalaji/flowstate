@@ -374,69 +374,99 @@ pub fn measureLift(model: *Model, m: Mosaic, frame: []const Camera) void {
 /// line, so a band that spans several stops does not favour its darkest
 /// patches, and take the quieter ones to leave out texture.
 pub fn estimateMosaic(m: Mosaic) ?Model {
+    var found: Patches = undefined;
+    return found.read(m).model();
+}
+
+/// Cleaning can't do without a model. Where the mosaic has too few plain
+/// parts, take what the file or the camera's table says, then all colours of
+/// this photo together, then what is common. The table is scaled down to
+/// ISO settings where it was never measured, which only cleaning may do.
+pub fn forCleaning(m: Mosaic, body: Body, iso: u32, known: ?Model) Model {
+    var found: Patches = undefined;
+    if (found.read(m).model() orelse known) |model| return model;
+    const gains = @import("camera_profiles.zig").cameras.get(body).gains;
+    if (iso > 0 and gains.len > 0) return measured(body, iso) orelse atGain(gains[0].model(), iso);
+    if (Patch.line(found.all[0..found.ends[3]], found.clipped)) |line|
+        return .{ .a = @splat(line[0]), .b = @splat(line[1]) };
+    return atGain(.{ .a = @splat(5e-4), .b = @splat(8e-7) }, @max(100, iso));
+}
+
+/// Plain parts of a mosaic, one colour after the other.
+const Patches = struct {
     const grid = 48;
-    const raw = m.samples;
-    const w = m.width;
-    const h = m.height;
-    const black = m.black;
-    const white = m.white;
-    if (w < 64 or h < 64 or white <= black) return null;
-    const scale = 1 / @as(f64, @floatFromInt(white - black));
-    var patches: [4 * grid * grid]Patch = undefined;
-    var ends: [4]usize = @splat(0);
-    var below: usize = 0;
-    var level: usize = 0;
-    for (0..3) |c| {
-        var n = ends[c];
-        for (0..if (c == 1) 2 else 1) |site| {
-            const y0 = if (c == 1) site else c / 2;
-            const x0 = if (c == 1) 1 - site else c / 2;
-            for (0..grid) |row| {
-                const top = 2 * ((2 * row + 1) * (h - 34) / (4 * grid)) + y0;
-                next: for (0..grid) |column| {
-                    const left = 2 * ((2 * column + 1) * (w - 34) / (4 * grid)) + x0;
-                    var total: u64 = 0;
-                    var squares: u64 = 0;
-                    var under: usize = 0;
-                    var at: usize = 0;
-                    for (0..8) |j| {
-                        const upper = raw[(top + 4 * j) * w + left ..][0..31];
-                        const lower = raw[(top + 4 * j + 2) * w + left ..][0..31];
-                        for (0..8) |i| {
-                            const k = 4 * i;
-                            const values: [4]i64 = m.scale.many(4, .{ upper[k], upper[k + 2], lower[k], lower[k + 2] });
-                            if (std.mem.max(i64, &values) >= white) continue :next;
-                            for (values) |v| {
-                                under += @intFromBool(v < black);
-                                at += @intFromBool(v == black);
+    all: [4 * grid * grid]Patch,
+    ends: [4]usize,
+    clipped: bool,
+
+    fn model(self: *Patches) ?Model {
+        var result = Model{ .a = undefined, .b = undefined };
+        for (0..3) |c| {
+            const line = Patch.line(self.all[self.ends[c]..self.ends[c + 1]], self.clipped) orelse return null;
+            result.a[c] = line[0];
+            result.b[c] = line[1];
+        }
+        return result;
+    }
+
+    fn read(self: *Patches, m: Mosaic) *Patches {
+        const raw = m.samples;
+        const w = m.width;
+        const h = m.height;
+        const black = m.black;
+        const white = m.white;
+        self.ends = @splat(0);
+        self.clipped = false;
+        if (w < 64 or h < 64 or white <= black) return self;
+        const scale = 1 / @as(f64, @floatFromInt(white - black));
+        var below: usize = 0;
+        var level: usize = 0;
+        for (0..3) |c| {
+            var n = self.ends[c];
+            for (0..if (c == 1) 2 else 1) |site| {
+                const y0 = if (c == 1) site else c / 2;
+                const x0 = if (c == 1) 1 - site else c / 2;
+                for (0..grid) |row| {
+                    const top = 2 * ((2 * row + 1) * (h - 34) / (4 * grid)) + y0;
+                    next: for (0..grid) |column| {
+                        const left = 2 * ((2 * column + 1) * (w - 34) / (4 * grid)) + x0;
+                        var total: u64 = 0;
+                        var squares: u64 = 0;
+                        var under: usize = 0;
+                        var at: usize = 0;
+                        for (0..8) |j| {
+                            const upper = raw[(top + 4 * j) * w + left ..][0..31];
+                            const lower = raw[(top + 4 * j + 2) * w + left ..][0..31];
+                            for (0..8) |i| {
+                                const k = 4 * i;
+                                const values: [4]i64 = m.scale.many(4, .{ upper[k], upper[k + 2], lower[k], lower[k + 2] });
+                                if (std.mem.max(i64, &values) >= white) continue :next;
+                                for (values) |v| {
+                                    under += @intFromBool(v < black);
+                                    at += @intFromBool(v == black);
+                                }
+                                total += @intCast(values[0] + values[1] + values[2] + values[3]);
+                                const detail = values[0] - values[1] - values[2] + values[3];
+                                squares += @intCast(detail * detail);
                             }
-                            total += @intCast(values[0] + values[1] + values[2] + values[3]);
-                            const detail = values[0] - values[1] - values[2] + values[3];
-                            squares += @intCast(detail * detail);
                         }
+                        const signal = (@as(f64, @floatFromInt(total)) / 256 - @as(f64, @floatFromInt(black))) * scale;
+                        if (signal >= 0.7) continue;
+                        below += under;
+                        level += at;
+                        self.all[n] = .{ .signal = @max(0, signal), .variance = @as(f64, @floatFromInt(squares)) * scale * scale / 256 };
+                        n += 1;
                     }
-                    const signal = (@as(f64, @floatFromInt(total)) / 256 - @as(f64, @floatFromInt(black))) * scale;
-                    if (signal >= 0.7) continue;
-                    below += under;
-                    level += at;
-                    patches[n] = .{ .signal = @max(0, signal), .variance = @as(f64, @floatFromInt(squares)) * scale * scale / 256 };
-                    n += 1;
                 }
             }
+            self.ends[c + 1] = n;
         }
-        ends[c + 1] = n;
+        // A black level of zero, or a camera that cuts off at black itself.
+        // Every sample it cut then sits at black. A dead one may lie below.
+        self.clipped = below <= level;
+        return self;
     }
-    // A black level of zero, or a camera that cuts off at black itself.
-    // Every sample it cut then sits at black. A dead one may lie below.
-    const clipped = below <= level;
-    var model = Model{ .a = undefined, .b = undefined };
-    for (0..3) |c| {
-        const line = Patch.line(patches[ends[c]..ends[c + 1]], clipped) orelse return null;
-        model.a[c] = line[0];
-        model.b[c] = line[1];
-    }
-    return model;
-}
+};
 
 /// For an uncalibrated RGGB sensor, estimate once before interpolation.
 /// Sample same-colour 2x2 squares in a grid of 32x32 patches. Diagonal
@@ -536,6 +566,40 @@ test "flat sensor patches recover three noise levels across a clipped border and
     }
     @memset(raw, 16383);
     try std.testing.expect(estimate(.of(raw, w, raw.len / w, 1008, 16383, @splat(1))) == null);
+}
+
+test "cleaning always finds a noise model, from the mosaic first and then from the camera" {
+    const w = 640;
+    const raw = try std.testing.allocator.alloc(u16, w * w);
+    defer std.testing.allocator.free(raw);
+    const truth = Model{ .a = @splat(0.002), .b = @splat(4e-6) };
+    const known = Model{ .a = @splat(0.5), .b = @splat(0.5) };
+    var gen = std.Random.DefaultPrng.init(27);
+    for (raw, 0..) |*v, i| {
+        const signal = 0.02 + 0.6 * @as(f64, @floatFromInt(i % w)) / w;
+        v.* = @intFromFloat(@round(512 + 14488 * (signal + gen.random().floatNorm(f64) * @sqrt(truth.variance(@splat(signal))[0]))));
+    }
+    const plain = Mosaic.of(raw, w, w, 512, 15000, @splat(1));
+    try std.testing.expectEqual(estimateMosaic(plain).?, forCleaning(plain, .q3, 200, known));
+    // Only the first row of patches is left. That is enough for green, but
+    // not for red and blue.
+    @memset(raw[44 * w ..], 15000);
+    try std.testing.expect(estimateMosaic(plain) == null);
+    try std.testing.expectEqual(known, forCleaning(plain, .q3, 200, known));
+    // Shot noise follows the gain and read noise its square.
+    const table = measured(.q3, 1600).?;
+    const low = forCleaning(plain, .q3, 200, null);
+    for (0..3) |c| {
+        try std.testing.expectApproxEqRel(table.a[c] / 8, low.a[c], 1e-9);
+        try std.testing.expectApproxEqRel(table.b[c] / 64, low.b[c], 1e-9);
+    }
+    try std.testing.expect(measured(.q3, 200) == null);
+    // A camera without a table. Its colours share what they have.
+    const pooled = forCleaning(plain, .raf, 200, null);
+    try std.testing.expectApproxEqRel(truth.variance(@splat(0.3))[0], pooled.variance(@splat(0.3))[0], 0.15);
+    @memset(raw, 15000);
+    const common = forCleaning(plain, .raf, 6400, null);
+    try std.testing.expectApproxEqRel(1e-3, common.a[0], 1e-9);
 }
 
 test "a mosaic gives back its shot and read noise across eight stops, beside texture and clipped lamps" {

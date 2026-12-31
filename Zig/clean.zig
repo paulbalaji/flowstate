@@ -15,6 +15,8 @@
 //! This is the reference. The app runs the same steps on the GPU.
 const std = @import("std");
 const strips = @import("develop.zig").strips;
+const cut = @import("raw_rebuild.zig").cut;
+const Mosaic = @import("mosaic.zig").Mosaic;
 pub const Model = @import("raw_noise.zig").Model;
 
 /// Red, green beside red, green beside blue, blue. Black is zero, white one.
@@ -95,6 +97,7 @@ const Noise = struct {
 
 /// Cleans the samples in place. A clipped site and the eight around it stay
 /// as they are, and so does a zero where black is higher: that is a defect.
+/// No other site becomes a clipped one.
 pub fn mosaic(gpa: std.mem.Allocator, samples: []u16, width: usize, height: usize, black: u16, white: u16, model: Model) !void {
     std.debug.assert(samples.len == width * height and black < white);
     if (@min(width, height) < least) return;
@@ -102,6 +105,22 @@ pub fn mosaic(gpa: std.mem.Allocator, samples: []u16, width: usize, height: usiz
         return onMetal(samples, width, height, black, white, model, 768);
     return reference(gpa, samples, width, height, black, white, model);
 }
+
+/// Asks a decoder for the cleaned frame of a photo it has decoded before.
+pub const Request = struct {
+    body: @import("camera_profiles.zig").Body,
+    iso: u32,
+    /// What the file or the untouched frame says about its noise.
+    noise: ?Model,
+    /// Stays false for a file without a Bayer mosaic.
+    done: bool = false,
+
+    pub fn run(self: *Request, gpa: std.mem.Allocator, m: Mosaic, samples: []u16) !void {
+        const model = @import("raw_noise.zig").forCleaning(m, self.body, self.iso, self.noise);
+        try mosaic(gpa, samples, m.width, m.height, m.black, m.white, model);
+        self.done = true;
+    }
+};
 
 const Strip = extern struct {
     width: u32,
@@ -112,6 +131,8 @@ const Strip = extern struct {
     b: [4]f32,
     /// Filled in for each strip.
     rest: [8]u32 = @splat(0),
+    cut: i32,
+    unused: [3]i32 = @splat(0),
 };
 
 extern fn sg_metal_clean(raw: [*]u16, mosaic: *const Strip, rows: u32) bool;
@@ -119,7 +140,7 @@ extern fn sg_metal_clean(raw: [*]u16, mosaic: *const Strip, rows: u32) bool;
 /// The samples have to be pages of their own.
 fn onMetal(samples: []u16, width: usize, height: usize, black: u16, white: u16, model: Model, rows: u32) !void {
     const noise = Noise.of(model, black, white);
-    const strip = Strip{ .width = @intCast(width), .height = @intCast(height), .black = black, .white = white, .a = noise.a, .b = noise.b };
+    const strip = Strip{ .width = @intCast(width), .height = @intCast(height), .black = black, .white = white, .a = noise.a, .b = noise.b, .cut = cut(black, white) };
     if (!sg_metal_clean(samples.ptr, &strip, rows)) return error.Metal;
 }
 
@@ -173,7 +194,7 @@ fn reference(gpa: std.mem.Allocator, samples: []u16, width: usize, height: usize
 
     const low = try wideAverage(memory, size, light, back);
     try level(memory, size, back, low, noise);
-    write(samples, width, black, white, size, light, back);
+    write(samples, width, black, white, size, back);
 }
 
 const Search = struct {
@@ -385,25 +406,26 @@ fn level(gpa: std.mem.Allocator, size: Size, clean: Plane, low: Plane, noise: No
 }
 
 /// Clipped, or beside a clipped site. Rebuilding highlights needs these as
-/// the sensor counted them.
-fn clipped(light: Plane, width: usize, height: usize, x: usize, y: usize) bool {
-    for (y -| 1..@min(y + 2, height)) |v| for (x -| 1..@min(x + 2, width)) |u| {
-        const block: [4]f32 = light.at(margin + u / 2, margin + v / 2).*;
-        if (block[2 * (v % 2) + u % 2] >= 1) return true;
-    };
+/// the sensor counted them. Neighbours change meanwhile, but never across
+/// `most`.
+fn clipped(samples: []const u16, width: usize, size: Size, most: u16, x: usize, y: usize) bool {
+    for (y -| 1..@min(y + 2, 2 * size.h)) |v| {
+        for (samples[v * width ..][x -| 1..@min(x + 2, 2 * size.w)]) |code| if (code >= most) return true;
+    }
     return false;
 }
 
-fn write(samples: []u16, width: usize, black: u16, white: u16, size: Size, light: Plane, clean: Plane) void {
+fn write(samples: []u16, width: usize, black: u16, white: u16, size: Size, clean: Plane) void {
     const span: f32 = @floatFromInt(white - black);
     const least_code: f32 = if (black > 0) 1 else 0;
+    const most = cut(black, white);
     for (0..2 * size.h) |y| for (0..2 * size.w) |x| {
         const at = &samples[y * width + x];
         if (at.* == 0 and black > 0) continue;
-        if (clipped(light, 2 * size.w, 2 * size.h, x, y)) continue;
+        if (clipped(samples, width, size, most, x, y)) continue;
         const block: [4]f32 = clean.at(margin + x / 2, margin + y / 2).*;
         const code = @round(@as(f32, @floatFromInt(black)) + span * block[2 * (y % 2) + x % 2]);
-        at.* = @intFromFloat(std.math.clamp(code, least_code, @as(f32, @floatFromInt(white - 1))));
+        at.* = @intFromFloat(std.math.clamp(code, least_code, @as(f32, @floatFromInt(most - 1))));
     };
 }
 
@@ -531,7 +553,8 @@ test "clipped sites with their neighbours, defects and the last odd line stay as
         for (samples) |*s| s.* = @intFromFloat(@round(3000 + 90 * random.random().floatNorm(f64)));
         const lamp = [2]usize{ 40, 31 };
         const dead = [2]usize{ 20, 60 };
-        samples[lamp[1] * w + lamp[0]] = 16383;
+        // Rebuilding starts just below white.
+        samples[lamp[1] * w + lamp[0]] = @intFromFloat(@as(f64, @floatFromInt(black)) + 0.99 * @as(f64, @floatFromInt(16383 - black)));
         samples[dead[1] * w + dead[0]] = 0;
         const untouched = try gpa.dupe(u16, samples);
         defer gpa.free(untouched);
