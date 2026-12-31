@@ -163,6 +163,18 @@ enum PanoramaRun: String {
         menuStep("Merged after \(start.duration(to: .now))")
     }
 
+    /// Lets the first reads of photos through and holds the next one until `work` signals.
+    func holding(_ free: Int, _ work: (DispatchSemaphore, () -> Bool) throws -> Void) throws {
+        let gate = DispatchSemaphore(value: 0), asked = OSAllocatedUnfairLock(initialState: 0), names = Set(files.map(\.lastPathComponent))
+        PhotoBudget.asking = { url in
+            guard names.contains(url.lastPathComponent) else { return }
+            let turn = asked.withLock { $0 += 1; return $0 }
+            if turn == free + 1 { gate.wait() }
+        }
+        defer { PhotoBudget.asking = { _ in }; gate.signal() }
+        try work(gate) { asked.withLock { $0 } > free }
+    }
+
     /// Everything in the folder that wasn't there at first, hidden files too.
     func extra() throws -> [String] {
         Set(try FileManager.default.contentsOfDirectory(atPath: folder.path)).subtracting(files.map(\.lastPathComponent)).sorted()
@@ -277,11 +289,29 @@ enum PanoramaRun: String {
 
     // The drive goes away between the preview and Merge.
     try shoot.preview(raws)
-    let away = shoot.folder.deletingLastPathComponent().appending(path: "Away")
+    let away = shoot.folder.deletingLastPathComponent().appending(path: "Away"), gone = "turn-0.dng isn’t available. Reconnect its drive and try again."
     try manager.moveItem(at: shoot.folder, to: away)
     try shoot.merge()
     try manager.moveItem(at: away, to: shoot.folder)
-    try fails("A drive that is gone", "turn-0.dng isn’t available. Reconnect its drive and try again.")
+    try fails("A drive that is gone", gone)
+
+    // Or already while the originals are read. Without saved pictures there is no first look.
+    let previews = try shoot.finished("No previews") { [lib] in await lib.viewer.previews }
+    for saved in try manager.contentsOfDirectory(at: previews, includingPropertiesForKeys: nil) { try manager.removeItem(at: saved) }
+    try shoot.pick(raws)
+    menuStep("Picked photos without saved pictures")
+    try shoot.holding(raws.count) { gate, held in
+        try shoot.menu("Merge to Panorama…")
+        try waitFor("While the originals are read the window says \(stage.spoken.texts)") { held() && stage.spoken.texts.contains("3 photos · Reading originals…") }
+        guard !stage.spoken.contains("First look") else { throw Failure("A first look without saved pictures") }
+        try manager.moveItem(at: shoot.folder, to: away)
+        gate.signal()
+        try waitFor("Without its photos the window says \(stage.spoken.texts)") { stage.spoken.texts.contains(gone) && stage.spoken.texts.contains("3 photos") }
+        try manager.moveItem(at: away, to: shoot.folder)
+    }
+    try stage.click("Cancel")
+    try waitFor("Cancel left the window open") { lib.sheet == nil }
+    try clean(gone)
 
     // The drive fills up while the file grows.
     try shoot.preview(raws)
@@ -332,17 +362,6 @@ enum PanoramaRun: String {
 
 @MainActor private func stopEverywhere(_ shoot: PanoramaShoot) throws {
     let stage = shoot.stage, lib = shoot.lib, raws = shoot.files.map(\.lastPathComponent), center = NotificationCenter.default
-    /// Lets the first reads of photos through and holds the next one until `work` signals.
-    func holding(_ free: Int, _ work: (DispatchSemaphore, () -> Bool) throws -> Void) throws {
-        let gate = DispatchSemaphore(value: 0), asked = OSAllocatedUnfairLock(initialState: 0), names = Set(raws)
-        PhotoBudget.asking = { url in
-            guard names.contains(url.lastPathComponent) else { return }
-            let turn = asked.withLock { $0 += 1; return $0 }
-            if turn == free + 1 { gate.wait() }
-        }
-        defer { PhotoBudget.asking = { _ in }; gate.signal() }
-        try work(gate) { asked.withLock { $0 } > free }
-    }
     func clean(_ step: String) throws {
         try waitFor("\(step) left \((try? shoot.extra()) ?? []), \(PhotoBudget.counts)") {
             try shoot.extra().isEmpty && lib.job == nil && lib.photos.count == raws.count && PhotoBudget.counts.running == 0
@@ -359,7 +378,7 @@ enum PanoramaRun: String {
     try shoot.pick(raws)
     var reads = 0, more = true
     while more {
-        try holding(reads) { gate, held in
+        try shoot.holding(reads) { gate, held in
             try shoot.menu("Merge to Panorama…")
             try waitFor("No preview, and read \(reads + 1) did not start: \(stage.spoken.texts)") { held() || stage.spoken.contains("Preview of the panorama") }
             more = held()
@@ -378,7 +397,7 @@ enum PanoramaRun: String {
     // Every photo is looked for, then read.
     for read in 0..<2 * raws.count {
         try shoot.preview(raws)
-        try holding(read) { gate, held in
+        try shoot.holding(read) { gate, held in
             try stage.click("Merge")
             try waitFor("Read \(read + 1) of the merge did not start: \(lib.status)") { held() }
             guard try shoot.extra().isEmpty == (read < raws.count) else { throw Failure("At read \(read + 1) the folder has \(try shoot.extra())") }

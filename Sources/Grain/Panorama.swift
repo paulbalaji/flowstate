@@ -198,9 +198,14 @@ extension Imaging {
     /// Finds how the photos fit together. Throws a sentence for the photographer when they don't.
     @concurrent package nonisolated func panorama(_ sketch: Panorama.Sketch) async throws -> Panorama {
         let panorama = try Panorama(sketch.photos)
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            for index in sketch.photos.indices { group.addTask { [self] in try await add(index, to: panorama) } }
-            try await group.waitForAll()
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for index in sketch.photos.indices { group.addTask { [self] in try await add(index, to: panorama) } }
+                try await group.waitForAll()
+            }
+        } catch {
+            try await Self.findOriginals(sketch.photos)
+            throw error
         }
         try panorama.solve()
         if let reason = Panorama.tooLarge(panorama.size, memory: memory) { throw Failure(reason) }
@@ -212,9 +217,7 @@ extension Imaging {
     @concurrent package nonisolated func merge(_ panorama: Panorama, avoiding taken: Set<PathKey>) async throws -> URL {
         let first = panorama.photos[0].url, folder = first.deletingLastPathComponent()
         let location = WriteLocation(folder)
-        for photo in panorama.photos where try await EngineQueue.stamp(photo) == nil {
-            throw Failure("\(photo.name) isn’t available. Reconnect its drive and try again.")
-        }
+        try await Self.findOriginals(panorama.photos)
         do {
             let parent = try DestinationDirectory(folder), directory = parent.fileDescriptor
             let temporary = ".flowstate-\(UUID().uuidString).partial"
@@ -254,7 +257,18 @@ extension Imaging {
             }
             throw CancellationError()
         } catch is CancellationError { throw CancellationError() }
-        catch { throw Failure(location.panoramaFailure(error)) }
+        catch {
+            try await Self.findOriginals(panorama.photos)
+            throw Failure(location.panoramaFailure(error))
+        }
+    }
+
+    // Names the first photo that has gone, as its own error would only say that a file doesn't exist.
+    private static func findOriginals(_ photos: [Photo]) async throws {
+        for photo in photos {
+            try Task.checkCancellation()
+            if try await EngineQueue.stamp(photo) == nil { throw Failure("\(photo.name) isn’t available. Reconnect its drive and try again.") }
+        }
     }
 
     // Offline photos may be, but then the merge can't start.
