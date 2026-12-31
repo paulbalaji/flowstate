@@ -259,7 +259,7 @@ pub const Original = union(enum) {
         }
     }
 
-    fn floor(self: Original, size: Size, s: d.Settings) !f32 {
+    pub fn floor(self: Original, size: Size, s: d.Settings) !f32 {
         if (@min(size[0], size[1]) < 2) return 0;
         // Pack the 32 x 32 pairs of diagonals in the same order as export.
         var grid = try (Rect{ .width = 64, .height = 64 }).picture(size);
@@ -319,11 +319,11 @@ pub const Original = union(enum) {
             return;
         }
         const stages = preview.Stages.init(s, &.{}, false, 0);
-        const denoise = stages.noise();
+        const needs_floor = stages.needsFloor();
         // A pyramid or surround map depends on the whole scene. A pan
         // can reuse that work up to the first finite detail filter.
         // The 64 by 64 noise sample would exceed a tiny original.
-        const whole_noise = denoise and (stages.has(.texture) or @max(size[0], size[1]) < 64);
+        const whole_noise = needs_floor and (stages.has(.texture) or @max(size[0], size[1]) < 64);
         if (stages.wide() or stages.has(.glow) or whole_noise) {
             const r = Rect{ .x = src.origin[0], .y = src.origin[1], .width = src.width, .height = src.height };
             if (scene == null or !scene.?.restore(self, src, r)) {
@@ -332,7 +332,7 @@ pub const Original = union(enum) {
                 const ready = if (maps) |n| n.ready.load(.acquire) else false;
                 // Without another wide filter or a noise sample, no
                 // pixel after Glow can affect a distant part of the frame.
-                const crop = stages.has(.texture) and !denoise and !stages.surrounds() and
+                const crop = stages.has(.texture) and !needs_floor and !stages.surrounds() and
                     r.width * r.height < size[0] * size[1] / 4 and !self.useMetal(size, s);
                 const keep = if (scene != null) Scene.nearby(size, r, ready or crop) else null;
                 const full = Rect{ .width = size[0], .height = size[1] };
@@ -356,7 +356,7 @@ pub const Original = union(enum) {
                     first = .vibrance;
                 } else first = try self.startScene(&work, s);
                 if (first != .luminance) try d.applyRange(&work, s, allocator, null, first, .calibration, .dehaze);
-                if (denoise) src.noise_floor = if (ready) maps.?.floor else noise.noiseFloor(&work);
+                if (needs_floor) src.noise_floor = if (ready) maps.?.floor else noise.noiseFloor(&work);
                 extract(work, src);
                 if (scene) |slot| {
                     // A gesture may have cancelled refinement during the last pass.
@@ -366,7 +366,7 @@ pub const Original = union(enum) {
             }
         } else {
             const first = try self.startScene(src, s);
-            if (denoise) src.noise_floor = try self.floor(size, s);
+            if (needs_floor and first != .distortion) src.noise_floor = try self.floor(size, s);
             return d.applyRange(src, s, allocator, null, first, .calibration, .distortion);
         }
         try d.applyRange(src, s, allocator, null, .luminance, .calibration, .distortion);
@@ -588,7 +588,7 @@ const Native = struct {
         const clarity = texture or s.clarity != old.clarity;
         const haze = clarity or s.dehaze != old.dehaze;
         if ((texture and (stages.has(.soften) or stages.has(.enhance))) or (clarity and stages.has(.dehaze)) or
-            (haze and stages.noise())) return false;
+            (haze and stages.needsFloor())) return false;
         const colour = s.chroma != old.chroma or (s.chroma != 0 and (s.smoothness != old.smoothness or s.chroma_detail != old.chroma_detail));
         const light = s.luminance != old.luminance or (s.luminance != 0 and (s.luma_detail != old.luma_detail or s.luma_contrast != old.luma_contrast));
         n.guides.reuse = .{

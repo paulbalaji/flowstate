@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW.
 - Open larger uncompressed, tiled linear DNGs when memory allows.
 
+### Changed
+
+- Sharpening brings out less noise in skin, skies and walls and leaves a fainter rim along sharp edges. Photos with sharpening can look different at the same Amount.
+
 ### Fixed
 
 - **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.

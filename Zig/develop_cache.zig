@@ -33,6 +33,7 @@ pub const Cache = struct {
     saved: []f32 = &.{},
     size: [4]usize = undefined,
     scene: ?@import("develop_local.zig").Scene = null,
+    noise_floor: ?f32 = null,
     settings: d.Settings = .{},
     mask_changes: @import("masks.zig").Changes = @splat(0),
     knots: std.ArrayList(Point) = .empty,
@@ -94,6 +95,7 @@ pub const Cache = struct {
     pub fn restore(self: *const Cache, pic: *d.Picture) void {
         pic.width, pic.height, pic.full_long_edge, pic.grain_edge = self.size;
         pic.scene = self.scene;
+        pic.noise_floor = self.noise_floor;
         pic.pixels = pic.pixels[0 .. 3 * pic.width * pic.height];
         @memcpy(pic.pixels, self.saved[0..pic.pixels.len]);
     }
@@ -103,6 +105,7 @@ pub const Cache = struct {
         @memcpy(self.saved[0..pic.pixels.len], pic.pixels);
         self.size = .{ pic.width, pic.height, pic.full_long_edge, pic.grain_edge };
         self.scene = pic.scene;
+        self.noise_floor = pic.noise_floor;
         self.stage = stage;
     }
 

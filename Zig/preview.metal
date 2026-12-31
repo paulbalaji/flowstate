@@ -969,7 +969,7 @@ kernel void noiseFloor(device const Selection *masks [[buffer(6)]], device const
     float high = saturate(60 * (noise - .003f));
     float sigma = (.027f + .00032f * p.chroma + 7 * noise + .16f * high) * (1.64f - .0128f * p.detail);
     float radius = (3.9f + .046f * p.smoothness) * (1 + 100 * noise);
-    windows[0] = noiseWindow(p, radius, 1 - exp(-p.chroma / (8 - 3 * high)), sigma * sigma, 0);
+    windows[0] = noiseWindow(p, radius, 1 - exp(-p.chroma / (8 - 3 * high)), sigma * sigma, noise);
     float amount = p.luma / 100;
     float measured = (.01f + 2 * noise + .055f * high) * (.65f + amount);
     sigma = max(measured, .022f + .006f * amount) * (1.4f - .008f * p.lumaDetail);
@@ -1239,38 +1239,42 @@ kernel void down(device RGB *dst [[buffer(2)]], device packed_float3 *rgb [[buff
 
 struct Sharp {
     uint width, height;
-    float spacing, fine, broad, boost, balance, suppress, mask;
+    float spacing, fine, broad, boost, amount, suppress, mask;
 };
-template <bool vertical> float3 sharpSample(device const RGB *src, uint i) {
-    if (vertical) return src[i];
+float3 sharpSample(device const float4 *src, uint i) {
+    return src[i].xyz;
+}
+float3 sharpSample(device const RGB *src, uint i) {
     float y = sqrt(max(0.f, light(src[i])));
     return float3(y, y, y * y);
 }
-template <bool vertical> float3 sharpTap(device const RGB *src, int i, int last, int stride, float distance) {
+template <class T> float3 sharpTap(device const T *src, int i, int last, int stride, float distance) {
     int step = distance < 0 ? -1 : 1;
     int start = clamp(i + int(distance), 0, last);
-    float3 a = sharpSample<vertical>(src, start * stride);
+    float3 a = sharpSample(src, start * stride);
     float f = fract(abs(distance));
     if (f == 0) return a;
-    return a + (sharpSample<vertical>(src, clamp(start + step, 0, last) * stride) - a) * f;
+    return a + (sharpSample(src, clamp(start + step, 0, last) * stride) - a) * f;
 }
-template <bool vertical> float3 sharpBlur(device const RGB *src, uint2 pos, constant Sharp &p) {
+template <bool vertical, class T> float3 sharpBlur(device const T *src, uint2 pos, constant Sharp &p) {
     int i = vertical ? pos.y : pos.x, last = (vertical ? p.height : p.width) - 1;
     int stride = vertical ? p.width : 1;
     src += vertical ? pos.x : pos.y * p.width;
-    float3 c = sharpSample<vertical>(src, i * stride);
+    float3 c = sharpSample(src, i * stride);
     float3 inner =
-        sharpTap<vertical>(src, i, last, stride, -p.spacing) + sharpTap<vertical>(src, i, last, stride, p.spacing);
-    float3 outer = sharpTap<vertical>(src, i, last, stride, -2 * p.spacing)
-                   + sharpTap<vertical>(src, i, last, stride, 2 * p.spacing);
+        sharpTap(src, i, last, stride, -p.spacing) + sharpTap(src, i, last, stride, p.spacing);
+    float3 outer = sharpTap(src, i, last, stride, -2 * p.spacing)
+                   + sharpTap(src, i, last, stride, 2 * p.spacing);
     return float3((inner.x + 2 * c.x) / 4, (outer.yz + inner.yz * 4 + c.yz * 6) / 16);
 }
-kernel void sharpenRows(device const RGB *src [[buffer(0)]], device RGB *rows [[buffer(1)]],
+kernel void sharpenRows(device const RGB *src [[buffer(0)]], device float4 *rows [[buffer(1)]],
                         constant Sharp &p [[buffer(5)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
     pos += origin;
-    rows[pos.y * p.width + pos.x] = sharpBlur<false>(src, pos, p);
+    uint i = pos.y * p.width + pos.x;
+    rows[i] = float4(sharpBlur<false>(src, pos, p), sharpSample(src, i).x);
 }
-kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const RGB *rows [[buffer(1)]],
+kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const float4 *rows [[buffer(1)]],
+                           device const Window *windows [[buffer(3)]],
                            device RGB *dst [[buffer(2)]], constant Sharp &p [[buffer(5)]],
                            device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
     pos += origin;
@@ -1279,28 +1283,40 @@ kernel void sharpenColumns(device const RGB *src [[buffer(0)]], device const RGB
     float root = sqrt(max(0.f, light(rgb)));
     if (root > .038f && root < 1) {
         float3 mean;
-        if (features) mean = ((device const float3 *)rows)[i];
+        if (features) mean = rows[i].xyz;
         else mean = sharpBlur<true>(rows, pos, p);
         float variance = max(0.f, mean.z - mean.y * mean.y);
         float square = variance * variance;
         float edge = p.mask > 0 ? square / (square + p.mask * p.mask) : 1;
         float contrast = 1 + .65f * variance * (variance - .004f) / (square + .000009f);
         float small = root - mean.x, large = mean.x - mean.y;
-        float fine = p.fine, broad = p.broad, boost = p.boost, balance = p.balance, suppress = p.suppress;
+        float fine = p.fine, broad = p.broad, boost = p.boost, a = p.amount, suppress = p.suppress;
         if (varies(masks, Sharpness)) {
             float v = clamp(masks[0].values[13] + localChanges(masks, pos, 1u << Sharpness).value[Sharpness], 0.f, 150.f);
-            float a = v / 50;
+            a = v / 50;
             fine *= a;
             broad *= a;
             boost *= pow(a, 2.79f);
-            balance = .067f + .32f * a;
             suppress = 41 * a * a;
         }
-        float extra = boost * (small - balance * large);
+        float extra = boost * (small - (.067f + .32f * a) * large);
         float change = contrast * (fine * small + broad * large + extra / sqrt(1 + suppress * variance + 300 * extra * extra));
         float fade = saturate(min((root - .038f) / .267f, (1 - root) / .234f));
         float lift = fade * fade * (3 - 2 * fade) * edge * change / sqrt(1 + 41 * change * change);
-        float gain = max(0.f, 1 + lift / root);
+        // The colour window leaves its final field for the whole-photo noise level.
+        float power = 3 * windows[0].extra;
+        power *= power;
+        float signal = power > 0 ? square / (square + max(1.e-12f, power * power)) : 1.f;
+        float room = 0;
+        for (int y = max(0, int(pos.y)-1); y <= min(int(pos.y)+1, int(p.height)-1); ++y)
+            for (int x = max(0, int(pos.x)-1); x <= min(int(pos.x)+1, int(p.width)-1); ++x) {
+                float delta = rows[y*p.width+x].w - root;
+                room = max(room, lift < 0 ? -delta : delta);
+            }
+        float strength = .217f + .058f * clamp(a - .5f, 0.f, .5f) +
+            .041f * saturate(a - 1) + .019f * max(0.f, a - 2);
+        float soft = .8f + strength * room / (room + .25f * abs(lift) + 1.e-20f);
+        float gain = max(0.f, 1 + lift * signal * soft / root);
         rgb *= gain * gain;
     }
     dst[i] = rgb;
