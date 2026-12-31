@@ -464,6 +464,11 @@ def problems(pages):
     leads = [next(iter(re.findall(r'<img [^>]*?src="([^"]+)"', page.main)), None) for page in pages if page.path.count("/") == 3]
     for picture in {lead for lead in leads if lead and leads.count(lead) > 2}:
         yield f"{picture} comes first on more than two pages"
+    for file in ROOT.rglob("*.png"):
+        head = file.read_bytes().partition(b"IDAT")[0]
+        # Chrome draws dark tones lighter or darker for a plain gamma than for sRGB. sips writes one when it crops.
+        if b"gAMA" in head and b"sRGB" not in head and b"iCCP" not in head:
+            yield f"{file.relative_to(ROOT.parent)} has a gamma and no sRGB mark, so Chrome shifts its colours. Take gAMA and cHRM out"
     for file in ROOT.rglob("*.avif"):
         # Browsers can leave a picture from sips empty when its width or height is odd.
         sizes = re.findall(rb"ispe\0{4}(.{4})(.{4})", file.read_bytes(), re.S)
