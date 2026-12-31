@@ -1034,8 +1034,7 @@ struct Workspace: View {
                     .padding(.bottom, state.toolbar ? appearance.frame.gap : 0)
             }
         } else if lib.searchPending {
-            // Nothing has been looked through yet.
-            Color.clear
+            EmptyMessage(title: "Searching…") {}
         } else if let folder = lib.selectedFolder {
             let filtered = lib.filter != SavedFilter(name: ""), nothing = FilterPanel(lib: lib).nothing
             EmptyMessage(title: filtered ? nothing.title : "No photos in " + FolderRow.label(folder), detail: filtered ? nothing.detail : "", counted: filtered) {
@@ -1045,7 +1044,7 @@ struct Workspace: View {
                 if filtered {
                     Button("Clear filters") { lib.clearFilters() }
                 }
-                Button("Show all photos") { lib.scope = .all }
+                Button("Show all photos") { lib.clearFilters(); lib.scope = .all }
             }
         } else {
             let checked = lib.scope == .unavailable && lib.unavailableCount.files == 0, nothing = FilterPanel(lib: lib).nothing

@@ -3680,10 +3680,11 @@ extension Library {
     }
 
     var selectionSummary: String {
+        if searchPending { return "Searching…" }
         // The filmstrip has no numbers, so this says where you are.
         let total = PhotoCount(files: visible.count, pairs: visiblePairs)
         let place = visible.count > 1 ? visibleIndex(current).map { "\(($0 + 1).formatted()) of " } ?? "" : ""
-        if !searchPending, model.matched > visible.count {
+        if model.matched > visible.count {
             return place + "\(visible.count.formatted()) shown · \((model.matched - visible.count).formatted()) hidden in stacks · \(selected.count.formatted()) selected"
         }
         if visiblePairs > 0 {

@@ -4693,6 +4693,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     var photos = [Photo]()
     for folder in 0..<50 {
         let card = root.appending(path: "card-\(folder)")
+    guard lib.selectionSummary == "Searching…" else { throw Failure("Before the first search has an answer, the window says \(lib.selectionSummary)") }
         for name in ["single.jpg", "negative.DNG", "pair.jpg", "pair.DNG"] {
             photos.append(try workspacePhoto(card.appending(path: name), bytes: Data([UInt8(photos.count)])))
         }
@@ -7051,6 +7052,12 @@ private func checkImportSafety() throws -> Bool {
     let copy = photo.copyVersion()
     try project.save([photo, copy])
     let library = try Library(project: project)
+    // One click leads out of a folder and its search.
+    lib.scope = .folder(photo.url.deletingLastPathComponent().path)
+    guard lib.selectedFolder != nil, lib.visible.isEmpty else { throw Failure("No folder with a search") }
+    try nextTurn("The folder did not show")
+    try stage.click("Show all photos")
+    guard lib.scope == .all, lib.visible.count == 12 else { throw Failure("Show all photos kept the search in a folder") }
     let undo = UndoManager()
     undo.groupsByEvent = false
     library.undo = undo
