@@ -22,7 +22,6 @@ import SwiftUI
     private(set) var summary = sg_preset_summary()
     private(set) var positions = [Int]()
     private(set) var includedCount = PhotoCount.zero
-    private(set) var skippedCount = PhotoCount.zero
     private(set) var partialCount = PhotoCount.zero
     private(set) var excluded = Set<Photo.ID>()
     /// These could not be drawn. They stay out of every preset until Try is opened again.
@@ -313,10 +312,6 @@ import SwiftUI
         summary = sg_preset_review(candidates, candidates.count, temporary == nil && pinned != nil && planned == pinned?.reading, &indices)
         positions = Array(indices.prefix(summary.included))
         includedCount = PhotoCount(positions.map { items[$0] })
-        skippedCount = PhotoCount(candidates.indices.compactMap { i in
-            let item = candidates[i]
-            return !item.excluded && (item.unavailable || !item.changed) ? items[i] : nil
-        })
         partialCount = PhotoCount(positions.compactMap { plan[$0].missing.isEmpty ? nil : items[$0] })
         // An omitted setting can be the only change. Count those photos
         // even though Apply has nothing to write for them.
@@ -342,14 +337,14 @@ struct PresetTrialBar: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text(session.showing?.name ?? "Current").fontWeight(.medium).truncationMode(.middle)
-                Text(session.total.label).captionInk()
+                Text(session.total.short).captionInk()
                 if session.hidden.files > 0 {
                     Text("\(session.hidden.photos) hidden in stacks").captionInk().layoutPriority(-1)
                         .help("Only the top photo of a closed stack gets the preset. To include the others, cancel and open the stack.")
                 }
                 if counts.excluded > 0 { Text("\(lib.count(session.excluded).photos) left out").captionInk() }
                 if counts.skipped > 0 {
-                    Text("\(session.skippedCount.photos) skipped").foregroundStyle(Color.warning).help("These photos stay as they are. Each one says why.")
+                    Text(PhotoCount.fileLabel(counts.skipped) + " skipped").foregroundStyle(Color.warning).help("These files stay as they are. Each one says why.")
                 }
                 if let partial = session.partial {
                     let hint = session.missingEverywhere.isEmpty ? "Each photo says what it leaves out." : "These photos cannot take this part of the preset."
