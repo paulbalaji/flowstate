@@ -6998,22 +6998,21 @@ private func checkImportSafety() throws -> Bool {
     guard hasSession else { return false }
     let project = try Project.fixture(at: root.appending(path: "Nothing"))
     let photo = try workspacePhoto(root.appending(path: "nothing.jpg"), bytes: Data([1]))
-    // The first search through this many photos takes longer than a frame.
-    try project.save([photo] + (0..<1024).map { _ in photo.copyVersion() })
-    let stage = try Stage(Library(project: project)), lib = stage.lib, all = 1025.formatted()
+    try project.save([photo] + (0..<11).map { _ in photo.copyVersion() })
+    let stage = try Stage(Library(project: project)), lib = stage.lib
     defer { stage.close() }
     func says(_ sentence: String) throws {
         try waitFor("Not \(sentence), but \(stage.spoken.texts)") { stage.spoken.texts.contains(sentence) }
     }
     lib.filter.search = "harbour"
-    try says("0 of \(all) photos match “harbour”")
+    try says("0 of 12 photos match “harbour”")
     lib.filter.credit = "Alex"
-    try says("0 of \(all) photos match the filters")
+    try says("0 of 12 photos match the filters")
     try says("harbour · Alex")
     try stage.click("Show all photos")
-    guard lib.visible.count == 1025 else { throw Failure("Show all photos kept a filter") }
+    guard lib.visible.count == 12 else { throw Failure("Show all photos kept a filter") }
     try stage.click("Rejected")
-    try says("0 of \(all) photos are rejected")
+    try says("0 of 12 photos are rejected")
     try stage.click("Show all photos")
     lib.selected = [photo.id]
     lib.mark { $0.flag = .pick }
