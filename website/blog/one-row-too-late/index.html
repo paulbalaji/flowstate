@@ -173,10 +173,11 @@
       root.querySelector('.ms-say').textContent = where + (start ? start + 'The picture is right.' : read)
       root.querySelectorAll('[data-move]').forEach(b => {
         const [mx, my] = b.dataset.move.split(',').map(Number)
-        b.disabled = cx + mx < 1 || cx + mx > 5 || cy + my < 1 || cy + my > 5
+        b.setAttribute('aria-disabled', cx + mx < 1 || cx + mx > 5 || cy + my < 1 || cy + my > 5)
       })
     }
     root.querySelectorAll('[data-move]').forEach(b => b.addEventListener('click', () => {
+      if (b.getAttribute('aria-disabled') === 'true') return
       const [mx, my] = b.dataset.move.split(',').map(Number)
       cx += mx; cy += my; draw()
     }))
