@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Pan faster at **100%** after straightening a photo.
 - Full-size RAW exports start writing sooner and Develop maps colours faster.
 - Exporting two RAWs as JPEGs uses less memory.
 - Edited RAWs appear sooner in **Grid** on Macs with 16 GB of memory.

@@ -85,12 +85,17 @@ pub const Rect = extern struct {
     }
 
     fn source(r: Rect, p: geometry.Plan, canvas: Size) Rect {
-        // Non-linear distortion and blank transformed corners can put an
-        // extremum inside the rectangle. Include both bilinear taps.
+        // An affine map reaches both extrema at corners. With distortion
+        // or perspective keep checking the interior for each bilinear tap.
+        const affine = p.distortion == 0 and p.inverse[6] == 0 and p.inverse[7] == 0;
+        const dx = if (affine) @max(1, r.width - 1) else 1;
+        const dy = if (affine) @max(1, r.height - 1) else 1;
         var low: geometry.Point = .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) };
         var high: geometry.Point = @splat(0);
-        for (r.y..r.y + r.height) |y| {
-            for (r.x..r.x + r.width) |x| {
+        var y = r.y;
+        while (y < r.y + r.height) : (y += dy) {
+            var x = r.x;
+            while (x < r.x + r.width) : (x += dx) {
                 const pt = point(p, x, y) orelse continue;
                 low = @min(low, pt);
                 high = @max(high, pt);
@@ -558,12 +563,25 @@ const Native = struct {
         n.base = try n.guides.storage.allocator().alloc(f32, src.pixels.len);
         if (n.view.moved and s.grain == 0) {
             const rect = n.view.rect;
-            const origin: geometry.Point = .{ @floatFromInt(r.x), @floatFromInt(r.y) };
             n.guides.taps = try n.guides.storage.allocator().alloc(geometry.Tap, rect.width * rect.height);
-            for (n.guides.taps, 0..) |*t, i| {
-                const pos = Rect.point(n.view.plan, rect.x + i % rect.width, rect.y + i / rect.width);
-                t.* = if (pos) |p| geometry.tap(src, p - origin) else .{};
-            }
+            const Rows = struct {
+                view: *const Section,
+                src: *const d.Picture,
+                taps: []geometry.Tap,
+
+                fn run(ctx: @This(), first: usize, end: usize) void {
+                    const box = ctx.view.rect;
+                    const source = ctx.view.source;
+                    const origin: geometry.Point = .{ @floatFromInt(source.x), @floatFromInt(source.y) };
+                    for (first..end) |y| {
+                        for (ctx.taps[y * box.width ..][0..box.width], 0..) |*t, x| {
+                            const pos = Rect.point(ctx.view.plan, box.x + x, box.y + y);
+                            t.* = if (pos) |p| geometry.tap(ctx.src.*, p - origin) else .{};
+                        }
+                    }
+                }
+            };
+            d.strips(Rows{ .view = &n.view, .src = &src, .taps = n.guides.taps }, rect.height, d.stripCount(rect.width, rect.height), Rows.run);
         }
         if (local) {
             try n.original.read(&src, false);

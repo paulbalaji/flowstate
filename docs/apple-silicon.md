@@ -492,6 +492,9 @@ At Fit, neighbouring pixels can share sensor samples. Restore Colour Noise in ba
 At 100%, read the visible area and its filter margin at the original stride. Check against the whole filtered photo across rotations, including partial cells and signed shadows.
 After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoom joins that read. Moving on cancels it without blocking the next canvas. Low Power Mode and serious thermal pressure skip it.
 Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
+For a straightened photo, only the corners determine the bounds of an affine section.
+Distortion and perspective still check every sample. Prepare the slider taps in independent
+rows and compare adjacent sections with the full export, including at the photo edges.
 When wider filters allow, run Texture on just the section with a 21 px margin.
 
 Keep up to one quarter of a developed picture, including gradients, at 16 GiB, or a whole frame from 24 GiB when a filter already needed it.
