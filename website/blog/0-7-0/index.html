@@ -46,16 +46,7 @@
       </div>
       <div>
         <p>Press ⇧⌘O to find a project even if you’ve forgotten its name. The new experimental export lets you adjust the crop and most edits on RAW copies in Lightroom Classic.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.7.0/flowstate-0.7.0.zip">Download 0.7.0</a> <span>Free and open source. <a href="#before">Before you update</a></span></p>
-      </div>
-    </section>
-
-    <section class="prose" id="before" aria-labelledby="before-title">
-      <h2 id="before-title">Before you update</h2>
-      <div>
-        <p><strong>0.6.0 can’t open an updated project.</strong> The first time you open a project, 0.7.0 backs it up before updating it. Click Show backup in Finder. The file name includes “before v6” and the date. To go back, <a href="/features/projects/#restore">open a copy of that backup</a> in 0.6.0. It won’t have the edits you’ve made since.</p>
-        <p><strong>Some RAWs can look different.</strong> If you’ve raised or lowered Exposure in a mask, export any versions you want to keep before you update. In 0.7.0, choose After update to review those photos. The list disappears when you close the project or quit.</p>
-        <p>Updating from 0.5.2 or earlier? Read <a href="/blog/0-6-0/#before">the notes for 0.6.0</a> too.</p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.7.0/flowstate-0.7.0.zip">Download 0.7.0</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0">every change in it</a></span></p>
       </div>
     </section>
 
@@ -74,11 +65,11 @@
       </div>
     </section>
 
-    <section class="beside" aria-labelledby="edits-title">
+    <section class="beside small" aria-labelledby="edits-title">
       <div>
         <h2 id="edits-title">Take your edits to Lightroom</h2>
         <p>In Export, choose Original RAW. Then tick Include edits for Lightroom. The copies keep your stars, credit, keywords, crop, gradients and the Develop settings both apps share. flowstate lists what it left out.</p>
-        <p>This is experimental. Colours look close, not identical, because the profiles differ.</p>
+        <p>This is experimental. Colours look close, not identical, because the profiles differ. We removed it again <a href="/blog/0-11-0/#lightroom">in 0.11.0</a>.</p>
       </div>
       <picture><source type="image/avif" srcset="/photos/edits-export.avif"><img src="/photos/edits-export.jpg" loading="lazy" width="1156" height="960" alt="Export with Original RAW chosen and Include edits for Lightroom ticked"></picture>
     </section>
@@ -102,21 +93,23 @@
         <li><strong>Temp above 10,000</strong> flowstate now keeps these values on RAWs when you apply a preset or import a Lightroom catalogue.</li>
         <li><strong>Disconnected drives</strong> After an update, the last saved preview still shows your rotation, crop and other edits.</li>
         <li><strong>RAW copies</strong> flowstate avoids names that would make Lightroom apply another photo’s XMP file to an exported RAW.</li>
-        <li><strong>Default catalogue</strong> Yours hasn’t moved. It opens like any other project. New installations start without one.</li>
+        <li><strong>Default catalogue</strong> That’s the project earlier versions started with. Yours hasn’t moved and opens like any other. New installations start without one.</li>
         <li><strong>Project menus</strong> The Projects screen replaces Open Recent, Return to Default Catalogue and the menu on the project’s name. Find the other commands in the File menu.</li>
       </ul>
     </section>
 
-    <section class="prose" aria-labelledby="all-title">
-      <h2 id="all-title">Release notes and plans</h2>
-      <div>
-        <p><a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.7.0">Full release notes for 0.7.0</a> · <a href="/roadmap/">Roadmap</a></p>
-      </div>
+    <section class="facts" id="before" aria-labelledby="before-title">
+      <h2 id="before-title">Before you update</h2>
+      <ul>
+        <li><strong>0.6.0 can’t open an updated project</strong> The first time you open a project, 0.7.0 backs it up before updating it. Click Show backup in Finder. The file name includes “before v6” and the date. To go back, <a href="/features/projects/#update">open a copy of that backup</a> in 0.6.0. It won’t have the edits you’ve made since.</li>
+        <li><strong>Some RAWs can look different</strong> If you’ve raised or lowered Exposure in a mask, export any versions you want to keep before you update. In 0.7.0, choose <strong>After update</strong> in Library to review those photos. The list disappears when you close the project or quit.</li>
+        <li><strong>Coming from 0.5.2 or earlier?</strong> Read <a href="/blog/0-6-0/#before">the notes for 0.6.0</a> too.</li>
+      </ul>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

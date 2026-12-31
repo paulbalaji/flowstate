@@ -14,7 +14,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="flowstate 0.14.0. Rate photos while Copy runs. Zoom to the focus area on Canon EOS photos. Part of a picture: Ticked photos in Import, with Add or Copy on the right">
+  <meta property="og:image:alt" content="flowstate 0.14.0. Rate photos while Copy runs. Zoom to the focus area on Canon EOS photos. Part of a picture: Ticked photos in Import. On the right, Copy has a destination and a second copy in a Backup folder">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="Rate photos while Copy runs. Zoom to the focus area on Canon EOS photos.">
   <meta name="theme-color" content="#0e0e0e">
@@ -49,12 +49,12 @@
         <p>The wait to rate the first photo fell from 7.56 seconds to 0.57 seconds when we copied 100 RAWs to two folders on the same SSD.</p>
         <!-- /times -->
         <p>You can give the first photo five stars, open it in Develop and start editing while the rest of the card copies.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.14.0/flowstate-0.14.0.zip">Download 0.14.0</a> <span>Free and open source. <a href="#update">Should you update?</a></span></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.14.0/flowstate-0.14.0.zip">Download 0.14.0</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.14.0">every change in it</a></span></p>
       </div>
     </section>
 
     <figure>
-      <a href="/photos/import.jpg"><picture class="part" style="--zoom: 1.6; --x: 1"><source type="image/avif" srcset="/photos/import.avif"><img src="/photos/import.jpg" data-card="40% 10.5% 1.44" fetchpriority="high" width="2160" height="1350" alt="Ticked photos in Import, with Add or Copy on the right"></picture></a>
+      <a href="/photos/import.jpg"><picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/import-tall.avif"><source type="image/avif" srcset="/photos/import.avif"><img src="/photos/import.jpg" data-card="100% 10.5% 1.44" fetchpriority="high" width="1846" height="968" alt="Ticked photos in Import. On the right, Copy has a destination and a second copy in a Backup folder"></picture></a>
       <figcaption>Choose Copy in <a href="/features/import/">Import</a>. Choose Second copy if you want a backup on another drive.</figcaption>
     </figure>
 
@@ -78,11 +78,18 @@
       </div>
     </section>
 
-    <section class="measured" id="zoom" aria-labelledby="zoom-title">
+    <section class="prose" id="zoom" aria-labelledby="zoom-title">
+      <h2 id="zoom-title">Where did the camera focus?</h2>
       <div>
-        <h2 id="zoom-title">Where did the camera focus?</h2>
         <p>In Compare or Develop, press Z or click <strong>100%</strong>. If a Canon EOS CR2 or CR3 records one focus area, the first zoom can take you straight there. The camera details have to be ready and the original upright and uncropped. Click the photo to choose a different spot.</p>
+      </div>
+    </section>
+
+    <section class="measured" id="burst" aria-labelledby="burst-title">
+      <div>
+        <h2 id="burst-title">Through a burst at 100%</h2>
         <p>On Macs with at least 16&nbsp;GB of memory, Loupe now prepares two photos ahead as you step through a burst. That cuts the wait and uses more memory. On an 8&nbsp;GB Mac it still prepares one.</p>
+        <p>Grid shows 100 JPEGs sooner too.</p>
       </div>
       <div>
         <!-- times: browse -->
@@ -96,7 +103,7 @@
             <div><span>0.14.0</span><svg class="new" width="19.875%"><rect width="100%" height="100%"/></svg><span>1.42 s</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="27.928%" x2="27.928%" y2="100%"/><text x="27.928%" y="100%" dy="1.4em">2</text><line x1="55.855%" x2="55.855%" y2="100%"/><text x="55.855%" y="100%" dy="1.4em">4</text><line x1="83.783%" x2="83.783%" y2="100%"/><text x="83.783%" y="100%" dy="1.4em">6 s</text></svg>
           </div>
-          <figcaption>Shorter is better. Time to see the last picture. From a list of 100 files to 100 thumbnails at 640 pixels. The files use 46 photos with distinct JPEG comments. Both builds showed native detail on 15 steps and Fit on the third.</figcaption>
+          <figcaption>Shorter is better. Time to see the last picture. From a list of 100 files to 100 thumbnails at 640 pixels. We used 46 photos more than once. Both versions used full-size previews on 15 of 16 steps.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -114,23 +121,10 @@
       <div>
         <p>Wait until Copy finishes. A photo appears in Grid once flowstate has checked its files against the card in each folder you chose. A RAW waits for its matching JPEG and XMP if you selected those too.</p>
         <p>If you stop early or a drive disconnects, the report tells you how many photos made it into the project and which checked copies are still waiting. Run Copy again to finish. You keep your edits, even if you swap the drives around. If you stopped halfway through adding a RAW and JPEG pair, choose the original folder to keep the files together. If that folder is gone or the filename is taken, the other file can come in as a separate photo.</p>
-        <figure class="raw-map">
-          <svg viewBox="0 0 480 246" role="img" aria-labelledby="copy-map copy-desc">
-            <title id="copy-map">Copy with a second drive</title>
-            <desc id="copy-desc">Both drives check the first photo against the card. You can rate that photo in Grid while the next one copies.</desc>
-            <rect class="card" x="130" y="6" width="220" height="44" rx="7"/>
-            <text class="head mid" x="240" y="34">First photo on the card</text>
-            <path class="wire" d="M240 50v20H116v18M240 70h124v18"/>
-            <rect class="card" x="6" y="88" width="220" height="48" rx="7"/>
-            <rect class="card" x="254" y="88" width="220" height="48" rx="7"/>
-            <text class="mid" x="116" y="118">Check the first copy</text>
-            <text class="mid" x="364" y="118">Check the second copy</text>
-            <path class="wire" d="M116 136v20h248v-20M240 156v16"/>
-            <path class="tip" d="m240 180-6-10h12z"/>
-            <text class="head mid" x="240" y="204">Rate the first photo in Grid</text>
-            <text class="mid" x="240" y="230">Copy continues with the rest</text>
-          </svg>
-        </figure>
+        <figure class="drag-map">
+          <picture><source media="(max-width: 40rem)" srcset="/photos/copy-map-tall.svg" width="354" height="204"><img src="/photos/copy-map.svg" loading="lazy" width="696" height="218" alt="Both drives check the first photo against the card. You can rate that photo in Grid while the next one copies."></picture>
+        <figcaption>Copy with a second drive.</figcaption>
+      </figure>
       </div>
     </section>
 
@@ -201,7 +195,7 @@
             <div><span>0.14.0</span><svg class="new" width="9.324%"><rect width="100%" height="100%"/></svg><span>9.52 s</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="29.386%" x2="29.386%" y2="100%"/><text x="29.386%" y="100%" dy="1.4em">30</text><line x1="58.772%" x2="58.772%" y2="100%"/><text x="58.772%" y="100%" dy="1.4em">60</text><line x1="88.158%" x2="88.158%" y2="100%"/><text x="88.158%" y="100%" dy="1.4em">90 s</text></svg>
           </div>
-          <figcaption>Shorter is better. Total processor time across threads for each job.</figcaption>
+          <figcaption>Shorter is better. Total processor time across cores for each job.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -228,9 +222,9 @@
             <p>100 JPEGs in Grid <strong>14% more</strong><span>More JPEG scans can run together.</span></p>
             <div><span>0.13.0</span><svg class="old" width="4.016%"><rect width="100%" height="100%"/></svg><span>193 MB</span></div>
             <div><span>0.14.0</span><svg class="new" width="4.551%"><rect width="100%" height="100%"/></svg><span>219 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="51.993%" x2="51.993%" y2="100%"/><text x="51.993%" y="100%" dy="1.4em">2,500 MB</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="20.797%" x2="20.797%" y2="100%"/><text class="between" x="20.797%" y="100%" dy="1.4em">1,000</text><line x1="41.594%" x2="41.594%" y2="100%"/><text class="between" x="41.594%" y="100%" dy="1.4em">2,000</text><line x1="62.392%" x2="62.392%" y2="100%"/><text class="between" x="62.392%" y="100%" dy="1.4em">3,000</text><line x1="83.189%" x2="83.189%" y2="100%"/><text x="83.189%" y="100%" dy="1.4em">4,000 MB</text></svg>
           </div>
-          <figcaption>Shorter is better. Highest process footprint across three runs, including setup. In a separate export test with one worker and the memory limits for a 16&nbsp;GB Mac, peak memory rose by 14 to 19%. We measured 2,512 to 2,622&nbsp;MB in 0.13.0 and 2,990&nbsp;MB in 0.14.0.</figcaption>
+          <figcaption>Shorter is better. Highest memory use across three runs, including setup. In a separate export test with one worker and the memory limits for a 16&nbsp;GB Mac, peak memory rose by 14 to 19%. We measured 2,512 to 2,622&nbsp;MB in 0.13.0 and 2,990&nbsp;MB in 0.14.0.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -247,8 +241,8 @@
     <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">How long each job took</h2>
-        <p>For the comparisons with 0.13.0 we ran each job once on both versions, then switched the order each time on an M5 Pro with 48&nbsp;GB. We show the middle of three runs. We count differences below 5% as level. The card test starts when you choose Copy. The source and both destination folders were on the same internal SSD.</p>
-        <p>We used pre-release builds. The six checks at 100% and the six Exposure edits during Copy used the memory limits for a 16&nbsp;GB Mac.</p>
+        <p>For the comparisons with 0.13.0 we ran each job once on both versions, then switched the order each time on an M5 Pro with 48&nbsp;GB. We show the middle of three runs. We count differences below 5% as level. We round gains down and losses up, and show a small gain as a percentage. The card test starts when you choose Copy. The source and both destination folders were on the same internal SSD.</p>
+        <p>We used pre-release builds. We measure the older version again for each release, so its figures can differ a little from the post before. The six checks at 100% and the six Exposure edits during Copy used the memory limits for a 16&nbsp;GB Mac.</p>
         <p><a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.14.0.json">Measurements and method</a></p>
       </div>
       <div>
@@ -257,13 +251,13 @@
           <thead><tr><td></td><th scope="col">0.13.0</th><th scope="col">0.14.0</th><th scope="col">Change</th></tr></thead>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to one folder</th></tr>
-            <tr><th scope="row">First Fit, one folder<span>From starting Copy through the first rating and a completed 1920&nbsp;×&nbsp;1280 draw.</span></th><td>6.14 s</td><td>0.54 s</td><td>11x faster</td></tr>
+            <tr><th scope="row">First photo on screen, one folder<span>From starting Copy until the photo was drawn at Fit. It had accepted the rating a moment before.</span></th><td>6.14 s</td><td>0.54 s</td><td>11x faster</td></tr>
             <tr><th scope="row">Second photo in Grid, one folder<span>From starting Copy until Grid had a thumbnail for the second photo.</span></th><td>8.71 s</td><td>1.55 s</td><td>5.6x faster</td></tr>
             <tr><th scope="row">Copy 100 RAWs without rating, one folder<span>Includes the first draw at Fit, checking the files and saving all 100 photos in the project.</span></th><td>16.4 s</td><td>11.0 s</td><td>1.4x faster</td></tr>
           </tbody>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to two folders</th></tr>
-            <tr><th scope="row">First Fit, two folders<span>From starting Copy through the first rating and a completed 1920&nbsp;×&nbsp;1280 draw.</span></th><td>7.58 s</td><td>0.58 s</td><td>13x faster</td></tr>
+            <tr><th scope="row">First photo on screen, two folders<span>From starting Copy until the photo was drawn at Fit. It had accepted the rating a moment before.</span></th><td>7.58 s</td><td>0.58 s</td><td>13x faster</td></tr>
           </tbody>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Grid and Develop</th></tr>
@@ -289,7 +283,7 @@
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to one folder</th></tr>
             <tr><th scope="row">First rating, one folder</th><td>5.36 s</td><td>1.17 s</td><td>78% less</td></tr>
-            <tr><th scope="row">First Fit, one folder</th><td>5.40 s</td><td>1.18 s</td><td>78% less</td></tr>
+            <tr><th scope="row">First photo on screen, one folder</th><td>5.40 s</td><td>1.18 s</td><td>78% less</td></tr>
             <tr><th scope="row">Second photo in Grid, one folder</th><td>27.4 s</td><td>6.59 s</td><td>75% less</td></tr>
             <tr><th scope="row">Copy 100 RAWs and rate the first, one folder</th><td>80.8 s</td><td>83.3 s</td><td>level</td></tr>
             <tr><th scope="row">Copy 100 RAWs without rating, one folder</th><td>82.4 s</td><td>84.8 s</td><td>level</td></tr>
@@ -297,7 +291,7 @@
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to two folders</th></tr>
             <tr><th scope="row">First rating, two folders</th><td>7.76 s</td><td>1.32 s</td><td>82% less</td></tr>
-            <tr><th scope="row">First Fit, two folders</th><td>7.78 s</td><td>1.34 s</td><td>82% less</td></tr>
+            <tr><th scope="row">First photo on screen, two folders</th><td>7.78 s</td><td>1.34 s</td><td>82% less</td></tr>
             <tr><th scope="row">Second photo in Grid, two folders</th><td>30.7 s</td><td>6.70 s</td><td>78% less</td></tr>
             <tr><th scope="row">Copy 100 RAWs and rate the first, two folders</th><td>85.1 s</td><td>87.8 s</td><td>level</td></tr>
             <tr><th scope="row">Copy 100 RAWs without rating, two folders</th><td>84.5 s</td><td>87.3 s</td><td>level</td></tr>
@@ -322,14 +316,14 @@
         </details>
         <details>
           <summary>Peak memory for each job</summary>
-          <p>The highest process footprint across all three runs, including setup.</p>
+          <p>The most memory the app used in any of the three runs, including setup.</p>
         <!-- times: peakMB -->
         <table>
           <thead><tr><td></td><th scope="col">0.13.0</th><th scope="col">0.14.0</th><th scope="col">Change</th></tr></thead>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to one folder</th></tr>
             <tr><th scope="row">First rating, one folder</th><td>776 MB</td><td>802 MB</td><td>level</td></tr>
-            <tr><th scope="row">First Fit, one folder</th><td>811 MB</td><td>802 MB</td><td>level</td></tr>
+            <tr><th scope="row">First photo on screen, one folder</th><td>811 MB</td><td>802 MB</td><td>level</td></tr>
             <tr><th scope="row">Second photo in Grid, one folder</th><td>2,206 MB</td><td>1,845 MB</td><td>16% less</td></tr>
             <tr><th scope="row">Copy 100 RAWs and rate the first, one folder</th><td>2,536 MB</td><td>2,647 MB</td><td>level</td></tr>
             <tr><th scope="row">Copy 100 RAWs without rating, one folder</th><td>2,562 MB</td><td>2,696 MB</td><td>6% more</td></tr>
@@ -337,7 +331,7 @@
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to two folders</th></tr>
             <tr><th scope="row">First rating, two folders</th><td>807 MB</td><td>814 MB</td><td>level</td></tr>
-            <tr><th scope="row">First Fit, two folders</th><td>835 MB</td><td>814 MB</td><td>level</td></tr>
+            <tr><th scope="row">First photo on screen, two folders</th><td>835 MB</td><td>814 MB</td><td>level</td></tr>
             <tr><th scope="row">Second photo in Grid, two folders</th><td>2,274 MB</td><td>1,858 MB</td><td>18% less</td></tr>
             <tr><th scope="row">Copy 100 RAWs and rate the first, two folders</th><td>2,560 MB</td><td>2,661 MB</td><td>level</td></tr>
             <tr><th scope="row">Copy 100 RAWs without rating, two folders</th><td>2,553 MB</td><td>2,595 MB</td><td>level</td></tr>
@@ -373,7 +367,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

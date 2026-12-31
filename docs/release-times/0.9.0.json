@@ -19,42 +19,42 @@
       "rows": ["noise-q3-8", "noise-r6-8", "noise-q3", "noise-r6"],
       "unit": "ms",
       "step": 100,
-      "how": "From changing Colour under Noise Reduction to drawing the photo at Fit, before the screen refreshes. Medians of 20 steps on an M5 Pro with 48 GB. One RAW per camera, ISO 100000 on the Q3 and 12800 on the R6 Mark III. The first step of each drag is in the table below."
+      "how": "From changing Colour under Noise Reduction to drawing the photo at Fit, before the screen refreshes. The middle of 20 steps with one RAW per camera, ISO 100,000 on the Q3 and 12,800 on the R6 Mark III. The first step of each drag is in the table below."
     },
     "export": {
       "rows": ["jpeg", "jpeg8", "jpeg92", "tiff", "tiff8"],
       "unit": "s",
       "step": 5000,
-      "how": "From preparing the export until the last file was written. Medians of five runs on an M5 Pro with 48 GB, 14 RAWs and 6 JPEGs with edits, exported at full size."
+      "how": "From preparing the export until the last file was written."
     }
   },
   "work": {
     "processor": {
       "unit": "s",
       "step": 10000,
-      "how": "Time on all processor cores from preparing the export until the last file was written. Medians of five runs on an M5 Pro with 48 GB, 14 RAWs and 6 JPEGs with edits, exported at full size."
+      "how": "Time on all processor cores from preparing the export until the last file was written."
     },
     "memory": {
       "unit": "MB",
       "step": 3000,
-      "how": "The most memory macOS counted for flowstate at once, in the highest of five runs on an M5 Pro with 48 GB. 14 RAWs and 6 JPEGs with edits, exported at full size, without the app window."
+      "how": "The most memory macOS counted for flowstate at once, in the highest of five runs, without the app window."
     },
     "size": {
       "unit": "MB",
       "step": 200,
-      "how": "Total size of 20 JPEGs on an M5 Pro with 48 GB. The same 14 RAWs and 6 JPEGs with edits, exported at full size."
+      "how": "Total size of 20 JPEGs."
     },
     "left": {
       "unit": "MB",
       "step": 2000,
-      "how": "The memory macOS still counted for flowstate 10 seconds after the last file. Medians of five runs on an M5 Pro with 48 GB. 14 RAWs and 6 JPEGs with edits, exported at full size, without the app window."
+      "how": "The memory macOS still counted for flowstate 10 seconds after the last file. We measured without the app window."
     },
     "rows": [
-      {"id": "jpeg", "name": "20 JPEGs at the default quality", "processor": [20613.79, 17570.84], "memory": [4157.1, 3402.52], "size": [356.58, 269.6], "includes": "JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0."},
-      {"id": "jpeg8", "name": "20 JPEGs at the default, limits for 8 GB", "processor": [19218.55, 17139.39], "memory": [2074.71, 1529.32], "includes": "JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0."},
+      {"id": "jpeg", "name": "20 JPEGs at the default quality", "processor": [20613.79, 17570.84], "memory": [4157.1, 3402.52], "size": [356.58, 269.6], "includes": ""},
+      {"id": "jpeg8", "name": "20 JPEGs at the default, limits for 8 GB", "processor": [19218.55, 17139.39], "memory": [2074.71, 1529.32], "includes": ""},
       {"id": "jpeg92", "name": "20 JPEGs, both at 92%", "processor": [20613.79, 18611.65], "memory": [4157.1, 3519.5], "size": [356.58, 432.08], "includes": ""},
-      {"id": "tiff", "name": "20 TIFFs", "processor": [37349.12, 23913.53], "memory": [8207.97, 4983.77], "left": [6244.02, 1610.53], "includes": "TIFFs in Display P3."},
-      {"id": "tiff8", "name": "20 TIFFs, limits for 8 GB", "processor": [34924.77, 22786.26], "memory": [7138.21, 2155.22], "left": [5992.65, 832.85], "includes": "TIFFs in Display P3."}
+      {"id": "tiff", "name": "20 TIFFs", "processor": [37349.12, 23913.53], "memory": [8207.97, 4983.77], "left": [6244.02, 1610.53], "includes": ""},
+      {"id": "tiff8", "name": "20 TIFFs, limits for 8 GB", "processor": [34924.77, 22786.26], "memory": [7138.21, 2155.22], "left": [5992.65, 832.85], "includes": ""}
     ]
   },
   "table": [
@@ -87,11 +87,11 @@
     {
       "name": "Export",
       "rows": [
-        {"id": "jpeg", "name": "20 JPEGs at the default quality", "ms": [4909.29, 3884.0], "includes": "JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0."},
-        {"id": "jpeg8", "name": "20 JPEGs at the default, limits for 8 GB", "ms": [10790.85, 8129.14], "includes": "JPEGs at each version’s default, 92% in 0.8.1 and 80% in 0.9.0."},
+        {"id": "jpeg", "name": "20 JPEGs at the default quality", "ms": [4909.29, 3884.0], "includes": ""},
+        {"id": "jpeg8", "name": "20 JPEGs at the default, limits for 8 GB", "ms": [10790.85, 8129.14], "includes": ""},
         {"id": "jpeg92", "name": "20 JPEGs, both at 92%", "ms": [4909.29, 4013.38], "includes": ""},
-        {"id": "tiff", "name": "20 TIFFs", "ms": [9839.48, 7440.38], "includes": "TIFFs in Display P3."},
-        {"id": "tiff8", "name": "20 TIFFs, limits for 8 GB", "ms": [23898.8, 18662.67], "includes": "TIFFs in Display P3."}
+        {"id": "tiff", "name": "20 TIFFs", "ms": [9839.48, 7440.38], "includes": ""},
+        {"id": "tiff8", "name": "20 TIFFs, limits for 8 GB", "ms": [23898.8, 18662.67], "includes": ""}
       ]
     }
   ]

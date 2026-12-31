@@ -39,7 +39,7 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when now"><a href="/blog/0-11-0/">Improved in 0.11.0</a></p>
+        <p class="when now"><a href="/blog/0-4-0/">Since 0.4.0</a></p>
         <h1 id="title">Photos at high ISO</h1>
       </div>
       <div>
@@ -47,59 +47,66 @@
       </div>
     </section>
 
-    <figure>
-      <img src="/photos/iso-sketch.svg" width="824" height="240" alt="Two drawings of a person with a red scarf. In the first, coloured dots cover the face. In the second the dots are fine and grey, and the scarf is still red">
-      <figcaption>As you raise Colour, look for the point where the speckles turn grey and the scarf is still red.</figcaption>
-    </figure>
-
-    <section class="prose" aria-labelledby="see-title">
+    <section class="prose" id="see" aria-labelledby="see-title">
       <h2 id="see-title">What you may see</h2>
       <div>
         <p>On the EOS 5D Mark IV, the speckles may change abruptly around ISO 2000. We haven’t confirmed that yet.</p>
-        <p>Strong blue and violet stage light can still look darker than in the camera’s JPEG.</p>
+        <p>Strong blue and violet stage light can look darker than in the camera’s JPEG.</p>
         <p>With a noisy photo, the shadows can shift while you drag a slider, or differ a little between Develop and the export.</p>
       </div>
     </section>
 
-    <section class="prose" aria-labelledby="now-title">
-      <h2 id="now-title">What to try now</h2>
+    <section class="prose" id="now" aria-labelledby="now-title">
+      <h2 id="now-title">What to try</h2>
       <div>
-        <p>If you see speckles, raise Colour under Noise Reduction in Develop. Check fine edges at 100% as you go. At Fit, let go of Sharpening on a RAW to see the detail you’ll get in the export.</p>
-        <p>Thin branches and woven cloth can show coloured dots even in bright light. <a href="/blog/0-13-0/#detail">See the difference at 100%</a> in a Bayer RAW. This change skips X-Trans, linear and reduced RAWs.</p>
-        <p>If a Leica Q3 file has missing or conflicting ISO readings, check the notice under <strong>Profile</strong>. Shadows can look less purple in 0.13.0.</p>
-        <p>Since 0.11.0, skin and cloth show fewer coloured patches at very high ISO when Colour is on. Black hair looks less purple.</p>
-        <p>Wait for the RAW to sharpen. With light edits, fine detail stays on screen as you drag Colour at 100% or 200%.</p>
+        <p>If you see speckles, raise <strong>Colour</strong> under Noise Reduction in Develop. New RAWs start at 25. Check fine edges at 100% as you go, because a high setting also takes colour out of thin lines.</p>
+        <p>Wait until the loading label has gone. With light edits, fine detail stays on screen as you drag Colour at 100% or 200%.</p>
+        <p>At Fit, a noisy RAW can look different while you hold the Sharpening slider. Let go to see the detail you’ll get in the export.</p>
+        <p>If a Leica Q3 file has missing or conflicting ISO readings, you’ll see a notice under <strong>Profile</strong>.</p>
+        <figure class="drag-map">
+          <picture><source media="(max-width: 40rem)" srcset="/photos/iso-sketch-tall.svg" width="354" height="240"><img src="/photos/iso-sketch.svg" loading="lazy" width="696" height="276" alt="Two drawings of a person with a red scarf. In the first, coloured dots cover the face. In the second the dots are fine and grey, and the scarf is still red"></picture>
+          <figcaption>As you raise Colour, look for the point where the speckles turn grey and the scarf is still red.</figcaption>
+        </figure>
       </div>
     </section>
 
-    <section class="prose" aria-labelledby="why-title">
-      <h2 id="why-title">Why not raise noise reduction?</h2>
+    <section class="prose" id="fine" aria-labelledby="fine-title">
+      <h2 id="fine-title">Thin branches and woven cloth</h2>
       <div>
-        <p>Stronger colour noise reduction can clear the speckles, but it can also strip colour from fine edges.</p>
+        <p>Even in bright light, they can show coloured dots. On RAWs from most cameras flowstate clears some of them for you. <a href="/blog/0-13-0/#detail">See the difference at 100%</a></p>
+        <p>It doesn’t do this for Fujifilm X-Trans files, the smaller mRAW and sRAW files from Canon or linear DNGs, where every pixel already has all its colours.</p>
       </div>
     </section>
 
-    <section class="prose" aria-labelledby="done-title">
-      <h2 id="done-title">What has improved</h2>
+    <section class="prose" id="done" aria-labelledby="done-title">
+      <h2 id="done-title">Skin and stage lights</h2>
       <div>
-        <p id="violet">Since <a href="/blog/0-6-0/">0.6.0</a>, strong blue and violet light no longer turns black at any ISO.</p>
-        <p id="skin">In many RAWs shot at ISO 1600 or above, dark skin now keeps more of its natural colour. It could turn purple or grey before. Freckles, blush and lips fade less too.</p>
-        <p>In 0.4.0 we raised the default colour noise reduction for new RAWs from 0 to 25. On the Leica Q3 and Ricoh GR III it also changes gradually with ISO. Earlier imports keep their settings.</p>
-        <p>0.5.0 opens the few files from the Leica Q3 and EOS R6 Mark III that 0.4.0 refused by mistake.</p>
+        <p id="violet">Strong blue and violet light keeps its colour at any ISO. Before <a href="/blog/0-6-0/">0.6.0</a> it could turn black.</p>
+        <p id="skin">In many RAWs shot at ISO 1600 or above, dark skin keeps more of its natural colour, and freckles, blush and lips fade less. With Colour on, skin and cloth show fewer coloured patches at very high ISO, and black hair looks less purple.</p>
+        <p>Photos you imported before 0.4.0 keep Colour at 0, so raise it if you see speckles.</p>
       </div>
     </section>
 
-    <section class="prose" aria-labelledby="far-title">
-      <h2 id="far-title">The Lightroom comparison</h2>
+    <section class="prose" id="far" aria-labelledby="far-title">
+      <h2 id="far-title">Next to Lightroom</h2>
       <div>
-        <p>We set aside 13 photos for the 0.3.0 comparison. None matched Lightroom closely in both Colour and Monochrome across Develop and export. Monochrome exports came closest. This was before the changes above.</p>
+        <p>Expect a different look. When we last compared 13 photos, in 0.3.0, none matched Lightroom closely in both Colour and Monochrome. Monochrome exports came closest.</p>
         <p>The ISO settings we’ve checked vary by camera. <a href="/features/raw/">See the list</a></p>
       </div>
+    </section>
+
+    <section class="facts" id="more" aria-labelledby="more-title">
+      <h2 id="more-title">Read next</h2>
+      <ul>
+        <li><strong><a href="/features/raw/">RAW files</a></strong> Which cameras and ISO settings we’ve checked.</li>
+        <li><strong><a href="/features/compare/">Compare photos</a></strong> Judge focus and noise at 100%.</li>
+        <li><strong><a href="/features/grain/">Film grain</a></strong> Add grain of your own on top.</li>
+      </ul>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

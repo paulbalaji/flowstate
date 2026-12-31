@@ -332,8 +332,7 @@
             473.138,
             473.351
           ],
-          "includes": "From bytes in memory to the full-size frame.",
-          "sentence": "On an M5 Pro with 48 GB, preparing a Sony α7 IV RAW went from 94 ms to 102 ms and a Leica Q3 RAW from 118 ms to 126 ms. A second Q3 photo at ISO 100,000 went from {0} to {1}."
+          "includes": "From bytes in memory to the full-size frame."
         }
       ]
     },
@@ -361,7 +360,7 @@
       ]
     },
     {
-      "name": "Colour Noise",
+      "name": "Colour under Noise Reduction",
       "rows": [
         {
           "id": "Q3fit",
@@ -378,7 +377,7 @@
             497.01,
             497.059
           ],
-          "includes": "95th percentile of the slowest slider.",
+          "includes": "The slowest slider, with the slowest 5% of steps left out.",
           "statistic": "p95",
           "hidden": true,
           "sentence": "Leica Q3 at Fit · {0} in 0.12.0 and {1} in 0.13.0."
@@ -398,7 +397,7 @@
             496.961,
             497.125
           ],
-          "includes": "95th percentile of the slowest slider.",
+          "includes": "The slowest slider, with the slowest 5% of steps left out.",
           "statistic": "p95",
           "hidden": true,
           "sentence": "Leica Q3 at 100% · {0} in 0.12.0 and {1} in 0.13.0."
@@ -418,7 +417,7 @@
             469.911,
             470.533
           ],
-          "includes": "95th percentile of the slowest slider.",
+          "includes": "The slowest slider, with the slowest 5% of steps left out.",
           "statistic": "p95",
           "hidden": true,
           "sentence": "Ricoh GR III at Fit · {0} in 0.12.0 and {1} in 0.13.0."
@@ -438,7 +437,7 @@
             565.151,
             565.233
           ],
-          "includes": "95th percentile of the slowest slider.",
+          "includes": "The slowest slider, with the slowest 5% of steps left out.",
           "statistic": "p95",
           "hidden": true,
           "sentence": "Ricoh GR III at 100% · {0} in 0.12.0 and {1} in 0.13.0."

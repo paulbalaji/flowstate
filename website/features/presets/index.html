@@ -39,7 +39,7 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when now"><a href="/blog/0-1-0/">Since 0.1.0</a>, your own <a href="/blog/0-4-0/">since 0.4.0</a></p>
+        <p class="when now"><a href="/blog/0-1-0/">Since 0.1.0</a></p>
         <h1 id="title">Presets</h1>
       </div>
       <p>Hover over a preset to preview it on your photo. flowstate finds your installed Lightroom presets and lets you save your own.</p>
@@ -53,7 +53,7 @@
     <section class="prose" id="use" aria-labelledby="use-title">
       <h2 id="use-title">What a click changes</h2>
       <div>
-        <p>Click to apply a preset to the current photo. If Auto Sync is on, that click changes every selected photo. Control-click to apply it to the selection without turning on Auto Sync. One Undo reverses the batch. From 0.8.0, Grid finishes much sooner after you apply a preset to many photos.</p>
+        <p>Click to apply a preset to the current photo. If Auto Sync is on, that click changes every selected photo. Control-click to apply it to the selection without turning on Auto Sync. One Undo reverses the batch.</p>
         <p>If a preset adds too much contrast, adjust Contrast in Develop. Presets move the usual sliders and have no separate strength control.</p>
       </div>
     </section>
@@ -61,7 +61,7 @@
     <section class="prose" id="try" aria-labelledby="try-title">
       <h2 id="try-title">Try a preset in Grid</h2>
       <div>
-        <p>From 0.6.0, select photos in Library and click Try. Grid shows only your selection. Hover over a preset to preview it on every photo. From 0.7.0, flowstate loads fully visible rows first.</p>
+        <p>Select photos in Library and click <strong>Try</strong>. Grid shows only your selection. Hover over a preset to preview it on every photo. The rows you can see load first.</p>
         <p>Click a preset to keep the preview on screen. Click any photos you want to leave out. Press ⌘Return to apply the preset to the rest, or Esc to cancel without changing anything. One Undo reverses the whole change.</p>
         <p>In our <a href="/blog/0-10-0/#edit">batch edit test</a>, we changed Exposure on six high ISO RAWs. Grid finished sooner and used less processor time. Peak memory rose because Grid held several full-size RAWs at once as it made the thumbnails.</p>
         <p>A RAW stays dimmed until its preview is ready. This can take a few seconds if the preset changes exposure or colour. From 0.7.0, if a mask changes Exposure, you may see <strong>Quick preview</strong> while the highlights update from the original RAW. If a drive is disconnected, flowstate skips its photos and shows why. Any masks in the preset are added to the photo’s existing masks.</p>
@@ -76,11 +76,11 @@
     <section class="beside" id="own" aria-labelledby="own-title">
       <div>
         <h2 id="own-title">Save your own</h2>
-        <p>Press ⇧⌘N. Changed settings start ticked except White Balance, Exposure, Masks, crop and rotation. Those usually vary by photo. Check the list of omissions at the bottom and click Include to add them.</p>
+        <p>Press ⇧⌘N. Changed settings start ticked except White Balance, Exposure, Masks, crop and rotation. Those usually vary by photo. Check the list of omissions at the bottom and click <strong>Include</strong> to add them.</p>
         <p>Settings you leave unticked stay as they are on the next photo. Heal is never part of a preset.</p>
         <p>Your presets work in every project. To change one later, Control-click it.</p>
       </div>
-      <picture><source type="image/avif" srcset="/photos/save-preset.avif"><img src="/photos/save-preset.jpg" loading="lazy" width="1500" height="1050" alt="Save Preset includes Contrast, Shadows and Clarity. A note says the preset omits the change to Exposure"></picture>
+      <picture><source type="image/avif" srcset="/photos/save-preset.avif"><img src="/photos/save-preset.jpg" loading="lazy" width="1352" height="1018" alt="Save Preset includes Contrast, Shadows and Clarity. A note says the preset omits the change to Exposure"></picture>
     </section>
 
     <section class="prose" id="lightroom" aria-labelledby="lightroom-title">
@@ -88,7 +88,7 @@
       <div>
         <p>flowstate finds your installed presets, both XMP and the older .lrtemplate files. Add others with <strong>+</strong>. The files stay as they are.</p>
         <p>Click the arrow beside a preset to see what flowstate applies, adapts or skips. Black and white profiles become Monochrome. All others become Colour. Linear and radial gradients transfer. Other masks and automatic B&amp;W mixes don’t.</p>
-        <p>Since 0.11.0, Transform settings are left out if they would show the wrong edge or leave empty corners. flowstate names each one, with up to three photos and a count of the rest.</p>
+        <p>Transform settings are left out if they would show the wrong edge or leave empty corners. flowstate names each one, with up to three photos and a count of the rest.</p>
         <p>The same preset can give a different result in Lightroom. flowstate uses its own profiles and some sliders differ in strength.</p>
       </div>
     </section>
@@ -108,14 +108,14 @@
       <h2 id="more-title">Read next</h2>
       <ul>
         <li><strong><a href="/features/profiles/">Colour and Monochrome</a></strong> The two profiles presets build on.</li>
-        <li><strong><a href="/features/lightroom-import/">Import a Lightroom catalogue</a></strong> Bring the edits you already have.</li>
+        <li><strong><a href="/features/lightroom-import/">Import a Lightroom Classic catalogue</a></strong> Bring the edits you already have.</li>
         <li><strong><a href="/features/grain/">Film grain</a></strong> Four types to save in a preset.</li>
       </ul>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

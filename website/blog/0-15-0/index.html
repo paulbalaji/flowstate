@@ -49,7 +49,7 @@
         <p>A Ricoh GR III photo with every kind of edit now takes 0.97 seconds from Return to the finished JPEG. In 0.14.0 it took 2.51 seconds.</p>
         <!-- /times -->
         <p>This release is about exports. Your photos look the same and there are no new controls.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>Free and open source. <a href="#update">Should you update?</a></span></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>Free and open source. <a href="#update">Should you update?</a> See <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.15.0">every change in 0.15.0</a></span></p>
       </div>
     </section>
 
@@ -93,60 +93,8 @@
       <div>
         <p>For most edits, 0.14.0 made a working copy of the whole photo and took each adjustment across all of it. For a 60&nbsp;MP Leica Q3 RAW that copy alone needs 724&nbsp;MB, before the finished picture.</p>
         <p>0.15.0 works on a strip of up to 256 rows. It reads the strip and the rows around it from the RAW, makes every adjustment, puts the strip into the finished picture and moves on. Some adjustments need to know the whole photo. flowstate measures it for them first.</p>
-        <figure class="raw-map">
-          <svg viewBox="0 0 480 474" role="img" aria-labelledby="strip-map strip-desc">
-            <title id="strip-map">How a full-size RAW export works in 0.14.0 and 0.15.0</title>
-            <desc id="strip-desc">For most edits, 0.14.0 made a working copy of the whole photo and took each adjustment across all of it before it wrote the finished picture. 0.15.0 measures the photo once, then makes every adjustment on one strip, places it in the finished picture and moves on to the next strip. A slider you move gets its turn between two strips.</desc>
-            <text class="head mid" x="112" y="20">0.14.0</text>
-            <text class="head mid" x="368" y="20">0.15.0</text>
-
-            <rect class="card" x="32" y="34" width="160" height="36" rx="7"/>
-            <text class="mid" x="112" y="57">RAW</text>
-            <path class="wire" d="M112 70v72"/>
-            <path class="tip" d="m112 150-6-10h12z"/>
-            <rect class="old" x="32" y="150" width="160" height="106"/>
-            <text class="on mid" x="112" y="198">Working copy of</text>
-            <text class="on mid" x="112" y="219">the whole photo</text>
-            <path class="wire" d="M192 234h22v-62h-12"/>
-            <path class="tip" d="m192 172 10-6v12z"/>
-            <text class="mid" x="112" y="282">Each adjustment covers</text>
-            <text class="mid" x="112" y="302">the whole photo in turn</text>
-            <path class="wire" d="M112 314v18"/>
-            <path class="tip" d="m112 340-6-10h12z"/>
-            <rect class="old" x="32" y="340" width="160" height="60"/>
-            <text class="on mid" x="112" y="375">Finished picture</text>
-            <path class="wire" d="M112 400v20"/>
-            <path class="tip" d="m112 428-6-10h12z"/>
-            <rect class="card" x="32" y="428" width="160" height="36" rx="7"/>
-            <text class="mid" x="112" y="451">JPEG or TIFF</text>
-
-            <rect class="card" x="288" y="34" width="160" height="36" rx="7"/>
-            <text class="mid" x="368" y="57">RAW</text>
-            <path class="wire" d="M368 70v10"/>
-            <path class="tip" d="m368 88-6-10h12z"/>
-            <rect class="card" x="288" y="88" width="160" height="36" rx="7"/>
-            <text class="mid" x="368" y="111">Measure the photo</text>
-            <path class="wire" d="M368 124v18"/>
-            <path class="tip" d="m368 150-6-10h12z"/>
-            <rect class="frame" x="288" y="150" width="160" height="106"/>
-            <rect class="near" x="288" y="180" width="160" height="46"/>
-            <rect class="new" x="288" y="188" width="160" height="30"/>
-            <text class="on mid" x="368" y="209">One strip</text>
-            <path class="wire" d="M448 203h22v42h-12"/>
-            <path class="tip" d="m448 245 10-6v12z"/>
-            <text class="mid" x="368" y="282">All adjustments at once,</text>
-            <text class="mid" x="368" y="302">then the next strip</text>
-            <path class="wire" d="M368 314v18"/>
-            <path class="tip" d="m368 340-6-10h12z"/>
-            <rect class="frame" x="288" y="340" width="160" height="60"/>
-            <rect class="old" x="288" y="340" width="160" height="22"/>
-            <rect class="new" x="288" y="362" width="160" height="12"/>
-            <text class="mid" x="368" y="392">Finished picture</text>
-            <path class="wire" d="M368 400v20"/>
-            <path class="tip" d="m368 428-6-10h12z"/>
-            <rect class="card" x="288" y="428" width="160" height="36" rx="7"/>
-            <text class="mid" x="368" y="451">JPEG or TIFF</text>
-          </svg>
+        <figure class="drag-map">
+          <picture><source media="(max-width: 40rem)" srcset="/photos/strip-map-tall.svg" width="354" height="425"><img src="/photos/strip-map.svg" loading="lazy" width="696" height="374" alt="For most edits, 0.14.0 made a working copy of the whole photo and took each adjustment across all of it before it wrote the finished picture. 0.15.0 measures the photo once, then makes every adjustment on one strip, places it in the finished picture and moves on to the next strip. A slider you move gets its turn between two strips."></picture>
           <figcaption>Dark red marks the rows around a strip that sharpening, Texture and other adjustments have to see. If you move a slider in Develop, flowstate finishes drawing it before it sends the next strip.</figcaption>
         </figure>
       </div>
@@ -177,7 +125,7 @@
             <p>20 RAWs with Texture, Clarity, Dehaze and Noise Reduction <strong>level</strong></p>
             <div><span>0.14.0</span><svg class="old" width="29.416%"><rect width="100%" height="100%"/></svg><span>3.30 s</span></div>
             <div><span>0.15.0</span><svg class="new" width="30.301%"><rect width="100%" height="100%"/></svg><span>3.40 s</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="35.639%" x2="35.639%" y2="100%"/><text x="35.639%" y="100%" dy="1.4em">4</text><line x1="71.278%" x2="71.278%" y2="100%"/><text x="71.278%" y="100%" dy="1.4em">8 s</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="17.819%" x2="17.819%" y2="100%"/><text class="between" x="17.819%" y="100%" dy="1.4em">2</text><line x1="35.639%" x2="35.639%" y2="100%"/><text class="between" x="35.639%" y="100%" dy="1.4em">4</text><line x1="53.458%" x2="53.458%" y2="100%"/><text class="between" x="53.458%" y="100%" dy="1.4em">6</text><line x1="71.278%" x2="71.278%" y2="100%"/><text class="between" x="71.278%" y="100%" dy="1.4em">8</text><line x1="89.097%" x2="89.097%" y2="100%"/><text x="89.097%" y="100%" dy="1.4em">10 s</text></svg>
           </div>
           <figcaption>Shorter is better. Full-size JPEGs on a 48&nbsp;GB Mac.</figcaption>
         </figure>
@@ -212,9 +160,9 @@
             <p>50 RAWs and 50 JPEGs <strong>level</strong></p>
             <div><span>0.14.0</span><svg class="old" width="67.578%"><rect width="100%" height="100%"/></svg><span>4,395 MB</span></div>
             <div><span>0.15.0</span><svg class="new" width="65.359%"><rect width="100%" height="100%"/></svg><span>4,251 MB</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="46.127%" x2="46.127%" y2="100%"/><text class="between" x="46.127%" y="100%" dy="1.4em">3,000</text><line x1="92.254%" x2="92.254%" y2="100%"/><text x="92.254%" y="100%" dy="1.4em">6,000 MB</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="30.751%" x2="30.751%" y2="100%"/><text class="between" x="30.751%" y="100%" dy="1.4em">2,000</text><line x1="61.503%" x2="61.503%" y2="100%"/><text class="between" x="61.503%" y="100%" dy="1.4em">4,000</text><line x1="92.254%" x2="92.254%" y2="100%"/><text x="92.254%" y="100%" dy="1.4em">6,000 MB</text></svg>
           </div>
-          <figcaption>Shorter is better. Highest process footprint across the runs, including setup.</figcaption>
+          <figcaption>Shorter is better. Highest memory use across the runs, including setup.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -262,7 +210,7 @@
         <p>If you open the report while a photo exports, flowstate needs more memory. For one Ricoh GR III photo the peak rose from 997 to 1,082&nbsp;MB, and from 847 to 933&nbsp;MB with the limits for an 8&nbsp;GB Mac.</p>
         <!-- /times -->
         <p>In a very noisy photo, the quick preview can look slightly smoother than the exported file. On a Leica Q3 photo with two masks at ISO 100,000, the two differ by 2.1 of 255 levels on average. 0.14.0 does the same. Once Fit has settled, and at 100%, Develop matches the file.</p>
-        <p>In the table, peak memory is also higher for dragging Exposure during an export and for the first zoom on a Canon CR3. Each comes from a single run. In the middle run, both versions need the same.</p>
+        <p>The table also shows a higher memory peak for dragging Exposure during an export and for the first zoom on a Canon CR3. Both happened in one run only. In the middle run, both versions need the same.</p>
       </div>
     </section>
 
@@ -291,9 +239,9 @@
             <p>Drag Colour under Noise Reduction at 100%, 8&nbsp;GB limits <strong>level</strong></p>
             <div><span>0.14.0</span><svg class="old" width="94.579%"><rect width="100%" height="100%"/></svg><span>38.9 ms</span></div>
             <div><span>0.15.0</span><svg class="new" width="90.665%"><rect width="100%" height="100%"/></svg><span>37.3 ms</span></div>
-            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="48.644%" x2="48.644%" y2="100%"/><text x="48.644%" y="100%" dy="1.4em">20</text><line x1="97.288%" x2="97.288%" y2="100%"/><text x="97.288%" y="100%" dy="1.4em">40 ms</text></svg>
+            <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="24.322%" x2="24.322%" y2="100%"/><text class="between" x="24.322%" y="100%" dy="1.4em">10</text><line x1="48.644%" x2="48.644%" y2="100%"/><text x="48.644%" y="100%" dy="1.4em">20</text><line x1="72.966%" x2="72.966%" y2="100%"/><text class="between" x="72.966%" y="100%" dy="1.4em">30</text><line x1="97.288%" x2="97.288%" y2="100%"/><text x="97.288%" y="100%" dy="1.4em">40 ms</text></svg>
           </div>
-          <figcaption>Shorter is better. Slowest 5% left out. 19 RAWs export in the background. From moving the slider to a finished picture, 95th percentile.</figcaption>
+          <figcaption>Shorter is better. Slowest 5% left out. 19 RAWs export in the background. From moving the slider to a finished picture.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -331,8 +279,8 @@
     <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">How long each job took</h2>
-        <p>We ran each kind of job once on both versions, then switched the order each time on an M5 Pro with 48&nbsp;GB. We show the average of two runs, or the middle of three where the first two disagreed or the difference was small. Differences below 5% count as level. For 8&nbsp;GB and 16&nbsp;GB we used the limits flowstate sets itself on those Macs. We haven’t tested on a real one.</p>
-        <p>We used pre-release builds. Files were on the internal SSD.</p>
+        <p>We ran each job two or three times on both versions, on an M5 Pro with 48&nbsp;GB, and swapped which version went first. We show the average of two runs, or the middle of three where the first two disagreed or the difference was small. Differences below 5% count as level. We round gains down and losses up, and show a small gain as a percentage. For 8&nbsp;GB and 16&nbsp;GB we used the limits flowstate sets itself on those Macs. We haven’t tested on a real one.</p>
+        <p>We used pre-release builds. Files were on the internal SSD. We measure the older version again for each release, so its figures can differ a little from the post before.</p>
         <p><a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.15.0.json">Measurements and method</a></p>
       </div>
       <div>
@@ -556,7 +504,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

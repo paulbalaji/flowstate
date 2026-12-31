@@ -46,7 +46,7 @@
       </div>
       <div>
         <p>On a small screen, the more masks you added, the less of the photo you could see. Now they sit in one row above the sliders.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.12.0/flowstate-0.12.0.zip">Download 0.12.0</a> <span>Free and open source. <a href="#update">Should you update?</a></span></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.12.0/flowstate-0.12.0.zip">Download 0.12.0</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.12.0">every change in it</a></span></p>
       </div>
     </section>
 
@@ -124,7 +124,7 @@
             <div><span>0.12.0</span><svg class="new" width="33.439%"><rect width="100%" height="100%"/></svg><span>7.2 ms</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="23.335%" x2="23.335%" y2="100%"/><text class="between" x="23.335%" y="100%" dy="1.4em">5</text><line x1="46.670%" x2="46.670%" y2="100%"/><text x="46.670%" y="100%" dy="1.4em">10</text><line x1="70.005%" x2="70.005%" y2="100%"/><text class="between" x="70.005%" y="100%" dy="1.4em">15</text><line x1="93.340%" x2="93.340%" y2="100%"/><text x="93.340%" y="100%" dy="1.4em">20 ms</text></svg>
           </div>
-          <figcaption>Shorter is better. We dragged Amount, Detail and Smoothness. For each slider we measured 60 steps after the first move. The bars show the longest of the three 95th percentiles, including the redraw.</figcaption>
+          <figcaption>Shorter is better. We dragged Amount, Detail and Smoothness. For each slider we measured 60 steps after the first move. The bars show the slowest of the three with the slowest 5% of steps left out. Each step includes the redraw.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -165,7 +165,7 @@
         <li><strong>Develop</strong> Press ⇧W at Fit and drag to draw your first linear gradient. Pins and the overlay stay visible while the preview loads.</li>
         <li><strong>Leica Q3</strong> At very high ISO, Develop prepares the RAW faster.</li>
         <li><strong>Library</strong> Grid and the filmstrip select a photo as you press the mouse button. Drag a selection into a collection.</li>
-        <li><strong><a href="/features/export/">Export</a></strong> For your first export, flowstate suggests an Exports folder beside your project if it can write there. You can see how many files already exist. If a file fails, click <strong>Export incomplete</strong> to reopen the report after Show in Library.</li>
+        <li><strong>Export</strong> For your first export, flowstate suggests an <a href="/features/export/">Exports folder</a> beside your project if it can write there. You can see how many files already exist. If a file fails, click <strong>Export incomplete</strong> to reopen the report after Show in Library.</li>
       </ul>
     </section>
 
@@ -179,11 +179,12 @@
     <section class="measured timings" aria-labelledby="times-title">
       <div>
         <h2 id="times-title">How long each job took</h2>
-        <p>We warmed up both versions and alternated them on an M5 Pro with 48&nbsp;GB. We show the middle of three runs, or five for moving on after Exposure. For Q3 preparation we used five fresh frames per run. We count changes below 5% as level before rounding the figures for display.</p>
+        <p>We warmed up both versions and alternated them on an M5 Pro with 48&nbsp;GB. We show the middle of three runs, or five for moving on after Exposure. For Q3 preparation we used five fresh frames per run. We count changes below 5% as level before rounding the figures for display. We round gains down and losses up, and show a small gain as a percentage.</p>
+        <p>We measure the older version again for each release, so its figures can differ a little from the post before.</p>
         <!-- times: grid -->
         <p>Redrawing six edited RAWs in Grid took 896 ms in 0.11.2 and 832 ms in 0.12.0. One of the three runs was slower.</p>
         <!-- /times -->
-        <p>For Colour Noise and the 20-photo export, we used the memory limits of an 8&nbsp;GB Mac.</p>
+        <p>For Colour under Noise Reduction and the 20-photo export, we used the memory limits of an 8&nbsp;GB Mac.</p>
         <p><a href="https://github.com/paulbalaji/flowstate/blob/main/docs/release-times/0.12.0.json">Measurements and method</a></p>
       </div>
       <div>
@@ -194,7 +195,7 @@
             <tr><th scope="rowgroup" colspan="4">In Develop</th></tr>
             <tr><th scope="row">Prepare a Leica Q3 RAW at ISO 100,000<span>From the original bytes in memory to a full-size frame, before drawing the preview.</span></th><td>249 ms</td><td>139 ms</td><td>1.7x faster</td></tr>
             <tr><th scope="row">Let go of Exposure and move to the next photo<span>We waited for the final detail at Fit before pressing the right arrow to see another copy of the same RAW. The job used 16% more processor time (300 ms to 348 ms).</span></th><td>165 ms</td><td>174 ms</td><td>level</td></tr>
-            <tr><th scope="row">Export 20 RAWs while editing at 100%<span>We adjusted Exposure and Colour Noise and painted a mask during the export.</span></th><td>8.99 s</td><td>8.14 s</td><td>1.1x faster</td></tr>
+            <tr><th scope="row">Export 20 RAWs while editing at 100%<span>We adjusted Exposure and Colour under Noise Reduction and painted a mask during the export.</span></th><td>8.99 s</td><td>8.14 s</td><td>1.1x faster</td></tr>
             <tr><th scope="row">Start a Brush stroke<span>From Fit to the first stroke with Follow edges off.</span></th><td>167 ms</td><td>169 ms</td><td>level</td></tr>
             <tr><th scope="row">16 right arrows at 100%<span>Both versions used full-size previews on 15 of 16 steps.</span></th><td>1,881 ms</td><td>1,878 ms</td><td>level</td></tr>
           </tbody>
@@ -211,7 +212,7 @@
             <tr><th scope="row">Redraw six edited RAWs in Grid<span>Ends at the last thumbnail.</span></th><td>896 ms</td><td>832 ms</td><td>7% less time</td></tr>
             <tr><th scope="row">24&nbsp;MP JPEG at Fit</th><td>142 ms</td><td>143 ms</td><td>level</td></tr>
             <tr><th scope="row">60&nbsp;MP JPEG at Fit</th><td>277 ms</td><td>279 ms</td><td>level</td></tr>
-            <tr><th scope="row">Golden Valley at Fit</th><td>139 ms</td><td>138 ms</td><td>level</td></tr>
+            <tr><th scope="row">Edited JPEG at Fit</th><td>139 ms</td><td>138 ms</td><td>level</td></tr>
           </tbody>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Export</th></tr>
@@ -222,7 +223,7 @@
         <!-- /times -->
         <details>
           <summary>Processor time for each job</summary>
-          <p>Time added across processor cores, excluding the graphics chip. For Colour Noise we show the average per step.</p>
+          <p>Time added across processor cores, excluding the graphics chip. For Colour under Noise Reduction we show the average per step.</p>
         <!-- times: cpuMs -->
         <table>
           <thead><tr><td></td><th scope="col">0.11.2</th><th scope="col">0.12.0</th><th scope="col">Change</th></tr></thead>
@@ -232,7 +233,7 @@
             <tr><th scope="row">Last photo</th><td>72.7 s</td><td>74.4 s</td><td>level</td></tr>
           </tbody>
           <tbody>
-            <tr><th scope="rowgroup" colspan="4">Colour Noise</th></tr>
+            <tr><th scope="rowgroup" colspan="4">Colour under Noise Reduction</th></tr>
             <tr><th scope="row">Leica Q3 at Fit</th><td>6.1 ms</td><td>5.8 ms</td><td>level</td></tr>
             <tr><th scope="row">Leica Q3 at 100%</th><td>11.6 ms</td><td>12.3 ms</td><td>7% more</td></tr>
             <tr><th scope="row">Ricoh GR III at Fit</th><td>5.3 ms</td><td>5.4 ms</td><td>level</td></tr>
@@ -259,7 +260,7 @@
             <tr><th scope="row">Redraw six edited RAWs in Grid</th><td>4.34 s</td><td>4.36 s</td><td>level</td></tr>
             <tr><th scope="row">24&nbsp;MP JPEG at Fit</th><td>185 ms</td><td>188 ms</td><td>level</td></tr>
             <tr><th scope="row">60&nbsp;MP JPEG at Fit</th><td>235 ms</td><td>228 ms</td><td>level</td></tr>
-            <tr><th scope="row">Golden Valley at Fit</th><td>67.6 ms</td><td>69.6 ms</td><td>level</td></tr>
+            <tr><th scope="row">Edited JPEG at Fit</th><td>67.6 ms</td><td>69.6 ms</td><td>level</td></tr>
           </tbody>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Export</th></tr>
@@ -281,7 +282,7 @@
             <tr><th scope="row">Last photo</th><td>1,570 MB</td><td>2,437 MB</td><td>56% more</td></tr>
           </tbody>
           <tbody>
-            <tr><th scope="rowgroup" colspan="4">Colour Noise</th></tr>
+            <tr><th scope="rowgroup" colspan="4">Colour under Noise Reduction</th></tr>
             <tr><th scope="row">Leica Q3 at Fit</th><td>497 MB</td><td>497 MB</td><td>level</td></tr>
             <tr><th scope="row">Leica Q3 at 100%</th><td>497 MB</td><td>497 MB</td><td>level</td></tr>
             <tr><th scope="row">Ricoh GR III at Fit</th><td>457 MB</td><td>470 MB</td><td>level</td></tr>
@@ -308,7 +309,7 @@
             <tr><th scope="row">Redraw six edited RAWs in Grid</th><td>4,361 MB</td><td>4,536 MB</td><td>level</td></tr>
             <tr><th scope="row">24&nbsp;MP JPEG at Fit</th><td>267 MB</td><td>267 MB</td><td>level</td></tr>
             <tr><th scope="row">60&nbsp;MP JPEG at Fit</th><td>523 MB</td><td>523 MB</td><td>level</td></tr>
-            <tr><th scope="row">Golden Valley at Fit</th><td>333 MB</td><td>333 MB</td><td>level</td></tr>
+            <tr><th scope="row">Edited JPEG at Fit</th><td>333 MB</td><td>333 MB</td><td>level</td></tr>
           </tbody>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Export</th></tr>
@@ -332,7 +333,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

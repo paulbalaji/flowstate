@@ -55,8 +55,8 @@
         "add"
       ],
       "unit": "s",
-      "step": 20000,
-      "how": "With Second copy, both versions checked all 100 files in each folder and opened the same 92. They couldn’t open the other eight. Add ends when the project has saved the details of all the originals. Medians of three runs on an Apple M5 Pro with 48 GB."
+      "step": 10000,
+      "how": "With Second copy, both versions checked all 100 files in each folder and opened the same 92. They couldn’t open the other eight. Add ends when the project has saved the details of all the originals."
     },
     "tiles": {
       "rows": [
@@ -64,8 +64,8 @@
         "heicgrid"
       ],
       "unit": "s",
-      "step": 10000,
-      "how": "From asking for all 100 thumbnails until the last one was ready. The Mac may have the files in memory. Medians of three runs on an Apple M5 Pro with 48 GB."
+      "step": 5000,
+      "how": "From asking for all 100 thumbnails until the last one was ready. The Mac may have the files in memory."
     },
     "open": {
       "rows": [
@@ -76,8 +76,8 @@
         "brush"
       ],
       "unit": "ms",
-      "step": 200,
-      "how": "From starting Add to the first edited picture, from asking for Fit to the finished picture, or from starting Brush to the first stroke. Excludes screen refresh. Medians of three runs on an Apple M5 Pro with 48 GB."
+      "step": 100,
+      "how": "From starting Add to the first edited picture, from asking for Fit to the finished picture, or from starting Brush to the first stroke. Excludes screen refresh."
     },
     "batch": {
       "rows": [
@@ -88,7 +88,7 @@
       ],
       "unit": "s",
       "step": 1000,
-      "how": "Until the last step, edited thumbnail or full-size JPEG. For 15 of 16 steps in each version we saw the camera’s full-size preview. The other step ended when Loupe stopped moving. Exports include preparation and writing. Medians of three runs on an Apple M5 Pro with 48 GB."
+      "how": "Until the last step, edited thumbnail or full-size JPEG. For 15 of 16 steps in each version we saw the camera’s full-size preview. The other step ended when Loupe stopped moving. Exports include preparation and writing."
     }
   },
   "table": [
@@ -102,7 +102,11 @@
             34055.503,
             21967.555
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            71502.809,
+            72632.627
+          ]
         },
         {
           "id": "add",
@@ -111,16 +115,24 @@
             2527.265,
             2586.88
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            6443.556,
+            6495.59
+          ]
         },
         {
           "id": "first",
-          "name": "First edit during Add (1,000 entries)",
+          "name": "First edit during Add (1,000 RAWs)",
           "ms": [
             230.83,
             224.415
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            780.415,
+            700.542
+          ]
         },
         {
           "id": "jpggrid",
@@ -129,7 +141,11 @@
             15557.448,
             7136.963
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            16366.103,
+            9191.275
+          ]
         },
         {
           "id": "heicgrid",
@@ -138,7 +154,11 @@
             5843.338,
             2443.502
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            4263.231,
+            4299.161
+          ]
         },
         {
           "id": "fit24",
@@ -147,7 +167,11 @@
             239.472,
             145.855
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            399.574,
+            191.914
+          ]
         },
         {
           "id": "fit60",
@@ -156,7 +180,11 @@
             532.285,
             280.65
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            676.242,
+            232.972
+          ]
         },
         {
           "id": "jpeg",
@@ -165,7 +193,11 @@
             248.413,
             140.401
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            310.987,
+            75.562
+          ]
         },
         {
           "id": "brush",
@@ -174,7 +206,11 @@
             499.542,
             178.203
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            757.253,
+            469.302
+          ]
         },
         {
           "id": "arrows",
@@ -183,7 +219,11 @@
             2209.068,
             1995.001
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            2688.259,
+            2721.735
+          ]
         },
         {
           "id": "grid",
@@ -193,7 +233,11 @@
             973.604
           ],
           "includes": "",
-          "why": "Peak memory rose from 1,795 MB to 4,437 MB as Grid held several full-size RAWs at once"
+          "why": "Peak memory rose from 1,795 MB to 4,437 MB as Grid held several full-size RAWs at once",
+          "cpuMs": [
+            8928.336,
+            4811.466
+          ]
         },
         {
           "id": "singles",
@@ -202,7 +246,11 @@
             648.844,
             622.17
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            1913.591,
+            1923.175
+          ]
         },
         {
           "id": "copies",
@@ -211,7 +259,11 @@
             1509.86,
             1268.748
           ],
-          "includes": ""
+          "includes": "",
+          "cpuMs": [
+            5857.681,
+            3959.088
+          ]
         }
       ]
     }
@@ -221,10 +273,6 @@
       {
         "id": "copy",
         "name": "Copy 100 RAWs to two folders",
-        "cpu": [
-          71502.809,
-          72632.627
-        ],
         "memory": [
           1450.855,
           1899.548
@@ -235,10 +283,6 @@
       {
         "id": "add",
         "name": "Add 100 RAWs in place",
-        "cpu": [
-          6443.556,
-          6495.59
-        ],
         "memory": [
           1091.733,
           1089.57
@@ -247,39 +291,35 @@
       },
       {
         "id": "first",
-        "name": "First edit during Add (1,000 entries)",
-        "cpu": [
-          780.415,
-          700.542
-        ],
+        "name": "First edit during Add (1,000 RAWs)",
         "memory": [
           644.384,
           717.784
         ],
         "includes": "",
-        "why": "Add keeps reading other RAWs while you edit the first photo"
+        "why": "Add keeps reading other RAWs while you edit the first photo",
+        "cpuShort": [
+          780.415,
+          700.542
+        ]
       },
       {
         "id": "jpggrid",
         "name": "100 JPEGs in Grid",
-        "cpu": [
-          16366.103,
-          9191.275
-        ],
         "memory": [
           61.129,
           197.969
         ],
         "includes": "",
-        "why": "Grid can open several JPEGs at once and keeps their file data in memory while it makes the thumbnails"
+        "why": "Grid can open several JPEGs at once and keeps their file data in memory while it makes the thumbnails",
+        "cpu": [
+          16366.103,
+          9191.275
+        ]
       },
       {
         "id": "heicgrid",
         "name": "100 HEICs in Grid",
-        "cpu": [
-          4263.231,
-          4299.161
-        ],
         "memory": [
           30.459,
           99.55
@@ -290,62 +330,58 @@
       {
         "id": "fit24",
         "name": "24 MP JPEG at Fit",
-        "cpu": [
-          399.574,
-          191.914
-        ],
         "memory": [
           301.909,
           283.461
         ],
-        "includes": ""
+        "includes": "",
+        "cpuShort": [
+          399.574,
+          191.914
+        ]
       },
       {
         "id": "fit60",
         "name": "60 MP JPEG at Fit",
-        "cpu": [
-          676.242,
-          232.972
-        ],
         "memory": [
           528.533,
           523.077
         ],
-        "includes": ""
+        "includes": "",
+        "cpuShort": [
+          676.242,
+          232.972
+        ]
       },
       {
         "id": "jpeg",
         "name": "Edited JPEG at Fit",
-        "cpu": [
-          310.987,
-          75.562
-        ],
         "memory": [
           367.38,
           337.823
         ],
-        "includes": ""
+        "includes": "",
+        "cpuShort": [
+          310.987,
+          75.562
+        ]
       },
       {
         "id": "brush",
         "name": "Start a Brush stroke",
-        "cpu": [
-          757.253,
-          469.302
-        ],
         "memory": [
           1830.948,
           1114.491
         ],
-        "includes": ""
+        "includes": "",
+        "cpuShort": [
+          757.253,
+          469.302
+        ]
       },
       {
         "id": "arrows",
         "name": "Step through 16 photos at 100%",
-        "cpu": [
-          2688.259,
-          2721.735
-        ],
         "memory": [
           1401.704,
           1386.205
@@ -355,24 +391,20 @@
       {
         "id": "grid",
         "name": "Redraw six edited RAWs in Grid",
-        "cpu": [
-          8928.336,
-          4811.466
-        ],
         "memory": [
           1794.591,
           4437.284
         ],
         "includes": "",
-        "why": "On this Mac, Grid can hold several full-size RAWs at once while it makes the edited thumbnails"
+        "why": "On this Mac, Grid can hold several full-size RAWs at once while it makes the edited thumbnails",
+        "cpu": [
+          8928.336,
+          4811.466
+        ]
       },
       {
         "id": "singles",
         "name": "Export two RAWs",
-        "cpu": [
-          1913.591,
-          1923.175
-        ],
         "memory": [
           1642.105,
           1769.163
@@ -383,26 +415,31 @@
       {
         "id": "copies",
         "name": "Export two RAWs and four virtual copies",
-        "cpu": [
-          5857.681,
-          3959.088
-        ],
         "memory": [
           4011.053,
           4122.497
         ],
-        "includes": ""
+        "includes": "",
+        "cpu": [
+          5857.681,
+          3959.088
+        ]
       }
     ],
     "cpu": {
+      "unit": "s",
+      "step": 5000,
+      "how": "Time added across processor cores over the same work."
+    },
+    "cpuShort": {
       "unit": "ms",
-      "step": 50000,
-      "how": "Time added across processor cores over the same work. Medians of three runs on an Apple M5 Pro with 48 GB."
+      "step": 200,
+      "how": "Time added across processor cores, in milliseconds."
     },
     "memory": {
       "unit": "MB",
-      "step": 2000,
-      "how": "Highest memory use across three runs, including opening the files for the test, on an Apple M5 Pro with 48 GB."
+      "step": 1000,
+      "how": "Highest memory use across three runs, including opening the files for the test."
     }
   }
 }

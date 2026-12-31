@@ -3,8 +3,8 @@
 
 A page has its own <title>, description and <main>, and a post has the time it was published. The headline and <title> of
 a release post come from the version in its address. A story has more, see Scripts/stories.py. Run this after changing a
-page or a file in docs/release-times. It fills in the rest of the head, the header, the footer, the charts, the list of
-stories, the sitemap and the feed.
+page or a file in docs/release-times. It fills in the rest of the head, the header, the footer, the charts, the download of
+a release post, the list of stories, the sitemap and the feed.
 Scripts/link_previews.py draws the preview.jpg beside each page. With --check this changes nothing and fails if a page or
 its preview is out of date."""
 import hashlib
@@ -25,6 +25,8 @@ SITE, HUB = "https://flowstate.rocks", "https://github.com/paulbalaji/flowstate"
 MENU = [("/features/", "Features"), ("/blog/", "Blog"), ("/releases/", "Releases"), ("/roadmap/", "Roadmap"), ("/install/", "Install")]
 README = (ROOT.parent / "README.md").read_text()
 MENU_ITEMS = tuple(name for file in (ROOT.parent / "Sources" / "Flowstate").glob("*.swift") for name in re.findall(r'"([^"\\]+…)"', file.read_text()))
+# Cloudflare sends this page, with the header and a way back, for an address that doesn't exist.
+LOST = "/404.html"
 TEMPLATE, MARK = ROOT.parent / "docs" / "link-preview.html", ROOT / "mark.svg"
 STORY_TEMPLATE = ROOT.parent / "docs" / "story-preview.html"
 HEAVIEST = 200_000
@@ -39,7 +41,7 @@ FEEDBACK = re.compile(r"\b(?:told|asked|wrote to|suggested to) us\b", re.I)
 STATE = re.compile(r"\b(planned|testing|idea|later|on hold)\b", re.I)
 # How things work belongs on a page here, so besides raw measurements nothing else on GitHub is linked. A story also links
 # to lines of our code, at the commit it talks about.
-ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|CHANGELOG\.md|docs/screenshots\.md|docs/release-times/[\d.]+\.json)|/issues/new)?")
+ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|CHANGELOG\.md|docs/screenshots\.md(#photo-credits)?|docs/release-times/[\d.]+\.json)|/issues/new)?")
 # Everything a page shows or runs comes from this site.
 OUTSIDE = re.compile(r"""\b(?:src|srcset|poster|data)="(?:https?:)?//[^"]*"|url\(["']?(?:https?:)?//[^)]*\)|@import\b[^;]*|<(?:iframe|object|embed|base)\b[^>]*>""")
 SCRIPTS = {stories.SCRIPT, "/demo/limit-to.js"}
@@ -113,7 +115,7 @@ class Page:
     def __init__(self, file):
         self.file, self.text = file, file.read_text()
         folder = file.parent.relative_to(ROOT).as_posix()
-        self.path = "/" if folder == "." else f"/{folder}/"
+        self.path = LOST if file.name == LOST[1:] else "/" if folder == "." else f"/{folder}/"
         release = re.fullmatch(r"/blog/(\d+)-(\d+)-(\d+)/", self.path)
         self.version = ".".join(release.groups()) if release else ""
         self.headline = f"{self.version} Release Notes" if release else ""
@@ -179,12 +181,8 @@ class Page:
         published = f'\n  <meta property="article:published_time" content="{self.published}">' if self.published else ""
         if self.is_story:
             published += "".join(f'\n  <meta property="article:{name}" content="{escape(value)}">' for name, value in (("modified_time", self.updated), ("section", self.topic), ("tag", self.release)))
-        return f"""<!doctype html>
-<html lang="en-GB">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="{self.description}">
+        # An address that doesn't exist has nothing to share or to find.
+        about = '\n  <meta name="robots" content="noindex">' if self.path == LOST else f"""
   <meta property="og:type" content="{'article' if self.published else 'website'}">{published}
   <meta property="og:url" content="{SITE}{self.path}">
   <meta property="og:title" content="{self.title}">
@@ -196,10 +194,16 @@ class Page:
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="{self.card.alt}">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="{self.description}">
+  <meta name="twitter:description" content="{self.description}">"""
+        canonical = "" if self.path == LOST else f'\n  <link rel="canonical" href="{SITE}{self.path}">'
+        return f"""<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{self.description}">{about}
   <meta name="theme-color" content="#0e0e0e">
-  <title>{self.title}</title>
-  <link rel="canonical" href="{SITE}{self.path}">
+  <title>{self.title}</title>{canonical}
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
   <link rel="stylesheet" href="/style.css">
@@ -216,7 +220,7 @@ class Page:
   {self.main}
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="{HUB}/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="{HUB}/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="{HUB}/issues/new">Report a problem or suggest a feature</a> <a href="{HUB}">GitHub</a> <a href="{HUB}/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>
@@ -247,6 +251,19 @@ class Links(HTMLParser):
                 self.links += [part.split()[0] for part in value.split(",")]
             elif name == "content" and value.startswith(SITE):
                 self.links.append(value)
+
+
+def download(page, newest):
+    """The button of every release post offers the newest version. Its own version stays as a link, with the full list of
+    changes. So the day a release comes out no older post offers something older any more."""
+    file = "{0}/releases/download/v{1}/flowstate-{1}.zip"
+    changes = f'{HUB}/releases/tag/v{page.version}'
+    if page is newest:
+        update = '<a href="#update">Should you update?</a> ' if ' id="update"' in page.main else ""
+        words = f'Free and open source. {update}See <a href="{changes}">every change in {page.version}</a>'
+    else:
+        words = f'The newest version. <a href="{file.format(HUB, page.version)}">Download {page.version}</a> or see <a href="{changes}">every change in it</a>'
+    return f'<p class="get"><a class="button" href="{file.format(HUB, newest.version)}">Download {newest.version}</a> <span>{words}</span></p>'
 
 
 def pictures(page):
@@ -330,6 +347,8 @@ def problems(pages):
                 yield f"{page.path} has the same {name} as another page"
         if page.version:
             yield from release_times.problems(page.version, page.main)
+            if page.main.count('<p class="get">') != 1:
+                yield f'{page.path} needs one <p class="get"></p> where the download goes. Scripts/website.py fills it in'
         # Every release has the same headline, so the line below says what is in it.
         if page.headline:
             if f">{page.headline}</h1>" not in page.main:
@@ -371,7 +390,7 @@ def problems(pages):
                 if not words[:end.end()].endswith(MENU_ITEMS):
                     yield f"{page.path} names a menu item the app doesn’t have: {words[:end.end()][-40:]}"
         if page.path == "/features/raw/":
-            for camera, about in re.findall(r"<li><strong>(.*?)</strong>(.*?)</li>", text):
+            for camera, about in re.findall(r"<li><strong>(.*?)</strong>(.*?)</li>", re.search(r'id="cameras".*?</section>', text, re.S)[0]):
                 rows = " ".join(line for line in README.splitlines() if line.startswith(f"| {camera} |"))
                 for number in set(re.findall(r"\d+", about)) - set(re.findall(r"\d+", rows)):
                     yield f"{page.path} says {number} for the {camera}, but the README doesn’t"
@@ -464,6 +483,9 @@ def read():
     for older, story, newer in zip([None, *told], told, [*told[1:], None]):
         story.older, story.newer, story.release_page = older, newer, versions.get(story.release)
         story.main = stories.main(story)
+    newest = versions[max(versions, key=lambda version: tuple(map(int, version.split("."))))]
+    for page in versions.values():
+        page.main = re.sub(r'<p class="get">.*?</p>', lambda _: download(page, newest), page.main, flags=re.S)
     for page in pages:
         if page.path == "/blog/":
             page.main = re.sub(r"(<!-- stories -->\n).*?([ ]*<!-- /stories -->)", lambda part: part[1] + stories.listing(told) + part[2], page.main, flags=re.S)
@@ -476,7 +498,8 @@ def main():
         sys.exit(__doc__)
     pages = read()
     wrong = []
-    wanted = {page.file: page.shared() for page in pages if page.main}
+    lost = Page(ROOT / LOST[1:])
+    wanted = {page.file: page.shared() for page in [*pages, lost] if page.main}
     wanted |= {ROOT / "sitemap.xml": sitemap(pages), ROOT / "feed.xml": feed(pages)}
     for file, text in wanted.items():
         if not file.exists() or file.read_text() != text:
@@ -485,6 +508,7 @@ def main():
             else:
                 file.write_text(text)
     wrong += problems(pages)
+    wrong += [f"{LOST} links to {link}, which is missing" for link in Links(lost.main).links if not any(link == page.path for page in pages)]
     wrong += project_words()
     for file in sorted((ROOT.parent / "docs").glob("*.md")):
         if file.name != UNCUT and (words := len(file.read_text().split())) > DIARY:

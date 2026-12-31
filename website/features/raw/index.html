@@ -39,7 +39,7 @@
   <main>
     <section class="topic" aria-labelledby="title">
       <div>
-        <p class="when now"><a href="/blog/0-3-0/">Without Lightroom since 0.3.0</a></p>
+        <p class="when now"><a href="/blog/0-3-0/">Since 0.3.0</a></p>
         <h1 id="title">RAW files</h1>
       </div>
       <p>We’ve checked the settings below on eight cameras. <a href="#formats">More RAW files can open</a>, some with estimated colour. You can use JPEG, HEIC, PNG and TIFF files from any camera.</p>
@@ -55,37 +55,42 @@
         <li><strong>Sony α7 (ILCE-7)</strong> Compressed ARW at full frame or as an APS‑C crop, checked from ISO 50 to 25600. Its colour is provisional.</li>
         <li><strong>Sony α7 IV</strong> Full-size ARW. Checked up to ISO 25600 uncompressed, 12800 lossless and 6400 compressed (2500 in 14-bit).</li>
         <li><strong>Ricoh GR III</strong> The camera’s own DNG, checked from ISO 100 to 51200. Not the GR IIIx.</li>
-        <li><strong>iPhone 18 Pro</strong> ProRAW checked at ISO 20 to 1250, Bayer DNG from 800 to 12500. Rear cameras only.</li>
+        <li><strong>iPhone 18 Pro</strong> ProRAW checked at ISO 20, 25, 80 and 1250, Bayer DNG from 800 to 12500. Rear cameras only.</li>
       </ul>
     </section>
 
-    <section class="prose" id="others" aria-labelledby="others-title">
+    <section class="facts" id="others" aria-labelledby="others-title">
       <h2 id="others-title">Other RAW files</h2>
+      <ul id="formats">
+        <li><strong>Nikon NEF</strong> Lossless, uncompressed and some older compressed 12-bit and 14-bit photos open. High Efficiency and High Efficiency★ won’t, so choose lossless for future shoots.</li>
+        <li><strong>Canon CR2 and CR3</strong> Full-size RAW, C-RAW and some smaller mRAW and sRAW photos open. Dual Pixel RAW uses the main image. Extract one photo from a RAW burst on the camera first.</li>
+        <li><strong>Fujifilm RAF</strong> X-Trans photos open. Bayer RAFs don’t. Check fine branches and high ISO shadows at 100%.</li>
+        <li><strong>DNG</strong> Files with a Bayer pattern or linear RGB can open. Colour comes from the calibration in the file. If there’s none flowstate can use, it takes an average of measured sensors.</li>
+        <li><strong>Sony ARW</strong> Colour starts from an average of four measured Sony sensors.</li>
+        <li><strong>Not yet</strong> Black and white cameras, some types of compression and files over 100&nbsp;MP.</li>
+      </ul>
+    </section>
+
+    <section class="prose" id="check" aria-labelledby="check-title">
+      <h2 id="check-title">Before you edit a whole shoot</h2>
       <div>
-        <p id="formats"><strong>Nikon NEF.</strong> Lossless, uncompressed and some older compressed 12-bit and 14-bit photos open. For future shoots choose lossless. High Efficiency and High Efficiency★ won’t open. Bright blue skies look less violet in 0.13.0.</p>
-        <p><strong>Canon CR2 and CR3.</strong> Full-size RAW, C-RAW and some smaller mRAW and sRAW photos open. Dual Pixel RAW uses the main image. Extract one photo from a RAW burst on the camera first.</p>
-        <p><strong>Fujifilm RAF.</strong> X-Trans photos open. Bayer RAFs don’t. Check fine branches and high ISO shadows at 100%.</p>
-        <p><strong>DNGs</strong> with a Bayer pattern or linear RGB can open. Colour comes from the calibration in the file. If there’s none flowstate can use, it takes an average of measured sensors.</p>
-        <p><strong>Sony ARWs</strong> start from an average of four measured Sony sensors.</p>
+        <p>Check exposure and colour on a few photos first. Bright skies and shadows can differ from the camera’s preview.</p>
         <p>Metadata says when we haven’t checked the camera. In Develop, “Colour and exposure are estimated.” under <strong>Profile</strong> means flowstate had to estimate a starting value. It can also tell you when it estimated white balance. <a href="/roadmap/#cameras">Cameras we plan to check</a></p>
         <p>Check wide-angle photos for dark corners and curved lines. If the file has no lens corrections, flowstate can’t apply them. If it skips an enabled correction, you’ll see a warning under <strong>Profile</strong>.</p>
-        <p>Check exposure and colour on a few photos before you edit a whole shoot. Bright skies and shadows can differ from the camera’s preview.</p>
-        <p>Black and white cameras, some types of compression and files over 100&nbsp;MP don’t open yet.</p>
       </div>
     </section>
 
     <section class="prose" id="skies" aria-labelledby="skies-title">
       <h2 id="skies-title">Blue skies on the Sony α7 IV</h2>
       <div>
-        <p>Up to 0.10.0, bright blue skies in RAWs from this camera could turn violet. Since 0.11.0 they keep their cyan in Develop and in the export. <strong>After update</strong> lists every RAW from this camera.</p>
+        <p>Bright blue skies keep their cyan in Develop and in the export. If you edited RAWs from this camera in 0.10.0 or earlier, they can look different now. <strong>After update</strong> lists them.</p>
       </div>
     </section>
 
     <section class="prose" id="iso" aria-labelledby="iso-title">
       <h2 id="iso-title">What the ISO ranges mean</h2>
       <div>
-        <p>The ranges above show which ISO settings we’ve checked on real files. Up to and including 0.3.1, flowstate refused other ISO settings. Since 0.4.0, supported files open at any ISO, even if the camera didn’t record it. A separate bug kept a few Leica Q3 and EOS R6 Mark III files from opening until 0.5.0.</p>
-        <p>In 0.8.1, iPhone 18 Pro RAWs saved with JPEG XL turned nearly black. 0.9.0 fixes this and redraws previews for all RAWs from this phone once.</p>
+        <p>The ranges above show which ISO settings we’ve checked on real files. Supported files open at any other ISO too, even if the camera didn’t record it.</p>
         <p>At high ISO, shadows and colours can differ from Lightroom. <a href="/features/high-iso/">What to check at high ISO</a></p>
       </div>
     </section>
@@ -105,7 +110,7 @@
         </p>
         <p>Exposing for the clouds left the slopes almost black. Lifting the shadows reveals the rock and gravel in the RAW file.</p>
         <p>Exposure +0.70, Highlights −60, Shadows +60.</p>
-        <p class="note">EOS R6 Mark III, ISO 125, by ddddavid-he (CC0). Exported in 0.5.0</p>
+        <p class="note">EOS R6 Mark III, ISO 125, by ddddavid-he (CC0).</p>
       </div>
     </section>
 
@@ -120,9 +125,8 @@
     <section class="prose" id="iphone" aria-labelledby="iphone-title">
       <h2 id="iphone-title">ProRAW on the iPhone 18 Pro</h2>
       <div>
-        <p>Since 0.10.0, unedited ProRAW photos from the iPhone 18 Pro start closer to the phone’s picture. Colour uses the tone curve in the file and half the local brightness adjustment. Bright areas keep more detail when you raise Exposure. Bayer DNGs keep their colours.</p>
-        <p>Since 0.11.0, photos you edited before 0.10.0 start there too, so they’ll look different. Your adjustments and snapshots stay as you set them. To see the old colours, open a copy of the backup in the version you used before.</p>
-        <p>Choose Show photos after updating a project to find affected photos in <strong>After update</strong>. <a href="/blog/0-10-0/#iphone">See the change in 0.10.0</a></p>
+        <p>Unedited ProRAW photos from the iPhone 18 Pro start close to the phone’s picture. Colour uses the tone curve in the file and half the local brightness adjustment. Bright areas keep more detail when you raise Exposure. Bayer DNGs keep their colours.</p>
+        <p>Photos you edited before 0.10.0 start there too, so they look different from before. Your adjustments and snapshots stay as you set them, and <strong>After update</strong> lists the photos. <a href="/blog/0-10-0/#iphone">See the change in 0.10.0</a></p>
       </div>
     </section>
 
@@ -137,7 +141,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

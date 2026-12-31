@@ -50,7 +50,7 @@
       <div>
         <p>Choose New Project… or drop photos, a folder or a card on Projects. Pick a name and where to save it, then press Return to check what you dropped in Import. Your originals stay in place.</p>
         <p> Next time, flowstate reopens your last project. Press ⌥⌘N to make another. flowstate saves edits as you work. There’s no Save command and ⌘S writes nothing beside your photos.</p>
-        <p>Since 0.11.0, edits save in the background. You can keep editing and undo while they do. If a drive is slow, <strong>Saving…</strong> shows how many changes are waiting. Editing pauses at eight changes or after three seconds, but you can still browse and zoom.</p>
+        <p>Edits save in the background. You can keep editing and undo while they do. If a drive is slow, <strong>Saving…</strong> shows how many changes are waiting. Editing pauses at eight changes or after three seconds, but you can still browse and zoom.</p>
         <p>If a save fails, reconnect the drive or make space and choose <strong>Try Again</strong>. Quit Without Saving loses the changes that weren’t saved.</p>
         <p>When you open a project again on the same Mac, you’re back at the same photo with your filters, sort order and place in the grid. Close a project before you move its file.</p>
       </div>
@@ -59,7 +59,7 @@
     <section class="beside" id="find" aria-labelledby="find-title">
       <div>
         <h2 id="find-title">Find a shoot by its photos</h2>
-        <p>Since 0.7.0, click the project’s name beside the window buttons or press ⇧⌘O. You’ll see up to nine photos from each project. Click a project to open it.</p>
+        <p>Click the project’s name beside the window buttons or press ⇧⌘O. You’ll see up to nine photos from each project. Click a project to open it.</p>
         <p><a href="/features/project-wall/">Which photos you see</a></p>
       </div>
       <picture><source type="image/avif" srcset="/photos/wall-two.avif"><img src="/photos/wall-two.jpg" data-card="50% 0%" loading="lazy" width="1700" height="926" alt="Two projects side by side with a selection of photos from each"></picture>
@@ -73,35 +73,41 @@
       </div>
     </section>
 
-    <section class="facts" id="backup" aria-labelledby="backup-title">
+    <section class="prose" id="backup" aria-labelledby="backup-title">
       <h2 id="backup-title">What to back up</h2>
-      <ul>
-        <li><strong>Your edits</strong> File → Back Up Project… saves edits, ratings and collections. The backup contains no photos.</li>
-        <li><strong>Your photos</strong> Back up the originals yourself, on another drive. flowstate never changes them, but it can’t bring them back either.</li>
-      </ul>
+      <div>
+        <p><strong>Your edits.</strong> File → Back Up Project… saves edits, ratings and collections. The backup contains no photos.</p>
+        <p><strong>Your photos.</strong> Back up the originals yourself, on another drive. flowstate never changes them, but it can’t bring them back either.</p>
+        <figure class="drag-map">
+          <picture><source media="(max-width: 40rem)" srcset="/photos/backup-sketch-tall.svg" width="354" height="132"><img src="/photos/backup-sketch.svg" loading="lazy" width="696" height="144" alt="A drawing of two separate backups. A project file goes to one drive and a pile of photos to another"></picture>
+          <figcaption>You need both backups.</figcaption>
+        </figure>
+      </div>
     </section>
 
-    <figure>
-      <img src="/photos/backup-sketch.svg" width="824" height="230" alt="A drawing of two separate backups. A project file goes to one drive and a pile of photos to another">
-      <figcaption>A project backup has no photos in it, so you need both.</figcaption>
-    </figure>
+    <section class="prose" id="update" aria-labelledby="update-title">
+      <h2 id="update-title">Update a project</h2>
+      <div>
+        <p>Projects from 0.13.0 or 0.14.0 open in 0.15.0 as they are. Older ones are updated when you open them. Back them up first, because versions before 0.13.0 can’t open them afterwards.</p>
+        <p>flowstate also saves a dated backup beside the project, with <strong>before v9</strong> in its name. To go back, open a copy of it in the version you used before. It won’t include later edits.</p>
+        <p>After an update some RAWs can look slightly different. Click <strong>Show photos</strong> in the notice to <a href="/blog/0-13-0/#update">go through them</a>. They’re also in Library under <strong>After update</strong>. The notice comes back until you dismiss it.</p>
+      </div>
+    </section>
 
     <section class="prose" id="restore" aria-labelledby="restore-title">
       <h2 id="restore-title">Restore a project</h2>
       <div>
-        <p>Updating a project keeps your selected photo and target collection. From 0.12.0, choose <strong>Show photos</strong> to <a href="/blog/0-13-0/#update">review RAWs that might look different</a>. The notice shows the backup date and version and returns after a restart until you dismiss it. <strong>After update</strong> follows moved originals and includes ProRAW photos identified later. Removing a photo no longer stops the project reopening.</p>
         <p>File → Restore Project… opens a backup as a new project and leaves the backup alone. Don’t open it with ⌘O, because then you’d be working in the backup itself.</p>
-        <p>Projects from 0.13.0 or 0.14.0 open in 0.15.0 without an update. Back up projects from 0.12.0 or earlier before opening them. When you open one, flowstate also saves a dated <strong>before v9</strong> backup beside the project. Versions before 0.13.0 can’t open the updated project. To go back, open a copy of that backup in the version you used before. It won’t include later edits. If a project update stops partway through, flowstate reuses the backup on the next attempt if it still matches the project.</p>
       </div>
     </section>
 
     <section class="prose" id="drives" aria-labelledby="drives-title">
       <h2 id="drives-title">If the drive is disconnected</h2>
       <div>
-        <p>Since 0.11.0, Export can save new files while another drive in the project sleeps. It can still wait if a file with the same name exists, and Replace checks every folder in the project to protect your originals. Add, Export, Locate Original and Try show <strong>Waiting for</strong> and the drive’s name. Leave it connected and the job carries on when it answers. Ejecting a drive ends waits for photos opened through a symbolic link or before you renamed the drive.</p>
-        <p>If the project file is on the drive, reconnect it to open the project. The <a href="/features/project-wall/">Projects screen</a> still shows its picture and the name of the drive.</p>
-        <p>If only the photos are on the drive, you can still browse and rate them using saved previews. Reconnect the drive to edit or export.</p>
-        <p>If you’ve moved or renamed files, File → Find Originals… searches for the photos you’ve selected. flowstate compares what’s in the files, so new names don’t matter, and your edits stay attached.</p>
+        <p><strong>The photos are on it.</strong> You can still browse and rate them using saved previews. Reconnect the drive to edit or export.</p>
+        <p><strong>The project is on it.</strong> Reconnect the drive to open the project. The <a href="/features/project-wall/">Projects screen</a> still shows its picture and the name of the drive.</p>
+        <p><strong>You moved or renamed files.</strong> File → Find Originals… searches for the photos you’ve selected. flowstate compares what’s in the files, so new names don’t matter, and your edits stay attached.</p>
+        <p><strong>The drive is asleep.</strong> Add, Export, Locate Original and Try show <strong>Waiting for</strong> and the drive’s name. Leave it connected and the job carries on when it answers. Export can save new files while another drive sleeps, but it waits if a file with the same name exists. Replace checks every folder in the project first to protect your originals.</p>
       </div>
     </section>
 
@@ -116,7 +122,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>
