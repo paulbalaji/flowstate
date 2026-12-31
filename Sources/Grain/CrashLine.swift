@@ -1,8 +1,13 @@
 import Foundation
 
+/// What a check is at, for the crash line. Checks run beside each other, so the crash can also be in another one.
+package func noteForCrash(_ text: String) { strlcpy(crashNote, text, 200) }
+private nonisolated(unsafe) let crashNote = UnsafeMutablePointer<CChar>.allocate(capacity: 200)
+
 /// For checks and test tools, before anything else. A crash ends with a FAIL line, the stack and exit code 1.
 /// Otherwise macOS opens a window about it, on the screen of whoever is at the Mac.
 package func reportCrashesHere() {
+    crashNote[0] = 0
     var action = sigaction()
     action.sa_flags = SA_SIGINFO
     action.__sigaction_u.__sa_sigaction = { number, info, _ in
@@ -24,6 +29,10 @@ package func reportCrashesHere() {
             var digit = UInt8(address >> UInt(shift) & 15)
             digit += digit < 10 ? 48 : 87
             write(STDOUT_FILENO, &digit, 1)
+        }
+        if crashNote[0] != 0 {
+            say(" during ")
+            write(STDOUT_FILENO, crashNote, strlen(crashNote))
         }
         say("\n")
         withUnsafeTemporaryAllocation(of: UnsafeMutableRawPointer?.self, capacity: 40) { stack in

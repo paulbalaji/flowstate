@@ -167,7 +167,7 @@ The window restoration check shares one identifier across its three starts so it
 
 #### Stale pixels
 
-The canvas keeps what an edit doesn't change: colour, masks, grain, filtered rows, maps and pans. A result kept too long shows the last edit's pixels. [stale.zig](../Zig/stale.zig) and [StaleChecks.swift](../Sources/Checks/StaleChecks.swift) make random edits and compare the kept picture after each one with a picture that has kept nothing.
+The canvas keeps what an edit doesn't change: colour, masks, grain, filtered rows, maps and pans. A result kept too long shows the last edit's pixels. [stale.zig](../Zig/stale.zig) and [StaleChecks.swift](../Sources/Checks/StaleChecks.swift) compare the kept picture after every edit with a picture that has kept nothing. Both start with a table of fixed steps, for changes that random edits meet too rarely, and go on with random edits.
 
 | Compared after every step | With | Allowed difference |
 |---|---|---|
@@ -180,10 +180,12 @@ The canvas keeps what an edit doesn't change: colour, masks, grain, filtered row
 
 Running sums restart every eight pixels from the corner of a section or strip. In another section the same pixel adds up in another order, so the last digit can differ.
 
+- Every comparison is counted. A fixed step fails if it doesn't make the comparison it names. Random edits fail if they never make one of them, except in the app's quick form, which is too short for that.
 - The quick form uses the same seeds every time. The long one prints how often each comparison ran and how far apart it came.
-- A failure prints the seed and the shortest list of edits that still shows it.
+- A failure or a crash names the fixed step, or the seed and step. For random edits it also spends up to ten seconds on a shorter list that still shows it.
+- In CI a Mac without Metal fails the check. Elsewhere it is skipped, and the app's part prints NOT RUN.
 - A new field in `develop.Settings` or `masks.Edits` takes part by itself. Give it limits in `range` if −100 to 100 doesn't suit it. A field of a new type doesn't compile until `vary` knows how an edit changes it. Add a new input outside those, such as another field in `raw.Settings`, to `State` and `Edits.apply`.
-- To let the canvas keep something new, make the check fail once by taking out the guard that drops it.
+- To let the canvas keep something new, make the check fail once by taking out the guard that drops it. If it passes, add a fixed step that shows the difference. The top of `stale.zig` lists the guards that can go without a pixel changing.
 
 ### CI
 
