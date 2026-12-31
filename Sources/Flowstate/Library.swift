@@ -3097,6 +3097,8 @@ final class Library {
         let title: String
         var batch: DeliveryBatch
         var folder: URL { batch.folder }
+        /// All photos of the batch, whatever became of them.
+        let total: PhotoCount
         /// The whole result in one sentence.
         let counts: String
         let tally: [Tally]
@@ -3317,6 +3319,7 @@ final class Library {
         let failures = Dictionary(grouping: missing) { $0.reason ?? noTurn }
         let stopped = failures[noTurn]?.count ?? 0
         let groups = failures.map { ($0.key, $0.value) }.sorted { $0.0 != noTurn && ($1.0 == noTurn || $0.0 < $1.0) }
+        let total = count(Set(batch.pictures.map(\.id)))
         // Stop can come after the last file. Then nothing was left out and the export has finished.
         var cancelled = stopped > 0
         let warnings = results.flatMap(\.warnings)
@@ -3377,7 +3380,7 @@ final class Library {
             weigh(tally.map(\.label))
             exportedFolder = batch.folder
             if sheet == .export {
-                viewedExport = ExportSummary(title: "Exported", batch: batch, counts: counts, tally: tally, remarks: remarks,
+                viewedExport = ExportSummary(title: "Exported", batch: batch, total: total, counts: counts, tally: tally, remarks: remarks,
                                              groups: [], details: [], retry: nil, outcomes: outcomes)
             }
             return
@@ -3396,7 +3399,7 @@ final class Library {
         else { title = "Exported" }
         status = counts
         weigh(tally.map(\.label))
-        let summary = ExportSummary(title: title, batch: batch, counts: counts, tally: tally, remarks: remarks,
+        let summary = ExportSummary(title: title, batch: batch, total: total, counts: counts, tally: tally, remarks: remarks,
                                     skippedRaw: skippedRaw, groups: groups,
                                     details: details, retry: batch.retry(results), outcomes: outcomes)
         if sheet == .export { viewedExport = summary }

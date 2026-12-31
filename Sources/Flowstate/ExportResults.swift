@@ -54,11 +54,11 @@ struct ExportResults: View {
         let canShow = canRetry || !lib.remainingSkippedRaw(in: summary).isEmpty
         VStack(alignment: .leading, spacing: Style.groupGap) {
             HStack(alignment: .firstTextBaseline) {
-                Text(summary.title).font(.system(size: Style.title, weight: .medium))
+                Text(summary.title).font(.system(size: Style.title, weight: .medium)).layoutPriority(1)
                 Spacer(minLength: 0)
                 // The numbers below can count files, or share the photos between them.
                 if summary.tally.count > 1 || summary.batch.options.format == .both {
-                    Text(PhotoCount(files: summary.batch.pictures.count, pairs: 0).short).font(.figures(Style.body)).foregroundStyle(appearance.caption)
+                    Text(summary.total.label).font(.figures(Style.body)).foregroundStyle(appearance.caption).lineLimit(1).help(summary.total.label)
                 }
             }
             VStack(alignment: .leading, spacing: Style.groupGap) {
@@ -84,8 +84,9 @@ struct ExportResults: View {
                     .font(.system(size: Style.small)).foregroundStyle(appearance.caption)
                 }
                 StudioForm {
-                    VStack(alignment: .leading, spacing: Style.margin) {
+                    VStack(alignment: .leading, spacing: Style.groupGap) {
                         ForEach(summary.groups, id: \.reason) { group in
+                            if group.reason != summary.groups[0].reason { Hairline() }
                             let several = "\(PhotoCount.fileLabel(group.items.count))  ·  \(group.reason)"
                             entry(group.items.count, group.items.count == 1 ? group.reason : several) {
                                 ForEach(group.items.indices, id: \.self) { i in
@@ -101,6 +102,7 @@ struct ExportResults: View {
                             }
                         }
                         ForEach(summary.details.indices, id: \.self) { i in
+                            if i > 0 || !summary.groups.isEmpty { Hairline() }
                             let note = summary.details[i]
                             entry(note.names.count, note.reason) { ForEach(note.names.indices, id: \.self) { Text(note.names[$0]) } }
                         }

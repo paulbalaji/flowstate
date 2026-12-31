@@ -118,6 +118,9 @@ enum ExportResultRun: String { case formats, conflicts, stops }
         if summary?.title != title || summary?.counts != counts || !stage.spoken.texts.contains(title) || !stage.spoken.texts.contains(counts) {
             problems.append("\(row): the summary says \(summary?.title ?? "nothing"), \(summary?.counts ?? "") instead of \(title), \(counts)")
         }
+        // A RAW and its JPEG are one photo above the picture and in the report.
+        let total = PhotoCount(files: items.flatMap(\.photos).count, pairs: items.count { $0.photos.count == 2 }).label
+        if format == .both, stage.spoken.texts.count(where: { $0 == total }) != 2 { problems.append("\(row): the report doesn’t say \(total)") }
         let numbers = (written.isEmpty ? [] : [written.count]) + (skipped > 0 ? [skipped] : []), heavy = lib.heavyNumbers.map { lib.status[$0] }
         if heavy != numbers.map { "\($0)" } { problems.append("\(row): \(heavy) carry the weight in \(lib.status)") }
         lib.cancelPresentation()
