@@ -472,8 +472,8 @@ const Detail = struct {
 // Export in strips, pans of the finished picture and the maps for a drag, each against the photo developed as a whole.
 const Whole = struct {
     const arms = .{ "strips", "pan", "maps", "live" };
-    const walk = 20;
-    const quick = 80;
+    const walk = 24;
+    const quick = 96;
     // The processor develops the whole photo, the pans and the maps. The graphics chip draws the strips and
     // a drag, and rounds differently. Half a step of 8 bits, measured in docs/zig.md.
     const rounding: u16 = 128;
@@ -658,6 +658,14 @@ fn show(states: []const State) void {
     }
 }
 
+// Every walk starts with these, two strokes each. The second stroke may redraw only a patch if nothing spreads further.
+const strokes = [_]struct { s: d.Settings = .{}, edits: masks.Edits }{
+    .{ .edits = .{ .texture = 60 } },
+    .{ .edits = .{ .exposure = 1 }, .s = .{ .glow = .{ .entries = @splat(.{ .amount = 60 }), .count = 1 } } },
+    .{ .edits = .{ .exposure = 1 }, .s = .{ .texture = 40 } },
+    .{ .edits = .{ .dehaze = 50 }, .s = .{ .clarity = 40 } },
+};
+
 fn walk(comptime Part: type) !void {
     if (!preview.sg_metal_available()) return error.SkipZigTest;
     const wanted: usize = if (std.c.getenv("FLOWSTATE_STALE")) |text| try std.fmt.parseInt(usize, std.mem.span(text), 10) else 0;
@@ -673,23 +681,20 @@ fn walk(comptime Part: type) !void {
         states.clearRetainingCapacity();
         // Start with maps for Texture, for Highlights and Clarity, or for noise, all with sharpening.
         const starts = [_]u32{ 0b11100001, 0b10000101, 0b10001011 };
-        // Paint Texture twice, then Exposure under Texture, so that a later stroke redraws only a patch.
-        var state = State{ .idle = @as(u32, @intCast(seed << 8)) | starts[@intCast(seed % 3)], .strokes = 1 };
-        state.masks[0] = .{ .at = @splat(0.5), .size = @splat(0.3), .painted = true, .edits = .{ .texture = 60 } };
-        // A small picture reads its crop again when grain comes on.
-        if (seed % 4 > 1) state.s.edge = 80;
-        try states.append(allocator, state);
-        // Dehaze needs maps of its own. It would keep the others from answering.
-        state.idle = if (seed % 3 == 2) @as(u32, @intCast(seed << 8)) | 0b00010001 else 0;
-        state.strokes = 2;
-        try states.append(allocator, state);
-        state.idle = 0;
-        state.s.texture = 40;
-        state.masks[0].?.edits = .{ .exposure = 1 };
-        try states.append(allocator, state);
-        state.strokes = 3;
-        try states.append(allocator, state);
-        for (4..@max(4, @min(Part.walk, total - made))) |_| try states.append(allocator, next(prng.random(), states.items));
+        var state = State{ .idle = @as(u32, @intCast(seed << 8)) | starts[@intCast(seed % 3)] };
+        for (strokes) |stroke| {
+            state.s = stroke.s;
+            // A small picture reads its crop again when grain comes on.
+            if (seed % 4 > 1) state.s.edge = 80;
+            state.masks[0] = .{ .at = @splat(0.5), .size = @splat(0.3), .painted = true, .edits = stroke.edits };
+            for (0..2) |_| {
+                state.strokes += 1;
+                try states.append(allocator, state);
+                // Dehaze needs maps of its own. It would keep the others from answering.
+                state.idle = if (states.items.len == 1 and seed % 3 == 2) @as(u32, @intCast(seed << 8)) | 0b00010001 else 0;
+            }
+        }
+        for (states.items.len..@max(states.items.len, @min(Part.walk, total - made))) |_| try states.append(allocator, next(prng.random(), states.items));
         if (try replay(Part, seed, states.items, &refused)) |found| {
             std.debug.print("\nStale pixels: {s}, up to {d} of 65535 apart. Seed {d}, step {d}. Shortest way there:\n", .{ found.fault.what, found.fault.worst, seed, found.steps });
             states.shrinkRetainingCapacity(found.steps);
