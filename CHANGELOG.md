@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Export starts sooner when you return to Grid or Develop.
 - Sharpened RAW photos settle faster as you pan at 100% or 200%.
 - Save RAW previews faster when the preview cache is full.
 - Export JPEGs faster below 100% quality, especially with a file size limit.

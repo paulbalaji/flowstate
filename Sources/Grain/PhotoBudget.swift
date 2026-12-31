@@ -106,12 +106,15 @@ package struct PhotoBudget {
         DispatchQueue.global().asyncAfter(deadline: deadline) { Self.update { _ in } }
     }
 
-    static func drew(_ viewer: ObjectIdentifier) {
-        let until = DispatchTime.now() + .milliseconds(200)
+    static func drew(_ viewer: ObjectIdentifier, interactive: Bool) {
+        // A passive redraw (including Navigator and the histogram on return
+        // from Export) needs its turn, but no gap for another pointer sample.
+        let until = interactive ? DispatchTime.now() + .milliseconds(200) : nil
         shared.withLock {
-            $0.pause = (viewer, until)
+            if let until { $0.pause = (viewer, until) }
             $0.idleAfter = .now() + .seconds(1)
         }
+        guard let until else { return }
         DispatchQueue.global().asyncAfter(deadline: until) {
             update { if $0.pause?.until == until { $0.pause = nil } }
         }
@@ -360,10 +363,10 @@ package struct PhotoBudget {
 extension Imaging {
     // Keep the screen's place between slider frames, including Show Spots.
     // All background work must pass admit, even a late Grid refinement.
-    package func withCanvas<T>(_ photo: Photo, bytesPerPixel: Int = 32, isolation: isolated (any Actor)? = #isolation,
-                               _ draw: () async throws -> T) async rethrows -> T {
+    package func withCanvas<T>(_ photo: Photo, interactive: Bool = true, bytesPerPixel: Int = 32,
+                               isolation: isolated (any Actor)? = #isolation, _ draw: () async throws -> T) async rethrows -> T {
         let release = await startPhoto(photo, .screen, bytesPerPixel: bytesPerPixel)
-        defer { PhotoBudget.drew(ObjectIdentifier(self)); release() }
+        defer { PhotoBudget.drew(ObjectIdentifier(self), interactive: interactive); release() }
         return try await release.hold(isolation: isolation, draw)
     }
 

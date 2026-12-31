@@ -1268,11 +1268,18 @@ private actor ExportOriginal {
 }
 
 extension Imaging {
+    // Set the journal's snapshot before yielding the main actor to Grid.
+    // Folder access and rendering stay off the main actor.
+    @MainActor package func export(_ batch: DeliveryBatch, journal: Project.Journal? = nil,
+                                   progress: @MainActor @Sendable (Int, [Photo.ID], DeliveryReport) async -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
+        journal?.beginExport(batch.originals)
+        return try await exportFiles(batch, journal: journal, progress: progress)
+    }
+
     // Each Imaging actor serialises its own decoder. Submit one more item
     // only when that actor has released the previous render.
-    package nonisolated func export(_ batch: DeliveryBatch, journal: Project.Journal? = nil,
-                                    progress: @MainActor @Sendable (Int, [Photo.ID], DeliveryReport) async -> Void = { _, _, _ in }) async throws -> [DeliveryReport] {
-        await journal?.beginExport(batch.originals)
+    private nonisolated func exportFiles(_ batch: DeliveryBatch, journal: Project.Journal?,
+                                         progress: @MainActor @Sendable (Int, [Photo.ID], DeliveryReport) async -> Void) async throws -> [DeliveryReport] {
         let options = batch.options
         if memory < 16 << 30, options.format != .raw {
             await releaseNativeSamples()
