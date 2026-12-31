@@ -669,20 +669,66 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .onward strong { display: block; margin-top: .25rem; text-wrap: balance }
 .onward a:hover strong { text-decoration: underline 1px; text-underline-offset: .22em }
 
-/* The list of stories. Every picture has the same size, so the rows line up however long a title is. */
-.topics { flex-wrap: wrap; gap: 0 1.5rem; margin-bottom: 1.25rem }
+/* The list of stories. The newest one large, the next eight with their pictures, four to a row, and everything older as
+   an index without pictures, so sixty stories stay a page one can read down. One order throughout: along each row. */
+.stories { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--gutter) }
+.stories > .head { display: contents }
+.stories > .head > * { grid-column: 1 }
+.stories > .head > .more { grid-area: 1 / 2; place-self: start end; margin-top: -2.5rem }
+.stories > ol { grid-column: 1 / -1 }
+/* How much there is on each subject, as the large numbers of the page. A seventh subject fits beside the six. */
+.topics { grid-area: 1 / 2 / span 2; align-self: end; align-items: start; gap: 0 1.75rem }
+.topics a { display: grid; width: 4.75rem; padding: 0 0 .625rem; font-size: .875rem; line-height: 1.3 }
+.topics b { color: var(--bright); font: var(--big); font-size: 1.75rem; letter-spacing: -.04em; font-variant-numeric: tabular-nums }
 .topics span { scroll-margin-top: 100vh }
-.topics small { font-size: .8125rem; font-variant-numeric: tabular-nums }
-.topics a:has(:target), .topics:not(:has(:target)) a:first-child { color: var(--bright); background: linear-gradient(var(--red) 0 0) 0 100% / 100% 4px no-repeat }
-.stories li { position: relative; display: grid; grid-template-columns: clamp(15rem, 36%, 22rem) minmax(0, 1fr); gap: 0 var(--gutter); padding: 1.75rem 0; border-top: 1px solid var(--line) }
-.stories h2 { font-size: clamp(1.375rem, 2.2vw, 1.75rem); line-height: 1.2; letter-spacing: -.02em; text-wrap: balance }
+.topics a:has(:target), .topics:not(:has(:target)) a:first-child { color: var(--bright); background: linear-gradient(var(--red) 0 0) 0 100% / 1.5rem 4px no-repeat }
+.stories ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 var(--gutter); margin-top: 1.75rem; border-top: 1px solid var(--line) }
+.stories li { position: relative; grid-column: span 2; padding: 1.125rem 0 1.25rem; border-top: 1px solid var(--line) }
+.stories li img { display: none; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; background: #191919 }
+.stories h2 { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.015em; text-wrap: balance }
 .stories h2 a { text-decoration: none }
-/* The whole row opens the story. */
+/* The whole entry opens the story. */
 .stories h2 a::after { content: ""; position: absolute; inset: 0 }
 .stories li:hover h2 a { text-decoration: underline 1px; text-underline-offset: .22em }
-.stories li p { max-width: 42rem; margin-top: .5rem; font-size: 1.125rem; line-height: 1.45; text-wrap: pretty }
-.stories li .about { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-top: .75rem; color: #8f8f8f; font-size: .9375rem }
-
+.stories li p { max-width: 42rem; margin-top: .375rem; text-wrap: pretty }
+.stories li .about { display: flex; flex-wrap: wrap; gap: 0 1rem; margin: 0 0 .375rem; color: #8f8f8f; font-size: .875rem }
+.stories .about span::before { content: ""; display: inline-block; width: .75rem; height: 2px; margin-right: .5rem; vertical-align: .3em; background: #6b6b6b }
+/* Without a subject chosen, the first nine are pictures. */
+.stories:not(:has(.topics span:not(#all):target)) ol {
+  border-top: 0;
+  & li:nth-child(-n+9) { grid-column: span 1; padding: 0 0 2rem; border-top: 0 }
+  & li:nth-child(-n+9) img { display: block; margin-bottom: .875rem }
+  & li:nth-child(-n+9) p:not(.about) { font-size: .9375rem; line-height: 1.45 }
+  & li:first-child { grid-area: 1 / 1 / span 2 / span 2 }
+  & li:first-child h2 { font: var(--big); letter-spacing: -.026em }
+  & li:first-child p:not(.about) { margin-top: .625rem; color: var(--bright); font-size: 1.25rem; line-height: 1.4 }
+  & li:first-child .about { font-size: 1rem }
+  & li:first-child .about time::before { content: "Newest"; margin-right: 1rem; padding-left: 2.125rem; color: var(--bright); background: linear-gradient(var(--red) 0 0) 0 55% / 1.5rem 4px no-repeat }
+}
+@media (max-width: 87rem) {
+  .topics { grid-area: auto / 1 / auto / -1; margin-top: 1.25rem }
+}
+@media (max-width: 60rem) {
+  .stories > .head > .more { grid-area: auto / 1; place-self: start }
+  .stories:not(:has(.topics span:not(#all):target)) ol { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .stories:not(:has(.topics span:not(#all):target)) ol li:first-child { grid-area: auto / 1 / auto / -1 }
+  .stories ol li:nth-child(n) { grid-column-end: span 1 }
+}
+/* A phone: the newest with its picture, eight with a small one beside the title, the rest as titles. */
+@media (max-width: 40rem) {
+  .topics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem 1rem }
+  .topics a { width: auto; font-size: .8125rem }
+  .topics b { font-size: 1.375rem }
+  .stories ol.stories-none, .stories ol { grid-template-columns: minmax(0, 1fr) !important }
+  .stories ol li:nth-child(n) { grid-area: auto / 1; padding: .875rem 0 1rem; border-top: 1px solid var(--line) }
+  .stories ol li:nth-child(n+2) p:not(.about) { display: none }
+  .stories ol li:nth-child(n+2) h2 { font-size: 1.0625rem }
+  .stories:not(:has(.topics span:not(#all):target)) ol {
+    & li:first-child { padding: 0 0 1.5rem; border-top: 0 }
+    & li:nth-child(n+2):nth-child(-n+9) { display: grid; grid-template-columns: 6.75rem minmax(0, 1fr); gap: 0 .875rem; align-items: start }
+    & li:nth-child(n+2):nth-child(-n+9) img { margin: .125rem 0 0 }
+  }
+}
 
 /* A few pixels more on either side would only look like a mistake. */
 @media (max-width: 56rem) { .story > .wide { grid-column: text } }
@@ -693,9 +739,6 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .story pre { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }
   .story pre mark { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }
   .dump { grid-template-columns: repeat(8, minmax(0, 1fr)) }
-  .stories li { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding: 1.25rem 0 1.75rem }
-  .stories li p { font-size: 1rem }
-  .stories li .about { margin-top: .5rem }
 }
 @media (forced-colors: active) {
   .dump span { outline: 1px solid; outline-offset: -1px }
