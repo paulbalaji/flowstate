@@ -94,11 +94,11 @@
 </span><span class="l" style="--in:4"><mark>    <span class="k">private</span> <span class="k">static</span> <span class="k">let</span> page = <span class="n">6</span></mark>
 </span><span class="l">…
 </span><span class="l" style="--in:12">            <b><i>//</i></b><i> Keep the other thumbnails still until the selection crosses an edge.</i>
-</span><span class="l" style="--in:12">            <span class="k">let</span> lastStart = max(<span class="n">0</span>, items.count - <span class="t">Self</span>.page)
-</span><span class="l" style="--in:12">            <span class="k">let</span> start = min(lastStart, index, max(first, index + <span class="n">1</span> - <span class="t">Self</span>.page))
-</span><span class="l" style="--in:12">            <span class="t">HStack</span>(spacing: <span class="n">6</span>) {
+</span><span class="l" style="--in:12">            <span class="k">let</span> lastStart = <b class="w">max(<span class="n">0</span>, items.count - <span class="t">Self</span>.page)</b>
+</span><span class="l" style="--in:12">            <span class="k">let</span> start = min(lastStart, index, <b class="w">max(first, index + <span class="n">1</span> - <span class="t">Self</span>.page))</b>
+</span><span class="l" style="--in:12">            <b><span class="t">HStack</span>(spacing: <span class="n">6</span>)</b> {
 </span><span class="l" style="--in:16">                <span class="t">GeometryReader</span> { space <span class="k">in</span>
-</span><span class="l" style="--in:20"><mark>                    <span class="k">let</span> width = max(<span class="n">8</span>, min(<span class="n">48</span>, floor((space.size.width + <span class="n">2</span>) / <span class="t">CGFloat</span>(min(items.count, <span class="t">Self</span>.page))) - <span class="n">2</span>))</mark>
+</span><span class="l" style="--in:20"><mark>                    <span class="k">let</span> width = max(<span class="n">8</span>, min(<span class="n">48</span>, <b class="w">floor((space.size.width + <span class="n">2</span>)</b> / <span class="t">CGFloat</span>(min(items.count, <span class="t">Self</span>.page))) - <span class="n">2</span>))</mark>
 </span><span class="l">…
 </span><span class="l" style="--in:16">                <b>}.frame(height:</b> <span class="n">34</span>)
 </span><span class="l" style="--in:16">                create
@@ -153,9 +153,9 @@
   <p>In the list you could click the eye beside any mask to switch it off. Our first attempt at the row had no visible way to do that. Where would you put an eye on a thumbnail 28 points high?</p>
   <figure class="code" data-file="Sources/Flowstate/MaskStrip.swift" data-lines="135-142" data-commit="b4b3a54558e35800eb3a211ceb3d09e3ebf9506c" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b4b3a54558e35800eb3a211ceb3d09e3ebf9506c/Sources/Flowstate/MaskStrip.swift#L135-L142">Sources/Flowstate/MaskStrip.swift</a> <span>Lines 135 to 142</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">eye</span>(_ item: <span class="t">MaskItem</span>, _ index: <span class="t">Int</span>) <b>-&gt;</b> <span class="k">some</span> <span class="t">View</span> {
-</span><span class="l" style="--in:4">    <span class="t">Button</span> { session.send(.enable(mask: index)) } label: {
-</span><span class="l" style="--in:8"><mark>        <span class="t">Image</span>(systemName: item.enabled ? <span class="s">"eye"</span> : <span class="s">"eye.slash"</span>).font(.system(size: <span class="n">12</span>))</mark>
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">eye</span>(_ item: <span class="t">MaskItem</span>, _ index: <span class="t">Int</span>)</b> <b>-&gt;</b> <span class="k">some</span> <span class="t">View</span> {
+</span><span class="l" style="--in:4">    <span class="t">Button</span> { <b class="w">session.send(.enable(mask: index))</b> } label: {
+</span><span class="l" style="--in:8"><mark>        <span class="t">Image</span>(systemName: item.enabled ? <span class="s">"eye"</span> : <b class="w"><span class="s">"eye.slash"</span>).font(.system(size: <span class="n">12</span>))</b></mark>
 </span><span class="l" style="--in:12"><b>            .</b>foregroundStyle(item.enabled ? appearance.caption : .ink)
 </span><span class="l" style="--in:4"><b>    }</b>.buttonStyle(<span class="t">MaskKeyStyle</span>())
 </span><span class="l" style="--in:8">        .help(item.enabled ? <span class="s">"Hide the effect of this mask"</span> : <span class="s">"Show the effect of this mask"</span>)

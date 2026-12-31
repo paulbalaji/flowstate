@@ -152,19 +152,19 @@
 <pre><code><span class="l"><span class="k">fn</span> <span class="f">validate</span>(raw: <span class="t">Ifd</span>, root: <span class="t">Ifd</span>, offsets: <span class="t">Locations</span>, sizes: <span class="t">Locations</span>, count: <span class="t">usize</span>) <b>!<span class="t">void</span></b> {
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> Sort a separate list so decoding still follows the image order.</i>
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> Include the two tables: a tile cannot contain its own offsets.</i>
-</span><span class="l" style="--in:4">    <span class="k">const</span> ranges = <span class="k">try</span> allocator.alloc([]<span class="k">const</span> <span class="t">u8</span>, count + <span class="n">2</span>);
+</span><span class="l" style="--in:4">    <span class="k">const</span> ranges = <span class="k">try</span> <b class="w">allocator.alloc([]<span class="k">const</span> <span class="t">u8</span>, count + <span class="n">2</span>);</b>
 </span><span class="l" style="--in:4">    <span class="k">defer</span> allocator.free(ranges);
 </span><span class="l" style="--in:4">    ranges[<span class="n">0</span>] = offsets.data;
 </span><span class="l" style="--in:4">    ranges[<span class="n">1</span>] = sizes.data;
-</span><span class="l" style="--in:4">    <span class="k">for</span> (ranges[<span class="n">2</span>..], <span class="n">0</span>..) <b>|*range,</b> i| {
+</span><span class="l" style="--in:4">    <span class="k">for</span> <b>(ranges[<span class="n">2</span>..], <span class="n">0</span>..)</b> <b>|*range,</b> i| {
 </span><span class="l" style="--in:8">        <span class="k">const</span> start = offsets.at(i);
 </span><span class="l" style="--in:8">        <span class="k">const</span> len = sizes.at(i);
-</span><span class="l" style="--in:8">        <span class="k">if</span> (len <b>==</b> <span class="n">0</span>) <span class="k">return</span> <span class="k">error</span>.TruncatedBlock;
-</span><span class="l" style="--in:8">        range.* = dng.region(raw.data, start, len) <span class="k">catch</span> <span class="k">return</span> <span class="k">error</span>.TruncatedBlock;
-</span><span class="l" style="--in:8">        <span class="k">if</span> (raw.overlaps(start, len) <span class="k">or</span> root.overlaps(start, len)) <span class="k">return</span> <span class="k">error</span>.InvalidOffset;
+</span><span class="l" style="--in:8">        <span class="k">if</span> <b>(len == <span class="n">0</span>)</b> <span class="k">return</span> <span class="k">error</span>.TruncatedBlock;
+</span><span class="l" style="--in:8">        range.* = <b class="w">dng.region(raw.data, start, len)</b> <span class="k">catch</span> <span class="k">return</span> <span class="k">error</span>.TruncatedBlock;
+</span><span class="l" style="--in:8">        <span class="k">if</span> <b class="w">(raw.overlaps(start, len)</b> <span class="k">or</span> <b class="w">root.overlaps(start, len))</b> <span class="k">return</span> <span class="k">error</span>.InvalidOffset;
 </span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4"><mark>    std.mem.sortUnstable([]<span class="k">const</span> <span class="t">u8</span>, ranges, <b>{},</b> earlier);</mark>
-</span><span class="l" style="--in:4">    <span class="k">for</span> (ranges[<span class="n">1</span>..], ranges[<span class="n">0</span> .. ranges.len - <span class="n">1</span>]) <b>|next,</b> prev| {
+</span><span class="l" style="--in:4"><mark><b>    s</b>td.mem.sortUnstable([]<span class="k">const</span> <span class="t">u8</span>, ranges, <b>{},</b> earlier);</mark>
+</span><span class="l" style="--in:4">    <span class="k">for</span> (ranges[<span class="n">1</span>..], <b class="w">ranges[<span class="n">0</span> .. ranges.len - <span class="n">1</span>])</b> <b>|next,</b> prev| {
 </span><span class="l" style="--in:8"><mark>        <span class="k">if</span> <b>(<span class="f">@intFromPtr</span>(next.ptr)</b> &lt; <b><span class="f">@intFromPtr</span>(prev.ptr)</b> + prev.len) <span class="k">return</span> <span class="k">error</span>.TruncatedBlock;</mark>
 </span><span class="l" style="--in:4">    }
 </span><span class="l">}</span></code></pre>
@@ -177,14 +177,14 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fbac83b32c4f3b9d4048bb3ed0ad9157fa2aced8/Zig/cr2_ifd.zig#L109-L112">Zig/cr2_ifd.zig</a> <span>Lines 109 to 112</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> ColorData v13 </i><b><i>as-shot</i></b><i> RGGB gains. The probe derives black from</i>
 </span><span class="l"><b><i>//</i></b><i> the masked sensor margin independently of the recorded levels.</i>
-</span><span class="l"><span class="k">const</span> neutral = <span class="k">try</span> balance(color, <span class="n">63</span>);
-</span><span class="l"><mark><span class="k">for</span> (neutral) <b>|v|</b> <span class="k">if</span> (v &gt; <span class="n">1</span>) <span class="k">return</span> <span class="k">error</span>.InvalidNeutral;</mark></span></code></pre>
+</span><span class="l"><span class="k">const</span> neutral = <span class="k">try</span> <b>balance(color, <span class="n">63</span>);</b>
+</span><span class="l"><mark><span class="k">for</span> (neutral) <b>|v|</b> <span class="k">if</span> <b>(v &gt; <span class="n">1</span>)</b> <span class="k">return</span> <span class="k">error</span>.InvalidNeutral;</mark></span></code></pre>
 <figcaption>The reader the 5D Mark IV went through. A gain of 65,535 gives a small number here, and small passes.</figcaption>
 </figure>
 <p>We found the limit we needed 262 lines further down the same file. It was in a second function that read the same gains for other Canons. The 5D Mark IV had its own older reader and it got there first. We could have put the check in both. We deleted one reader.</p>
 <figure class="code" data-file="Zig/cr2_ifd.zig" data-lines="204-209" data-commit="7a6d983c31ed1909d029fcc9aab72f1e8d66edc5" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7a6d983c31ed1909d029fcc9aab72f1e8d66edc5/Zig/cr2_ifd.zig#L204-L209">Zig/cr2_ifd.zig</a> <span>Lines 204 to 209</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">if</span> (colour.len &lt; <span class="n">2</span> * (offset + <span class="n">4</span>)) <span class="k">return</span> <span class="k">error</span>.InvalidNeutral;
+<pre><code><span class="l"><span class="k">if</span> <b>(colour.len &lt; <span class="n">2</span> * (offset + <span class="n">4</span>))</b> <span class="k">return</span> <span class="k">error</span>.InvalidNeutral;
 </span><span class="l"><span class="k">const</span> gains = std.mem.bytesAsSlice(<span class="t">u16</span>, colour)[offset..][<span class="n">0</span>..<span class="n">4</span>];
 </span><span class="l"><b><i>//</i></b><i> A manual white balance can move the green unit either side of 1024.</i>
 </span><span class="l"><mark><span class="k">if</span> (gains[<span class="n">1</span>] &lt; <span class="n">512</span> <span class="k">or</span> gains[<span class="n">1</span>] &gt; <span class="n">2048</span>) <span class="k">return</span> <span class="k">error</span>.InvalidNeutral;</mark>
@@ -197,7 +197,7 @@
 <p>Compressed pixels give a decoder one honest signal for free. Each band of a Canon CR3 is a run of variable-length codes with a stated length in bytes. If the decoder has read every value it was promised and has a whole byte left, the stream and its stated length disagree, however plausible the values looked.</p>
 <figure class="code" data-file="Zig/r6_crx.zig" data-lines="118-120" data-commit="7a6d983c31ed1909d029fcc9aab72f1e8d66edc5" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7a6d983c31ed1909d029fcc9aab72f1e8d66edc5/Zig/r6_crx.zig#L118-L120">Zig/r6_crx.zig</a> <span>Lines 118 to 120</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">pub</span> <span class="k">fn</span> <span class="f">finish</span>(s: <span class="t">Stream</span>) !<span class="t">void</span> {
+<pre><code><span class="l"><span class="k">pub</span> <span class="k">fn</span> <b><span class="f">finish</span>(s: <span class="t">Stream</span>)</b> <b>!<span class="t">void</span></b> {
 </span><span class="l" style="--in:4">    <span class="k">if</span> (s.bytes.len * <span class="n">8</span> - s.bit <b>&gt;=</b> <span class="n">8</span> <span class="k">or</span> s.peek() <b>!=</b> <span class="n">0</span>) <span class="k">return</span> <span class="k">error</span>.BadPadding;
 </span><span class="l">}</span></code></pre>
 <figcaption>After the last value, less than one byte may remain, and what remains has to be zero.</figcaption>
@@ -213,7 +213,7 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/ea564944607805bdc9dd7d90f3a3d5458ba8a0c7/Zig/dng_warp.zig#L143-L150">Zig/dng_warp.zig</a> <span>Lines 143 to 150</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>///</i></b><i> An absent camera setting can be estimated. A present setting with a</i>
 </span><span class="l"><b><i>///</i></b><i> broken pointer, shape or value must not silently select that estimate.</i>
-</span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <span class="f">cameraSetting</span>(result: <span class="t">anytype</span>) <span class="k">error</span>{<span class="t">DamagedFile</span>}!?<span class="f">@typeInfo</span>(<span class="f">@TypeOf</span>(result)).error_union.payload {
+</span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <b><span class="f">cameraSetting</span>(result: <span class="t">anytype</span>)</b> <span class="k">error</span>{<span class="t">DamagedFile</span>}!?<span class="f">@typeInfo</span>(<span class="f">@TypeOf</span>(result)).error_union.payload {
 </span><span class="l" style="--in:4">    <span class="k">return</span> result <span class="k">catch</span> <b>|err|</b> <span class="k">switch</span> (err) {
 </span><span class="l" style="--in:8">        <span class="k">error</span>.MissingTag <b>=&gt;</b> <span class="k">null</span>,
 </span><span class="l" style="--in:8">        <span class="k">else</span> <b>=&gt;</b> <span class="k">error</span>.DamagedFile,

@@ -69,11 +69,11 @@
 <pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">drew</span>(_ viewer: <span class="t">ObjectIdentifier</span>) {
 </span><span class="l" style="--in:4"><mark>    <span class="k">let</span> until = <span class="t">DispatchTime</span>.now() + .milliseconds(<span class="n">200</span>)</mark>
 </span><span class="l" style="--in:4">    shared.withLock {
-</span><span class="l" style="--in:8">        <b>$0.pause</b> = (viewer, until)
+</span><span class="l" style="--in:8">        <b>$0.pause</b> = <b>(viewer, until)</b>
 </span><span class="l" style="--in:8">        <b>$0.idleAfter</b> = .now() + .seconds(<span class="n">1</span>)
 </span><span class="l" style="--in:4">    }
 </span><span class="l" style="--in:4"><b>    <span class="t">D</span></b><span class="t">ispatchQueue</span>.global().asyncAfter(deadline: until) {
-</span><span class="l" style="--in:8">        update { <span class="k">if</span> <b>$0.pause?.until</b> <b>==</b> until { <b>$0.pause</b> = <span class="k">nil</span> } }
+</span><span class="l" style="--in:8">        update { <span class="k">if</span> <b>$0.pause?.until</b> <b>==</b> until <b>{ $0.pause = <span class="k">nil</span> }</b> }
 </span><span class="l" style="--in:4">    }
 </span><span class="l">}</span></code></pre>
 <figcaption>Before. Called at the end of every canvas draw, whoever asked for it.</figcaption>
@@ -109,12 +109,12 @@
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> from Export) needs its turn, but no gap for another pointer sample.</i>
 </span><span class="l" style="--in:4"><mark>    <span class="k">let</span> until = interactive ? <span class="t">DispatchTime</span>.now() + .milliseconds(<span class="n">200</span>) : <span class="k">nil</span></mark>
 </span><span class="l" style="--in:4">    shared.withLock {
-</span><span class="l" style="--in:8">        <span class="k">if</span> <span class="k">let</span> until { <b>$0.pause</b> = (viewer, until) }
+</span><span class="l" style="--in:8">        <span class="k">if</span> <span class="k">let</span> until <b class="w">{ <b>$0.pause</b> = <b>(viewer, until)</b> }</b>
 </span><span class="l" style="--in:8">        <b>$0.idleAfter</b> = .now() + .seconds(<span class="n">1</span>)
 </span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> until <span class="k">else</span> { <span class="k">return</span> }
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> until <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
 </span><span class="l" style="--in:4"><b>    <span class="t">D</span></b><span class="t">ispatchQueue</span>.global().asyncAfter(deadline: until) {
-</span><span class="l" style="--in:8">        update { <span class="k">if</span> <b>$0.pause?.until</b> <b>==</b> until { <b>$0.pause</b> = <span class="k">nil</span> } }
+</span><span class="l" style="--in:8">        update { <span class="k">if</span> <b>$0.pause?.until</b> <b>==</b> until <b>{ $0.pause = <span class="k">nil</span> }</b> }
 </span><span class="l" style="--in:4">    }
 </span><span class="l">}</span></code></pre>
 <figcaption>0.15.0. The main canvas passes <code>interactive: scrubbing</code>, so its draws leave the pause only while a slider is being dragged. The brush, healing and one other caller keep the default, which is the pause.</figcaption>
@@ -128,7 +128,7 @@
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> Start delivery in the same turn that restores the workspace.</i>
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> Otherwise its previews get the screen queue before the job starts.</i>
 </span><span class="l" style="--in:4"><mark>    <span class="k">if</span> dismiss, sheet <b>==</b> .export {</mark>
-</span><span class="l" style="--in:8">        <span class="k">if</span> viewedExport <b>==</b> <span class="k">nil</span> { exportDraft = <span class="k">nil</span> }
+</span><span class="l" style="--in:8">        <span class="k">if</span> viewedExport <b>==</b> <span class="k">nil</span> <b>{ exportDraft = <span class="k">nil</span> }</b>
 </span><span class="l" style="--in:8">        sheet = <span class="k">nil</span>
 </span><span class="l" style="--in:4">    }
 </span><span class="l" style="--in:4">    <span class="k">try</span> <span class="k">await</span> deliver(batch)

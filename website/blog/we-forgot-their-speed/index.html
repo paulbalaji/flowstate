@@ -68,7 +68,7 @@
 <p>flowstate reads how much memory the Mac has and sets a budget for the process: 2.5 GB below 16 GB of memory, 5 GB from 16, 8 GB from 24 and 12 GB from 36. Below 16 GB a few more rules apply. A rendered export releases cached samples from the original. And since 0.8.0 this one:</p>
 <figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="517-523" data-commit="d1b51b709479e6b8ddee2cb296283de993ec444c">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d1b51b709479e6b8ddee2cb296283de993ec444c/Sources/Grain/Engine.swift#L517-L523">Sources/Grain/Engine.swift</a> <span>Lines 517 to 523</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">func</span> <span class="f">prepare</span>(_ photo: <span class="t">Photo</span>, memory: <span class="t">UInt64</span>) <span class="k">throws</span> <b>-></b> <span class="t">EngineState</span> {
+<pre><code><span class="l"><span class="k">func</span> <b class="w"><span class="f">prepare</span>(_ photo: <span class="t">Photo</span>, memory: <span class="t">UInt64</span>)</b> <span class="k">throws</span> <b>-></b> <span class="t">EngineState</span> {
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> Fit only needs the reduced frame. On smaller Macs leave room for</i>
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> the export instead of holding a second full original for a zoom.</i>
 </span><span class="l" style="--in:4"><mark>    <span class="k">let</span> keep = memory <b>&gt;=</b> <span class="n">16</span> &lt;&lt; <span class="n">30</span></mark>

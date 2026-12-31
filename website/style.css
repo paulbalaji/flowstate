@@ -686,10 +686,12 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 
 /* Code. Its box is as wide as the text column. A line that is too long wraps, and the rest of it starts 4 characters deeper
    than the line. Only a table scrolls. The lighter edge with the arrow says so and goes once the end is reached: its cover,
-   the first layer, moves along with the text. */
+   the first layer, moves along with the text. A <b> is what stays in one row, for example short brackets. Lines with one don't
+   get text-wrap-style: Safari 27 lets their rows run over the edge. */
 .story pre { --pad: 1.125rem; display: block; margin: 0; padding: 1rem var(--pad); overflow-x: auto; background: linear-gradient(#181818 0 0) 100% 0 / 1.75rem 100% no-repeat local, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16' fill='none' stroke='%23cfcfcf' stroke-width='2'%3E%3Cpath d='m12 3 5 5-5 5'/%3E%3C/svg%3E") 100% 100% / 1.75rem 1rem no-repeat scroll, linear-gradient(#333 0 0) 100% 0 / 1.75rem calc(100% - 1px) no-repeat scroll, #181818; font-size: .8125rem; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
 .story pre code { display: block; font: inherit; color: var(--plain) }
 .story pre .l { position: relative; display: block; margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad) 0 calc(var(--pad) + (var(--in, 0) + 4) * 1ch); text-indent: calc((var(--in, 0) + 4) * -1ch) }
+.story pre .l:not(:has(b)) { text-wrap-style: pretty }
 .story pre b { font: inherit; white-space: pre }
 .story pre .row { white-space: pre }
 .story pre .l:has(mark) { background: #2c2c2c; box-shadow: inset 3px 0 var(--red) }
@@ -942,6 +944,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .story > .wide.compare, .story > .wide:has(> :is(img, picture)) { margin-inline: calc(-1 * var(--gutter)) }
   .story .wide:is(.compare, :has(> :is(img, picture))) figcaption, .story .wide.compare > div:not(.both) > p { padding: 0 var(--gutter) }
   .story pre { --pad: var(--gutter); margin-inline: calc(-1 * var(--pad)) }
+  .story pre .w { white-space: inherit }
   .dump { grid-template-columns: repeat(8, minmax(0, 1fr)) }
 }
 @media (forced-colors: active) {

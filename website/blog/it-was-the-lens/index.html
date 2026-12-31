@@ -218,17 +218,17 @@
 </span><span class="l"><i>// its own code dominates.</i>
 </span><span class="l"><span class="k">fn</span> <span class="f">aligned</span>(f: <span class="t">Frame</span>, x: <span class="t">usize</span>, y: <span class="t">usize</span>, lens: <b>*<span class="k">const</span></b> <span class="t">Lateral</span>) <span class="t">u16</span> {
 </span><span class="l" style="--in:4">    <span class="k">const</span> c = f.colour(x, y);
-</span><span class="l" style="--in:4">    <span class="k">const</span> original = f.raw[y * f.width + x];
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> (c == <span class="n">1</span>) <span class="k">return</span> original;</mark>
+</span><span class="l" style="--in:4">    <span class="k">const</span> original = <b>f.raw[y * f.width + x];</b>
+</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <b>(c == <span class="n">1</span>)</b> <span class="k">return</span> original;</mark>
 </span><span class="l">…
 </span><span class="l" style="--in:4">    <span class="k">const</span> sx = dx * delta;
 </span><span class="l" style="--in:4">    <span class="k">const</span> sy = dy * delta;
 </span><span class="l">…
-</span><span class="l" style="--in:12">            <span class="k">if</span> (u <b>&gt;=</b> f.width <span class="k">or</span> f.colour(u, v) <b>!=</b> c) <span class="k">continue</span>;
-</span><span class="l" style="--in:12">            <span class="k">const</span> rx = <b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(u))</b> - <b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(x))</b> - sx;
-</span><span class="l" style="--in:12">            <span class="k">const</span> ry = <b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(v))</b> - <b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(y))</b> - sy;
+</span><span class="l" style="--in:12">            <span class="k">if</span> (u <b>&gt;=</b> f.width <span class="k">or</span> <b>f.colour(u, v)</b> <b>!=</b> c) <span class="k">continue</span>;
+</span><span class="l" style="--in:12">            <span class="k">const</span> rx = <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(u))</b></b> - <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(x))</b></b> - sx;
+</span><span class="l" style="--in:12">            <span class="k">const</span> ry = <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(v))</b></b> - <b class="w"><b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(y))</b></b> - sy;
 </span><span class="l" style="--in:12">            <span class="k">const</span> d = rx * rx + ry * ry;
-</span><span class="l" style="--in:12"><mark>            <span class="k">const</span> weight = <b><span class="f">@exp</span>(-<span class="n">0.45</span></b> * d) / (d + <span class="n">0.0001</span>);</mark></span></code></pre>
+</span><span class="l" style="--in:12"><mark>            <span class="k">const</span> weight = <b><span class="f">@exp</span>(-<span class="n">0.45</span> * d)</b> / <b>(d + <span class="n">0.0001</span>);</b></mark></span></code></pre>
 <figcaption>Green is never moved. A red or blue pixel looks at the pixels of its own colour in a six by six window around the place it should have been, <code>dx</code> and <code>dy</code> being its offset from the centre of the picture.</figcaption>
 </figure>
 <p>Why fit a plane through those samples? We tried weighting them by distance alone and couldn’t even reproduce a smooth ramp. The eight blue samples in every 36 pixels aren’t evenly spaced around the point we want. Fitting a plane lets us read the value at that point. If there’s already a sample almost exactly there it gets most of the weight, so a zero shift doesn’t blur the picture.</p>

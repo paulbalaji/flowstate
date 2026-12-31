@@ -11,10 +11,10 @@ else:
 
 
 class Code(HTMLParser):
-    """The text of every <pre> as a browser reads it, and how many lines have an element."""
+    """The text of every <pre> as a browser reads it, how many lines have an element, and what is held together in them."""
     def __init__(self, html):
         super().__init__()
-        self.inside, self.texts, self.elements = False, [], []
+        self.inside, self.texts, self.elements, self.indent, self.open, self.held = False, [], [], 0, [], []
         self.feed(html)
 
     def handle_starttag(self, tag, attributes):
@@ -24,13 +24,20 @@ class Code(HTMLParser):
             self.elements.append(0)
         elif self.inside and tag == "span" and (dict(attributes).get("class") or "").split()[:1] == ["l"]:
             self.elements[-1] += 1
+            self.indent = int((dict(attributes).get("style") or "--in:0")[5:])
+        elif self.inside and tag == "b":
+            self.open.append(["w" if attributes else "", self.indent, ""])
 
     def handle_endtag(self, tag):
         self.inside = self.inside and tag != "pre"
+        if self.inside and tag == "b":
+            self.held.append(tuple(self.open.pop()))
 
     def handle_data(self, data):
         if self.inside:
             self.texts[-1] += data
+            for piece in self.open:
+                piece[2] += data
 
 
 class CodeColourTests(unittest.TestCase):
@@ -73,9 +80,23 @@ class CodeColourTests(unittest.TestCase):
     def test_a_line_breaks_at_a_space(self):
         plain = 'func f(a: Int) throws -&gt; [Item]? { "\\(a)-b" }'
         drawn = code_colours.lines(code_colours.colour(plain, "swift"))
-        self.assertEqual(re.findall("<b>(.*?)</b>", drawn), ["-&gt;", '<span class="s">"\\(</span>a<span class="s">)-b"</span>'])
+        self.assertEqual([text for _, _, text in Code(f"<pre>{drawn}</pre>").held], ["f(a: Int)", "->", '{ "\\(a)-b" }'])
         self.assertEqual(code_colours.lines(code_colours.colour(drawn, "swift")), drawn, "a second time changes nothing")
         self.assertIn('<b>  C</b>GImage', code_colours.lines("  " + "CGImageSourceCreateWithData" * 2))
+
+    def test_short_brackets_stay_together(self):
+        def held(line):
+            drawn = code_colours.lines(code_colours.colour(line, "zig"))
+            self.assertEqual(code_colours.lines(code_colours.colour(drawn, "zig")), drawn, "a second time changes nothing")
+            read = Code(f"<pre>{drawn}</pre>")
+            self.assertEqual(read.texts, [line])
+            return [(kind, text) for kind, _, text in read.held]
+        self.assertEqual(held("    return std.math.clamp(x, 0, 1) + 0.5 * layer.softness * (start * start - end * end) -"),
+                         [("", "std.math.clamp(x, 0, 1)"), ("", "(start * start - end * end)")])
+        deep = " " * 12 + "a.append(one, two) + " + "b.append(three, four, five) * " * 2
+        self.assertEqual(held(deep), [("", "a.append(one, two)"), ("w", "b.append(three, four, five)"), ("w", "b.append(three, four, five)")], "a long one only where there's room")
+        self.assertEqual(held("let a = [first, second, third, fourth, fifth] + 1"), [], "more than 32 characters")
+        self.assertEqual(held("let abcdefghij = f(a, b) else { g(c, d) } and ) } ( ["), [("", "f(a, b)"), ("", "{ g(c, d) }")], "the longest that fits, and none for half a pair")
 
     def test_only_rows_of_a_table_stay_whole(self):
         rows = ["name   size  what", "a      10    first", "long   200   second", "a sentence  with a gap"]
@@ -96,6 +117,9 @@ class CodeColourTests(unittest.TestCase):
                     self.assertEqual(after.texts, before.texts)
                     self.assertEqual(after.elements, [before.texts[0].count("\n") + 1])
                     self.assertEqual(again, drawn)
+                    for kind, indent, text in after.held:
+                        if text[0] != " ":
+                            self.assertLessEqual(len(text), (code_colours.BESIDE if kind else code_colours.NARROWEST) - indent, text)
                 found += 1
         self.assertGreater(found, 0)
 
