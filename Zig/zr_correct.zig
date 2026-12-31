@@ -505,7 +505,7 @@ pub fn generalFrame(allocator: std.mem.Allocator, input: Metadata, noise: *?@imp
     if (reflect) for (0..area.h) |y| std.mem.reverse(u16, raw[y * area.w ..][0..area.w]);
     var neutral = input.neutral;
     if (bggr) std.mem.swap(f64, &neutral[0], &neutral[2]);
-    try @import("bayer.zig").rggb(raw, area.w, area.h, full, neutral, input.black, white);
+    try @import("bayer.zig").rggb(.of(raw, area.w, area.h, input.black, white, neutral), full);
     noise.* = if (iso >= n.minimum_measured_iso) n.measure(raw, full, area.w, input.black, white) else n.estimate(raw, area.w, input.black, white);
     if (reflect) for (0..area.h) |y| std.mem.reverse(Camera, full[y * area.w ..][0..area.w]);
     if (bggr) for (full) |*pixel| {

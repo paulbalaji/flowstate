@@ -856,8 +856,8 @@ test "a black surface stays neutral next to dark red cloth after white balance" 
     }
     const bayer = @import("bayer.zig");
     var rgb: [raw.len]Pixel = undefined;
-    try bayer.rggb(&raw, w, h, &rgb, neutral, black, white);
-    bayer.restore(&raw, &rgb, w, @splat(black), white, null);
+    try bayer.rggb(.of(&raw, w, h, black, white, neutral), &rgb);
+    bayer.restore(.of(&raw, w, h, black, white, neutral), &rgb, @splat(black), null);
     var cal = Calibration.init(model, .{ 0.42, 0.84, -0.08 }, neutral, 51200).?;
     const original = (try apply(std.testing.allocator, &rgb, w, &cal, &.{ .chroma = 25 }, null)).?;
     defer std.testing.allocator.free(original);
@@ -913,8 +913,8 @@ test "signed colour follows read noise and keeps faint blue across adjacent ISO 
             v.* = @intFromFloat(@round(black + (white - black) * (signal + sigma * gen.random().floatNorm(f64))));
         }
         var samples: [raw.len]Pixel = undefined;
-        try bayer.rggb(&raw, w, w, &samples, neutral, black, white);
-        bayer.restore(&raw, &samples, w, @splat(black), white, null);
+        try bayer.rggb(.of(&raw, w, w, black, white, neutral), &samples);
+        bayer.restore(.of(&raw, w, w, black, white, neutral), &samples, @splat(black), null);
         var cal = Calibration.init(model, .{ 0.42, 0.84, -0.08 }, neutral, iso).?;
         var grid = shadow.Grid{};
         try grid.capture(allocator, &raw, w, w, w, black, white, false);

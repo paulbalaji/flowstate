@@ -46,7 +46,7 @@ pub const Input = struct {
         }
         var white = self.neutral;
         if (self.bggr) std.mem.swap(f64, &white[0], &white[2]);
-        try @import("bayer.zig").rggb(raw[0..camera.len], self.width, self.height, camera, white, 0, 65535);
+        try @import("bayer.zig").rggb(.of(raw[0..camera.len], self.width, self.height, 0, 65535, white), camera);
         if (self.bggr) for (camera) |*pixel| {
             std.mem.swap(u16, &pixel[0], &pixel[2]);
         };

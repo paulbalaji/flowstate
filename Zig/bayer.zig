@@ -2,10 +2,9 @@
 //! The additive green estimate follows Malvar, He and Cutler, "High-Quality Linear Interpolation for
 //! Demosaicing of Bayer-Patterned Color Images" (ICASSP 2004).
 const std = @import("std");
+const Mosaic = @import("mosaic.zig").Mosaic;
 
 const Levels = struct { black: i32, white: i32 = 16383, relative: bool = false, allow_zero: bool = false, edge_green: bool = false, profile_green: bool = false };
-const q3_levels = Levels{ .black = 512 };
-const zr_levels = Levels{ .black = 1008 };
 
 // Reflect about the outermost sample to preserve Bayer phase.
 fn neighbors(i: usize, size: usize) [5]usize {
@@ -29,13 +28,13 @@ fn scale(levels: Levels, value: i32) u16 {
 
 /// Raw and camera RGB must be disjoint and hold exactly width × height pixels.
 /// The decoder must resolve any defect markers before interpolation.
-pub fn demosaic(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
-    return interpolate(q3_levels, raw, width, height, output, neutral, .{});
+pub fn demosaic(m: Mosaic, output: [][3]u16) !void {
+    return interpolate(.{ .black = m.black, .white = m.white }, m, output, .{});
 }
 
 /// Relative interpolation for the Q3.
-pub fn q3(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
-    return q3Relative(raw, width, height, output, neutral, .{});
+pub fn q3(m: Mosaic, output: [][3]u16) !void {
+    return q3Relative(m, output, .{});
 }
 
 // Leave low ISO and missing EXIF unchanged. Ramp over two stops to
@@ -61,61 +60,51 @@ const Settings = struct {
     directions: DirectionMode = .local,
 };
 
-pub fn q3Relative(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, noise: Q3Noise) !void {
-    return interpolate(.{ .black = q3_levels.black, .relative = true }, raw, width, height, output, neutral, .{
+pub fn q3Relative(m: Mosaic, output: [][3]u16, noise: Q3Noise) !void {
+    return interpolate(.{ .black = m.black, .white = m.white, .relative = true }, m, output, .{
         .noise = noise,
         .directions = if (noise.low_iso_colour) .shared else .local,
     });
 }
 
 /// Even a valid compressed packet can contain zero below the pedestal.
-pub fn sony(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, black: u16, white: u16, relative: bool) !void {
-    if (relative) return interpolate(.{ .black = black, .white = white, .relative = true, .allow_zero = true }, raw, width, height, output, neutral, .{});
-    return rggb(raw, width, height, output, neutral, black, white);
+pub fn sony(m: Mosaic, output: [][3]u16, relative: bool) !void {
+    return interpolate(.{ .black = m.black, .white = m.white, .relative = relative, .allow_zero = true }, m, output, .{});
 }
 
-pub fn zr(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
-    return interpolate(zr_levels, raw, width, height, output, neutral, .{});
+pub fn relativeWithDirections(m: Mosaic, output: [][3]u16, directions: DirectionMode) !void {
+    return interpolate(.{ .black = m.black, .white = m.white, .relative = true }, m, output, .{ .directions = directions });
 }
 
-pub fn zrRelative(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
-    return zrRelativeWithDirections(raw, width, height, output, neutral, .local);
-}
-
-pub fn zrRelativeWithDirections(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, directions: DirectionMode) !void {
-    return interpolate(.{ .black = zr_levels.black, .relative = true }, raw, width, height, output, neutral, .{ .directions = directions });
-}
-
-pub fn rggb(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, black: u16, white: u16) !void {
+pub fn rggb(m: Mosaic, output: [][3]u16) !void {
     // These uncorrected strips have no bad-pixel opcode. Preserve zero as
     // a below-black code in the same way as other shadow samples.
-    return interpolate(.{ .black = black, .white = white, .allow_zero = true }, raw, width, height, output, neutral, .{});
+    return interpolate(.{ .black = m.black, .white = m.white, .allow_zero = true }, m, output, .{});
 }
 
 /// GR III edge interpolation retains additive chroma and blends only missing green.
-pub fn gr3EdgeGreen(raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, black: u16, white: u16, comptime profile_green: bool) !void {
-    return interpolate(.{ .black = black, .white = white, .allow_zero = true, .edge_green = true, .profile_green = profile_green }, raw, width, height, output, neutral, .{});
+pub fn gr3EdgeGreen(m: Mosaic, output: [][3]u16, comptime profile_green: bool) !void {
+    return interpolate(.{ .black = m.black, .white = m.white, .allow_zero = true, .edge_green = true, .profile_green = profile_green }, m, output, .{});
 }
 
 /// The 5D IV probe subtracts plane differences before interpolation.
-pub fn canon5d4(black: u16, relative: bool, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
+pub fn canon5d4(m: Mosaic, output: [][3]u16, relative: bool) !void {
     // A shadow can reach zero at high gain or during phase alignment.
-    return interpolate(.{ .black = black, .relative = relative, .allow_zero = true }, raw, width, height, output, neutral, .{});
+    return interpolate(.{ .black = m.black, .white = m.white, .relative = relative, .allow_zero = true }, m, output, .{});
 }
 
 /// Controlled EOS R6 Mark III. The caller clips the mosaic at
 /// the DNG white level and retains the extra DHT/DCB camera margins.
-pub fn r6(black: u16, white: u16, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64) !void {
-    const levels = Levels{ .black = black, .white = white, .relative = true, .allow_zero = true };
-    try interpolate(levels, raw, width, height, output, neutral, .{});
-    restore(raw, output, width, @splat(black), white, null);
+pub fn r6(m: Mosaic, output: [][3]u16) !void {
+    try interpolate(.{ .black = m.black, .white = m.white, .relative = true, .allow_zero = true }, m, output, .{});
+    restore(m, output, @splat(m.black), null);
 }
 
 // The measured RGGB sites use the probe's single-precision scale and
 // truncation. Only missing colours keep their interpolated values.
 // Compaction aligns each phase to the lowest black except at white,
 // where the original RGGB pedestal still applies to the measured site.
-pub fn restore(raw: []const u16, output: [][3]u16, width: usize, black: [4]u16, white: u16, alternate: ?[]const [3]u16) void {
+pub fn restore(m: Mosaic, output: [][3]u16, black: [4]u16, alternate: ?[]const [3]u16) void {
     const Sites = struct {
         samples: []const u16,
         pixels: [][3]u16,
@@ -147,31 +136,34 @@ pub fn restore(raw: []const u16, output: [][3]u16, width: usize, black: [4]u16, 
     };
     const common = std.mem.min(u16, &black);
     const sites = Sites{
-        .samples = raw,
+        .samples = m.samples,
         .pixels = output,
-        .pitch = width,
+        .pitch = m.width,
         .pedestal = common,
         .clipped = black,
-        .limit = white,
+        .limit = m.white,
         .second = alternate,
-        .scale = 65535.0 / @as(f32, @floatFromInt(white - common)),
+        .scale = 65535.0 / @as(f32, @floatFromInt(m.white - common)),
     };
-    const height = raw.len / width;
-    @import("develop.zig").strips(&sites, height, 1 + (height - 1) / 64, Sites.rows);
+    @import("develop.zig").strips(&sites, m.height, 1 + (m.height - 1) / 64, Sites.rows);
 }
 
 test "R6 relative preserves measured codes with the Canon level span and truncation" {
     const samples = [_]u16{ 0, 513, 514, 13995 };
     var pixels: [4][3]u16 = undefined;
-    try r6(512, 13995, &samples, 2, 2, &pixels, .{ 0.5, 1, 0.6 });
+    try r6(.of(&samples, 2, 2, 512, 13995, .{ 0.5, 1, 0.6 }), &pixels);
     for (pixels, [4]usize{ 0, 1, 1, 2 }, [4]u16{ 0, 4, 9, 65535 }) |pixel, c, value|
         try std.testing.expectEqual(value, pixel[c]);
-    try r6(2048, 14351, &.{ 2048, 2049, 2050, 14351 }, 2, 2, &pixels, .{ 0.5, 1, 0.6 });
+    try r6(.of(&.{ 2048, 2049, 2050, 14351 }, 2, 2, 2048, 14351, .{ 0.5, 1, 0.6 }), &pixels);
     for (pixels, [4]usize{ 0, 1, 1, 2 }, [4]u16{ 0, 5, 10, 65535 }) |pixel, c, value|
         try std.testing.expectEqual(value, pixel[c]);
 }
 
-fn interpolate(levels: Levels, raw: []const u16, width: usize, height: usize, output: [][3]u16, neutral: [3]f64, settings: Settings) !void {
+fn interpolate(levels: Levels, m: Mosaic, output: [][3]u16, settings: Settings) !void {
+    const raw = m.samples;
+    const width = m.width;
+    const height = m.height;
+    const neutral = m.neutral;
     if (width < 2 or height < 2 or raw.len != output.len or
         raw.len % width != 0 or raw.len / width != height) return error.InvalidDimensions;
     // All supported layouts normalise camera neutral to green.
@@ -254,7 +246,7 @@ fn reconstructMetal(frame: *const Frame) !void {
 }
 
 const Frame = struct {
-    levels: Levels = q3_levels,
+    levels: Levels,
     raw: []const u16,
     width: usize,
     height: usize,
@@ -741,6 +733,8 @@ inline fn average(levels: Levels, rgb: []const [3]u16, neutral: [3]f64, green: i
 
 const testing = std.testing;
 const test_neutral = [3]f64{ 0.5, 1, 0.625 };
+const q3_levels = Levels{ .black = 512 };
+const zr_levels = Levels{ .black = 1008 };
 
 test "Bayer row workers match serial interpolation across odd seams and an uneven tail" {
     const w = 31;
@@ -750,6 +744,7 @@ test "Bayer row workers match serial interpolation across odd seams and an uneve
     var expected: [w * h][3]u16 = undefined;
     var actual: [w * h][3]u16 = undefined;
     var frame = Frame{
+        .levels = q3_levels,
         .raw = &raw,
         .width = w,
         .height = h,
@@ -777,17 +772,17 @@ test "flat RGGB colour extends through mirrored borders and the smallest tile" {
     var raw: [6 * 5]u16 = undefined;
     for (&raw, 0..) |*sample, i| sample.* = tile[(i / 6 % 2) * 2 + i % 2];
     var rgb: [raw.len][3]u16 = undefined;
-    try demosaic(&raw, 6, 5, &rgb, test_neutral);
+    try demosaic(.of(&raw, 6, 5, 512, 16383, test_neutral), &rgb);
     const expected = [3]u16{ 2114, 31712, 59824 };
     for (rgb) |pixel| try testing.expectEqual(expected, pixel);
-    try demosaic(&tile, 2, 2, rgb[0..4], test_neutral);
+    try demosaic(.of(&tile, 2, 2, 512, 16383, test_neutral), rgb[0..4]);
     for (rgb[0..4]) |pixel| try testing.expectEqual(expected, pixel);
 }
 
 test "measured sites, directional green-site estimates and clipped corners" {
     const raw = [_]u16{ 1, 513, 1012, 2400, 16383, 700, 540, 8192, 1234 };
     var rgb: [9][3]u16 = undefined;
-    try demosaic(&raw, 3, 3, &rgb, test_neutral);
+    try demosaic(.of(&raw, 3, 3, 512, 16383, test_neutral), &rgb);
     const expected = [_][3]u16{
         .{ 0, 2300, 60678 },    .{ 158, 4, 59243 },      .{ 2065, 1205, 59993 },
         .{ 0, 7796, 64113 },    .{ 1290, 10072, 65535 }, .{ 0, 776, 59725 },
@@ -800,17 +795,17 @@ test "invalid dimensions, overlapping storage and invalid samples leave output i
     var raw = [_]u16{ 512, 512, 512, 512 };
     var rgb: [4][3]u16 = @splat(@splat(1000));
     const original = rgb;
-    try testing.expectError(error.InvalidDimensions, demosaic(&raw, 1, 4, &rgb, test_neutral));
-    try testing.expectError(error.InvalidDimensions, demosaic(&raw, 0, 0, &rgb, test_neutral));
-    try testing.expectError(error.InvalidDimensions, demosaic(&raw, std.math.maxInt(usize), 2, &rgb, test_neutral));
-    try testing.expectError(error.InvalidDimensions, demosaic(&raw, 2, 2, rgb[0..3], test_neutral));
-    try testing.expectError(error.OverlappingBuffers, demosaic(std.mem.bytesAsSlice(u16, std.mem.asBytes(&rgb))[1..5], 2, 2, &rgb, test_neutral));
-    try testing.expectError(error.InvalidNeutral, demosaic(&raw, 2, 2, &rgb, .{ 0.5, 0.5, 1 }));
-    try testing.expectError(error.InvalidNeutral, demosaic(&raw, 2, 2, &rgb, .{ 0, 1, 1 }));
-    try testing.expectError(error.InvalidNeutral, demosaic(&raw, 2, 2, &rgb, .{ 0.0001, 1, 1 }));
+    try testing.expectError(error.InvalidDimensions, demosaic(.of(&raw, 1, 4, 512, 16383, test_neutral), &rgb));
+    try testing.expectError(error.InvalidDimensions, demosaic(.of(&raw, 0, 0, 512, 16383, test_neutral), &rgb));
+    try testing.expectError(error.InvalidDimensions, demosaic(.of(&raw, std.math.maxInt(usize), 2, 512, 16383, test_neutral), &rgb));
+    try testing.expectError(error.InvalidDimensions, demosaic(.of(&raw, 2, 2, 512, 16383, test_neutral), rgb[0..3]));
+    try testing.expectError(error.OverlappingBuffers, demosaic(.of(std.mem.bytesAsSlice(u16, std.mem.asBytes(&rgb))[1..5], 2, 2, 512, 16383, test_neutral), &rgb));
+    try testing.expectError(error.InvalidNeutral, demosaic(.of(&raw, 2, 2, 512, 16383, .{ 0.5, 0.5, 1 }), &rgb));
+    try testing.expectError(error.InvalidNeutral, demosaic(.of(&raw, 2, 2, 512, 16383, .{ 0, 1, 1 }), &rgb));
+    try testing.expectError(error.InvalidNeutral, demosaic(.of(&raw, 2, 2, 512, 16383, .{ 0.0001, 1, 1 }), &rgb));
     for ([_]u16{ 0, 16384 }) |bad| {
         raw[3] = bad;
-        try testing.expectError(error.InvalidSample, demosaic(&raw, 2, 2, &rgb, test_neutral));
+        try testing.expectError(error.InvalidSample, demosaic(.of(&raw, 2, 2, 512, 16383, test_neutral), &rgb));
     }
     try testing.expectEqual(original, rgb);
 }
@@ -821,9 +816,9 @@ test "out-of-range samples anywhere in an odd mosaic fail before interpolation" 
     const original = rgb;
     for (&raw) |*sample| {
         sample.* = 0;
-        try testing.expectError(error.InvalidSample, demosaic(&raw, 9, 9, &rgb, test_neutral));
+        try testing.expectError(error.InvalidSample, demosaic(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb));
         sample.* = 16384;
-        try testing.expectError(error.InvalidSample, rggb(&raw, 9, 9, &rgb, test_neutral, 512, 16383));
+        try testing.expectError(error.InvalidSample, rggb(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb));
         sample.* = 512;
     }
     try testing.expectEqual(original, rgb);
@@ -833,7 +828,7 @@ test "as-shot gains affect interpolation only at missing sites" {
     var raw: [11 * 8]u16 = undefined;
     for (&raw, 0..) |*v, i| v.* = @intCast(1 + ((i * 1237) % 16383));
     var rgb: [raw.len][3]u16 = undefined;
-    try demosaic(&raw, 11, 8, &rgb, test_neutral);
+    try demosaic(.of(&raw, 11, 8, 512, 16383, test_neutral), &rgb);
     for (rgb, 0..) |pixel, i| {
         const c = (i / 11) % 2 + (i % 11) % 2;
         try testing.expectEqual(scale(q3_levels, @as(i32, raw[i]) * 16), pixel[c]);
@@ -922,7 +917,7 @@ test "integer noise gate matches the original threshold for every RGB16 pair sum
 test "ZR 14-bit sites subtract 1008 and clamp under-black" {
     const raw = [_]u16{ 1007, 1008, 1009, 16383 };
     var rgb: [4][3]u16 = undefined;
-    try zr(&raw, 2, 2, &rgb, test_neutral);
+    try demosaic(.of(&raw, 2, 2, 1008, 16383, test_neutral), &rgb);
     try testing.expectEqual(0, rgb[0][0]);
     try testing.expectEqual(0, rgb[1][1]);
     try testing.expectEqual(4, rgb[2][1]);
@@ -945,20 +940,20 @@ test "green follows a smooth quadratic until a high-contrast step crosses it" {
 test "GR III uses the Ricoh black pedestal and DNG white" {
     const raw = [_]u16{ 64, 65, 8189, 16314 };
     var rgb: [4][3]u16 = undefined;
-    try rggb(&raw, 2, 2, &rgb, test_neutral, 64, 16314);
+    try rggb(.of(&raw, 2, 2, 64, 16314, test_neutral), &rgb);
     try testing.expectEqual(0, rgb[0][0]);
     try testing.expectEqual(4, rgb[1][1]);
     try testing.expectEqual(32768, rgb[2][1]);
     try testing.expectEqual(65535, rgb[3][2]);
-    try testing.expectError(error.InvalidSample, rggb(&.{ 64, 65, 8189, 16315 }, 2, 2, &rgb, test_neutral, 64, 16314));
+    try testing.expectError(error.InvalidSample, rggb(.of(&.{ 64, 65, 8189, 16315 }, 2, 2, 64, 16314, test_neutral), &rgb));
 }
 
 test "GR III scales missing colours against the same DNG levels as measured sites" {
     const raw = [_]u16{ 511, 1512, 1512, 15355 };
     var rgb: [4][3]u16 = undefined;
-    try rggb(&raw, 2, 2, &rgb, test_neutral, 512, 15355);
+    try rggb(.of(&raw, 2, 2, 512, 15355, test_neutral), &rgb);
     for (rgb) |pixel| try testing.expectEqual([3]u16{ 0, 4415, 65535 }, pixel);
-    try testing.expectError(error.InvalidSample, rggb(&.{ 511, 1512, 1512, 15356 }, 2, 2, &rgb, test_neutral, 512, 15355));
+    try testing.expectError(error.InvalidSample, rggb(.of(&.{ 511, 1512, 1512, 15356 }, 2, 2, 512, 15355, test_neutral), &rgb));
 }
 
 test "a narrow stripe with constant colour differences has no alternating tint along its length" {
@@ -982,7 +977,7 @@ fn checkStripe(comptime reconstruct: anytype) !void {
                 const channels = [3]u16{ green / 2 + 1200, green, green / 2 - 600 };
                 sample.* = @intCast(q3_levels.black + channels[(x & 1) + (y & 1)]);
             }
-            try reconstruct(&raw, size, size, &rgb, .{ 0.5, 1, 0.5 });
+            try reconstruct(.of(&raw, size, size, 512, 16383, .{ 0.5, 1, 0.5 }), &rgb);
             for (4..size - 4) |y| {
                 for (4..size - 4) |x| {
                     const i = y * size + x;
@@ -1015,13 +1010,13 @@ test "Q3 relative interpolation preserves RGGB measurements and transposes exact
         };
         transposed[(i % side) * side + i / side] = v.*;
     }
-    try q3(&raw, side, side, &rgb, test_neutral);
+    try q3(.of(&raw, side, side, 512, 16383, test_neutral), &rgb);
     const original = rgb;
     for ([_]bool{ false, true }) |colour| {
         for ([_]u16{ 0, 800, 1600, 3200, 8000 }) |iso| {
             const settings = Q3Noise{ .iso = iso, .colour = colour };
-            try q3Relative(&raw, side, side, &rgb, test_neutral, settings);
-            try q3Relative(&transposed, side, side, &rotated, test_neutral, settings);
+            try q3Relative(.of(&raw, side, side, 512, 16383, test_neutral), &rgb, settings);
+            try q3Relative(.of(&transposed, side, side, 512, 16383, test_neutral), &rotated, settings);
             var changed = false;
             for (rgb, 0..) |pixel, i| {
                 const c = (i / side) % 2 + (i % side) % 2;
@@ -1051,18 +1046,18 @@ test "Q3 flat competing axes and extrapolation tolerate a one-code change" {
     var rgb: [raw.len][3]u16 = undefined;
     raw[31] = 10512;
     raw[49] = 10512;
-    try q3(&raw, 9, 9, &rgb, test_neutral);
+    try q3(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb);
     const original = rgb[40][1];
     try testing.expectEqual(scale(q3_levels, 16 * (5500 + 512)), original);
     raw[41] += 1;
-    try q3(&raw, 9, 9, &rgb, test_neutral);
+    try q3(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb);
     try testing.expect(@abs(@as(i32, rgb[40][1]) - original) <= 5);
     raw[39] = 512;
     raw[41] = 514;
-    try q3(&raw, 9, 9, &rgb, test_neutral);
+    try q3(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb);
     const shadow = rgb[40][1];
     raw[41] += 1;
-    try q3(&raw, 9, 9, &rgb, test_neutral);
+    try q3(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb);
     try testing.expect(@abs(@as(i32, rgb[40][1]) - shadow) <= 5);
 
     for (&raw, 0..) |*code, i| {
@@ -1070,10 +1065,10 @@ test "Q3 flat competing axes and extrapolation tolerate a one-code change" {
         const y = i / 9;
         code.* = if ((x ^ y) & 1 == 0) 8512 else if (x == 5) 6512 else 4512;
     }
-    try q3(&raw, 9, 9, &rgb, test_neutral);
+    try q3(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb);
     const red = rgb[41][0];
     raw[41] += 1;
-    try q3(&raw, 9, 9, &rgb, test_neutral);
+    try q3(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb);
     try testing.expect(@abs(@as(i32, rgb[41][0]) - red) <= 16);
 }
 
@@ -1082,10 +1077,10 @@ test "Q3 avoids a green discontinuity at sensor white" {
     var rgb: [raw.len][3]u16 = undefined;
     for ([_]usize{ 22, 38, 42, 58 }) |i| raw[i] = 2512;
     raw[40] = 16382;
-    try q3(&raw, 9, 9, &rgb, test_neutral);
+    try q3(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb);
     const previous = rgb[40];
     raw[40] += 1;
-    try q3(&raw, 9, 9, &rgb, test_neutral);
+    try q3(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb);
     try testing.expectEqual(65535, rgb[40][0]);
     for (1..3) |c| try testing.expect(@abs(@as(i32, rgb[40][c]) - previous[c]) < 160);
 }
@@ -1095,10 +1090,10 @@ test "Q3 shadow fallback stays continuous as the measured colour approaches whit
     var rgb: [raw.len][3]u16 = undefined;
     for ([_]usize{ 22, 38, 42, 58 }) |i| raw[i] = 2512;
     raw[40] = 16135;
-    try q3(&raw, 9, 9, &rgb, test_neutral);
+    try q3(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb);
     const green = rgb[40][1];
     raw[40] += 1;
-    try q3(&raw, 9, 9, &rgb, test_neutral);
+    try q3(.of(&raw, 9, 9, 512, 16383, test_neutral), &rgb);
     try testing.expect(@abs(@as(i32, rgb[40][1]) - green) < 160);
 }
 
@@ -1114,8 +1109,8 @@ test "Q3 red curvature floor preserves measured samples, blue sites and stronger
     var changed: [raw.len][3]u16 = undefined;
     for ([_]f64{ 0.43, 0.50, 0.55 }) |red| {
         const neutral = [3]f64{ red, 1, 0.43 };
-        try q3Relative(&raw, side, side, &original, neutral, .{ .iso = 200 });
-        try q3Relative(&raw, side, side, &changed, neutral, .{ .iso = 200, .low_iso_colour = true });
+        try q3Relative(.of(&raw, side, side, 512, 16383, neutral), &original, .{ .iso = 200 });
+        try q3Relative(.of(&raw, side, side, 512, 16383, neutral), &changed, .{ .iso = 200, .low_iso_colour = true });
         if (red >= 0.5) {
             try std.testing.expectEqual(original, changed);
         } else {
@@ -1137,6 +1132,7 @@ test "Q3 direction diffusion agrees across strip and worker seams" {
     var expected: [raw.len][3]u16 = undefined;
     var actual: [raw.len][3]u16 = undefined;
     var frame = Frame{
+        .levels = q3_levels,
         .raw = &raw,
         .width = w,
         .height = h,
@@ -1190,17 +1186,17 @@ test "four saturated green neighbours keep green at white over a darker red site
     const centre = 4 * 8 + 4;
     raw[centre] = 58000;
     var out: [64][3]u16 = undefined;
-    try rggb(&raw, 8, 8, &out, @splat(1), 0, 65535);
+    try rggb(.of(&raw, 8, 8, 0, 65535, @splat(1)), &out);
     try std.testing.expectEqual(65535, out[centre][1]);
     raw[centre + 1] -= 1;
-    try rggb(&raw, 8, 8, &out, @splat(1), 0, 65535);
+    try rggb(.of(&raw, 8, 8, 0, 65535, @splat(1)), &out);
     try std.testing.expect(out[centre][1] < 65535);
 }
 
 test "full-scale Bayer neighbours preserve a white patch including the mirrored border" {
     const white: [64]u16 = @splat(65535);
     var out: [64][3]u16 = undefined;
-    try rggb(&white, 8, 8, &out, @splat(1), 0, 65535);
+    try rggb(.of(&white, 8, 8, 0, 65535, @splat(1)), &out);
     for (out) |rgb| try std.testing.expectEqual([3]u16{ 65535, 65535, 65535 }, rgb);
 }
 

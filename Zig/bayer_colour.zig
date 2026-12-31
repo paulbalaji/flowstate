@@ -143,7 +143,7 @@ fn fixture(kind: Picture, pixels: []Pixel) !void {
         const colour = point(kind, @as(i32, @intCast(x)) - 20, @as(i32, @intCast(y)) - 20);
         sample.* = colour[(x & 1) + (y & 1)] + 64;
     }
-    try @import("bayer.zig").gr3EdgeGreen(&raw, side, side, pixels, .{ 0.5, 1, 0.5 }, 64, 16314, true);
+    try @import("bayer.zig").gr3EdgeGreen(.of(&raw, side, side, 64, 16314, .{ 0.5, 1, 0.5 }), pixels, true);
 }
 
 fn brightness(p: Pixel) i32 {

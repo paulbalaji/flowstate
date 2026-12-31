@@ -246,8 +246,9 @@ pub const Five = struct {
         defer allocator.free(rgb);
         const bayer = @import("bayer.zig");
         if (shadows) |grid| try grid.capture(allocator, raw[cr2.crop_y * cr2.active_width + cr2.crop_x ..], cr2.active_width, cr2.width, cr2.height, self.black, self.white, self.rotation.sideways());
-        try bayer.rggb(raw[0..rgb.len], cr2.active_width, cr2.active_height, rgb, self.neutral, self.black, self.white);
-        bayer.restore(raw[0..rgb.len], rgb, cr2.active_width, @splat(self.black), self.white, null);
+        const mosaic = @import("mosaic.zig").Mosaic.of(raw[0..rgb.len], cr2.active_width, cr2.active_height, self.black, self.white, self.neutral);
+        try bayer.rggb(mosaic, rgb);
+        bayer.restore(mosaic, rgb, @splat(self.black), null);
         if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) self.noise = raw_noise.measure(raw[0..rgb.len], rgb, cr2.active_width, self.black, self.white);
         const out = try allocator.alloc([3]u16, cr2.width * cr2.height);
         @import("canon_frame.zig").crop(rgb, cr2.active_width, out, cr2.width, cr2.height, if (self.rotation.sideways()) 8 else 1);

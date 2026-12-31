@@ -3,6 +3,7 @@
 const std = @import("std");
 const noise = @import("cr2_noise.zig");
 const bayer = @import("bayer.zig");
+const Mosaic = @import("mosaic.zig").Mosaic;
 const Camera = [3]u16;
 const white = 16383;
 
@@ -114,8 +115,9 @@ pub fn develop(raw: []u16, stride: usize, left: usize, rgb: []Camera, neutral: [
 /// A second reconstruction can reuse those samples without decoding again.
 pub fn interpolate(active: []const u16, width: usize, height: usize, rgb: []Camera, neutral: [3]f64, black: [4]u16, relative: bool) !void {
     const common = try noise.commonBlack(black);
-    try bayer.canon5d4(common, relative, active, width, height, rgb, neutral);
-    bayer.restore(active, rgb, width, .{ black[0], black[1], black[3], black[2] }, white, null);
+    const mosaic = Mosaic.of(active, width, height, common, white, neutral);
+    try bayer.canon5d4(mosaic, rgb, relative);
+    bayer.restore(mosaic, rgb, .{ black[0], black[1], black[3], black[2] }, null);
 }
 
 test "masked RGBG averages ignore the guard columns and preserve both green planes" {
@@ -173,7 +175,7 @@ fn checkClipped(comptime common: comptime_int, comptime pos: usize, comptime cha
         var rows = native;
         var expected: [width * width]Camera = undefined;
         var actual: [width * width]Camera = undefined;
-        try bayer.canon5d4(common, relative, &aligned, width, width, &expected, neutral);
+        try bayer.canon5d4(.of(&aligned, width, width, common, white, neutral), &expected, relative);
         _ = try develop(&rows, stride, left, &actual, neutral, relative);
         try std.testing.expectEqual(@as(u16, white), rows[centre]);
         try std.testing.expectEqual(@as(u16, 65530), actual[centre][channel]);

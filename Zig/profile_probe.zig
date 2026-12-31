@@ -211,18 +211,30 @@ const bayer = @import("bayer.zig");
 // The caller verifies the native layout and every scaled photosite.
 // Keep LibRaw's exact measured values (truncated, not rounded) and fourth slot.
 export fn sg_zr_directional(raw: [*]const u16, dst: [*][4]u16, neutral: *const [3]f64) bool {
-    return fillDirectional(.{bayer.zr}, raw[0 .. 6064 * 4040], 6064, dst, neutral.*);
+    return fillDirectional(.{zrProbe}, raw[0 .. 6064 * 4040], 6064, dst, neutral.*);
 }
 
 // The two estimates err in different directions on fine textures.
 // Average in camera codes before orientation, warp, shading or tone.
 export fn sg_zr_relative(raw: [*]const u16, dst: [*][4]u16, neutral: *const [3]f64) bool {
-    return fillDirectional(.{ bayer.zr, bayer.zrRelative }, raw[0 .. 6064 * 4040], 6064, dst, neutral.*);
+    return fillDirectional(.{ zrProbe, zrRelativeProbe }, raw[0 .. 6064 * 4040], 6064, dst, neutral.*);
 }
 
 // The standalone LibRaw comparator admits only the original 64/16314 layout.
 fn gr3Probe(raw: []const u16, width: usize, height: usize, out: [][3]u16, neutral: RGB) !void {
-    return bayer.rggb(raw, width, height, out, neutral, 64, 16314);
+    return bayer.rggb(.of(raw, width, height, 64, 16314, neutral), out);
+}
+
+fn zrProbe(raw: []const u16, width: usize, height: usize, out: [][3]u16, neutral: RGB) !void {
+    return bayer.demosaic(.of(raw, width, height, 1008, 16383, neutral), out);
+}
+
+fn zrRelativeProbe(raw: []const u16, width: usize, height: usize, out: [][3]u16, neutral: RGB) !void {
+    return bayer.relativeWithDirections(.of(raw, width, height, 1008, 16383, neutral), out, .local);
+}
+
+fn demosaicProbe(raw: []const u16, width: usize, height: usize, out: [][3]u16, neutral: RGB) !void {
+    return bayer.demosaic(.of(raw, width, height, 512, 16383, neutral), out);
 }
 
 // The Ricoh active area starts inside a padded row. Bound over-white codes
@@ -259,7 +271,7 @@ fn arw2Directional(raw: []const u16, stride: usize, width: usize, dst: [*][4]u16
         const row = raw[y * stride ..][0..width];
         for (active[y * width ..][0..width], row) |*out, sample| out.* = @min(sample, 16383);
     }
-    return fillDirectional(.{bayer.demosaic}, active, width, dst, neutral);
+    return fillDirectional(.{demosaicProbe}, active, width, dst, neutral);
 }
 
 test "ARW2 skips padding, clips over-white codes only for interpolation and rejects active zeros" {
@@ -269,7 +281,7 @@ test "ARW2 skips padding, clips over-white codes only for interpolation and reje
     var dst: [4][4]u16 = @splat(.{ 1, 2, 3, 4 });
     var control = dst;
     try std.testing.expect(arw2Directional(&raw, 3, 2, &dst, neutral));
-    try std.testing.expect(fillDirectional(.{bayer.demosaic}, &.{ 16383, 1000, 2000, 16383 }, 2, &control, neutral));
+    try std.testing.expect(fillDirectional(.{demosaicProbe}, &.{ 16383, 1000, 2000, 16383 }, 2, &control, neutral));
     try std.testing.expectEqual(original, raw);
     try std.testing.expectEqual(control, dst);
     for (dst, [_]usize{ 0, 1, 1, 2 }) |pixel, c| {
@@ -309,10 +321,10 @@ test "ZR averages only missing sites, rounds half up and preserves LibRaw slots"
     const neutral = RGB{ 0.55, 1, 0.72 };
     var a: [raw.len][3]u16 = undefined;
     var b: [raw.len][3]u16 = undefined;
-    try bayer.zr(&raw, 12, 8, &a, neutral);
-    try bayer.zrRelative(&raw, 12, 8, &b, neutral);
+    try zrProbe(&raw, 12, 8, &a, neutral);
+    try zrRelativeProbe(&raw, 12, 8, &b, neutral);
     var dst: [raw.len][4]u16 = @splat(.{ 1, 2, 3, 4 });
-    try std.testing.expect(fillDirectional(.{ bayer.zr, bayer.zrRelative }, &raw, 12, &dst, neutral));
+    try std.testing.expect(fillDirectional(.{ zrProbe, zrRelativeProbe }, &raw, 12, &dst, neutral));
     var different = false;
     for (dst, 0..) |out, i| {
         const measured = (i & 1) + ((i / 12) & 1);

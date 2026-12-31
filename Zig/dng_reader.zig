@@ -1130,7 +1130,7 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64) ![]Camera {
         }
         try mosaicCorrections(raw, 51009, g, red, active);
         reflect(u16, active, g.w, red);
-        try @import("bayer.zig").rggb(active, g.w, g.h, camera, neutral, 0, 65535);
+        try @import("bayer.zig").rggb(.of(active, g.w, g.h, 0, 65535, neutral), camera);
     }
     reflect(Camera, camera, g.w, red);
     return crop(raw, g, camera);
@@ -1270,7 +1270,7 @@ test "Bayer phase preserves each measured colour through reflection" {
         for (&samples, 0..) |*v, i| v.* = rgb[pattern[(i / 8 % 2) * 2 + i % 2]];
         var pixels: [48]Camera = undefined;
         reflect(u16, &samples, 8, red);
-        try @import("bayer.zig").rggb(&samples, 8, 6, &pixels, .{ 0.5, 1, 0.7 }, 0, 65535);
+        try @import("bayer.zig").rggb(.of(&samples, 8, 6, 0, 65535, .{ 0.5, 1, 0.7 }), &pixels);
         reflect(Camera, &pixels, 8, red);
         for (pixels, 0..) |pixel, i| {
             const c = pattern[(i / 8 % 2) * 2 + i % 2];

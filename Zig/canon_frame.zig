@@ -184,7 +184,7 @@ pub fn general(allocator: std.mem.Allocator, input: cr2.General, neutral: [3]f64
     }
     const rgb = if (pixels.len == active.len) pixels else try allocator.alloc(Camera, active.len);
     defer if (rgb.ptr != pixels.ptr) allocator.free(rgb);
-    try @import("bayer.zig").rggb(active, w, h, rgb, neutral, black, white);
+    try @import("bayer.zig").rggb(.of(active, w, h, black, white, neutral), rgb);
     if (rgb.ptr != pixels.ptr) {
         for (0..input.h) |y| @memcpy(pixels[y * input.w ..][0..input.w], rgb[(dy + y) * w + dx ..][0..input.w]);
     }

@@ -179,10 +179,11 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
                 settings.low_iso_colour = settings.iso >= 100 and settings.iso <= 500;
             }
         }
+        const sensor = @import("mosaic.zig").Mosaic.of(raw, width, height, 512, 16383, neutral);
         if (relative)
-            try bayer.q3Relative(raw, width, height, frame, neutral, settings)
+            try bayer.q3Relative(sensor, frame, settings)
         else
-            try bayer.demosaic(raw, width, height, frame, neutral);
+            try bayer.demosaic(sensor, frame);
         if (model) |m| if (m.*) |*sample| raw_noise.measureLift(sample, raw, frame, width, 512, 16383);
     }
     if (!rotated) return frame;

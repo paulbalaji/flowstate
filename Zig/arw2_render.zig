@@ -3,6 +3,7 @@ const std = @import("std");
 const arw = @import("arw2_input.zig");
 const compressed = @import("arw2_decode.zig");
 const bayer = @import("bayer.zig");
+const Mosaic = @import("mosaic.zig").Mosaic;
 const output = @import("camera_export.zig");
 
 const Camera = [3]u16;
@@ -23,9 +24,9 @@ fn compact(raw: []u16, pitch: usize, w: usize, white: u16) ![]u16 {
 
 fn reconstruct(raw: []u16, pitch: usize, w: usize, pixels: []Camera, neutral: [3]f64, black: u16, white: u16, relative: bool) !void {
     const active = try compact(raw, pitch, w, white);
-    const h = active.len / w;
-    try bayer.sony(active, w, h, pixels, neutral, black, white, relative);
-    bayer.restore(active, pixels, w, @splat(black), white, null);
+    const mosaic = Mosaic.of(active, w, active.len / w, black, white, neutral);
+    try bayer.sony(mosaic, pixels, relative);
+    bayer.restore(mosaic, pixels, @splat(black), null);
 }
 
 pub const Mode = enum { directional, relative, signed, colour };
@@ -139,7 +140,7 @@ test "ARW2 preserves measured RGGB codes, clips neighbours and skips padding" {
     try reconstruct(&raw, 5, 4, &pixels, neutral, 512, arw.white, false);
     var expected: [8]Camera = undefined;
     const active = [_]u16{ 496, 512, 516, 16383, 16383, 1024, 2000, 8196 };
-    try bayer.demosaic(&active, 4, 2, &expected, neutral);
+    try bayer.demosaic(.of(&active, 4, 2, 512, 16383, neutral), &expected);
     for (&expected, [_]usize{ 0, 1, 0, 1, 1, 2, 1, 2 }, [_]u16{ 0, 0, 16, 65535, 65535, 2114, 6144, 31729 }) |*pixel, c, v| pixel[c] = v;
     try std.testing.expectEqual(expected, pixels);
 }

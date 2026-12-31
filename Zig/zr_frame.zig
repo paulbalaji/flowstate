@@ -70,11 +70,12 @@ pub fn decode(area: Area, payload: []const u8, compression: []const u8, raw: []u
 }
 
 fn reconstruct(allocator: std.mem.Allocator, raw: []const u16, w: usize, pixels: []Camera, neutral: [3]f64, directions: DirectionMode) !void {
-    try bayer.zr(raw, w, raw.len / w, pixels, neutral);
+    const mosaic = @import("mosaic.zig").Mosaic.of(raw, w, raw.len / w, 1008, 16383, neutral);
+    try bayer.demosaic(mosaic, pixels);
     const relative = try allocator.alloc(Camera, raw.len);
     defer allocator.free(relative);
-    try bayer.zrRelativeWithDirections(raw, w, raw.len / w, relative, neutral, directions);
-    bayer.restore(raw, pixels, w, @splat(1008), 16383, relative);
+    try bayer.relativeWithDirections(mosaic, relative, directions);
+    bayer.restore(mosaic, pixels, @splat(1008), relative);
 }
 
 pub fn cameraFrame(allocator: std.mem.Allocator, area: Area, payload: []const u8, compression: []const u8, neutral: [3]f64, directions: DirectionMode, noise: ?*?@import("raw_noise.zig").Model, iso: u32) ![]Camera {
@@ -153,8 +154,9 @@ test "ZR paired reconstruction truncates only measured sites and rounds missing 
     try std.testing.expectEqual(65535, pixels[13][2]);
     var a: [raw.len]Camera = undefined;
     var b: [raw.len]Camera = undefined;
-    try bayer.zr(&raw, 12, 8, &a, neutral);
-    try bayer.zrRelative(&raw, 12, 8, &b, neutral);
+    const mosaic = @import("mosaic.zig").Mosaic.of(&raw, 12, 8, 1008, 16383, neutral);
+    try bayer.demosaic(mosaic, &a);
+    try bayer.relativeWithDirections(mosaic, &b, .local);
     var odd = false;
     for (pixels, a, b, 0..) |pixel, first, second, i| {
         for (0..3) |c| {

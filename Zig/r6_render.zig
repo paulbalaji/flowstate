@@ -66,7 +66,7 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibratio
     const rgb = try allocator.alloc(Pixel, active.len);
     errdefer allocator.free(rgb);
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
-    try @import("bayer.zig").r6(levels.black, levels.white, active, w, h, rgb, cal.neutral);
+    try @import("bayer.zig").r6(.of(active, w, h, levels.black, levels.white, cal.neutral), rgb);
     const noise = @import("raw_noise.zig");
     if (cal.noise == null and levels.iso >= noise.minimum_measured_iso) cal.noise = noise.measure(active, rgb, w, levels.black, levels.white);
     return rgb;
@@ -145,7 +145,7 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
     const rgb = if (g.corrected) try allocator.alloc(Pixel, active.len) else pixels;
     defer if (g.corrected) allocator.free(rgb);
-    try @import("bayer.zig").rggb(active, w, h, rgb, file.cal.neutral, levels.black, levels.white);
+    try @import("bayer.zig").rggb(.of(active, w, h, levels.black, levels.white, file.cal.neutral), rgb);
     const noise = @import("raw_noise.zig");
     if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = noise.measure(active, rgb, w, levels.black, levels.white);
     if (!g.corrected) return;
