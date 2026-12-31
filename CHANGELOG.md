@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The export report shows how many photos were exported, skipped and failed side by side, with one small mark per photo while they all fit. File names come before the reason, except in long lists.
 - When an import, **Copy** or export has finished, its numbers stand out in the status line.
 - A view without photos says how many it looked through, such as **0 of 12 photos are rejected** or **0 of 12 photos match “harbour”**, and names the filters.
+- The first window shows the flowstate mark and name above **New Project…**.
 
 ## [0.15.0] - 2026-12-31
 
