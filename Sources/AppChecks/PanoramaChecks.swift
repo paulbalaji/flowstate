@@ -410,26 +410,29 @@ enum PanoramaRun: String {
         }
         try clean("Stop at read \(read + 1)")
     }
-    // Any moment, also while pixels are written.
+    // At 24 moments, also while pixels are written.
     let shots = Panorama.shots(lib.photos), folder = shoot.folder
-    let outcomes = try shoot.finished("Stopped merges did not end") { [lib] in
+    let merges = try shoot.finished("Stopped merges did not end") { [lib] in
         let panorama = try await lib.viewer.panorama(lib.viewer.sketch(shots))
-        let start = ContinuousClock.now
-        try FileManager.default.removeItem(at: await lib.viewer.merge(panorama, avoiding: []))
-        let whole = start.duration(to: .now)
-        var stopped = 0
-        for step in 0..<24 {
-            let merge = Task { try await lib.viewer.merge(panorama, avoiding: []) }
-            try await Task.sleep(for: whole * step / 24)
+        // Longer than a merge takes. The first one that ends by itself says how long that is.
+        var whole = Duration.seconds(10), stopped = 0, merges = 0
+        while stopped < 24 {
+            let start = ContinuousClock.now, moment = whole * stopped / 24
+            let merge = Task { (try await lib.viewer.merge(panorama, avoiding: []), start.duration(to: .now)) }
+            try await Task.sleep(for: moment)
             merge.cancel()
-            do { try FileManager.default.removeItem(at: await merge.value) } catch is CancellationError { stopped += 1 }
+            merges += 1
+            do {
+                let (file, time) = try await merge.value
+                try FileManager.default.removeItem(at: file)
+                whole = min(whole * 23 / 24, time)
+            } catch is CancellationError { stopped += 1 }
             let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !raws.contains($0) }
-            guard left.isEmpty else { throw Failure("Stop after \(whole * step / 24) of \(whole) left \(left)") }
+            guard left.isEmpty else { throw Failure("Stop after \(moment) of \(whole) left \(left)") }
         }
-        return stopped
+        return merges
     }
-    guard outcomes > 12 else { throw Failure("Only \(outcomes) of 24 merges stopped") }
-    menuStep("Stopped \(outcomes) of 24 merges")
+    menuStep("Stopped 24 of \(merges) merges")
 
     // Work in another app disturbs neither the preview nor the merge.
     try shoot.menu("Merge to Panorama…")
