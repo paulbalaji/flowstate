@@ -83,7 +83,7 @@ pub fn cameraFrame(allocator: std.mem.Allocator, area: Area, payload: []const u8
     const raw = try allocator.alloc(u16, area.w * area.h);
     defer allocator.free(raw);
     try decode(area, payload, compression, raw);
-    const mosaic = Mosaic.init(raw, area.w, area.h, 1008, 16383, neutral, found);
+    const mosaic = try Mosaic.init(allocator, raw, area.w, area.h, 1008, 16383, neutral, found);
     const pixels = try fromMosaic(allocator, mosaic, directions);
     if (noise) |model| {
         const n = @import("raw_noise.zig");

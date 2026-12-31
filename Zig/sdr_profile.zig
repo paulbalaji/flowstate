@@ -364,7 +364,8 @@ pub const Render = struct {
                     rgb[1] += red;
                     rgb[2] -= red;
                 }
-                recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
+                // Rebuilt highlights have the colour that clipping took.
+                if (self.codes.headroom() == 1) recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
                     .dng => |d| d.weight,
                     else => 0,
                 });

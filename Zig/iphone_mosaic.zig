@@ -49,7 +49,7 @@ pub const Input = struct {
         }
         var white = self.neutral;
         if (self.bggr) std.mem.swap(f64, &white[0], &white[2]);
-        const mosaic = @import("mosaic.zig").Mosaic.init(raw[0..camera.len], self.width, self.height, 0, 65535, white, found);
+        const mosaic = try @import("mosaic.zig").Mosaic.init(allocator, raw[0..camera.len], self.width, self.height, 0, 65535, white, found);
         try @import("bayer.zig").rggb(mosaic, camera);
         if (self.bggr) for (camera) |*pixel| {
             std.mem.swap(Sample, &pixel[0], &pixel[2]);

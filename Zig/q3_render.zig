@@ -179,7 +179,7 @@ fn decodeFrame(allocator: std.mem.Allocator, data: []const u8, rotated: bool, ne
                 settings.low_iso_colour = settings.iso >= 100 and settings.iso <= 500;
             }
         }
-        const sensor = @import("mosaic.zig").Mosaic.init(raw, width, height, 512, 16383, neutral, shadows);
+        const sensor = try @import("mosaic.zig").Mosaic.init(allocator, raw, width, height, 512, 16383, neutral, shadows);
         if (relative)
             try bayer.q3Relative(sensor, frame, settings)
         else

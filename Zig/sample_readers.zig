@@ -460,6 +460,42 @@ test "the picker, the profile and the preview open the frame" {
     for (plain, bent) |a, b| for (a, b) |x, y| try t.expectApproxEqAbs(x, y, 5e-4);
 }
 
+test "rebuilt highlights keep their colour where cut off ones fade to grey" {
+    const w = 64;
+    const h = 48;
+    // A warm lamp at twice sensor white and white paper beside it.
+    const lamp = @Vector(3, u32){ 78642, 131070, 57344 };
+    const paper = @Vector(3, u32){ 52428, 104856, 65535 };
+    for ([_]Scale{ .{}, .rebuilt }) |scale| {
+        const samples = try allocator.alloc(Camera, w * h);
+        defer allocator.free(samples);
+        for (samples, 0..) |*p, i| p.* = scale.closeRgb(@min(if (i % w < w / 2) lamp else paper, @as(@Vector(3, u32), @splat(scale.limit()))));
+        const frame = raw.Prepared{
+            .model = .{ .a7iv = .compressed },
+            .camera_profile = measured.a7iv,
+            .colour = .{ .storage = samples, .scale = scale },
+            .width = w,
+            .height = h,
+            .neutral = neutral,
+            .baseline = 0,
+            .input = .{ .built_in = true },
+        };
+        const picture = try allocator.alloc(sdr.Linear, w * h);
+        defer allocator.free(picture);
+        const settings = raw.Settings{ .exposure_ev = -1.5 };
+        for (0..if (metal and gpu.sg_metal_available()) 2 else 1) |i| {
+            if (i == 0) {
+                try t.expectEqual(0, raw.sg_raw_profile_linear(&frame, 1, picture.ptr, 3 * w * h, &settings));
+            } else try gpu.profileNative(&frame, settings, picture);
+            const a = picture[h / 2 * w + 8];
+            const b = picture[h / 2 * w + w - 8];
+            const colour = 1 - @min(a[0], a[1], a[2]) / @max(a[0], a[1], a[2]);
+            if (scale.headroom() == 1) try t.expect(colour < 0.01) else try t.expect(colour > 0.1);
+            try t.expectApproxEqAbs(1, @min(b[0], b[1], b[2]) / @max(b[0], b[1], b[2]), 0.01);
+        }
+    }
+}
+
 test "a saved preview keeps light above white and its scale" {
     const file = @import("raw_preview_file.zig");
     const averages = try allocator.alloc(sdr.Linear, 2048 * 2);

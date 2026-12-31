@@ -509,7 +509,7 @@ pub fn generalFrame(allocator: std.mem.Allocator, input: Metadata, noise: *?@imp
     if (reflect) for (0..area.h) |y| std.mem.reverse(u16, raw[y * area.w ..][0..area.w]);
     var neutral = input.neutral;
     if (bggr) std.mem.swap(f64, &neutral[0], &neutral[2]);
-    const mosaic = Mosaic.init(raw, area.w, area.h, input.black, white, neutral, found);
+    const mosaic = try Mosaic.init(allocator, raw, area.w, area.h, input.black, white, neutral, if (input.estimated_white) null else found);
     try @import("bayer.zig").rggb(mosaic, full);
     noise.* = if (iso >= n.minimum_measured_iso) n.measure(mosaic, full) else n.estimate(mosaic);
     if (reflect) for (0..area.h) |y| std.mem.reverse(Camera, full[y * area.w ..][0..area.w]);
