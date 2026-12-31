@@ -1,5 +1,6 @@
 comptime {
     _ = @import("portable.zig");
+    _ = @import("focus_area.zig");
     _ = @import("project.zig");
     _ = @import("classic.zig");
     _ = @import("model.zig");

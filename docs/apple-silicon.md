@@ -435,7 +435,7 @@ The R6 Mark III reads independent full-size C-RAW bands in parallel. The 5D Mark
 
 ### Adding photos and drawing Grid
 
-Copy checks each file on every chosen drive before opening a shot. A RAW, its selected JPEG and any XMP wait for each other. While the card reader continues, the next reader takes the verified copies in selection order. A folder review still publishes its selection together for Undo.
+Copy checks each file on every chosen drive before opening a shot. A RAW, its selected JPEG and any XMP wait for each other. While the card reader continues, the next reader takes the verified copies in selection order. The report uses the same per-file results, so a later drive failure cannot undo an admission. On retry, check each selected format against the project on either drive before adding it. A folder review still publishes its selection together for Undo.
 Copy opens the first two photos one at a time so multiple reads cannot race the first edit. From 24 GiB, up to four verified RAWs and accompanying JPEGs can then open together on the internal drive. Each reserves room for 64 MP plus the file, or more if a JPEG header says it is larger. Publish in order before reusing a reader.
 From 16 to under 24 GiB, open a pair at a time while the canvas is idle. Check for a held drag in any window and wait a second after release or a canvas draw. If editing starts, the second reader yields before its next expensive step. Reopen that file in order on the single reader. Below 16 GiB always open one at a time.
 After publication Copy can keep the first selected RAW reduction in memory for Develop until the final photo takes its place. Reuse it only with the same file stamp, digest, rendering version, decoder and Colour Noise settings. Skip full-size Loupe frames and coarse timestamps. Memory pressure clears the handoff.
@@ -445,7 +445,7 @@ External and removable drives keep one reader. Add opens a file on another devic
 Read the original capture time with the file stamp before making a row editable. The first saved rating then has the evidence Locate needs even if Add stops before verification. A changed stamp or unreadable header supplies no evidence.
 Check the first original while reading the next three dates. Once the four readers have work, publish dates in groups of 32 to limit Grid updates. Request the first camera thumbnail alongside its date. Grid can reuse the picture already shown in Import if the path and stamp match. A pending edit still needs the verified original.
 In capture order, keep new identities at the end until another sort or a change of scope. Check with earlier captures arriving later and rate the next photo with the keyboard.
-For JPEGs in Grid, request the main scan at one eighth size and read its pixels before checking its status. This lets ImageIO check several files at once. An embedded thumbnail can survive a truncated scan.
+For JPEGs in Grid, request the main scan at one eighth size and read its pixels before checking its status. This lets ImageIO check several files at once. An embedded thumbnail can survive a truncated scan. If the reduced scan or thumbnail is unavailable, decode the original as for Develop. A valid lossless JPEG can have no lazy pixel data.
 Keep ImageIO's thumbnail choice because a smaller embedded JPEG can be a mask.
 
 Loupe and the editable RAW preview share one decode after Add. The preview stores the reduced camera frame before repairs, checked against the original and its timestamps.
@@ -492,6 +492,9 @@ At Fit, neighbouring pixels can share sensor samples. Restore Colour Noise in ba
 At 100%, read the visible area and its filter margin at the original stride. Check against the whole filtered photo across rotations, including partial cells and signed shadows.
 After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoom joins that read. Moving on cancels it without blocking the next canvas. Low Power Mode and serious thermal pressure skip it.
 Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
+For a straightened photo, only the corners determine the bounds of an affine section.
+Distortion and perspective still check every sample. Prepare the slider taps in independent
+rows and compare adjacent sections with the full export, including at the photo edges.
 When wider filters allow, run Texture on just the section with a 21 px margin.
 
 Keep up to one quarter of a developed picture, including gradients, at 16 GiB, or a whole frame from 24 GiB when a filter already needed it.
@@ -538,6 +541,14 @@ When a batch has two workers, take turns rendering independent RAWs so both full
 
 Metal writes ProPhoto16 directly into page-aligned output. Keep bands to 512 rows to limit uninterrupted work between cancellation checks.
 Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.
+
+Only the JPEG encoder's conversion of weighted coefficients to signed 16-bit integers skips the range check.
+The 8 × 8 input holds centred colour samples. Its norm is at most 1,024, and the normalised transform
+and quantisation cannot increase it. Keep the check in tests and check odd widths and final blocks.
+
+For a limited JPEG, count the bits for all Huffman symbols and their values before writing the scan.
+Include the headers, metadata, restarts and end marker. Padding and stuffed bytes can only add space.
+Skip a quality only if this minimum already exceeds the limit. Check the actual length before keeping it.
 
 Metal reads Develop’s ProPhoto16 pages directly. JPEG uses sRGB on white at every quality. TIFF keeps transparency and 16 bits in sRGB and Display P3. ProPhoto RGB goes straight to the writer. Find Original reads the same pixels as the encoder. ImageIO writes TIFF directly into the buffer used to save the file. A data consumer made it hold another whole TIFF.
 Check both conversions against the D50 profile matrices and transfer curves in double precision before encoding. Include translucent pixels and colours outside the destination gamut.

@@ -2,6 +2,85 @@ import Foundation
 import Grain
 
 extension Checks {
+    // Stop after saving just one member of a verified pair. A newly
+    // opened project must finish the shot in the same folder.
+    private static func stoppedPair(_ root: URL, engine: Imaging) async throws {
+        let manager = FileManager.default
+        let card = root.appending(path: "Card"), first = root.appending(path: "First"), second = root.appending(path: "Second")
+        let third = root.appending(path: "Third")
+        for folder in [card, first, second, third] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let raw = card.appending(path: "shot.dng"), jpeg = card.appending(path: "shot.jpg")
+        try syntheticDNG(model: "Synthetic", at: raw)
+        try fixture(at: jpeg, stripes: true)
+        try Data([1]).write(to: card.appending(path: "shot.xmp"))
+        func run(_ project: URL, _ a: URL, _ b: URL?, stop: Bool = false) async throws -> [URL] {
+            let db = try Project.fixture(at: project)
+            let saved = try db.load()
+            let batch = try await ImportBatch(engine: engine, destination: a, photographer: "", library: saved)
+            var backup: ImportBatch?
+            if let b { backup = try await ImportBatch(engine: engine, destination: b, photographer: "", library: saved) }
+            let plan = try await CardImport.$testDrives.withValue([card, first, second, third]) {
+                try await batch.plan([raw, jpeg], second: backup)
+            }
+            var progress = ImportBatch.Plan.Progress(plan), failures = plan.failures
+            for file in plan.items {
+                let result = try await batch.copy(file, second: backup)
+                failures += result.failures
+                progress.finish(file, original: result.item, failed: !result.failures.isEmpty)
+            }
+            guard failures.isEmpty else {
+                throw Failure("Unexpected pair report: " + failures.joined())
+            }
+            for item in progress.ready {
+                guard let photo = try await batch.open(item, publish: { _ in true }) else { throw Failure("Could not open the pair") }
+                try db.admit(photo)
+                if stop { break }
+            }
+            var changed = await batch.recheck()
+            if let backup { changed += await backup.recheck() }
+            guard changed.isEmpty else { throw Failure("The saved pair no longer matches its receipts") }
+            return try db.load().map(\.url)
+        }
+        let original = first.appending(path: "shot.dng"), pair = [original, first.appending(path: "shot.jpg")]
+        let thirdRaw = third.appending(path: "shot.dng"), prior = root.appending(path: "Prior")
+        try manager.copyItem(at: raw, to: thirdRaw)
+        try Project.fixture(at: prior).admit(try await engine.ingest(thirdRaw))
+        try expect(try await run(prior, first, second) == [thirdRaw, pair[1]], "a RAW elsewhere does not block a new JPEG")
+
+        let project = root.appending(path: "Stopped")
+        try expect(try await run(project, first, second, stop: true) == [original], "Stop saved only the RAW")
+        for (a, b) in [(second, first), (first, second), (second, nil)] {
+            try expect(try await run(project, a, b) == pair, "retry in either order keeps the stopped pair together")
+        }
+        let backup = root.appending(path: "Backup")
+        _ = try await run(backup, first, second, stop: true)
+        try expect(try await run(backup, second, nil) == pair, "choosing the backup alone finishes the original pair")
+
+        let retry = root.appending(path: "Offline"), away = root.appending(path: "Away")
+        let separate = [original, second.appending(path: "shot.jpg")]
+        _ = try await run(retry, first, second, stop: true)
+        try manager.moveItem(at: first, to: away)
+        try expect(try await run(retry, second, nil) == separate, "a missing folder cannot block a healthy JPEG")
+        try manager.moveItem(at: away, to: first)
+
+        let restore = root.appending(path: "Restore"), xmp = first.appending(path: "shot.xmp")
+        _ = try await run(restore, first, second, stop: true)
+        try manager.removeItem(at: xmp)
+        try manager.removeItem(at: pair[1])
+        try expect(try await run(restore, second, first) == pair && Data(contentsOf: xmp) == Data([1]),
+                   "the second destination can restore the missing JPEG and XMP beside the RAW")
+
+        let changed = root.appending(path: "Changed")
+        _ = try await run(changed, first, second, stop: true)
+        let edited = try Data(contentsOf: jpeg) + Data([7])
+        try edited.write(to: pair[1])
+        for (a, b) in [(second, first), (first, second), (second, nil), (first, nil)] {
+            try expect(try await run(changed, a, b) == separate && Data(contentsOf: pair[1]) == edited
+                       && Data(contentsOf: first.appending(path: "shot-2.jpg")) == Data(contentsOf: jpeg),
+                       "a changed copy is preserved and the card JPEG still enters the project")
+        }
+    }
+
     static func cardChecks() async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
@@ -43,6 +122,7 @@ extension Checks {
         let alex = try CardImport.prepare(in: shoot, photographer: "Alex", cards: [cardA])
         let sam = try CardImport.prepare(in: shoot, photographer: "Sam", cards: [cardB])
         let engine = Imaging(previews: try Project.fixture(at: root.appending(path: "Library")).previews)
+        try await stoppedPair(root.appending(path: "Pair"), engine: engine)
         try await copyChecks(root, engine: engine, jpeg: bytesA)
         let one = try await ImportBatch(engine: engine, destination: alex, photographer: "Alex", library: [])
         guard let photo = try await one.add(a) else { throw Failure("First card skipped.") }
@@ -94,13 +174,17 @@ extension Checks {
         let copying = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: [])
         let order = try await copying.plan([a, next])
         try expect(order.items.map(\.url) == [a, xmp, next], "an XMP file is copied right after its photo")
-        var done = Set<URL>(), steps = [order.missing(done).photos]
+        var progress = ImportBatch.Plan.Progress(order)
         for item in order.items {
-            guard try await copying.copy(item, second: nil).failures.isEmpty else { throw Failure("Copy failed") }
-            done.insert(item.url)
-            steps.append(order.missing(done).photos)
+            let result = try await copying.copy(item, second: nil)
+            guard result.failures.isEmpty else { throw Failure("Copy failed") }
+            progress.finish(item, original: result.item, failed: false)
+            if item.url == a {
+                try expect(progress.ready.isEmpty && progress.waiting.map(\.source) == [a] && progress.missing.map(\.url) == [xmp, next],
+                           "Stop before the XMP names the checked photo separately")
+            }
         }
-        try expect(steps == [2, 2, 1, 0], "a photo without its XMP file counts as not copied")
+        try expect(progress.ready.map(\.source) == [a, next] && progress.missing.isEmpty, "complete shots open in order")
         try manager.removeItem(at: next)
 
         // DROP 1 has the photo and its XMP file. The card comes back for DROP 2, with a second copy.
@@ -117,17 +201,16 @@ extension Checks {
             var backup: ImportBatch?
             if let second { backup = try await ImportBatch(engine: engine, destination: second, photographer: "", library: [earlier]) }
             let plan = try await CardImport.$testDrives.withValue([main, spare]) { try await primary.plan([a], second: backup, wanted: wanted) }
-            var failures = plan.failures, opened = 0, done = Set<URL>()
+            var failures = plan.failures, progress = ImportBatch.Plan.Progress(plan)
             for item in plan.items {
                 let result = try await primary.copy(item, second: backup)
                 failures += result.failures
-                if result.failures.isEmpty { done.insert(item.url) }
-                if result.item != nil, !item.sidecar { opened += 1 }
+                progress.finish(item, original: result.item, failed: !result.failures.isEmpty)
             }
             failures += await primary.recheck().map(\.path)
             if let backup { failures += await backup.recheck().map(\.path) }
-            guard plan.missing(done).photos == (failures.isEmpty ? 0 : 1) else { throw Failure("Wrong count of missing photos") }
-            return (failures, opened)
+            guard progress.missing.isEmpty == failures.isEmpty else { throw Failure("Wrong count of missing photos") }
+            return (failures, progress.ready.count)
         }
         func names(_ folder: URL) throws -> [String] { try manager.contentsOfDirectory(atPath: folder.path).sorted() }
         let family = ["IMG_1001.XMP", "IMG_1001.jpg"]
@@ -171,6 +254,18 @@ extension Checks {
         let spare2 = try made(spare.appending(path: "DROP 2"))
         let gap = try await again(to: drop2, second: spare2)
         try expect(try gap == ([], 0) && names(drop2).isEmpty && names(spare2) == family, "a missing second copy is added without a new first copy")
+        let reversedCopy = try await again(to: spare2, second: drop1)
+        try expect(try reversedCopy == ([], 0) && names(spare2) == family && names(drop1) == family,
+                   "swapping the drives cannot add a backup beside its original")
+        let alone = try await again(to: spare2, second: nil)
+        try expect(alone == ([], 0), "choosing the backup alone does not add another entry")
+        try manager.moveItem(at: original, to: away)
+        let offlineOriginal = try await again(to: spare2, second: nil)
+        try expect(offlineOriginal == ([], 0), "an offline original still owns its entry")
+        let restoring = try await again(to: spare2, second: drop1)
+        try expect(try restoring == ([], 0) && Data(contentsOf: original) == bytesA,
+                   "restoring the original on the second drive keeps its project entry")
+        try manager.removeItem(at: away)
         try manager.moveItem(at: spare2, to: spare.appending(path: "DROP 1"))
         let fresh2 = try made(spare.appending(path: "DROP 2"))
         let mirrored = try await again(to: drop2, second: fresh2)

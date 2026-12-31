@@ -97,6 +97,30 @@ extension Checks {
         try expect(try verified.photographer == "Alex" && completed.photographer == "Assistant" &&
                    encoder.encode(restored) == encoder.encode(verified), "Undo during Add restores the whole verified record")
 
+        // A flat, single-component lossless JPEG. Each zero bit codes a
+        // zero difference from the previous pixel (predictor 1).
+        let lossless = shoot.appending(path: "Lossless")
+        try manager.createDirectory(at: lossless, withIntermediateDirectories: false)
+        for depth: UInt8 in [8, 12, 16] {
+            let file = shoot.appending(path: "lossless-\(depth).jpg")
+            var data = Data([0xff, 0xd8, 0xff, 0xc4, 0, 20, 0, 1])
+            data.append(Data(count: 16))
+            data += [0xff, 0xc3, 0, 11, depth, 3, 0, 4, 0, 1, 1, 0x11, 0,
+                     0xff, 0xda, 0, 8, 1, 1, 0, 1, 0, 0]
+            data.append(Data(count: 1024 * 768 / 8))
+            data += [0xff, 0xd9]
+            try data.write(to: file)
+            let listed = try await add.list([file])[0]
+            let tile = try await engine.thumbnail(listed).image
+            let photo = try await engine.reference(listed)
+            let full = try await engine.ingest(file, copyTo: lossless)
+            var options = ExportOptions()
+            options.prefix = "output-\(depth)"
+            let report = try await engine.deliver(options.plan([photo])[0], folder: lossless, options: options)
+            try expect(tile.width == 640 && photo.digest == full.digest && full.width == 1024 && report.written.count == 1,
+                       "Grid, Add, Copy and Export open \(depth)-bit lossless JPEGs")
+        }
+
         // ImageIO can still make a thumbnail from the early scans of a progressive JPEG.
         let progressive = shoot.appending(path: "progressive.jpg")
         try fixture(at: progressive, stripes: true, progressive: true)

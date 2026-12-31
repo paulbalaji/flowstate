@@ -10,15 +10,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Open larger uncompressed, tiled linear DNGs when memory allows.
 
+## [0.14.0] - 2026-12-31
+
+[See what changed in 0.14.0](https://flowstate.rocks/blog/0-14-0/)
+
+### Added
+
+- In Compare and Develop, the first zoom to **100%** can start at the focus area recorded in a Canon EOS CR2 or CR3. Click the photo to choose your own spot.
+
 ### Changed
 
-- Full-size RAW exports start writing sooner and Develop maps colours faster.
-- Exporting two RAWs as JPEGs uses less memory.
+- Rate and edit the first checked photo while **Copy** continues. More photos appear in **Grid** as they’re checked.
+- On Macs with at least 16 GB of memory, **Copy** opens RAWs sooner on the internal drive, even on cards with JPEGs too.
+- JPEGs appear sooner in **Grid** when you add a folder.
+- Save RAW previews faster when the preview cache is full.
+- Export JPEGs faster below 100% quality, especially with a file size limit.
+- Pan faster at **100%** after straightening a photo.
+- Full-size RAW exports start writing sooner.
+- Develop maps colours faster.
 - Edited RAWs appear sooner in **Grid** on Macs with 16 GB of memory.
 - Step through photos faster at **100%** and **200%** in Loupe on Macs with at least 16 GB of memory.
-- Rate and edit the first checked photo while **Copy** continues with the rest of the card.
-- **Copy** opens RAW photos faster on the internal drive of Macs with at least 16 GB of memory, even when the card includes JPEGs. The first and last photos open faster in Develop too.
-- JPEGs appear sooner in **Grid** when you add a folder.
+- Exporting two RAWs as JPEGs uses less memory.
+
+### Fixed
+
+- If you stop **Copy** or a drive disconnects, the report counts saved photos and lists checked copies still waiting to be added.
+- Retrying **Copy** with the drives swapped or just the backup keeps your edits. If you stopped halfway through adding a RAW and JPEG pair, flowstate keeps them together when the original folder and filename are available.
+- Import opens JPEGs with lossless coding, including files without a smaller preview.
+- **Try Again** in Export keeps a DNG after **Check Originals** accepts a change to its metadata.
+- **Try Again** and **Show in Library** skip a different photo that has taken a removed photo’s place, even after **Locate Original**.
 
 ## [0.13.0] - 2026-12-31
 
@@ -690,7 +710,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/paulbalaji/flowstate/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/paulbalaji/flowstate/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/paulbalaji/flowstate/compare/v0.11.1...v0.11.2

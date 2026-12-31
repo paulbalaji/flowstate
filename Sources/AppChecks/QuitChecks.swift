@@ -275,6 +275,15 @@ import SQLite3
     guard try lib.project.savedPhotos()[1].rating == 3 else { throw Failure("Retry lost the rating after a rename") }
 }
 
+@MainActor func pauseEditing(_ project: Project, until gate: DispatchSemaphore) throws {
+    let saves = try project.afterSaves().saves
+    try saves.submit("the project") { _ in
+        guard gate.wait(timeout: .now() + 90) == .success else { throw Failure("The drive did not return") }
+    }
+    for _ in 1..<8 where !saves.paused { try saves.submit("the project") { _ in } }
+    guard saves.paused else { throw Failure("Editing did not pause") }
+}
+
 // While the drive is stalled Return must leave the name for the next Return.
 @MainActor private func pausedName(_ root: URL, sheet: Sheet) throws {
     let lib = try localLibrary(root, count: 1)
@@ -285,14 +294,9 @@ import SQLite3
     try stage.write("abc")
     guard let name = stage.typed, name.hasSuffix("abc") else { throw Failure("Could not enter a name") }
 
-    let saves = try lib.project.afterSaves().saves
     let gate = DispatchSemaphore(value: 0)
     defer { gate.signal() }
-    try saves.submit("the project") { _ in
-        guard gate.wait(timeout: .now() + 90) == .success else { throw Failure("The drive did not return") }
-    }
-    for _ in 1..<8 where !saves.paused { try saves.submit("the project") { _ in } }
-    guard saves.paused else { throw Failure("Editing did not pause") }
+    try pauseEditing(lib.project, until: gate)
     func pressReturn() throws {
         let event = try stage.keyEvent(36, "\r")
         if try !stage.window.handles(event, in: lib), !stage.window.performKeyEquivalent(with: event) {

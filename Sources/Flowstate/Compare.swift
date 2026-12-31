@@ -9,6 +9,25 @@ import SwiftUI
     let slots: [Int]
     let stack: Bool
     var state: sg_comparison
+    private var areas: [Photo.RenderID: CGPoint]? = [:]
+
+    func prepareArea(_ photo: Photo) async {
+        guard areas != nil, let frame = photo.focusFrame, let area = await photo.focusArea(),
+              !Task.isCancelled else { return }
+        areas?[frame] = area
+    }
+
+    func zoom(_ enabled: Bool, in lib: Library) {
+        if enabled, let areas {
+            for slot in 0..<state.count {
+                if let frame = lib.photos[index(slot)].focusFrame, let point = areas[frame] {
+                    sg_compare_centre(&state, slot, point.x, point.y)
+                }
+            }
+            self.areas = nil
+        }
+        state.zoom = enabled
+    }
 
     init?(_ lib: Library) {
         guard lib.canComparePhotos, let current = lib.current else { return nil }
@@ -68,6 +87,7 @@ import SwiftUI
     }
 
     func move(_ slot: Int, by delta: CGPoint, jump: Bool, in lib: Library) {
+        areas = nil
         sg_compare_move(&state, slot, delta.x, delta.y, jump)
         focus(slot, in: lib)
     }
@@ -118,8 +138,8 @@ import SwiftUI
             if let id = lib.current { lib.reveal([id]) }
             lib.keepingCandidate = true
             lib.send(action)
-        case .space, .zoom: state.zoom.toggle()
-        case .magnify(let direction): state.zoom = direction > 0
+        case .space, .zoom: zoom(!state.zoom, in: lib)
+        case .magnify(let direction): zoom(direction > 0, in: lib)
         case .navigate(let direction, _): step(direction, in: lib)
         case .flag, .rate, .star: return false
         default: break

@@ -263,6 +263,21 @@ fn sensorTrack(p: Bytes) !u32 {
     return id;
 }
 
+fn canonBoxes(movie: Bytes) !Bytes {
+    const uuid = try child(movie, "uuid");
+    try words(try slice(uuid, 0, 16), &.{ 0x85c0b687, 0x820f11e0, 0x8111f4ce, 0x462b6a48 });
+    return uuid[16..];
+}
+
+// A bounded header read need not reach the sensor track.
+pub fn focusNotes(prefix: Bytes) !struct { Ifd, Ifd } {
+    var rest = prefix;
+    const kind = try box(&rest, "ftyp");
+    if (!std.mem.startsWith(u8, kind, "crx ")) return invalid;
+    const canon = try canonBoxes(try box(&rest, "moov"));
+    return .{ try Ifd.root(try child(canon, "CMT1")), try makerDirectory(try child(canon, "CMT3")) };
+}
+
 pub fn parse(file: Bytes) !Container {
     if (file.len < 12 or !std.mem.eql(u8, file[4..12], "ftypcrx ")) return invalid;
     var rest = file;
@@ -285,9 +300,7 @@ pub fn parse(file: Bytes) !Container {
     }
     if (movie.len == 0 or data.len == 0) return error.DamagedFile;
     const base = @intFromPtr(data.ptr) - @intFromPtr(file.ptr);
-    const uuid = try child(movie, "uuid");
-    try words(try slice(uuid, 0, 16), &.{ 0x85c0b687, 0x820f11e0, 0x8111f4ce, 0x462b6a48 });
-    const canon = uuid[16..];
+    const canon = try canonBoxes(movie);
     const pointers = try child(canon, "CCTP");
     const primary = try sensorTrack(pointers);
     const optional = dng.cameraSetting;

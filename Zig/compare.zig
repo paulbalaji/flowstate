@@ -32,6 +32,13 @@ export fn sg_compare_get(s: Comparison, slot: usize) Pane {
     return s.panes[slot];
 }
 
+// Start each pane at its own area. Locked pans keep these offsets.
+export fn sg_compare_centre(s: *Comparison, slot: usize, x: f64, y: f64) void {
+    if (slot >= s.count or s.zoom) return;
+    s.panes[slot].x = x;
+    s.panes[slot].y = y;
+}
+
 export fn sg_compare_step(s: *Comparison, direction: c_int) void {
     const slot = s.candidate();
     if (s.total == s.count) {
