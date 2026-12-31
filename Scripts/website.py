@@ -273,7 +273,7 @@ def download(page, newest):
     else:
         words = f'The newest version. <a href="{file.format(HUB, page.version)}">Download {page.version}</a> or see <a href="{changes}">every change in it</a>'
         if number(page.version) < number(OPENS):
-            words += f'. Updating changes your project, and versions before {OPENS} can’t open it any more. flowstate keeps a dated backup beside it. <a href="/install/#update">How to go back</a>'
+            words += f'. Updating changes your project, and versions before {OPENS} can’t open it any more. flowstate keeps a dated backup beside it. <a href="/install/#update">How to go&nbsp;back</a>'
     return f'<p class="get"><a class="button" href="{file.format(HUB, newest.version)}">Download {newest.version}</a> <span>{words}</span></p>'
 
 
