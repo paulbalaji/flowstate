@@ -6,29 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-**Back up each project before updating.** Opening an older project saves one dated **before v9** backup. To go back, open a copy of the backup in the version you used before. It won’t include later edits.
+**Back up each project before updating.** Your edits stay as you saved them, but some RAW photos look slightly different. Choose **Show photos** to review them in **After update**. To go back to 0.12.0, open a copy of the dated **before v9** backup. It won’t include later edits.
 
 ### Added
 
-- Open more Nikon NEFs and Canon CR2 and CR3 stills, including some reduced Canon RAWs. Develop tells you when it estimated white balance on a Canon, Fujifilm, Nikon or Sony photo.
-- Import, edit and export Fujifilm X-Trans RAF photos. Check fine lines and high ISO shadows at 100%.
+- Import, edit and export Fujifilm X-Trans RAF photos.
+- Open more Nikon NEFs and Canon CR2s and CR3s, including some smaller mRAW and sRAW photos and EOS 90D C-RAWs.
+- Check **Profile** in Develop to see when flowstate estimated white balance or skipped a lens correction.
 
 ### Changed
 
-- Fine patterns in Bayer RAW photos, such as woven cloth, wire mesh and branches against the sky, show fewer coloured specks.
-- Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections recorded in the file, reducing red and cyan fringes near the edges of some CR3s.
+- At 100%, fine branches, wire mesh and woven cloth show fewer coloured specks in Bayer RAWs.
+- Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections in the file, reducing red and cyan fringes near the edges of some CR3s.
 
 ### Fixed
 
 - Develop no longer shows an older edit over the latest one when you uncover the window.
-- At **Fit**, the photo sharpens sooner after an edit, even if flowstate checks the original as you let go.
-- Reduce purple shadows when ISO is missing from a Leica Q3 file. Develop distinguishes missing ISO from two ISO values that disagree.
-- Open RAWs with extra or moved metadata or omitted TIFF defaults. Canon files can use the camera name when the model number is missing. Fujifilm files keep their orientation and white balance when the preview has extra JPEG padding.
-- Develop warns under Profile when it skips an enabled lens correction. The photo still opens and the warning stays when you return to it.
-- Import catches damaged RAW colour and crop records that could leave a photo green, washed out or incorrectly framed.
-- Develop two-tile Canon C-RAWs that previously failed to open, including EOS 90D files.
-- Prevent bright colours from turning dark at extreme gains in reduced Canon CR2s.
-- A Develop failure no longer suggests the RAW is damaged unless a file check found a problem.
+- Shadows look less purple in Leica Q3 photos with missing ISO. Develop tells you if two ISO readings disagree.
+- More RAWs open after another app saves changes to the file. Some Fujifilm photos that opened sideways or with the wrong white balance now open correctly.
+- Import catches damaged RAWs that could look green, washed out or wrongly cropped. Develop only suggests a file is damaged if a check found a problem.
+- Bright colours no longer turn dark in some reduced Canon CR2s.
 
 ## [0.12.0] - 2026-12-30
 

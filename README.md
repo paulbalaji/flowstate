@@ -2,11 +2,11 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.12.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.12.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.13.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.13.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-[0.12.0](https://flowstate.rocks/blog/0-12-0/) moves Masks off the photo and imports a RAW and JPEG with one tick. You can open the same projects in 0.11.x.
+[0.13.0](https://flowstate.rocks/blog/0-13-0/) opens more Nikon NEFs and Canon CR2s and CR3s, plus Fujifilm X-Trans RAFs. Fine patterns in Bayer RAWs show fewer coloured specks at 100%.
 
-**Updating from before 0.11.0?** [Read the 0.11.0 notes](https://flowstate.rocks/blog/0-11-0/) and [back up each project first](https://flowstate.rocks/blog/0-11-0/#before). Use **File → Back Up Project…** and back up the original photos separately. Versions before 0.11.0 can’t open the updated project. Before the update, flowstate automatically saves a dated **before v8** backup in the same folder as the project. [How to go back](#projects-and-backups)
+**Back up each project before updating.** Use **File → Back Up Project…** and back up your originals separately. Your edits stay, but some RAW photos can look different. Older versions can’t open an updated project. [How to go back](#projects-and-backups)
 
 [![Develop workspace with the histogram, tone controls and filmstrip around a Glacier National Park landscape](website/screenshots/develop.jpg)](website/screenshots/develop.jpg)
 
@@ -51,9 +51,9 @@ flowstate opens supported RAW files at any ISO, including when the ISO is missin
 | Ricoh GR III | 100 to 51200 | Original DNG. Excludes the GR IIIx | Landscape or portrait |
 | iPhone 18 Pro | 20, 25 and 80 in ProRAW with lossless JPEG, 1250 in ProRAW with JPEG XL, 800 to 12500 in Bayer DNG | ProRAW DNG with lossless JPEG or JPEG XL compression, or Bayer DNG with lossless JPEG compression | Landscape or portrait |
 
-### RAW support in development
+### Other RAW files that open
 
-More files can open with estimated colour and exposure. Check a few photos from your camera in Develop before you import a shoot. **Profile** also says when flowstate estimated white balance on a Canon, Fujifilm, Nikon or Sony photo. Import flags damaged colour and crop records before using the camera preview. If flowstate skips an enabled lens correction, the photo opens with a warning under **Profile**. Missing or disabled corrections need no warning.
+Opening a file doesn’t mean we’ve checked every setting on that camera. Colour and exposure can be estimates. Check a few photos from your camera in Develop before you import a shoot. **Profile** also says when flowstate estimated white balance on a Canon, Fujifilm, Nikon or Sony photo. Import flags damaged colour and crop records before using the camera preview. If flowstate skips an enabled lens correction, the photo opens with a warning under **Profile**. There’s no warning if the file has no correction or the camera switched it off.
 
 - **Nikon NEF.** More 12-bit and 14-bit files open, including lossless, uncompressed and some older compressed files. Bright blue skies look less violet, including on the ZR. For High Efficiency or High Efficiency★, choose lossless compression on the camera for future photos.
 - **Canon CR2 and CR3.** More full-size RAW and C-RAW photos open, including stills from the R5, R5 C, R5 Mark II, R6 and R6 Mark II, and some reduced mRAW and sRAW CR2s. For Dual Pixel RAW, flowstate uses the main image. For a RAW burst, extract a single photo on the camera first. Check wide-angle framing and dark corners. [How Canon corrections work](docs/raw-formats.md).
@@ -131,7 +131,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.12.0 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.13.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -310,9 +310,9 @@ If the move takes a moment, flowstate shows a message while it makes the backup.
 
 If the earlier file is read-only, flowstate leaves it in place. Work in **Photos.flowstate** from then on. If the move stops partway through, open flowstate again to finish it.
 
-Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v8 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
+Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v9 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
-In 0.11.0, projects from 0.9.0 and 0.10.0 update in one step, with one **before v8** backup. **After update** lists darkened JPEG, HEIC, PNG and TIFF photos and RAW photos with Colour Noise on at ISO 6,400 or higher. This estimate can include photos that barely change and miss others, especially when ISO is unknown. The list also includes every Sony α7 IV RAW photo because bright blues can change. The list is ready even if the drive is away. Each virtual copy counts separately.
+0.13.0 uses rendering version 9. Your saved adjustments stay the same. From 0.12.0, **After update** lists every RAW except RAF, including offline photos. Some won’t look different. The project can’t always tell which files have a Bayer pattern without opening the originals. Each virtual copy counts separately. [Changes in earlier versions](https://flowstate.rocks/blog/0-11-0/#different)
 
 If the update is interrupted, flowstate reuses the backup only if the project still matches it. The notice returns until you dismiss it. If the notice itself is damaged, the project opens without it. The review follows moved originals and keeps the remaining photos if you remove one. **Show backup in Finder** selects the backup. **Done** or Esc keeps your current view. **Show photos** opens **After update** in the grid. It lists photos that may look different after the update, such as RAW photos with a Follow edges stroke and colour noise reduction or Heal. If you update from 0.4.0 or earlier, that includes photos whose Transform or Distortion used to leave empty edges.
 
@@ -410,7 +410,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.12.0](https://flowstate.rocks/blog/0-12-0/), latest** · 30 December 2026 · Masks sit above the sliders. Import groups a RAW with its JPEG. Export counts existing files and lets you reopen a failure report.
+- **[0.13.0](https://flowstate.rocks/blog/0-13-0/), latest** · 31 December 2026 · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail. Back up your projects first.
+- **[0.12.0](https://flowstate.rocks/blog/0-12-0/)** · 30 December 2026 · Masks sit above the sliders. Import groups a RAW with its JPEG. Export counts existing files and lets you reopen a failure report.
 - **[0.11.2](https://flowstate.rocks/blog/0-11-2/)** · 30 December 2026 · Export, Try and Grid no longer get stuck on large photos with a mask limit. Untouched RAWs no longer show as edited. The window buttons have more room in Islands and Shell.
 - **[0.11.1](https://flowstate.rocks/blog/0-11-1/)** · 30 December 2026 · Fixed a rare crash in Shell and Glow. If a preview fails to load, the panels try again.
 - **[0.11.0](https://flowstate.rocks/blog/0-11-0/)** · 30 December 2026 · Three new [appearance choices](https://github.com/paulbalaji/flowstate/issues/142) beside Dark. [Limit to](https://github.com/paulbalaji/flowstate/issues/52) keeps a mask to one brightness or colour. [Opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127) covers DNGs from other cameras and more Sony ARWs, and the [original Sony α7](https://github.com/paulbalaji/flowstate/issues/157) joins the [cameras we’ve checked](#required-raw-cameras). Check the colour on a few photos before editing a whole shoot.
@@ -431,7 +432,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **Planned** · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[Planned for 0.14.0](https://flowstate.rocks/roadmap/#next)** · Work on the first photo while the rest of the card copies. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
 - **[After that](https://flowstate.rocks/roadmap/)** · Shadows that keep depth in dark photos, crisper edges with Noise turned up, and opening the first photo while a card still copies.
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
