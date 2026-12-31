@@ -24,6 +24,7 @@ pub const Workspace = extern struct {
     zoom: u8 = 0,
     previous_zoom: u8 = 1,
     masking: bool = false,
+    close_up: bool = false,
 
     fn magnify(self: *Workspace, value: u8) void {
         if (value != self.zoom) {
@@ -42,6 +43,7 @@ pub const Workspace = extern struct {
             if (!self.develop) self.before = false;
             self.develop = true;
         } else {
+            self.close_up = false;
             self.develop = false;
             self.auto_sync = false;
             self.loupe = module == .loupe;
@@ -118,6 +120,14 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             s.sampling = false;
             s.compare = false;
         },
+        .close_up => {
+            if (!s.develop or s.compare or s.crop or s.healing or s.masking or s.sampling or s.before or s.full) return false;
+            s.close_up = !s.close_up;
+            if (s.close_up) {
+                s.sidebar = true;
+                s.magnify(0);
+            }
+        },
         .space, .zoom => {
             if (s.single()) {
                 s.magnify(s.previous_zoom);
@@ -140,6 +150,10 @@ fn send(s: *Workspace, cmd: shortcut.Command) bool {
             // First only the tool, so the zoom you work at stays.
             if (s.crop or s.healing or s.masking) {
                 sg_end_tools(s);
+                return true;
+            }
+            if (s.close_up and !s.full and !s.compare and !s.before and !s.sampling and s.zoom == 0 and s.sidebar) {
+                s.close_up = false;
                 return true;
             }
             if (!s.full and s.zoom == 0 and !s.develop and !s.compare) s.loupe = false;

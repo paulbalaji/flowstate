@@ -64,6 +64,7 @@ struct FrameView: View {
     var heal: Library?
     var sampling: ((CGPoint) -> Void)?
     var navigator: Binding<CGRect>?
+    var closeUp: CloseUpArea?
     var visibleRegion: Binding<CGRect>?
     var zoom = 0
     var centre: Binding<CGPoint> = .constant(CGPoint(x: 0.5, y: 0.5))
@@ -95,7 +96,7 @@ struct FrameView: View {
             }
             DevelopPhoto(engine: engine, photo: picture, revision: originalRevision, clipping: clipping,
                          crop: before ? nil : crop, masks: before ? nil : masks, heal: before ? nil : heal, sampling: sampling, main: edge == 2048, scrubbing: scrubbing, previewing: preview != nil,
-                         navigator: navigator, visibleRegion: visibleRegion,
+                         navigator: navigator, closeUp: closeUp, visibleRegion: visibleRegion,
                          zoom: zoom, centre: centre, toggleZoom: toggleZoom, stepping: stepping, openingIn: openingIn, plate: plate)
                 .id(source)
         }
@@ -115,6 +116,7 @@ private struct DevelopPhoto: View {
     let scrubbing: Bool
     let previewing: Bool
     let navigator: Binding<CGRect>?
+    let closeUp: CloseUpArea?
     let visibleRegion: Binding<CGRect>?
     let zoom: Int
     let centre: Binding<CGPoint>
@@ -237,6 +239,7 @@ private struct DevelopPhoto: View {
                                                    ? Style.inside(appearance.frame.radius, by: appearance.frame.zoomInset) : 0))
                         .overlay(alignment: .topLeading) {
                             if let navigator { NavigatorOutline(region: navigator, size: visible) }
+                            if let closeUp { NavigatorOutline(region: .constant(closeUp.region), size: visible) }
                         }
                         .overlay(alignment: .topLeading) { if let plate { Text(plate).photoPlate().padding(4) } }
                         .frame(width: area.size.width, height: area.size.height)
@@ -357,6 +360,18 @@ private struct DevelopPhoto: View {
                         Color.clear.contentShape(Rectangle()).onTapGesture { pt in
                             sampling(point(pt, geo.size, pixels, dimensions))
                         }.pointer(.crosshair)
+                    }
+                } else if closeUp != nil, let openingIn {
+                    GeometryReader { geo in
+                        Color.clear.contentShape(Rectangle())
+                            .onTapGesture { pt in
+                                if let event = NSApp.currentEvent, event.type == .leftMouseUp, event.clickCount == 2 {
+                                    openingIn.closeUpPoint = nil
+                                } else {
+                                    openingIn.closeUpPoint = point(pt, geo.size, pixels, dimensions)
+                                }
+                            }
+                            .pointer(.crosshair)
                     }
                 } else if let toggleZoom, sampling == nil {
                     GeometryReader { geo in

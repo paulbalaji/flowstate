@@ -340,6 +340,20 @@ struct Workspace: View {
     @ViewState private var visibleRegion = CGRect.zero
     @ViewState private var centre: CGPoint?
     @ViewState private var cameraArea: (Photo.RenderID, CGPoint)?
+    @Environment(\.displayScale) private var scale
+    private var inspecting: Bool {
+        state.close_up && state.sidebar && !state.full && !state.compare && !state.before &&
+            !state.crop && !state.healing && !state.masking && !state.sampling && state.zoom == 0
+    }
+
+    private func closeUp(_ photo: Photo, height: CGFloat) -> CloseUpArea? {
+        guard inspecting, photo.width > 0, photo.height > 0,
+              let size = Imaging.outputSize(photo, native: photo.uprightSize) else { return nil }
+        let focus = cameraArea.flatMap { $0.0 == photo.focusFrame ? $0.1 : nil }
+        return CloseUpArea(size: size, point: lib.closeUpPoint ?? focus ?? CGPoint(x: 0.5, y: 0.5),
+                           side: (height * scale).rounded())
+    }
+
     private var zoomCentre: Binding<CGPoint> {
         Binding(get: { centre ?? CGPoint(x: 0.5, y: 0.5) }, set: { centre = $0 })
     }
@@ -628,7 +642,7 @@ struct Workspace: View {
                                 Button("Import photos…") { lib.show(.importing) }
                                     .buttonStyle(StudioButtonStyle(primary: true)).disabled(lib.job != nil)
                             }
-                        } else { stage }
+                        } else { stage(layout.navigator) }
                     }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background {
@@ -691,18 +705,36 @@ struct Workspace: View {
     func leftPanel(_ layout: WorkspaceLayout) -> some View {
         VStack(spacing: 0) {
             if let photo = lib.active {
-                SidebarGroup("Navigator") {
-                    DraftContent {
-                        FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
-                                  originalRevision: lib.revision(for: photo), before: lib.before, stepping: lib.stepping && !lib.develop, scrubbing: lib.drafting,
-                                  preview: lib.previewEdits(for: photo), navigator: showRegion ? $visibleRegion : nil)
+                Group {
+                    if inspecting {
+                        DraftContent {
+                            var picture: Photo {
+                                var item = lib.cropPreview(photo)
+                                if let trial = lib.previewEdits(for: photo) { item.edits = trial }
+                                return item
+                            }
+                            CloseUp(lib: lib, photo: picture, area: closeUp(picture, height: layout.navigator), height: layout.navigator)
+                        }
+                    } else {
+                        SidebarGroup("Navigator") {
+                            DraftContent {
+                                FrameView(engine: lib.viewer, photo: lib.cropPreview(photo), edge: 512,
+                                          originalRevision: lib.revision(for: photo), before: lib.before, stepping: lib.stepping && !lib.develop, scrubbing: lib.drafting,
+                                          preview: lib.previewEdits(for: photo), navigator: showRegion ? $visibleRegion : nil)
+                            }
+                                .frame(maxWidth: .infinity).frame(height: layout.navigator)
+                                .onTapGesture { lib.send(.space) }
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Navigator preview, \(photo.name)")
+                                .accessibilityAddTraits(.isButton)
+                                .accessibilityAction { lib.send(.space) }
+                        } actions: { hovering in
+                            if lib.develop {
+                                Button { lib.send(.closeUp) } label: { Image(systemName: "viewfinder") }
+                                    .buttonStyle(HeadingButtonStyle(shown: hovering)).help("Close-up (N)").accessibilityLabel("Close-up")
+                            }
+                        }
                     }
-                        .frame(maxWidth: .infinity).frame(height: layout.navigator)
-                        .onTapGesture { lib.send(.space) }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Navigator preview, \(photo.name)")
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityAction { lib.send(.space) }
                 }.padding(.bottom, Style.groupGap)
             }
             Sidebar(lib: lib).padding(.top, lib.active == nil ? Style.edge : 0)
@@ -962,7 +994,7 @@ struct Workspace: View {
         }
     }
 
-    @ViewBuilder var stage: some View {
+    @ViewBuilder func stage(_ navigatorHeight: CGFloat) -> some View {
         if let photo = lib.active {
             if single || state.full {
                 GeometryReader { area in
@@ -984,15 +1016,16 @@ struct Workspace: View {
                                               masks: lib.masking ? lib.masks : nil,
                                               heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
+                                              closeUp: closeUp(photo, height: navigatorHeight),
                                               visibleRegion: showRegion ? $visibleRegion : nil,
                                               zoom: lib.cropTool ? 0 : Int(state.zoom), centre: zoomCentre,
                                               toggleZoom: { lib.send(.zoom) })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .frame(width: area.size.width, height: area.size.height)
-                    .task(id: lib.develop && centre == nil ? photo.focusFrame : nil) {
+                    .task(id: lib.develop && (centre == nil || inspecting) ? photo.focusFrame : nil) {
                         cameraArea = nil
-                        guard lib.develop, centre == nil, let frame = photo.focusFrame,
+                        guard lib.develop, centre == nil || inspecting, let frame = photo.focusFrame,
                               let area = await photo.focusArea(), !Task.isCancelled else { return }
                         cameraArea = (frame, area)
                     }
@@ -1449,7 +1482,7 @@ struct Workspace: View {
         // Consumed above by Zig or the import handler. Enumerate them so
         // adding a command always requires an explicit routing decision.
         case .heal, .hideSpots, .deleteSpot, .swapCropAspect, .finishTool, .mask, .gradient, .maskOverlay, .invertMask, .deleteMask, .stepMask, .renameMask, .brushSize, .grid, .loupe, .develop, .gridStyle, .info, .full, .lights, .clipping, .crop, .balance,
-             .compare, .zoom, .before, .space, .panels, .escape, .strip, .sidebar, .inspector,
+             .compare, .zoom, .closeUp, .before, .space, .panels, .escape, .strip, .sidebar, .inspector,
              .toolbar, .resize, .magnify, .ingest: return false
         }
         return true

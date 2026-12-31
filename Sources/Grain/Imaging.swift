@@ -1594,7 +1594,7 @@ extension Imaging {
         return outputSize(photo, native: size)
     }
 
-    private static func outputSize(_ photo: Photo, native size: CGSize) -> CGSize? {
+    package static func outputSize(_ photo: Photo, native size: CGSize) -> CGSize? {
         return try? photo.edits.withEngineSettings(edge: 0, geometryOnly: true) { edits in
             var w = 0, h = 0
             guard sg_develop_size(Int(size.width), Int(size.height), edits, &w, &h) == 0 else { return nil }
@@ -1620,19 +1620,44 @@ extension Imaging {
 
     package func nativeImage(_ photo: Photo, rect: CGRect, pan: Bool = false) async throws -> CGImage? {
         try await withCanvas(photo, bytesPerPixel: 48) {
-            try checkDetailMemory(photo, rect: rect)
-            let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo), panning: pan)
-            try Task.checkCancellation()
-            return image
+            try await readNative(photo, rect: rect, pan: pan)
         }
     }
 
+    private func readNative(_ photo: Photo, rect: CGRect, pan: Bool) async throws -> CGImage? {
+        try checkDetailMemory(photo, rect: rect)
+        let image = try await engine.region(photo, rect: rect, imaging: self, picture: activeOriginal(photo), panning: pan)
+        try Task.checkCancellation()
+        return image
+    }
+
+    // Give back the neighbour’s full decode when the small region is ready.
+    // Its queue shares the colour context without evicting the active photo.
+    package func nextDetail(_ photo: Photo, rect: CGRect) async throws -> CGImage? {
+        let next = Imaging(sharingContextWith: self)
+        return try await next.withPhoto(photo, .preview, bytesPerPixel: 48) {
+            try await PhotoBudget.$spare.withValue(true) {
+                try PhotoBudget.checkReader()
+                return try await next.readDetail(photo, rect: rect, pan: false)
+            }
+        }
+    }
+
+    package func detailImage(_ photo: Photo, rect: CGRect, pan: Bool = false) async throws -> CGImage? {
+        try await withCanvas(photo, bytesPerPixel: 48) {
+            try await readDetail(photo, rect: rect, pan: pan)
+        }
+    }
+
+    private func readDetail(_ photo: Photo, rect: CGRect, pan: Bool) async throws -> CGImage? {
+        guard let image = try await readNative(photo, rect: rect, pan: pan) else { return nil }
+        return try photo.mayHaveAlpha ? Self.onWhite(context.convert(image, format: .RGBA8, space: Self.rgb)) : image
+    }
+
     package func detail(_ photo: Photo, rect: CGRect, pan: Bool = false) async throws -> CanvasFrame? {
-        guard let image = try await nativeImage(photo, rect: rect, pan: pan) else { return nil }
+        guard let displayed = try await detailImage(photo, rect: rect, pan: pan) else { return nil }
         let renderer = try canvasRenderer ?? CanvasFrame.Renderer()
         canvasRenderer = renderer
-        let displayed = try photo.mayHaveAlpha
-            ? Self.onWhite(context.convert(image, format: .RGBA8, space: Self.rgb)) : image
         return try CanvasFrame(renderer: renderer, context: context, image: CIImage(cgImage: displayed))
     }
 }

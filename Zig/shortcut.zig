@@ -64,6 +64,7 @@ pub const Action = enum(u8) {
     toggle_stack = 60,
     promote = 61,
     add_target = 62,
+    close_up = 63,
     _,
 };
 
@@ -198,6 +199,7 @@ pub fn resolve(scalar: u32, input: Input) Command {
         'v' => .mono,
         'y' => .compare,
         'z' => .zoom,
+        'n' => if (input.develop) .close_up else .none,
         '\\' => if (input.develop) .before else .none,
         else => .none,
     } };
