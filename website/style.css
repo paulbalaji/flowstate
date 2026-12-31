@@ -871,10 +871,6 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 /* On a phone the two links stand after the list. Each width shows one pair, so the order heard is the order seen. */
 .stories > .more.end { display: none }
 .stories > ol { grid-column: 1 / -1 }
-/* What a series says about itself, above its stories while its topic is chosen. The topics stay where they are. */
-.stories > .above { display: none; grid-column: 1 / -1; max-width: 42rem; margin-top: 1.5rem; color: var(--text); font-size: 1.0625rem; line-height: 1.4 }
-.stories > .above strong { display: block; color: var(--bright); font: var(--big); font-size: clamp(1.5rem, 2.2vw, 2rem); letter-spacing: -.02em }
-@media (max-width: 40rem) { .stories > .above { margin: 0 0 1.25rem } }
 /* The topics: a thin line says it is a link, the chosen one has the red bar of the page's own menu, as wide as its words.
    Where they don't fit in one row they take two of about the same length, so none stands alone. */
 .topics { grid-area: 3 / 1 / auto / -1; flex-wrap: wrap; gap: 0 1.75rem; margin: 1.5rem 0 calc(var(--gutter) - .25rem) }
