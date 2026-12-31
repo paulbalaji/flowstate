@@ -12,6 +12,7 @@ const Mosaic = @import("mosaic.zig").Mosaic;
 const RGB = [3]f64;
 const count = camera.width * camera.height;
 
+const clip = @import("raw_clip.zig");
 const mosaic = @import("r6_mosaic.zig");
 const cr3 = @import("r6_cr3.zig");
 const crx = @import("r6_crx.zig");
@@ -138,9 +139,13 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
             levels.offsets = @splat(0);
         };
     }
+    const first = (area.top - margin) * stride + area.left - margin;
+    const full = levels.white;
+    levels.white = clip.level(.{ .raw = raw, .stride = stride, .first = first, .width = w, .height = h }, levels.black, full);
+    file.cal.clip_ev = clip.exposure(levels.black, levels.white, full);
     const active = raw[0 .. w * h];
     for (0..h) |y| {
-        const row = raw[(y + area.top - margin) * stride + area.left - margin ..][0..w];
+        const row = raw[first + y * stride ..][0..w];
         for (row, active[y * w ..][0..w], 0..) |v, *dst, x| {
             const delta = levels.offsets[(y % 2) * 2 + x % 2];
             dst.* = if (v >= levels.white) levels.white else v -| delta;
@@ -207,6 +212,22 @@ test "CR3 keeps the lens sampling margin until after colour correction" {
     try std.testing.expectEqual(source.geometry.planes, grid.map.?.planes);
     try std.testing.expect(pixels[0][0] > 0);
     try std.testing.expectEqual(pixels[0], pixels[pixels.len - 1]);
+}
+
+test "a CR3 that stops below the last code is white there and keeps its brightness" {
+    var source = Source{
+        .cal = .{ .levels = .{ .iso = 640, .black = 2048, .white = 16383 }, .neutral = .{ 0.5, 1, 0.75 }, .diagonal = @splat(1), .baseline = 0, .signature = "" },
+        .geometry = geometry.uncorrected,
+        .planes = null,
+    };
+    var raw: [64 * 64]u16 = @splat(5000);
+    for (0..32) |y| @memset(raw[y * 64 ..][0..64], 13416);
+    var pixels: [raw.len][3]u16 = undefined;
+    const area: @import("r6_container.zig").Layout = .{ .masked = 0, .sensor_width = 64, .sensor_height = 64, .left = 0, .top = 0, .width = 64, .height = 64 };
+    try prepareGeneral(std.testing.allocator, &source, area, &raw, wrap(&pixels), null);
+    try std.testing.expectEqual(@as([3]u16, @splat(65535)), pixels[10 * 64 + 10]);
+    const plain = @as(f64, 5000 - 2048) / (16383 - 2048);
+    try std.testing.expectApproxEqAbs(plain, @as(f64, @floatFromInt(pixels[50 * 64 + 10][1])) / 65535 * @exp2(source.cal.clip_ev), 1e-4);
 }
 
 /// Fill in the noise model of a file that has none.

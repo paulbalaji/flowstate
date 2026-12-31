@@ -76,6 +76,8 @@ fn noiseProfile(root: Ifd, raw: Ifd) ?raw_noise.Model {
 pub const Calibration = struct {
     noise: ?raw_noise.Model = null,
     levels: Levels,
+    /// See raw_clip.exposure.
+    clip_ev: f64 = 0,
     rotation: @import("raw_rotation.zig").Rotation = .none,
     neutral: [3]f64,
     lens_warning: bool = false,
