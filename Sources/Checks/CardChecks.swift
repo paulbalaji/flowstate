@@ -76,6 +76,10 @@ extension Checks {
         }
         func lose(_ url: (String) -> URL) throws { for ext in shot { try manager.removeItem(at: url("F." + ext)) } }
         func unplug(_ url: (String) -> URL) throws { try manager.moveItem(at: url("F"), to: url("F").appendingPathExtension("away")) }
+        func unplugWithoutXMP(_ url: (String) -> URL) throws {
+            try unplug(url)
+            for card in ["C", "S"] { try manager.removeItem(at: url(card + ".xmp")) }
+        }
         func edit(_ url: (String) -> URL) throws { try (jpeg + Data([7])).write(to: url("F.jpg")) }
         func ruin(_ url: (String) -> URL) throws {
             try manager.removeItem(at: url("F.dng"))
@@ -96,9 +100,12 @@ extension Checks {
         try await again("ticked by hand for the backup", to: "S", byHand: true)
         try await again("the XMP beside the original is gone", after: { try manager.removeItem(at: $0("F.xmp")) }, to: "T", ticked: true, files: "T")
 
-        // Its drive is away. Import marks it, and a tick by hand is a new entry.
+        // Its drive is away. Import marks it, and a tick by hand is a new entry. Nobody can look for an XMP beside it, so
+        // a photo with one on the card keeps its tick.
         for (folders, rows, files) in [("T S", "T", "T"), ("T", "T", "T"), ("S", "S", "")] {
-            try await again("the drive is away, to \(folders)", after: unplug, to: folders, byHand: true, rows: rows, files: files)
+            try await again("the drive is away, to \(folders)", after: unplugWithoutXMP, to: folders, byHand: true, rows: rows,
+                            files: files.isEmpty ? "" : "T.dng T.jpg")
+            try await again("the drive is away and the card has an XMP, to \(folders)", after: unplug, to: folders, ticked: true, rows: rows, files: files)
         }
 
         // The drive is there, the photo isn't.
@@ -117,9 +124,9 @@ extension Checks {
         // Added where they are, on a drive of their own. Or Copy reads the backup instead of the card.
         try await again("added where they are", copies: "T", project: "T", to: "F S", files: "S")
         try await again("added where they are, that drive is away", copies: "T", project: "T", after: { try manager.moveItem(at: $0("T"), to: $0("T").appendingPathExtension("away")) },
-                        to: "F S", byHand: true, rows: "F", files: "F S")
+                        to: "F S", ticked: true, rows: "F", files: "F S")
         try await again("from the backup", from: "S", to: "F T", files: "T")
-        try await again("from the backup, the drive is away", after: unplug, from: "S", to: "T", byHand: true, rows: "T", files: "T")
+        try await again("from the backup, the drive is away", after: unplugWithoutXMP, from: "S", to: "T", byHand: true, rows: "T", files: "T.dng T.jpg")
         try await again("from the backup, lost", after: lose, from: "S", to: "F", ticked: true, files: "F")
 
         // Stop fell between the two halves of the pair, or before both.
@@ -184,14 +191,19 @@ extension Checks {
         let plain = base.appending(path: "plain.jpg")
         try fixture(at: plain, stripes: false)
         let undated = try Data(contentsOf: plain), hash = PreviewKey.hex(SHA256.hash(data: jpeg)), other = jpeg + Data([0])
+        var twin = jpeg
+        twin[twin.count - 9] ^= 1
         /// The project has `jpeg`, or `undated` without a second, on a drive that is away. Returns whether Import leaves out `bytes`, and whether it read them.
-        func leavesOut(_ bytes: Data, dated: Bool = true, serial: (String?, String?) = (nil, nil), sized: Bool = true) async throws -> (Bool, read: Bool) {
+        func leavesOut(_ bytes: Data, dated: Bool = true, serial: (String?, String?) = (nil, nil), fraction: (String?, String?) = (nil, nil),
+                       sized: Bool = true) async throws -> (Bool, read: Bool) {
             try bytes.write(to: card)
             var photo = Photo(url: away, digest: dated ? hash : PreviewKey.hex(SHA256.hash(data: undated)), width: 900, height: 600,
                               camera: dated ? "Test Camera" : "", lens: "", capture: dated ? "2026:04:20 05:12:09" : "", settings: "", correctable: false)
             photo.exif = CameraSettings(serial: serial.0, focalLength: nil, aperture: nil, iso: nil, shutter: nil)
+            photo.exif?.subsecond = fraction.0
             var shot = photo
-            shot.exif = CameraSettings(serial: serial.1, focalLength: nil, aperture: nil, iso: nil, shutter: nil)
+            shot.exif?.serial = serial.1
+            shot.exif?.subsecond = fraction.1
             // The audit has seen the original at another path before its drive went.
             let old = base.appending(path: "Original.jpg"), cache = base.appending(path: UUID().uuidString)
             try manager.createDirectory(at: cache, withIntermediateDirectories: true)
@@ -213,26 +225,43 @@ extension Checks {
             ("another body", try await leavesOut(jpeg, serial: ("6", "7")), (false, false)),
             ("everything known", try await leavesOut(jpeg, serial: ("7", "7")), (true, false)),
             ("everything known but the size", try await leavesOut(jpeg, serial: ("7", "7"), sized: false), (true, true)),
+            ("everything known, to the fraction", try await leavesOut(jpeg, serial: ("7", "7"), fraction: ("100", "100")), (true, false)),
+            ("the next photo of a burst", try await leavesOut(twin, serial: ("7", "7"), fraction: ("100", "500")), (false, false)),
+            ("only the card has the fraction", try await leavesOut(jpeg, serial: ("7", "7"), fraction: (nil, "500")), (true, true)),
+            ("another photo, only the project has the fraction", try await leavesOut(twin, serial: ("7", "7"), fraction: ("100", nil)), (false, true)),
             ("undated", try await leavesOut(undated, dated: false), (true, true)),
             ("another undated photo", try await leavesOut(undated + Data([0]), dated: false, sized: false), (false, true)),
         ]
-        // With the original at hand, the first megabyte has the maker’s notes and the camera’s picture.
-        let folder = base.appending(path: "Connected"), here = folder.appending(path: "IMG_7001.jpg"), whole = jpeg + Data(count: 2 << 20)
+        // With the original at hand, four places in the file tell. Without a second or a camera, only the whole file does.
+        let folder = base.appending(path: "Connected"), here = folder.appending(path: "IMG_7001.jpg"), whole = jpeg + Data(repeating: 5, count: 3 << 20)
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         try whole.write(to: here)
-        let photo = Photo(url: here, digest: try Imaging.digest(here), width: 900, height: 600, camera: "Test Camera", lens: "",
-                          capture: "2026:04:20 05:12:09", settings: "", correctable: false)
-        let receipts = try [here: (stamp: FileStamp(here)!, hash: photo.digest)]
-        for (what, change, expected) in [("the same photo", nil, true), ("another photo of the same size", jpeg.count + 9, false),
-                                         ("a file damaged on the card", whole.count - 9, true)] as [(String, Int?, Bool)] {
-            var bytes = whole
-            if let change { bytes[change] = 1 }
-            try bytes.write(to: card)
-            let found = try await ImportedPhotos.find([card], in: [photo], audit: OriginalAudit(cache: base, receipts: receipts),
-                                                      onCard: { _ in false }) { _, _ in }.known
-            guard (found[card] != nil) == expected else { throw Failure("FAIL \(what), beside its original: left out \(!expected)") }
+        func taken(_ time: String, _ camera: String) throws -> Photo {
+            Photo(url: here, digest: try Imaging.digest(here), width: 900, height: 600, camera: camera, lens: "", capture: time, settings: "", correctable: false)
         }
+        let dated = try taken("2026:04:20 05:12:09", "Test Camera"), timeless = try taken("", "Test Camera"), nameless = try taken("2026:04:20 05:12:09", "")
+        let receipts = try [here: (stamp: FileStamp(here)!, hash: dated.digest)], late = 1 << 20 + 4096
+        func beside(_ photo: Photo, _ change: (inout Data) -> Void) async throws -> Bool {
+            var bytes = whole
+            change(&bytes)
+            try bytes.write(to: card)
+            let header = ImportEstimate.Header(photo)
+            return try await ImportedPhotos.find([card], in: [photo], audit: OriginalAudit(cache: base, receipts: receipts), estimate: ImportEstimate { _ in header },
+                                                 onCard: { _ in false }) { _, _ in }.known[card] != nil
+        }
+        func spot(_ bytes: inout Data) { bytes[bytes.count - (200 << 10)] = 1 }
+        let connected = [
+            ("the same photo", try await beside(dated) { _ in }, true),
+            ("another photo", try await beside(dated) { $0[jpeg.count + 9] = 1 }, false),
+            ("another picture behind the same megabyte", try await beside(dated) { for i in stride(from: late, to: $0.count, by: 4096) { $0[i] = 1 } }, false),
+            ("cut off behind the first megabyte", try await beside(dated) { $0.replaceSubrange(late..., with: Data(count: $0.count - late)) }, false),
+            ("cut off near the end", try await beside(dated) { $0.replaceSubrange(($0.count - 9)..., with: Data(count: 9)) }, false),
+            ("a small damage on the card", try await beside(dated, spot), true),
+            ("undated", try await beside(timeless) { _ in }, true), ("another undated photo", try await beside(timeless, spot), false),
+            ("no camera", try await beside(nameless) { _ in }, true), ("another photo without a camera", try await beside(nameless, spot), false),
+        ]
         let wrong = cases.filter { $0.1 != $0.2 }.map { "\($0.0): left out \($0.1.0), read \($0.1.read)" }
+            + connected.filter { $0.1 != $0.2 }.map { "\($0.0), beside its original: left out \($0.1)" }
         guard wrong.isEmpty else { throw Failure("FAIL already in without evidence:\n" + wrong.joined(separator: "\n")) }
         print("PASS a photo is only already in with evidence, and nobody reads the card if the header has it all")
     }

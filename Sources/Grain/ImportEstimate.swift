@@ -8,14 +8,25 @@ package actor ImportEstimate {
     init(read: @escaping @Sendable (URL) -> Header?) { self.read = read }
 
     struct Header: Equatable, Sendable {
-        let time: String, camera: String, serial: String?
-        init(_ photo: Photo) { time = photo.capture; camera = photo.camera; serial = photo.exif?.serial }
+        let time: String, camera: String, serial: String?, fraction: String?
+        init(_ photo: Photo) {
+            (time, camera, serial, fraction) = (photo.capture, photo.camera, photo.exif?.serial, photo.exif?.subsecond)
+        }
 
-        /// Nil if either side leaves out the second, the camera or its serial number, and nothing contradicts.
-        func matches(_ photo: Photo) -> Bool? {
-            let mine = [time, camera, serial ?? ""], other = [photo.capture, photo.camera, photo.exif?.serial ?? ""]
-            let known = zip(mine, other).filter { !$0.isEmpty && !$1.isEmpty }
-            return known.contains { $0 != $1 } ? false : known.count == mine.count ? true : nil
+        /// Whether it says when and with what the photo was taken.
+        var identified: Bool { !time.isEmpty && !camera.isEmpty }
+
+        /// Another second, camera or serial number. New metadata in a DNG can change the fraction of the second.
+        func contradicts(_ other: Header) -> Bool {
+            [(time, other.time), (camera, other.camera), (serial ?? "", other.serial ?? "")].contains { !$0.isEmpty && !$1.isEmpty && $0 != $1 }
+        }
+
+        /// Nil if nothing contradicts, but one side leaves out the second, the camera or its serial number, or only one
+        /// has the fraction of the second.
+        func matches(_ other: Header) -> Bool? {
+            if contradicts(other) || fraction != nil && other.fraction != nil && fraction != other.fraction { return false }
+            let known = [self, other].allSatisfy { $0.identified && $0.serial?.isEmpty == false }
+            return known && fraction == other.fraction ? true : nil
         }
     }
 
@@ -87,7 +98,7 @@ package actor ImportEstimate {
             guard let left = digests[original], let right = digests[stamp] else { return .undated }
             return left == right ? .same : .different
         }
-        return a == b ? .same : .different
+        return a.matches(b) == false ? .different : .same
     }
 
     /// Index earlier shoots and numbered names once. An unlisted second copy may be beside a different shoot.
