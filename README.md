@@ -296,7 +296,7 @@ Press ⌘' to make a virtual copy. It shares the original file and has its own e
 
 ### Merge a panorama
 
-This isn’t in a release yet. Select 2 to 32 overlapping RAWs from one camera and choose **Photo → Merge to Panorama…**, or right-click the selection. The photos can be one row or several, taken by hand and in any order. A first look appears while flowstate reads the originals. Check the finished preview, then click **Merge**.
+This isn’t in a release yet. Select 2 to 32 overlapping RAWs from one camera and choose **Photo → Merge to Panorama…**, or right-click the selection. The photos can be one row or several, in any order. A first look appears while flowstate reads the originals. Check the finished preview, then click **Merge**.
 
 The panorama is one DNG next to the first photo, named after it with `-Panorama`, and joins the same project. White balance and highlights stay adjustable as in any RAW. It starts without the edits of its photos, but photos you turned by 90° say which way is up. It keeps the capture time of the first photo, and of the camera settings only those that all its photos share. The originals don’t change. Undo never deletes the file.
 
