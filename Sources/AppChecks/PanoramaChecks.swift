@@ -1,6 +1,7 @@
 import AppKit
 @testable import Flowstate
 @testable import Grain
+import os
 
 /// A small RAW of a scene without end, seen by a camera that turns in place.
 func turningRAW(yaw: Double, pitch: Double = 0, scene: UInt64 = 1) throws -> Data {
@@ -29,7 +30,31 @@ func turningRAW(yaw: Double, pitch: Double = 0, scene: UInt64 = 1) throws -> Dat
     return Data(file)
 }
 
-enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble", afterwards = "Panorama afterwards" }
+/// The same RAW with what a camera writes about a shot. The directory moves behind the pixels.
+private func shot(_ raw: Data, shutter: UInt32, time: String) -> Data {
+    func bytes<T: FixedWidthInteger>(_ value: T) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+    func number(_ at: Int, _ size: Int) -> Int { raw[at..<at + size].reversed().reduce(0) { $0 << 8 | Int($1) } }
+    func entry(_ tag: UInt16, _ type: UInt16, _ count: Int, _ value: Data) -> Data {
+        bytes(tag) + bytes(type) + bytes(UInt32(count)) + value + Data(count: 4 - value.count)
+    }
+    var file = raw
+    func keep(_ data: Data) -> Data {
+        defer { file.append(data) }
+        return bytes(UInt32(file.count))
+    }
+    let entries = [entry(33434, 5, 1, keep(bytes(UInt32(1)) + bytes(shutter))), entry(33437, 5, 1, keep(bytes(UInt32(8)) + bytes(UInt32(1)))),
+                   entry(34855, 3, 1, bytes(UInt16(200))), entry(36867, 2, 20, keep(Data((time + "\0").utf8)))]
+    let block = entry(34665, 4, 1, keep(bytes(UInt16(entries.count)) + entries.reduce(Data(), +) + Data(count: 4)))
+    let start = number(4, 4) + 2, all = (0..<number(start - 2, 2)).map { raw.subdata(in: start + 12 * $0..<start + 12 * $0 + 12) }
+    let after = all.firstIndex { Int($0[0]) | Int($0[1]) << 8 > 34665 } ?? all.count
+    let directory = keep(bytes(UInt16(all.count + 1)) + (all[..<after] + [block] + all[after...]).reduce(Data(), +) + Data(count: 4))
+    file.replaceSubrange(4..<8, with: directory)
+    return file
+}
+
+enum PanoramaRun: String {
+    case merge = "Panorama", trouble = "Panorama trouble", stops = "Panorama stops", limits = "Panorama limits", afterwards = "Panorama afterwards"
+}
 
 /// PANORAMA_PHOTOS and PANORAMA_PICTURES try real photos and keep what the window shows.
 @MainActor func checkPanoramas(_ root: URL, _ run: PanoramaRun) throws -> Bool {
@@ -40,7 +65,11 @@ enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble"
     try project.save([])
     var list = ProjectList(home: home)
     _ = list.opened(project.file, identity: ProjectIdentity(at: project.file), bookmark: nil)
-    for i in 0..<3 { try turningRAW(yaw: Double(i) * 0.5, pitch: i == 1 ? 0.03 : 0).write(to: shoot.appending(path: "turn-\(i).dng")) }
+    for i in 0..<3 {
+        var raw = try turningRAW(yaw: Double(i) * 0.5, pitch: i == 1 ? 0.03 : 0)
+        if run == .limits { raw = shot(raw, shutter: i == 1 ? 250 : 200, time: "2026:05:01 10:00:0\(i)") }
+        try raw.write(to: shoot.appending(path: "turn-\(i).dng"))
+    }
     if run == .trouble {
         try turningRAW(yaw: 0.2, scene: 7).write(to: shoot.appending(path: "other.dng"))
         try plainPicture(768, 512, white: 0.4).write(to: shoot.appending(path: "alone.jpg"))
@@ -149,6 +178,8 @@ enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble"
     switch run {
     case .merge: try mergeTwice(shoot, pictures: environment["PANORAMA_PICTURES"].map { URL(fileURLWithPath: $0) })
     case .trouble: try meetTrouble(shoot)
+    case .stops: try stopEverywhere(shoot)
+    case .limits: try meetLimits(shoot)
     case .afterwards: try editAndExport(shoot)
     }
 }
@@ -212,7 +243,7 @@ enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble"
                               (["turn-1.dng", "turn-1.jpg"], "Choose at least two different photos."),
                               (["turn-0.dng", "twin.dng"], "Choose at least two different photos."),
                               (["turn-0.dng", "turn-1.dng", "camera.dng"], "camera.dng is from another camera. Choose photos from one camera."),
-                              (["turn-0.dng", "turn-1.dng", "other.dng"], "other.dng doesn’t overlap enough with the other photos.")] {
+                              (["turn-0.dng", "turn-1.dng", "other.dng"], "other.dng doesn’t overlap enough with its neighbours. Leave it out, or add a photo between them.")] {
         try shoot.pick(names)
         try shoot.menu("Merge to Panorama…")
         menuStep("Open for \(names)")
@@ -242,17 +273,16 @@ enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble"
     try manager.moveItem(at: away, to: shoot.folder)
     try fails("A drive that is gone", "turn-0.dng isn’t available. Reconnect its drive and try again.")
 
-    // The system refuses the space, as a full drive does.
+    // The drive fills up while the file grows.
     try shoot.preview(raws)
-    signal(SIGXFSZ, SIG_IGN)
-    var usual = rlimit()
-    getrlimit(RLIMIT_FSIZE, &usual)
-    var small = rlimit(rlim_cur: 1_000_000, rlim_max: usual.rlim_max)
-    guard setrlimit(RLIMIT_FSIZE, &small) == 0 else { throw Failure("Cannot limit files") }
-    defer { setrlimit(RLIMIT_FSIZE, &usual) }
+    Panorama.room.withLock { $0 = 1_000_000 }
+    defer { Panorama.room.withLock { $0 = .max } }
     try shoot.merge()
-    setrlimit(RLIMIT_FSIZE, &usual)
-    try fails("A file that finds no room", "")
+    Panorama.room.withLock { $0 = .max }
+    guard lib.error?.hasSuffix(" is full. Free up space and try again. Originals are safe. No partial file was saved.") == true else {
+        throw Failure("A full drive says \(lib.error ?? lib.status)")
+    }
+    try fails("A full drive", "")
 
     // Stop and Quit while the file is there but not finished.
     let quitting = Quitting()
@@ -290,6 +320,133 @@ enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble"
     try waitFor("Quit left \((try? shoot.extra()) ?? [])") { try shoot.extra().isEmpty }
 }
 
+@MainActor private func stopEverywhere(_ shoot: PanoramaShoot) throws {
+    let stage = shoot.stage, lib = shoot.lib, raws = shoot.files.map(\.lastPathComponent), center = NotificationCenter.default
+    /// Lets the first reads of photos through and holds the next one until `work` signals.
+    /// Returns how many there were.
+    @discardableResult func holding(_ free: Int, _ work: (DispatchSemaphore, () -> Bool) throws -> Void) throws -> Int {
+        let gate = DispatchSemaphore(value: 0), asked = OSAllocatedUnfairLock(initialState: 0), names = Set(raws)
+        PhotoBudget.asking = { url in
+            guard names.contains(url.lastPathComponent) else { return }
+            let turn = asked.withLock { $0 += 1; return $0 }
+            if turn == free + 1 { gate.wait() }
+        }
+        defer { PhotoBudget.asking = { _ in }; gate.signal() }
+        try work(gate) { asked.withLock { $0 } > free }
+        return asked.withLock { $0 }
+    }
+    func clean(_ step: String) throws {
+        try waitFor("\(step) left \((try? shoot.extra()) ?? []), \(PhotoBudget.counts)") {
+            try shoot.extra().isEmpty && lib.job == nil && lib.photos.count == raws.count && PhotoBudget.counts.running == 0
+        }
+        guard lib.error == nil else { throw Failure("\(step) says \(lib.error ?? "")") }
+        menuStep(step)
+    }
+    func close() throws {
+        try stage.key(53, "\u{1b}")
+        try waitFor("Escape left the window open") { lib.sheet == nil }
+    }
+
+    // Every read before the preview, then the same photos again at once.
+    try shoot.preview(raws)
+    try close()
+    let looks = try holding(.max - 1) { _, _ in
+        try shoot.preview(raws)
+        try close()
+    }
+    for read in 0..<looks {
+        try holding(read) { gate, held in
+            try shoot.menu("Merge to Panorama…")
+            try waitFor("Read \(read + 1) of \(looks) did not start") { held() }
+            try close()
+            gate.signal()
+            try shoot.menu("Merge to Panorama…")
+            try waitFor("No second preview after read \(read + 1): \(stage.spoken.texts)") { stage.spoken.contains("Preview of the panorama") }
+            try close()
+        }
+        try clean("Cancel at read \(read + 1) of \(looks)")
+    }
+    // Every photo is looked for, then read.
+    for read in 0..<2 * raws.count {
+        try shoot.preview(raws)
+        try holding(read) { gate, held in
+            try stage.click("Merge")
+            try waitFor("Read \(read + 1) of the merge did not start: \(lib.status)") { held() }
+            guard try shoot.extra().isEmpty == (read < raws.count) else { throw Failure("At read \(read + 1) the folder has \(try shoot.extra())") }
+
+            // Another merge has to wait.
+            if case .success = Result(catching: { try shoot.menu("Merge to Panorama…") }) { throw Failure("Two merges can run in one project") }
+            try stage.click("Stop")
+            gate.signal()
+            try waitFor("Stop did not end the merge") { lib.job == nil }
+        }
+        try clean("Stop at read \(read + 1)")
+    }
+    // Any moment, also while pixels are written.
+    let shots = Panorama.shots(lib.photos), folder = shoot.folder
+    let outcomes = try shoot.finished("Stopped merges did not end") { [lib] in
+        let panorama = try await lib.viewer.panorama(lib.viewer.sketch(shots))
+        let start = ContinuousClock.now
+        try FileManager.default.removeItem(at: await lib.viewer.merge(panorama, avoiding: []))
+        let whole = start.duration(to: .now)
+        var stopped = 0
+        for step in 0..<24 {
+            let merge = Task { try await lib.viewer.merge(panorama, avoiding: []) }
+            try await Task.sleep(for: whole * step / 24)
+            merge.cancel()
+            do { try FileManager.default.removeItem(at: await merge.value) } catch is CancellationError { stopped += 1 }
+            let left = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { !raws.contains($0) }
+            guard left.isEmpty else { throw Failure("Stop after \(whole * step / 24) of \(whole) left \(left)") }
+        }
+        return stopped
+    }
+    guard outcomes > 12 else { throw Failure("Only \(outcomes) of 24 merges stopped") }
+    menuStep("Stopped \(outcomes) of 24 merges")
+
+    // Work in another app disturbs neither the preview nor the merge.
+    try shoot.menu("Merge to Panorama…")
+    center.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+    try waitFor("No preview behind another app") { stage.spoken.contains("Preview of the panorama") }
+    try stage.click("Merge")
+    center.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+    center.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+    try waitFor("The merge did not end") { lib.job == nil }
+    guard try shoot.extra() == ["turn-0-Panorama.dng"], lib.error == nil else { throw Failure("Another app left \(try shoot.extra()): \(lib.error ?? lib.status)") }
+}
+
+@MainActor private func meetLimits(_ shoot: PanoramaShoot) throws {
+    let lib = shoot.lib, shots = Panorama.shots(lib.photos), read = OSAllocatedUnfairLock(initialState: 0)
+    // A Mac that can't open the result says so before it reads a photo.
+    PhotoBudget.transferred = { bytes in read.withLock { $0 += bytes } }
+    defer { PhotoBudget.transferred = nil }
+    do {
+        _ = try shoot.finished("No answer about the size") { [lib] in
+            let small = Imaging(previews: await lib.viewer.previews, memory: 16 << 20)
+            return try await small.panorama(small.sketch(shots))
+        }
+        throw Failure("A panorama that is too large has a preview")
+    } catch let error where error.localizedDescription.hasPrefix("This panorama would have about ") {}
+    guard read.withLock({ $0 }) == 0 else { throw Failure("\(read.withLock { $0 }) bytes of photos were read before the size was refused") }
+
+    // Two windows with the same photos.
+    let files = try shoot.finished("Two merges did not end") { [lib] in
+        let one = try await lib.viewer.panorama(lib.viewer.sketch(shots)), two = try await lib.viewer.panorama(lib.viewer.sketch(shots))
+        async let first = lib.viewer.merge(one, avoiding: []), second = lib.viewer.merge(two, avoiding: [])
+        return try await [first, second]
+    }
+    guard read.withLock({ $0 }) > 0 else { throw Failure("Nobody counts what is read") }
+    guard try shoot.extra() == ["turn-0-Panorama-2.dng", "turn-0-Panorama.dng"], try Data(contentsOf: files[0]) == Data(contentsOf: files[1]) else {
+        throw Failure("Two merges at once made \(try shoot.extra())")
+    }
+
+    // One of the shots had another shutter speed.
+    let joined = try shoot.finished("Cannot add the panorama") { [lib] in try await lib.viewer.ingest(files[0]) }
+    let first = shots[0].cameraSettings, all = joined.cameraSettings
+    guard first.shutter == 1 / 200, all.shutter == nil, all.iso == 200, all.aperture == 8, joined.capture == "2026:05:01 10:00:00" else {
+        throw Failure("The panorama says \(joined.capture), \(all.display) for \(first.display)")
+    }
+}
+
 @MainActor private func editAndExport(_ shoot: PanoramaShoot) throws {
     let stage = shoot.stage, lib = shoot.lib, manager = FileManager.default
     let raws = ["turn-0.dng", "turn-1.dng", "turn-2.dng"], name = "turn-0-Panorama.dng"
@@ -325,6 +482,33 @@ enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble"
     try stage.key(36, "\r")
     try waitFor("Auto Sync sent \(exposures())") { exposures() == [1, 0, 2, 2] }
     try stage.click("Library")
+
+    // Sync goes both ways.
+    lib.autoSync = false
+    for (source, target) in [(raws[1], name), (name, raws[1])] {
+        let exposure = source == name ? 1.5 : -1.5
+        lib.change([try shoot.photo(source).id], editsOnly: true) { $0.edits.exposure = exposure }
+        try shoot.pick([source, target])
+        _ = lib.select(lib.selected, current: try shoot.photo(source).id)
+        try stage.click("Develop")
+        try waitFor("No Sync") { stage.spoken.contains("Sync…") }
+        try stage.click("Sync…")
+        try stage.click("Modified")
+        try stage.click("Sync")
+        try waitFor("Sync from \(source) sent \(exposures())") { try shoot.photo(target).edits.exposure == exposure }
+        try stage.click("Library")
+    }
+
+    // A panorama among its photos stays out.
+    try shoot.preview(raws + [name])
+    guard stage.spoken.texts.contains(where: { $0.hasPrefix("3 photos · ") }) else { throw Failure("A panorama joins its own photos: \(stage.spoken.texts)") }
+    try stage.key(53, "\u{1b}")
+    try waitFor("Escape left the window open") { lib.sheet == nil }
+    try shoot.pick([raws[0], name])
+    try shoot.menu("Merge to Panorama…")
+    try waitFor("A panorama and a photo: \(stage.spoken.texts)") { stage.spoken.texts.contains("\(name) is already a panorama. Choose at least two single photos.") }
+    try stage.key(53, "\u{1b}")
+    try waitFor("Escape left the window open") { lib.sheet == nil }
 
     // Another app changes what the file says about itself. It stays the same panorama.
     let panorama = try shoot.photo(name), out = shoot.folder.deletingLastPathComponent().appending(path: "Out")
@@ -367,5 +551,22 @@ enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble"
     let upright = try shoot.photo(name), turned = try shoot.photo("turn-0-Panorama-2.dng")
     guard upright.width > upright.height * 3 / 2, turned.height > turned.width * 3 / 2 else {
         throw Failure("Turned photos made \(turned.width) × \(turned.height) instead of a turned \(upright.width) × \(upright.height)")
+    }
+
+    // A virtual copy is the same shot. A panorama can have one too.
+    for file in [raws[0], name] {
+        try shoot.pick([file])
+        try shoot.menu("Create Virtual Copy")
+        guard let copy = lib.active, copy.virtualCopy != nil, copy.name == file else { throw Failure("No virtual copy of \(file)") }
+        lib.change([copy.id], editsOnly: true) { $0.edits.exposure = 3 }
+        guard lib.photos.first(where: { $0.name == file && $0.virtualCopy == nil })?.edits.exposure != 3 else { throw Failure("A copy changed \(file)") }
+        menuStep("Virtual copy of \(file)")
+        _ = lib.select(Set(lib.photos.filter { raws.contains($0.name) || $0.id == copy.id }.map(\.id)))
+        try nextTurn("The menu follows the selection")
+        try shoot.menu("Merge to Panorama…")
+        try waitFor("No preview with a virtual copy of \(file): \(stage.spoken.texts)") { stage.spoken.contains("Preview of the panorama") }
+        guard stage.spoken.texts.contains(where: { $0.hasPrefix("3 photos · ") }) else { throw Failure("A virtual copy counts twice: \(stage.spoken.texts)") }
+        try stage.key(53, "\u{1b}")
+        try waitFor("Escape left the window open") { lib.sheet == nil }
     }
 }

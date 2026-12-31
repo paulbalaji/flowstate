@@ -418,6 +418,8 @@ private let longerChecks = [
 @MainActor private func checkSecondPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
     check("Merge to Panorama in the Photo menu joins RAW photos") { try checkPanoramas(root, .merge) }
     check("A panorama that doesn’t fit, fails or stops says so and leaves nothing behind") { try checkPanoramas(root, .trouble) }
+    check("Cancel and Stop end a panorama at any moment, and other apps don’t") { try checkPanoramas(root, .stops) }
+    check("A panorama that is too large is refused before a photo is read, and two can merge at once") { try checkPanoramas(root, .limits) }
     check("A panorama takes edits like its photos and survives Check Originals and Try Again") { try checkPanoramas(root, .afterwards) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }

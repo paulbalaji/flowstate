@@ -11,6 +11,7 @@ extension Checks {
         let first = photo("b.ARW", "1 10:00:00"), second = photo("a.ARW", "1 10:00:02"), jpeg = photo("a.JPG", "1 10:00:02")
         let shots = Panorama.shots([second, jpeg, first.copyVersion(), first, photo("b 2.ARW", "1 10:00:00", digest: "b.ARW")])
         try expect(shots.map(\.name) == ["b.ARW", "a.ARW"], "a panorama takes each shot once, in the order it was taken")
+        try expect((0..<24).allSatisfy { _ in Panorama.shots([first, second, jpeg].shuffled()) == shots }, "photos chosen in any order make the same panorama")
         try expect(Panorama.refusal(shots) == nil, "two RAWs of one camera can make a panorama")
         try expect(Panorama.refusal(Panorama.shots([first, first.copyVersion()])) == "Choose at least two different photos.",
                    "a photo and its copy are no panorama")
@@ -22,7 +23,7 @@ extension Checks {
         let row = CGSize(width: 16_375, height: 3_203), large = CGSize(width: 21_000, height: 8_200)
         try expect(Panorama.tooLarge(row, memory: 8 << 30) == nil, "five photos in a row fit a Mac with 8 GB")
         try expect(Panorama.tooLarge(large, memory: 48 << 30) == nil && Panorama.tooLarge(large, memory: 8 << 30)
-                   == "This panorama would have 172 megapixels. This Mac can open about 69. Choose fewer photos.",
+                   == "This panorama would have about 172 megapixels. This Mac can open about 69. Choose fewer photos.",
                    "a panorama that this Mac could not open is refused before the merge")
         for memory: UInt64 in [8, 16, 24, 48] {
             let side = min(17_888, (Double(PhotoBudget.limit(memory << 30)) / 36).squareRoot())
