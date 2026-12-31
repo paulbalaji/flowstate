@@ -429,8 +429,12 @@ p + .drag-map, .prose p + figure { margin-top: var(--block) }
 .beside div { max-width: 40rem }
 /* A picture under 1,000 pixels wide would look soft any larger. */
 .beside.small picture { max-width: 30rem }
+/* On a wide screen the whole picture fits into the window with room to spare. */
+@media (min-width: 62.51rem) { .beside picture:not(.part) img { max-height: 70svh; object-fit: contain; object-position: 0 0 } }
 /* The same part of one photo in several versions. */
 .strip ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--step) var(--gutter) }
+/* Five go in rows of three and two until all fit in one. */
+@media (min-width: 40.01rem) and (max-width: 60rem) { .strip ul:has(> :nth-child(5):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)) } }
 .strip p { max-width: 40rem; margin: var(--step) 0 }
 .strip span { display: block; margin-top: var(--half); font-size: .9375rem }
 .shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--half) var(--gutter) }
