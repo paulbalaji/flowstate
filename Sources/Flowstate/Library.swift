@@ -3144,7 +3144,7 @@ final class Library {
             return
         }
         let width = viewer.memory < 24 << 30 ? 1 : 2, next = neighbor(1)?.id
-        while rawChecks.count < (PhotoBudget.idle ? width : 1) {
+        while rawChecks.count < (PhotoBudget.unedited ? width : 1) {
             // A cancelled one can still be finishing when its successor is due.
             func first(_ wanted: (Photo) -> Bool) -> Int? { pendingRAW.firstIndex { rawChecks[$0.photo.digest] == nil && wanted($0.photo) } }
             guard let slot = first({ $0.id == current }) ?? first({ $0.id == next }) ?? first({ _ in true }) else { return }

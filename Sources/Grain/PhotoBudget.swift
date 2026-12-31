@@ -78,10 +78,11 @@ package struct PhotoBudget {
 
     private var nextStart: DispatchTime?
 
-    // A held slider or brush can go quiet between draws. Its last draw and its
-    // release count, not a photo that somebody only looks at.
+    // A held slider or brush can go quiet between draws. Its last picture and its release are edits.
+    // Copied RAWs wait for those alone, because each one that’s read redraws the window. A second
+    // reader waits for every picture.
     private var editing = Set<ObjectIdentifier>()
-    private var lastEdit = DispatchTime(uptimeNanoseconds: 1)
+    private var lastEdit = DispatchTime(uptimeNanoseconds: 1), lastDraw = DispatchTime(uptimeNanoseconds: 1)
 
     package static func drag(_ viewer: Imaging, held: Bool) {
         shared.withLock {
@@ -108,9 +109,11 @@ package struct PhotoBudget {
     /// Reading a copied RAW, which nobody waits for. Even one start a second can be felt in a drag.
     package static func afterEdits() async { await giveWay(for: .seconds(1), atMost: .seconds(10)) }
 
-    package static var idle: Bool {
-        shared.withLock { $0.screens.isEmpty && $0.quiet(for: .seconds(1)) }
-    }
+    /// Nobody edits or waits for a photo.
+    package static var unedited: Bool { shared.withLock { $0.screens.isEmpty && $0.quiet(for: .seconds(1)) } }
+
+    /// Nothing has been drawn for a second either.
+    package static var idle: Bool { unedited && shared.withLock { $0.lastDraw + .seconds(1) <= .now() } }
 
     @TaskLocal static var spare = false
 
@@ -131,7 +134,8 @@ package struct PhotoBudget {
         // from Export) needs its turn, but no gap for another pointer sample.
         let until = interactive ? DispatchTime.now() + .milliseconds(200) : nil
         shared.withLock {
-            if let until { ($0.pause, $0.lastEdit) = ((viewer, until), .now()) }
+            $0.lastDraw = .now()
+            if let until { ($0.pause, $0.lastEdit) = ((viewer, until), $0.lastDraw) }
         }
         guard let until else { return }
         DispatchQueue.global().asyncAfter(deadline: until) {

@@ -295,6 +295,7 @@ extension Checks {
         PhotoBudget.drew(ObjectIdentifier(engine), interactive: true)
         let stroke = await clock.measure { await PhotoBudget.afterEdits() }
         PhotoBudget.drew(ObjectIdentifier(engine), interactive: false)
+        guard !PhotoBudget.idle else { throw Failure("FAIL Grid’s second reader starts right after a picture") }
         let looking = await clock.measure { await PhotoBudget.afterEdits() }
         guard stroke > .milliseconds(900), looking < .milliseconds(500) else {
             throw Failure("FAIL a check waits \(stroke) after a stroke and \(looking) after another photo")
