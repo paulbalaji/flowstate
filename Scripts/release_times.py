@@ -223,6 +223,8 @@ def fill(version, main):
 
 
 def problems(version, main):
+    # The page keeps a number and its unit together. Here they are read apart.
+    main = main.replace("&nbsp;", " ")
     data = load(version)
     name = f"docs/release-times/{version}.json"
     if not data:

@@ -85,7 +85,7 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>0.8.0. <code>admit()</code> is only ever called inside <code>shared.withLock</code>, so the first marked line wakes a task while the budget lock is held. The second marked line takes the budget lock inside a cancellation handler.</figcaption>
 </figure>
-<p>Only the budget lock is visible here. In the cancellation stack below, <code>swift_task_cancel</code> was inside <code>with<wbr>Status<wbr>Record<wbr>Lock</code> when it called our handler. In Swift 6.2 you can see the <a href="https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/Concurrency/TaskStatus.cpp#L908-L916">loop under the lock</a> and the <a href="https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/Concurrency/TaskStatus.cpp#L846-L851">call to the cancellation handler</a>. So <code>onCancel</code> was asking for the budget lock with the task’s lock already held.</p>
+<p>Only the budget lock is visible here. In the cancellation stack below, <code>swift_<wbr>task_<wbr>cancel</code> was inside <code>with<wbr>Status<wbr>Record<wbr>Lock</code> when it called our handler. In Swift 6.2 you can see the <a href="https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/Concurrency/TaskStatus.cpp#L908-L916">loop under the lock</a> and the <a href="https://github.com/swiftlang/swift/blob/swift-6.2-RELEASE/stdlib/public/Concurrency/TaskStatus.cpp#L846-L851">call to the cancellation handler</a>. So <code>onCancel</code> was asking for the budget lock with the task’s lock already held.</p>
 <p>Now finish a photo on another thread. With the budget lock held, <code>admit()</code> picks the next request and calls <code>resume</code>. Apple <a href="https://developer.apple.com/documentation/swift/withtaskcancellationhandler%28operation%3Aoncancel%3A%29">warns that resuming a continuation can take the same locks</a>. In the freeze we reproduced, that call went into <code>with<wbr>Status<wbr>Record<wbr>Lock</code>. If we’re waking the very task we’re cancelling, each thread is waiting for the lock the other holds. Every subsequent request for a slot queues up behind them.</p>
 <figure class="own" id="locks">
   <style>
@@ -130,7 +130,7 @@
       <p class="lk-head">Cancel</p>
       <p>The main thread. A thumbnail scrolled out of sight and SwiftUI cancels its task.</p>
       <ol data-thread="cancel">
-        <li>Take the task’s lock <code>swift_task_cancel</code></li>
+        <li>Take the task’s lock <code>swift_<wbr>task_<wbr>cancel</code></li>
         <li>Take the budget lock <code>onCancel, shared.withLock</code></li>
         <li>Drop the budget lock</li>
         <li>Drop the task’s lock</li>
@@ -264,7 +264,7 @@
 </span><span class="l">7   swift_task_cancelImpl(<wbr>AsyncTask*)
 </span><span class="l">8   closure <b>#2</b> in SwiftUI<wbr>._TaskValueModifier<wbr>.InnerModifier<wbr>.body(<wbr>content:)
 </span><span class="l">…
-</span><span class="l">15  __CFRUNLOOP_IS_CALLING_OUT_TO_AN_OBSERVER_CALLBACK_FUNCTION__</span></code></pre>
+</span><span class="l">15  __<wbr>CFRUNLOOP_<wbr>IS_<wbr>CALLING_<wbr>OUT_<wbr>TO_<wbr>AN_<wbr>OBSERVER_<wbr>CALLBACK_<wbr>FUNCTION__</span></code></pre>
 <figcaption>Frames 3 to 8 and 15 of the main thread, from the log of that run. Addresses are left out, and the names are demangled and cut short. Read upwards: SwiftUI cancels a view’s task, the runtime takes the task’s lock, our handler waits for the budget lock.</figcaption>
 </figure>
 <p>That gives us the Cancel column. SwiftUI was cancelling a task on the main thread, which is how a queue for opening photos could freeze the window. Where was the thread holding the budget lock? CI didn’t say. We put <code>PhotoBudget</code> from 0.8.0 in a small program and ran it until it froze. One thread was in <code>admit()</code>, inside <code>Unsafe<wbr>Continuation.resume</code>, inside <code>with<wbr>Status<wbr>Record<wbr>Lock</code>. The others were waiting for the budget lock in <code>_<wbr>os_<wbr>unfair_<wbr>lock_<wbr>lock_<wbr>slow</code>. We kept notes on the frames and deleted the program, so we can’t show that second listing.</p>

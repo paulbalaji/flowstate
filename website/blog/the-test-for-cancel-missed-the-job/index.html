@@ -218,7 +218,7 @@
 <pre><code><span class="l"><b><i>//</i></b><i> Cancel as the queue is published, before either file can finish.</i>
 </span><span class="l"><b><i>//</i></b><i> Otherwise a fast export could pass with only the missing original marked.</i>
 </span><span class="l"><span class="k">let</span> cancelled = <b class="w">root<wbr>.appending(<wbr>path: <span class="s">"Cancelled"</span>)</b>
-</span><span class="l"><span class="k">try</span> <span class="t">FileManager</span><wbr>.default<wbr>.createDirectory(<wbr>at: cancelled, withIntermediateDirectories: <span class="k">false</span>)
+</span><span class="l"><span class="k">try</span> <span class="t">FileManager</span><wbr>.default<wbr>.createDirectory(<wbr>at: cancelled, with<wbr>Intermediate<wbr>Directories: <span class="k">false</span>)
 </span><span class="l"><mark>_ = withObservationTracking <b>{ lib.exporting }</b> onChange: {</mark>
 </span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="t">MainActor</span><wbr>.assumeIsolated <b>{ lib.job?.cancel() }</b></mark>
 </span><span class="l"><mark>}</mark>
@@ -232,7 +232,7 @@
   </figure>
 <p><code>Library</code> is <code>@Observable</code>. Reading <code>lib.exporting</code> inside <code>with<wbr>Observation<wbr>Tracking</code> registers interest in the <a href="https://github.com/swiftlang/swift-evolution/blob/main/proposals/0395-observability.md">first change</a> to that property. Here that’s the assignment that publishes the queue.</p>
 <p>We depend on a detail of Swift’s <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/Observation/Sources/Observation/ObservationTracking.swift">implementation</a> here. It installs a <code>willSet</code> observer, so the <a href="https://github.com/swiftlang/swift/blob/main/stdlib/public/Observation/Sources/Observation/ObservationRegistrar.swift">registrar</a> calls us synchronously before storing the value. The assignment runs on the main actor. That lets us use <code>MainActor.assumeIsolated</code> to access <code>lib</code> in the callback. On the wrong executor it would trap.</p>
-<p>The callback cancels the task while it’s still assigning the queue. The assignment completes and the task installs its <code>defer</code>. On the first iteration <code>Task.checkCancellation()</code> throws before <code>deliver</code>. The deferred cleanup changes both waiting marks to <code>.unfinished</code>.</p>
+<p>The callback cancels the task while it’s still assigning the queue. The assignment completes and the task installs its <code>defer</code>. On the first iteration <code>Task.check<wbr>Cancellation()</code> throws before <code>deliver</code>. The deferred cleanup changes both waiting marks to <code>.unfinished</code>.</p>
 <p>We now require both photo IDs. We also check that a fresh destination folder stays empty. We’d been reusing the folder with the first export in it.</p>
 
   <h2 id="why-we-still-poll-for-completion">Why we still poll for completion</h2>

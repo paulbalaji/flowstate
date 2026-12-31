@@ -170,7 +170,7 @@
 <p>On the figures above the rest of the Mac got nothing back. Almost all of the extra resident memory showed up as <a href="https://developer.apple.com/library/archive/documentation/Performance/Conceptual/ManagingMemory/Articles/CachingandPurgeableMemory.html">purgeable</a>, which macOS can reclaim. With the change our peak physical footprint rose by 120&nbsp;MB and we couldn’t measure a speedup in panning. We <a href="https://github.com/paulbalaji/flowstate/commit/c483e824b3c2e001630763288ecab4922e72436b">reverted it</a> at 04:47, before the 0.14.0 build.</p>
 <p>We didn’t put the Mac under pressure to see it reclaim those pages. That’s our reading of the counters. If a real 8&nbsp;GB Mac stalls on those pans we’d look again.</p>
 <h2 id="what-do-we-measure-now">What do we measure now?</h2>
-<p>For the app’s memory budget we use physical footprint, <code>ri_phys_footprint</code> from <code>proc_pid_rusage</code>. To find out who’s holding on to it we need another measurement.</p>
+<p>For the app’s memory budget we use physical footprint, <code>ri_<wbr>phys_<wbr>footprint</code> from <code>proc_pid_rusage</code>. To find out who’s holding on to it we need another measurement.</p>
 <ul>
 <li><strong>Held by our own code.</strong> Footprint and the count of live objects rise together with the work. Count the objects after every round, then run the path a person would take, because only that tells you whether it’s the app.</li>
 <li><strong>A cache in somebody else’s framework.</strong> Live malloc rises, <code>leaks</code> is silent and <code>heap</code> names a class that isn’t ours. Run the build from before your change over the same interval and compare counts.</li>

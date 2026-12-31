@@ -123,13 +123,13 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e4ae5056cbfbc5427463fbfef3ed08500f8b62cd/Sources/Grain/Relink.swift#L57-L66">Sources/Grain/Relink.swift</a> <span>Lines 57 to 66</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">properties</span>(at url: <span class="t">URL</span>)</b> <b>-&gt;</b> <b>[<span class="t">CFString</span>: <span class="t">Any</span>]?</b> {
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> source = CGImageSourceCreateWithURL(<wbr>url <span class="k">as</span> <span class="t">CFURL</span>, <span class="k">nil</span>) <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">return</span> CGImageSourceCopyPropertiesAtIndex(<wbr>source, <span class="n">0</span>, <span class="k">nil</span>) <span class="k">as</span>? <b>[<span class="t">CFString</span>: <span class="t">Any</span>]</b></mark>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">return</span> CGImage<wbr>Source<wbr>Copy<wbr>Properties<wbr>At<wbr>Index(<wbr>source, <span class="n">0</span>, <span class="k">nil</span>) <span class="k">as</span>? <b>[<span class="t">CFString</span>: <span class="t">Any</span>]</b></mark>
 </span><span class="l">}
 </span><span class="l">
 </span><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">captureTime</span>(at url: <span class="t">URL</span>)</b> <b>-&gt;</b> <span class="t">String</span>? {
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> properties = <b>properties(at: url)</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> exif = properties[<wbr>kCGImagePropertyExifDictionary] <span class="k">as</span>? <b>[<span class="t">CFString</span>: <span class="t">Any</span>]</b>
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> exif?[<wbr>kCGImagePropertyExifDateTimeOriginal] <span class="k">as</span>? <span class="t">String</span> <b>??</b> <span class="s">""</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> exif = properties[<wbr>k<wbr>CGImage<wbr>Property<wbr>Exif<wbr>Dictionary] <span class="k">as</span>? <b>[<span class="t">CFString</span>: <span class="t">Any</span>]</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> exif?[<wbr>k<wbr>CGImage<wbr>Property<wbr>Exif<wbr>Date<wbr>Time<wbr>Original] <span class="k">as</span>? <span class="t">String</span> <b>??</b> <span class="s">""</span>
 </span><span class="l">}</span></code></pre>
 <figcaption>An image source per file, the whole properties dictionary of its first image, and one string taken out of it.</figcaption>
 </figure>

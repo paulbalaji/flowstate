@@ -125,6 +125,8 @@ class Page:
         if release:
             self.main = re.sub(r"(<h1[^>]*>).*?(</h1>)", rf"\g<1>{self.headline}\g<2>", self.main, count=1, flags=re.S)
             self.main = release_times.fill(self.version, self.main)
+        # Numbers keep their units on every page, long names in the text may break where their words meet.
+        self.main = stories.held(self.main)
         self.line = self.find(r'</h1>\s*<p class="line">([^<]+)</p>') if release else ""
         self.published = self.find(r'<meta property="article:published_time" content="(.*?)">')
         self.preview = file.with_name("preview.jpg")
