@@ -97,6 +97,8 @@ pub const Prepared = struct {
     sony_detail: bool = false,
     sony_mono: bool = true,
     full_long_edge: usize = 0,
+    // Stops that a panorama holds its values down to keep highlights.
+    headroom: f64 = 0,
     noise: ?raw_noise.Model = null,
     chroma_calibration: ?chroma.Calibration = null,
     spread: ?*preview.Spread = null,
@@ -1079,6 +1081,25 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     return 0;
 }
 
+/// An empty reduced frame of another size that develops like `src`.
+pub fn joined(src: *const Prepared, w: usize, h: usize, full: usize, headroom: f64) !*Prepared {
+    const dst = try allocator.create(Prepared);
+    errdefer allocator.destroy(dst);
+    dst.* = src.*;
+    dst.width = w;
+    dst.height = h;
+    dst.rotation = .none;
+    dst.full_long_edge = full;
+    dst.headroom = headroom;
+    dst.spread = null;
+    dst.cache = null;
+    dst.cube = null;
+    dst.noise_curve = try src.copyNoiseCurve();
+    errdefer if (dst.noise_curve) |curve| allocator.destroy(curve);
+    dst.colour.averages = try pages.buffer(allocator, Linear, w * h);
+    return dst;
+}
+
 const Selection = @import("profile_choice.zig").Selection;
 
 fn profileTone(exposure_ev: f64, lift_shadows: bool, samples: *profile.Response) void {
@@ -1244,7 +1265,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
             } else .{ .soften_white = calibration.warm_cast },
         },
         .transform = try cameraTransform(frame, edits),
-        .ramp = @exp2(exposure + edits.exposure_ev),
+        .ramp = @exp2(exposure + frame.headroom + edits.exposure_ev),
         .treatment = .prophoto,
         .response = response,
         .soften_green = estimated,

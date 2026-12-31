@@ -26,9 +26,13 @@ comptime {
     _ = @import("mask_edit.zig");
     _ = @import("dng_xmp.zig");
     _ = @import("r6_render.zig");
+    _ = @import("panorama.zig");
 }
 
 test {
+    _ = @import("panorama_seams.zig");
+    _ = @import("panorama_align.zig");
+    _ = @import("sift.zig");
     _ = @import("mask_range.zig");
     _ = @import("dng_reader.zig");
     _ = @import("iphone_contrast_probe.zig");
