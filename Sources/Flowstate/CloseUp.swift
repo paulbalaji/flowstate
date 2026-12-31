@@ -58,21 +58,20 @@ struct CloseUp: View {
     }
 
     private func patch(_ request: Request) -> some View {
-        ZStack {
-            // Cancellation alone can't prevent a frame of the previous photo on a selection change.
-            if let (key, image) = result, key == request {
-                if let image {
-                    Image(image, scale: scale, label: Text("Close-up, \(photo.name)")).interpolation(.none)
-                } else {
-                    Text(OriginalIssue.unreadable.badgeTitle)
-                }
+        // Draw a matching read-ahead immediately. Never show the previous photo
+        // while the task for the current selection gets its first turn.
+        let cached = ahead?.0 == request ? ahead?.1 : nil
+        let ready = result?.0 == request ? result : nil
+        return ZStack {
+            if let image = cached ?? ready?.1 {
+                Image(image, scale: scale, label: Text("Close-up, \(photo.name)")).interpolation(.none)
             } else {
-                Text("Loading…")
+                Text(ready == nil ? "Loading…" : OriginalIssue.unreadable.badgeTitle)
             }
         }.task(id: request) {
             let image: CGImage?
-            if let cached = ahead, cached.0 == request {
-                image = cached.1
+            if let cached {
+                image = cached
             } else {
                 image = try? await lib.viewer.detailImage(photo, rect: request.pixels)
             }
