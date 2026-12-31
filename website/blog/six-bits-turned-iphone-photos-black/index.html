@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-29T05:54:00Z">29 December 2026</time>, after <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-29T05:54:00Z">29 December 2026</time>, <a href="/blog/0-9-0/">0.9.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#how-many-bits-does-an-index-need">How many bits does an index need?</a></li>
@@ -52,7 +52,6 @@
             <li><a href="#how-dark-does-that-make-the-picture">How dark does that make the picture?</a></li>
             <li><a href="#what-should-the-test-put-in-the-file">What should the test put in the file?</a></li>
             <li><a href="#what-about-the-previews-wed-already-saved">What about the previews we’d already saved?</a></li>
-            <li><a href="#what-remains-unchecked">What remains unchecked</a></li>
           </ol>
         </nav>
       </div>
@@ -63,6 +62,11 @@
       </div>
       <!-- story -->
 <p>We wrote a test that shifted every sample left by six bits and checked our decoder shifted it right by six. Give that decoder an unshifted table index and it turns 1,023 into 15. That’s how we could pass our own test and still get a nearly black photo.</p>
+<figure class="compare">
+  <div><p>Shifted by six</p><img src="/blog/six-bits-turned-iphone-photos-black/six-bits-lost.jpg" width="1008" height="756" alt="An almost black picture in which only a sunlit patch of a flowered tablecloth can be made out"></div>
+  <div><p>As stored</p><img src="/blog/six-bits-turned-iphone-photos-black/right.jpg" width="1008" height="756" alt="A water bottle, a yellow ring and a lens cap on a flowered tablecloth in sunlight"></div>
+  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> The fault put back, on a photo from another iPhone. This file is from an iPhone 15 Pro and stores 16 bits, so we cut it to ten first and rendered it with a modified build of flowstate 0.15.0, once with the shift and once without. This is a reconstruction, and the page shows the middle of the photo. Over the whole photo the average brightness is 1.9 of 255 against 121.6, and 96.3% of the pixels are black against 0.5%. <cite>Photo: RawDB, CC0</cite></figcaption>
+</figure>
 <p>From 0.3.0 to 0.8.1 flowstate had that shift in its iPhone 18 Pro ProRAW path. A ProRAW is a DNG, Adobe’s RAW format built on TIFF. Tag 259 tells us how the tiles are compressed. Here 7 means lossless JPEG and 52546 means JPEG XL, allowed since <a href="https://helpx.adobe.com/content/dam/help/en/photoshop/pdf/DNG_Spec_1_7_1_0.pdf#page=21">DNG 1.7</a>. We hand each JPEG XL tile to ImageIO on macOS and read the samples it returns.</p>
 <h2 id="how-many-bits-does-an-index-need">How many bits does an index need?</h2>
 <figure class="table words">
@@ -71,7 +75,7 @@
     <tbody>
       <tr><th>DNG</th><td>BitsPerSample, tag 258</td><td>10, 10, 10</td></tr>
       <tr><th>DNG</th><td>LinearizationTable, tag 50712</td><td>1,024 entries, from 0 to 65,535</td></tr>
-      <tr><th>JPEG XL tile</th><td>its own header, read through <code>kCGImagePropertyDepth</code> since 0.10.0</td><td>16</td></tr>
+      <tr><th>JPEG XL tile</th><td>its own header, read through <code>k<wbr>CGImage<wbr>Property<wbr>Depth</code> since 0.10.0</td><td>16</td></tr>
     </tbody>
   </table>
   <figcaption>The file we made for the iPhone 18 Pro decoder. In 0.9.0 we check the DNG fields and the decoded depth. The header check came later.</figcaption>
@@ -108,14 +112,13 @@
 <figcaption>Before. The decoder and, a few lines down, the comment on its test file.</figcaption>
 </figure>
 <figure class="diagram">
-  <svg data-card height="150" role="img" aria-label="1,023 as sixteen binary places, 0000001111111111, and after a shift right by six, 0000000000001111, which is 15.">
+  <svg data-card height="126" role="img" aria-label="1,023 as sixteen binary places, 0000001111111111, and after a shift right by six, 0000000000001111, which is 15.">
     <text class="head" x="0.588%" y="12">1,023, as the tile stores it</text>
     <rect class="box" x="0.588%" y="22" width="5.588%" height="24"/><text x="3.382%" y="39" text-anchor="middle">0</text><rect class="box" x="6.765%" y="22" width="5.588%" height="24"/><text x="9.559%" y="39" text-anchor="middle">0</text><rect class="box" x="12.941%" y="22" width="5.588%" height="24"/><text x="15.735%" y="39" text-anchor="middle">0</text><rect class="box" x="19.118%" y="22" width="5.588%" height="24"/><text x="21.912%" y="39" text-anchor="middle">0</text><rect class="box" x="25.294%" y="22" width="5.588%" height="24"/><text x="28.088%" y="39" text-anchor="middle">0</text><rect class="box" x="31.471%" y="22" width="5.588%" height="24"/><text x="34.265%" y="39" text-anchor="middle">0</text><rect class="box on" x="37.647%" y="22" width="5.588%" height="24"/><text x="40.441%" y="39" text-anchor="middle">1</text><rect class="box on" x="43.824%" y="22" width="5.588%" height="24"/><text x="46.618%" y="39" text-anchor="middle">1</text><rect class="box on" x="50%" y="22" width="5.588%" height="24"/><text x="52.794%" y="39" text-anchor="middle">1</text><rect class="box on" x="56.176%" y="22" width="5.588%" height="24"/><text x="58.971%" y="39" text-anchor="middle">1</text><rect class="box on" x="62.353%" y="22" width="5.588%" height="24"/><text x="65.147%" y="39" text-anchor="middle">1</text><rect class="box on" x="68.529%" y="22" width="5.588%" height="24"/><text x="71.324%" y="39" text-anchor="middle">1</text><rect class="box on" x="74.706%" y="22" width="5.588%" height="24"/><text x="77.5%" y="39" text-anchor="middle">1</text><rect class="box on" x="80.882%" y="22" width="5.588%" height="24"/><text x="83.676%" y="39" text-anchor="middle">1</text><rect class="box on" x="87.059%" y="22" width="5.588%" height="24"/><text x="89.853%" y="39" text-anchor="middle">1</text><rect class="box on" x="93.235%" y="22" width="5.588%" height="24"/><text x="96.029%" y="39" text-anchor="middle">1</text>
     <text class="head" x="0.588%" y="88">Shifted right by six: 15</text>
     <rect class="box" x="0.588%" y="98" width="5.588%" height="24"/><text x="3.382%" y="115" text-anchor="middle">0</text><rect class="box" x="6.765%" y="98" width="5.588%" height="24"/><text x="9.559%" y="115" text-anchor="middle">0</text><rect class="box" x="12.941%" y="98" width="5.588%" height="24"/><text x="15.735%" y="115" text-anchor="middle">0</text><rect class="box" x="19.118%" y="98" width="5.588%" height="24"/><text x="21.912%" y="115" text-anchor="middle">0</text><rect class="box" x="25.294%" y="98" width="5.588%" height="24"/><text x="28.088%" y="115" text-anchor="middle">0</text><rect class="box" x="31.471%" y="98" width="5.588%" height="24"/><text x="34.265%" y="115" text-anchor="middle">0</text><rect class="box" x="37.647%" y="98" width="5.588%" height="24"/><text x="40.441%" y="115" text-anchor="middle">0</text><rect class="box" x="43.824%" y="98" width="5.588%" height="24"/><text x="46.618%" y="115" text-anchor="middle">0</text><rect class="box" x="50%" y="98" width="5.588%" height="24"/><text x="52.794%" y="115" text-anchor="middle">0</text><rect class="box" x="56.176%" y="98" width="5.588%" height="24"/><text x="58.971%" y="115" text-anchor="middle">0</text><rect class="box" x="62.353%" y="98" width="5.588%" height="24"/><text x="65.147%" y="115" text-anchor="middle">0</text><rect class="box" x="68.529%" y="98" width="5.588%" height="24"/><text x="71.324%" y="115" text-anchor="middle">0</text><rect class="box on" x="74.706%" y="98" width="5.588%" height="24"/><text x="77.5%" y="115" text-anchor="middle">1</text><rect class="box on" x="80.882%" y="98" width="5.588%" height="24"/><text x="83.676%" y="115" text-anchor="middle">1</text><rect class="box on" x="87.059%" y="98" width="5.588%" height="24"/><text x="89.853%" y="115" text-anchor="middle">1</text><rect class="box on" x="93.235%" y="98" width="5.588%" height="24"/><text x="96.029%" y="115" text-anchor="middle">1</text>
-    <text class="dim" x="0.588%" y="144">Red: the ones. Six of the ten fall off the end.</text>
   </svg>
-  <figcaption>The largest index in our table, before and after our shift.</figcaption>
+  <figcaption>The largest index in our table, before and after our shift. Red marks the ones. Six of the ten fall off the end.</figcaption>
 </figure>
 <p>We’d assumed a ten-bit index was stretched to sixteen bits. That’s where the six came from. Then we built the third row of the table to test it. We shifted 1,023 left by six ourselves and encoded 65,472. All we’d proved was that a right shift undoes our left shift.</p>
 <p>We even had a separate Python reference to check against. It contained <code>codes = codes &gt;&gt; 6</code> too. Of course the two agreed.</p>
@@ -126,15 +129,15 @@
   #bits .bits-pick { display: flex; flex-wrap: wrap; gap: 0 var(--step); margin-top: var(--half) }
   #bits .bits-cap { margin-top: var(--step); font-size: .875rem }
   #bits .bits-state > .bits-cap:first-child { margin-top: 0 }
-  #bits .bits-row { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px; max-width: 30rem; margin-top: .375rem; font: .8125rem/1 ui-monospace, Menlo, monospace }
+  #bits .bits-row { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px; margin-top: .375rem; font: .8125rem/1 ui-monospace, Menlo, monospace }
   #bits .bits-row i { display: grid; place-items: center; height: 2rem; border: 1px solid var(--line); font-style: normal }
   #bits .bits-row i.on { border-color: #6a6a6a; background: #262626; color: var(--bright) }
   #bits .bits-row i:nth-child(n+7):not(.on) { border-style: dashed }
-  #bits .bits-swatch { display: flex; align-items: center; gap: 1rem; margin-top: .375rem }
-  #bits .bits-swatch b { flex: none; width: 4rem; height: 2.75rem; border: 1px solid var(--line) }
+  #bits .bits-swatch { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .375rem 1rem; margin-top: .375rem }
+  #bits .bits-swatch b { width: 4rem; height: 2.75rem; border: 1px solid #8a8a8a }
   #bits .bits-state + .bits-state { margin-top: var(--block); padding-top: 1.5rem; border-top: 1px solid var(--line) }
   #bits .bits-ramp { margin-top: var(--step) }
-  #bits canvas { display: block; width: 100%; max-width: 30rem; height: 2rem; margin-top: .375rem; border: 1px solid var(--line); image-rendering: pixelated }
+  #bits canvas { display: block; width: 100%; height: 2rem; margin-top: .375rem; border: 1px solid #8a8a8a; image-rendering: pixelated }
   #bits figcaption { margin-top: var(--step) }
   </style>
   <div class="bits-ask" hidden>
@@ -142,9 +145,9 @@
     <fieldset aria-label="How the tile stores it"><p class="bits-name">How the tile stores it</p><p class="bits-pick"><label><input type="radio" name="bits-store" value="0" checked>As an index</label><label><input type="radio" name="bits-store" value="1">Six places up</label></p></fieldset>
     <fieldset aria-label="Decoder"><p class="bits-name">Decoder</p><p class="bits-pick"><label><input type="radio" name="bits-fix" value="0" checked>Until 0.8.1</label><label><input type="radio" name="bits-fix" value="1">Since 0.9.0</label></p></fieldset>
   </div>
-  <div class="bits-state"><p class="bits-cap">The file stores 640. ImageIO hands back 640</p><p class="bits-row" role="img" aria-label="0000001010000000"><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i></p><p class="bits-cap">Shifted right by six: index 10</p><p class="bits-row" role="img" aria-label="0000000000001010"><i>0</i><i>0</i><i>0</i><i>0</i><i>0</i><i>0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">1</i><i class="on">0</i></p><p class="bits-cap">Table entry 10 gives 640 of 65,535</p><p class="bits-swatch"><b style="background:rgb(25 25 25)"></b><span>The file means 40,999.</span></p></div>
-  <div class="bits-state"><p class="bits-cap">The file stores 640. ImageIO hands back 640</p><p class="bits-row" role="img" aria-label="0000001010000000"><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i></p><p class="bits-cap">Kept, at most 1,023: index 640</p><p class="bits-row" role="img" aria-label="0000001010000000"><i>0</i><i>0</i><i>0</i><i>0</i><i>0</i><i>0</i><i class="on">1</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i></p><p class="bits-cap">Table entry 640 gives 40,999 of 65,535</p><p class="bits-swatch"><b style="background:rgb(207 207 207)"></b><span>This is the brightness the file means.</span></p></div>
-  <div class="bits-ramp" hidden><p class="bits-cap">Every fourth index from dark to light, through the same steps</p><canvas width="256" height="1" role="img" aria-label="A ramp of every fourth index"></canvas></div>
+  <div class="bits-state"><p class="bits-cap">The file stores 640. ImageIO hands back 640</p><p class="bits-row" role="img" aria-label="0000001010000000"><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i></p><p class="bits-cap">Shifted right by six: index 10</p><p class="bits-row" role="img" aria-label="0000000000001010"><i>0</i><i>0</i><i>0</i><i>0</i><i>0</i><i>0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">1</i><i class="on">0</i></p><p class="bits-cap">Table entry 10 gives 640 of 65,535</p><p class="bits-swatch"><b style="background:rgb(25 25 25)"></b><span>What this decoder shows</span><b style="background:rgb(207 207 207)"></b><span>What the file means, 40,999</span></p></div>
+  <div class="bits-state"><p class="bits-cap">The file stores 640. ImageIO hands back 640</p><p class="bits-row" role="img" aria-label="0000001010000000"><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i></p><p class="bits-cap">Kept, at most 1,023: index 640</p><p class="bits-row" role="img" aria-label="0000001010000000"><i>0</i><i>0</i><i>0</i><i>0</i><i>0</i><i>0</i><i class="on">1</i><i class="on">0</i><i class="on">1</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i><i class="on">0</i></p><p class="bits-cap">Table entry 640 gives 40,999 of 65,535</p><p class="bits-swatch"><b style="background:rgb(207 207 207)"></b><span>What this decoder shows</span><b style="background:rgb(207 207 207)"></b><span>What the file means, 40,999</span></p></div>
+  <div class="bits-ramp" hidden><p class="bits-cap">Every fourth index from dark to light, as the file means it</p><canvas width="256" height="1" role="img" aria-label="A ramp from black to white"></canvas><p class="bits-cap">The same indices through the steps above</p><canvas width="256" height="1" role="img" aria-label="The same ramp as this decoder shows it"></canvas></div>
   <figcaption>Sixteen places of one sample, highest on the left. The bright places are the ones in use. 640 is a made-up sample, and the table is the straight line of our test file, entry i = i × 65,535 ÷ 1,023, rounded down. “Six places up” is how our old test file stored its numbers.</figcaption>
   <script>
   {
@@ -160,7 +163,7 @@
       return { word, i, out, want, html:
         `<p class="bits-cap">Index ${show(code)}. ImageIO hands back ${show(word)}</p><p class="bits-row" role="img" aria-label="${word.toString(2).padStart(16, '0')}">${boxes(word, 16)}</p>` +
         `<p class="bits-cap">${fixed ? 'Kept, at most 1,023' : 'Shifted right by six'}: index ${show(i)}</p><p class="bits-row" role="img" aria-label="${i.toString(2).padStart(16, '0')}">${boxes(i, 10)}</p>` +
-        `<p class="bits-cap">Table entry ${show(Math.min(i, 1023))} gives ${show(out)} of 65,535</p><p class="bits-swatch"><b style="background:rgb(${level(out)} ${level(out)} ${level(out)})"></b><span>${out === want ? 'This is the brightness the file means.' : 'The file means ' + show(want) + '.'}</span></p>` }
+        `<p class="bits-cap">Table entry ${show(Math.min(i, 1023))} gives ${show(out)} of 65,535</p><p class="bits-swatch"><b style="background:rgb(${level(out)} ${level(out)} ${level(out)})"></b><span>What this decoder shows</span><b style="background:rgb(${level(want)} ${level(want)} ${level(want)})"></b><span>What the file means, ${show(want)}</span></p>` }
     }
     const figure = document.getElementById('bits')
     const states = [...figure.querySelectorAll('.bits-state')]
@@ -168,7 +171,7 @@
     states[0].setAttribute('role', 'status')
     figure.querySelector('.bits-ask').hidden = false
     figure.querySelector('.bits-ramp').hidden = false
-    const code = figure.querySelector('#bits-code'), canvas = figure.querySelector('canvas')
+    const code = figure.querySelector('#bits-code'), [meant, canvas] = figure.querySelectorAll('canvas')
     const draw = () => {
       const shifted = figure.querySelector('[name=bits-store]:checked').value === '1', fixed = figure.querySelector('[name=bits-fix]:checked').value === '1'
       states[0].innerHTML = view(Number(code.value), shifted, fixed).html
@@ -177,6 +180,11 @@
         const grey = level(table(Math.min(index(arrives(x * 4, shifted), fixed), 1023)))
         image.data.set([grey, grey, grey, 255], 4 * x)
       }
+      context.putImageData(image, 0, 0)
+    }
+    {
+      const context = meant.getContext('2d'), image = context.createImageData(256, 1)
+      for (let x = 0; x < 256; x++) { const grey = level(table(x * 4)); image.data.set([grey, grey, grey, 255], 4 * x) }
       context.putImageData(image, 0, 0)
     }
     figure.querySelectorAll('input').forEach(input => input.addEventListener('input', draw))
@@ -199,7 +207,7 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>After. No shift. A number past the end of the table takes the last entry, as the DNG specification says.</figcaption>
 </figure>
-<p>The new test file is a whole DNG of 3,548 bytes with one 8 × 8 JPEG XL tile. The tile holds plain integers, written as integers before encoding: 0, 1, 2, 3, 15, 16, 63, 64, 65 and on up to 1,023, then 1,024, 1,025 and 65,535 to check the overshoot. The test doesn’t stop at the decoder. It runs the file through the table and compares the result with <code>input.lut[code]</code>. On the old code it failed at the first number that isn’t zero: expected 64, found 0.</p>
+<p>The new test file is a whole DNG of 3,548 bytes with one 8&nbsp;×&nbsp;8 JPEG XL tile. The tile holds plain integers, written as integers before encoding: 0, 1, 2, 3, 15, 16, 63, 64, 65 and on up to 1,023, then 1,024, 1,025 and 65,535 to check the overshoot. The test doesn’t stop at the decoder. It runs the file through the table and compares the result with <code>input.lut[code]</code>. On the old code it failed at the first number that isn’t zero: expected 64, found 0.</p>
 <p>This time the input is an index we chose and the expected value comes from the table. The test goes through ImageIO in CI on macOS 15 and 26, so it can also catch a change in what the decoder returns. We fixed the Python reference and gave it its own test.</p>
 <h2 id="what-about-the-previews-wed-already-saved">What about the previews we’d already saved?</h2>
 <p>The key for a newly rendered preview includes the decoder version. We could tell which camera took the photo from the project, but we hadn’t recorded the tile compression. How do we invalidate just the JPEG XL previews? We couldn’t.</p>
@@ -213,15 +221,9 @@
 <p>If the drive with the originals isn’t connected, the earlier picture stays until it is.</p>
 <aside>
   <p><strong>Since then</strong> 0.10.0 reads the depth from the tile’s header and refuses a tile that declares anything but 16 bits, instead of linearising numbers that ImageIO has stretched. Its test is the twelve-bit file in the table above.</p>
-  <p>On 31 December we checked a public <a href="https://rawdb.dnglab.org/sets/Apple/iPhone%2015%20Pro">iPhone 15 Pro file from RawDB</a>. There’s the same JPEG XL compression tag. One tile declared 16 bits and we read values up to 28,295. Here BitsPerSample is 16 per channel and the table has zero entries.</p>
+  <p>A public <a href="https://rawdb.dnglab.org/sets/Apple/iPhone%2015%20Pro">iPhone 15 Pro file from RawDB</a> has the same JPEG XL compression tag. We read it on 31 December. One tile declared 16 bits and we read values up to 28,295. Here BitsPerSample is 16 per channel and the table has zero entries.</p>
+  <p>We don’t know whether any iPhone writes tiles declaring ten bits. Since 0.10.0 we’d refuse one. We haven’t compared the results with Lightroom.</p>
 </aside>
-<figure class="compare">
-  <div><p>Shifted by six</p><img src="/blog/six-bits-turned-iphone-photos-black/six-bits-lost.jpg" width="1008" height="1344" alt="An almost black picture in which only a sunlit patch of a flowered tablecloth can be made out"></div>
-  <div><p>As stored</p><img src="/blog/six-bits-turned-iphone-photos-black/right.jpg" width="1008" height="1344" alt="A water bottle, a yellow ring and a lens cap on a flowered tablecloth in sunlight"></div>
-  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> The fault put back, on a photo from another iPhone. This file is from an iPhone 15 Pro and stores 16 bits, so we cut it to ten first and rendered it with a modified build of flowstate 0.15.0, once with the shift and once without. This is a reconstruction. Average brightness 1.9 of 255 against 121.6, and 96.3% of the pixels black against 0.5%. <cite>Photo: RawDB, CC0</cite></figcaption>
-</figure>
-<h2 id="what-remains-unchecked">What remains unchecked</h2>
-<p>We don’t know whether any iPhone writes tiles declaring ten bits. Since 0.10.0 we’d refuse one. We haven’t compared the results with Lightroom.</p>
       <!-- /story -->
       </article>
     </div>

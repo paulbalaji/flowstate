@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-31T12:00:00Z">31 December 2026</time>, after <a href="/blog/0-15-0/">0.15.0</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-31T12:00:00Z">31 December 2026</time>, <a href="/blog/0-15-0/">0.15.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#how-do-you-get-131-071-from-zeros">How do you get −131,071 from zeros?</a></li>
@@ -60,13 +60,13 @@
         <p class="line">What do you do with a sensor value of −131,071? We read three RAW decoders and got three answers.</p>
       </div>
       <!-- story -->
-<p>What should a RAW decoder do if the first value it gets from a 12-bit sensor is −131,071? The range is 0 to 4,095. Do you stop there? Tell the caller and carry on? Keep the low 16 bits?</p>
+<p>A 12-bit sensor’s values run from 0 to 4,095. Handed −131,071, a decoder could stop there. It could tell the caller and carry on. Or it could keep the low 16 bits.</p>
 <p>We found all three answers reading the public source of RawSpeed, LibRaw and rawler. We didn’t run any of them. The example comes from a test in rawler. Give it nothing but zero bytes and the values it stores work out to 1, 2, 3, 4 and so on. Where did the counting come from?</p>
 
 <h2 id="how-do-you-get-131-071-from-zeros">How do you get −131,071 from zeros?</h2>
 <p>The first version of Sony’s ARW format stores differences. A short code tells us how many bits to read for the next difference, up to 17. As in lossless JPEG, if the top bit of the difference is 0 it’s negative.</p>
 <p>With nothing but zeros we get the longest code followed by 17 zero bits. That gives us the most negative difference we can have.</p>
-<p class="formula">0 − (2¹⁷ − 1) = −131,071</p>
+<p class="formula">0 − (2<sup>17</sup> − 1) = −131,071</p>
 <p>We add it to a running sum that starts at 0. That sum is supposed to be a sensor value. We’re already well below zero and the next difference takes us down by another 131,071.</p>
 
 <h2 id="when-would-you-stop">When would you stop?</h2>

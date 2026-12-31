@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-27T12:34:00Z">27 December 2026</time>, after <a href="/blog/0-4-0/">0.4.0</a></span></p>
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-27T12:34:00Z">27 December 2026</time>, <a href="/blog/0-4-0/">0.4.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#how-did-the-corners-end-up-positive">How did the corners end up positive?</a></li>
@@ -62,7 +62,7 @@
       </div>
       <!-- story -->
 <p>At 100% on <a href="https://commons.wikimedia.org/wiki/File:Nighttime_Traffic_(Unsplash).jpg">Nighttime Traffic</a> (CC0) our Standard grain looked like cloth. We could change the weights as much as we liked and still never get a negative diagonal correlation in the model.</p>
-<p>We applied the same filter across and down each grid of white noise. For each grid that makes the correlation three steps across and three down the square of the correlation three steps across. A square can’t be negative.</p>
+<p>We applied the same filter across and down each grid of white noise. For each grid, the correlation three steps across and three down is then the square of the correlation three steps across. A square can’t be negative.</p>
 <p>We use two independent grids, one fine and one coarse. Each pixel averages the cells it covers so a reduced preview shows the same grain as a reduced export. Averaging alone leaves blotches in small exports. We tried subtracting a little of each cell’s surroundings and ended up adding the corners.</p>
 <h2 id="how-did-the-corners-end-up-positive">How did the corners end up positive?</h2>
 <p>To get the weight of one random number along one axis, we take the difference between the values of <code>integral</code> at the edges of the pixel and divide by its width. <code>x</code> is the position in cells.</p>
@@ -80,14 +80,17 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>Before. A number counts +1 over its own cell and <code class="option">−reject</code> over the cell on either side. <code>a</code> and <code>b</code> are the edges of the pixel.</figcaption>
 </figure>
-<p>On a 5,616 px photo at Amount 60, Size 25 and Roughness 50, the fine cells were 1.94 px wide with <code>reject</code> at 0.274. The neighbours left, right, above and below got −0.274. The corners got −0.274 × −0.274 = +0.075.</p>
+<p>On a 5,616&nbsp;px photo at Amount 60, Size 25 and Roughness 50, the fine cells were 1.94&nbsp;px wide with <code>reject</code> at 0.274. The neighbours left, right, above and below got −0.274. The corners got −0.274 × −0.274 = +0.075.</p>
 <h2 id="why-the-weave-survived-tuning">Why the weave survived tuning</h2>
 <p>Three steps apart on a flat patch we got −0.229 along a row and +0.055 along a diagonal. A diagonal step moves one pixel across and one down. The autocorrelation measures how alike two pixels are at an offset d. For white noise we can calculate it from the kernel k alone.</p>
 <p class="formula">r(d) = Σ k(p) · k(p + d) ÷ Σ k(p)²</p>
-<p>If k(x, y) = a(x) · a(y), the sums split, and r(dx, dy) = c(dx) · c(dy), where c is the same formula for a alone. Three pixels along a row is c(3) · c(0) = c(3). Three along a diagonal is c(3)². With two independent fields the result is a weighted mean of two such products, and still not negative on the diagonal.</p>
+<p>Our kernel is one filter across times the same filter down, and then the sums split:</p>
+<p class="formula">k(x, y) = a(x) · a(y)</p>
+<p class="formula">r(dx, dy) = c(dx) · c(dy)</p>
+<p>Here c is the same formula for a alone. Three pixels along a row is c(3) · c(0) = c(3). Three along a diagonal is c(3)². With two independent fields the result is a weighted mean of two such products, and still not negative on the diagonal.</p>
 <p>Grain without a direction needs r to depend on the distance and nothing else. If a single product did that, c(d) along a row would have to equal c(d/√2)² along the diagonal at the same distance. A square can’t be negative. So if we want a negative lobe in that model, we’re stuck with a difference between directions.</p>
 <figure class="diagram">
-  <svg data-card viewBox="0 0 340 250" role="img" aria-label="Correlation at one to eight steps apart. Along a row before the fix: +0.464, −0.180, −0.229, −0.052, +0.002, +0.011, +0.004, +0.001. Along a diagonal before: +0.236, +0.099, +0.055, +0.010, −0.001, −0.001, −0.003, −0.001. Along a row after: +0.484, +0.011, −0.020, +0.002, +0.002, −0.002, −0.001, +0.004.">
+  <svg data-card viewBox="0 0 340 262" role="img" aria-label="Correlation at one to eight steps apart. Along a row before the fix: +0.464, −0.180, −0.229, −0.052, +0.002, +0.011, +0.004, +0.001. Along a diagonal before: +0.236, +0.099, +0.055, +0.010, −0.001, −0.001, −0.003, −0.001. Along a row after: +0.484, +0.011, −0.020, +0.002, +0.002, −0.002, −0.001, +0.004.">
     <path class="wire" d="M40 150H334" stroke-dasharray="2 3"/>
     <text class="dim" x="32" y="58" text-anchor="end">+0.4</text><text class="dim" x="32" y="106" text-anchor="end">+0.2</text><text class="dim" x="32" y="154" text-anchor="end">0</text><text class="dim" x="32" y="202" text-anchor="end">−0.2</text>
     <path class="wire" fill="none" stroke-dasharray="5 4" d="M40 93.4L82 126.1L124 136.8L166 147.5L208 150.2L250 150.2L292 150.6L334 150.2"/>
@@ -96,18 +99,18 @@
     <path class="wire" d="M150 26h26"/><text x="184" y="30">Row, before</text>
     <path class="wire" stroke-dasharray="5 4" d="M150 46h26"/><text x="184" y="50">Diagonal, before</text>
     <path class="wire on" d="M150 66h26"/><text x="184" y="70">Row, after</text>
-    <text x="134" y="211.03600619087442">−0.229</text>
-    <text class="dim" x="40" y="228" text-anchor="middle">1</text>
-    <text class="dim" x="82" y="228" text-anchor="middle">2</text>
-    <text class="dim" x="124" y="228" text-anchor="middle">3</text>
-    <text class="dim" x="166" y="228" text-anchor="middle">4</text>
-    <text class="dim" x="208" y="228" text-anchor="middle">5</text>
-    <text class="dim" x="250" y="228" text-anchor="middle">6</text>
-    <text class="dim" x="292" y="228" text-anchor="middle">7</text>
-    <text class="dim" x="334" y="228" text-anchor="middle">8</text>
-    <text class="dim" x="187" y="246" text-anchor="middle">Steps apart</text>
+    <text x="134" y="211">−0.229</text>
+    <text class="dim" x="40" y="238" text-anchor="middle">1</text>
+    <text class="dim" x="82" y="238" text-anchor="middle">2</text>
+    <text class="dim" x="124" y="238" text-anchor="middle">3</text>
+    <text class="dim" x="166" y="238" text-anchor="middle">4</text>
+    <text class="dim" x="208" y="238" text-anchor="middle">5</text>
+    <text class="dim" x="250" y="238" text-anchor="middle">6</text>
+    <text class="dim" x="292" y="238" text-anchor="middle">7</text>
+    <text class="dim" x="334" y="238" text-anchor="middle">8</text>
+    <text class="dim" x="187" y="256" text-anchor="middle">Steps apart</text>
   </svg>
-  <figcaption>Correlation of the grain on flat dark grey, 5,616 × 64 px, Amount 60, Size 25, Roughness 50, computed from the code at the two commits. Zero means no linear correlation. Before, a pixel two or three to the side tends to be the opposite, and one on the diagonal the same.</figcaption>
+  <figcaption>Correlation of the grain on flat dark grey, 5,616&nbsp;×&nbsp;64&nbsp;px, Amount 60, Size 25, Roughness 50, computed from the code at the two commits. Zero means no linear correlation. Before, a pixel two or three to the side tends to be the opposite, and one on the diagonal the same.</figcaption>
 </figure>
 <p>The test we added measures it: the old build gave −0.180 at two pixels where the reference has +0.031, and the tolerance is 0.05.</p>
 <h2 id="what-if-we-stop-subtracting">What if we stop subtracting?</h2>
@@ -125,8 +128,8 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>After. <code>Weight</code> is a vector of two floats. The second weight is a flat box three cells wide.</figcaption>
 </figure>
-<p>Each tap now carries two weights, one for the cell and one for a box covering that cell and a neighbour on either side. We run both along the rows and columns, then subtract the products with <code>return value[0] - value[1]</code>. That gives us cell × cell minus box × box. We’re subtracting a full 3 × 3 square, corners included. The result no longer has to obey the rule for a single product.</p>
-<p>For the fine cells <code>reject</code> went from 0.274 to −0.040. The surround takes 0.022 off each of the nine cells on a 5,616 px photo. The cells got smaller and softer at the edges. Our first attempt missed two dark bands of the chart. The second passed, but an existing test caught the Size slider running backwards for a stretch between 2.5 and 12.5 on a 512 px chart. A second commit five minutes later reduces rejection for the smallest sizes.</p>
+<p>Each tap now carries two weights, one for the cell and one for a box covering that cell and a neighbour on either side. We run both along the rows and columns, then subtract the products with <code>return value[0] - value[1]</code>. That gives us cell × cell minus box × box. We’re subtracting a full 3&nbsp;×&nbsp;3 square, corners included. The result no longer has to obey the rule for a single product.</p>
+<p>For the fine cells <code>reject</code> went from 0.274 to −0.040. The surround takes 0.022 off each of the nine cells on a 5,616&nbsp;px photo. The cells got smaller and softer at the edges. Our first attempt missed two dark bands of the chart. The second passed, but an existing test caught the Size slider running backwards for a stretch between 2.5 and 12.5 on a 512&nbsp;px chart. A second commit five minutes later reduces rejection for the smallest sizes.</p>
 <figure class="own" id="weave">
   <style>
   #weave fieldset { min-width: 0; margin: 0 0 var(--step); padding: 0; border: 0 }
@@ -137,49 +140,52 @@
   #weave .weave-grid { display: grid; grid-template-columns: max(320px, var(--col) - var(--gutter)) minmax(0, 1fr); gap: 1.5rem var(--gutter); align-items: start; margin-top: var(--half) }
   #weave img, #weave canvas { display: block; width: 320px; max-width: 100%; height: auto; aspect-ratio: 1; image-rendering: pixelated }
   #weave .weave-say { color: var(--bright) }
-  #weave svg { display: block; width: 100%; max-width: 30rem; height: auto; margin-top: var(--half) }
-  #weave svg .row { fill: var(--bright) }
+  #weave svg { --most: 30rem; display: block; width: 100%; max-width: var(--most); height: auto; margin-top: var(--half) }
+  #weave svg .weave-row { fill: var(--bright) }
   #weave svg .dia { fill: #777 }
   #weave svg .wire { stroke: var(--line); fill: none }
+  #weave .weave-x { margin-top: .25rem; font-size: .875rem }
   #weave .weave-key { margin-top: .25rem; font-size: .875rem }
   #weave .weave-key b { display: inline-block; width: .75rem; height: .75rem; margin-right: .375rem; background: var(--bright) }
   #weave .weave-key b + span + b { margin-left: 1rem; background: #777 }
-  #weave .weave-cells { display: flex; flex-wrap: wrap; gap: 1rem 2rem; margin-top: var(--step); font-size: .875rem }
-  #weave .weave-cells table { margin-top: .375rem; border-collapse: collapse; font: .8125rem/1 ui-monospace, Menlo, monospace }
-  #weave .weave-cells td { padding: .5rem .5rem; border: 1px solid var(--line); text-align: right; color: var(--bright) }
+  #weave .weave-cells { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1rem var(--gutter); font-size: .875rem }
+  #weave .weave-cells table { margin-top: .375rem; border-collapse: collapse; font: .75rem/1 ui-monospace, Menlo, monospace }
+  #weave .weave-cells td { padding: .5rem .3125rem; border: 1px solid var(--line); text-align: right; color: var(--bright) }
   #weave .weave-cells td.minus { color: var(--red) }
   #weave figcaption { margin-top: var(--step) }
   @media (max-width: 85rem) { #weave .weave-grid { grid-template-columns: minmax(0, 1fr) } }
   </style>
   <div class="weave-ask" hidden>
     <fieldset aria-label="Kernel"><p class="weave-name">Kernel</p><p class="weave-pick"><label><input type="radio" name="weave-fixed" value="0" checked>Before</label><label><input type="radio" name="weave-fixed" value="1">After</label></p></fieldset>
-    <fieldset aria-label="Long edge of the photo"><p class="weave-name">Long edge of the photo</p><p class="weave-pick"><label><input type="radio" name="weave-long" value="4242">4,242 px</label><label><input type="radio" name="weave-long" value="5616" checked>5,616 px</label><label><input type="radio" name="weave-long" value="9504">9,504 px</label></p></fieldset>
+    <fieldset aria-label="Long edge of the photo"><p class="weave-name">Long edge of the photo</p><p class="weave-pick"><label><input type="radio" name="weave-long" value="4242">4,242&nbsp;px</label><label><input type="radio" name="weave-long" value="5616" checked>5,616&nbsp;px</label><label><input type="radio" name="weave-long" value="9504">9,504&nbsp;px</label></p></fieldset>
   </div>
   <div class="weave-state">
-    <p class="weave-name">Before the fix, 5,616 px</p>
+    <p class="weave-name">Before the fix, 5,616&nbsp;px</p>
     <div class="weave-grid">
       <div><img src="/blog/film-grain-with-a-weave-in-it/before.png" width="320" height="320" alt="Grain on dark grey with a faint pattern of rows and columns"></div>
       <div>
-        <p data-longest="Three steps apart: −0.217 along a row, +0.046 along a diagonal." class="weave-say">Three steps apart: −0.217 along a row, +0.046 along a diagonal.</p>
-        <div class="weave-chart"><svg viewBox="0 0 340 170" role="img" aria-label="Correlation at one to eight steps. Along a row: +0.46, −0.19, −0.22, −0.04, +0.00, +0.00, +0.00, +0.01. Along a diagonal: +0.24, +0.11, +0.05, +0.02, +0.01, +0.01, −0.01, +0.02."><path class="wire" d="M34 96H340"/><text class="dim" x="0" y="30">+0.5</text><text class="dim" x="0" y="100">0</text><text class="dim" x="0" y="135">−0.25</text><rect class="row" x="44" y="32.1" width="13" height="63.9"/><rect class="dia" x="58" y="62.8" width="13" height="33.2"/><text x="58" y="164" text-anchor="middle">1</text><rect class="row" x="81" y="96.0" width="13" height="26.0"/><rect class="dia" x="95" y="80.7" width="13" height="15.3"/><text x="95" y="164" text-anchor="middle">2</text><rect class="row" x="118" y="96.0" width="13" height="30.4"/><rect class="dia" x="132" y="89.5" width="13" height="6.5"/><text x="132" y="164" text-anchor="middle">3</text><rect class="row" x="155" y="96.0" width="13" height="4.9"/><rect class="dia" x="169" y="93.1" width="13" height="2.9"/><text x="169" y="164" text-anchor="middle">4</text><rect class="row" x="192" y="95.8" width="13" height="1.0"/><rect class="dia" x="206" y="94.8" width="13" height="1.2"/><text x="206" y="164" text-anchor="middle">5</text><rect class="row" x="229" y="96.0" width="13" height="1.0"/><rect class="dia" x="243" y="95.2" width="13" height="1.0"/><text x="243" y="164" text-anchor="middle">6</text><rect class="row" x="266" y="95.7" width="13" height="1.0"/><rect class="dia" x="280" y="96.0" width="13" height="1.3"/><text x="280" y="164" text-anchor="middle">7</text><rect class="row" x="303" y="95.3" width="13" height="1.0"/><rect class="dia" x="317" y="93.7" width="13" height="2.3"/><text x="317" y="164" text-anchor="middle">8</text></svg></div>
-        <p class="weave-key"><b></b><span>Along a row</span><b></b><span>Along a diagonal</span>, one to eight steps apart</p>
-        <div class="weave-cells"><div><p>Fine field, cells of 1.94 px</p><table><tr><td>+0.075</td><td class="minus">−0.274</td><td>+0.075</td></tr><tr><td class="minus">−0.274</td><td>+1.000</td><td class="minus">−0.274</td></tr><tr><td>+0.075</td><td class="minus">−0.274</td><td>+0.075</td></tr></table></div><div><p>Coarse field, cells of 2.72 px</p><table><tr><td>+0.017</td><td class="minus">−0.129</td><td>+0.017</td></tr><tr><td class="minus">−0.129</td><td>+1.000</td><td class="minus">−0.129</td></tr><tr><td>+0.017</td><td class="minus">−0.129</td><td>+0.017</td></tr></table></div></div>
+        <p data-longest="Measured on this patch, three steps apart: −0.217 along a row, +0.046 along a diagonal." class="weave-say">Measured on this patch, three steps apart: −0.217 along a row, +0.046 along a diagonal.</p>
+        <div class="weave-chart"><svg viewBox="0 0 340 170" role="img" aria-label="Correlation at one to eight steps. Along a row: +0.46, −0.19, −0.22, −0.04, +0.00, +0.00, +0.00, +0.01. Along a diagonal: +0.24, +0.11, +0.05, +0.02, +0.01, +0.01, −0.01, +0.02."><path class="wire" d="M34 96H340"/><text class="dim" x="0" y="30">+0.5</text><text class="dim" x="0" y="100">0</text><text class="dim" x="0" y="135">−0.25</text><rect class="weave-row" x="44" y="32.1" width="13" height="63.9"/><rect class="dia" x="58" y="62.8" width="13" height="33.2"/><text x="58" y="164" text-anchor="middle">1</text><rect class="weave-row" x="81" y="96.0" width="13" height="26.0"/><rect class="dia" x="95" y="80.7" width="13" height="15.3"/><text x="95" y="164" text-anchor="middle">2</text><rect class="weave-row" x="118" y="96.0" width="13" height="30.4"/><rect class="dia" x="132" y="89.5" width="13" height="6.5"/><text x="132" y="164" text-anchor="middle">3</text><rect class="weave-row" x="155" y="96.0" width="13" height="4.9"/><rect class="dia" x="169" y="93.1" width="13" height="2.9"/><text x="169" y="164" text-anchor="middle">4</text><rect class="weave-row" x="192" y="95.8" width="13" height="1.0"/><rect class="dia" x="206" y="94.8" width="13" height="1.2"/><text x="206" y="164" text-anchor="middle">5</text><rect class="weave-row" x="229" y="96.0" width="13" height="1.0"/><rect class="dia" x="243" y="95.2" width="13" height="1.0"/><text x="243" y="164" text-anchor="middle">6</text><rect class="weave-row" x="266" y="95.7" width="13" height="1.0"/><rect class="dia" x="280" y="96.0" width="13" height="1.3"/><text x="280" y="164" text-anchor="middle">7</text><rect class="weave-row" x="303" y="95.3" width="13" height="1.0"/><rect class="dia" x="317" y="93.7" width="13" height="2.3"/><text x="317" y="164" text-anchor="middle">8</text></svg></div>
+        <p class="weave-x">Steps apart</p>
+        <p class="weave-key"><b></b><span>Row</span><b></b><span>Diagonal</span></p>
       </div>
+      <div class="weave-cells"><div><p>Fine field, cells of 1.94&nbsp;px</p><table><tr><td>+0.075</td><td class="minus">−0.274</td><td>+0.075</td></tr><tr><td class="minus">−0.274</td><td>+1.000</td><td class="minus">−0.274</td></tr><tr><td>+0.075</td><td class="minus">−0.274</td><td>+0.075</td></tr></table></div><div><p>Coarse field, cells of 2.72&nbsp;px</p><table><tr><td>+0.017</td><td class="minus">−0.129</td><td>+0.017</td></tr><tr><td class="minus">−0.129</td><td>+1.000</td><td class="minus">−0.129</td></tr><tr><td>+0.017</td><td class="minus">−0.129</td><td>+0.017</td></tr></table></div></div>
     </div>
   </div>
   <div class="weave-state">
-    <p class="weave-name">After the fix, 5,616 px</p>
+    <p class="weave-name">After the fix, 5,616&nbsp;px</p>
     <div class="weave-grid">
       <div><img src="/blog/film-grain-with-a-weave-in-it/after.png" width="320" height="320" alt="Even grain on dark grey"></div>
       <div>
-        <p class="weave-say">Three steps apart: −0.023 along a row, −0.012 along a diagonal.</p>
-        <div class="weave-chart"><svg viewBox="0 0 340 170" role="img" aria-label="Correlation at one to eight steps. Along a row: +0.49, +0.01, −0.02, −0.01, −0.01, −0.01, +0.00, +0.01. Along a diagonal: +0.21, −0.03, −0.01, −0.01, −0.00, −0.01, −0.00, −0.01."><path class="wire" d="M34 96H340"/><text class="dim" x="0" y="30">+0.5</text><text class="dim" x="0" y="100">0</text><text class="dim" x="0" y="135">−0.25</text><rect class="row" x="44" y="28.0" width="13" height="68.0"/><rect class="dia" x="58" y="65.9" width="13" height="30.1"/><text x="58" y="164" text-anchor="middle">1</text><rect class="row" x="81" y="94.2" width="13" height="1.8"/><rect class="dia" x="95" y="96.0" width="13" height="4.5"/><text x="95" y="164" text-anchor="middle">2</text><rect class="row" x="118" y="96.0" width="13" height="3.2"/><rect class="dia" x="132" y="96.0" width="13" height="1.7"/><text x="132" y="164" text-anchor="middle">3</text><rect class="row" x="155" y="96.0" width="13" height="1.3"/><rect class="dia" x="169" y="96.0" width="13" height="1.9"/><text x="169" y="164" text-anchor="middle">4</text><rect class="row" x="192" y="96.0" width="13" height="1.7"/><rect class="dia" x="206" y="96.0" width="13" height="1.0"/><text x="206" y="164" text-anchor="middle">5</text><rect class="row" x="229" y="96.0" width="13" height="1.2"/><rect class="dia" x="243" y="96.0" width="13" height="1.5"/><text x="243" y="164" text-anchor="middle">6</text><rect class="row" x="266" y="95.7" width="13" height="1.0"/><rect class="dia" x="280" y="96.0" width="13" height="1.0"/><text x="280" y="164" text-anchor="middle">7</text><rect class="row" x="303" y="94.8" width="13" height="1.2"/><rect class="dia" x="317" y="96.0" width="13" height="1.0"/><text x="317" y="164" text-anchor="middle">8</text></svg></div>
-        <p class="weave-key"><b></b><span>Along a row</span><b></b><span>Along a diagonal</span>, one to eight steps apart</p>
-        <div class="weave-cells"><div><p>Fine field, cells of 1.17 px</p><table><tr><td class="minus">−0.004</td><td>+0.146</td><td class="minus">−0.004</td></tr><tr><td>+0.146</td><td>+1.000</td><td>+0.146</td></tr><tr><td class="minus">−0.004</td><td>+0.146</td><td class="minus">−0.004</td></tr></table></div><div><p>Coarse field, cells of 1.61 px</p><table><tr><td class="minus">−0.030</td><td>+0.041</td><td class="minus">−0.030</td></tr><tr><td>+0.041</td><td>+1.000</td><td>+0.041</td></tr><tr><td class="minus">−0.030</td><td>+0.041</td><td class="minus">−0.030</td></tr></table></div></div>
+        <p class="weave-say">Measured on this patch, three steps apart: −0.023 along a row, −0.012 along a diagonal.</p>
+        <div class="weave-chart"><svg viewBox="0 0 340 170" role="img" aria-label="Correlation at one to eight steps. Along a row: +0.49, +0.01, −0.02, −0.01, −0.01, −0.01, +0.00, +0.01. Along a diagonal: +0.21, −0.03, −0.01, −0.01, −0.00, −0.01, −0.00, −0.01."><path class="wire" d="M34 96H340"/><text class="dim" x="0" y="30">+0.5</text><text class="dim" x="0" y="100">0</text><text class="dim" x="0" y="135">−0.25</text><rect class="weave-row" x="44" y="28.0" width="13" height="68.0"/><rect class="dia" x="58" y="65.9" width="13" height="30.1"/><text x="58" y="164" text-anchor="middle">1</text><rect class="weave-row" x="81" y="94.2" width="13" height="1.8"/><rect class="dia" x="95" y="96.0" width="13" height="4.5"/><text x="95" y="164" text-anchor="middle">2</text><rect class="weave-row" x="118" y="96.0" width="13" height="3.2"/><rect class="dia" x="132" y="96.0" width="13" height="1.7"/><text x="132" y="164" text-anchor="middle">3</text><rect class="weave-row" x="155" y="96.0" width="13" height="1.3"/><rect class="dia" x="169" y="96.0" width="13" height="1.9"/><text x="169" y="164" text-anchor="middle">4</text><rect class="weave-row" x="192" y="96.0" width="13" height="1.7"/><rect class="dia" x="206" y="96.0" width="13" height="1.0"/><text x="206" y="164" text-anchor="middle">5</text><rect class="weave-row" x="229" y="96.0" width="13" height="1.2"/><rect class="dia" x="243" y="96.0" width="13" height="1.5"/><text x="243" y="164" text-anchor="middle">6</text><rect class="weave-row" x="266" y="95.7" width="13" height="1.0"/><rect class="dia" x="280" y="96.0" width="13" height="1.0"/><text x="280" y="164" text-anchor="middle">7</text><rect class="weave-row" x="303" y="94.8" width="13" height="1.2"/><rect class="dia" x="317" y="96.0" width="13" height="1.0"/><text x="317" y="164" text-anchor="middle">8</text></svg></div>
+        <p class="weave-x">Steps apart</p>
+        <p class="weave-key"><b></b><span>Row</span><b></b><span>Diagonal</span></p>
       </div>
+      <div class="weave-cells"><div><p>Fine field, cells of 1.17&nbsp;px</p><table><tr><td class="minus">−0.004</td><td>+0.146</td><td class="minus">−0.004</td></tr><tr><td>+0.146</td><td>+1.000</td><td>+0.146</td></tr><tr><td class="minus">−0.004</td><td>+0.146</td><td class="minus">−0.004</td></tr></table></div><div><p>Coarse field, cells of 1.61&nbsp;px</p><table><tr><td class="minus">−0.030</td><td>+0.041</td><td class="minus">−0.030</td></tr><tr><td>+0.041</td><td>+1.000</td><td>+0.041</td></tr><tr><td class="minus">−0.030</td><td>+0.041</td><td class="minus">−0.030</td></tr></table></div></div>
     </div>
   </div>
-  <figcaption>Grain on dark grey enlarged up to four times, Amount 60, Size 25, Roughness 50, with no photo under it. Your browser runs the grain code of the two commits, turned into JavaScript line by line, and measures the patch it drew: 320 × 160 pixels, of which 80 × 80 are shown. The small tables say what one random number weighs in the nine cells around it, with its own cell as 1. Red is subtracted.</figcaption>
+  <figcaption>Grain on dark grey enlarged up to four times, Amount 60, Size 25, Roughness 50, with no photo under it. Your browser runs the grain code of the two commits, turned into JavaScript line by line, and measures the patch it drew: 320&nbsp;×&nbsp;160 pixels, of which 80&nbsp;×&nbsp;80 are shown. The small tables say what one random number weighs in the nine cells around it, with its own cell as 1. Red is subtracted.</figcaption>
   <script>
   {
     // Zig/grain.zig, Standard, as JavaScript: 1aee0549 before the fix, fbbac1e3 after it.
@@ -311,7 +317,7 @@
     const chart = (row, dia) => {
       const y = v => 96 - v * 140, bar = (v, x, cls) => `<rect class="${cls}" x="${x}" y="${Math.min(y(v), 96).toFixed(1)}" width="13" height="${Math.max(1, Math.abs(y(v) - 96)).toFixed(1)}"/>`
       let s = `<svg viewBox="0 0 340 170" role="img" aria-label="Correlation at one to eight steps. Along a row: ${row.map(v => sign(v, 2)).join(', ')}. Along a diagonal: ${dia.map(v => sign(v, 2)).join(', ')}."><path class="wire" d="M34 96H340"/><text class="dim" x="0" y="${y(0.5) + 4}">+0.5</text><text class="dim" x="0" y="100">0</text><text class="dim" x="0" y="${y(-0.25) + 4}">−0.25</text>`
-      for (let i = 0; i < 8; i++) s += bar(row[i], 44 + i * 37, 'row') + bar(dia[i], 58 + i * 37, 'dia') + `<text x="${58 + i * 37}" y="164" text-anchor="middle">${i + 1}</text>`
+      for (let i = 0; i < 8; i++) s += bar(row[i], 44 + i * 37, 'weave-row') + bar(dia[i], 58 + i * 37, 'dia') + `<text x="${58 + i * 37}" y="164" text-anchor="middle">${i + 1}</text>`
       return s + '</svg>'
     }
     const grid = k => '<table>' + k.map(r => '<tr>' + r.map(v => `<td${v < -0.0005 ? ' class="minus"' : ''}>${sign(v, 3)}</td>`).join('') + '</tr>').join('') + '</table>'
@@ -320,7 +326,7 @@
       const p = plan(fixed, long, long, { grain: 60, size: 25, roughness: 50 }), v = patch(p, W, H, 0.04)
       return { p, v, row: correlate(v, W, H, 1, 0), dia: correlate(v, W, H, 1, 1) }
     }
-    const words = s => `Three steps apart: ${sign(s.row[2], 3)} along a row, ${sign(s.dia[2], 3)} along a diagonal.`
+    const words = s => `Measured on this patch, three steps apart: ${sign(s.row[2], 3)} along a row, ${sign(s.dia[2], 3)} along a diagonal.`
     const cells = s => s.p.layers.map((l, i) => `<div><p>${i ? 'Coarse' : 'Fine'} field, cells of ${l.cell.toFixed(2)} px</p>${grid(kernel(l))}</div>`).join('')
     const figure = document.getElementById('weave')
     const blocks = [...figure.querySelectorAll('.weave-state')]
@@ -356,14 +362,14 @@
   </script>
 </figure>
 <h2 id="how-we-checked-it">How we checked it</h2>
-<p>The new test fills 5,616 × 64 pixels with dark grey, adds grain at Amount 60 and asks for the correlation at two to eight pixels along rows and columns. It failed on the old build and passes now. For the wider check we made grey charts at 12, 24 and 60 megapixels with three greys each and exported them at Size 15, 25, 50 and 100, Amount 50 and Roughness 50. The reference was the same charts exported with grain from Lightroom Classic 16.1 on 27 December 2026. We compared the correlation in four directions at seven offsets, two to eight pixels: 3 × 4 × 7 = 84 comparisons per chart and size, 1,008 in all, each allowed to differ by 0.05.</p>
+<p>The new test fills 5,616&nbsp;×&nbsp;64 pixels with dark grey, adds grain at Amount 60 and asks for the correlation at two to eight pixels along rows and columns. It failed on the old build and passes now. For the wider check we made grey charts at 12, 24 and 60 megapixels with three greys each and exported them at Size 15, 25, 50 and 100, Amount 50 and Roughness 50. The reference was the same charts exported with grain from Lightroom Classic 16.1 on 27 December 2026. We compared the correlation in four directions at seven offsets, two to eight pixels: 3&nbsp;×&nbsp;4&nbsp;×&nbsp;7 = 84 comparisons per chart and size, 1,008 in all, each allowed to differ by 0.05.</p>
 <figure class="bars" data-unit="of 1,008" data-change="no">
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 8rem" aria-hidden="true">
         <div>
           <p>Comparisons within 0.05</p>
           <div><span>Before</span><svg class="old" width="64.385%"><rect width="100%" height="100%"/></svg><span>649 of 1,008</span></div>
           <div><span>After</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>1,008 of 1,008</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="99.206%" x2="99.206%" y2="100%"/><text x="99.206%" y="100%" dy="1.4em">1,000 of 1,008</text></svg>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">1,008</text></svg>
         </div>
       </div><!-- /drawn -->
   <table>
@@ -374,7 +380,7 @@
   </table>
   <figcaption>Grain correlation against Lightroom Classic 16.1 on synthetic grey charts. The largest difference in any comparison fell from 0.34 to 0.04.</figcaption>
 </figure>
-<p>We tuned on these charts and the photo. Lightroom Classic 16.1 still gave us a smoother sky at 1,200 px on 27 December (Amount 60, Size 25, Roughness 50). It was smoother with grain off too. We haven’t shown how well this works on an unseen photo.</p>
+<p>We tuned on these charts and the photo. Lightroom Classic 16.1 still gave us a smoother sky at 1,200&nbsp;px on 27 December (Amount 60, Size 25, Roughness 50). It was smoother with grain off too. We haven’t shown how well this works on an unseen photo.</p>
 <h2 id="which-slider-pays-for-the-extra-work">Which slider pays for the extra work?</h2>
 <p>The live preview computes the field in a Metal kernel that mirrors the Zig code. To keep both sums in the same loop, <code>float</code> became <code>float2</code>.</p>
 <figure class="code" data-file="Zig/preview.metal" data-lines="1084-1093" data-commit="fbbac1e31466d567f855d2e786e9a22fa7c62ed8">
@@ -411,9 +417,9 @@
       <tr><th>Change Amount, field reused</th><td>0.29</td><td>0.29</td></tr>
     </tbody>
   </table>
-  <figcaption>Shorter is better. Median time on the graphics chip through to the finished frame. A 2,048 × 1,365 grey preview with a 6,000 px original edge, Standard, Size 25. We alternated Size between 25 and 26 or Amount between 50 and 51, 21 updates per change before and 63 after. We think this was the M5 Pro. The logs don’t give the Mac or macOS version.</figcaption>
+  <figcaption>Shorter is better. Median time on the graphics chip through to the finished frame. A 2,048&nbsp;×&nbsp;1,365 grey preview with a 6,000&nbsp;px original edge, Standard, Size 25. We alternated Size between 25 and 26 or Amount between 50 and 51, 21 updates per change before and 63 after. We think this was the M5 Pro. The logs don’t give the Mac or macOS version.</figcaption>
 </figure>
-<p>The median for a Size change rose by 0.71 ms. We changed two things together and didn’t time them separately. Each tap now carries a second weight, and shrinking the cells from 1.94 px to 1.17 px at full size means a preview pixel covers more of them. Across the 630 Standard updates in the final run the median was 1.79 ms and the 95th percentile 3.12 ms. Three updates missed our 4 ms budget. The slowest took 5.31 ms.</p>
+<p>The median for a Size change rose by 0.71&nbsp;ms. We changed two things together and didn’t time them separately. Each tap now carries a second weight, and shrinking the cells from 1.94&nbsp;px to 1.17&nbsp;px at full size means a preview pixel covers more of them. Across the 630 Standard updates in the final run the median was 1.79&nbsp;ms and the 95th percentile 3.12&nbsp;ms. Three updates missed our 4&nbsp;ms budget. The slowest took 5.31&nbsp;ms.</p>
 <p>We left the other textures alone. Coarse still has a weaker square bias, though we didn’t see alternating bands.</p>
       <!-- /story -->
       </article>

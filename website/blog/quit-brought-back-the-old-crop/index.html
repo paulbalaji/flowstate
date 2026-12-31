@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-29T06:22:00Z">29 December 2026</time>, after <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-29T06:22:00Z">29 December 2026</time>, <a href="/blog/0-9-0/">0.9.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#wed-already-agreed-to-quit">We’d already agreed to quit</a></li>
@@ -63,61 +63,7 @@
 <p>We saved a 9° crop, asked the app to quit and read the project back. The angle was 4°. Our fix for losing edits on Quit had worked. It had saved the earlier crop over the one we’d just made.</p>
 <p>We caught this in testing. Both fixes went into 0.9.0, so the version that brought back the old crop never shipped.</p>
 <p>flowstate stores edits in a SQLite database in the project folder. While Crop is open, we keep the angle and frame as a pending edit. Closing the tool or leaving the photo triggers a save.</p>
-
-  <h2 id="wed-already-agreed-to-quit">We’d already agreed to quit</h2>
-  <figure class="code" data-file="Sources/Flowstate/Projects.swift" data-lines="62-65" data-commit="037ce20bb234c1cc337fa7417d8dbdcc886977f5">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/037ce20bb234c1cc337fa7417d8dbdcc886977f5/Sources/Flowstate/Projects.swift#L62-L65">Sources/Flowstate/Projects.swift</a> <span>Lines 62 to 65</span></p><!-- /drawn -->
-<pre><code><span class="l"><b><span class="k">@objc</span></b> <span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">willTerminate</span>(<wbr>_ notification: <span class="t">Notification</span>)</b> {
-</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> A number typed without Return counts too, even if another app is in front.</i>
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <span class="k">let</span> entry = <b>library?.keyboard.entry</b> { entry<wbr>.window?.makeFirstResponder(<span class="k"><wbr>nil</span>) }
-</span><span class="l" style="--in:4"><mark><span class="in">    </span>_ = <b>library?.keepEverything()</b></mark></span></code></pre>
-<figcaption>Before any fix. The marked line saves what’s pending and throws the answer away.</figcaption>
-  </figure>
-<p>AppKit <a href="https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/AppArchitecture/Tasks/GracefulAppTermination.html">asks the delegate</a> whether to quit in <code>applicationShouldTerminate(_:)</code>. We can cancel there or ask for more time. We were saving later, in the handler for <code>NSApplication.willTerminateNotification</code>. By then the app had already agreed to quit, and we discarded the return value of <code>keepEverything()</code>.</p>
-<p>We made a test project unwritable three ways. We set its folder to read-only with <code>chmod</code>, moved the folder away or started a <a href="https://www.sqlite.org/lang_transaction.html">write transaction</a> on a second SQLite connection with <code>BEGIN IMMEDIATE</code>. For each fault we tried quitting with a pending crop, a slider still held down, a brush stroke on a mask and a number typed without pressing Return. The app allowed Quit in all 12 cases.</p>
-
-  <h2 id="whats-left-to-save-if-you-keep-the-app-open">What’s left to save if you keep the app open?</h2>
-  <figure class="code" data-file="Sources/Flowstate/Quitting.swift" data-lines="65-82" data-commit="cc51600f86ba62b792cce804dbbefe881efa8979">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/cc51600f86ba62b792cce804dbbefe881efa8979/Sources/Flowstate/Quitting.swift#L65-L82">Sources/Flowstate/Quitting.swift</a> <span>Lines 65 to 82</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">guard</span> <span class="k">let</span> job = library<wbr>.job, <span class="k">let</span> work = library<wbr>.unfinished, work<wbr>.left &gt; <span class="n">0</span> <span class="k">else</span> {
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">defer</span> { pending = <span class="k">nil</span> }
-</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">return</span> save(<wbr>library) ? .terminateNow : .terminateCancel</mark>
-</span><span class="l">}
-</span><span class="l">…
-</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b><span class="f">save</span>(_ library: <span class="t">Library</span>)</b> <b>-&gt;</b> <span class="t">Bool</span> {
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> library<wbr>.keepEverything() <b>{ <span class="k">return</span> <span class="k">true</span> }</b></span></code></pre>
-<figcaption>The save moves into <code>applicationShouldTerminate</code>, where a failure can still cancel.</figcaption>
-  </figure>
-<p>If <code>keepEverything()</code> fails, flowstate now shows “Couldn’t save the project”. Return chooses Keep Open. The other button is Quit Without Saving.</p>
-<p>For Keep Open to help, we need to hang on to the edit. We already queued pending crops when you left a photo, but <code>leftCrops.removeFirst()</code> took the crop out before we knew whether we’d saved it. A failed save lost the entry.</p>
-  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="311-340" data-commit="dde29f7f4af68d251426e4e7e4ea2d052b80f70a">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dde29f7f4af68d251426e4e7e4ea2d052b80f70a/Sources/Flowstate/Library.swift#L311-L340">Sources/Flowstate/Library.swift</a> <span>Lines 311 to 340</span></p><!-- /drawn -->
-<pre><code><span class="l"><b><i>///</i></b><i> Crops of photos that were left a moment ago.</i>
-</span><span class="l"><b><span class="k">@ObservationIgnored</span></b> <span class="k">private</span> <span class="k">var</span> leftCrops = <b class="w">[(<wbr>edits: <span class="t">Edits</span>, photo: <span class="t">Photo</span><wbr>.<span class="t">ID</span>)]()</b>
-</span><span class="l">…
-</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">saveLeftCrops</span>() <b>-&gt;</b> <span class="t">Bool</span> {
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">while</span> !leftCrops.isEmpty {
-</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> crop = leftCrops[<span class="n">0</span>]
-</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <b class="w">save(<wbr>crop<wbr>.edits, to: crop<wbr>.photo)</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">false</span> }</b>
-</span><span class="l" style="--in:8"><span class="in">        </span>leftCrops.removeFirst()
-</span><span class="l" style="--in:4"><span class="in">    </span>}
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <span class="k">true</span>
-</span><span class="l">}
-</span><span class="l">…
-</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">save</span>(<wbr>_ pending: <span class="t">Edits</span>, to id: <span class="t">Photo</span><wbr>.<span class="t">ID</span>) <b>-&gt;</b> <span class="t">Bool</span> {
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> photo = <b class="w">photos<wbr>.first(<wbr>where: <b>{ $0.id == id })</b></b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">true</span> }</b>
-</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">var</span> updated = photo.edits</mark>
-</span><span class="l" style="--in:4"><mark><span class="in">    </span>updated<wbr>.apply(<wbr>pending, groups: [<wbr>.crop])</mark>
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> updated <b>!=</b> photo<wbr>.edits <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">true</span> }</b>
-</span><span class="l" style="--in:4"><span class="in">    </span>commitGesture(<wbr>photo, updated)
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> error == <span class="k">nil</span>
-</span><span class="l">}</span></code></pre>
-<figcaption>The queue after the first fix. An entry now stays until its save has worked.</figcaption>
-  </figure>
-<p>All 12 tests passed. We also tried switching collections with the project unwritable, then restoring write access and quitting. When we read the project back the crop was there.</p>
-
-  <h2 id="two-successful-saves-in-the-wrong-order">Two successful saves in the wrong order</h2>
-<p>What if you go back to the same photo and crop it again before quitting?</p>
+<p>Here’s how the old crop came back, in five steps. The queue in the middle is our first fix, and the sections below get to it.</p>
   <figure class="walk">
     <ol>
       <li>
@@ -142,6 +88,61 @@
       </li>
     </ol>
     <figcaption>A drawing of the three places a crop angle lives, in the build with only the first fix. The line is the horizon. Red is what the step changed.</figcaption>
+  </figure>
+
+  <h2 id="wed-already-agreed-to-quit">We’d already agreed to quit</h2>
+  <figure class="code" data-file="Sources/Flowstate/Projects.swift" data-lines="62-65" data-commit="037ce20bb234c1cc337fa7417d8dbdcc886977f5">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/037ce20bb234c1cc337fa7417d8dbdcc886977f5/Sources/Flowstate/Projects.swift#L62-L65">Sources/Flowstate/Projects.swift</a> <span>Lines 62 to 65</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><span class="k">@objc</span></b> <span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">willTerminate</span>(<wbr>_ notification: <span class="t">Notification</span>)</b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> A number typed without Return counts too, even if another app is in front.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <span class="k">let</span> entry = <b>library?.keyboard.entry</b> { entry<wbr>.window?.makeFirstResponder(<span class="k"><wbr>nil</span>) }
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>_ = <b>library?.keepEverything()</b></mark></span></code></pre>
+<figcaption>Before any fix. The marked line saves what’s pending and throws the answer away.</figcaption>
+  </figure>
+<p>AppKit <a href="https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/AppArchitecture/Tasks/GracefulAppTermination.html">asks the delegate</a> whether to quit in <code>application<wbr>Should<wbr>Terminate(_:)</code>. We can cancel there or ask for more time. We were saving later, in the handler for <code>NSApplication.will<wbr>Terminate<wbr>Notification</code>. By then the app had already agreed to quit, and we discarded the return value of <code>keepEverything()</code>.</p>
+<p>We made a test project unwritable three ways. We set its folder to read-only with <code>chmod</code>, moved the folder away or started a <a href="https://www.sqlite.org/lang_transaction.html">write transaction</a> on a second SQLite connection with <code>BEGIN IMMEDIATE</code>. For each fault we tried quitting with a pending crop, a slider still held down, a brush stroke on a mask and a number typed without pressing Return. The app allowed Quit in all 12 cases.</p>
+
+  <h2 id="whats-left-to-save-if-you-keep-the-app-open">What’s left to save if you keep the app open?</h2>
+  <figure class="code" data-file="Sources/Flowstate/Quitting.swift" data-lines="65-82" data-commit="cc51600f86ba62b792cce804dbbefe881efa8979">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/cc51600f86ba62b792cce804dbbefe881efa8979/Sources/Flowstate/Quitting.swift#L65-L82">Sources/Flowstate/Quitting.swift</a> <span>Lines 65 to 82</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">guard</span> <span class="k">let</span> job = library<wbr>.job, <span class="k">let</span> work = library<wbr>.unfinished, work<wbr>.left &gt; <span class="n">0</span> <span class="k">else</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">defer</span> { pending = <span class="k">nil</span> }
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">return</span> save(<wbr>library) ? .terminateNow : .terminateCancel</mark>
+</span><span class="l">}
+</span><span class="l">…
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b><span class="f">save</span>(_ library: <span class="t">Library</span>)</b> <b>-&gt;</b> <span class="t">Bool</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> library<wbr>.keepEverything() <b>{ <span class="k">return</span> <span class="k">true</span> }</b></span></code></pre>
+<figcaption>The save moves into <code>application<wbr>Should<wbr>Terminate</code>, where a failure can still cancel.</figcaption>
+  </figure>
+<p>If <code>keepEverything()</code> fails, flowstate now shows “Couldn’t save the project”. Return chooses Keep Open. The other button is Quit Without Saving.</p>
+<p>For Keep Open to help, we need to hang on to the edit. We already queued pending crops when you left a photo, but <code>leftCrops.removeFirst()</code> took the crop out before we knew whether we’d saved it. A failed save lost the entry.</p>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="315-322" data-commit="dde29f7f4af68d251426e4e7e4ea2d052b80f70a">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dde29f7f4af68d251426e4e7e4ea2d052b80f70a/Sources/Flowstate/Library.swift#L315-L322">Sources/Flowstate/Library.swift</a> <span>Lines 315 to 322</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">saveLeftCrops</span>() <b>-&gt;</b> <span class="t">Bool</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">while</span> !leftCrops.isEmpty {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> crop = leftCrops[<span class="n">0</span>]
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <b class="w">save(<wbr>crop<wbr>.edits, to: crop<wbr>.photo)</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">false</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>leftCrops.removeFirst()
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <span class="k">true</span>
+</span><span class="l">}</span></code></pre>
+<figcaption>The queue after the first fix. An entry now stays until its save has worked.</figcaption>
+  </figure>
+<p>All 12 tests passed. We also tried switching collections with the project unwritable, then restoring write access and quitting. When we read the project back the crop was there.</p>
+
+  <h2 id="two-successful-saves-in-the-wrong-order">Two successful saves in the wrong order</h2>
+<p>What if you go back to the same photo and crop it again before quitting? Those are the five steps at the top.</p>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="333-340" data-commit="dde29f7f4af68d251426e4e7e4ea2d052b80f70a">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dde29f7f4af68d251426e4e7e4ea2d052b80f70a/Sources/Flowstate/Library.swift#L333-L340">Sources/Flowstate/Library.swift</a> <span>Lines 333 to 340</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">save</span>(<wbr>_ pending: <span class="t">Edits</span>, to id: <span class="t">Photo</span><wbr>.<span class="t">ID</span>) <b>-&gt;</b> <span class="t">Bool</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> photo = <b class="w">photos<wbr>.first(<wbr>where: <b>{ $0.id == id })</b></b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">true</span> }</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">var</span> updated = photo.edits</mark>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>updated<wbr>.apply(<wbr>pending, groups: [<wbr>.crop])</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> updated <b>!=</b> photo<wbr>.edits <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">true</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>commitGesture(<wbr>photo, updated)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> error == <span class="k">nil</span>
+</span><span class="l">}</span></code></pre>
+<figcaption>What the queue calls for each entry. The marked lines put the queued crop on top of whatever the photo has now.</figcaption>
   </figure>
 <p>We’d asked <code>save</code> the wrong question. It applies the queued crop to the current edits and checks whether that changes anything. Of course 4° differs from 9°. It differs from the original 0° too, and the queue can’t tell which save came last.</p>
 

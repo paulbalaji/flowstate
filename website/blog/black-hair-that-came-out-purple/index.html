@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-30T11:54:00Z">30 December 2026</time>, after <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-30T11:54:00Z">30 December 2026</time>, <a href="/blog/0-11-0/">0.11.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#what-do-we-do-with-less-than-black">What do we do with less than black?</a></li>
@@ -88,16 +88,15 @@
 <figure class="own" id="wedge">
   <style>
   #wedge [hidden] { display: none !important }
+  #wedge input { order: 1 }
   #wedge .wg-pick { display: flex; flex-wrap: wrap; gap: var(--half); margin: 0 0 var(--step) }
   #wedge label { display: flex; flex-wrap: wrap; gap: var(--half); align-items: center; margin: 0 0 var(--step); font-size: .875rem }
-  #wedge input { width: 12rem; margin: 0 }
   #wedge .wg-tiles { display: grid; grid-template-columns: repeat(6, 1fr) }
   #wedge .wg-tiles i { display: block; height: 4.5rem; border: 1px solid var(--line); border-left-width: 0 }
   #wedge .wg-tiles i:first-child { border-left-width: 1px }
-  #wedge .wg-say { margin: var(--step) 0 0; min-height: 3em; color: var(--bright) }
+  #wedge .wg-say { margin: var(--step) 0 0; color: var(--bright) }
   #wedge.live .wg-static { display: none }
   #wedge .wg-static th, #wedge .wg-static td { text-align: left; padding: .375rem .75rem .375rem 0; font-size: .875rem }
-  @media (max-width: 40rem) { #wedge .wg-say { min-height: 4.5em } }
   </style>
   <div class="wg-pick" role="group" aria-label="Order of the two steps" hidden>
     <button type="button" data-first="1" aria-pressed="true">Clip, then average</button>
@@ -105,7 +104,7 @@
   </div>
   <label hidden>Noise <input type="range" min="0" max="4" step="0.5" value="1"> <span class="wg-noise"></span></label>
   <div class="wg-tiles" hidden><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <p class="wg-say" role="status" hidden></p>
+  <p data-longest="The black patch comes out as 147, 107, 128. Red and blue are above green: purple." class="wg-say" role="status" hidden></p>
   <table class="wg-static">
     <thead><tr><th>Grey patch, noise 1</th><th>Clip, then average</th><th>Average, then clip</th></tr></thead>
     <tbody>
@@ -163,7 +162,7 @@
 </figure>
 <h2 id="why-not-just-swap-the-two-steps">Why not just swap the two steps?</h2>
 <p>Try the second button. That looks like the fix. We’d already tried two versions of it.</p>
-<p>Before 0.4.0 we tried keeping the readings below black through white balance and the colour matrix on five Leica Q3 files from <a href="https://www.fotopolis.pl/">Fotopolis</a>. The shadows in all five went greener and yellower, the opposite of what we’d expected. We compared 16 by 16 blocks in Fit with the same areas in the export. The mean absolute difference went from 2.68 to 3.67 steps on a scale of 0 to 255. Even the export of a <a href="https://foto-download.heise.de/df1904/html/kameras.htm">GR III photo from c’t</a> at ISO 100 changed by up to 13 steps. On two imports per build of one 60 MP Q3 file, peak resident memory rose 84%, from 822 to 1,514 MiB.</p>
+<p>Before 0.4.0 we tried keeping the readings below black through white balance and the colour matrix on five Leica Q3 files from <a href="https://www.fotopolis.pl/">Fotopolis</a>. The shadows in all five went greener and yellower, the opposite of what we’d expected. We compared 16 by 16 blocks in Fit with the same areas in the export. The mean absolute difference went from 2.68 to 3.67 steps on a scale of 0 to 255. Even the export of a <a href="https://foto-download.heise.de/df1904/html/kameras.htm">GR III photo from c’t</a> at ISO 100 changed by up to 13 steps. On two imports per build of one 60&nbsp;MP Q3 file, peak resident memory rose 84%, from 822 to 1,514&nbsp;MiB.</p>
 <p>What if we average first and clip the result, as in the example? On flat blocks of 32 by 32 in the hair we got 4, 2, 6. We’d nearly got rid of the cast and made the hair much too dark. The average for red was already below black before we clipped it.</p>
 <h2 id="can-we-keep-the-brightness-and-just-fix-the-colour">Can we keep the brightness and just fix the colour?</h2>
 <p>That’s what we did in 0.11.0. We take blocks of 16 by 16 and average the readings before clipping. We also count how many fell below black.</p>
@@ -197,7 +196,7 @@
     </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/the-camera-clock-we-refused-to-correct/" rel="prev"><span>Previous</span> <strong>The camera clock we refused to correct</strong></a>
-      <a class="next" href="/blog/three-themes-that-looked-like-one/" rel="next"><span>Next</span> <strong>Three themes that looked like one</strong></a>
+      <a class="next" href="/blog/three-themes-that-looked-like-one/" rel="next"><span>Next</span> <strong>Three appearances that looked like one</strong></a>
     </nav>
     <script src="/blog/story.js" defer></script>
   </main>

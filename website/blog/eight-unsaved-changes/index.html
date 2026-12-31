@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-30T12:30:00Z">30 December 2026</time>, after <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-30T12:30:00Z">30 December 2026</time>, <a href="/blog/0-11-0/">0.11.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#what-if-the-drive-never-answers">What if the drive never answers?</a></li>
@@ -60,9 +60,9 @@
         <p class="line">Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?</p>
       </div>
       <!-- story -->
-  <p>We limited the queue to eight unsaved changes and lost 500 ratings with one keypress. In our second attempt at background saves we held up a commit, rated the whole selection and killed the app. At 204 ms, just before the kill, the notice hadn’t appeared yet.</p>
+  <p>We limited the queue to eight unsaved changes and lost 500 ratings with one keypress. In our second attempt at background saves we held up a commit, rated the whole selection and killed the app. At 204&nbsp;ms, just before the kill, the notice hadn’t appeared yet.</p>
   <p>A change carries a submission time, a name and a closure, <code>write: @Sendable (Project) throws -&gt; Void</code>. Nothing in that type limits the number of rows we can write.</p>
-  <p>In an earlier synchronous build, rating 500 photos at once took a median of 3.56 ms because we waited for SQLite to save before returning. With the first limit on the background queue we returned in 0.20 ms. Those are medians of 42 and 28 changes respectively on a quiet Mac with a generated project of 320 by 200 pixel JPEGs. The timing notes don’t give the Mac model or macOS version. If the drive stalls you can keep working, but you can now see edits that aren’t on disk.</p>
+  <p>In an earlier synchronous build, rating 500 photos at once took a median of 3.56&nbsp;ms because we waited for SQLite to save before returning. With the first limit on the background queue we returned in 0.20&nbsp;ms. Both are medians, of 42 changes the first way and 28 the second, on a quiet Mac. The project was generated, with JPEGs of 320 by 200 pixels. The timing notes don’t give the Mac model or macOS version. If the drive stalls you can keep working, but you can now see edits that aren’t on disk.</p>
 
   <h2 id="what-if-the-drive-never-answers">What if the drive never answers?</h2>
   <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-31" data-commit="783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275">
@@ -76,7 +76,7 @@
 <figcaption>The first version. Every edit is accepted, and one writer works through the list in order.</figcaption>
   </figure>
   <p>The workspace calls <code>submit</code>, updates the photo on screen and registers Undo. A serial queue takes the changes one at a time. If a write fails, the queue stops with the failed change at its head and everything behind it kept, and Try Again resumes from there.</p>
-  <p>We’d tested a full disk, a disconnected drive, a 900 ms commit and 20 kills. What we’d missed was a drive that neither fails nor answers. A hook held up SQLite’s first commit for up to ten seconds while we rated 1,000 photos one at a time. The model accepted all 1,000 ratings. After <code>SIGKILL</code> at 250 ms the database was intact and held none of the 1,000 ratings. The synchronous build was still waiting for the first commit. It hadn’t accepted a single rating.</p>
+  <p>We’d tested a full disk, a disconnected drive, a 900&nbsp;ms commit and 20 kills. What we’d missed was a drive that neither fails nor answers. A hook held up SQLite’s first commit for up to ten seconds while we rated 1,000 photos one at a time. The model accepted all 1,000 ratings. After <code>SIGKILL</code> at 250&nbsp;ms the database was intact and held none of the 1,000 ratings. The synchronous build was still waiting for the first commit. It hadn’t accepted a single rating.</p>
   <p>The stall and the kill were both forced.</p>
 
   <h2 id="why-eight-changes-or-three-seconds">Why eight changes or three seconds?</h2>
@@ -92,19 +92,19 @@
 </span><span class="l"><span class="k">guard</span> <b>!paused</b> <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"Wait for the project to finish saving."</span>) }</span></code></pre>
 <figcaption>The first limit. <code>first</code> is the oldest change still waiting.</figcaption>
   </figure>
-  <p>The numbers came from measuring healthy saves. Across ratings, slider drags, adding 1,000 photos and exporting 500, the longest save took 18.77 ms and there was never more than one change waiting. Eight leaves room for a burst of keys. One second is over 50 times the longest save we saw, so the notice shouldn’t flicker on a working drive. Three seconds stops editing even if only one change is stuck.</p>
+  <p>The numbers came from measuring healthy saves. Across ratings, slider drags, adding 1,000 photos and exporting 500, the longest save took 18.77&nbsp;ms and there was never more than one change waiting. Eight leaves room for a burst of keys. One second is over 50 times the longest save we saw, so the notice shouldn’t flicker on a working drive. Three seconds stops editing even if only one change is stuck.</p>
   <p>Run the same test and we now accepted 8 of 1,000 attempts and lost eight ratings. Going from 1,000 to 8 looked pretty convincing.</p>
   <p>Then we changed just the test. Stop at seven ratings and kill the app and we lose seven without a notice. We’re under eight and a second hasn’t passed. What happens if we select 500 photos and press one key?</p>
   <figure class="table">
     <table>
       <thead><tr><td></td><th>Changes waiting</th><th>Ratings lost</th><th>Notice shown</th></tr></thead>
       <tbody>
-        <tr><th>7 rating keys, 1 photo each</th><td>7</td><td>7</td><td>no</td></tr>
-        <tr><th>50 rating keys, 1 photo each</th><td>8</td><td>8</td><td>yes</td></tr>
+        <tr><th>7 keys, 1 photo each</th><td>7</td><td>7</td><td>no</td></tr>
+        <tr><th>50 keys, 1 photo each</th><td>8</td><td>8</td><td>yes</td></tr>
         <tr><th>1 key, 500 photos</th><td>1</td><td>500</td><td>no</td></tr>
       </tbody>
     </table>
-    <figcaption>The first limit with the commit held. We checked the notice within a third of a second, then killed the app. 1,000 generated photos, events sent to the real window. On restart none of the ratings were in the project.</figcaption>
+    <figcaption>Rating keys pressed, with the first limit and the commit held. We checked the notice within a third of a second, then killed the app. 1,000 generated photos, events sent to the real window. On restart none of the ratings were in the project.</figcaption>
   </figure>
 
   <h2 id="should-we-count-each-photo-separately">Should we count each photo separately?</h2>
@@ -148,7 +148,7 @@
 <figcaption>The released version. <code>limit</code> is 8.</figcaption>
   </figure>
   <figure class="diagram">
-    <svg data-card height="178" role="img" aria-label="A time line from the oldest waiting change: no notice until half a second, then Saving, and editing paused from three seconds. Eight waiting changes pause editing at once">
+    <svg data-card height="94" role="img" aria-label="A time line from the oldest waiting change: no notice until half a second, then Saving, and editing paused from three seconds. Eight waiting changes pause editing at once">
       <text class="head" x="0" y="14">Since the oldest waiting change</text>
       <rect class="fill" x="2.941%" y="30" width="14.706%" height="30"/>
       <rect class="box" x="17.647%" y="30" width="73.529%" height="30"/>
@@ -158,12 +158,8 @@
       <text class="dim" x="2.941%" y="86" text-anchor="middle">0</text>
       <text class="dim" x="17.647%" y="86" text-anchor="middle">0.5 s</text>
       <text class="dim" x="91.176%" y="86" text-anchor="middle">3 s</text>
-      <text class="dim" x="2.941%" y="112">Grey: nothing on screen yet.</text>
-      <text x="2.941%" y="134">Red: Saving… 1 change · Editing paused</text>
-      <text x="2.941%" y="156">Eight changes waiting: paused at once,</text>
-      <text x="2.941%" y="174">whatever the clock says.</text>
     </svg>
-    <figcaption>The two limits in 0.11.0, to scale. Drawn from the code above, not a picture of the app.</figcaption>
+    <figcaption>The two limits in 0.11.0, to scale. Grey: nothing on screen yet. Red: Saving… 1 change · Editing paused. With eight changes waiting we pause at once, whatever the clock says. Drawn from the code above, not a picture of the app.</figcaption>
   </figure>
   <p>The notice now appears after half a second, or straight away if we pause editing. Editing still pauses at eight changes or three seconds. You can carry on browsing and zooming.</p>
   <ul>
@@ -211,11 +207,11 @@
     <table>
       <thead><tr><th>Waiting</th><th>Oldest</th><th>Notice</th><th>Editing</th></tr></thead>
       <tbody>
-        <tr><td>1 change</td><td>0.2 s</td><td>none</td><td>goes on</td></tr>
-        <tr><td>1 change</td><td>0.5 s</td><td>Saving… 1 change</td><td>goes on</td></tr>
-        <tr><td>7 changes</td><td>0.2 s</td><td>none</td><td>goes on</td></tr>
-        <tr><td>8 changes</td><td>0.2 s</td><td>Saving… 8 changes · Editing paused</td><td>paused</td></tr>
-        <tr><td>1 change</td><td>3 s</td><td>Saving… 1 change · Editing paused</td><td>paused</td></tr>
+        <tr><td>1 change</td><td>0.2&nbsp;s</td><td>none</td><td>goes on</td></tr>
+        <tr><td>1 change</td><td>0.5&nbsp;s</td><td>Saving… 1 change</td><td>goes on</td></tr>
+        <tr><td>7 changes</td><td>0.2&nbsp;s</td><td>none</td><td>goes on</td></tr>
+        <tr><td>8 changes</td><td>0.2&nbsp;s</td><td>Saving… 8 changes · Editing paused</td><td>paused</td></tr>
+        <tr><td>1 change</td><td>3&nbsp;s</td><td>Saving… 1 change · Editing paused</td><td>paused</td></tr>
       </tbody>
     </table>
     <figcaption>The 0.11.0 notice and pause rules while a commit is stalled, assuming no failure and a different selection each time. The notice is the text the app would show, not a picture of it. “Only in memory” is what a kill at that moment takes with it. It’s the number of changes times their size, nothing measured.</figcaption>
@@ -250,9 +246,9 @@
   </figure>
 
   <h2 id="how-much-can-we-still-lose">How much can we still lose?</h2>
-  <p>Quit, closing the window and switching projects all waited when we held a save for 0.8 s. If the save fails, Quit asks before giving up. A crash, a force quit or a power cut can skip that wait.</p>
+  <p>Quit, closing the window and switching projects all waited when we held a save for 0.8&nbsp;s. If the save fails, Quit asks before giving up. A crash, a force quit or a power cut can skip that wait.</p>
   <p>You can lose everything accepted since the last commit. That’s up to eight changes plus the release of a held control, each of any size. Below eight changes there’s no saving notice for the first half second. Even on a healthy drive, killing the build with the first limit just after it accepted its 50th rating left 49 in the project. SQLite’s <code>integrity_check</code> passed after that kill and the stalled one.</p>
-  <p>Waiting the extra 3.4 ms for a rating across 500 photos used to mean we only accepted edits we’d saved. To keep the window responsive we gave that up. We limit how long you can keep editing and how many changes can wait. There’s still no limit in photos. We simulated every stall. We haven’t pulled a drive mid-commit or tested logging out beyond reading the code.</p>
+  <p>Waiting the extra 3.4&nbsp;ms for a rating across 500 photos used to mean we only accepted edits we’d saved. To keep the window responsive we gave that up. We limit how long you can keep editing and how many changes can wait. There’s still no limit in photos. We simulated every stall. We haven’t pulled a drive mid-commit or tested logging out beyond reading the code.</p>
       <!-- /story -->
       </article>
     </div>

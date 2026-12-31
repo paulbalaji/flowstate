@@ -126,4 +126,16 @@ for (const figure of document.querySelectorAll('.bytes')) {
     kept = kept === field ? -1 : field
     show(kept)
   })
+  // One stop for Tab, then the arrow keys go from field to field.
+  rows.forEach((row, at) => { row.tabIndex = at ? -1 : 0 })
+  figure.addEventListener('focusin', event => show(fieldAt(event.target)))
+  figure.addEventListener('focusout', () => show(kept))
+  figure.addEventListener('keydown', event => {
+    const at = rows.indexOf(event.target), to = { ArrowUp: at - 1, ArrowDown: at + 1, Home: 0, End: rows.length - 1 }[event.key]
+    if (at < 0 || !rows[to]) return
+    event.preventDefault()
+    rows[at].tabIndex = -1
+    rows[to].tabIndex = 0
+    rows[to].focus()
+  })
 }

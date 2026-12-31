@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T20:35:00Z">28 December 2026</time>, after <a href="/blog/0-8-0/">0.8.0</a></span></p>
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T20:35:00Z">28 December 2026</time>, <a href="/blog/0-8-0/">0.8.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#where-did-the-480-ms-go">Where did the 480 ms go?</a></li>
@@ -59,8 +59,8 @@
         <p class="line">We opened the next photo in 24 ms by leaving out the full RAW. The first zoom then paid for it.</p>
       </div>
       <!-- story -->
-<p>We got the next photo ready in 23.9 ms instead of 505.8. And the first zoom to 100%? That went from 426.6 ms to 891.4. We’d moved the work to the point where you want to check focus.</p>
-<p>Would you take that trade? We timed the two steps separately, so don’t add them up. These are medians of five alternating pairs on a 60 megapixel Leica Q3 file, drawn off screen on an M5 Pro with 48 GiB. It was a public sample at ISO 100. We haven’t traced the download page. What we shipped in 0.8.0 depends on how long you look at the photo before you zoom.</p>
+<p>We got the next photo ready in 23.9&nbsp;ms instead of 505.8. And the first zoom to 100%? That went from 426.6&nbsp;ms to 891.4. We’d moved the work to the point where you want to check focus.</p>
+<p>Would you take that trade? We timed the two steps separately, so don’t add them up. These are medians of five alternating pairs on a 60 megapixel Leica Q3 file, drawn off screen on an M5 Pro with 48&nbsp;GB. It was a public sample at ISO 100. We can’t say which page it was downloaded from. What we shipped in 0.8.0 depends on how long you look at the photo before you zoom.</p>
 <figure class="bars" data-unit="ms" data-card>
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
@@ -80,11 +80,11 @@
       <tr><th>First zoom to 100%</th><td>426.6</td><td>891.4</td></tr>
     </tbody>
   </table>
-  <figcaption>Shorter is better. The first trial, before the change described below. The 23.9 ms needs a reduced copy of the photo that is already saved.</figcaption>
+  <figcaption>Shorter is better. The first trial, before the change described below. The 23.9&nbsp;ms needs a reduced copy of the photo that is already saved.</figcaption>
 </figure>
-<h2 id="where-did-the-480-ms-go">Where did the 480 ms go?</h2>
+<h2 id="where-did-the-480-ms-go">Where did the 480&nbsp;ms go?</h2>
 <p>Why read 60 million sensor values and work out the colour at each one to draw a picture the size of the window? When you add a photo we now try to save a smaller copy you can still edit. That’s what Develop opens at Fit.</p>
-<p>Of 35 RAW files, 33 got a copy, averaging 8.13 MB each. In a separate test on 41 files, reading one back took 16 ms at the median over 205 reads.</p>
+<p>Of 35 RAW files, 33 got a copy, averaging 8.13&nbsp;MB each. In a separate test on 41 files, reading one back took 16&nbsp;ms at the median over 205 reads.</p>
 <p>At 100% you need the full RAW and we hadn’t read it. Look at the processor time across all the cores.</p>
 <figure class="table">
   <table>
@@ -123,11 +123,11 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>Going to another photo cancels the wait. A zoom that arrives while the read is running joins it and doesn’t start a second one.</figcaption>
 </figure>
-<p>Why change the priority halfway through? In <a href="https://github.com/paulbalaji/flowstate/commit/9c335f2f70fd6e2a6056a6215b4897364b966011">the first version</a> we ran the read at utility priority to keep it out of the way of drawing. Zoom 450 ms after opening and now you’re waiting for a job we’ve told the Mac can wait. That took 1,024 and 874 ms in two runs against 719 and 713 ms at medium. We left the delay at utility and moved the read to medium.</p>
-<p>It also doesn’t start in Low Power Mode or when the Mac reports serious heat. We estimated the extra energy used by the process at 16 J for a one-second visit without a zoom, 0.45 Wh for a hundred of them. Stepping through 20 photos at 45 ms each took 1,846 ms without the read and 1,847 with it.</p>
+<p>Why change the priority halfway through? In <a href="https://github.com/paulbalaji/flowstate/commit/9c335f2f70fd6e2a6056a6215b4897364b966011">the first version</a> we ran the read at utility priority to keep it out of the way of drawing. Zoom 450&nbsp;ms after opening and now you’re waiting for a job we’ve told the Mac can wait. That took 1,024 and 874&nbsp;ms in two runs against 719 and 713&nbsp;ms at medium. We left the delay at utility and moved the read to medium.</p>
+<p>It also doesn’t start in Low Power Mode or when the Mac reports serious heat. We estimated the extra energy used by the process at 16 J for a one-second visit without a zoom, 0.45 Wh for a hundred of them. Stepping through 20 photos at 45&nbsp;ms each took 1,846&nbsp;ms without the read and 1,847 with it.</p>
 <h2 id="do-you-zoom-straight-away">Do you zoom straight away?</h2>
 <p>We tried both ways with 0.7.0 and the candidate for 0.8.0. Zoom as soon as the photo appears, or give it a second first.</p>
-<p>This time each run started a new process. We’re opening the first photo of the session, which took 524 ms against 43. That’s twelve times faster. The 21 was for the next photo.</p>
+<p>This time each run started a new process. We’re opening the first photo of the session, which took 524&nbsp;ms against 43. That’s twelve times faster. The 21 was for the next photo.</p>
 <figure class="own" id="order">
   <style>
   #order [hidden] { display: none !important }
@@ -150,7 +150,7 @@
   <div class="od-pick" role="group" aria-label="What you do with the photo" hidden>
     <button type="button" data-do="none" aria-pressed="false">Open, move on</button>
     <button type="button" data-do="now" aria-pressed="true">Open, zoom at once</button>
-    <button type="button" data-do="later" aria-pressed="false">Open, wait 1 s, zoom</button>
+    <button type="button" data-do="later" aria-pressed="false">Open, wait 1&nbsp;s, zoom</button>
   </div>
   <div class="od-rows" hidden>
     <div class="od-row"><b class="od-name7"></b><div class="od-line od-7"></div></div>
@@ -163,12 +163,12 @@
   </div>
   <p data-longest="Zoom at once and you’re done sooner in the candidate, 900 ms against 1,115. But the zoom itself now takes 857 ms where it took 585, and that’s the step you feel." class="od-say" role="status" hidden></p>
   <table class="od-static">
-    <thead><tr><th>Median, ms</th><th>0.7.0</th><th>0.8.0 candidate</th></tr></thead>
+    <thead><tr><th>Median,&nbsp;ms</th><th>0.7.0</th><th>0.8.0 candidate</th></tr></thead>
     <tbody>
       <tr><th>Open, until Fit is drawn</th><td>524</td><td>43</td></tr>
       <tr><th>Zoom at once: wait for 100%</th><td>585</td><td>857</td></tr>
       <tr><th>Open and zoom at once, together</th><td>1,115</td><td>900</td></tr>
-      <tr><th>Zoom after 1 s: wait for 100%</th><td>630</td><td>444</td></tr>
+      <tr><th>Zoom after 1&nbsp;s: wait for 100%</th><td>630</td><td>444</td></tr>
     </tbody>
   </table>
   <script>
@@ -201,16 +201,16 @@
     show('now')
   }
   </script>
-  <figcaption>Choose what you do with a photo. The full width is 2.2 seconds. Each coloured bar shows the median for that step. The medians won’t add up to the median for the whole run. We drew the one second of looking at 1,000 ms.</figcaption>
+  <figcaption>Choose what you do with a photo. The full width is 2.2 seconds. Each coloured bar shows the median for that step. The medians won’t add up to the median for the whole run. We drew the one second of looking at 1,000&nbsp;ms.</figcaption>
 </figure>
-<p>Zoom straight away and the background read hasn’t even started. The wait for detail went up 46%, from 585 ms to 857. By then the photo is already in front of you.</p>
+<p>Zoom straight away and the background read hasn’t even started. The wait for detail went up 46%, from 585&nbsp;ms to 857. By then the photo is already in front of you.</p>
 <h2 id="why-are-the-release-numbers-different">Why are the release numbers different?</h2>
-<p>In this second trial we also timed opening and zooming straight away together. The median for the whole thing went down from 1,115 ms to 900, even though the zoom took longer.</p>
-<p>The release notes for 0.8.0 give 1,151 ms against 407 for opening and going straight to 100%. In that measurement 0.8.0 had already prepared the RAW. Here it hadn’t.</p>
-<p>The fast opening needs the reduced copy. A photo without one still gets the full read first. Not every file gets a copy either: of those 35 RAW files, two from the Q3 came out above our limit of 10 MB and went without.</p>
-<p>And these are times until the pixels are ready, off screen, for one file on one Mac. They don’t include the display, or a Mac with 8 GB.</p>
+<p>In this second trial we also timed opening and zooming straight away together. The median for the whole thing went down from 1,115&nbsp;ms to 900, even though the zoom took longer.</p>
+<p>The release notes for 0.8.0 give 1,151&nbsp;ms against 407 for opening and going straight to 100%. In that measurement 0.8.0 had already prepared the RAW. Here it hadn’t.</p>
+<p>The fast opening needs the reduced copy. A photo without one still gets the full read first. Not every file gets a copy either: of those 35 RAW files, two from the Q3 came out above our limit of 10&nbsp;MB and went without.</p>
+<p>And these are times until the pixels are ready, off screen, for one file on one Mac. They don’t include the display, or a Mac with 8&nbsp;GB.</p>
 <aside>
-<p><strong>Since then, 31 December, 0.15.0.</strong> We tried the same Q3 file on a new bench with 0.8.0 as released and 0.15.0. Five alternating pairs, a new process each time, only the reduced copy saved. Opening and zooming straight away took 453 ms and 444 ms respectively. Give it a second and the zoom alone took 230 and 234 ms.</p>
+<p><strong>Since then, 31 December, 0.15.0.</strong> We tried the same Q3 file on a new bench with 0.8.0 as released and 0.15.0. Five alternating pairs, a new process each time, only the reduced copy saved. Opening and zooming straight away took 453&nbsp;ms and 444&nbsp;ms respectively. Give it a second and the zoom alone took 230 and 234&nbsp;ms.</p>
 <p>There’s little between those two versions here. The bench is different and 0.7.0 didn’t run on it. We still can’t say whether we’ve made up the time we lost on an immediate zoom.</p>
 </aside>
       <!-- /story -->

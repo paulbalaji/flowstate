@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T23:15:00Z">28 December 2026</time>, before <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T23:15:00Z">28 December 2026</time>, <a href="/blog/0-9-0/">0.9.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#why-did-we-try-a-third-time">Why did we try a third time?</a></li>
@@ -60,11 +60,11 @@
         <p class="line">We matched Core Image on one conversion and still lost time drawing the photo.</p>
       </div>
       <!-- story -->
-<p>We’d given up twice on replacing Core Image for the last colour conversion before we draw a photo. On a 60 megapixel texture two calls to <code>pow</code> accounted for 10.6 ms of the 12.2 ms gap.</p>
-<p>We got our conversion down to 1.41 ms of graphics time against 1.70 for Core Image. We kept Core Image in Develop. The change went into JPEG export.</p>
+<p>We’d given up twice on replacing Core Image for the last colour conversion before we draw a photo. On a 60 megapixel texture two calls to <code>pow</code> accounted for 10.6&nbsp;ms of the 12.2&nbsp;ms gap.</p>
+<p>We got our conversion down to 1.41&nbsp;ms of graphics time against 1.70 for Core Image. We kept Core Image in Develop. The change went into JPEG export.</p>
 <h2 id="why-did-we-try-a-third-time">Why did we try a third time?</h2>
-<p>We edit in 16-bit ProPhoto RGB and need 8-bit sRGB for the screen. To get there we undo a power curve to get linear light, apply a 3 × 3 matrix and put the result through the sRGB curve.</p>
-<p>Our first attempt did all that while drawing. We had to convert four samples for each filtered pixel and the canvas work at Fit went from 1.57 to 3.64 ms. So we tried converting once per edited frame. That still took 1.05 ms against Core Image’s 0.51 at Fit and 4.87 against 2.95 for a tile at 100%. We wrote down “slower” and dropped it.</p>
+<p>We edit in 16-bit ProPhoto RGB and need 8-bit sRGB for the screen. To get there we undo a power curve to get linear light, apply a 3&nbsp;×&nbsp;3 matrix and put the result through the sRGB curve.</p>
+<p>Our first attempt did all that while drawing. We had to convert four samples for each filtered pixel and the canvas work at Fit went from 1.57 to 3.64&nbsp;ms. So we tried converting once per edited frame. That still took 1.05&nbsp;ms against Core Image’s 0.51 at Fit and 4.87 against 2.95 for a tile at 100%. We wrote down “slower” and dropped it.</p>
 <p>We’d also compared both against double precision. Core Image was one step out in 22,833 of 20,193,024 channel values. We were out in 213. How much were we paying to get the last bit right?</p>
 <h2 id="do-both-curves-need-the-precision">Do both curves need the precision?</h2>
 <p>Here’s how we compile the shaders.</p>
@@ -89,35 +89,35 @@
           <p>Core Image</p>
           <div><svg class="new" width="12.248%"><rect width="100%" height="100%"/></svg><span>1.70 ms</span></div>
           <p>Ours, two exact curves</p>
-          <div><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>13.88 ms</span></div>
+          <div><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>13.88 ms</span></div>
           <p>Ours, two fast curves</p>
-          <div><svg class="new" width="23.559%"><rect width="100%" height="100%"/></svg><span>3.27 ms</span></div>
+          <div><svg class="old" width="23.559%"><rect width="100%" height="100%"/></svg><span>3.27 ms</span></div>
           <p>Fast, opaque, no 16-bit rounding</p>
-          <div><svg class="new" width="10.159%"><rect width="100%" height="100%"/></svg><span>1.41 ms</span></div>
+          <div><svg class="old" width="10.159%"><rect width="100%" height="100%"/></svg><span>1.41 ms</span></div>
           <p>Copy only, no conversion</p>
-          <div><svg class="new" width="9.366%"><rect width="100%" height="100%"/></svg><span>1.30 ms</span></div>
+          <div><svg class="old" width="9.366%"><rect width="100%" height="100%"/></svg><span>1.30 ms</span></div>
           <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="36.023%" x2="36.023%" y2="100%"/><text x="36.023%" y="100%" dy="1.4em">5</text><line x1="72.046%" x2="72.046%" y2="100%"/><text x="72.046%" y="100%" dy="1.4em">10 ms</text></svg>
         </div>
       </div><!-- /drawn -->
   <table>
     <thead><tr><td></td><th>GPU time</th></tr></thead>
     <tbody>
-      <tr><th>Core Image</th><td>1.70</td></tr>
+      <tr class="on"><th>Core Image</th><td>1.70</td></tr>
       <tr><th>Ours, two exact curves</th><td>13.88</td></tr>
       <tr><th>Ours, two fast curves</th><td>3.27</td></tr>
       <tr><th>Fast, opaque, no 16-bit rounding</th><td>1.41</td></tr>
       <tr><th>Copy only, no conversion</th><td>1.30</td></tr>
     </tbody>
   </table>
-  <figcaption>Shorter is better. 9,504 × 6,336 texture, median of ten calls each, a Mac with 48 GB. We repeated one Fit-sized picture from a <a href="https://rawdb.dnglab.org/sets/Sony/ILCE-7M4">Sony α7 IV on RawDB</a> to fill the texture.</figcaption>
+  <figcaption>Shorter is better. 9,504&nbsp;×&nbsp;6,336 texture, median of ten calls each, a Mac with 48&nbsp;GB. We repeated one Fit-sized picture from a <a href="https://rawdb.dnglab.org/sets/Sony/ILCE-7M4">Sony α7 IV on RawDB</a> to fill the texture.</figcaption>
 </figure>
-<p>Changing both curves took us from 13.88 to 3.27 ms. We’d closed 87% of the gap and still took nearly twice as long. What else were we doing for each pixel?</p>
-<p>We were rebuilding and rounding 16-bit codes, dividing by transparency and mixing onto white. For an opaque photo we could skip that work and use the normalised values directly. That got us to 1.41 ms. Just copying the texture took 1.30.</p>
-<p>In the app at Fit we got 0.65 ms with exact curves, 0.16 with fast ones and 0.09 for Core Image. That closed 88% of the gap. Changing either curve on its own saved about half of it.</p>
-<p>Did we beat Core Image? The total time for each version included about 5 ms outside the GPU work. Include the waits and we’re at 6.9 against 7.0 ms. We have medians of ten calls and no spread for the GPU times. We don’t know how Core Image evaluates its curves.</p>
+<p>Changing both curves took us from 13.88 to 3.27&nbsp;ms. We’d closed 87% of the gap and still took nearly twice as long. What else were we doing for each pixel?</p>
+<p>We were rebuilding and rounding 16-bit codes, dividing by transparency and mixing onto white. For an opaque photo we could skip that work and use the normalised values directly. That got us to 1.41&nbsp;ms. Just copying the texture took 1.30.</p>
+<p>In the app at Fit we got 0.65&nbsp;ms with exact curves, 0.16 with fast ones and 0.09 for Core Image. That closed 88% of the gap. Changing either curve on its own saved about half of it.</p>
+<p>Did we beat Core Image? The total time for each version included about 5&nbsp;ms outside the GPU work. Include the waits and we’re at 6.9 against 7.0&nbsp;ms. We have medians of ten calls and no spread for the GPU times. We don’t know how Core Image evaluates its curves.</p>
 <h2 id="how-often-did-the-last-bit-change">How often did the last bit change?</h2>
 <p>On the Fit picture we checked 8,386,560 channel values against double precision. Core Image was off by one step in 8,218, our exact curves in 57 and the fast ones in 114. None missed by more than one step.</p>
-<p>On 31 December we wrote a separate test just for greys for this post. We ran all 65,536 possible 16-bit greys through both versions on an M5 Pro running macOS 27.3.1. Before rounding we got different floats for 29,837 levels. Against double precision the worst error of either version was 0.000053 of one 8-bit step.</p>
+<p>For this post we wrote a separate test just for greys, on 31 December. We ran all 65,536 possible 16-bit greys through both versions on an M5 Pro running macOS 27.3.1. Before rounding we got different floats for 29,837 levels. Against double precision the worst error of either version was 0.000053 of one 8-bit step.</p>
 <figure class="own" id="curve">
   <style>
   #curve [hidden] { display: none !important }
@@ -129,19 +129,22 @@
   #curve .cv-key { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .75rem 0 0; padding: 0; list-style: none; font-size: .8125rem }
   #curve .cv-key b { display: inline-block; width: .75rem; height: .1875rem; margin-right: .375rem; vertical-align: middle }
   #curve .cv-say { margin: 1rem 0 0; color: var(--bright) }
-  #curve table { margin-top: 1rem }
-  #curve th, #curve td { text-align: right; padding: .375rem .75rem .375rem 0; font-size: .875rem }
-  #curve th:first-child { text-align: left }
-  @media (max-width: 40rem) { #curve .cv-say { } }
+  #curve .cv-axis { margin: 0; font-size: .8125rem }
+  #curve svg + .cv-axis { margin-top: var(--half); text-align: right }
+  #curve table { margin-top: var(--step) }
+  #curve thead th { color: var(--text) }
+  #curve th { color: var(--bright) }
   </style>
   <div class="cv-zoom" role="group" aria-label="Magnify the error" hidden>
     <button type="button" data-zoom="1" aria-pressed="true">As it is</button>
-    <button type="button" data-zoom="1000" aria-pressed="false">Error × 1,000</button>
-    <button type="button" data-zoom="1000000" aria-pressed="false">Error × 1,000,000</button>
+    <button type="button" data-zoom="1000" aria-pressed="false">× 1,000</button>
+    <button type="button" data-zoom="1000000" aria-pressed="false">× 1,000,000</button>
   </div>
+  <p class="cv-axis" hidden>↑ 8-bit code out</p>
   <svg viewBox="0 0 340 200" role="img" aria-label="The conversion curve from 16-bit grey levels to 8-bit codes, with the error of each version drawn above it" hidden>
     <path class="cv-base"/><path class="cv-exact"/><path class="cv-fast"/>
   </svg>
+  <p class="cv-axis" hidden>16-bit grey in, 0 to 65,535 →</p>
   <ul class="cv-key" hidden>
     <li><b style="background:#6b6b6b"></b>Double precision, computed here</li>
     <li><b style="background:var(--bright)"></b>Exact curves on the chip</li>
@@ -169,7 +172,7 @@
       return 255 * (g > 0.0031308 ? 1.055 * Math.pow(g, 1 / 2.4) - 0.055 : 12.92 * g)
     }
     const say = {
-      1: 'Three lines, and you see one. Both versions follow double precision to within 0.000054 of a step.',
+      1: 'Three lines, and you see one. The worst error of either version is 0.000053 of a step.',
       1000: 'Still one line. A thousand times larger, the worst error is about a twentieth of a step.',
       1000000: 'A million times larger the errors show, up to 53 steps high on this chart. The fast curves are further off in the darker half. Towards white the two agree.'
     }
@@ -197,7 +200,7 @@
 </figure>
 <p>To change the result you have to cross the halfway point between two codes. At level 32,928 double precision gives 146.49999. The fast curve gives 146.5 and rounds up. Across the ramp we crossed that boundary once with the exact curves and twice with the fast ones.</p>
 <h2 id="why-keep-core-image-on-screen">Why keep Core Image on screen?</h2>
-<p>Time the whole edit at 100% and our faster shader made it slower. The median went from 11.20 to 11.79 ms and the 95th percentile from 17.55 to 19.17. We’d spent 1.80 ms uploading the tile to the chip before we could use it.</p>
+<p>Time the whole edit at 100% and our faster shader made it slower. The median went from 11.20 to 11.79&nbsp;ms and the 95th percentile from 17.55 to 19.17. We’d spent 1.80&nbsp;ms uploading the tile to the chip before we could use it.</p>
 <p>JPEG export already works on buffers. We could use both fast curves there.</p>
 <figure class="code" data-language="metal" data-file="Zig/preview.metal" data-lines="1509-1525" data-commit="34c29b6dd71d2524754c181192a401e0509967ea" data-before="038f10eea4006cfbdf595f70d7b5671211abcc1b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/34c29b6dd71d2524754c181192a401e0509967ea/Zig/preview.metal#L1509-L1525">Zig/preview.metal</a> <span>Lines 1509 to 1525</span></p><!-- /drawn -->
@@ -217,7 +220,7 @@
 </span><span class="l"><ins>}</ins></span></code></pre>
 <figcaption>461/256 is the power we use for ProPhoto, 1/2.4 the sRGB one. A 16-bit TIFF keeps the exact versions, where the extra precision can land in the file.</figcaption>
 </figure>
-<p>We kept the 16-bit buffer reads and the division for transparency. Converting 60 megapixels went from 25.83 to 16.26 ms over twelve calls at the median. Exporting 20 JPEGs went from 3,301 to 3,224 ms. The change came out ahead in five of six alternating pairs, but at 2.3% we’d call the batch time level.</p>
+<p>We kept the 16-bit buffer reads and the division for transparency. Converting 60 megapixels went from 25.83 to 16.26&nbsp;ms over twelve calls at the median. Exporting 20 JPEGs went from 3,301 to 3,224&nbsp;ms. The change came out ahead in five of six alternating pairs, but at 2.3% we’d call the batch time level.</p>
 <h2 id="what-did-slower-tell-us">What did “slower” tell us?</h2>
 <p>We knew why the first attempt lost. Four conversions per pixel couldn’t explain the second one. When we went back through 157 decisions to drop an idea we found 54 where we’d written down a number without a cause.</p>
 <p>Since 28 December we record why an idea lost and whether we measured the cause or inferred it. If we don’t know yet we leave it open.</p>

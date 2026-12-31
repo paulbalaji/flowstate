@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-30T03:30:00Z">30 December 2026</time>, before <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-30T03:30:00Z">30 December 2026</time>, <a href="/blog/0-11-0/">0.11.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#when-does-now-start">When does “now” start?</a></li>
@@ -59,7 +59,7 @@
         <p class="line">A file slipped into the 15 ms between a scan and a watch. Why 60 passes in a row didn’t settle it.</p>
       </div>
       <!-- story -->
-  <p>Our test started writing a photo to a tracked folder 1.96 ms after we’d finished scanning it. Too late for the scan. It would be another 12.8 ms before we logged the new watch as ready.</p>
+  <p>Our test started writing a photo to a tracked folder 1.96&nbsp;ms after we’d finished scanning it. Too late for the scan. It would be another 12.8&nbsp;ms before we logged the new watch as ready.</p>
   <p>Four seconds later our loop gave up. The photo was still there. You could get it to show up by choosing <strong>Library → Look for New Photos</strong> or just by changing something else in the folder. Either would start another scan. Why did we need one?</p>
 
   <h2 id="when-does-now-start">When does “now” start?</h2>
@@ -76,7 +76,7 @@
 </span><span class="l" style="--in:4"><b><span class="in">    </span><span class="t">F</span></b><span class="t">SEventStreamInvalidate</span>(<wbr>ref)
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="t">FSEventStreamRelease</span>(ref)
 </span><span class="l">}</span></code></pre>
-<figcaption>We ask <a href="https://developer.apple.com/documentation/coreservices/1443980-fseventstreamcreate">FSEvents</a> for changes from “now” and a delay of 0.35 s so a burst of writes can arrive in one call.</figcaption>
+<figcaption>We ask <a href="https://developer.apple.com/documentation/coreservices/1443980-fseventstreamcreate">FSEvents</a> for changes from “now” and a delay of 0.35&nbsp;s so a burst of writes can arrive in one call.</figcaption>
   </figure>
   <p>Look at “since now”. What if you put a file in the folder just before “now”? We need the first scan to find it. Which means we have to have the watch ready by the time we read the folder. We’d started the two jobs together and left it to them which went first.</p>
 
@@ -103,9 +103,9 @@
         <tr><th>A watch call returns uncancelled</th><td>14.76</td></tr>
       </tbody>
     </table>
-    <figcaption>One failing run with a generated 24 × 16 JPEG. We timed the start of the write step, not when the file reached the folder. The logs don’t name the Mac.</figcaption>
+    <figcaption>One failing run with a generated 24&nbsp;×&nbsp;16 JPEG. We timed the start of the write step, not when the file reached the folder. The logs don’t name the Mac.</figcaption>
   </figure>
-  <p>In passing runs we saw watch calls return in about a millisecond. Here the first start and the last return were 16 ms apart. In one that passed we got the event 354 ms after the start of the write step, about the 0.35 s we’d asked for.</p>
+  <p>In passing runs we saw watch calls return in about a millisecond. Here the first start and the last return were 16&nbsp;ms apart. In one that passed we got the event 354&nbsp;ms after the start of the write step, about the 0.35&nbsp;s we’d asked for.</p>
   <p>What about the watch we were replacing? We can’t tell if it heard the write. Even if it did, we stop the old stream without asking it for any events it’s holding. That could have happened in the gap. There’s a second project in the test and we can’t tell the two watches apart in the log.</p>
 
   <h2 id="drop-a-file-onto-the-timeline">Drop a file onto the timeline</h2>
@@ -139,7 +139,7 @@
       <text class="dim" data-is="second-at" x="224" y="68">14.8 ms</text>
       <path class="tip on" data-is="file" d="M74 21h12l-6 10z"/>
     </svg>
-    <p data-longest="5.0 ms before the scan returns. The scan is still running. Whether it lists the file depends on whether it has read this folder yet, and the trace doesn’t say." role="status">At 2 ms the file falls between the scan and the watch. Both could miss it.</p>
+    <p data-longest="5.0 ms before the scan returns. The scan is still running. Whether it lists the file depends on whether it has read this folder yet, and the trace doesn’t say." role="status">At 2&nbsp;ms the file falls between the scan and the watch. Both could miss it.</p>
     <figcaption><span class="play">Move the file with the slider or the arrow keys, then change the order.</span> The red triangle is the file. The race uses the times we logged. It treats the return of the watch call as the moment the watch starts listening. We don’t know exactly when that happened. Watch first is drawn in equal steps, because we know its order and have no times for it.</figcaption>
     <script>
       {

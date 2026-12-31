@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone.">
+  <meta name="description" content="A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-30T16:34:00Z">
   <meta property="article:modified_time" content="2026-12-31T13:35:00Z">
@@ -11,15 +11,15 @@
   <meta property="article:tag" content="0.11.2">
   <meta property="og:url" content="https://flowstate.rocks/blog/a-small-mask-in-the-way/">
   <meta property="og:title" content="A small mask stood in the way of every large photo · flowstate">
-  <meta property="og:description" content="A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone.">
+  <meta property="og:description" content="A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/a-small-mask-in-the-way/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A small mask stood in the way of every large photo, Speed. A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone. Large photos in a row, stopped by one small red mask on the ground in front of them">
+  <meta property="og:image:alt" content="A small mask stood in the way of every large photo, Speed. A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone. Large photos in a row, stopped by one small red mask on the ground in front of them">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone.">
+  <meta name="twitter:description" content="A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone.">
   <meta name="theme-color" content="#0e0e0e">
   <title>A small mask stood in the way of every large photo · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/a-small-mask-in-the-way/">
@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-30T16:34:00Z">30 December 2026</time>, after <a href="/blog/0-11-2/">0.11.2</a></span></p>
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-30T16:34:00Z">30 December 2026</time>, <a href="/blog/0-11-2/">0.11.2</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#what-if-one-photo-needs-the-entire-budget">What if one photo needs the entire budget?</a></li>
@@ -57,11 +57,11 @@
       <article class="story">
       <div class="topic">
         <h1>A small mask stood in the way of every large photo</h1>
-        <p class="line">A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone.</p>
+        <p class="line">A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone.</p>
       </div>
       <!-- story -->
-<p>We could export a 60 megapixel photo on its own. Leave Masks open with a brightness limit set and the same export sat in the queue until we closed the panel. We could reproduce that wait with just 24 MB held by a mask and no worker busy.</p>
-<p>We ran 0.11.1 with the limits of an 8 GB Mac simulated on one with 48 GB. With 24 MB held and a low process footprint, the cut-off was 32,437,500 pixels. Both changes behind it were in 0.11.0. In 0.11.2 we changed what it means for a job to run alone.</p>
+<p>We could export a 60 megapixel photo on its own. Leave Masks open with a brightness limit set and the same export sat in the queue until we closed the panel. We could reproduce that wait with just 24&nbsp;MB held by a mask and no worker busy.</p>
+<p>We ran 0.11.1 with the limits of an 8&nbsp;GB Mac simulated on one with 48&nbsp;GB. With 24&nbsp;MB held and a low process footprint, the cut-off was 32,437,500 pixels. Both changes behind it were in 0.11.0. In 0.11.2 we changed what it means for a job to run alone.</p>
 <h2 id="what-if-one-photo-needs-the-entire-budget">What if one photo needs the entire budget?</h2>
 <p>Opening a 60 megapixel photo for export can take gigabytes for a short time. Before opening an original we tell one queue what we want to do and how much memory we expect to need, at 64 bytes per pixel for export. The budget depends on the Mac.</p>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="21-35" data-commit="fc79395f68c7fc3e2aba1593ae0684b1cc289031">
@@ -76,7 +76,7 @@
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">default</span>: <span class="n">2_500_000_000</span>
 </span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
-<figcaption>0.11.1. The limit for photo work by installed memory, and the 400 MB we allow for the photo on screen and its caches.</figcaption>
+<figcaption>0.11.1. The limit for photo work by installed memory, and the 400&nbsp;MB we allow for the photo on screen and its caches.</figcaption>
 </figure>
 <p>A request waits as a suspended task until <code>admit()</code> lets it in. <code>admit()</code> runs whenever something changes: a job ends, a request arrives, memory pressure changes. The photo on screen never queues. The rest are taken in order of priority (Grid, then import and export, then previews) while there are free workers, and <code>admit()</code> stops at the first one that doesn’t fit:</p>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="147-155" data-commit="fc79395f68c7fc3e2aba1593ae0684b1cc289031">
@@ -92,30 +92,14 @@
 </span><span class="l" style="--in:4"><b><span class="in">    </span>r</b>eady<wbr>.append(<wbr>waiting<wbr>.remove(<wbr>at: index))</span></code></pre>
 <figcaption>0.11.1. <code>reserved</code> is the sum of the capped charges for admitted work and the memory still held. <code>ri_phys_footprint</code> is what macOS says the process really uses, from <code>proc_pid_rusage</code>. The larger of the two counts.</figcaption>
 </figure>
-<p>With the 8 GB settings we allow 2.5 GB. At 64 bytes per pixel a 60 megapixel export comes to about 3.9 GB. If we made everything fit the sum, how would that photo ever get out? The <code>reserved &gt; 0 &amp;&amp;</code> lets it through when nothing else has memory reserved.</p>
+<p>With the 8&nbsp;GB settings we allow 2.5&nbsp;GB. At 64 bytes per pixel a 60 megapixel export comes to about 3.9&nbsp;GB. If we made everything fit the sum, how would that photo ever get out? The <code>reserved &gt; 0 &amp;&amp;</code> lets it through when nothing else has memory reserved.</p>
 <h2 id="when-did-alone-change-meaning">When did “alone” change meaning?</h2>
 <p>In 0.8.0 we checked <code>running &gt; 0</code>. A photo was alone if no other job was running. Two changes on 29 December made those tests disagree.</p>
 <p>At 15:20 we started counting the memory kept by <strong>Limit to</strong>. It narrows a mask to a brightness range. While Masks is open we keep a plane of data so Fit, 100% and export can share it. That added 24,000,000 bytes to <code>reserved</code> in our test, right up until we freed the plane.</p>
 <p>At 20:16 we changed how we handled a stalled read. If the drive goes quiet halfway through a file, the buffer is still allocated. A read for the screen now gave up its priority but kept the buffer charged. Checking <code>reserved &gt; 0</code> kept a large photo from starting on top of that buffer.</p>
 <p>That also meant waiting for the mask to give back its memory. A job can finish by itself. The mask was waiting for us to close the panel.</p>
-<p class="formula">2,500 MB − 400 MB − 24 MB = 2,076 MB = 32,437,500 pixels × 64 bytes</p>
-<p>Up to and including that size an export fits beside the plane if the process footprint stays below 424 MB. Above it, it needs to be alone and can’t be.</p>
-<figure class="diagram">
-  <svg data-card height="136" role="img" aria-label="A bar for the 2,500 MB limit. 400 MB of headroom, a sliver of 24 MB kept by the mask, and a request of 2,112 MB that ends 36 MB past the limit.">
-    <text class="head" x="0" y="12">33 megapixels on the 8 GB limit</text>
-    <rect class="fill" x="0" y="34" width="14.706%" height="34"/>
-    <rect class="tip on" x="15.147%" y="34" width="3" height="34" transform="translate(-1.5)"/>
-    <rect class="box" x="15.735%" y="34.5" width="77.353%" height="33"/>
-    <line class="wire on" x1="91.912%" y1="24" x2="91.912%" y2="78"/>
-    <text x="0" y="56" dx="4">400</text>
-    <text x="54.412%" y="56" text-anchor="middle">Export, 2,112 MB</text>
-    <text x="91.765%" y="92" text-anchor="end">Limit, 2,500 MB</text>
-    <text x="14.706%" y="92">Mask, 24 MB</text>
-    <text class="dim" x="0" y="112">36 MB over the limit with the mask.</text>
-    <text class="dim" x="0" y="130">12 MB over without it, and then it starts alone.</text>
-  </svg>
-  <figcaption>To scale. The red sliver after the headroom is the mask’s plane.</figcaption>
-</figure>
+<p class="formula">2,500&nbsp;MB − 400&nbsp;MB − 24&nbsp;MB = 2,076&nbsp;MB = 32,437,500 pixels × 64 bytes</p>
+<p>Up to and including that size an export fits beside the plane if the process footprint stays below 424&nbsp;MB. Above it, it needs to be alone and can’t be.</p>
 <figure class="own" id="budget">
   <style>
   #budget [hidden] { display: none !important }
@@ -145,12 +129,12 @@
   </style>
   <div class="bg-form" hidden>
     <label>Memory of the Mac
-      <select name="memory"><option value="8" selected>8 GB</option><option value="16">16 GB</option><option value="24">24 GB</option><option value="48">48 GB</option></select>
+      <select name="memory"><option value="8" selected>8&nbsp;GB</option><option value="16">16&nbsp;GB</option><option value="24">24&nbsp;GB</option><option value="48">48&nbsp;GB</option></select>
     </label>
     <label>Photo to export
       <select name="pixels"><option>24</option><option>32</option><option selected>33</option><option>45</option><option>60</option><option>100</option></select>
     </label>
-    <label class="bg-check"><input type="checkbox" name="kept" checked> Masks is open with a brightness limit (24 MB kept)</label>
+    <label class="bg-check"><input type="checkbox" name="kept" checked> Masks is open with a brightness limit (24&nbsp;MB kept)</label>
     <label class="bg-check"><input type="checkbox" name="busy"> Another 24 megapixel export is running</label>
     <label>Rule
       <select name="rule"><option value="old" selected>0.11.1: alone if nothing is reserved</option><option value="new">0.11.2: alone if nothing is running</option></select>
@@ -158,14 +142,14 @@
   </div>
   <div class="bg-bar" hidden><i class="bg-head"></i><i class="bg-kept"></i><i class="bg-run"></i><i class="bg-ask"></i><div class="bg-limit"><span></span></div></div>
   <ul class="bg-key" hidden>
-    <li><b style="background:#2b2b2b"></b>Headroom, 400 MB</li>
+    <li><b style="background:#2b2b2b"></b>Headroom, 400&nbsp;MB</li>
     <li><b style="background:var(--red)"></b>Kept by the mask</li>
     <li><b style="background:#6b6b6b"></b>The export that’s running</li>
     <li><b style="outline:2px dashed var(--bright);outline-offset:-2px"></b>The export that’s asking</li>
   </ul>
   <p data-longest="It waits while the mask stays open.400 MB + 24 MB + 2,112 MB = 2,536 MB is over 2,500 MB by 36 MB. Nothing is running, so nothing will end and call admit() with less reserved. The 24 MB go when you leave Masks." class="bg-say" role="status" hidden></p>
   <table class="bg-static">
-    <thead><tr><th>Export on the 8 GB limit, 0.11.1</th><th>Nothing kept</th><th>24 MB kept</th></tr></thead>
+    <thead><tr><th>Export on the 8&nbsp;GB limit, 0.11.1</th><th>Nothing kept</th><th>24&nbsp;MB kept</th></tr></thead>
     <tbody>
       <tr><td>24 megapixels</td><td>starts</td><td>starts</td></tr>
       <tr><td>32 megapixels</td><td>starts</td><td>starts</td></tr>
@@ -223,7 +207,7 @@
   </script>
 </figure>
 <h2 id="why-not-just-put-the-old-check-back">Why not just put the old check back?</h2>
-<p>We tried <code>count &gt; 0</code>. The check with a 24 MB plane and a 3 GB request went from failing to passing. Then we stalled a background read. Under memory pressure there’s only one worker, and the stalled read still had it. An export on a perfectly healthy drive now had to wait for the other drive to answer.</p>
+<p>We tried <code>count &gt; 0</code>. The check with a 24&nbsp;MB plane and a 3&nbsp;GB request went from failing to passing. Then we stalled a background read. Under memory pressure there’s only one worker, and the stalled read still had it. An export on a perfectly healthy drive now had to wait for the other drive to answer.</p>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="148-157" data-commit="865819d691d198b72a70263e3241f44742254111">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/865819d691d198b72a70263e3241f44742254111/Sources/Grain/PhotoBudget.swift#L148-L157">Sources/Grain/PhotoBudget.swift</a> <span>Lines 148 to 157</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">var</span> count = <b>running.values.reduce(<span class="n">0</span>, +)</b>
@@ -241,10 +225,10 @@
 <p>We had to change what counted as running too. After a second of silence a foreground or background read lends its worker to another photo. We mark it <code>paused</code> and leave the buffer in <code>reserved</code>. When the drive answers we queue for a worker again with <code>extra</code> set to zero. We’ve already counted those bytes. If nothing’s running or drawing, one photo can start even with a cached plane or a partial file in memory.</p>
 <p>That means the limit can’t be a hard ceiling. Even a job running alone can have someone else’s buffer sitting beside it.</p>
 <h2 id="what-else-could-get-stuck">What else could get stuck?</h2>
-<p>To decide whether this needed a release of its own we tried nine actions against four things that can hold memory. Nine actions: a cold Grid thumbnail, a Grid redraw after pasting an edit to one photo and two virtual copies, Copy from a folder, JPEG export, adding a DNG, adding a JPEG, Try, Subject, and a cropped Grid thumbnail. Four things held: a photo at 100%, a mask with a brightness limit, a stalled read on screen, a stalled read in the background. Three limits: 8, 16 and 48 GB. That’s 108, in a new process for each of the twelve combinations of limit and holder, with a 60 megapixel JPEG and DNG from <a href="https://foto-download.heise.de/df2404/html/kameras.htm">c’t Fotografie</a> and the app’s real queue. “Waits” means still queued after 60 polls with nothing left that could change the answer.</p>
+<p>To decide whether this needed a release of its own we tried nine actions against four things that can hold memory. Nine actions: a cold Grid thumbnail, a Grid redraw after pasting an edit to one photo and two virtual copies, Copy from a folder, JPEG export, adding a DNG, adding a JPEG, Try, Subject, and a cropped Grid thumbnail. Four things held: a photo at 100%, a mask with a brightness limit, a stalled read on screen, a stalled read in the background. Three limits: 8, 16 and 48&nbsp;GB. That’s 108, in a new process for each of the twelve combinations of limit and holder, with a 60 megapixel JPEG and DNG from <a href="https://foto-download.heise.de/df2404/html/kameras.htm">c’t Fotografie</a> and the app’s real queue. “Waits” means still queued after 60 polls with nothing left that could change the answer.</p>
 <figure class="table">
   <table>
-    <thead><tr><td></td><th>8 GB</th><th>16 GB</th><th>48 GB</th></tr></thead>
+    <thead><tr><td></td><th>8&nbsp;GB</th><th>16&nbsp;GB</th><th>48&nbsp;GB</th></tr></thead>
     <tbody>
       <tr><th>Photo at 100%</th><td>0</td><td>0</td><td>0</td></tr>
       <tr><th>Mask with a limit</th><td>3</td><td>0</td><td>0</td></tr>
@@ -252,9 +236,9 @@
       <tr><th>Stalled read, background</th><td>6</td><td>3</td><td>0</td></tr>
     </tbody>
   </table>
-  <figcaption>Actions out of nine still waiting after 60 polls on 0.11.1, 21 in all. With the mask: export, Try and the cropped Grid thumbnail. On 0.11.2 every cell is 0. We simulated the limits on a 48 GB Mac and the stall by keeping a reservation open. The logs don’t give the model or macOS version.</figcaption>
+  <figcaption>Actions out of nine still waiting after 60 polls on 0.11.1, 21 in all. With the mask: export, Try and the cropped Grid thumbnail. On 0.11.2 every cell is 0. We simulated the limits on a 48&nbsp;GB Mac and the stall by keeping a reservation open. The logs don’t give the model or macOS version.</figcaption>
 </figure>
-<p>Before the fix 87 of 108 finished. Afterwards all 108 did. At the 8 GB setting the highest peak footprint across the rows rose from 2,031 MB to 2,035 MB, still below 2,500 MB. In that set of runs the mask case went from 1,454 to 1,683 MB because we were now doing the work. We recorded no new swapouts during the run.</p>
+<p>Before the fix 87 of 108 finished. Afterwards all 108 did. At the 8&nbsp;GB setting the highest peak footprint across the rows rose from 2,031&nbsp;MB to 2,035&nbsp;MB, still below 2,500&nbsp;MB. In that set of runs the mask case went from 1,454 to 1,683&nbsp;MB because we were now doing the work. We recorded no new swapouts during the run.</p>
 <p>We kept a much smaller test in the repo. It can reproduce the wait without opening a photo.</p>
 <figure class="code" data-file="Sources/Checks/PhotoBudgetChecks.swift" data-lines="141-149" data-commit="865819d691d198b72a70263e3241f44742254111">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/865819d691d198b72a70263e3241f44742254111/Sources/Checks/PhotoBudgetChecks.swift#L141-L149">Sources/Checks/PhotoBudgetChecks.swift</a> <span>Lines 141 to 149</span></p><!-- /drawn -->
@@ -269,11 +253,11 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>A kept plane, a request larger than the limit, nothing running. It has to start.</figcaption>
 </figure>
-<p>We also ran it once through the app itself, offscreen, on the 8 GB limit: three copies of the same 60 megapixel JPEG exported with Masks open and a brightness limit set. 0.11.1 wrote none of the three until Masks was closed with <strong>Edit</strong>. 0.11.2 wrote all three, and they matched the files from 0.11.1 with Masks closed byte for byte.</p>
+<p>We also ran it once through the app itself, off screen, on the 8&nbsp;GB limit: three copies of the same 60 megapixel JPEG exported with Masks open and a brightness limit set. 0.11.1 wrote none of the three until Masks was closed with <strong>Edit</strong>. 0.11.2 wrote all three, and they matched the files from 0.11.1 with Masks closed byte for byte.</p>
 <h2 id="whats-open">What’s open</h2>
 <ul>
-  <li>A real 8 GB Mac. Every number here comes from a 48 GB Mac with the smaller limit set. The queue behaves the same, the rest of the machine doesn’t.</li>
-  <li>How far over the limit “alone” can go. After the three exports the mask’s plane still held 60,318,720 bytes. That was a different test from the one with 24 MB held. Nothing bounds what several caches could hold together, other than each cache’s own rules.</li>
+  <li>A real 8&nbsp;GB Mac. Every number here comes from a 48&nbsp;GB Mac with the smaller limit set. The queue behaves the same, the rest of the machine doesn’t.</li>
+  <li>How far over the limit “alone” can go. After the three exports the mask’s plane still held 60,318,720 bytes. That was a different test from the one with 24&nbsp;MB held. Nothing bounds what several caches could hold together, other than each cache’s own rules.</li>
 </ul>
       <!-- /story -->
       </article>

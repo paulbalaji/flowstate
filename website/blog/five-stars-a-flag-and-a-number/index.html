@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T08:52:00Z">28 December 2026</time>, after <a href="/blog/0-7-0/">0.7.0</a></span></p>
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T08:52:00Z">28 December 2026</time>, <a href="/blog/0-7-0/">0.7.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#which-number-would-you-drop">Which number would you drop?</a></li>
@@ -77,9 +77,19 @@
 <figcaption>0.6.0. Four versions of the caption, and SwiftUI takes the first that fits.</figcaption>
   </figure>
   <p>The comment already tells you which number we cared about least. But <a href="https://developer.apple.com/documentation/SwiftUI/ViewThatFits"><code>ViewThatFits</code></a> only dropped it when we ran out of room, one photo at a time. So between the first two “5★” ratings you get a number telling you where the second photo is in the strip.</p>
-  <figure>
-    <img src="/blog/five-stars-a-flag-and-a-number/strip-smallest.png" width="650" height="700" alt="Four rows of six small thumbnails. The first row has numbers, flags and ratings like 5★ under the photos. Row A has flags on the photos and rows of stars below. Rows B and C have a flag and much smaller stars on one line below" data-card="0% 45% 1.1">
-    <figcaption>The first six photos of the strip in the smallest window, drawn by the app in four layouts. “Today” is 0.6.0. A is what was built, here still with a plate behind the flag. In B and C the flag shares the stars’ line, and the stars pay for it. <cite>Photos: National Park Service, including Saint Mary and Many Glacier by Jacob W. Frank, public domain</cite></figcaption>
+  <figure class="own" id="marks">
+    <style>
+      #marks div + div { margin-top: var(--step) }
+      #marks p { color: var(--bright) }
+      #marks img { display: block; width: 100%; max-width: 612px; height: auto; margin-top: var(--half) }
+      @media (max-width: 40rem) { #marks img { max-width: 312px } }
+      #marks figcaption { margin-top: var(--step) }
+    </style>
+    <div><p>Today</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-today-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-today.png" width="612" height="108" alt="Six small thumbnails with numbers, flags and ratings like 5★ on one line under the photos"></picture></div>
+    <div><p>A. Flag on the photo, stars below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-a-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-a.png" width="612" height="108" alt="The same six with a flag in the corner of each photo and a row of stars below" data-card="0% 50% 1"></picture></div>
+    <div><p>B. Flag left, stars right, both below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-b-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-b.png" width="612" height="108" alt="The same six with a flag and much smaller stars on one line below"></picture></div>
+    <div><p>C. Stars left, flag right, both below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-c-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-c.png" width="612" height="108" alt="The same six with much smaller stars and then a flag on one line below"></picture></div>
+    <figcaption>The first six photos of the strip in the smallest window, drawn by the app in four layouts. A narrow screen shows the first three. “Today” is 0.6.0. A is what was built, here still with a plate behind the flag. In B and C the flag shares the stars’ line, and the stars pay for it. <cite>Photos: National Park Service, including Saint Mary and Many Glacier by Jacob W. Frank, public domain</cite></figcaption>
   </figure>
 
   <h2 id="how-wide-are-five-stars">How wide are five stars?</h2>
@@ -108,7 +118,7 @@
 <figcaption>The star size comes from the width and never from the rating, so two stars are as large as five.</figcaption>
   </figure>
   <p>The height of the window sets the side of each square cell, from 50 to 110 points. At 50 we take 3 off each side, leaving 44 points under the photo. The line is 14 points high and a star is 8 points across. Leave a point between stars and five fit exactly.</p>
-  <p class="formula">5 × 8 + 4 × 1 = 44 points</p>
+  <p class="formula">5&nbsp;×&nbsp;8 + 4&nbsp;×&nbsp;1 = 44 points</p>
   <p>Allow 8 points for an edit mark and 4 for the gap and you’re down to 32. Now the stars would be 5 points each. In 0.7.0 we drop the edit mark whenever keeping it would take the stars below 8 points.</p>
   <p>A flag takes up exactly as much room. You can see what that costs in B and C, whichever end you put it at.</p>
   <figure class="own" id="strip">
@@ -118,7 +128,7 @@
       #strip label.tick { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
       #strip svg { display: block; width: 100%; max-width: 16rem; height: auto; margin: var(--step) 0 }
       #strip .most { fill: none; stroke: var(--line) }
-      #strip .cell { fill: #1c1c1c } #strip .photo { fill: #3a3a3a } #strip .mark { fill: var(--bright) } #strip .lost { fill: var(--red) }
+      #strip .cell { fill: #1c1c1c } #strip .strip-photo { fill: #3a3a3a } #strip .mark { fill: var(--bright) } #strip .lost { fill: var(--red) }
       #strip dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line) }
       #strip dt { color: var(--bright) }
       #strip dd { margin: 0 }
@@ -127,23 +137,29 @@
       #strip :is(th, td) { padding: .5rem .75rem .5rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); font-weight: 400 }
       #strip thead th { border-top: 0; color: var(--bright); font-weight: 600 }
       #strip [hidden] { display: none }
+      @media (min-width: 85rem) {
+        #strip .strip-pair { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter); align-items: start }
+        #strip dl { grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); margin-top: calc(var(--step) + (1cap - 1lh) / 2); padding-top: 0; border-top: 0 }
+      }
     </style>
     <div hidden>
       <label>Thumbnail <span data-out="side"></span> wide<input type="range" name="side" min="50" max="110" step="1" value="50"></label>
       <label class="tick"><input type="checkbox" name="flag">Put the flag on the stars’ line</label>
+      <div class="strip-pair">
       <svg viewBox="0 0 110 110" role="img" aria-label="A drawn thumbnail with its marks at the chosen width"></svg>
       <dl role="status">
         <dt>Photo’s frame</dt><dd data-out="frame"></dd>
         <dt>Five stars</dt><dd data-longest="5 pt each, 29 of 32 pt beside the flag, under the 8 pt the code allows" data-out="stars"></dd>
         <dt>Edit mark</dt><dd data-out="edit"></dd>
       </dl>
+      </div>
     </div>
     <table>
       <thead><tr><th>Thumbnail</th><th>Frame</th><th>Five stars</th><th>Edit mark</th><th>With a flag on the line</th></tr></thead>
       <tbody>
-        <tr><td>50 pt</td><td>44 pt</td><td>8 pt each, all 44 pt</td><td>no room</td><td>stars at 5 pt</td></tr>
-        <tr><td>76 pt</td><td>66 pt</td><td>9 pt each</td><td>fits</td><td>stars at 9 pt, no edit mark</td></tr>
-        <tr><td>110 pt</td><td>96 pt</td><td>11 pt each</td><td>fits</td><td>stars at 11 pt, edit mark fits too</td></tr>
+        <tr><td>50&nbsp;pt</td><td>44&nbsp;pt</td><td>8&nbsp;pt each, all 44&nbsp;pt</td><td>no room</td><td>stars at 5&nbsp;pt</td></tr>
+        <tr><td>76&nbsp;pt</td><td>66&nbsp;pt</td><td>9&nbsp;pt each</td><td>fits</td><td>stars at 9&nbsp;pt, no edit mark</td></tr>
+        <tr><td>110&nbsp;pt</td><td>96&nbsp;pt</td><td>11&nbsp;pt each</td><td>fits</td><td>stars at 11&nbsp;pt, edit mark fits too</td></tr>
       </tbody>
     </table>
     <figcaption>The three functions above, in JavaScript, with a drawn thumbnail. The outline is the widest one, 110 points. The released app never puts a flag on the line: the tick asks the released functions what it would cost. A star under 8 points turns red.</figcaption>
@@ -169,7 +185,7 @@
           const line = onLine ? width - symbol - 4 : width          // a flag takes what the edit mark takes
           const edited = line - symbol - 4, both = size(edited, symbol) >= 8
           const stars = size(both ? edited : line, symbol), used = 5 * (stars + 1) - 1, small = stars < 8
-          let drawn = '<rect class="most" x=".5" y=".5" width="109" height="109"/><rect class="cell" width="' + side + '" height="' + side + '"/><rect class="photo" x="' + edge + '" y="' + edge + '" width="' + width + '" height="' + height + '"/>'
+          let drawn = '<rect class="most" x=".5" y=".5" width="109" height="109"/><rect class="cell" width="' + side + '" height="' + side + '"/><rect class="strip-photo" x="' + edge + '" y="' + edge + '" width="' + width + '" height="' + height + '"/>'
           const top = edge + height + (below - stars) / 2, start = edge + (onLine ? symbol + 4 : 0)
           for (let i = 0; i < 5; i++) drawn += '<polygon class="' + (small ? 'lost' : 'mark') + '" points="' + star(start + i * (stars + 1), top, stars) + '"/>'
           const flag = (x, y) => '<path class="mark" d="M' + x + ' ' + y + 'h' + symbol + 'l' + -symbol * 0.3 + ' ' + symbol * 0.3 + 'l' + symbol * 0.3 + ' ' + symbol * 0.3 + 'h' + -symbol * 0.85 + 'v' + symbol * 0.4 + 'h' + -symbol * 0.15 + 'z"/>'
@@ -227,12 +243,12 @@
   <p>Why not always take the higher contrast? Drag Exposure back and forth on a mid-grey corner and the flag could flash between light and dark. Once we’ve picked one we stick with it until the other gives us more than 1.5 times the contrast. For a reject we switch to a red X at 3.3 to one and keep it down to 3 to one.</p>
   <p>One test takes a grey 12 levels either side of the point where the two colours swap places, 40 times. The flag shouldn’t change colour once. Another checks we still get three to one on every grey from 0 to 255.</p>
   <p>What if the horizon cuts straight through the flag? The mean won’t tell you whether you can see it against both sky and rock. If we lose three to one on at least a sixteenth of the samples we add a thin outline in the other colour.</p>
-  <aside>
-    <p><strong>Since then</strong> 0.9.0, 29 December. A flag covers a different fraction of the same photo in Grid and in the filmstrip. That could give you a light flag in one and a dark one in the other. We now pick the colour for both from the same patch at the top left, before dimming. At 100% that corner can scroll out of view. When we show part of a photo we still use what’s under the flag and keep the 1.5 threshold. The outline always depends on what’s under the flag.</p>
-  </aside>
 
   <h2 id="is-it-quicker-to-pick-photos">Is it quicker to pick photos?</h2>
   <p>We don’t know. We compared the layouts by eye at three window sizes and didn’t time anyone. If you want a number under each photo or you’d like to choose your own labels, you can’t do either in flowstate.</p>
+  <aside>
+    <p><strong>Since then</strong> 0.9.0, 29 December. A flag covers a different fraction of the same photo in Grid and in the filmstrip. That could give you a light flag in one and a dark one in the other. We now pick the colour for both from the same patch at the top left, before dimming. At 100% that corner can scroll out of view. When we show part of a photo we still use what’s under the flag and keep the 1.5 threshold. The outline always depends on what’s under the flag.</p>
+  </aside>
       <!-- /story -->
       </article>
     </div>

@@ -43,14 +43,13 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-31T07:45:00Z">31 December 2026</time>, after <a href="/blog/0-14-0/">0.14.0</a></span></p>
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-31T07:45:00Z">31 December 2026</time>, <a href="/blog/0-14-0/">0.14.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#where-did-the-other-cores-go">Where did the other cores go?</a></li>
             <li><a href="#were-the-decodes-taking-turns">Were the decodes taking turns?</a></li>
             <li><a href="#how-much-did-that-one-change-buy-us">How much did that one change buy us?</a></li>
-            <li><a href="#since-then-31-december-12-40-utc">Since then, 31 December, 12:40 UTC</a></li>
-            <li><a href="#could-we-keep-the-check">Could we keep the check?</a></li>
+            <li><a href="#can-anyone-repeat-it">Can anyone repeat it?</a></li>
             <li><a href="#whats-limiting-us-now">What’s limiting us now?</a></li>
           </ol>
         </nav>
@@ -61,7 +60,7 @@
         <p class="line">Our eager JPEG checks appeared to take turns. Asking lazily lets Grid check several JPEGs at once.</p>
       </div>
       <!-- story -->
-<p>We had several threads checking JPEGs for Grid and a 15-core Mac doing 1.28 cores’ worth of work. In 0.13.0 it took 7.16 seconds to make 100 thumbnails. Turning off <a href="https://developer.apple.com/documentation/imageio/kcgimagesourceshouldcacheimmediately"><code>kCGImageSourceShouldCacheImmediately</code></a> from our call to <code>CGImageSourceCreateImageAtIndex</code> let the checks run alongside each other.</p>
+<p>We had several threads checking JPEGs for Grid and a 15-core Mac doing 1.28 cores’ worth of work. In 0.13.0 it took 7.16 seconds to make 100 thumbnails. Turning off <a href="https://developer.apple.com/documentation/imageio/kcgimagesourceshouldcacheimmediately"><code>k<wbr>CGImage<wbr>Source<wbr>Should<wbr>Cache<wbr>Immediately</code></a> from our call to <code>CGImage<wbr>Source<wbr>Create<wbr>Image<wbr>At<wbr>Index</code> let the checks run alongside each other.</p>
 <p>Why decode the main picture at all if the camera’s already made us a thumbnail? Cut a JPEG short and its embedded preview can survive. You’d get a photo in Grid that you couldn’t export. So we ask for the main picture at one eighth of its width and height and check whether ImageIO says the scan finished.</p>
 <figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="783-792" data-commit="606fbfe4c31e08621692ae0aab5a7c146877168c">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/606fbfe4c31e08621692ae0aab5a7c146877168c/Sources/Grain/Imaging.swift#L783-L792">Sources/Grain/Imaging.swift</a> <span>Lines 783 to 792</span></p><!-- /drawn -->
@@ -78,9 +77,9 @@
 <figcaption>Before. “Immediately” means: decode now, inside this call, so that the status afterwards speaks about the whole scan.</figcaption>
 </figure>
 <h2 id="where-did-the-other-cores-go">Where did the other cores go?</h2>
-<p>On an M5 Pro with 48 GB, 100 JPEGs in and 100 thumbnails of 640 pixels out took 7,161 ms, with no drawing in between. We used 46 photos from <a href="https://www.dkamera.de/">dkamera.de</a>, <a href="https://foto-download.heise.de/df2404/html/kameras.htm">c’t Fotografie</a> and <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">a CC0 collection on GitHub</a>, some several times. Each copy had a different JPEG comment so it got its own checksum and couldn’t reuse the previous result.</p>
-<p>The release measurements already tell us how busy we kept the processor. Divide 9,167 ms of processor time by 7,161 ms elapsed and you get 1.28 cores on average. To find out where we were spending that time we timed every stage for every file in a separate run. A sampler tracked process CPU time and the Mac’s idle share via <code>host_statistics</code>. It also got 1.28.</p>
-<p>For 7,098 of those 7,162 ms at least one caller was inside the one-eighth scan. Add up the time inside it for all the callers and you get 40,489 ms. If they were all there, why did we only see about a core’s worth of work?</p>
+<p>On an M5 Pro with 48&nbsp;GB, 100 JPEGs in and 100 thumbnails of 640 pixels out took 7,161&nbsp;ms, with no drawing in between. We used 46 photos from <a href="https://www.dkamera.de/">dkamera.de</a>, <a href="https://foto-download.heise.de/df2404/html/kameras.htm">c’t Fotografie</a> and <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">a CC0 collection on GitHub</a>, some several times. Each copy had a different JPEG comment so it got its own checksum and couldn’t reuse the previous result.</p>
+<p>The release measurements already tell us how busy we kept the processor. Divide 9,167&nbsp;ms of processor time by 7,161&nbsp;ms elapsed and you get 1.28 cores on average. To find out where we were spending that time we timed every stage for every file in a separate run. A sampler tracked process CPU time and the Mac’s idle share via <code>host_statistics</code>. It also got 1.28.</p>
+<p>The separate run took 7,162&nbsp;ms. For 7,098 of them at least one caller was inside the one-eighth scan. Add up the time inside it for all the callers and you get 40,489&nbsp;ms. If they were all there, why did we only see about a core’s worth of work?</p>
 <figure class="diagram">
   <svg data-card height="88" role="img" aria-label="Fifteen boxes for the Mac’s 15 processor cores. One and a bit are filled: on average 1.28 were working.">
     <text class="head" x="0" y="14">Cores working: 1.28 of 15</text>
@@ -115,7 +114,7 @@
           <p>100 JPEGs until the last thumbnail <strong>4.5x faster</strong></p>
           <div><span>0.13.0</span><svg class="old" width="75.228%"><rect width="100%" height="100%"/></svg><span>7,161 ms</span></div>
           <div><span>0.14.0</span><svg class="new" width="16.714%"><rect width="100%" height="100%"/></svg><span>1,591 ms</span></div>
-          <p>Processor time, all threads <strong>level</strong></p>
+          <p>Processor time, all threads <strong>3.8% more</strong></p>
           <div><span>0.13.0</span><svg class="old" width="96.302%"><rect width="100%" height="100%"/></svg><span>9,167 ms</span></div>
           <div><span>0.14.0</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>9,519 ms</span></div>
           <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="52.527%" x2="52.527%" y2="100%"/><text x="52.527%" y="100%" dy="1.4em">5,000 ms</text></svg>
@@ -125,23 +124,23 @@
     <thead><tr><td></td><th>0.13.0</th><th>0.14.0</th></tr></thead>
     <tbody>
       <tr><th>100 JPEGs until the last thumbnail</th><td>7,161</td><td>1,591</td></tr>
-      <tr><th>Processor time, all threads</th><td>9,167</td><td>9,519</td></tr>
+      <tr data-change="3.8% more"><th>Processor time, all threads</th><td>9,167</td><td>9,519</td></tr>
     </tbody>
   </table>
-  <figcaption>Shorter is better. M5 Pro, 48 GB, internal SSD. From a list of 100 files to 100 thumbnails at 640 pixels, no painting. One unscored pass, then the median of three pairs of runs in alternating order. We didn’t record the macOS version for these runs. 0.14.0 holds other changes too.</figcaption>
+  <figcaption>Shorter is better. M5 Pro, 48&nbsp;GB, internal SSD. From a list of 100 files to 100 thumbnails at 640 pixels, no painting. One unscored pass, then the median of three pairs of runs in alternating order. We didn’t record the macOS version for these runs. 0.14.0 holds other changes too.</figcaption>
 </figure>
-<p>We also compared just that commit with its parent. Across two pairs we went from 7,127 to 1,574 ms (7,120 and 7,133 ms before, 1,569 and 1,579 ms after). All 100 thumbnails in this set had the same pixels as before.</p>
-<p>Back on the release comparison, 9,519 ms of processor time divided by 1,591 ms elapsed gives us 5.98 cores. We didn’t run the sampler on the new build.</p>
+<p>We also compared just that commit with its parent. Across two pairs we went from 7,127 to 1,574&nbsp;ms (7,120 and 7,133&nbsp;ms before, 1,569 and 1,579&nbsp;ms after). All 100 thumbnails in this set had the same pixels as before.</p>
+<p>Back on the release comparison, 9,519&nbsp;ms of processor time divided by 1,591&nbsp;ms elapsed gives us 5.98 cores. We didn’t run the sampler on the new build.</p>
 
 <ul>
-  <li><strong>Processor time rose by 3.8%</strong>, from 9,167 to 9,519 ms, and by 2.7% for the commit alone. We can’t say why. We think more stages now overlap. We haven’t measured that.</li>
-  <li><strong>Peak memory rose by 13%</strong>, from 193 to 219 MB, possibly because more decoded pictures were alive at once.</li>
+  <li><strong>Processor time rose by 3.8%</strong>, from 9,167 to 9,519&nbsp;ms, and by 2.7% for the commit alone. We can’t say why. We think more stages now overlap. We haven’t measured that.</li>
+  <li><strong>Peak memory rose by 13%</strong>, from 193 to 219&nbsp;MB, possibly because more decoded pictures were alive at once.</li>
   <li><strong>Some JPEGs have no lazy scan.</strong> A lossless JPEG can give back an image whose provider has no pixels, and the new check throws. Just over two hours after the change, before 0.14.0, we sent files that failed the reduced check through the full decoder, which can still reject them.</li>
   <li><strong>The check is no better than it was.</strong> On the original set cut at 99% with the end marker put back, both checks could still say complete. A status from ImageIO isn’t proof that a JPEG is whole.</li>
 </ul>
-<h2 id="since-then-31-december-12-40-utc">Since then, 31 December, 12:40 UTC</h2>
-<p>Five hours after 0.14.0 we repeated the comparison on pictures anyone can generate. That’s where the queue name in the <code>sample</code> output and the four-way comparison below come from.</p>
-<p>The input was 24 JPEGs of 6,000 by 4,000 pixels, 210 MB in all, made from gradients, blocks and noise with a fixed seed at quality 0.8. Here’s a 3-second <code>sample</code> of the old call on six threads on macOS 27.3.1.</p>
+<h2 id="can-anyone-repeat-it">Can anyone repeat it?</h2>
+<p>On 31 December at 12:40 UTC, five hours after 0.14.0, we repeated the comparison on pictures anyone can generate. That’s where the queue name in the <code>sample</code> output and the four-way comparison below come from.</p>
+<p>The input was 24 JPEGs of 6,000 by 4,000 pixels, 210&nbsp;MB in all, made from gradients, blocks and noise with a fixed seed at quality 0.8. Here’s a 3-second <code>sample</code> of the old call on six threads on macOS 27.3.1.</p>
 <figure class="code" data-language="text">
 <pre><code><span class="l"><mark>1674 Thread_&lt;multiple&gt;  DispatchQueue_39: CacheImmediatelyQueue  (<wbr>serial)</mark>
 </span><span class="l" style="--in:2"><span class="in">  </span>1674 CGImageSourceCreateImageAtIndexEx  <b>(in ImageIO)</b>
@@ -157,8 +156,8 @@
 </span><span class="l" style="--in:7"><mark><span class="in">       </span>603 __DISPATCH_WAIT_FOR_QUEUE__  <b>(in libdispatch.dylib)</b></mark></span></code></pre>
 <figcaption>Two shortened stacks from <code>sample</code>, with our own frames, the dispatch plumbing and the addresses left out. Numbers are samples of about 1,843. Above: whichever thread owns the queue is decoding. Below: one of the others, waiting for it.</figcaption>
 </figure>
-<p>In this trace <code>IIOReadPlugin::cacheImmediately</code> uses <code>dispatch_sync</code> to run the decode on a serial queue. Each call had its own <code>CGImageSource</code> backed by its own data, yet we saw just one <code>CacheImmediatelyQueue</code>. It appears those sources shared the queue on this version of macOS. We don’t know why.</p>
-<h2 id="could-we-keep-the-check">Could we keep the check?</h2>
+<p>In this trace <code>IIOReadPlugin::cacheImmediately</code> uses <code>dispatch_sync</code> to run the decode on a serial queue. Each call had its own <code>CGImageSource</code> backed by its own data, yet we saw just one <code>Cache<wbr>Immediately<wbr>Queue</code>. It appears those sources shared the queue on this version of macOS. We don’t know why.</p>
+<p>Could we keep the check?</p>
 <figure class="table">
   <table>
     <thead><tr><td></td><th>ms</th><th>CPU ms</th><th>Cut files passed</th></tr></thead>
@@ -169,9 +168,9 @@
       <tr><th>Lazy, read</th><td>204</td><td>1,001</td><td>0</td></tr>
     </tbody>
   </table>
-  <figcaption>Elapsed time, processor time over all threads, and how many of 20 cut files were accepted. “Eager scan” is the call in 0.13.0 and “Lazy, read” the one in 0.14.0. “Thumbnail only” forces a thumbnail from the main picture without a scan first. “Lazy, drawn” draws the lazy image into a bitmap context. The 24 generated JPEGs, six at a time, each from a new image source. Median of four passes in alternating order on an M5 Pro with macOS 27.3.1, while the Mac was busy with other work. Eager ran from 934 to 990 ms, lazy from 175 to 256 ms. Cut files: five of the pictures cut at 10%, 50%, 90% and 99% of their length, with an end marker put back on.</figcaption>
+  <figcaption>Elapsed time, processor time over all threads, and how many of 20 cut files were accepted. “Eager scan” is the call in 0.13.0 and “Lazy, read” the one in 0.14.0. “Thumbnail only” forces a thumbnail from the main picture without a scan first. “Lazy, drawn” draws the lazy image into a bitmap context. The 24 generated JPEGs, six at a time, each from a new image source. Median of four passes in alternating order on an M5 Pro with macOS 27.3.1, while the Mac was busy with other work. Eager ran from 934 to 990&nbsp;ms, lazy from 175 to 256&nbsp;ms. Cut files: five of the pictures cut at 10%, 50%, 90% and 99% of their length, with an end marker put back on.</figcaption>
 </figure>
-<p>We were already creating a source per file. Forcing a thumbnail from the main picture with <code>kCGImageSourceCreateThumbnailFromImageAlways</code> took a fifth of the time with the same immediate flag. It also reported <code>statusComplete</code> for a file that stopped after 10%. That ruled it out.</p>
+<p>We were already creating a source per file. Forcing a thumbnail from the main picture with <code>k<wbr>CGImage<wbr>Source<wbr>Create<wbr>Thumbnail<wbr>From<wbr>Image<wbr>Always</code> took a fifth of the time with the same immediate flag. It also reported <code>statusComplete</code> for a file that stopped after 10%. That ruled it out.</p>
 <p>With the flag set to false, ImageIO gave us a <code>CGImage</code> for the same one-eighth image and left the decode until we asked its data provider for the bytes. With six callers we got just under five cores’ worth of work. Processor time was within 2%. We still got to check the status after reading the pixels.</p>
 <h2 id="whats-limiting-us-now">What’s limiting us now?</h2>
 <p>At 5.98 cores out of 15 we might be up against our own limit on simultaneous checks. We haven’t measured what raising it would cost in memory. We also don’t know which macOS versions besides 27.3.1 have that queue, or why forcing a thumbnail with the same flag didn’t hold us up.</p>

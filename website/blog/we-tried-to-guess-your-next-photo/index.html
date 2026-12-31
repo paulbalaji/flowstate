@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T12:30:00Z">28 December 2026</time>, after <a href="/blog/0-7-0/">0.7.0</a></span></p>
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T12:30:00Z">28 December 2026</time>, <a href="/blog/0-7-0/">0.7.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#why-wait-for-you-to-press-the-arrow-key">Why wait for you to press the arrow key?</a></li>
@@ -60,22 +60,22 @@
       </div>
       <!-- story -->
 <p>We thought we’d made stepping through RAWs slower by opening the wrong photo in advance. We went back through all 100 key presses. We couldn’t find a single one where you’d had to wait for the wrong photo.</p>
-<p>On 80 steps we’d picked the right photo. Only 26 were ready when you pressed the key. At Fit the median wait for a sharp picture went from 492 ms to 196 ms on a Nikon ZR and from 741 ms to 1,434 ms on a Leica Q3. We took the change out.</p>
+<p>On 80 steps we’d picked the right photo. Only 26 were ready when you pressed the key. At Fit the median wait for a sharp picture went from 492&nbsp;ms to 196&nbsp;ms on a Nikon ZR and from 741&nbsp;ms to 1,434&nbsp;ms on a Leica Q3. We took the change out.</p>
 
 <h2 id="why-wait-for-you-to-press-the-arrow-key">Why wait for you to press the arrow key?</h2>
 <p>When you step through RAWs, flowstate shows you the preview the camera saved in the file while we open the RAW. On a 60 megapixel file you can spend most of a second looking at that preview. If you keep pressing the same arrow we have a fairly good idea which RAW you’ll want next.</p>
-<p>We already read the camera previews either side of the current photo. For this trial we gave those up to open one RAW ahead. We started at utility priority 300 ms after the current photo was sharp. A key or a click cancelled unfinished work. On Macs with 8 GiB or less we left it off.</p>
-<p>Before we started we wanted the photo ready on 60 of 100 steps, a saving of 400 ms on the median step and at most 15% more processor time.</p>
+<p>We already read the camera previews either side of the current photo. For this trial we gave those up to open one RAW ahead. We started at utility priority 300&nbsp;ms after the current photo was sharp. A key or a click cancelled unfinished work. On Macs with 8&nbsp;GB or less we left it off.</p>
+<p>Before we started we wanted the photo ready on 60 of 100 steps, a saving of 400&nbsp;ms on the median step and at most 15% more processor time.</p>
 
 <h2 id="when-was-the-right-photo-ready">When was the right photo ready?</h2>
 <p>We used twelve RAWs on the internal drive of an M5 Pro running macOS 27.3.1. Each batch had four runs, the Leica Q3 (60 megapixels) and Nikon ZR (24) each at Fit and 100%. Five steps per run, one every two seconds. In two runs we turned back on the fourth step and went forward again on the fifth.</p>
-<p>We alternated builds with and without the change for five pairs. Each run started in a fresh process. We stopped the clock when the pixels were ready. There was no display.</p>
+<p>We alternated builds with and without the change for five pairs. Each run started in a fresh process. We stopped the clock when the pixels were ready. There was no display. Our notes point to <a href="https://www.photographyblog.com/reviews/leica_q3_review">Photography Blog</a> for four Q3 files and possibly <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a> for the other two. They suggest <a href="https://www.dkamera.de/testbericht/nikon-zr/beispielaufnahmen.html">dkamera.de</a> for the ZR. We couldn’t confirm every source.</p>
 <figure class="own" id="guess">
 <style>
 #guess svg { display: block; width: 100%; height: auto }
 #guess #guess-at { stroke: var(--bright); stroke-width: 1.5 }
 #guess button { min-width: 5rem }
-#guess p { font-variant-numeric: tabular-nums; }
+#guess p { font-variant-numeric: tabular-nums; margin-top: .75rem }
 </style>
 <svg data-card viewBox="0 0 340 114" role="img" aria-label="A hundred squares in five rows of twenty. Under the Leica Q3 one square is red. Under the Nikon ZR twenty-five are.">
 <text x="49" y="12" text-anchor="middle">Q3, Fit</text><text x="131" y="12" text-anchor="middle">ZR, Fit</text><text x="213" y="12" text-anchor="middle">Q3, 100%</text><text x="295" y="12" text-anchor="middle">ZR, 100%</text>
@@ -85,14 +85,14 @@
 <label for="guess-step" hidden>Step</label>
 <input id="guess-step" type="range" min="1" max="100" step="1" value="1" hidden>
 <button type="button" id="guess-back" hidden>Back</button> <button type="button" id="guess-next" hidden>Next</button>
-<p data-longest="Pair 1, step 2 of 20. Leica Q3, fitted to the window. The right photo was being prepared and wasn&#x27;t ready. Sharp picture after 741 ms without the trial, 1,824 ms with it: 1,083 ms slower. Up to here the trial has cost 2,053 ms." id="guess-say" role="status">Pair 1, step 1 of 20. Leica Q3, fitted to the window. The right photo was being prepared and wasn’t ready. Sharp picture after 729 ms without the trial, 1,699 ms with it: 970 ms slower. Up to here the trial has cost 970 ms.</p>
+<p data-longest="Pair 1, step 2 of 20. Leica Q3, fitted to the window. The right photo was being prepared and wasn’t ready. Sharp picture after 741 ms without the trial, 1,824 ms with it: 1,083 ms slower. Up to here the trial has cost 2,053 ms." id="guess-say" role="status">Pair 1, step 1 of 20. Leica Q3, fitted to the window. The right photo was being prepared and wasn’t ready. Sharp picture after 729&nbsp;ms without the trial, 1,699&nbsp;ms with it: 970&nbsp;ms slower. Up to here the trial has cost 970&nbsp;ms.</p>
 <figcaption>Every step of the five pairs, a row per pair. The running total adds the rounded milliseconds shown here. Red: the next photo was ready. Grey: it was the right photo and not ready. Empty: a turn back or the step after it, to photos already seen. <span class="play">Walk through them with the buttons or the slider and watch the total.</span></figcaption>
 <script>
 {
   const steps = [[0,0,1,729,1699],[0,0,1,741,1824],[0,0,1,802,1959],[0,0,2,212,183],[0,0,3,187,193],[1,0,0,462,18],[1,0,1,469,985],[1,0,1,476,942],[1,0,1,497,1137],[1,0,1,475,1195],[0,1,1,1001,1833],[0,1,1,1044,1776],[0,1,1,1270,1889],[0,1,2,883,879],[0,1,3,960,966],[1,1,0,664,58],[1,1,0,677,50],[1,1,0,642,61],[1,1,1,678,841],[1,1,1,646,1130],[0,0,0,687,30],[0,0,1,1039,1470],[0,0,1,816,1589],[0,0,1,766,1293],[0,0,1,1113,1573],[1,0,0,552,26],[1,0,1,510,672],[1,0,0,493,25],[1,0,2,191,207],[1,0,3,197,196],[0,1,1,1304,1790],[0,1,1,1601,1727],[0,1,1,1837,1849],[0,1,1,1966,1657],[0,1,1,1688,1959],[1,1,0,726,55],[1,1,0,841,61],[1,1,0,802,69],[1,1,2,574,581],[1,1,3,536,547],[0,0,1,720,1421],[0,0,1,783,1417],[0,0,1,821,1557],[0,0,2,206,181],[0,0,3,203,180],[1,0,0,508,31],[1,0,1,491,589],[1,0,0,467,24],[1,0,0,497,28],[1,0,1,510,594],[0,1,1,1462,1819],[0,1,1,1687,1767],[0,1,1,1822,1910],[0,1,2,911,898],[0,1,3,964,982],[1,1,0,653,57],[1,1,0,701,73],[1,1,0,708,52],[1,1,1,754,833],[1,1,1,745,1129],[0,0,1,710,1413],[0,0,1,919,1434],[0,0,1,858,1561],[0,0,1,715,1322],[0,0,1,1076,1513],[1,0,0,630,23],[1,0,1,579,656],[1,0,1,545,864],[1,0,2,193,190],[1,0,3,222,189],[0,1,1,1262,1802],[0,1,1,1582,1791],[0,1,1,1817,1907],[0,1,1,1936,1687],[0,1,1,1743,1941],[1,1,0,703,63],[1,1,0,826,64],[1,1,0,704,75],[1,1,2,544,556],[1,1,3,540,572],[0,0,1,723,1588],[0,0,1,831,1443],[0,0,1,872,1537],[0,0,2,225,184],[0,0,3,194,210],[1,0,0,474,51],[1,0,1,514,619],[1,0,0,457,24],[1,0,0,494,27],[1,0,1,492,562],[0,1,1,1566,1855],[0,1,1,1721,1802],[0,1,1,1935,1854],[0,1,2,894,900],[0,1,3,993,992],[1,1,0,655,67],[1,1,0,714,59],[1,1,0,685,72],[1,1,1,672,842],[1,1,1,661,1139]]
   const step = document.getElementById('guess-step'), back = document.getElementById('guess-back'), next = document.getElementById('guess-next')
   const count = n => Math.abs(n).toLocaleString('en-GB')
-  const what = ['The next photo was ready.', 'The right photo was being prepared and wasn\'t ready.', 'A turn back, to a photo already seen.', 'Forward again, to a photo already seen.']
+  const what = ['The next photo was ready.', 'The right photo was being prepared and wasn’t ready.', 'A turn back, to a photo already seen.', 'Forward again, to a photo already seen.']
   const show = () => {
     const at = step.value - 1, [camera, view, outcome, before, trial] = steps[at], row = Math.floor(at / 20), column = at % 20
     let total = 0
@@ -142,30 +142,31 @@
 </table>
 <figcaption>Shorter is better. Median time from the key to the sharp picture, 25 steps per row, returns included.</figcaption>
 </figure>
-<p>The ZR got 25 of them in 42 first visits. The Q3 got 1 in 38. Add up all 50 steps on each camera and the ZR saved 9.5 s while the Q3 cost us 16.2 s.</p>
-<p>How much time did we actually leave ourselves to open the next RAW? On a miss we cancelled the work in progress and as far as we can tell lost what we’d done. The sharp picture took a median 448 ms longer than without the trial.</p>
-<p>On the Q3 that put us at about 1,700 ms. Wait another 300 ms before starting work on the next photo and we’ve used up the 2,000 ms between keys. Before a Q3 miss we had a median of just 7 ms to spare where we could work it out from the previous step.</p>
-<p>The Q3 missed the first step in nine runs out of ten. It’s tempting to put the rest down to that. But in the other run the first photo was ready in 30 ms. That left about 1,670 ms for the second and we still missed it.</p>
-<p>On the ZR we had a median 1,639 ms for the 17 misses. For the 15 hits after the first step? Also 1,639 ms. At 100% we hit the first three steps in all five runs and missed every first visit after that. We stopped the trial without finding out why.</p>
-<p>And remember the camera previews we’d stopped reading ahead? At Fit on the Q3 the median wait for the first picture went from 16 ms to 113 ms.</p>
+<p>The ZR got 25 of them in 42 first visits. The Q3 got 1 in 38. Add up all 50 steps on each camera and the ZR saved 9.5&nbsp;s while the Q3 cost us 16.2&nbsp;s.</p>
+<p>How much time did we actually leave ourselves to open the next RAW? On a miss we cancelled the work in progress and as far as we can tell lost what we’d done. The sharp picture took a median 448&nbsp;ms longer than without the trial.</p>
+<p>On the Q3 that put us at about 1,700&nbsp;ms. Wait another 300&nbsp;ms before starting work on the next photo and we’ve used up the 2,000&nbsp;ms between keys. Before a Q3 miss we had a median of just 7&nbsp;ms to spare where we could work it out from the previous step.</p>
+<p>The Q3 missed the first step in nine runs out of ten. It’s tempting to put the rest down to that. But in the other run the first photo was ready in 30&nbsp;ms. That left about 1,670&nbsp;ms for the second and we still missed it.</p>
+<p>On the ZR we had a median 1,639&nbsp;ms for the 17 misses. For the 15 hits after the first step? Also 1,639&nbsp;ms. At 100% we hit the first three steps in all five runs and missed every first visit after that. We stopped the trial without finding out why.</p>
+<p>And remember the camera previews we’d stopped reading ahead? At Fit on the Q3 the median wait for the first picture went from 16&nbsp;ms to 113&nbsp;ms.</p>
 
 <h2 id="did-we-need-60">Did we need 60?</h2>
-<p>Having the photo ready saved a median 606 ms. Missing it cost 448 ms. As a rough guide, if those were the costs on every first visit we’d break even at 448 / (448 + 606), or about 43%. We managed 26 of 80, or 32.5%. Returns made little difference.</p>
+<p>Having the photo ready saved a median 606&nbsp;ms. Missing it cost 448&nbsp;ms. As a rough guide, if those were the costs on every first visit we’d break even at 448 / (448 + 606), or about 43%. We managed 26 of 80, or 32.5%. Returns made little difference.</p>
 <p>That’s a different question from the one we started with. Our target of 60 counted all 100 steps. On first visits alone the ZR managed 25 of 42, or 60%, and the Q3 just 1 of 38.</p>
 <figure class="table">
 <table>
 <thead><tr><td></td><th>Without</th><th>With the trial</th><th>Limit we’d set</th></tr></thead>
 <tbody>
-<tr><th>Ready in time, of 100 steps</th><td></td><td>26</td><td>at least 60</td></tr>
-<tr><th>Median paired change, sharp picture</th><td></td><td>51 ms slower</td><td>400 ms faster</td></tr>
-<tr><th>Median processor time per 20 steps, s</th><td>86.87</td><td>123.66</td><td>+15%</td></tr>
-<tr><th>Peak physical footprint, MB</th><td>2,297</td><td>2,522</td><td>+35%</td></tr>
+<tr><th>Ready in time, of 100 steps</th><td>none</td><td>26</td><td>at least 60</td></tr>
+<tr><th>Median paired change, sharp picture</th><td>the base</td><td>51&nbsp;ms slower</td><td>400&nbsp;ms faster</td></tr>
+<tr><th>Median processor time per 20 steps,&nbsp;s</th><td>86.87</td><td>123.66</td><td>+15%</td></tr>
+<tr><th>Peak physical footprint,&nbsp;MB</th><td>2,297</td><td>2,522</td><td>+35%</td></tr>
 </tbody>
 </table>
-<figcaption>Processor time rose 42.3%, peak memory 9.8%. Summed over all 100 steps the trial cost 6.7 s.</figcaption>
+<figcaption>Processor time rose 42.3%, peak memory 9.8%. Summed over all 100 steps the trial cost 6.7&nbsp;s. Without the trial nothing is opened ahead, and the paired change is measured against it.</figcaption>
 </figure>
+<p>We didn’t check isolated key presses, other cameras, high ISO, a real display or Lightroom.</p>
 <p>Could we keep the preview reads and only start on a RAW if we think it’ll be ready in time, given how fast you’re stepping and how long those files take to open? We left that question open. We kept the preview reads and the trial never shipped.</p>
-<p>Our notes point to <a href="https://www.photographyblog.com/reviews/leica_q3_review">Photography Blog</a> for four Q3 files and possibly <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a> for the other two. They suggest <a href="https://www.dkamera.de/testbericht/nikon-zr/beispielaufnahmen.html">dkamera.de</a> for the ZR. We couldn’t confirm every source. We didn’t check isolated key presses, other cameras, high ISO, a real display or Lightroom.</p>
+
       <!-- /story -->
       </article>
     </div>
