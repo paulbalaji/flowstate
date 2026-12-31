@@ -40,7 +40,7 @@ enum Ordering: String, CaseIterable, Codable {
 
 enum Sheet: String, CaseIterable, Identifiable {
     case ingest, classicImport, export, album, credit, time, rename, statistics, findOriginals
-    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective, panorama
+    case savePreset, renamePreset, copySettings, syncSettings, smart, snapshot, removePhoto, perspective, panorama, double
     var id: String { rawValue }
 }
 
@@ -865,7 +865,7 @@ final class Library {
             switch sheet {
             case .snapshot, .removePhoto, .savePreset:
                 whenOpened = (active.map { [$0] } ?? [], active)
-            case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective, .panorama:
+            case .album, .credit, .time, .findOriginals, .copySettings, .syncSettings, .perspective, .panorama, .double:
                 whenOpened = (selection, active)
             default:
                 whenOpened = ([], nil)
@@ -873,6 +873,7 @@ final class Library {
             if sheet == .export, exportDraft == nil, exportSummary == nil, exportProgress == nil { exportDraft = ExportDraft() }
             if let sheetSource { readOrientation(of: [sheetSource]) }
             if sheet == nil { editingPreset = nil }
+            if sheet != .double { double?.close(); double = nil }
             if sheet != .export { exportNotice = nil; exportAsked = false }
             if sheet == .ingest, importDraft == nil || offeredCard != nil || !reviewAdditions.isEmpty || !droppedFiles.isEmpty {
                 importDraft?.probing?.cancel()
@@ -883,6 +884,7 @@ final class Library {
             if sheet != .findOriginals { reviewingMoves = false; locatingFolder = nil }
         }
     }
+    var double: DoubleSession?
     var trackedFolders: [URL]
     var offlineFolders = [URL]()
     var scanningFolders = false
@@ -2756,9 +2758,17 @@ final class Library {
         }
     }
 
-    /// Saves the panorama next to its first photo and adds it to the project.
-    /// Stop leaves neither behind.
     func merge(_ panorama: Panorama) {
+        merge(panorama.photos) { [viewer] taken in try await viewer.merge(panorama, avoiding: taken) }
+    }
+
+    func merge(_ double: DoubleExposure) {
+        merge(double.photos) { [viewer] taken in try await viewer.merge(double, avoiding: taken) }
+    }
+
+    /// Saves one new photo next to the first of these and adds it to the project.
+    /// Stop leaves neither behind.
+    private func merge(_ parts: [Photo], write: @escaping (_ taken: Set<PathKey>) async throws -> URL) {
         guard job == nil else { return }
         sheet = nil
         let work = UnfinishedWork(kind: .merging, left: 1, total: PhotoCount(files: 1, pairs: 0))
@@ -2766,15 +2776,15 @@ final class Library {
             let generation = jobGeneration, revision = selectionRevision
             incoming = ([], false)
             defer { if generation == jobGeneration { incoming = nil } }
-            status = "Merging \(PhotoCount(files: panorama.photos.count, pairs: 0).label)…"
-            let file = try await viewer.merge(panorama, avoiding: Set(photos.map { PathKey($0.url.path) }))
+            status = "Merging \(PhotoCount(files: parts.count, pairs: 0).label)…"
+            let file = try await write(Set(photos.map { PathKey($0.url.path) }))
             defer { if model.find(PathKey(file.path)) == nil { try? FileManager.default.removeItem(at: file) } }
             try Task.checkCancellation()
             guard generation == jobGeneration else { return }
-            let batch = try await ImportBatch(engine: worker, destination: nil, photographer: panorama.photos[0].photographer, library: photos)
+            let batch = try await ImportBatch(engine: worker, destination: nil, photographer: parts[0].photographer, library: photos)
             try await addReferences([file], batch: batch) { false }
             guard generation == jobGeneration, let place = model.find(PathKey(file.path)) else { return }
-            let dated = photos[place].capture == panorama.photos[0].displayCapture
+            let dated = photos[place].capture == parts[0].displayCapture
             if error == nil { status = "Saved \(file.lastPathComponent)" + (dated ? "" : ". Couldn’t update the capture time.") }
             if revision == selectionRevision, model.find(photos[place].id, visible: true) != nil { select(photos[place]) }
         }

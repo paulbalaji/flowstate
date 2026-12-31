@@ -148,7 +148,7 @@ package final class EngineFrame: @unchecked Sendable {
         return frame
     }
 
-    private func filterInPlace(_ next: RawColour) throws {
+    func filterInPlace(_ next: RawColour) throws {
         guard next.amount > 0 else { return }
         try Task.checkCancellation()
         let result = sg_raw_export_colour(handle, next.amount, next.detail, next.smoothness)
