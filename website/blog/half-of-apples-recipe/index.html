@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="We lifted the same midtones twice. Apple’s map and our curve took us three times as far from Lightroom.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-29T15:36:00Z">
+  <meta property="article:modified_time" content="2026-12-31T15:29:00Z">
+  <meta property="article:section" content="Colour and detail">
+  <meta property="article:tag" content="0.10.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/half-of-apples-recipe/">
+  <meta property="og:title" content="Why we used half the iPhone’s brightness map · flowstate">
+  <meta property="og:description" content="We lifted the same midtones twice. Apple’s map and our curve took us three times as far from Lightroom.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/half-of-apples-recipe/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Why we used half the iPhone’s brightness map, Colour. We lifted the same midtones twice. Apple’s map and our curve took us three times as far from Lightroom. A phone with a brightness map of bright and dark cells, a red one half, and the same map with every cell half as far from the average">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="We lifted the same midtones twice. Apple’s map and our curve took us three times as far from Lightroom.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Why we used half the iPhone’s brightness map · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/half-of-apples-recipe/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-29T15:36:00Z">29 December 2026</time>, after <a href="/blog/0-10-0/">0.10.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-did-we-do-twice">What did we do twice?</a></li>
+            <li><a href="#which-bit-would-you-try-first">Which bit would you try first?</a></li>
+            <li><a href="#what-does-half-a-map-look-like">What does half a map look like?</a></li>
+            <li><a href="#how-far-would-we-trust-three-photos">How far would we trust three photos?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Why we used half the iPhone’s brightness map</h1>
+        <p class="line">We lifted the same midtones twice. Apple’s map and our curve took us three times as far from Lightroom.</p>
+      </div>
+      <!-- story -->
+<p>We tried the brightness map the iPhone puts in a ProRAW file. On three files our mean colour difference from Lightroom went from 7.36 to 24.18. How did adding part of Apple’s recipe take us three times further away?</p>
+<p>We’d left our own tone curve on. Swap it for the phone’s and we got 1.23. So why did we ship 0.10.0 with half the map when that scored 1.88 before release?</p>
+<figure class="bars" data-unit="ΔE00" data-card>
+      <!-- drawn --><div class="times" style="--version: 0rem; --label: 6rem" aria-hidden="true">
+        <div>
+          <p>Our curve, no map</p>
+          <div><svg class="new" width="30.438%"><rect width="100%" height="100%"/></svg><span>7.36 ΔE00</span></div>
+          <p>The map, then our curve</p>
+          <div><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>24.18 ΔE00</span></div>
+          <p>The map, then the phone’s curve</p>
+          <div><svg class="new" width="5.087%"><rect width="100%" height="100%"/></svg><span>1.23 ΔE00</span></div>
+          <p>Half the map, then the phone’s curve</p>
+          <div><svg class="new" width="7.775%"><rect width="100%" height="100%"/></svg><span>1.88 ΔE00</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="41.356%" x2="41.356%" y2="100%"/><text x="41.356%" y="100%" dy="1.4em">10</text><line x1="82.713%" x2="82.713%" y2="100%"/><text x="82.713%" y="100%" dy="1.4em">20 ΔE00</text></svg>
+        </div>
+      </div><!-- /drawn -->
+  <table>
+    <thead><tr><td></td><th>To Lightroom</th></tr></thead>
+    <tbody>
+      <tr><th>Our curve, no map</th><td>7.36</td></tr>
+      <tr><th>The map, then our curve</th><td>24.18</td></tr>
+      <tr><th>The map, then the phone’s curve</th><td>1.23</td></tr>
+      <tr><th>Half the map, then the phone’s curve</th><td>1.88</td></tr>
+    </tbody>
+  </table>
+  <figcaption>Shorter is closer. Mean colour difference over three ProRAW files from an iPhone 18 Pro, all from <a href="https://prophotos.ru/reviews/25128-test-iphone-18-pro-zachem-ayfonu-diafragma">one skyline shoot by Prophotos</a>. By 29 December we’d compared our renders with 960 px JPEGs from Lightroom Classic 16.1, after Reset in Develop with Apple’s embedded profile and detail off.</figcaption>
+</figure>
+<h2 id="what-did-we-do-twice">What did we do twice?</h2>
+<p>The phone gives us a grid over the picture. In each cell there’s a gain for each of 257 levels of brightness. Gain is the number we multiply the brightness by. Why keep a whole set of them in each cell? A shadow and a highlight can be in the same cell and need different amounts of help. And two shadows just as dark can be in different parts of the picture. So you can lift the shaded side of a building and leave the sky alone. Then there’s a tone curve for the whole picture that puts the contrast back.</p>
+<p>The phone’s curve expects the average lift from the map. Ours was written for a picture we hadn’t applied the map to. It lifts the midtones itself.</p>
+<h2 id="which-bit-would-you-try-first">Which bit would you try first?</h2>
+<p>We wanted the bit that knew where the shadows were. So we added the map and kept our curve. Now we were lifting the same midtones twice.</p>
+<p>Look at the first bar again. That’s what we mean by using none of Apple’s recipe. We still had a whole one of our own.</p>
+<h2 id="what-does-half-a-map-look-like">What does half a map look like?</h2>
+<p>With half the map we got detail back in the sunlit glass and kept more in the shadows than with the full map. We gave up 0.65 on the score for that. We chose by eye on the main camera and checked the other two.</p>
+<p>Try dividing every gain by two and the picture goes dark. The curve still expects the same average lift. So for each brightness we work out the average gain across the frame and halve the difference between each cell and that average.</p>
+<p>Take a cell that already has the average gain. The marked line adds that gain to itself and divides by two. Nothing changes. A cell that gets more lift than average keeps half the extra. One that gets less now gets a bit more. The same curve can follow all three.</p>
+<figure class="code" data-file="Zig/iphone_profile.zig" data-lines="114-126" data-commit="2cabcd3c418be6db7b61525eee4d82c6298f9559">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/2cabcd3c418be6db7b61525eee4d82c6298f9559/Zig/iphone_profile.zig#L114-L126">Zig/iphone_profile.zig</a> <span>Lines 114 to 126</span></p><!-- /drawn -->
+<pre><code><span class="l"><b><i>//</i></b><i> The file curve expects the full mean gain at each brightness.</i>
+</span><span class="l"><b><i>//</i></b><i> Halve just the local differences, once per original.</i>
+</span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <span class="f">halfLocal</span>(<wbr>allocator: std<wbr>.mem<wbr>.<span class="t">Allocator</span>, grid: []<span class="k">const</span> <span class="t">f32</span>) <b>![]<span class="t">f32</span></b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> values = <span class="k">try</span> <b class="w">allocator<wbr>.alloc(<span class="t"><wbr>f32</span>, grid<wbr>.len);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> sums: [<wbr>points]<span class="t">f64</span> = <b><span class="f">@splat</span>(<span class="n">0</span>);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> cells = grid<wbr>.len / points;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> (<span class="n">0</span>..cells) |i| {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">for</span> <b>(&amp;sums,</b> <b class="w">grid[<wbr>i * points ..][<span class="n"><wbr>0</span>..points])</b> <b>|*sum,</b> v| sum.* <b>+=</b> v;
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> <b>(&amp;sums)</b> <b>|*sum|</b> sum.* <b>/=</b> <b><span class="f">@floatFromInt</span>(cells);</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">for</span> <b>(values, grid, <span class="n">0</span>..)</b> <b>|*v,</b> value, i| v.* = <b class="w"><b><span class="f">@floatCast</span>((value</b> + <b>sums[i % points])</b> / <span class="n">2</span>);</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> values;
+</span><span class="l">}</span></code></pre>
+<figcaption>Each gain moves halfway to the mean gain of its brightness level across the frame. The mean itself doesn’t move, so the phone’s curve still fits.</figcaption>
+</figure>
+<p>What if we compare with the JPEG preview inside each ProRAW? On the same three files our mean ΔE00 went from 8.23 with the earlier profile to 2.85 with the new one.</p>
+<h2 id="how-far-would-we-trust-three-photos">How far would we trust three photos?</h2>
+<p>One skyline, three lenses on the same phone. No faces, no night shots, no backlight. The photos belong to a review site so we can’t show them here. Our target for the 95th percentile of ΔE00 is below 3. The lowest we got in twelve comparisons was 3.09. Our full test also needs repeat exports and a check on alignment. We didn’t do those here. Lightroom still does better on smooth gradients like blue sky.</p>
+<p>If you’ve already edited one of these ProRAWs it keeps the earlier profile. You’ll see <strong>(earlier)</strong> next to Profile.</p>
+<aside>
+<p><strong>Since then, 31 December, 0.15.0.</strong> This is a different experiment. We patched a copy of 0.15.0 to open an iPhone 15 Pro file from RawDB and switch the map and curve on and off. None of these four pictures uses our curve or a Lightroom reference.</p>
+<p>Start with no map and no curve and watch the tablecloth as you turn the map on. It gets brighter but the picture is still flat. Now switch between the last two. Both have the phone’s curve.</p>
+<figure class="toggle">
+  <div><p>No map, no curve</p><img src="/blog/half-of-apples-recipe/neither.jpg" width="1008" height="504" alt="A yellow ring, a black cap and a small plastic vial on a flowered tablecloth. The whole picture is dark."></div>
+  <div><p>Map, no curve</p><img src="/blog/half-of-apples-recipe/map-alone.jpg" width="1008" height="504" alt="The same picture, much brighter, pale and flat."></div>
+  <div><p>Half map, curve</p><img src="/blog/half-of-apples-recipe/half-the-map-and-curve.jpg" width="1008" height="504" alt="The same picture with full contrast."></div>
+  <div><p>Map and curve</p><img src="/blog/half-of-apples-recipe/map-and-curve.jpg" width="1008" height="504" alt="The same picture with full contrast, hard to tell from the one with half the map."></div>
+  <figcaption>The lower 1,008 by 504 pixels of a picture reduced to 1,008 wide. The first version has no curve at all. The first bar above used ours. <cite>Photo: RawDB, CC0</cite></figcaption>
+</figure>
+<p>This time we measured the whole picture against the version with both parts of Apple’s recipe, using plain colour distance, ΔE76. No map and no curve gave 35.9. The map alone got us to 7.3. Half the map with the phone’s curve gave 1.8.</p><p>So here the map alone helped. Where’s the one that went wrong in the first test? We didn’t render the map under our own curve for this photo.</p>
+</aside>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/we-forgot-their-speed/" rel="prev"><span>Previous</span> <strong>We checked the memory of small Macs and forgot their speed</strong></a>
+      <a class="next" href="/blog/zero-means-now/" rel="next"><span>Next</span> <strong>Zero means now</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

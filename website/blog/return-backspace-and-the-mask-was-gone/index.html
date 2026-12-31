@@ -121,7 +121,7 @@
 <figcaption>0.10.0. If a text view has the keyboard the key is left to it. Otherwise it goes to the photo’s shortcuts.</figcaption>
 </figure>
   <figure class="diagram">
-    <svg height="200" role="img" aria-label="Return is followed by three steps before the name field has the keyboard. A Backspace that arrives during them goes to the photo and deletes the mask">
+    <svg height="152" role="img" aria-label="Return is followed by three steps before the name field has the keyboard. A Backspace that arrives during them goes to the photo and deletes the mask">
       <line class="wire" x1="0" y1="40" x2="100%" y2="40"/>
       <line class="wire" x1="0" y1="30" x2="0" y2="50"/><line class="wire" x1="33.529%" y1="30" x2="33.529%" y2="50"/><line class="wire" x1="66.471%" y1="30" x2="66.471%" y2="50"/><line class="wire" x1="100%" y1="30" x2="100%" y2="50"/>
       <text class="head" x="0" y="20">Return</text>
@@ -136,10 +136,8 @@
       <svg x="97.647%" overflow="visible"><path class="tip" d="M-6 96L0 106L6 96z"/></svg>
       <rect class="box" x="55.588%" y="108" width="44.412%" height="40"/>
       <text class="head" x="77.647%" y="133" text-anchor="middle">name: erase</text>
-      <text x="0" y="176">A Backspace before the last mark</text>
-      <text x="0" y="196">met the photo. Order only, no times.</text>
     </svg>
-    <figcaption>What one Backspace meant in 0.10.0, by when it arrived.</figcaption>
+    <figcaption>What one Backspace meant in 0.10.0, by when it arrived. A Backspace before the last mark met the photo. The drawing shows the order only, no times.</figcaption>
   </figure>
   <p>The window was right. No text view had the keyboard yet. Backspace went to <code>handle</code>, which found <code>delete_mask</code> and removed the mask.</p>
   <p>Look at what was left. The mask was gone and <code>renaming</code> was still set. We think that’s why Undo brought the mask back with its name field open. The request to rename it had outlived the mask.</p>

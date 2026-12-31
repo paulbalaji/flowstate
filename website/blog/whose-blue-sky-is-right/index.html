@@ -17,7 +17,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="We were closer on hue. Lightroom was closer on colour, Colour. On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?. What lightness, saturation and hue each cost on the sky patch: 4.77, 1.45 and 0.77">
+  <meta property="og:image:alt" content="We were closer on hue. Lightroom was closer on colour, Colour. On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?. Two targets, hue and colour. On hue the red dot is nearer to the middle, on colour the grey one. Distances to scale">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?">
   <meta name="theme-color" content="#0e0e0e">
@@ -106,14 +106,14 @@
 #apart .pair { display: grid; grid-template-columns: 1fr 1fr; margin: .75rem 0 }
 #apart .pair div { display: grid; gap: .375rem; color: var(--bright); font-size: .875rem }
 #apart .pair span { aspect-ratio: 2 / 1 }
-#apart .from { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem }
-#apart .from button:last-child { grid-column: 1 / -1 }
+#apart .apart-from { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem }
+#apart .apart-from button:last-child { grid-column: 1 / -1 }
 #apart label { display: grid; gap: .25rem; margin-top: .5rem; color: var(--bright) }
 #apart p { font-variant-numeric: tabular-nums; margin-top: .75rem }
 #apart [hidden] { display: none !important }
 </style>
 <div class="pair" hidden><div>Published<span style="background: rgb(91 120 155)"></span></div><div>Moved<span id="apart-moved" style="background: rgb(71 109 147)"></span></div></div>
-<div class="from" hidden>
+<div class="apart-from" hidden>
 <button type="button" data-move="-4.9 3.03 -2.22">flowstate, α7 IV</button>
 <button type="button" data-move="-3.24 1.07 -3.19">Lightroom, α7 IV</button>
 <button type="button" data-move="-18.6 -6.38 -4.98">flowstate, GR III</button>
