@@ -713,7 +713,7 @@ pub fn bayerColour(pixels: []Camera, w: usize, sensor: @import("bayer_colour.zig
     var slot: u32 = 8;
     while (y < h + rows) : (y += rows) {
         if (y < h) {
-            plan.add("bayerRatios", 0, w, (@min(rows, h - y) + 3) / 4, .{ 0, slot, 0, 0 }, sensor);
+            plan.add("bayerRatios", unbent(sensor.knee), w, (@min(rows, h - y) + 3) / 4, .{ 0, slot, 0, 0 }, sensor);
             plan.passes[plan.count - 1].origin = .{ @intCast(y), @intCast(h) };
         }
         slot = if (slot == 8) 9 else 8;
@@ -740,12 +740,17 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale
     const lines = (source.len / width + 7) / 8;
     plan.sizes[7] = stride * lines * 12;
     plan.add("clearMeter", 0, bins, 1, .{ 3, 0, 0, 0 }, @as(u32, 0));
-    plan.add("cameraMeans", 1, stride, lines, .{ 0, 7, 3, 0 }, CameraCells{ .width = @intCast(width), .height = @intCast(source.len / width), .stride = @intCast(width), .first = 0, .knee = scale.knee });
+    plan.add("cameraMeans", 1 | unbent(scale.knee), stride, lines, .{ 0, 7, 3, 0 }, CameraCells{ .width = @intCast(width), .height = @intCast(source.len / width), .stride = @intCast(width), .first = 0, .knee = scale.knee });
     plan.add("sumMeter", 0, blocks, 1, .{ 3, 4, 0, 0 }, @as(u32, 0));
     plan.add("groupMeter", 0, groups, 1, .{ 4, 5, 0, 0 }, @as(u32, 0));
     plan.add("finishMeter", 0, 1, 1, .{ 3, 4, 5, 1 }, @as(u32, 0));
     const reading = try bufferPasses(camera, &plan, std.mem.sliceAsBytes(source), null, &.{});
     return .{ .pivot_ev = reading[0], .bright = reading[1], .dark = reading[2] };
+}
+
+/// The bit for `unbent` in preview.metal.
+pub fn unbent(knee: u32) u32 {
+    return if (knee == 65535) 1 << 16 else 0;
 }
 
 const chroma = @import("raw_chroma.zig");
@@ -754,7 +759,7 @@ pub fn colourCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scal
     var settings = whole;
     settings.knee = scale.knee;
     const cells = colourCells(&plan, camera.*, settings, cal.high);
-    plan.add("cameraRestore", @intFromBool(cal.high), settings.width, settings.height, .{ 0, cells, 1, 0 }, settings);
+    plan.add("cameraRestore", @intFromBool(cal.high) | unbent(scale.knee), settings.width, settings.height, .{ 0, cells, 1, 0 }, settings);
     var table: chroma.Calibration.Table = undefined;
     _ = try bufferPasses(camera, &plan, std.mem.sliceAsBytes(source), std.mem.sliceAsBytes(destination), cal.table(&table));
 }
@@ -847,7 +852,7 @@ fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, hig
     const means: u32 = if (camera != null) 11 else 7;
     if (means == 7) {
         plan.sizes[7] = count * 12;
-        plan.add("cameraMeans", 0, cols, rows, .{ 0, 7, 0, 0 }, CameraCells{ .width = w, .height = h, .stride = settings.stride, .first = settings.top * settings.stride + settings.left, .knee = settings.knee });
+        plan.add("cameraMeans", unbent(settings.knee), cols, rows, .{ 0, 7, 0, 0 }, CameraCells{ .width = w, .height = h, .stride = settings.stride, .first = settings.top * settings.stride + settings.left, .knee = settings.knee });
     }
     plan.add("cameraRatios", @intFromBool(high), cols, rows, .{ means, 4, 0, 0 }, settings);
     if (high) {
@@ -886,7 +891,8 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
     var plan = Plan{};
     var table: chroma.Calibration.Table = undefined;
     var clips: []const u8 = &.{};
-    const flags: u32 = @intFromBool(model != null);
+    const bit = unbent(src.colour.scale.knee);
+    const flags = @intFromBool(model != null) | bit;
     var cells: u32 = 0;
     var filter = whole;
     if (filter) |*settings| {
@@ -912,7 +918,7 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
         if (filter) |settings| {
             const span = (end * height + rows - 1) / rows - top;
             plan.sizes[4] = @max(plan.sizes[4], span * width * @sizeOf(Camera));
-            plan.add("cameraRestore", @intFromBool(src.chroma_calibration.?.high), width, span, .{ 0, cells, 4, 0 }, settings);
+            plan.add("cameraRestore", @intFromBool(src.chroma_calibration.?.high) | bit, width, span, .{ 0, cells, 4, 0 }, settings);
             plan.passes[plan.count - 1].origin[1] = @intCast(top);
         }
         plan.add("cameraReduce", flags, cols, end - y, .{ if (filter == null) 0 else 4, 1, if (model != null) 8 else 0, 0 }, area);
