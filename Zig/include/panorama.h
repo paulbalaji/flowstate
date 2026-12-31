@@ -35,7 +35,7 @@ int32_t sg_panorama_solve(sg_panorama *panorama, bool (*cancelled)(void), size_t
 // Full size of the result, after a successful solve.
 void sg_panorama_size(const sg_panorama *panorama, size_t size[2]);
 // A small frame of the whole result for the normal profile and Develop path.
-sg_raw_frame *sg_panorama_preview(const sg_panorama *panorama, size_t edge);
+sg_raw_frame *sg_panorama_preview(const sg_panorama *panorama, size_t edge, size_t size[2]);
 
 #ifdef __cplusplus
 }

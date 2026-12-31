@@ -41,7 +41,7 @@ pub const Photo = struct {
     features: sift.Features,
     width: usize,
     height: usize,
-    /// In pixels of this small picture, when the file says so.
+    /// In pixels of this small picture, when all files say so.
     focal: ?f64 = null,
 
     pub fn ray(self: Photo, x: f64, y: f64, focal: f64) Vec {
@@ -392,9 +392,14 @@ const Bundle = struct {
         return out;
     }
 
+    // How far a photo's focal length is from what its file says, or from nothing.
+    fn zoom(self: *const Bundle, i: usize) f64 {
+        return @log(self.cameras[i].focal / (self.photos[i].focal orelse 1));
+    }
+
     fn tie(self: *const Bundle) f64 {
         var sum: f64 = 0;
-        for (self.cameras) |c| sum += @log(c.focal);
+        for (0..self.cameras.len) |i| sum += self.zoom(i);
         return sum / number(self.cameras.len);
     }
 
@@ -405,12 +410,12 @@ const Bundle = struct {
             sum += weigh(dot(gap, gap)).cost;
         };
         const mean = self.tie();
-        for (self.cameras) |c| sum += (@log(c.focal) - mean) * (@log(c.focal) - mean) * hold;
+        for (0..self.cameras.len) |i| sum += (self.zoom(i) - mean) * (self.zoom(i) - mean) * hold;
         return sum;
     }
 
-    // One lens took all photos. A difference of 1% counts as much as ten
-    // matches that miss by a pixel.
+    // One lens took all photos, and the file knows about a zoom between them.
+    // A difference of 1% counts as much as ten matches that miss by a pixel.
     const hold = 1e5;
 
     // A few matches sit on something near the camera or in motion.
@@ -442,8 +447,8 @@ const Bundle = struct {
                 }
             };
             const mean = self.tie();
-            for (self.cameras, 0..) |c, i| {
-                right[i * 4] -= hold * (@log(c.focal) - mean);
+            for (0..self.cameras.len) |i| {
+                right[i * 4] -= hold * (self.zoom(i) - mean);
                 for (0..self.cameras.len) |j| normal[i * 4 * n + j * 4] += hold * (@as(f64, if (i == j) 1 else 0) - 1 / number(self.cameras.len));
             }
             @memcpy(before, self.cameras);
@@ -487,6 +492,7 @@ const Tree = struct {
 pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () callconv(.c) bool) !Result {
     const n = photos.len;
     if (n < 2) return error.Invalid;
+    for (photos) |p| std.debug.assert((p.focal == null) == (photos[0].focal == null));
     var scratch = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer scratch.deinit();
     const temporary = scratch.allocator();

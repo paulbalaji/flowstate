@@ -164,8 +164,12 @@ pub const Panorama = struct {
         defer scratch.deinit();
         const temporary = scratch.allocator();
         const photos = try temporary.alloc(align_.Photo, self.sources.len);
+        const known = for (self.sources) |s| {
+            if (s.focal == null) break false;
+        } else true;
         for (photos, self.sources) |*p, *s| {
             if (s.small.len == 0) return .invalid;
+            if (!known) s.focal = null;
             p.* = s.photo();
         }
         const cameras = switch (try align_.solve(temporary, photos, cancelled)) {
@@ -395,7 +399,9 @@ pub export fn sg_panorama_size(self: *const Panorama, size: *[2]usize) void {
     size.* = self.size;
 }
 
-pub export fn sg_panorama_preview(self: *const Panorama, edge: usize) ?*Prepared {
+pub export fn sg_panorama_preview(self: *const Panorama, edge: usize, size: *[2]usize) ?*Prepared {
     if (self.owners.len == 0) return null;
-    return self.preview(edge) catch null;
+    const frame = self.preview(edge) catch return null;
+    size.* = .{ frame.width, frame.height };
+    return frame;
 }

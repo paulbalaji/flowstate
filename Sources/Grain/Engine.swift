@@ -166,6 +166,20 @@ package final class EngineFrame: @unchecked Sendable {
         (self.handle, self.width, self.height, asShot) = (handle, width, height, source.asShot)
     }
 
+    /// A small frame of a panorama, which develops like its first photo.
+    init(joined frame: OpaquePointer, width: Int, height: Int, original: CGSize) throws {
+        var settings = sg_raw_settings()
+        guard sg_raw_as_shot(frame, nil, 0, &settings) == 0 else {
+            sg_raw_release(frame)
+            throw Failure("Could not read this photo’s white balance.")
+        }
+        source = nil
+        colour = Edits.rawDefaults.rawColour
+        repairs = nil
+        originalSize = original
+        (handle, self.width, self.height, asShot) = (frame, width, height, settings)
+    }
+
     deinit { sg_raw_release(handle) }
 
     // Recalculate from the original on a change, never from an earlier pass.

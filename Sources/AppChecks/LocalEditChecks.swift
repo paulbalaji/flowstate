@@ -516,7 +516,7 @@ private let drawingSize = CGSize(width: 480, height: 320)
         // A new dialogue has to choose a side here before this compiles.
         let confirm: @MainActor (Library) -> Edits?
         switch sheet {
-        case .ingest, .classicImport, .album, .credit, .time, .rename, .statistics, .findOriginals, .renamePreset, .smart, .removePhoto:
+        case .ingest, .classicImport, .album, .credit, .time, .rename, .statistics, .findOriginals, .renamePreset, .smart, .removePhoto, .panorama:
             continue // Uses no edits.
         case .export: confirm = { $0.selection.first?.edits }
         case .copySettings: confirm = { $0.confirmSettings([.exposure, .masks]); return $0.copied?.source.edits }

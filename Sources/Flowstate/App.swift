@@ -248,6 +248,9 @@ struct Flowstate: App {
                 Button("Move to Top of Stack") { library?.send(.promote) }.keyboardShortcut("s", modifiers: .shift)
                     .disabled(projects.busy || library?.canStack != true || library?.activeStack?.partial != false ||
                               library?.activeStack?.number == 1)
+                Divider()
+                Button("Merge to Panorama…") { library?.beginPanorama() }
+                    .disabled(projects.busy || library?.canPanorama != true)
             }
             CommandGroup(after: .toolbar) {
                 AppearancePicker(choice: $appearance)
@@ -500,6 +503,7 @@ struct Workspace: View {
                         SettingsPicker(lib: lib, syncing: sheet == .syncSettings, groups: lib.startingGroups)
                     case .perspective:
                         if let photo = lib.sheetSource { PerspectiveGuides(lib: lib, drawn: photo) }
+                    case .panorama: PanoramaSheet(lib: lib, shots: Panorama.shots(lib.sheetSelection))
                     case .classicImport: ClassicSheet(lib: lib, project: projects.title)
                     case .findOriginals: FindOriginals(lib: lib)
                     case .statistics: StatisticsSheet(photos: lib.statisticsPhotos, scope: lib.scope.title, dismiss: lib.cancelPresentation)
@@ -1243,6 +1247,8 @@ struct Workspace: View {
                 lib.askToRemove()
             }.disabled(!lib.canVersion)
             Divider()
+            Button("Merge to Panorama…", action: lib.beginPanorama)
+                .disabled(projects.busy || !lib.canPanorama || !lib.selected.contains(item.id))
             Button("Adjust Capture Time…") { if !lib.selected.contains(item.id) { lib.select(item) }; lib.sheet = .time }
             Button("Reveal in Finder") { Finder.reveal(item.url) }
             Button("Locate Original…") { lib.locateOriginal(item) }.disabled(projects.busy)

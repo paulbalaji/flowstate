@@ -414,6 +414,7 @@ private let longerChecks = [
 
 /// Takes as long on GitHub as what comes before it. No check needs what another one leaves behind.
 @MainActor private func checkSecondPart(_ root: URL, _ check: (String, () throws -> Bool) -> Void) throws {
+    check("Merge to Panorama in the Photo menu joins RAW photos") { try checkPanoramas(root) }
     check("Transform keeps each recipient’s crop through Scale, Paste and Sync") { try checkAppMenu(root, transform: .settings) }
     check("Transform keeps each recipient’s crop through presets and Try") { try checkAppMenu(root, transform: .presets) }
     check("Transform keeps each recipient’s crop through versions, turns, Auto Sync and import") { try checkAppMenu(root, transform: .versions) }
@@ -1791,7 +1792,7 @@ let menuCheck = "--check-menu"
 @MainActor private func checkAppMenu(_ root: URL, export: Bool = false, transform: TransformRun? = nil) throws -> Bool {
     guard hasSession else { return false }
     let root = root.appending(path: transform?.rawValue ?? (export ? "Export visits" : "Menus"))
-    let app = Process(), output = root.appending(path: "Menu.txt"), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
+    let output = root.appending(path: "Menu.txt"), home = root.appending(path: "Menu"), shoot = root.appending(path: "Menu photos")
     guard let sample = Bundle.main.url(forResource: "howe-ridge", withExtension: "jpg") else { throw Failure("No sample photo") }
     for folder in [home, shoot] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
     // Keep colour for the before/after Monochrome check, at a fraction of the export work.
@@ -1823,9 +1824,22 @@ let menuCheck = "--check-menu"
     var listed = ProjectList(home: home)
     _ = listed.opened(other, identity: ProjectIdentity(at: other), bookmark: nil)
     _ = listed.opened(shootProject.file, identity: ProjectIdentity(at: shootProject.file), bookmark: nil)
+    try runInApp((transform.map { [$0.rawValue] } ?? (export ? ["Export"] : [])), home: home, output: output)
+    if export || transform != nil { return true }
+    // It ended like a force quit, long after the project had opened.
+    var list = ProjectList(home: home)
+    guard list.records.map(\.name) == ["Shoot", "Menu Other"], list.takeUnfinished() == nil else {
+        throw Failure("A force quit blames a project that had opened")
+    }
+    return true
+}
+
+/// Starts flowstate itself for a check that needs its menu bar.
+@MainActor func runInApp(_ arguments: [String], home: URL, output: URL, environment: [String: String] = [:]) throws {
+    let app = Process()
     app.executableURL = Bundle.main.executableURL
-    app.arguments = [menuCheck] + (transform.map { [$0.rawValue] } ?? (export ? ["Export"] : []))
-    app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }
+    app.arguments = [menuCheck] + arguments
+    app.environment = ProcessInfo.processInfo.environment.merging(["FLOWSTATE_HOME": home.path, "FLOWSTATE_BACKGROUND": "1"]) { $1 }.merging(environment) { $1 }
     try Data().write(to: output)
     let log = try FileHandle(forWritingTo: output)
     app.standardOutput = log
@@ -1840,13 +1854,6 @@ let menuCheck = "--check-menu"
     guard app.terminationStatus == 0 else {
         throw Failure(trace())
     }
-    if export || transform != nil { return true }
-    // It ended like a force quit, long after the project had opened.
-    var list = ProjectList(home: home)
-    guard list.records.map(\.name) == ["Shoot", "Menu Other"], list.takeUnfinished() == nil else {
-        throw Failure("A force quit blames a project that had opened")
-    }
-    return true
 }
 
 /// What opens when flowstate starts, and what doesn't.
@@ -2329,7 +2336,8 @@ func menuStep(_ name: String) {
         throw Failure("Timed out after 10 s: \(failure())")
     }
     let transform = CommandLine.arguments.last.flatMap(TransformRun.init(rawValue:))
-    if transform != nil || CommandLine.arguments.last == "Export" {
+    let panorama = CommandLine.arguments.last == "Panorama"
+    if transform != nil || panorama || CommandLine.arguments.last == "Export" {
         // Wait for the app window to appear. Stage needs the run loop free to drain the main queue.
         let order = Flowstate.goBehind
         Flowstate.goBehind = {
@@ -2338,7 +2346,7 @@ func menuStep(_ name: String) {
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
                     do {
-                        if let transform { try checkTransformTransfers(projects, transform) } else { try checkExportVisits(projects) }
+                        if let transform { try checkTransformTransfers(projects, transform) } else if panorama { try checkPanorama(projects) } else { try checkExportVisits(projects) }
                         exit(0)
                     }
                     catch { print(error.localizedDescription); exit(1) }
