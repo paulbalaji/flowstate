@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- **Copy** shows camera previews sooner so you can rate more photos while it works. You can export, import again or quit while flowstate checks the RAW pixels. If a RAW can’t be read, the report names it and the photo keeps its rating.
+- **Copy** shows camera previews sooner so you can rate more photos while it works. You can export, import again or quit while flowstate checks the RAW pixels, and dragging a slider pauses the checks. If a RAW can’t be read, the report names it and the photo keeps its rating.
 
 ### Fixed
 
