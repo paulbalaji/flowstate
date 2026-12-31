@@ -81,7 +81,7 @@
   <figcaption>Not to scale. On the right, the twelve spare columns enlarged, joined to their place in the file by the dashed lines. Red: the last eight columns, 9,528 to 9,535, where the zeros are. The numbers are the ones flowstate requires of a full-size Q3 file.</figcaption>
 </figure>
 <p>We decode the whole frame from one lossless JPEG stream. Even after that we still use all 9,536 columns to work out the colours. So what should we do with a zero out there?</p>
-<p>The <a href="https://helpx.adobe.com/camera-raw/digital-negative.html">DNG</a> tells us. In OpcodeList1 (tag 51008) the Q3 puts <code>Fix<wbr>Bad<wbr>Pixels<wbr>Constant</code> with a constant of 0. That tells us to replace samples with that value using their neighbours. Black in these files is 512.</p>
+<p>The <a href="https://helpx.adobe.com/camera-raw/digital-negative.html">DNG</a> tells us. In OpcodeList1 (tag 51008) the Q3 puts <code>FixBadPixelsConstant</code> with a constant of 0. That tells us to replace samples with that value using their neighbours. Black in these files is 512.</p>
 <p>We only repair zeros when we have that instruction, before subtracting black or working out colours. For a green pixel we averaged its four diagonal neighbours, also green. For red and blue we went two steps along each axis to find the same colour. We skipped zeros and anything outside the frame.</p>
 <p>That works for an isolated dead pixel. What do you average when all the neighbours are zero? We refused the file.</p>
 <h2 id="why-did-we-get-stuck-in-only-seven-of-the-eight-columns">Why did we get stuck in only seven of the eight columns?</h2>

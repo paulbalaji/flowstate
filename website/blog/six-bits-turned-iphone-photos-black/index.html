@@ -70,12 +70,12 @@
 <p>From 0.3.0 to 0.8.1 flowstate had that shift in its iPhone 18 Pro ProRAW path. A ProRAW is a DNG, Adobe’s RAW format built on TIFF. Tag 259 tells us how the tiles are compressed. Here 7 means lossless JPEG and 52546 means JPEG XL, allowed since <a href="https://helpx.adobe.com/content/dam/help/en/photoshop/pdf/DNG_Spec_1_7_1_0.pdf#page=21">DNG 1.7</a>. We hand each JPEG XL tile to ImageIO on macOS and read the samples it returns.</p>
 <h2 id="how-many-bits-does-an-index-need">How many bits does an index need?</h2>
 <figure class="table words">
-  <table>
+  <table class="tall">
     <thead><tr><th>Where</th><th>Field</th><th>Says</th></tr></thead>
     <tbody>
-      <tr><th>DNG</th><td>BitsPerSample, tag 258</td><td>10, 10, 10</td></tr>
-      <tr><th>DNG</th><td>LinearizationTable, tag 50712</td><td>1,024 entries, from 0 to 65,535</td></tr>
-      <tr><th>JPEG XL tile</th><td>its own header, read through <code>k<wbr>CGImage<wbr>Property<wbr>Depth</code> since 0.10.0</td><td>16</td></tr>
+      <tr><th>DNG</th><td data-head="Field">BitsPerSample, tag 258</td><td data-head="Says">10, 10, 10</td></tr>
+      <tr><th>DNG</th><td data-head="Field">LinearizationTable, tag 50712</td><td data-head="Says">1,024 entries, from 0 to 65,535</td></tr>
+      <tr><th>JPEG XL tile</th><td data-head="Field">its own header, read through <code>kCGImage<wbr>Property<wbr>Depth</code> since 0.10.0</td><td data-head="Says">16</td></tr>
     </tbody>
   </table>
   <figcaption>The file we made for the iPhone 18 Pro decoder. In 0.9.0 we check the DNG fields and the decoded depth. The header check came later.</figcaption>
@@ -86,12 +86,12 @@
 <p>We read the bytes of the decoded image through its <code>CGDataProvider</code> and never draw it, because drawing would convert the colours of data that isn’t a picture yet. What arrives is 16 bits per channel, little-endian, four words per pixel, the last one unused.</p>
 <p>The question is whether 1,023 arrives as 1,023 or as 65,535. A decoder asked for 16-bit output may stretch a shallower image to the full range, so that white stays white. ImageIO does both, depending on the tile’s header. We’ve since run three test tiles from our repository through it on macOS 27.3.1.</p>
 <figure class="table words">
-  <table>
+  <table class="tall">
     <thead><tr><th>Tile</th><th>Header says</th><th>Stored</th><th>Handed back</th></tr></thead>
     <tbody>
-      <tr><th>Test file since 0.9.0</th><td>16 bits</td><td>1 and 1,023</td><td>1 and 1,023</td></tr>
-      <tr><th>Twelve-bit test file, 0.10.0</th><td>12 bits</td><td>1 and 64</td><td>16 and 1,024</td></tr>
-      <tr><th>Test file until 0.8.1</th><td>16 bits</td><td>4,096 and 65,472</td><td>4,096 and 65,472</td></tr>
+      <tr><th>Test file since 0.9.0</th><td data-head="Header says">16 bits</td><td data-head="Stored">1 and 1,023</td><td data-head="Handed back">1 and 1,023</td></tr>
+      <tr><th>Twelve-bit test file, 0.10.0</th><td data-head="Header says">12 bits</td><td data-head="Stored">1 and 64</td><td data-head="Handed back">16 and 1,024</td></tr>
+      <tr><th>Test file until 0.8.1</th><td data-head="Header says">16 bits</td><td data-head="Stored">4,096 and 65,472</td><td data-head="Handed back">4,096 and 65,472</td></tr>
     </tbody>
   </table>
   <figcaption>Three lossless tiles made with libjxl 0.11.1, decoded with ImageIO. The twelve-bit example came back stretched. The other two came back as stored.</figcaption>

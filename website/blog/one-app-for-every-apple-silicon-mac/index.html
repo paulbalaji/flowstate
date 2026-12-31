@@ -80,12 +80,12 @@
 <figure class="bars" data-unit="ms" data-card>
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
-          <div><span>for M1</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>38.29 ms</span></div>
-          <div><span>for M2</span><svg class="old" width="98.459%"><rect width="100%" height="100%"/></svg><span>37.70 ms</span></div>
-          <div><span>for M3</span><svg class="old" width="99.347%"><rect width="100%" height="100%"/></svg><span>38.04 ms</span></div>
-          <div><span>for M4</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>38.29 ms</span></div>
-          <div><span>for M5</span><svg class="old" width="97.623%"><rect width="100%" height="100%"/></svg><span>37.38 ms</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="52.233%" x2="52.233%" y2="100%"/><text x="52.233%" y="100%" dy="1.4em">20 ms</text></svg>
+          <div><span>for M1</span><svg class="new" width="95.725%"><rect width="100%" height="100%"/></svg><span>38.29 ms</span></div>
+          <div><span>for M2</span><svg class="old" width="94.250%"><rect width="100%" height="100%"/></svg><span>37.70 ms</span></div>
+          <div><span>for M3</span><svg class="old" width="95.100%"><rect width="100%" height="100%"/></svg><span>38.04 ms</span></div>
+          <div><span>for M4</span><svg class="old" width="95.725%"><rect width="100%" height="100%"/></svg><span>38.29 ms</span></div>
+          <div><span>for M5</span><svg class="old" width="93.450%"><rect width="100%" height="100%"/></svg><span>37.38 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">20</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">40 ms</text></svg>
         </div>
       </div><!-- /drawn -->
 <table>
@@ -103,12 +103,12 @@
 <figure class="bars" data-unit="ms">
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
-          <div><span>for M1</span><svg class="new" width="97.358%"><rect width="100%" height="100%"/></svg><span>37.22 ms</span></div>
-          <div><span>for M2</span><svg class="old" width="98.091%"><rect width="100%" height="100%"/></svg><span>37.50 ms</span></div>
-          <div><span>for M3</span><svg class="old" width="98.614%"><rect width="100%" height="100%"/></svg><span>37.70 ms</span></div>
-          <div><span>for M4</span><svg class="old" width="98.509%"><rect width="100%" height="100%"/></svg><span>37.66 ms</span></div>
-          <div><span>for M5</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>38.23 ms</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="52.315%" x2="52.315%" y2="100%"/><text x="52.315%" y="100%" dy="1.4em">20 ms</text></svg>
+          <div><span>for M1</span><svg class="new" width="93.050%"><rect width="100%" height="100%"/></svg><span>37.22 ms</span></div>
+          <div><span>for M2</span><svg class="old" width="93.750%"><rect width="100%" height="100%"/></svg><span>37.50 ms</span></div>
+          <div><span>for M3</span><svg class="old" width="94.250%"><rect width="100%" height="100%"/></svg><span>37.70 ms</span></div>
+          <div><span>for M4</span><svg class="old" width="94.150%"><rect width="100%" height="100%"/></svg><span>37.66 ms</span></div>
+          <div><span>for M5</span><svg class="old" width="95.575%"><rect width="100%" height="100%"/></svg><span>38.23 ms</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.000%" x2="50.000%" y2="100%"/><text x="50.000%" y="100%" dy="1.4em">20</text><line x1="100.000%" x2="100.000%" y2="100%"/><text x="100.000%" y="100%" dy="1.4em">40 ms</text></svg>
         </div>
       </div><!-- /drawn -->
 <table>
@@ -162,7 +162,7 @@
 </figure>
 <p>The hardware session was 4.9 times as fast. Its file was larger and 5 dB further from the original, though the quality numbers don’t mean the same thing on both encoders. (The 5 dB turned out to be our mistake, see the next section.) Even at 1.00 the SOF0 markers, the part of a JPEG’s header that says how colour is stored, showed full colour resolution (4:4:4) from ImageIO and half in each direction (4:2:0) from the hardware session.</p>
 <p>What ruled it out for export was a Display P3 picture. ImageIO wrote 536 bytes of ICC profile. The hardware session accepted the property and wrote none. If a viewer assumes sRGB, it’ll show the wrong colours. We kept ImageIO. Disposable previews might be worth trying once we’ve checked the quality at their setting.</p>
-<p>We also tried the decoder on the lossless JPEG streams in these two DNGs. A hardware session was created for both streams, and both then returned −12910, <code>k<wbr>VTVideo<wbr>Decoder<wbr>Unsupported<wbr>Data<wbr>Format<wbr>Err</code>, and no pixels. So decoding stays in Zig.</p>
+<p>We also tried the decoder on the lossless JPEG streams in these two DNGs. A hardware session was created for both streams, and both then returned −12910, <code>kVTVideo<wbr>Decoder<wbr>Unsupported<wbr>Data<wbr>Format<wbr>Err</code>, and no pixels. So decoding stays in Zig.</p>
 
 <h2 id="was-the-chip-really-5-db-worse">Was the chip really 5 dB worse?</h2>
 <p>These JPEGs store brightness and two colour differences. The <a href="https://www.itu.int/rec/T-REC-T.871">JFIF specification</a> uses the BT.601 coefficients to convert between those and RGB. We’d handed VideoToolbox BGRA pixels without naming a matrix, and the brightness we got back was much closer to BT.709. Reading it as BT.601 gave us slightly wrong colours. We measured again on 31 December, outside the app, with the same two photos and two more:</p>
@@ -178,7 +178,7 @@
 </table>
 <figcaption>PSNR in dB at quality 0.92, higher is closer. M5 Pro, macOS 27.3.1. All four RAWs were drawn with flowstate 0.15.0, so the first two aren’t quite the pictures of 26 December. Reds: a market stall at 32&nbsp;MP by <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, CC0. 60&nbsp;MP: a Leica Q3 photo. We can’t confirm which sample to link.</figcaption>
 </figure>
-<p>The matrix has to be attached to the pixel buffer. Set on the session, <code>k<wbr>VTCompression<wbr>Property<wbr>Key_<wbr>YCb<wbr>Cr<wbr>Matrix</code> returned no error and the file was the same to the byte. The last row fixes something else we’d left to VideoToolbox. In 4:2:0 four pixels share a pair of colour differences. On the last two photos they were closest to those of the top left pixel. We averaged all four with Accelerate and gave the chip finished planes. That put it level with ImageIO on three photos and 0.5 dB behind on the fourth, in files 2 to 7% larger. The missing profile needn’t have ruled it out either. It’s a segment in front of the picture data, and we could have written it ourselves.</p>
+<p>The matrix has to be attached to the pixel buffer. Set on the session, <code>kVTCompression<wbr>Property<wbr>Key_<wbr>YCb<wbr>Cr<wbr>Matrix</code> returned no error and the file was the same to the byte. The last row fixes something else we’d left to VideoToolbox. In 4:2:0 four pixels share a pair of colour differences. On the last two photos they were closest to those of the top left pixel. We averaged all four with Accelerate and gave the chip finished planes. That put it level with ImageIO on three photos and 0.5 dB behind on the fourth, in files 2 to 7% larger. The missing profile needn’t have ruled it out either. It’s a segment in front of the picture data, and we could have written it ourselves.</p>
 <p>We still wouldn’t export with it. The chip wrote 4:2:0 at every quality we tried, even from 4:4:4 planes, and since 0.9.0 our exports keep full colour resolution. On the photo with the reds our own encoder reaches 41.8 dB with 12.7&nbsp;MB. The chip’s largest file has 22.9&nbsp;MB and stops at 41.0. With idle cores ours took 7.6&nbsp;ms for the first photo and the chip 17.5, conversion included (medians of five). But ours needs 82&nbsp;ms of processor time for that and the chip about 34, so with every core busy it could go the other way. The previews we save for ourselves are 4:2:0 already. If we try the chip anywhere, it’s there.</p>
 
 <h2 id="what-can-we-decide-at-run-time">What can we decide at run time?</h2>
@@ -186,7 +186,7 @@
 <p>Would an M1 rank the four loops in the same order? We’d have to run them there. We didn’t run a Neural Engine test for these stages.</p>
 
 <aside>
-<p><strong>Since then</strong> By 0.12.0 the app decides several things at run time, all from properties: the memory budget in four steps from <code>physicalMemory</code>, the number of parallel jobs from <code>active<wbr>Processor<wbr>Count</code>, and one queued photo at a time in Low Power Mode, under memory pressure or when the thermal state is serious. The build target is still <code>apple_m1</code>.</p>
+<p><strong>Since then</strong> By 0.12.0 the app decides several things at run time, all from properties: the memory budget in four steps from <code>physicalMemory</code>, the number of parallel jobs from <code>activeProcessorCount</code>, and one queued photo at a time in Low Power Mode, under memory pressure or when the thermal state is serious. The build target is still <code>apple_m1</code>.</p>
 </aside>
       <!-- /story -->
       </article>
