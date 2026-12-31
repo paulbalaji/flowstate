@@ -826,16 +826,24 @@ package actor EngineQueue {
                     source = try await openForGrid(photo, grid, refine: refine)
                     // The canvas may have prepared the same RAW during the read.
                     if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, refine ? source : nil) }
-                } else if retain != .native {
-                    let data = try await Self.read(photo)
-                    if self.frame(photo) != nil { return (.ready, nil) }
-                    source = try EngineFrame(data)
-                    if retain == .fit, !underPressure, source.width * source.height <= 65_000_000 {
-                        try Task.checkCancellation()
-                        original = Original(digest: photo.digest, frame: source, fitOnly: true)
-                    }
                 } else {
-                    source = try native(photo, data: await Self.read(photo))
+                    let data = try await Imaging.originalBytes(photo, limit: Imaging.originalLimit)
+                    if self.frame(photo) != nil { return (.ready, nil) }
+                    // The original on screen before goes first, so there are never two at full size.
+                    if retain == .native { retainOnly(photo.digest) }
+                    // Decode the same immutable bytes while checking the original.
+                    // Publish neither a frame nor a decode error before verification.
+                    async let verified: Void = Imaging.verifyOriginal(photo, data)
+                    let opened = Result { try EngineFrame(data) }
+                    try await verified
+                    try Task.checkCancellation()
+                    if self.frame(photo) != nil { return (.ready, nil) }
+                    let camera = try opened.get()
+                    source = retain == .native ? try camera.applying(photo.edits) : camera
+                    if retain != .none, !underPressure, source.width * source.height <= 65_000_000 {
+                        retainOnly(photo.digest)
+                        original = Original(digest: photo.digest, frame: source, fitOnly: retain == .fit)
+                    }
                 }
                 full = refine ? source : nil
                 frame = try source.preview(plain)
