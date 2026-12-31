@@ -869,13 +869,12 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .stories { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--gutter) }
 .stories > .head { display: contents }
 .stories > .head > * { grid-column: 1 / -1 }
-.list.stories > .head > h1 + p { grid-column: 1 / -1; max-width: 42rem; margin-top: .875rem }
 /* On a phone the two links stand after the list. Each width shows one pair, so the order heard is the order seen. */
 .stories > .more.end { display: none }
 .stories > ol { grid-column: 1 / -1 }
 /* The topics: a thin line says it is a link, the chosen one has the red bar of the page's own menu, as wide as its words.
    Where they don't fit in one row they take two of about the same length, so none stands alone. */
-.topics { grid-area: 3 / 1 / auto / -1; flex-wrap: wrap; gap: 0 1.75rem; margin: 1.5rem 0 calc(var(--gutter) - .25rem) }
+.topics { grid-area: 2 / 1 / auto / -1; flex-wrap: wrap; gap: 0 1.75rem; margin: 1.5rem 0 calc(var(--gutter) - .25rem) }
 @media (max-width: 50rem) { .topics { max-width: 25rem } }
 .topics a { display: flex; align-items: center; gap: .375rem; min-height: 2.5rem; padding: 0; white-space: nowrap; background: linear-gradient(#4a4a4a 0 0) 0 100% / 100% 1px no-repeat }
 .topics a:hover { background: linear-gradient(#8f8f8f 0 0) 0 100% / 100% 4px no-repeat }
@@ -883,19 +882,14 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .topics span { scroll-margin-top: 100vh }
 .topics a:has(:target), .topics:not(:has(:target)) a:first-child { color: var(--bright); background: linear-gradient(var(--red) 0 0) 0 100% / 100% 4px no-repeat }
 .topics a:has(:target) small, .topics:not(:has(:target)) a:first-child small { color: var(--bright) }
-/* From a tablet up, the two links stand at the end of the title's row, and where there is room the line about the page
-   stands between them, all on one baseline. The first covers start high on the screen. */
+/* From a tablet up, the two links stand at the end of the title's row, on its baseline. The first covers start high on the
+   screen. */
 @media (min-width: 40.01rem) {
   .list.stories { align-items: baseline; padding-top: 1.75rem }
   .stories > .head > h1 { grid-area: 1 / 1; font-size: clamp(2.25rem, 3.2vw, 3rem); line-height: 1; white-space: nowrap }
   .stories > .head > .more { grid-area: 1 / -2; align-self: baseline }
   .topics { margin: .75rem 0 0 }
   .stories > ol { margin-top: 1.5rem }
-}
-@media (min-width: 62.51rem) {
-  .list.stories { grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr) auto }
-  .list.stories > .head > h1 + p { grid-area: 1 / 2; max-width: none; margin: 0 }
-  .topics { grid-row: 2 }
 }
 .stories ol { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0 var(--gutter) }
 .stories li { position: relative; grid-column: span 2; padding: 0 0 1.75rem }
