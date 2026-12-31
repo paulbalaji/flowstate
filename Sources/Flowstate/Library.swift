@@ -3488,6 +3488,8 @@ extension Library {
         }
         model.remove(slots)
         for slot in slots.reversed() { photos.remove(at: slot) }
+        // Another photo can take over the path.
+        for id in gone { exporting[id] = nil }
         if follow {
             current = parentKey
             selected.insert(parentKey)

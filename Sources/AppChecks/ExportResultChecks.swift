@@ -302,8 +302,14 @@ enum ExportResultRun: String { case formats, conflicts, stops }
     guard let replacement = lib.photos.first(where: { $0.id == only.id }), replacement.digest != only.digest,
           let report = lib.exportSummary else { throw Failure("Expected a different photo and the original report") }
     if lib.canRetry(report) { problems.append("Try Again offered a different photo at the same path") }
+    func inherits(_ name: String) throws -> Bool {
+        try waitFor("No \(name) in Library") { stage.spoken.labels.contains { $0.contains(name) } }
+        return stage.spoken.labels.contains { $0.contains(name + " · Not exported") }
+    }
+    if try inherits(replacement.name) { problems.append("A different photo at the same path says Not exported") }
     try manager.moveItem(at: replacement.url, to: moved)
     lib.applyRelinks([replacement.url: try project.relinkForCheck(replacement, to: moved)])
+    if try inherits(moved.lastPathComponent) { problems.append("Locate Original gave Not exported to a different photo") }
     try stage.click("Export incomplete")
     try waitFor("The original report did not reopen") { stage.spoken.contains("Done") }
     if stage.spoken.contains("Try Again") || !stage.spoken.texts.contains("No photos left to retry in this project.")
