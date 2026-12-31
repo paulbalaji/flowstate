@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Exporting two RAWs as JPEGs uses less memory.
 - Edited RAWs appear sooner in **Grid** on Macs with 16 GB of memory.
 - Step through photos faster at **100%** and **200%** in Loupe on Macs with at least 16 GB of memory.
-- Rate and edit the first checked photo while **Copy** continues with the rest of the card.
+- Rate and edit the first checked photo while **Copy** continues with the rest of the card. The next photos appear in **Grid** in smaller groups.
 - **Copy** opens RAW photos faster on the internal drive of Macs with at least 16 GB of memory, even when the card includes JPEGs. The first and last photos open faster in Develop too.
 - **Copy** uses less memory when making previews of high ISO RAWs.
 - JPEGs appear sooner in **Grid** when you add a folder.

@@ -2869,7 +2869,7 @@ final class Library {
                         first = photo
                         index()
                         showFirst(photo)
-                    } else if progress.added.count % 25 == 0 { index() }
+                    } else if progress.added.count.isMultiple(of: 4) { index() }
                 } catch is CancellationError { return false }
                 catch {
                     progress.finishOpening(nil)
