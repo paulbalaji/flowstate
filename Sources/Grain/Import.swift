@@ -360,21 +360,23 @@ extension Imaging {
             if jpeg, !bytes.suffix(2).elementsEqual([0xff, 0xd9]), !Self.hasJPEGEnd(bytes) { throw damaged }
             try Task.checkCancellation()
             // An embedded thumbnail can survive a truncated main scan.
-            // Check the scan first so ImageIO can reuse it for the tile.
-            if jpeg {
-                _ = try Self.checkedJPEG(source, subsample: 8)
-                try Task.checkCancellation()
-            }
-            guard let tile = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            // Some JPEG decoders (including lossless) cannot supply a
+            // lazy scan. Only the full decoder can reject those files.
+            let checked = !jpeg || (try? Self.checkedJPEG(source, subsample: 8)) != nil
+            try Task.checkCancellation()
+            if checked, let tile = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageIfAbsent: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
                 kCGImageSourceThumbnailMaxPixelSize: 640,
                 kCGImageSourceShouldCacheImmediately: true
-            ] as CFDictionary) else {
-                if jpeg { throw damaged }
+            ] as CFDictionary) {
+                image = tile
+            } else if jpeg {
+                let original = try decodedPicture(input, data: bytes, readOrientation: false)
+                image = try savedPicture(reducedPicture(original.image, edge: 640))
+            } else {
                 throw Failure("Cannot open the preview for \(input.lastPathComponent).")
             }
-            image = tile
             try Task.checkCancellation()
         } else if Self.raw.contains(ext) {
             try PhotoBudget.checkReader()
