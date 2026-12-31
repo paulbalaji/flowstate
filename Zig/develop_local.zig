@@ -59,7 +59,11 @@ const Tone = struct {
         const excess = @max(splat(0), guide - splat(self.key.mean) - splat(0.06));
         const high = highlights * (splat(0.012) + splat(0.077) * y + splat(1.14) * excess);
         const low = shadows * (splat(self.key.floor) + splat(1.08) * @max(splat(0), splat(self.key.shadow) - guide));
-        const amount = @min(splat(0.7), @max(splat(-0.7), high + low));
+        // Even a constant lift gives darker pixels more gain. Offset the
+        // first-order change in gain around the base, leaving flat areas alone.
+        const lift = @max(splat(0), low);
+        const shadow = low + (y - base) * lift * (splat(1) + lift);
+        const amount = @min(splat(0.7), @max(splat(-0.7), high + shadow));
         var rgb: [3]Vec = undefined;
         inline for (0..3) |c| {
             inline for (0..4) |j| rgb[c][j] = pixels[j][c];
@@ -275,4 +279,21 @@ test "reducing fine texture elsewhere leaves a flat Shadows patch unchanged" {
         try apply(&pic, .{ .shadows = -100 }, std.testing.allocator);
     }
     try std.testing.expectApproxEqAbs(full[32][0], half[16][0], 0.0001);
+}
+
+test "lifting a backlit surface keeps the separation between its stripes" {
+    // Five percent modulation in square-root light against a bright sky.
+    var pixels: [512 * 3]f32 = undefined;
+    var pic = develop.Picture{ .width = 512, .height = 1, .full_long_edge = 512, .pixels = &pixels };
+    const row = pic.rows(0, 1);
+    for (row[0..256], 0..) |*pixel, x| {
+        const y: f32 = if (x % 16 < 8) 0.114 else 0.126;
+        pixel.* = @splat(y * y);
+    }
+    @memset(row[256..], @splat(0.95 * 0.95));
+    try apply(&pic, .{ .shadows = 85 }, std.testing.allocator);
+    const dark = local.light(row[128]);
+    const bright = local.light(row[136]);
+    try std.testing.expect(dark > 0.18);
+    try std.testing.expect((bright - dark) / (bright + dark) > 0.04);
 }

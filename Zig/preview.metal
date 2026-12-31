@@ -932,6 +932,9 @@ kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[bu
     }
     float highlight = highlights * (.012f + .077f * y + 1.14f * max(0.f, guide - key.x - .06f));
     float shadow = shadows * (key.z + 1.08f * max(0.f, key.y - guide));
+    // Keep the same local contrast correction as develop_local.zig.
+    float lift = max(0.f, shadow);
+    shadow += (y - remap) * lift * (1 + lift);
     float amount = clamp(highlight + shadow, -.7f, .7f);
     float3 rgb = src[i];
     float lo = low(rgb), hi = high(rgb), dark = moveTone(lo, amount), bright = moveTone(hi, amount);
