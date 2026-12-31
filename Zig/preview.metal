@@ -1471,6 +1471,7 @@ struct Effects {
     float taper, slope;
     packed_float2 dye;
     uint stride, start, left, top;
+    uint pitch;
 };
 float square(AxisMask axis, uint position) {
     float v = max(0.f, 1 - (axis.offset - abs(float(position) + .5f - axis.offset)) * axis.scale);
@@ -1649,7 +1650,7 @@ kernel void deliver(device const RGB *src [[buffer(0)]], device ushort4 *dst [[b
         v += delta - copysign(excess * excess / max(1e-20f, .3f * room + excess), delta);
     }
     if (canvas) target.write(float4(encode(v, t)) / 65535.f, pos);
-    else dst[i] = encode(v, t);
+    else dst[p.pitch ? pos.y * p.pitch + pos.x : i] = encode(v, t);
 }
 
 // D50 ICC primaries, inverse(destination) * working. Both destinations

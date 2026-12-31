@@ -36,6 +36,7 @@ const Effects = extern struct {
     start: u32 = 0,
     left: u32 = 0,
     top: u32 = 0,
+    pitch: u32 = 0,
 };
 const Grain = extern struct { width: u32, left: u32, top: u32, whole: [2][2]f32, seeds: [2]u32 };
 const Geometry = extern struct {
@@ -1260,6 +1261,7 @@ pub const Preview = struct {
             .width = @intCast(r.width),
             .height = @intCast(r.height),
             .stride = @intCast(bounds.width),
+            .pitch = if (plan.banded) @intCast(g.width) else 0,
             .start = @intCast((r.y - bounds.y) * bounds.width + r.x - bounds.x),
             .left = @intCast(r.x),
             .top = @intCast(r.y),
@@ -1680,6 +1682,7 @@ const Bands = struct {
     settings: d.Settings,
     size: [2]usize,
     stages: Stages,
+    geometry_plan: geometry.Plan,
     late: ?Pass,
     const Measure = Stages.Key;
 
@@ -1718,7 +1721,9 @@ const Bands = struct {
     }
 
     fn sweep(b: *Bands, stage: Measure) !void {
-        const w, const h = b.size;
+        const g = b.geometry_plan;
+        const w = if (stage == .output) g.width else b.size[0];
+        const h = if (stage == .output) g.height else b.size[1];
         const s = b.settings;
         const step = @max(1, (@max(w, h) + 128) / 256);
         const rows = switch (stage) {
@@ -1732,14 +1737,23 @@ const Bands = struct {
         const sparse = (stage == .chroma or stage == .luminance) and h >= 2048;
         const count = if (sparse) 32 else (h + rows - 1) / rows;
         for (0..count) |i| {
-            if (b.cancelled) |ask| if (ask()) return error.Cancelled;
             const y = if (sparse) (2 * i + 1) * (h - 1) / 64 else i * rows;
-            const r = region.Rect{ .width = w, .y = y, .height = if (sparse) 2 else @min(h - y, rows) };
-            const source = b.stages.source(b.size, r, stage);
-            try b.encode(stage, r, source, i + 1 == count);
-            var seconds: f64 = 0;
-            try b.picture.submit(plan, &seconds, null);
-            plan.count = 0;
+            const height = if (sparse) 2 else @min(h - y, rows);
+            // A rotated row can span most of the sensor. Bound the
+            // width too, so its circumscribed rectangle stays small.
+            const moved = stage == .output and b.stages.has(.geometry);
+            const columns = if (moved) @min(w, 1024) else w;
+            var x: usize = 0;
+            while (x < w) : (x += columns) {
+                if (b.cancelled) |ask| if (ask()) return error.Cancelled;
+                const r = region.Rect{ .width = @min(w - x, columns), .x = x, .y = y, .height = height };
+                const projected = if (moved) r.source(g, b.size).expanded(b.size, 1) else r;
+                const source = b.stages.source(b.size, projected, stage);
+                try b.encode(stage, r, source, i + 1 == count);
+                var seconds: f64 = 0;
+                try b.picture.submit(plan, &seconds, null);
+                plan.count = 0;
+            }
         }
     }
 
@@ -1754,7 +1768,9 @@ const Bands = struct {
         const colour: *Colour = @ptrCast(&pass.parameters);
         colour.sensor[0] = @intCast(b.picture.frame.?.sensorIndex(source.x, source.y));
         b.picture.tables.map.first = colour.sensor[0];
-        pass.extent[1] = @intCast(h);
+        colour.width = @intCast(w);
+        colour.count = @intCast(w * h);
+        pass.extent = .{ @intCast(w), @intCast(h) };
         plan.sizes[4] = @max(plan.sizes[4], w * h * 12);
         var src: u32 = 4;
         if (plan.masks.list.items.len != 0) plan.masks.list.items[0].origin = .{ @intCast(source.x), @intCast(source.y) };
@@ -1806,9 +1822,16 @@ const Bands = struct {
             src = Plan.next(src);
         }
         src = try plan.sharpen(src, w, h, 1, s);
-        const g = try geometry.Plan.init(b.size[0], b.size[1], s);
-        try b.picture.deliver(plan, s, src, g, r, source);
-        plan.passes[plan.count - 1].second_offset = @intCast(r.y * w * @sizeOf(Pixel));
+        const g = b.geometry_plan;
+        src = Preview.lens(plan, s, src, source, b.size, false);
+        var bounds = source;
+        if (b.stages.has(.geometry)) {
+            Preview.project(plan, g, b.size, source, r, src);
+            bounds = r;
+            src = 9;
+        }
+        try b.picture.deliver(plan, s, src, g, r, bounds);
+        plan.passes[plan.count - 1].second_offset = @intCast((r.y * g.width + r.x) * @sizeOf(Pixel));
     }
 
     fn centre(b: *Bands, r: region.Rect, source: region.Rect) void {
@@ -1822,21 +1845,21 @@ pub fn exportColour(source: raw.Source, s: d.Settings, output: [*]Pixel) !bool {
     const frame = source.frame;
     const w = frame.width;
     const h = frame.height;
-    if (s.glow.on() or s.lens_amount != 0 or s.vignette != 0 or s.grain != 0 or
-        !geometry.unchanged(w, h, s) or @intFromPtr(output) % std.heap.pageSize() != 0) return false;
-    var picture = try nativePicture(frame, .{ .width = w, .height = h }, @max(w, h), std.mem.sliceAsBytes(output[0 .. w * h]));
+    if (s.glow.on() or s.grain != 0 or s.edge != 0 or @intFromPtr(output) % std.heap.pageSize() != 0) return false;
+    const g = try geometry.Plan.init(w, h, s);
+    var picture = try nativePicture(frame, .{ .width = w, .height = h }, @max(w, h), std.mem.sliceAsBytes(output[0 .. g.width * g.height]));
     defer sg_metal_release(picture.metal);
     picture.tables.delivery = delivery_codes;
     var plan = Plan{ .native = true, .banded = true };
     defer plan.masks.deinit();
     try plan.masks.encode(s, w, h, frame.meter);
-    const stages = Stages.init(s, &plan.masks, false, 0);
+    const stages = Stages.init(s, &plan.masks, !geometry.unchanged(w, h, s), 0);
     const direct = stages.last() == null;
     try picture.colour(&plan, source.settings, s, if (direct) 1 else 4, direct);
     if (direct) {
         try colourBands(&picture, &plan, source.settings.cancelled);
     } else {
-        var bands = Bands{ .picture = &picture, .plan = &plan, .profile = plan.passes[0], .late = if (plan.count > 1) plan.passes[1] else null, .stages = stages, .cancelled = source.settings.cancelled, .settings = s, .size = .{ w, h } };
+        var bands = Bands{ .picture = &picture, .plan = &plan, .profile = plan.passes[0], .late = if (plan.count > 1) plan.passes[1] else null, .stages = stages, .geometry_plan = g, .cancelled = source.settings.cancelled, .settings = s, .size = .{ w, h } };
         plan.count = 0;
         try bands.run();
     }

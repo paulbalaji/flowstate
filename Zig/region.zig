@@ -84,21 +84,38 @@ pub const Rect = extern struct {
         return .{ .x = x, .y = y, .width = @as(usize, @intFromFloat(@ceil(b[0]))) - x, .height = @as(usize, @intFromFloat(@ceil(b[1]))) - y };
     }
 
-    fn source(r: Rect, p: geometry.Plan, canvas: Size) Rect {
-        // An affine map reaches both extrema at corners. With distortion
-        // or perspective keep checking the interior for each bilinear tap.
-        const affine = p.distortion == 0 and p.inverse[6] == 0 and p.inverse[7] == 0;
-        const dx = if (affine) @max(1, r.width - 1) else 1;
-        const dy = if (affine) @max(1, r.height - 1) else 1;
-        var low: geometry.Point = .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) };
-        var high: geometry.Point = @splat(0);
+    // Plan.init keeps the projective denominator positive. Before lens
+    // distortion each coordinate reaches its extremes at the corners.
+    // The radial factor is monotone in distance. Bound it on small boxes
+    // to include curved edges and all subpixel taps of a reduced output.
+    pub fn source(r: Rect, p: geometry.Plan, canvas: Size) Rect {
+        const Point = geometry.Point;
+        var low: Point = .{ @floatFromInt(canvas[0]), @floatFromInt(canvas[1]) };
+        var high: Point = @splat(0);
+        const stride = if (p.distortion == 0) @max(r.width, r.height) else 128;
         var y = r.y;
-        while (y < r.y + r.height) : (y += dy) {
+        while (y < r.y + r.height) : (y += stride) {
             var x = r.x;
-            while (x < r.x + r.width) : (x += dx) {
-                const pt = point(p, x, y) orelse continue;
-                low = @min(low, pt);
-                high = @max(high, pt);
+            while (x < r.x + r.width) : (x += stride) {
+                var a = p.centre;
+                var b = -p.centre;
+                for ([_]usize{ y, @min(y + stride, r.y + r.height) }) |j| {
+                    const v = std.math.clamp(p.size[1] - @as(f64, @floatFromInt(p.height - j)) * p.step[1], 0, p.size[1]);
+                    for ([_]usize{ x, @min(x + stride, r.x + r.width) }) |i| {
+                        const u = @min(p.size[0], @as(f64, @floatFromInt(i)) * p.step[0]);
+                        const q = @import("perspective.zig").map(&p.inverse, .{ u, v }) - p.centre;
+                        a = @min(a, q);
+                        b = @max(b, q);
+                    }
+                }
+                const near = @max(@as(Point, @splat(0)), @max(a, -b));
+                const far = @max(@abs(a), @abs(b));
+                for ([_]Point{ near, far }) |delta| {
+                    const radius = @min(1, @sqrt(@reduce(.Add, delta * delta)) * p.inv_radius);
+                    const factor: Point = @splat(1 + p.distortion * (1 - radius) * (1 - radius) * (1 + 2 * radius));
+                    low = @min(low, p.centre + a * factor);
+                    high = @max(high, p.centre + b * factor);
+                }
             }
         }
         return bounds(low, high, canvas);
