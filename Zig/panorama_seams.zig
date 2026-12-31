@@ -356,19 +356,22 @@ fn settle(arena: Allocator, grids: []const Field, x: []RGB, ties: []Tie, smooth:
     }
 }
 
+pub fn unchanged(allocator: Allocator, layers: []const Layer) ![]Light {
+    const lights = try allocator.alloc(Light, layers.len);
+    for (lights, layers) |*l, *layer| l.* = .{ .gain = try .over(allocator, layer), .fill = try .over(allocator, layer) };
+    return lights;
+}
+
 /// Light that still differs where photos overlap, such as haze, flare or a
 /// cloud that moved on, is spread over both photos instead of ending at the
 /// cut. Every photo gets the smoothest gains that agree with its neighbours.
 /// Then blown out places continue the light around them.
-pub fn even(keep: Allocator, arena: Allocator, layers: []Layer) ![]Light {
-    const lights = try keep.alloc(Light, layers.len);
-    for (lights, layers) |*l, *layer| l.* = .{ .gain = try .over(keep, layer), .fill = try .over(keep, layer) };
+pub fn even(arena: Allocator, layers: []Layer, lights: []Light) !void {
     try agree(arena, layers, lights, null);
     for (layers, lights, 0..) |*layer, *l, i| try fill(arena, layers, layer, i, &l.fill);
     for (layers, lights) |*layer, *l| for (layer.pixels, layer.cut, 0..) |*p, cut, k| {
         if (blown(cut)) p.* *= @exp(l.fill.at(number(layer.left + k % layer.width), number(layer.top + k / layer.width)) * cut);
     };
-    return lights;
 }
 
 /// Three photos of one place can contradict each other. Only the two that meet
@@ -507,7 +510,14 @@ fn distance(a: RGB, b: RGB) f32 {
 // Splits what two photos share along the cheapest cut. It prefers edges and
 // places where both look alike. A photo that is blown out there gives way.
 fn split(scratch: Allocator, a: *const Layer, b: *const Layer, mine: []u8, yours: []u8) !void {
-    const box = Shared.of(a, b) orelse return;
+    const all = Shared.of(a, b) orelse return;
+    // Earlier cuts may have left little or nothing for this one.
+    var box = Shared{ .left = all.right, .top = all.bottom, .right = 0, .bottom = 0 };
+    for (all.top..all.bottom) |y| for (all.left..all.right) |x| {
+        if (mine[a.at(x, y).?] == 0 or yours[b.at(x, y).?] == 0) continue;
+        box = .{ .left = @min(box.left, x), .top = @min(box.top, y), .right = @max(box.right, x + 1), .bottom = @max(box.bottom, y + 1) };
+    };
+    if (box.right == 0) return;
     // Room around the overlap ties the cut to where each photo stands alone.
     const gap = 5;
     const left = @as(isize, @intCast(box.left)) - gap;
@@ -695,6 +705,26 @@ pub fn owners(arena: Allocator, layers: []const Layer, canvas: Canvas, cancelled
     return labels;
 }
 
+/// For a first look. Every place comes from the photo whose middle is nearest.
+pub fn closest(arena: Allocator, layers: []const Layer, canvas: Canvas) ![]u8 {
+    const labels = try arena.alloc(u8, canvas.width * canvas.height);
+    @memset(labels, nobody);
+    const far = try arena.alloc(f32, labels.len);
+    @memset(far, std.math.inf(f32));
+    for (layers, 0..) |*layer, i| for (0..layer.height) |y| for (0..layer.width) |x| {
+        const cover = layer.cover[y * layer.width + x];
+        if (cover == 0) continue;
+        const across = float(x) / float(layer.width) - 0.5;
+        const down = float(y) / float(layer.height) - 0.5;
+        const at = (layer.top + y) * canvas.width + layer.left + x;
+        const way = across * across + down * down + @as(f32, if (cover == 2) 0 else 1);
+        if (way >= far[at]) continue;
+        far[at] = way;
+        labels[at] = @intCast(i);
+    };
+    return labels;
+}
+
 /// The largest rectangle that some photo covers everywhere: left, top, right, bottom.
 pub fn rectangle(arena: Allocator, labels: []const u8, width: usize) ![4]usize {
     const heights = try arena.alloc(usize, width + 1);
@@ -806,7 +836,8 @@ test "the last pass takes at least a third off the step at a cut" {
     const a = arena.allocator();
     // The only photo that knows how bright the sky is ends after 16 columns.
     var layers = [_]Layer{ try plain(a, 0, 0.4, 0), try plain(a, 104, 0.25, 1) };
-    const lights = try even(a, a, &layers);
+    const lights = try unchanged(a, &layers);
+    try even(a, &layers, lights);
     const canvas = Canvas{ .scale = 200, .left = 0, .top = 0, .width = 224, .height = 60 };
     const labels = try owners(a, &layers, canvas, null);
     var steps: [2][60]f32 = undefined;

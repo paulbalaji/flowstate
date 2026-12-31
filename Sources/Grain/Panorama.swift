@@ -2,10 +2,20 @@ import CoreGraphics
 import Foundation
 import GrainZig
 import ImageIO
+import os
 
 /// Overlapping RAW photos joined into one. Holds small copies of them, so the
 /// originals can go offline until the full-size merge reads them again.
 package final class Panorama: @unchecked Sendable {
+    /// How photos that fit together would look, from pictures the project already
+    /// has. No original is read for a panorama before its sketch says that the
+    /// result fits this Mac.
+    package struct Sketch: Sendable {
+        package let photos: [Photo]
+        /// Nil when those pictures can't tell. The originals may.
+        package let image: CGImage?
+    }
+
     package let photos: [Photo]
     let handle: OpaquePointer
     package private(set) var size = CGSize.zero
@@ -17,11 +27,15 @@ package final class Panorama: @unchecked Sendable {
 
     deinit { sg_panorama_release(handle) }
 
+    /// For checks. The drive is full after this many bytes of a panorama.
+    package static let room = OSAllocatedUnfairLock(initialState: Int.max)
+
     /// One photo per shot, the earliest first. Virtual copies and copies of the
-    /// file count once, and a RAW stands for the JPEG taken with it.
+    /// file count once, and a RAW stands for the JPEG taken with it. The order they
+    /// were chosen in never matters.
     package static func shots(_ selection: [Photo]) -> [Photo] {
         func shot(_ photo: Photo) -> PathKey { PathKey(photo.url.deletingPathExtension().path) }
-        func order(_ photo: Photo) -> String { photo.displayCapture + " " + (photo.exif?.subsecond ?? "") + " " + photo.name }
+        func order(_ photo: Photo) -> String { photo.displayCapture + " " + (photo.exif?.subsecond ?? "") + " " + photo.name + " " + photo.digest }
         var files = Set<String>()
         let originals = selection.filter { files.insert($0.digest).inserted }
         let raws = Set(originals.filter { $0.isRaw }.map(shot))
@@ -63,7 +77,9 @@ package final class Panorama: @unchecked Sendable {
         try Task.checkCancellation()
         switch Int(status) {
         case 0: break
-        case Int(SG_PANORAMA_ALONE): throw Failure("\(photos[photo].name) doesn’t overlap enough with the other photos.")
+        case Int(SG_PANORAMA_ALONE):
+            throw Failure(photos.count == 2 ? "\(photos[0].name) and \(photos[1].name) don’t overlap enough."
+                : "\(photos[photo].name) doesn’t overlap enough with its neighbours. Leave it out, or add a photo between them.")
         case Int(SG_PANORAMA_ROUND): throw Failure("These photos go too far around. Choose fewer photos.")
         case Int(SG_PANORAMA_LIGHT): throw Failure("The exposures of these photos are too far apart.")
         default: throw Failure("Could not join these photos.")
@@ -73,14 +89,39 @@ package final class Panorama: @unchecked Sendable {
         size = CGSize(width: pixels[0], height: pixels[1])
     }
 
-    /// Opening the result takes more memory than joining the photos.
-    static func tooLarge(_ size: CGSize, memory: UInt64) -> String? {
+    fileprivate func sketch(_ image: CGImage, at index: Int) throws {
+        let width = image.width, height = image.height, full = photos[index]
+        let scale = Double(max(full.width, full.height)) / Double(max(width, height))
+        // A camera's own picture can show less than its RAW.
+        guard abs(Double(min(full.width, full.height)) / Double(min(width, height)) / scale - 1) < 0.02,
+              let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: Imaging.rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw Failure("Could not draw \(full.name).") }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        guard let pixels = context.data,
+              sg_panorama_sketch(handle, index, pixels.assumingMemoryBound(to: UInt8.self), width, height,
+                                 Int((Double(width) * scale).rounded()), Int((Double(height) * scale).rounded()), Int32(full.edits.turns)) == 0 else {
+            throw Failure("Could not draw \(full.name).")
+        }
+    }
+
+    fileprivate func sketched(edge: Int) -> CGImage? {
+        var size = [0, 0]
+        guard sg_panorama_sketched(handle, edge, &size, nil),
+              let context = CGContext(data: nil, width: size[0], height: size[1], bitsPerComponent: 8, bytesPerRow: size[0] * 4,
+                                      space: Imaging.rgb, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let pixels = context.data, sg_panorama_sketched(handle, edge, &size, pixels.assumingMemoryBound(to: UInt8.self)) else { return nil }
+        return context.makeImage()
+    }
+
+    /// Opening the result takes more memory than joining the photos. A size from
+    /// small pictures can be off by `error`, so then only a clear case counts.
+    static func tooLarge(_ size: CGSize, memory: UInt64, error: Double = 0) -> String? {
         // Whole tiles of 256 pixels, at 6 bytes each
         let file = (size.width / 256).rounded(.up) * (size.height / 256).rounded(.up) * 393_216 + 1e6
         let largest = Double(PhotoBudget.limit(memory) / 6), pixels = size.width * size.height
         let room = min(320e6, Double(memory) * 0.75 / Imaging.bytesPerPixel)
-        guard file > largest || pixels > room || max(size.width, size.height) > 65535 else { return nil }
-        return "This panorama would have \(Int((pixels / 1e6).rounded()).formatted()) megapixels. This Mac can open about \(Int(min(room, largest / 6) / 1e6).formatted()). Choose fewer photos."
+        guard max(file / largest, pixels / room, max(size.width, size.height) / 65535) > 1 + error else { return nil }
+        return "This panorama would have about \(Int((pixels / 1e6).rounded()).formatted()) megapixels. This Mac can open about \(Int(min(room, largest / 6) / 1e6).formatted()). Choose fewer photos."
     }
 
     fileprivate func write(_ frame: EngineFrame, at index: Int, original: Data, to fd: Int32) throws {
@@ -90,12 +131,11 @@ package final class Panorama: @unchecked Sendable {
             if status == SG_PANORAMA_DISK { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
             guard status == 0 else { throw Failure("Could not merge \(photos[index].name).") }
         }
-        if index == 0 {
-            try check(original.withUnsafeBytes {
-                sg_panorama_begin(handle, $0.baseAddress?.assumingMemoryBound(to: UInt8.self), $0.count, frame.handle, fd)
-            })
+        try original.withUnsafeBytes {
+            let bytes = $0.bindMemory(to: UInt8.self)
+            if index == 0 { try check(sg_panorama_begin(handle, bytes.baseAddress, bytes.count, frame.handle, fd, Self.room.withLock { $0 })) }
+            try check(sg_panorama_merge(handle, index, bytes.baseAddress, bytes.count, frame.handle) { Task.isCancelled })
         }
-        try check(sg_panorama_merge(handle, index, frame.handle) { Task.isCancelled })
     }
 
     @concurrent package func picture(edge: Int) async throws -> CGImage {
@@ -107,22 +147,45 @@ package final class Panorama: @unchecked Sendable {
 }
 
 extension Imaging {
-    /// Finds how the photos fit together. Throws a sentence for the photographer when they don't.
-    @concurrent package nonisolated func panorama(_ shots: [Photo]) async throws -> Panorama {
+    /// A first look, before any original is read. Throws a sentence for the
+    /// photographer when these photos can't make a panorama on this Mac.
+    @concurrent package nonisolated func sketch(_ chosen: [Photo]) async throws -> Panorama.Sketch {
+        // A panorama that lies among its photos would only repeat them.
+        let joined = await withTaskGroup { group in
+            for photo in chosen { group.addTask { await Self.isPanorama(photo) ? photo : nil } }
+            return await group.reduce(into: [Photo.ID: Photo]()) { if let photo = $1 { $0[photo.id] = photo } }
+        }
+        let shots = chosen.filter { joined[$0.id] == nil }
+        if shots.count < 2, let photo = joined.values.first { throw Failure("\(photo.name) is already a panorama. Choose at least two single photos.") }
         if let reason = Panorama.refusal(shots) { throw Failure(reason) }
         let panorama = try Panorama(shots)
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            for (index, photo) in shots.enumerated() {
-                group.addTask { [self] in
-                    let frame = try await smallFrame(photo)
-                    let focal = try await PhotoBudget.reading(photo.url, .header) {
-                        let exif = Photo.properties(at: photo.url)?[kCGImagePropertyExifDictionary] as? [CFString: Any]
-                        return exif?[kCGImagePropertyExifFocalLenIn35mmFilm] as? Double ?? 0
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for (index, photo) in shots.enumerated() {
+                    group.addTask { [self] in
+                        let place = await PhotoBudget.start(.importing, bytes: 64_000_000, memory: memory)
+                        defer { place() }
+                        try Task.checkCancellation()
+                        guard let picture = await smallPicture(photo) else { throw Failure("No picture of \(photo.name).") }
+                        try panorama.sketch(picture, at: index)
                     }
-                    try Task.checkCancellation()
-                    try panorama.add(frame, at: index, focal: focal)
                 }
+                try await group.waitForAll()
             }
+            try panorama.solve()
+        } catch {
+            try Task.checkCancellation()
+            return Panorama.Sketch(photos: shots, image: nil)
+        }
+        if let reason = Panorama.tooLarge(panorama.size, memory: memory, error: 0.05) { throw Failure(reason) }
+        return Panorama.Sketch(photos: shots, image: panorama.sketched(edge: 2400))
+    }
+
+    /// Finds how the photos fit together. Throws a sentence for the photographer when they don't.
+    @concurrent package nonisolated func panorama(_ sketch: Panorama.Sketch) async throws -> Panorama {
+        let panorama = try Panorama(sketch.photos)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for index in sketch.photos.indices { group.addTask { [self] in try await add(index, to: panorama) } }
             try await group.waitForAll()
         }
         try panorama.solve()
@@ -177,12 +240,44 @@ extension Imaging {
         catch { throw Failure(location.panoramaFailure(error)) }
     }
 
-    // The reduction that Develop saved, or the original.
-    private nonisolated func smallFrame(_ photo: Photo) async throws -> EngineFrame {
-        if let stamp = try await EngineQueue.stamp(photo), let saved = engine.reductions.read(photo, stamp: stamp) { return saved }
-        return try await withPhoto(photo, .importing) {
+    // Offline photos may be, but then the merge can't start.
+    private static func isPanorama(_ photo: Photo) async -> Bool {
+        guard photo.format == "DNG" else { return false }
+        return (try? await PhotoBudget.reading(photo.url) {
+            let file = try FileHandle(forReadingFrom: photo.url)
+            defer { try? file.close() }
+            guard let start = try file.read(upToCount: 128 << 10) else { return false }
+            return start.withUnsafeBytes { sg_panorama_made($0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+        }) ?? false
+    }
+
+    // The picture that Add or Develop saved, without the photo's edits.
+    private nonisolated func smallPicture(_ photo: Photo) async -> CGImage? {
+        var photo = photo
+        photo.edits = photo.initialEdits
+        if let camera = file(Self.key(photo, "embedded")).flatMap({ Self.read($0, edge: 512) }) { return camera }
+        return await availableProxy(photo).flatMap { Self.read($0, edge: 512) }
+    }
+
+    // From the reduction that Develop saved, or the original. The photo keeps its
+    // place in the queue until only its small copy is left.
+    private nonisolated func add(_ index: Int, to panorama: Panorama) async throws {
+        let photo = panorama.photos[index]
+        let focal = try await PhotoBudget.reading(photo.url) {
+            let exif = Photo.properties(at: photo.url)?[kCGImagePropertyExifDictionary] as? [CFString: Any]
+            return exif?[kCGImagePropertyExifFocalLenIn35mmFilm] as? Double ?? 0
+        }
+        let saved = try await withPhoto(photo, .importing, bytesPerPixel: 8) {
+            guard let stamp = try await EngineQueue.stamp(photo), let frame = engine.reductions.read(photo, stamp: stamp) else { return false }
+            try panorama.add(frame, at: index, focal: focal)
+            return true
+        }
+        if saved { return }
+        try await withPhoto(photo, .importing) {
             try Task.checkCancellation()
-            return try EngineFrame(await Self.verifiedOriginal(photo)).reduced(edge: 1024)
+            let frame = try EngineFrame(await Self.verifiedOriginal(photo)).reduced(edge: 1024)
+            try Task.checkCancellation()
+            try panorama.add(frame, at: index, focal: focal)
         }
     }
 }

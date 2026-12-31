@@ -1,5 +1,5 @@
 //! A panorama as a linear DNG: one uncompressed picture in tiles, the shot data
-//! of the first photo and what Develop has to know about its camera.
+//! that all its photos share and what Develop has to know about their camera.
 const std = @import("std");
 const tiff = @import("dng_warp.zig");
 const develop = @import("raw_develop.zig");
@@ -19,6 +19,8 @@ const Camera = struct {
     phone: []const u8 = "",
     baseline: f64,
     headroom: f64,
+    /// Of the first photo. The file only names an ISO that all of them share.
+    iso: u32,
     /// Exposure that the profile of a Canon or Nikon adds.
     ev: f64 = 0,
     lift: bool = false,
@@ -34,6 +36,7 @@ const Camera = struct {
             .camera = @tagName(frame.model),
             .baseline = frame.baseline,
             .headroom = headroom,
+            .iso = frame.iso,
             .exposure_offset = frame.camera_profile.?.exposure_offset,
             .estimated_white = frame.estimated_white,
             .estimated_start = frame.estimated_start,
@@ -93,6 +96,7 @@ const Camera = struct {
         };
         p.exposure_offset = self.exposure_offset;
         frame.baseline = self.baseline;
+        frame.iso = self.iso;
         frame.headroom = self.headroom;
         inline for (.{ "estimated_white", "estimated_start", "estimated_profile", "lens_warning" }) |notice| {
             @field(frame, notice) = @field(self, notice);
@@ -193,6 +197,53 @@ const Directory = struct {
         }
     }
 
+    fn find(self: *const Directory, tag: u16) ?Row {
+        return for (self.rows.items) |row| {
+            if (row.tag == tag) break row;
+        } else null;
+    }
+
+    /// Keeps only those of `tags` that the other directory says the same about.
+    fn keep(self: *Directory, other: *const Directory, tags: []const u16) void {
+        var kept: usize = 0;
+        for (self.rows.items) |row| {
+            if (std.mem.findScalar(u16, tags, row.tag) != null) {
+                const same = other.find(row.tag) orelse continue;
+                if (same.kind != row.kind or !std.mem.eql(u8, same.bytes, row.bytes)) continue;
+            }
+            self.rows.items[kept] = row;
+            kept += 1;
+        }
+        self.rows.items.len = kept;
+    }
+
+    fn ratio(self: *const Directory, tag: u16, index: usize) ?f64 {
+        const row = self.find(tag) orelse return null;
+        if (row.kind != 5 or row.bytes.len < 8 * index + 8) return null;
+        const below = std.mem.readInt(u32, row.bytes[8 * index + 4 ..][0..4], .little);
+        if (below == 0) return null;
+        return @as(f64, @floatFromInt(std.mem.readInt(u32, row.bytes[8 * index ..][0..4], .little))) / @as(f64, @floatFromInt(below));
+    }
+
+    /// Latitude and longitude in degrees.
+    fn at(self: *const Directory) ?[2]f64 {
+        var out: [2]f64 = undefined;
+        for (&out, [_]u16{ 1, 3 }, "SW") |*v, tag, back| {
+            const side = self.find(tag) orelse return null;
+            v.* = 0;
+            for ([_]f64{ 1, 60, 3600 }, 0..) |part, i| v.* += (self.ratio(tag + 1, i) orelse return null) / part;
+            if (side.bytes.len > 0 and side.bytes[0] == back) v.* = -v.*;
+        }
+        return out;
+    }
+
+    /// Metres above the sea.
+    fn height(self: *const Directory) ?f64 {
+        const metres = self.ratio(6, 0) orelse return null;
+        const below = if (self.find(5)) |row| row.bytes.len > 0 and row.bytes[0] == 1 else false;
+        return if (below) -metres else metres;
+    }
+
     fn size(self: *const Directory) usize {
         var total = 6 + 12 * self.rows.items.len;
         for (self.rows.items) |row| if (row.bytes.len > 4) {
@@ -225,103 +276,158 @@ pub fn tiles(size: [2]usize) [2]usize {
     return .{ (size[0] + edge - 1) / edge, (size[1] + edge - 1) / edge };
 }
 
-/// Everything before the first tile. `gain` is what the first photo's values
-/// were multiplied by.
-pub fn header(arena: Allocator, original: []const u8, frame: *const Prepared, size: [2]usize, headroom: f64, gain: f64) ![]u8 {
-    const p = frame.camera_profile orelse return error.InvalidProfile;
-    const across, const down = tiles(size);
-    const count = across * down;
-    var root = Directory{ .arena = arena };
-    var exif = Directory{ .arena = arena };
-    var place = Directory{ .arena = arena };
-    const Shot = @import("capture.zig").Camera;
-    const shot = Shot.read(original) catch Shot{ .root = tiff.Ifd.root(original) catch .empty, .exif = .empty };
-    try root.copy(shot.root, &.{ 271, 315, 33432 });
-    // Some converters only keep the name that belongs to the colour.
-    if (shot.root.cameraName()) |camera| {
-        try root.text(272, camera);
-        try root.text(50708, camera);
-    } else |_| try root.text(50708, name);
+/// What the first photo says about itself, until another one says otherwise.
+const Shots = struct {
+    root: Directory,
+    exif: Directory,
+    place: Directory,
+
     // Everything about the exposure and the lens, but no maker notes: their
     // offsets and corrections belong to the original.
-    try exif.copy(shot.exif, &.{
-        33434, 33437, 34850, 34855, 34864, 34865, 34866, 34867, 36867, 36868, 36880, 36881, 36882, 37377, 37378, 37379, 37380, 37381,
-        37382, 37383, 37384, 37385, 37386, 37520, 37521, 37522, 41986, 41987, 41989, 41990, 42032, 42033, 42034, 42035, 42036, 42037,
-    });
-    if (shot.root.long(34853)) |offset| {
-        if (tiff.Ifd.init(shot.root.data, shot.root.order, offset)) |gps| {
-            var tags: [32]u16 = undefined;
-            for (&tags, 0..) |*tag, i| tag.* = @intCast(i);
-            try place.copy(gps, &tags);
-        } else |_| {}
-    } else |_| {}
-    try exif.add(36864, 7, 4, "0232");
+    const shared = [_]u16{
+        33434, 33437, 34850, 34855, 34864, 34865, 34866, 34867, 37377, 37378, 37379, 37380, 37381, 37382, 37383, 37384, 37385, 37386,
+        41986, 41987, 41989, 41990, 42032, 42033, 42034, 42035, 42036, 42037,
+    };
+    const time = [_]u16{ 36867, 36868, 36880, 36881, 36882, 37520, 37521, 37522 };
+    const credit = [_]u16{ 271, 315, 33432 };
+    // Version, position, height, time, datum and date. A direction or a speed
+    // belongs to one photo.
+    const position = [_]u16{ 0, 1, 2, 3, 4, 5, 6, 7, 18, 29 };
+    /// How far apart GPS may put photos taken from one place, in metres.
+    const near = 10;
 
-    try root.numbers(254, u32, &.{0});
-    try root.numbers(256, u32, &.{@intCast(size[0])});
-    try root.numbers(257, u32, &.{@intCast(size[1])});
-    try root.numbers(258, u16, &.{ 16, 16, 16 });
-    try root.numbers(259, u16, &.{1});
-    try root.numbers(262, u16, &.{34892});
-    try root.numbers(274, u16, &.{1});
-    try root.numbers(277, u16, &.{3});
-    try root.numbers(284, u16, &.{1});
-    try root.text(305, "flowstate");
-    try root.numbers(322, u32, &.{edge});
-    try root.numbers(323, u32, &.{edge});
-    const starts = try arena.alloc(u32, count);
-    const lengths = try arena.alloc(u32, count);
-    @memset(lengths, tile_bytes);
-    try root.add(324, 4, count, std.mem.sliceAsBytes(starts));
-    try root.add(325, 4, count, std.mem.sliceAsBytes(lengths));
-    const links = try arena.alloc(u32, 2);
-    try root.add(34665, 4, 1, std.mem.sliceAsBytes(links[0..1]));
-    if (place.rows.items.len > 0) try root.add(34853, 4, 1, std.mem.sliceAsBytes(links[1..2]));
+    fn of(arena: Allocator, original: []const u8) !Shots {
+        var self = Shots{ .root = .{ .arena = arena }, .exif = .{ .arena = arena }, .place = .{ .arena = arena } };
+        const shot = shotData(original);
+        try self.root.copy(shot.root, &credit);
+        try self.exif.copy(shot.exif, &(shared ++ time));
+        const offset = shot.root.long(34853) catch return self;
+        try self.place.copy(tiff.Ifd.init(shot.root.data, shot.root.order, offset) catch return self, &position);
+        return self;
+    }
 
-    try root.numbers(50706, u8, &.{ 1, 4, 0, 0 });
-    try root.numbers(50707, u8, &.{ 1, 1, 0, 0 });
-    try root.numbers(50717, u32, &.{ 65535, 65535, 65535 });
-    try root.ratios(50721, true, &p.matrix1.?);
-    if (p.matrix2) |m| {
-        try root.ratios(50722, true, &m);
-        try root.numbers(50778, u16, &.{p.illuminant1.?});
-        try root.numbers(50779, u16, &.{p.illuminant2.?});
+    /// Leaves out what this photo says differently.
+    pub fn agree(self: *Shots, original: []const u8) !void {
+        const other = try of(self.root.arena, original);
+        self.root.keep(&other.root, &credit);
+        self.exif.keep(&other.exif, &shared);
+        const here = self.place.at() orelse return self.place.rows.clearRetainingCapacity();
+        const there = other.place.at() orelse return self.place.rows.clearRetainingCapacity();
+        const metres = 111_320;
+        const across = @rem(here[1] - there[1] + 540, 360) - 180;
+        if (std.math.hypot(here[0] - there[0], across * @cos(std.math.degreesToRadians(here[0]))) * metres > near) return self.place.rows.clearRetainingCapacity();
+        const same = if (self.place.height()) |up| if (other.place.height()) |high| @abs(up - high) <= near else false else false;
+        if (!same) self.place.keep(&.{ .arena = self.place.arena }, &.{ 5, 6 });
     }
-    if (p.camera_calibration) |pair| {
-        try root.ratios(50723, true, &pair[0]);
-        if (p.matrix2 != null) try root.ratios(50724, true, &pair[1]);
-    }
-    if (p.forward1) |m| try root.ratios(50964, true, &m);
-    if (p.forward2) |m| try root.ratios(50965, true, &m);
-    try root.ratios(50728, false, &frame.neutral);
-    const file_exposure = measured.cameras.get(frame.model).matrices == null or frame.model == .cr2 or frame.model == .cr3;
-    try root.ratios(50730, true, &.{headroom + if (file_exposure) frame.baseline else 0});
-    if (frame.noise) |noise| {
-        const scaled = noise.scaled(@splat(gain), 1);
-        var pairs: [6]f64 = undefined;
-        for (0..3) |c| {
-            pairs[2 * c] = scaled.a[c];
-            pairs[2 * c + 1] = scaled.b[c];
-        }
-        try root.numbers(51041, f64, &pairs);
-    }
-    const json = try std.json.Stringify.valueAlloc(arena, Camera.of(frame, headroom), .{});
-    try root.numbers(50740, u8, try std.mem.concat(arena, u8, &.{ name ++ "\x00", json }));
+};
 
-    const second = 8 + root.size();
-    const third = second + exif.size();
-    const end = std.mem.alignForward(usize, if (place.rows.items.len > 0) third + place.size() else third, 4096);
-    links[0] = @intCast(second);
-    links[1] = @intCast(third);
-    for (starts, 0..) |*start, i| start.* = std.math.cast(u32, end + i * tile_bytes) orelse return error.TooLarge;
-    const bytes = try arena.alloc(u8, end);
-    @memset(bytes, 0);
-    @memcpy(bytes[0..8], "II*\x00\x08\x00\x00\x00");
-    root.write(bytes, 8);
-    exif.write(bytes, second);
-    if (place.rows.items.len > 0) place.write(bytes, third);
-    return bytes;
+fn shotData(original: []const u8) @import("capture.zig").Camera {
+    return @import("capture.zig").Camera.read(original) catch .{ .root = tiff.Ifd.root(original) catch .empty, .exif = .empty };
 }
+
+/// Everything before the first tile.
+pub const Header = struct {
+    root: Directory,
+    shots: Shots,
+    starts: []u32,
+    links: []u32,
+    /// Where the first tile begins.
+    size: usize,
+
+    /// `gain` is what the first photo's values were multiplied by.
+    pub fn init(arena: Allocator, original: []const u8, frame: *const Prepared, size: [2]usize, headroom: f64, gain: f64) !Header {
+        const p = frame.camera_profile orelse return error.InvalidProfile;
+        const across, const down = tiles(size);
+        const count = across * down;
+        var shots = try Shots.of(arena, original);
+        try shots.exif.add(36864, 7, 4, "0232");
+        var root = Directory{ .arena = arena };
+        // Some converters only keep the name that belongs to the colour.
+        if (shotData(original).root.cameraName()) |camera| {
+            try root.text(272, camera);
+            try root.text(50708, camera);
+        } else |_| try root.text(50708, name);
+        try root.numbers(254, u32, &.{0});
+        try root.numbers(256, u32, &.{@intCast(size[0])});
+        try root.numbers(257, u32, &.{@intCast(size[1])});
+        try root.numbers(258, u16, &.{ 16, 16, 16 });
+        try root.numbers(259, u16, &.{1});
+        try root.numbers(262, u16, &.{34892});
+        try root.numbers(274, u16, &.{1});
+        try root.numbers(277, u16, &.{3});
+        try root.numbers(284, u16, &.{1});
+        try root.text(305, "flowstate");
+        try root.numbers(322, u32, &.{edge});
+        try root.numbers(323, u32, &.{edge});
+        const starts = try arena.alloc(u32, count);
+        const lengths = try arena.alloc(u32, count);
+        @memset(lengths, tile_bytes);
+        try root.add(324, 4, count, std.mem.sliceAsBytes(starts));
+        try root.add(325, 4, count, std.mem.sliceAsBytes(lengths));
+        const links = try arena.alloc(u32, 2);
+        try root.add(34665, 4, 1, std.mem.sliceAsBytes(links[0..1]));
+
+        try root.numbers(50706, u8, &.{ 1, 4, 0, 0 });
+        try root.numbers(50707, u8, &.{ 1, 1, 0, 0 });
+        try root.numbers(50717, u32, &.{ 65535, 65535, 65535 });
+        try root.ratios(50721, true, &p.matrix1.?);
+        if (p.matrix2) |m| {
+            try root.ratios(50722, true, &m);
+            try root.numbers(50778, u16, &.{p.illuminant1.?});
+            try root.numbers(50779, u16, &.{p.illuminant2.?});
+        }
+        if (p.camera_calibration) |pair| {
+            try root.ratios(50723, true, &pair[0]);
+            if (p.matrix2 != null) try root.ratios(50724, true, &pair[1]);
+        }
+        if (p.forward1) |m| try root.ratios(50964, true, &m);
+        if (p.forward2) |m| try root.ratios(50965, true, &m);
+        try root.ratios(50728, false, &frame.neutral);
+        const file_exposure = measured.cameras.get(frame.model).matrices == null or frame.model == .cr2 or frame.model == .cr3;
+        try root.ratios(50730, true, &.{headroom + if (file_exposure) frame.baseline else 0});
+        if (frame.noise) |noise| {
+            const scaled = noise.scaled(@splat(gain), 1);
+            var pairs: [6]f64 = undefined;
+            for (0..3) |c| {
+                pairs[2 * c] = scaled.a[c];
+                pairs[2 * c + 1] = scaled.b[c];
+            }
+            try root.numbers(51041, f64, &pairs);
+        }
+        const json = try std.json.Stringify.valueAlloc(arena, Camera.of(frame, headroom), .{});
+        try root.numbers(50740, u8, try std.mem.concat(arena, u8, &.{ name ++ "\x00", json }));
+
+        var self = Header{ .root = root, .shots = shots, .starts = starts, .links = links, .size = 0 };
+        self.size = std.mem.alignForward(usize, self.end(), 4096);
+        for (starts, 0..) |*start, i| start.* = std.math.cast(u32, self.size + i * tile_bytes) orelse return error.TooLarge;
+        return self;
+    }
+
+    // One more row for the link to a place.
+    fn end(self: *const Header) usize {
+        return 8 + self.root.size() + self.shots.root.size() + 12 + self.shots.exif.size() + self.shots.place.size();
+    }
+
+    pub fn write(self: *Header) ![]u8 {
+        const arena = self.root.arena;
+        var root = Directory{ .arena = arena };
+        try root.rows.appendSlice(arena, self.root.rows.items);
+        try root.rows.appendSlice(arena, self.shots.root.rows.items);
+        const place = &self.shots.place;
+        if (place.rows.items.len > 0) try root.add(34853, 4, 1, std.mem.sliceAsBytes(self.links[1..2]));
+        const second = 8 + root.size();
+        const third = second + self.shots.exif.size();
+        self.links[0] = @intCast(second);
+        self.links[1] = @intCast(third);
+        const bytes = try arena.alloc(u8, self.size);
+        @memset(bytes, 0);
+        @memcpy(bytes[0..8], "II*\x00\x08\x00\x00\x00");
+        root.write(bytes, 8);
+        self.shots.exif.write(bytes, second);
+        if (place.rows.items.len > 0) place.write(bytes, third);
+        return bytes;
+    }
+};
 
 // One tile of colours that stay below sensor white.
 fn testFrame(pixels: *[edge * edge][3]u16, body: measured.Body) Prepared {
@@ -380,7 +486,8 @@ test "a panorama develops like the photos of every camera it was made from" {
         defer arena.deinit();
         var frame = testFrame(pixels, body);
         try t.expectEqual(0, develop.sg_raw_profile_linear(&frame, 1, pictures.ptr, 3 * edge * edge, &settings));
-        const start = try header(arena.allocator(), "", &frame, .{ edge, edge }, 1, 0.5);
+        var head = try Header.init(arena.allocator(), "", &frame, .{ edge, edge }, 1, 0.5);
+        const start = try head.write();
         for (pixels) |*pixel| for (pixel) |*code| {
             code.* /= 2;
         };
@@ -404,48 +511,82 @@ test "a panorama develops like the photos of every camera it was made from" {
     }
 }
 
-test "a panorama keeps the shot data of its first photo in either byte order" {
-    const t = std.testing;
-    inline for (.{ std.lang.Endian.little, std.lang.Endian.big }) |order| {
-        var original: [512]u8 = @splat(0);
-        @memcpy(original[0..2], if (order == .little) "II" else "MM");
-        std.mem.writeInt(u16, original[2..4], 42, order);
-        std.mem.writeInt(u32, original[4..8], 8, order);
-        std.mem.writeInt(u16, original[8..10], 3, order);
-        tiff.field(&original, 10, order, 272, 2, 9, 200);
-        tiff.field(&original, 22, order, 34665, 4, 1, 60);
-        tiff.field(&original, 34, order, 34853, 4, 1, 120);
-        @memcpy(original[200..209], "ILCE-7M4\x00");
-        std.mem.writeInt(u16, original[60..62], 3, order);
-        tiff.field(&original, 62, order, 33434, 5, 1, 220);
-        tiff.field(&original, 74, order, 34855, 3, 1, if (order == .little) 640 else 640 << 16);
-        tiff.field(&original, 86, order, 36867, 2, 20, 240);
-        std.mem.writeInt(u32, original[220..224], 1, order);
-        std.mem.writeInt(u32, original[224..228], 250, order);
-        @memcpy(original[240..260], "2026:12:31 08:09:10\x00");
-        std.mem.writeInt(u16, original[120..122], 1, order);
-        tiff.field(&original, 122, order, 2, 5, 3, 300);
-        for (0..6) |i| std.mem.writeInt(u32, original[300 + 4 * i ..][0..4], @intCast(i + 1), order);
+// What a camera writes about a photo, without the photo.
+fn testShot(order: std.lang.Endian, shutter: u32, second: u8, north: u32, up: u32) [600]u8 {
+    var out: [600]u8 = @splat(0);
+    @memcpy(out[0..2], if (order == .little) "II" else "MM");
+    std.mem.writeInt(u16, out[2..4], 42, order);
+    std.mem.writeInt(u32, out[4..8], 8, order);
+    std.mem.writeInt(u16, out[8..10], 3, order);
+    tiff.field(&out, 10, order, 272, 2, 9, 200);
+    tiff.field(&out, 22, order, 34665, 4, 1, 60);
+    tiff.field(&out, 34, order, 34853, 4, 1, 120);
+    @memcpy(out[200..209], "ILCE-7M4\x00");
+    std.mem.writeInt(u16, out[60..62], 3, order);
+    tiff.field(&out, 62, order, 33434, 5, 1, 220);
+    tiff.field(&out, 74, order, 34855, 3, 1, @as(u32, 640) << (if (order == .little) 0 else 16));
+    tiff.field(&out, 86, order, 36867, 2, 20, 240);
+    @memcpy(out[240..260], "2026:12:31 08:09:10\x00");
+    out[258] = '0' + second;
+    std.mem.writeInt(u16, out[120..122], 6, order);
+    tiff.field(&out, 122, order, 1, 2, 2, @as(u32, 'N') << (if (order == .little) 0 else 24));
+    tiff.field(&out, 134, order, 2, 5, 3, 300);
+    tiff.field(&out, 146, order, 3, 2, 2, @as(u32, 'W') << (if (order == .little) 0 else 24));
+    tiff.field(&out, 158, order, 4, 5, 3, 324);
+    tiff.field(&out, 170, order, 6, 5, 1, 348);
+    tiff.field(&out, 182, order, 17, 5, 1, 348);
+    for ([_][2]u32{ .{ 1, shutter }, .{ 51, 1 }, .{ 30, 1 }, .{ north, 100 }, .{ 0, 1 }, .{ 7, 1 }, .{ 0, 1 }, .{ up, 1 } }, [_]usize{ 220, 300, 308, 316, 324, 332, 340, 348 }) |ratio, at| {
+        for (ratio, 0..) |v, i| std.mem.writeInt(u32, out[at + 4 * i ..][0..4], v, order);
+    }
+    return out;
+}
 
-        const pixels = try t.allocator.create([edge * edge][3]u16);
-        defer t.allocator.destroy(pixels);
-        const frame = testFrame(pixels, .a7iv);
+test "a panorama says what all its photos say, and when the first was taken" {
+    const t = std.testing;
+    const pixels = try t.allocator.create([edge * edge][3]u16);
+    defer t.allocator.destroy(pixels);
+    var frame = testFrame(pixels, .a7iv);
+    frame.iso = 640;
+    inline for (.{ std.lang.Endian.little, std.lang.Endian.big }) |order| {
         var arena = std.heap.ArenaAllocator.init(t.allocator);
         defer arena.deinit();
-        const start = try header(arena.allocator(), &original, &frame, .{ 600, 300 }, 0, 1);
-        const root = try tiff.Ifd.root(start);
-        // A checked camera's name must not send the file to that camera's reader.
-        try t.expectEqualStrings("ILCE-7M4", try root.cameraName());
-        const exif = try root.exif();
-        try t.expectEqualStrings("2026:12:31 08:09:10", (try exif.values(36867, 2))[0..19]);
-        try t.expectEqual(640, try tiff.sensitivity(root));
-        const time = try exif.values(33434, 5);
-        try t.expectEqual([2]u32{ 1, 250 }, [2]u32{ tiff.word(time, .little), tiff.word(time[4..], .little) });
-        const gps = try tiff.Ifd.init(start, .little, try root.long(34853));
-        const latitude = try gps.values(2, 5);
-        for (0..6) |i| try t.expectEqual(i + 1, tiff.word(latitude[4 * i ..], .little));
-        const places = try root.values(324, 4);
-        try t.expectEqual(6, places.len / 4);
-        for (0..6) |i| try t.expectEqual(start.len + i * tile_bytes, tiff.word(places[4 * i ..], .little));
+        const first = testShot(order, 250, 0, 1000, 20);
+        // 3 m further north, then 60 m. A height that is off, then a shutter speed.
+        for ([_][600]u8{ testShot(order, 250, 4, 1010, 25), testShot(order, 250, 4, 1200, 20), testShot(order, 250, 4, 1000, 90), testShot(order, 125, 4, 1000, 20) }, 0..) |second, case| {
+            var head = try Header.init(arena.allocator(), &first, &frame, .{ 600, 300 }, 0, 1);
+            for ([_][]const u8{ &first, &second }) |photo| try head.shots.agree(photo);
+            const start = try head.write();
+            const root = try tiff.Ifd.root(start);
+            // A checked camera's name must not send the file to that camera's reader.
+            try t.expectEqualStrings("ILCE-7M4", try root.cameraName());
+            const exif = try root.exif();
+            try t.expectEqualStrings("2026:12:31 08:09:10", (try exif.values(36867, 2))[0..19]);
+            try t.expectEqual(640, try tiff.sensitivity(root));
+            if (case == 3) try t.expect(exif.find(33434) == null) else {
+                const time = try exif.values(33434, 5);
+                try t.expectEqual([2]u32{ 1, 250 }, [2]u32{ tiff.word(time, .little), tiff.word(time[4..], .little) });
+            }
+            if (case == 1) try t.expect(root.find(34853) == null) else {
+                const gps = try tiff.Ifd.init(start, .little, try root.long(34853));
+                try t.expectEqual(1000, tiff.word((try gps.values(2, 5))[16..], .little));
+                try t.expectEqual(case == 2, gps.find(6) == null);
+                try t.expect(gps.find(17) == null);
+            }
+            const places = try root.values(324, 4);
+            try t.expectEqual(6, places.len / 4);
+            for (0..6) |i| try t.expectEqual(start.len + i * tile_bytes, tiff.word(places[4 * i ..], .little));
+        }
+        // Photos of different sensitivities still develop like the first.
+        var other = testShot(order, 250, 4, 1000, 20);
+        tiff.field(&other, 74, order, 34855, 3, 1, @as(u32, 100) << (if (order == .little) 0 else 16));
+        var head = try Header.init(arena.allocator(), &first, &frame, .{ edge, edge }, 0, 1);
+        try head.shots.agree(&other);
+        const data = try std.mem.concat(arena.allocator(), u8, &.{ try head.write(), std.mem.sliceAsBytes(pixels) });
+        try t.expectError(error.MissingTag, tiff.sensitivity(try tiff.Ifd.root(data)));
+        var joined: ?*Prepared = null;
+        var size: [2]usize = undefined;
+        try t.expectEqual(0, develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &joined, &size[0], &size[1]));
+        defer develop.sg_raw_release(joined);
+        try t.expectEqual(640, joined.?.iso);
     }
 }

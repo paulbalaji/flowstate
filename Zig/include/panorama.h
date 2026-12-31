@@ -22,6 +22,8 @@ enum {
     SG_PANORAMA_PROCESSED = 9, // Linear ProRAW
 };
 
+// Whether a file is a panorama from flowstate. Its first 128 KB are enough.
+bool sg_panorama_made(const uint8_t *start, size_t length);
 // 2 to 32 photos of one camera.
 sg_panorama *sg_panorama_create(size_t count);
 void sg_panorama_release(sg_panorama *panorama);
@@ -32,16 +34,25 @@ void sg_panorama_release(sg_panorama *panorama);
 // photographer gave the photo, to know which way is up.
 int32_t sg_panorama_add(sg_panorama *panorama, size_t photo, const sg_raw_frame *frame,
                         size_t width, size_t height, double exposure, double focal, int32_t turns);
+// Instead of a frame, for a first look: an upright sRGB picture of 4 bytes per
+// pixel. `width` and `height` describe the original. A sketch can't be merged.
+int32_t sg_panorama_sketch(sg_panorama *panorama, size_t photo, const uint8_t *rgba, size_t w, size_t h,
+                           size_t width, size_t height, int32_t turns);
+// Its size without `rgba`, then the picture itself.
+bool sg_panorama_sketched(const sg_panorama *panorama, size_t edge, size_t size[2], uint8_t *rgba);
 // Once all photos are in. Names the photo that doesn't fit.
 int32_t sg_panorama_solve(sg_panorama *panorama, bool (*cancelled)(void), size_t *photo);
 // Full size of the result, after a successful solve.
 void sg_panorama_size(const sg_panorama *panorama, size_t size[2]);
 // Starts a linear DNG in an empty file that is open for reading and writing.
-// `original` is the file and `frame` the full-size frame of the first photo.
+// `original` is the file and `frame` the full-size frame of the first photo. For
+// checks, the drive is full after `room` bytes.
 int32_t sg_panorama_begin(sg_panorama *panorama, const uint8_t *original, size_t length,
-                          const sg_raw_frame *frame, int fd);
-// Then once for each photo, at full size and in any order.
-int32_t sg_panorama_merge(sg_panorama *panorama, size_t photo, const sg_raw_frame *frame, bool (*cancelled)(void));
+                          const sg_raw_frame *frame, int fd, size_t room);
+// Then once for each photo and its file, at full size and in any order. The file
+// can be opened after the last one.
+int32_t sg_panorama_merge(sg_panorama *panorama, size_t photo, const uint8_t *original, size_t length,
+                          const sg_raw_frame *frame, bool (*cancelled)(void));
 // A small frame of the whole result for the normal profile and Develop path.
 sg_raw_frame *sg_panorama_preview(const sg_panorama *panorama, size_t edge, size_t size[2]);
 

@@ -72,7 +72,7 @@ pub const Camera = struct { focal: f64, bend: f64 = 0, turn: Matrix = perspectiv
 pub const most_bend = 0.1;
 pub const Result = union(enum) {
     cameras: []Camera,
-    /// This photo shares too little with the others.
+    /// This photo shares too little with its neighbours.
     alone: usize,
 };
 
@@ -80,8 +80,10 @@ const Match = struct { a: u32, b: u32, distance: u32 };
 const Pair = struct {
     a: usize,
     b: usize,
+    /// Every place that looks the same in both.
+    all: []const Match = &.{},
     /// Only the matches that agree with `map`.
-    matches: []Match = &.{},
+    matches: []const Match = &.{},
     /// From the centre of `a` to the centre of `b`.
     map: Matrix = perspective.identity,
     confidence: f64 = 0,
@@ -181,15 +183,11 @@ pub fn cholesky(a: []f64, b: []f64) bool {
 }
 
 fn separation(a: *const sift.Descriptor, b: *const sift.Descriptor) u32 {
-    var sum: @Vector(4, u32) = @splat(0);
-    for (0..8) |i| {
-        const u: @Vector(16, u8) = a[i * 16 ..][0..16].*;
-        const v: @Vector(16, u8) = b[i * 16 ..][0..16].*;
-        const d: @Vector(16, u16) = @max(u, v) - @min(u, v);
-        const square: [4]@Vector(4, u16) = @bitCast(d * d);
-        for (square) |s| sum += s;
-    }
-    return @reduce(.Add, sum);
+    const u: @Vector(128, u8) = a.*;
+    const v: @Vector(128, u8) = b.*;
+    // Wide enough for every sum. Without checks this becomes one dot product per 16 bytes.
+    const d: @Vector(128, u32) = @max(u, v) -% @min(u, v);
+    return @reduce(.Add, d *% d);
 }
 
 const Nearest = struct {
@@ -207,7 +205,7 @@ const Nearest = struct {
 
     // The distances are squared. The best has to be 35% nearer.
     fn clear(self: Nearest) bool {
-        return number(self.best) < 0.65 * 0.65 * number(self.second);
+        return self.second < std.math.maxInt(u32) and number(self.best) < 0.65 * 0.65 * number(self.second);
     }
 };
 
@@ -276,7 +274,8 @@ fn fit(points: []const Points) ?Matrix {
     return m;
 }
 
-fn agree(arena: Allocator, photos: []const Photo, pair: *Pair, all: []const Match) !void {
+fn agree(arena: Allocator, photos: []const Photo, pair: *Pair) !void {
+    const all = pair.all;
     if (all.len < 6) return;
     const points = try arena.alloc(Points, all.len);
     for (points, all) |*p, m| p.* = positions(photos, pair, m);
@@ -328,28 +327,31 @@ fn agree(arena: Allocator, photos: []const Photo, pair: *Pair, all: []const Matc
     if (perspective.inverse(map) == null) return;
     pair.map = map;
     // Brown and Lowe, Automatic Panoramic Image Stitching using Invariant Features.
-    pair.confidence = number(pair.matches.len) / (8 + 0.3 * number(all.len));
+    pair.confidence = trust(pair.matches.len, all.len);
 }
+
+fn trust(right: usize, all: usize) f64 {
+    return number(right) / (8 + 0.3 * number(all));
+}
+
+/// From here on two photos do show the same place.
+const sure = 0.7;
 
 const Compare = struct {
     photos: []const Photo,
     pairs: []Pair,
     arenas: []std.heap.ArenaAllocator,
     failed: *std.atomic.Value(bool),
-    cancelled: ?*const fn () callconv(.c) bool,
 
     fn run(self: @This(), first: usize, end: usize) void {
-        for (first..end) |i| {
-            if (self.cancelled) |f| if (f()) return;
-            self.one(i) catch self.failed.store(true, .monotonic);
-        }
+        for (first..end) |i| self.one(i) catch self.failed.store(true, .monotonic);
     }
 
     fn one(self: @This(), i: usize) !void {
         const arena = self.arenas[i].allocator();
         const pair = &self.pairs[i];
-        const all = try compare(arena, self.photos[pair.a].features, self.photos[pair.b].features);
-        try agree(arena, self.photos, pair, all);
+        pair.all = try compare(arena, self.photos[pair.a].features, self.photos[pair.b].features);
+        try agree(arena, self.photos, pair);
     }
 };
 
@@ -382,8 +384,16 @@ const Bundle = struct {
     photos: []const Photo,
     pairs: []const Pair,
     cameras: []Camera,
+    /// The photos in the panorama so far, and each one's place in this list.
+    members: []const usize,
+    slots: []const usize,
+    /// One for each pair.
+    blocks: []Block,
     /// Looks for the bend of the lens too.
     bends: bool = false,
+
+    /// What one pair adds to the equations: two cameras and the bend.
+    const Block = struct { normal: [9][9]f64, right: [9]f64, cost: f64 };
 
     const Terms = struct { gap: Vec, a: [4]Vec, b: [4]Vec, bend: Vec };
 
@@ -426,19 +436,44 @@ const Bundle = struct {
 
     fn tie(self: *const Bundle) f64 {
         var sum: f64 = 0;
-        for (0..self.cameras.len) |i| sum += self.zoom(i);
-        return sum / number(self.cameras.len);
+        for (self.members) |i| sum += self.zoom(i);
+        return sum / number(self.members.len);
     }
 
     fn energy(self: *const Bundle) f64 {
+        strips(self, self.pairs.len, @min(48, self.pairs.len), costs);
         var sum: f64 = 0;
-        for (self.pairs) |*pair| for (pair.matches) |m| {
-            const gap = self.terms(pair, m).gap;
-            sum += weigh(dot(gap, gap)).cost;
-        };
+        for (self.blocks[0..self.pairs.len]) |block| sum += block.cost;
         const mean = self.tie();
-        for (0..self.cameras.len) |i| sum += (self.zoom(i) - mean) * (self.zoom(i) - mean) * hold;
-        return sum + self.cameras[0].bend * self.cameras[0].bend * straighten;
+        for (self.members) |i| sum += (self.zoom(i) - mean) * (self.zoom(i) - mean) * hold;
+        const bend = self.cameras[self.members[0]].bend;
+        return sum + bend * bend * straighten;
+    }
+
+    fn costs(self: *const Bundle, first: usize, end: usize) void {
+        for (self.pairs[first..end], self.blocks[first..end]) |*pair, *block| {
+            block.cost = 0;
+            for (pair.matches) |m| {
+                const gap = self.terms(pair, m).gap;
+                block.cost += weigh(dot(gap, gap)).cost;
+            }
+        }
+    }
+
+    fn equations(self: *const Bundle, first: usize, end: usize) void {
+        for (self.pairs[first..end], self.blocks[first..end]) |*pair, *block| {
+            block.normal = @splat(@splat(0));
+            block.right = @splat(0);
+            for (pair.matches) |m| {
+                const t = self.terms(pair, m);
+                const weight = weigh(dot(t.gap, t.gap)).weight;
+                const columns = t.a ++ t.b ++ .{t.bend};
+                for (columns, 0..) |ci, i| {
+                    block.right[i] -= weight * dot(ci, t.gap);
+                    for (columns, 0..) |cj, j| block.normal[i][j] += weight * dot(ci, cj);
+                }
+            }
+        }
     }
 
     // One lens took all photos, and the file knows about a zoom between them.
@@ -454,7 +489,7 @@ const Bundle = struct {
     }
 
     fn refine(self: *Bundle, arena: Allocator) !f64 {
-        const last = self.cameras.len * 4;
+        const last = self.members.len * 4;
         const n = last + @intFromBool(self.bends);
         const normal = try arena.alloc(f64, n * n);
         const right = try arena.alloc(f64, n);
@@ -466,31 +501,27 @@ const Bundle = struct {
         for (0..60) |_| {
             @memset(normal, 0);
             @memset(right, 0);
-            for (self.pairs) |*pair| for (pair.matches) |m| {
-                const t = self.terms(pair, m);
-                const weight = weigh(dot(t.gap, t.gap)).weight;
-                const columns = t.a ++ t.b;
-                for (columns, 0..) |ci, i| {
-                    const row = (if (i < 4) pair.a else pair.b) * 4 + i % 4;
-                    right[row] -= weight * dot(ci, t.gap);
-                    for (columns, 0..) |cj, j| normal[row * n + (if (j < 4) pair.a else pair.b) * 4 + j % 4] += weight * dot(ci, cj);
-                    if (self.bends) {
-                        normal[row * n + last] += weight * dot(ci, t.bend);
-                        normal[last * n + row] += weight * dot(ci, t.bend);
-                    }
+            strips(@as(*const Bundle, self), self.pairs.len, @min(48, self.pairs.len), equations);
+            for (self.pairs, self.blocks[0..self.pairs.len]) |pair, *block| {
+                var at: [9]usize = undefined;
+                for (0..4) |i| {
+                    at[i] = self.slots[pair.a] * 4 + i;
+                    at[i + 4] = self.slots[pair.b] * 4 + i;
                 }
-                if (self.bends) {
-                    right[last] -= weight * dot(t.bend, t.gap);
-                    normal[last * n + last] += weight * dot(t.bend, t.bend);
+                at[8] = last;
+                const count: usize = if (self.bends) 9 else 8;
+                for (at[0..count], 0..) |row, i| {
+                    right[row] += block.right[i];
+                    for (at[0..count], 0..) |column_, j| normal[row * n + column_] += block.normal[i][j];
                 }
-            };
+            }
             const mean = self.tie();
-            for (0..self.cameras.len) |i| {
-                right[i * 4] -= hold * (self.zoom(i) - mean);
-                for (0..self.cameras.len) |j| normal[i * 4 * n + j * 4] += hold * (@as(f64, if (i == j) 1 else 0) - 1 / number(self.cameras.len));
+            for (self.members, 0..) |photo, i| {
+                right[i * 4] -= hold * (self.zoom(photo) - mean);
+                for (0..self.members.len) |j| normal[i * 4 * n + j * 4] += hold * (@as(f64, if (i == j) 1 else 0) - 1 / number(self.members.len));
             }
             if (self.bends) {
-                right[last] -= straighten * self.cameras[0].bend;
+                right[last] -= straighten * self.cameras[self.members[0]].bend;
                 normal[last * n + last] += straighten;
             }
             @memcpy(before, self.cameras);
@@ -499,7 +530,9 @@ const Bundle = struct {
                 @memcpy(step, right);
                 for (0..n) |i| trial[i * n + i] += damping * (normal[i * n + i] + 1e-6);
                 if (!cholesky(trial, step)) continue;
-                for (self.cameras, before, 0..) |*c, old, i| {
+                for (self.members, 0..) |photo, i| {
+                    const c = &self.cameras[photo];
+                    const old = before[photo];
                     c.focal = old.focal * @exp(std.math.clamp(step[i * 4], -0.5, 0.5));
                     if (self.bends) c.bend = std.math.clamp(old.bend + step[last], -most_bend, most_bend);
                     c.turn = product(rotation(step[i * 4 + 1 ..][0..3].*), old.turn);
@@ -533,7 +566,97 @@ const Tree = struct {
 
 const worth = 0.9;
 
-/// Turns every camera about the panorama's own centre photo. The arena keeps the result.
+/// Where a photo points that shares only a few places with each of several
+/// others. One turn has to explain them all.
+const Guess = struct {
+    turn: Matrix = perspective.identity,
+    confidence: f64 = 0,
+
+    const Place = struct { pair: usize, match: Match, own: Vec, world: Vec };
+    /// How far a place may be off, in pixels.
+    const near = 4;
+    /// More only cost time. The clearest ones come first.
+    const enough = 500;
+
+    fn find(arena: Allocator, photos: []const Photo, cameras: []const Camera, members: []const usize, all: []const Pair, index: usize) !Guess {
+        const camera = Camera{ .focal = cameras[index].focal, .bend = cameras[index].bend };
+        var list: std.ArrayList(Place) = .empty;
+        for (all, 0..) |pair, k| {
+            const other = if (pair.a == index) pair.b else if (pair.b == index) pair.a else continue;
+            if (std.mem.findScalar(usize, members, other) == null) continue;
+            for (pair.all) |m| {
+                const p = photos[index].features.points[if (pair.a == index) m.a else m.b];
+                const q = photos[other].features.points[if (pair.a == index) m.b else m.a];
+                try list.append(arena, .{ .pair = k, .match = m, .own = photos[index].ray(p.x, p.y, camera), .world = times(cameras[other].turn, photos[other].ray(q.x, q.y, cameras[other])) });
+            }
+        }
+        std.mem.sort(Place, list.items, {}, struct {
+            fn clearer(_: void, a: Place, b: Place) bool {
+                return a.match.distance < b.match.distance;
+            }
+        }.clearer);
+        const places = list.items[0..@min(enough, list.items.len)];
+        const limit = near / camera.focal;
+        var most: usize = 0;
+        var self = Guess{};
+        for (places, 0..) |p, i| for (places[0..i]) |q| {
+            const apart = length(p.own - q.own);
+            if (apart < 0.05 or @abs(apart - length(p.world - q.world)) > limit) continue;
+            const turn = product(frame(p.world, q.world), transpose(frame(p.own, q.own)));
+            const right = count(places, turn, limit);
+            if (right > most) {
+                most = right;
+                self.turn = turn;
+            }
+        };
+        for (0..3) |_| {
+            var sum: Matrix = @splat(0);
+            for (places) |p| {
+                if (length(times(self.turn, p.own) - p.world) > limit) continue;
+                for (0..3) |i| for (0..3) |j| {
+                    sum[i * 3 + j] += @as([3]f64, p.world)[i] * @as([3]f64, p.own)[j];
+                };
+            }
+            self.turn = nearest(sum) orelse return .{};
+        }
+        // Only what the photos would share can tell whether this is right.
+        var right: usize = 0;
+        var shared: usize = 0;
+        for (places, 0..) |p, i| {
+            const other = if (all[p.pair].a == index) all[p.pair].b else all[p.pair].a;
+            const seen = times(transpose(cameras[other].turn), times(self.turn, p.own));
+            const half = Vec{ number(photos[other].width), number(photos[other].height), 0 } * @as(Vec, @splat(0.5));
+            if (seen[2] <= 0 or @abs(seen[0] / seen[2]) * cameras[other].focal > half[0] or @abs(seen[1] / seen[2]) * cameras[other].focal > half[1]) continue;
+            // The same place in a third photo is no more evidence.
+            for (places[0..i]) |q| {
+                if (length(q.own - p.own) < limit) break;
+            } else {
+                shared += 1;
+                right += @intFromBool(length(times(self.turn, p.own) - p.world) <= limit);
+            }
+        }
+        self.confidence = trust(right, shared);
+        return self;
+    }
+
+    // Two directions as three axes.
+    fn frame(a: Vec, b: Vec) Matrix {
+        const side = unit(cross(a, b));
+        return transpose(rows(a, side, cross(a, side)));
+    }
+
+    fn count(places: []const Place, turn: Matrix, limit: f64) usize {
+        var sum: usize = 0;
+        for (places) |p| {
+            const gap = times(turn, p.own) - p.world;
+            sum += @intFromBool(dot(gap, gap) <= limit * limit);
+        }
+        return sum;
+    }
+};
+
+/// Turns every camera about the panorama's own centre photo. The arena keeps the
+/// result. It depends on the order of the photos, so sort them by what they show.
 pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () callconv(.c) bool) !Result {
     const n = photos.len;
     if (n < 2) return error.Invalid;
@@ -551,16 +674,22 @@ pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () c
     for (arenas) |*a| a.* = .init(std.heap.page_allocator);
     defer for (arenas) |*a| a.deinit();
     var failed = std.atomic.Value(bool).init(false);
-    strips(Compare{ .photos = photos, .pairs = all, .arenas = arenas, .failed = &failed, .cancelled = cancelled }, all.len, all.len, Compare.run);
-    if (failed.load(.monotonic)) return error.OutOfMemory;
-    if (cancelled) |f| if (f()) return error.Cancelled;
+    // Only this thread knows whether the task was cancelled.
+    var first: usize = 0;
+    while (first < all.len) {
+        const end = @min(first + 48, all.len);
+        strips(Compare{ .photos = photos, .pairs = all[first..end], .arenas = arenas[first..end], .failed = &failed }, end - first, end - first, Compare.run);
+        if (failed.load(.monotonic)) return error.OutOfMemory;
+        if (cancelled) |f| if (f()) return error.Cancelled;
+        first = end;
+    }
 
-    // Everything has to hang together through pairs that agree well.
-    var pairs: std.ArrayList(Pair) = .empty;
+    // Start with the most photos that hang together through pairs that agree well.
     const groups = Tree{ .parent = try temporary.alloc(usize, n) };
     for (groups.parent, 0..) |*p, i| p.* = i;
+    var pairs: std.ArrayList(Pair) = .empty;
     for (all) |pair| {
-        if (pair.confidence < 0.7) continue;
+        if (pair.confidence < sure) continue;
         try pairs.append(temporary, pair);
         groups.parent[groups.root(pair.a)] = groups.root(pair.b);
     }
@@ -568,16 +697,22 @@ pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () c
     @memset(sizes, 0);
     for (0..n) |i| sizes[groups.root(i)] += 1;
     const main = std.mem.findMax(usize, sizes);
-    if (sizes[main] < n) {
-        for (0..n) |i| if (groups.root(i) != main) return .{ .alone = i };
-    }
+    if (sizes[main] < 2) return .{ .alone = 0 };
+    var members: std.ArrayList(usize) = .empty;
+    for (0..n) |i| if (groups.root(i) == main) try members.append(temporary, i);
+    var kept: usize = 0;
+    for (pairs.items) |pair| if (groups.root(pair.a) == main) {
+        pairs.items[kept] = pair;
+        kept += 1;
+    };
+    pairs.items.len = kept;
 
     const cameras = try arena.alloc(Camera, n);
     var estimates: std.ArrayList(f64) = .empty;
     for (pairs.items) |pair| if (focals(pair.map)) |f| try estimates.append(temporary, f);
     std.mem.sort(f64, estimates.items, {}, std.sort.asc(f64));
     for (cameras, photos) |*c, photo| {
-        c.* = .{ .focal = photo.focal orelse if (estimates.items.len * 2 >= n - 1) estimates.items[estimates.items.len / 2] else number(photo.width + photo.height) };
+        c.* = .{ .focal = photo.focal orelse if (estimates.items.len * 2 >= members.items.len - 1) estimates.items[estimates.items.len / 2] else number(photo.width + photo.height) };
     }
 
     // Chain the turns along the best-supported tree, from the photo in its middle.
@@ -601,7 +736,7 @@ pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () c
     const steps = try temporary.alloc(usize, n);
     var centre: usize = 0;
     var reach: usize = std.math.maxInt(usize);
-    for (0..n) |start| {
+    for (members.items) |start| {
         const far = walk(linked, n, start, queue, steps);
         if (far < reach) {
             reach = far;
@@ -610,7 +745,7 @@ pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () c
     }
     _ = walk(linked, n, centre, queue, steps);
     cameras[centre].turn = perspective.identity;
-    for (queue[1..], 1..) |to, at| {
+    for (queue[1..members.items.len], 1..) |to, at| {
         for (queue[0..at]) |from| {
             const pair = linked[from * n + to] orelse continue;
             // `map` runs from a to b. The ray of `to` turns into the one of `from`.
@@ -623,8 +758,47 @@ pub fn solve(arena: Allocator, photos: []const Photo, cancelled: ?*const fn () c
         }
     }
 
-    var bundle = Bundle{ .photos = photos, .pairs = pairs.items, .cameras = cameras };
-    const energy = try bundle.refine(temporary);
+    const slots = try temporary.alloc(usize, n);
+    for (members.items, 0..) |photo, i| slots[photo] = i;
+    var bundle = Bundle{ .photos = photos, .pairs = pairs.items, .cameras = cameras, .members = members.items, .slots = slots, .blocks = try temporary.alloc(Bundle.Block, all.len) };
+    var energy = try bundle.refine(temporary);
+    // Then the others, the clearest first. Each one can help the next.
+    while (members.items.len < n) {
+        if (cancelled) |f| if (f()) return error.Cancelled;
+        const typical = cameras[centre];
+        var best = Guess{};
+        var next: usize = undefined;
+        for (0..n) |i| {
+            if (std.mem.findScalar(usize, members.items, i) != null) continue;
+            if (photos[i].focal == null) cameras[i].focal = typical.focal;
+            const guess = try Guess.find(temporary, photos, cameras, members.items, all, i);
+            if (best.confidence > 0 and guess.confidence <= best.confidence) continue;
+            best = guess;
+            next = i;
+        }
+        if (best.confidence < sure) return .{ .alone = next };
+        cameras[next].turn = best.turn;
+        for (all) |*pair| {
+            const other = if (pair.a == next) pair.b else if (pair.b == next) pair.a else continue;
+            if (std.mem.findScalar(usize, members.items, other) == null) continue;
+            if (pair.confidence < sure) {
+                var agreed: std.ArrayList(Match) = .empty;
+                for (pair.all) |m| {
+                    const p = photos[pair.a].features.points[m.a];
+                    const q = photos[pair.b].features.points[m.b];
+                    const gap = times(cameras[pair.a].turn, photos[pair.a].ray(p.x, p.y, cameras[pair.a])) - times(cameras[pair.b].turn, photos[pair.b].ray(q.x, q.y, cameras[pair.b]));
+                    if (length(gap) * cameras[next].focal <= Guess.near) try agreed.append(temporary, m);
+                }
+                pair.matches = agreed.items;
+            }
+            if (pair.matches.len > 0) try pairs.append(temporary, pair.*);
+        }
+        slots[next] = members.items.len;
+        try members.append(temporary, next);
+        bundle.members = members.items;
+        bundle.pairs = pairs.items;
+        energy = try bundle.refine(temporary);
+    }
     // Near things that move between the photos can look like a bent lens. A real
     // one explains far more of the matches.
     const unbent = try temporary.dupe(Camera, cameras);
@@ -759,6 +933,13 @@ fn walk(linked: []const ?Pair, n: usize, start: usize, queue: []usize, steps: []
     return steps[queue[end - 1]];
 }
 
+test "the distance between descriptors holds the largest there is" {
+    try std.testing.expectEqual(128 * 255 * 255, separation(&@splat(0), &@splat(255)));
+    var steps: sift.Descriptor = undefined;
+    for (&steps, 0..) |*v, i| v.* = @intCast(i);
+    try std.testing.expectEqual(127 * 128 * 255 / 6, separation(&steps, &@splat(0)));
+}
+
 test "photos of a turning camera find their turns and focal length" {
     const t = std.testing;
     var arena = std.heap.ArenaAllocator.init(t.allocator);
@@ -796,6 +977,33 @@ test "photos of a turning camera find their turns and focal length" {
         const wanted = product(transpose(truth[0].turn), want.turn);
         for (across, wanted) |u, v| try t.expectApproxEqAbs(v, u, 0.003);
     }
+    // A fifth photo that shares a few points with two others. Neither pair is sure on its own.
+    const last = Camera{ .focal = 700, .turn = rotation(.{ 0.3, 0.52, 0.04 }) };
+    var points: std.ArrayList(sift.Feature) = .empty;
+    var descriptors: std.ArrayList(sift.Descriptor) = .empty;
+    var shares: [4]usize = @splat(0);
+    for (stars, looks) |s, l| {
+        var at: [2]?[2]f64 = undefined;
+        for (&at, [_]Camera{ last, truth[1] }) |*xy, c| {
+            const q = times(transpose(c.turn), s);
+            const v = Vec{ q[0] / q[2] * 700 + 383.5, q[1] / q[2] * 700 + 255.5, 0 };
+            xy.* = if (q[2] < 0.1 or v[0] < 0 or v[1] < 0 or v[0] > 767 or v[1] > 511) null else .{ v[0], v[1] };
+        }
+        const xy = at[0] orelse continue;
+        const k: usize = if (at[1] == null) 2 else 1;
+        if (shares[k] == 5) continue;
+        const q = times(transpose(truth[k].turn), s);
+        if (@abs(q[0] / q[2]) > 0.5 or @abs(q[1] / q[2]) > 0.33) continue;
+        shares[k] += 1;
+        try points.append(a, .{ .x = @floatCast(xy[0]), .y = @floatCast(xy[1]), .size = 2, .angle = 0, .response = 1, .octave = 0, .layer = 1 });
+        try descriptors.append(a, l);
+    }
+    try t.expectEqual([4]usize{ 0, 5, 5, 0 }, shares);
+    var five = photos;
+    five[4].features = .{ .points = points.items, .descriptors = descriptors.items };
+    const joined = (try solve(a, &five, null)).cameras;
+    const across = product(transpose(joined[1].turn), joined[4].turn);
+    for (across, product(transpose(truth[1].turn), last.turn)) |u, v| try t.expectApproxEqAbs(v, u, 0.004);
     // The same through a lens that bends lines.
     for (photos[0..4]) |*photo| for (@constCast(photo.features.points)) |*p| {
         const x = p.x - 383.5;
