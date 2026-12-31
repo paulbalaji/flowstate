@@ -490,12 +490,19 @@ pub const Calibration = struct {
         };
     }
     /// For the frame from the cleaned mosaic. Next to nothing of it is cut off
-    /// at black, so its dark means are already true.
-    pub fn cleaned(cal: Calibration) Calibration {
+    /// at black, so its table leaves every mean as it is. The shadow cells
+    /// stay: at the highest ISOs a cast in the blacks is left even there.
+    pub fn cleaned(cal: Calibration, allocator: std.mem.Allocator) !Calibration {
         var own = cal;
-        if (cal.high) inline for (&own.clips, 0..) |*clip, c| {
-            clip.* = .init(cal.shot[c], cal.read[c], 0);
-        };
+        if (!cal.high) return own;
+        inline for (&own.clips, 0..) |*clip, c| clip.* = .init(cal.shot[c], cal.read[c], 0);
+        if (cal.shadows.len == 0) return own;
+        own.shadows = &.{};
+        var entries: Table = undefined;
+        const head = own.table(&entries);
+        // The cells carry the table in front of them.
+        own.shadows = try allocator.dupe(shadow.Cell, cal.shadows);
+        @memcpy(std.mem.sliceAsBytes(own.shadows[0..shadow.header]), head);
         return own;
     }
 

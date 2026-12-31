@@ -772,7 +772,10 @@ pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize,
     const dst = allocator.create(Prepared) catch return 5;
     dst.* = src.*;
     dst.source = src;
-    if (src.chroma_calibration) |cal| dst.chroma_calibration = cal.cleaned();
+    if (src.chroma_calibration) |cal| dst.chroma_calibration = cal.cleaned(allocator) catch {
+        allocator.destroy(dst);
+        return 5;
+    };
     dst.colour = .{ .storage = twin.colour.storage, .scale = src.colour.scale };
     twin.colour.storage = &.{};
     if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test) {
@@ -1047,6 +1050,8 @@ pub export fn sg_raw_release(frame: ?*Prepared) void {
     if (f.source) |src| {
         f.colour.release(src.colour);
         if (f.noise_curve != src.noise_curve) if (f.noise_curve) |curve| allocator.destroy(curve);
+        // Only the cleaned frame has shadow cells of its own.
+        if (f.chroma_calibration) |cal| if (cal.shadows.ptr != src.chroma_calibration.?.shadows.ptr) allocator.free(cal.shadows);
         allocator.destroy(f);
         return;
     }
