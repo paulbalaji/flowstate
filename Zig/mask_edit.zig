@@ -991,7 +991,7 @@ test "Auto Sync moves a mask to the same place on a photo stored another way up"
     try expectEqual(3, sg_masks_count(result));
     const w = 90;
     const h = 61;
-    for ([_]?*m.Set{ after.set, result }) |set| try expectEqual(0, record.sg_masks_prepare(set, null, w, h));
+    for ([_]?*m.Set{ after.set, result }) |set| try expectEqual(0, record.sg_masks_prepare(set, w, h));
     for (after.set.?.frame.layers, result.?.frame.layers[1..]) |want, got| {
         for (0..w * h) |i| try std.testing.expectApproxEqAbs(want.coverage(i), got.coverage(i), 0.0005);
     }
@@ -1057,7 +1057,7 @@ test "a preset's masks keep their place on a photo stored another way up" {
         try expectEqual(0, sg_masks_add(target, added, &both));
         defer record.sg_masks_release(both);
         try expectEqual(@as(u8, @intCast(to)), both.?.orientation);
-        for ([_]?*m.Set{ added, target, both }) |set| try expectEqual(0, record.sg_masks_prepare(set, null, w, h));
+        for ([_]?*m.Set{ added, target, both }) |set| try expectEqual(0, record.sg_masks_prepare(set, w, h));
         for (0..w * h) |i| {
             try expectEqual(target.?.frame.layers[0].coverage(i), both.?.frame.layers[0].coverage(i));
             for (added.?.frame.layers, both.?.frame.layers[1..]) |want, got| try std.testing.expectApproxEqAbs(want.coverage(i), got.coverage(i), 0.0005);

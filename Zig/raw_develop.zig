@@ -1327,7 +1327,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     const settings = edits.develop orelse &stages.Settings{};
     if (matrix == null) {
         if (settings.masks) |set| {
-            try set.prepare(frame.width, frame.height, null);
+            try set.prepare(frame.width, frame.height);
             if (set.frame.has("exposure")) {
                 job.local = &set.frame;
                 job.rotation = frame.rotation;
