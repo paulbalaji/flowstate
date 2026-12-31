@@ -170,7 +170,6 @@ extension Photo {
         private let fields: ArraySlice<sg_capture_field>
 
         init?(_ data: Data) {
-            guard data.count <= Imaging.originalLimit else { return nil }
             let fields = Photo.clockFields(data)
             guard let start = fields.first?.offset else { return nil }
             self.data = data

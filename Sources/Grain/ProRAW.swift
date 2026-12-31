@@ -6,17 +6,16 @@ import GrainZig
 import ImageIO
 
 extension Imaging {
-    static let originalLimit = 256 << 20
-
     // Linear DNG stores six bytes per pixel. Leave five times the input
-    // for decoding, rendering and delivery. Keep metadata-only reads small.
-    static func decodeLimit(_ url: URL) -> Int {
-        guard url.pathExtension.lowercased() == "dng" else { return originalLimit }
-        return Int(PhotoBudget.limit(ProcessInfo.processInfo.physicalMemory) / 6)
+    // for decoding, rendering and delivery. What opens can also be checked.
+    static func originalLimit(_ url: URL) -> Int {
+        let camera = 256 << 20
+        guard url.pathExtension.lowercased() == "dng" else { return camera }
+        return max(camera, Int(PhotoBudget.limit(ProcessInfo.processInfo.physicalMemory) / 6))
     }
 
     package static func dngDigest(_ url: URL, _ data: Data, checking photo: Photo? = nil) -> String? {
-        guard url.pathExtension.lowercased() == "dng", data.count <= originalLimit else { return nil }
+        guard url.pathExtension.lowercased() == "dng", data.count <= originalLimit(url) else { return nil }
         // ImageIO can turn a blank digit into zero at import. A date that
         // still reads exactly as it did then need not have been well formed.
         var checkClock = false
@@ -30,7 +29,7 @@ extension Imaging {
     }
 
     static func verifiedOriginal(_ photo: Photo, limit: Int? = nil) async throws -> Data {
-        let raw = try await originalBytes(photo, limit: limit ?? decodeLimit(photo.url))
+        let raw = try await originalBytes(photo, limit: limit ?? originalLimit(photo.url))
         try verifyOriginal(photo, raw)
         return raw
     }

@@ -997,7 +997,7 @@ private extension FileStamp {
     // Nil means the picture matches but the date cannot be verified. Protect it.
     func replacement(_ url: URL, source: Photo, project: ProjectOriginals,
                      memory: UInt64) async throws -> (String, [Photo]?) {
-        guard let candidates = project.rewrites[url.pathExtension.uppercased()], size <= Imaging.originalLimit else {
+        guard let candidates = project.rewrites[url.pathExtension.uppercased()], size <= Imaging.originalLimit(url) else {
             let hash = try await originalDigest(url)
             return (hash, project.owners(hash))
         }
