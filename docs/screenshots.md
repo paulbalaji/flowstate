@@ -206,7 +206,7 @@ A page for a feature or a plan goes in `website/features/NAME/` and keeps that a
 
 At a release:
 
-1. Write the post under `website/blog/` (for example `0-7-0/`), with `article:published_time` set to when the release should go out. Say what changed for someone editing photos and what to know before updating. Link to the feature pages. Leave the full list to the changelog. Use the version followed by “Release Notes”, with one `<p class="line">` below it that names the two or three biggest things.
+1. Write the post under `website/blog/` (for example `0-7-0/`), with `article:published_time` set to when the release should go out. Say what changed for someone editing photos and what to know before updating. Link to the feature pages. Leave the full list to the changelog. Use the version followed by “Release Notes”, with one `<p class="line">` below it that names the two or three biggest things. Put an empty `<p class="get"></p>` where the download goes. website.py fills it in, and from then on the button of every older post offers the new version.
 2. Move the version from Roadmap to Releases. The newest comes first and has the `released` class. Update it on the home page and under Install, and keep `id="next"` on the first upcoming release.
 3. Change **Planned for** to **Since** on the pages of the features it adds.
 4. Once the release is out, set `article:published_time` to its `publishedAt` on GitHub (`gh release view vX.Y.Z --json publishedAt`), in the commit that adds the stories of the release. They are sorted around that time. If the day changes, change it in the post and under Releases too.

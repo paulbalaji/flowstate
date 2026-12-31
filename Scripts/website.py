@@ -3,8 +3,8 @@
 
 A page has its own <title>, description and <main>, and a post has the time it was published. The headline and <title> of
 a release post come from the version in its address. A story has more, see Scripts/stories.py. Run this after changing a
-page or a file in docs/release-times. It fills in the rest of the head, the header, the footer, the charts, the list of
-stories, the sitemap and the feed.
+page or a file in docs/release-times. It fills in the rest of the head, the header, the footer, the charts, the download of
+a release post, the list of stories, the sitemap and the feed.
 Scripts/link_previews.py draws the preview.jpg beside each page. With --check this changes nothing and fails if a page or
 its preview is out of date."""
 import hashlib
@@ -247,6 +247,19 @@ class Links(HTMLParser):
                 self.links.append(value)
 
 
+def download(page, newest):
+    """The button of every release post offers the newest version. Its own version stays as a link, with the full list of
+    changes. So the day a release comes out no older post offers something older any more."""
+    file = "{0}/releases/download/v{1}/flowstate-{1}.zip"
+    changes = f'<a href="{HUB}/releases/tag/v{page.version}">Every change in {page.version}</a>'
+    if page is newest:
+        update = '<a href="#update">Should you update?</a> ' if ' id="update"' in page.main else ""
+        words = f"Free and open source. {update}{changes}"
+    else:
+        words = f'The newest version, free and open source. <a href="{file.format(HUB, page.version)}">Download {page.version}</a> {changes}'
+    return f'<p class="get"><a class="button" href="{file.format(HUB, newest.version)}">Download {newest.version}</a> <span>{words}</span></p>'
+
+
 def pictures(page):
     return {link for link in Links(page.main).links if link.startswith("/photos/")}
 
@@ -325,6 +338,8 @@ def problems(pages):
                 yield f"{page.path} has the same {name} as another page"
         if page.version:
             yield from release_times.problems(page.version, page.main)
+            if page.main.count('<p class="get">') != 1:
+                yield f'{page.path} needs one <p class="get"></p> where the download goes. Scripts/website.py fills it in'
         # Every release has the same headline, so the line below says what is in it.
         if page.headline:
             if f">{page.headline}</h1>" not in page.main:
@@ -459,6 +474,9 @@ def read():
     for older, story, newer in zip([None, *told], told, [*told[1:], None]):
         story.older, story.newer, story.release_page = older, newer, versions.get(story.release)
         story.main = stories.main(story)
+    newest = versions[max(versions, key=lambda version: tuple(map(int, version.split("."))))]
+    for page in versions.values():
+        page.main = re.sub(r'<p class="get">.*?</p>', lambda _: download(page, newest), page.main, flags=re.S)
     for page in pages:
         if page.path == "/blog/":
             page.main = re.sub(r"(<!-- stories -->\n).*?([ ]*<!-- /stories -->)", lambda part: part[1] + stories.listing(told) + part[2], page.main, flags=re.S)
