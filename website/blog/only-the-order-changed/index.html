@@ -88,9 +88,8 @@
 #order svg { display: block; width: 100%; height: auto }
 #order button { min-width: 5rem }
 #order p { font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) { #order button { display: none } }
 </style>
-<svg data-card viewBox="6 0 328 150" role="img" aria-label="Two grids of sixteen tiles, numbered in the order they were opened. Before, the first five opened were four of the bottom row and one other. After, the tiles open from the top left, row by row.">
+<svg data-card viewBox="6 0 328 150" role="img" aria-label="Two grids of sixteen tiles, numbered in the order they were opened. Before, the first five opened were four of the bottom row and one other. After, the tiles open from the top left, row by row." aria-describedby="order-say">
 <text class="head" x="10" y="14">Before</text>
 <rect class="box" data-run="before" data-start="2290" data-end="2932" data-row="0" x="10" y="22" width="34" height="26"/><text x="27" y="39" text-anchor="middle">11</text>
 <rect class="box" data-run="before" data-start="1329" data-end="2290" data-row="0" x="48" y="22" width="34" height="26"/><text x="65" y="39" text-anchor="middle">8</text>
@@ -130,9 +129,9 @@
 </svg>
 <label for="order-time" hidden>Time since the preset was chosen</label>
 <input id="order-time" type="range" min="0" max="4600" step="20" value="1100" hidden>
-<button type="button" id="order-play" hidden>Play</button>
+<button type="button" class="moving" id="order-play" hidden>Play</button>
 <p data-longest="3,840&nbsp;ms after choosing the preset. Before: 10 of the twelve in full view are ready. After: 12." id="order-say" role="status">1,100&nbsp;ms after choosing the preset. Before: 1 of the twelve in full view is ready. After: 4.</p>
-<figcaption>One traced run of each build, with the start and end of every RAW opening, rounded to milliseconds. These two runs aren’t among the five pairs measured below, so their times differ a little. The number on a tile is its place in the order. Grey is being opened, red has finished opening, and the dashed line is the bottom of the window. <span class="play">Drag the time, or press Play to run it at its real speed.</span> The first two openings start before 0 because tiles ask for their photo as soon as they exist, and the preset was chosen 200&nbsp;ms later.</figcaption>
+<figcaption>One traced run of each build, with the start and end of every RAW opening, rounded to milliseconds. These two runs aren’t among the five pairs measured below, so their times differ a little. The number on a tile is its place in the order. Grey is being opened, red has finished opening, and the dashed line is the bottom of the window. <span class="play">Drag the time.<span class="moving"> Press Play to run it at its real speed.</span></span> The first two openings start before 0 because tiles ask for their photo as soon as they exist, and the preset was chosen 200&nbsp;ms later.</figcaption>
 <script>
 {
   const figure = document.getElementById('order'), time = document.getElementById('order-time'), play = document.getElementById('order-play')

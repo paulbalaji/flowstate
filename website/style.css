@@ -248,7 +248,7 @@ kbd { font: inherit }
 .step [aria-disabled=true] { background: none; color: #6b6b6b; cursor: default }
 /* The slide before stays hidden on wide screens. The space at the end lets the last one line up too. */
 .slides { position: relative; display: flex; gap: var(--gutter); overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: var(--gutter); margin-left: calc(var(--side) - var(--gutter)); padding: 0 calc(100vw - var(--side) - var(--slide)) .75rem var(--gutter); scrollbar-width: thin; scrollbar-color: #383838 transparent }
-.slides:focus-visible { outline-offset: -2px }
+.slides:focus-visible, .slide:focus-visible { outline-offset: -2px }
 /* The script makes the track as high as the slide it shows. */
 .slides.live { overflow-y: hidden; align-items: flex-start }
 /* The large margin keeps the header in view when a link opens a slide. */
@@ -497,6 +497,9 @@ footer a { white-space: nowrap }
 footer a:not(:last-child) { margin-right: 1rem }
 footer p { text-wrap: balance }
 footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .875rem }
+
+/* A control that sets something moving, and every sentence that names it. */
+@media (prefers-reduced-motion: reduce) { .moving { display: none !important } }
 
 /* The next version wipes across while the handles move to its values. */
 @media (prefers-reduced-motion: no-preference) {

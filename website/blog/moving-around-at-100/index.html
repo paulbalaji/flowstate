@@ -115,15 +115,15 @@
 <style>
 #ring svg { display: block; width: 100%; height: auto }
 #ring .ring-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin-top: var(--step) }
-#ring .ring-say { margin-top: var(--half) }
+#ring .ring-say { margin-top: var(--half); font-variant-numeric: tabular-nums }
 </style>
-<svg data-card viewBox="0 0 340 228" role="img" aria-label="The outline of a 9,520 by 6,336 pixel photo. A grey area of half its width and height is kept. A small red rectangle in the middle of the grey area is the view.">
+<svg data-card viewBox="0 0 340 228" role="img" aria-label="The outline of a 9,520 by 6,336 pixel photo. A grey area of half its width and height is kept. A small red rectangle is the view." aria-describedby="ring-say">
 <rect class="box" x=".5" y=".5" width="339" height="226.300"/>
 <rect class="fill" id="ring-kept" x="85" y="44.900" width="170" height="113.100"/>
 <rect class="box on" id="ring-view" x="135.700" y="78.600" width="68.600" height="45.700"/>
 </svg>
 <div class="ring-keys"><button type="button" hidden data-x="-1" data-y="0">Left</button><button type="button" hidden data-x="1" data-y="0">Right</button><button type="button" hidden data-x="0" data-y="-1">Up</button><button type="button" hidden data-x="0" data-y="1">Down</button></div>
-<p data-longest="Inside what is kept: only noise reduction, sharpening and the stages after them run. 10 moves reused, 4 developed again." class="ring-say" id="ring-say" role="status">The view is 1,920&nbsp;×&nbsp;1,280 pixels of a 9,520&nbsp;×&nbsp;6,336 photo. The grey area, 4,760&nbsp;×&nbsp;3,168, is kept.</p>
+<p data-longest="Outside: the whole photo is developed again and a new area is kept around the view. 188 moves reused, 88 developed again." class="ring-say" id="ring-say" role="status">The view is 1,920&nbsp;×&nbsp;1,280 pixels of a 9,520&nbsp;×&nbsp;6,336 photo. The grey area, 4,760&nbsp;×&nbsp;3,168, is kept.</p>
 <figcaption>To scale. Red is the view, grey what is kept. Each press moves the view up to 640 pixels. We measured a 640&nbsp;px step to the right. For this example we’ve kept Highlights and Sharpening on, with no other edits, so the view needs 6 pixels of border. The area comes from <code>nearby</code> above and the test from <code>holds</code> in the same file.</figcaption>
 <script>
 {

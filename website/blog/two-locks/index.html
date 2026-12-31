@@ -92,14 +92,19 @@
   #locks [hidden] { display: none !important }
   #locks .lk-pick { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; margin: 0 0 var(--step); padding: 0; border: 0 }
   #locks .lk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .375rem 1rem }
-  #locks .lk-col { display: grid; grid-template-rows: subgrid; grid-row: 1 / span 6; margin: 0; padding: .75rem; border: 1px solid var(--line); counter-reset: lk }
+  #locks .lk-col { display: grid; grid-template-rows: subgrid; grid-row: 1 / span 6; margin: 0; padding: .75rem; border: 1px solid var(--line) }
   #locks .lk-col p { margin: 0 0 var(--half); font-size: .8125rem }
   #locks .lk-col p.lk-head { margin: 0; color: var(--bright); font-size: 1rem; font-weight: 600 }
   #locks ol { margin: 0; padding: 0; list-style: none; display: contents }
   #locks li::before { counter-increment: lk; content: counter(lk) " "; font-weight: 600 }
   #locks li { padding: .5rem .5rem .5rem .625rem; border-left: 3px solid var(--line); font-size: .875rem }
   #locks li code { display: block; font-size: .75rem; overflow-wrap: anywhere }
-  #locks li:nth-child(3) { min-height: 3.5rem }
+  #locks li { grid-column: 1 }
+  #locks li:nth-child(1) { grid-row: 3; counter-reset: lk }
+  #locks li:nth-child(2) { grid-row: 4 }
+  #locks li:nth-child(3) { grid-row: 5 }
+  #locks li:nth-child(4) { grid-row: 6 }
+  #locks .lk-room { visibility: hidden }
   #locks li.done { color: var(--bright); border-left-color: var(--bright) }
   #locks li.next { outline: 1px solid var(--bright); outline-offset: -1px }
   #locks li.stuck { outline: 1px solid var(--red); outline-offset: -1px; border-left-color: var(--red); color: var(--bright) }
@@ -108,6 +113,8 @@
   #locks .lk-held b { display: block; color: var(--bright); font-weight: 600 }
   #locks .lk-go { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 1rem; margin-top: var(--step) }
   #locks .lk-go[hidden] { display: none }
+  #locks .lk-go button { display: grid; place-content: center }
+  #locks .lk-go span { grid-area: 1 / 1; align-self: center }
   #locks .lk-say { margin: var(--step) 0 0; color: var(--bright) }
   #locks .lk-say.frozen { color: var(--red) }
   #locks.live .lk-static { display: none }
@@ -118,7 +125,6 @@
     #locks .lk-held, #locks .lk-go { gap: .5rem }
     #locks .lk-col { padding: .5rem }
     #locks li { padding: .375rem .25rem .375rem .5rem }
-    #locks li:first-child { min-height: 5.5rem }
     #locks li code { font-size: .6875rem }
     #locks .lk-held p { padding: .5rem; min-height: 4.8em }
   }
@@ -183,6 +189,7 @@
       const texts = {
         old: ['Take the budget lock <code>shared.withLock</code>', 'Take the task’s lock <code>admit(), turn.resume</code>', 'Drop the task’s lock', 'Drop the budget lock'],
         new: ['Take the budget lock <code>update, shared.withLock</code>', 'Drop the budget lock <code>admit() returns who is ready</code>', 'Take the task’s lock <code>turn.resume</code>', 'Drop the task’s lock'],
+        gone: ['', 'Drop the budget lock. The request is gone.', '', ''],
       }
       const lists = { cancel: figure.querySelector('[data-thread=cancel]'), release: figure.querySelector('[data-thread=release]') }
       const buttons = { cancel: figure.querySelector('[data-go=cancel]'), release: figure.querySelector('[data-go=release]') }
@@ -201,7 +208,7 @@
         const over = at.cancel === 4 && at.release === steps("release").length
         for (const who of ['cancel', 'release']) {
           const items = lists[who].children
-          if (who === 'release' && first === 'cancel') items[1].textContent = 'Drop the budget lock. The request is gone.'
+          if (who === 'release' && first === 'cancel') items[1].textContent = texts.gone[1]
           for (let i = 0; i < 4; i++) {
             items[i].hidden = i >= steps(who).length
             items[i].className = i < at[who] ? 'done' : i > at[who] ? '' : waits(who) && at[who] ? 'stuck' : 'next'
@@ -210,7 +217,8 @@
           }
           const off = frozen || at[who] === steps(who).length
           buttons[who].setAttribute('aria-disabled', off || waits(who) ? 'true' : 'false')
-          buttons[who].textContent = at[who] === steps(who).length ? names[who] + ' is done' : waits(who) ? names[who] + (at[who] ? ' is waiting' : ' can’t start') : names[who] + ' goes next'
+          const now = at[who] === steps(who).length ? 'is done' : waits(who) ? at[who] ? 'is waiting' : 'can’t start' : 'goes next'
+          for (const text of buttons[who].children) text.classList.toggle('lk-room', text.dataset.when !== now)
         }
         for (const lock of ['task', 'budget']) {
           figure.querySelector('[data-lock=' + lock + ']').textContent = held[lock] ? 'held by ' + names[held[lock]] : 'free'
@@ -245,6 +253,14 @@
         if (step[0] === 'take' && step[1] === 'budget' && !first) first = who
         at[who]++
         draw()
+      }
+      // Every text a step or a button can have lies unseen in its place, which is then as high as the longest at every width.
+      for (const who of ['cancel', 'release']) buttons[who].innerHTML = ['goes next', 'is waiting', 'can’t start', 'is done'].map(when => `<span data-when="${when}">${names[who]} ${when}</span>`).join('')
+      for (const all of Object.values(texts)) {
+        const room = document.createElement('ol')
+        room.className = 'lk-room'
+        room.innerHTML = all.map(text => '<li>' + text + '</li>').join('')
+        lists.release.after(room)
       }
       for (const who of ['cancel', 'release']) buttons[who].addEventListener('click', () => go(who))
       figure.querySelector('[data-go=again]').addEventListener('click', start)

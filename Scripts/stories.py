@@ -95,7 +95,7 @@ def value(text):
 def steps(longest, most=4, beyond=False):
     """Round numbers from zero, never more than fit on a phone. With beyond the last one is at the longest or past it."""
     size = 10 ** floor(log10(longest))
-    step = next(step for step in (size / 10, size / 5, size / 2, size, 2 * size, 5 * size) if longest / step < most)
+    step = next(step for step in (size / 10, size / 5, size / 2, size, 2 * size, *([2.5 * size] if most == 1 else []), 5 * size) if longest / step < most)
     count = ceil(longest / step - 1e-9) if beyond else floor(longest / step + 1e-9)
     return [round(tick * step, 10) for tick in range(count + 1)]
 
@@ -503,7 +503,7 @@ LOOK = re.compile(r"(?:^|;)\s*(?:background|border|box-shadow|outline|appearance
 
 
 # Classes of style.css that a demo may use too.
-SHARED = {"formula"}
+SHARED = {"formula", "moving"}
 
 
 def bare(css):
