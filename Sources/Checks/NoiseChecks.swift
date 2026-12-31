@@ -157,6 +157,10 @@ extension Checks {
         let opened = try await grid.canvas(edited, revision: 0), alone = try await start().canvas(edited, revision: 0)
         let gap = far(try await pixels(opened), try await pixels(alone))
         try expect(gap.most <= 1, "Develop never opens with a tile's first frame (\(gap))")
+        // After a wait for its turn a tile has no time left for the first picture.
+        let late = try start(), straight = try await late.thumbnail(edited, settle: .now)
+        try expect(try straight.settled && bytes(of: straight.image) == bytes(of: own.image) && late.canEdit(edited, issue: nil),
+                   "a tile that starts with the finished picture has Noise")
 
         // A painted mask with Noise needs a new camera frame for every dab.
         let paint = try start(), size = CGSize(width: 900, height: 600)

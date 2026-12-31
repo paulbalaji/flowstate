@@ -348,10 +348,10 @@ extension Imaging {
             // Paint with Noise changes the camera frame with every dab. Nothing
             // but the paint itself says so, and each dab starts from the original.
             let local = photo.edits.masksNoise != 0
-            if local { try camera.prepareCleaned(photo.edits, data: data) }
+            if local { try camera.untouched().clean(for: photo.edits, data: data) }
             let repaired = try local ? nil : camera.applying(photo.edits, .init(data: data))
             session.draw = { edits, set, edge in
-                let frame = try repaired ?? camera.untouched().applying(edits, .init(masks: set))
+                let frame = try repaired ?? camera.untouched().frame.applying(edits, .init(masks: set))
                 let image = try frame.image(edits, edge: edge, geometryOnly: false, prepared: set)
                 return try CanvasFrame(renderer: renderer, context: display, image: CIImage(cgImage: image))
             }

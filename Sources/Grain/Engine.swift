@@ -176,12 +176,12 @@ package final class EngineFrame: @unchecked Sendable {
     // Bind the strokes while this private decode still has its original samples.
     // Export can then replace those samples in place without keeping a second RAW.
     static func forExport(_ raw: Data, edits: Edits, imaging: Imaging, prepared: MaskSet? = nil) throws -> (EngineFrame, MaskSet?) {
-        let frame = try EngineFrame(raw)
+        let frame = try EngineFrame(raw), decoded = try frame.untouched()
         try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
         let masks = try prepared ?? imaging.brushMasks(edits, on: frame)
         try frame.filterInPlace(edits.rawColour)
         // The cleaned samples come after the first ones have made room, and go before the full-size render.
-        if let clean = try frame.clean(for: edits, data: raw), let next = frame.wanted(edits).mix {
+        if let clean = try decoded.clean(for: edits, data: raw), let next = frame.wanted(edits).mix {
             defer { frame.dropCleaned() }
             try Self.mix(edits, clean, into: frame.handle, masks: next.masks == 0 ? nil : masks ?? edits.masks.map(MaskSet.init))
             frame.noise.mix = next
@@ -232,27 +232,35 @@ package final class EngineFrame: @unchecked Sendable {
         return source?.cleans ?? true
     }
 
-    /// Made once from the original's bytes. Nil if this photo has none to give.
-    private func clean(for edits: Edits, data: Data?) throws -> OpaquePointer? {
-        guard cleans, edits.cameraNoise.mix != nil else { return nil }
-        if let ready = cleanedHandle { return ready }
-        guard let data else { throw Failure.unreadableOriginal }
-        try Task.checkCancellation()
-        var frame: OpaquePointer?
-        let status = data.withUnsafeBytes {
-            sg_raw_clean(handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, { Task.isCancelled }, &frame)
-        }
-        if status == 9 { throw CancellationError() }
-        if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
-        // The same bytes opened before.
-        guard status == 0 else { throw Unfinished("Could not reduce noise in this RAW photo.") }
-        return cleaned.withLockUnchecked { kept in
-            if case .ready(let earlier) = kept {
-                sg_raw_release(frame)
-                return earlier
+    /// The frame as decoded, which is the only one that can be cleaned. A frame that holds
+    /// Noise already has no way to ask for the original again.
+    struct Decoded {
+        let frame: EngineFrame
+
+        fileprivate init(_ frame: EngineFrame) { self.frame = frame }
+
+        /// Made once from the original's bytes. Nil if this photo has none to give.
+        @discardableResult func clean(for edits: Edits, data: Data?) throws -> OpaquePointer? {
+            guard frame.cleans, edits.cameraNoise.mix != nil else { return nil }
+            if let ready = frame.cleanedHandle { return ready }
+            guard let data else { throw Failure.unreadableOriginal }
+            try Task.checkCancellation()
+            var made: OpaquePointer?
+            let status = data.withUnsafeBytes {
+                sg_raw_clean(frame.handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, { Task.isCancelled }, &made)
             }
-            kept = frame.map(Cleaned.ready) ?? .impossible
-            return frame
+            if status == 9 { throw CancellationError() }
+            if status == SG_RAW_GRAPHICS_FAILURE { throw graphicsFailure() }
+            // The same bytes opened before.
+            guard status == 0 else { throw Unfinished("Could not reduce noise in this RAW photo.") }
+            return frame.cleaned.withLockUnchecked { kept in
+                if case .ready(let earlier) = kept {
+                    sg_raw_release(made)
+                    return earlier
+                }
+                kept = made.map(Cleaned.ready) ?? .impossible
+                return made
+            }
         }
     }
 
@@ -267,8 +275,6 @@ package final class EngineFrame: @unchecked Sendable {
 
     /// Whether these edits need the original's bytes, even with this frame at hand.
     func needsBytes(_ edits: Edits) -> Bool { !holds(edits) && wanted(edits).mix != nil && cleanedHandle == nil }
-
-    func prepareCleaned(_ edits: Edits, data: Data?) throws { _ = try root.clean(for: edits, data: data) }
 
     /// Nothing may be mixing from it any more.
     func dropCleaned() {
@@ -294,11 +300,10 @@ package final class EngineFrame: @unchecked Sendable {
 
     func holds(_ edits: Edits) -> Bool { noise == wanted(edits) }
 
-    /// The frame as decoded. Only export and import filter one in place, and never ask for another.
-    func untouched() throws -> EngineFrame {
-        let frame = root
-        guard frame.noise == CameraNoise() else { throw Failure.unreadableOriginal }
-        return frame
+    /// Only export and import filter the decoded frame in place, and never ask for another.
+    func untouched() throws -> Decoded {
+        guard root.noise == CameraNoise() else { throw Failure.unreadableOriginal }
+        return Decoded(root)
     }
 
     var colour: RawColour { noise.colour }
@@ -324,11 +329,9 @@ package final class EngineFrame: @unchecked Sendable {
 
     // Fit and thumbnails repair the reduced frame, so a marker can be dragged live.
     func preview(_ edits: Edits, edge: Int = 2048, _ extra: Extra = Extra()) throws -> EngineFrame {
-        let frame = whole
-        try frame.prepareCleaned(edits, data: extra.data)
-        let next = frame.wanted(edits)
-        let source = next.mix == nil ? frame : try frame.filtered(edits, extra)
-        return try source.reduced(edge: edge, changing: next).repaired(edits.repairs)
+        // Colour Noise can be reduced along with the size. Only Noise needs a full-size frame.
+        let source = whole.wanted(edits).mix == nil ? whole : try whole.filtered(edits, extra)
+        return try source.reduced(edge: edge, changing: source.wanted(edits)).repaired(edits.repairs)
     }
 
     /// Everything but Noise, which the filter after the profile stands in for
@@ -345,8 +348,8 @@ package final class EngineFrame: @unchecked Sendable {
 
     /// Fit for a drag of Noise, which then no longer needs the original.
     func staged(_ edits: Edits, edge: Int = 2048, data: Data?) throws -> EngineFrame {
-        let base = root
-        guard let clean = try base.clean(for: edits, data: data) else { return try quickPreview(edits, edge: edge) }
+        let decoded = try untouched(), base = decoded.frame
+        guard let clean = try decoded.clean(for: edits, data: data) else { return try quickPreview(edits, edge: edge) }
         let (w, h) = base.size(edge: edge)
         var noise = sg_noise(edits, clean: clean), frame: OpaquePointer?
         let status = sg_raw_reduce_stages(base.handle, w, h, &noise, &frame)
@@ -389,8 +392,8 @@ package final class EngineFrame: @unchecked Sendable {
 
     private func filtered(_ edits: Edits, _ extra: Extra) throws -> EngineFrame {
         if holds(edits) { return self }
-        let base = try untouched()
-        let clean = try base.clean(for: edits, data: extra.data), next = base.wanted(edits)
+        let decoded = try untouched(), base = decoded.frame
+        let clean = try decoded.clean(for: edits, data: extra.data), next = base.wanted(edits)
         if next == CameraNoise() { return base }
         // Masks can need the untouched frame, so bind them before the large copy.
         var masks: MaskSet?
@@ -711,7 +714,7 @@ package actor EngineQueue {
             guard try await Self.stamp(photo) != nil else { return nil }
             let data = try await Self.read(photo)
             guard decoded(photo.digest) === source else { return nil }
-            try source.prepareCleaned(photo.edits, data: data)
+            try source.untouched().clean(for: photo.edits, data: data)
         }
         let changing = !source.holds(photo.edits)
         if changing && (source.repairs != nil || photo.edits.repairs != nil || photo.edits.glow?.active == true) { return nil }
