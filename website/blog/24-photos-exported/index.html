@@ -123,7 +123,8 @@
       #again label:has(:checked) { color: var(--bright) }
       #again .keys { display: flex; flex-wrap: wrap; gap: .5rem }
       #again button { min-height: 2.75rem }
-      #again button:disabled { opacity: .4 }
+      #again button[aria-disabled=true] { background: #1a1a1a }
+      @media (max-width: 40rem) { #again .keys { display: grid; grid-template-columns: 1fr 1fr } #again button { padding: 0 .5rem } }
       #again dl { display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 9rem; align-content: start }
       #again dt { color: var(--bright) }
       #again dd { margin: 0 }
@@ -195,13 +196,15 @@
           say('last').className = last.startsWith('Showed') ? 'bad' : ''
           for (const button of live.querySelectorAll('button')) {
             const name = button.dataset.do
-            button.disabled = name === 'done' || name === 'escape' ? !open : name !== 'reset' && (open || (name === 'again' && !files.length))
+            const off = name === 'done' || name === 'escape' ? !open : name !== 'reset' && (open || (name === 'again' && !files.length))
+            // Not disabled: a button that goes dead under the keyboard would drop the focus.
+            button.setAttribute('aria-disabled', off)
           }
         }
         reset()
         live.hidden = false
         figure.querySelector('table').hidden = true
-        live.addEventListener('click', event => { const step = steps[event.target.dataset?.do]; if (step) { step(); show() } })
+        live.addEventListener('click', event => { const step = event.target.getAttribute?.('aria-disabled') !== 'true' && steps[event.target.dataset?.do]; if (step) { step(); show() } })
         live.addEventListener('change', () => { reset(); show() })
         show()
       }

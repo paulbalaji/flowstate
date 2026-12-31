@@ -210,7 +210,7 @@
 </figure>
 <p>What else was using the Mac? We shared a queue with timing runs. To get a quiet Mac the queue sends the other jobs <code>SIGSTOP</code>, then <code>SIGCONT</code> when it’s finished. During seed 51 we saw both workers stopped. The run loop can’t turn while the process is stopped. <code>ContinuousClock</code> keeps going.</p>
 <figure class="diagram" data-card>
-  <svg viewBox="0 0 340 150" role="img" aria-label="The deadline of ten seconds runs out while the process is stopped for eleven seconds">
+  <svg viewBox="0 0 340 130" role="img" aria-label="The deadline of ten seconds runs out while the process is stopped for eleven seconds">
     <text class="dim" x="0" y="14">The test’s deadline, 10 s</text>
     <rect class="tip" x="0" y="22" width="240" height="22"/>
     <path class="wire" d="M240 16V108"/>
@@ -220,9 +220,8 @@
     <rect class="box" x="276" y="80" width="63" height="22"/>
     <text class="dim" x="12" y="124">SIGSTOP</text>
     <text class="dim" x="276" y="124" text-anchor="middle">SIGCONT</text>
-    <text class="dim" x="0" y="146">To scale. The line is where the deadline ends.</text>
   </svg>
-  <figcaption>Our replay. The process wakes up a second after its deadline, with the export still at 0 of 1.</figcaption>
+  <figcaption>Our replay, drawn to scale. The line is where the deadline ends. The process wakes up a second after its deadline, with the export still at 0 of 1.</figcaption>
 </figure>
 <p>We stopped each run for 11 seconds as soon as it queued the export. Both waits expired with one export pending. After <code>SIGCONT</code> the exports finished without a retry and both sequences passed. We could reproduce both failures just by stopping the test.</p>
 <p>We now count at most one second per turn of the loop.</p>

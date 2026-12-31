@@ -77,9 +77,19 @@
 <figcaption>0.6.0. Four versions of the caption, and SwiftUI takes the first that fits.</figcaption>
   </figure>
   <p>The comment already tells you which number we cared about least. But <a href="https://developer.apple.com/documentation/SwiftUI/ViewThatFits"><code>ViewThatFits</code></a> only dropped it when we ran out of room, one photo at a time. So between the first two “5★” ratings you get a number telling you where the second photo is in the strip.</p>
-  <figure>
-    <img src="/blog/five-stars-a-flag-and-a-number/strip-smallest.png" width="650" height="700" alt="Four rows of six small thumbnails. The first row has numbers, flags and ratings like 5★ under the photos. Row A has flags on the photos and rows of stars below. Rows B and C have a flag and much smaller stars on one line below" data-card="0% 45% 1.1">
-    <figcaption>The first six photos of the strip in the smallest window, drawn by the app in four layouts. “Today” is 0.6.0. A is what was built, here still with a plate behind the flag. In B and C the flag shares the stars’ line, and the stars pay for it. <cite>Photos: National Park Service, including Saint Mary and Many Glacier by Jacob W. Frank, public domain</cite></figcaption>
+  <figure class="own" id="marks">
+    <style>
+      #marks div + div { margin-top: var(--step) }
+      #marks p { color: var(--bright) }
+      #marks img { display: block; width: 100%; max-width: 612px; height: auto; margin-top: var(--half) }
+      @media (max-width: 40rem) { #marks img { max-width: 312px } }
+      #marks figcaption { margin-top: var(--step) }
+    </style>
+    <div><p>Today</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-today-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-today.png" width="612" height="108" alt="Six small thumbnails with numbers, flags and ratings like 5★ on one line under the photos"></picture></div>
+    <div><p>A. Flag on the photo, stars below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-a-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-a.png" width="612" height="108" alt="The same six with a flag in the corner of each photo and a row of stars below" data-card="0% 50% 1"></picture></div>
+    <div><p>B. Flag left, stars right, both below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-b-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-b.png" width="612" height="108" alt="The same six with a flag and much smaller stars on one line below"></picture></div>
+    <div><p>C. Stars left, flag right, both below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-c-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-c.png" width="612" height="108" alt="The same six with much smaller stars and then a flag on one line below"></picture></div>
+    <figcaption>The first six photos of the strip in the smallest window, drawn by the app in four layouts. A narrow screen shows the first three. “Today” is 0.6.0. A is what was built, here still with a plate behind the flag. In B and C the flag shares the stars’ line, and the stars pay for it. <cite>Photos: National Park Service, including Saint Mary and Many Glacier by Jacob W. Frank, public domain</cite></figcaption>
   </figure>
 
   <h2 id="how-wide-are-five-stars">How wide are five stars?</h2>
@@ -119,7 +129,7 @@
       #strip label.tick { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
       #strip input[type=checkbox] { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #b8b8b8 }
       #strip svg { display: block; width: 100%; max-width: 22rem; height: auto; margin: var(--step) 0 }
-      #strip .cell { fill: #1c1c1c } #strip .photo { fill: #3a3a3a } #strip .mark { fill: var(--bright) } #strip .lost { fill: var(--red) }
+      #strip .cell { fill: #1c1c1c } #strip .strip-photo { fill: #3a3a3a } #strip .mark { fill: var(--bright) } #strip .lost { fill: var(--red) }
       #strip dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line) }
       #strip dt { color: var(--bright) }
       #strip dd { margin: 0 }
@@ -128,16 +138,22 @@
       #strip :is(th, td) { padding: .5rem .75rem .5rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); font-weight: 400 }
       #strip thead th { border-top: 0; color: var(--bright); font-weight: 600 }
       #strip [hidden] { display: none }
+      @media (min-width: 60rem) {
+        #strip .strip-pair { display: grid; grid-template-columns: 22rem minmax(0, 1fr); gap: 0 var(--gutter); align-items: start }
+        #strip dl { grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); margin-top: var(--step); padding-top: 0; border-top: 0 }
+      }
     </style>
     <div hidden>
       <label>Thumbnail <span data-out="side"></span> wide<input type="range" name="side" min="50" max="110" step="1" value="50"></label>
       <label class="tick"><input type="checkbox" name="flag">Put the flag on the stars’ line</label>
+      <div class="strip-pair">
       <svg viewBox="0 0 110 110" role="img" aria-label="A drawn thumbnail with its marks at the chosen width"></svg>
       <dl role="status">
         <dt>Photo’s frame</dt><dd data-out="frame"></dd>
         <dt>Five stars</dt><dd data-out="stars"></dd>
         <dt>Edit mark</dt><dd data-out="edit"></dd>
       </dl>
+      </div>
     </div>
     <table>
       <thead><tr><th>Thumbnail</th><th>Frame</th><th>Five stars</th><th>Edit mark</th><th>With a flag on the line</th></tr></thead>
@@ -170,7 +186,7 @@
           const line = onLine ? width - symbol - 4 : width          // a flag takes what the edit mark takes
           const edited = line - symbol - 4, both = size(edited, symbol) >= 8
           const stars = size(both ? edited : line, symbol), used = 5 * (stars + 1) - 1, small = stars < 8
-          let drawn = '<rect class="cell" width="' + side + '" height="' + side + '"/><rect class="photo" x="' + edge + '" y="' + edge + '" width="' + width + '" height="' + height + '"/>'
+          let drawn = '<rect class="cell" width="' + side + '" height="' + side + '"/><rect class="strip-photo" x="' + edge + '" y="' + edge + '" width="' + width + '" height="' + height + '"/>'
           const top = edge + height + (below - stars) / 2, start = edge + (onLine ? symbol + 4 : 0)
           for (let i = 0; i < 5; i++) drawn += '<polygon class="' + (small ? 'lost' : 'mark') + '" points="' + star(start + i * (stars + 1), top, stars) + '"/>'
           const flag = (x, y) => '<path class="mark" d="M' + x + ' ' + y + 'h' + symbol + 'l' + -symbol * 0.3 + ' ' + symbol * 0.3 + 'l' + symbol * 0.3 + ' ' + symbol * 0.3 + 'h' + -symbol * 0.85 + 'v' + symbol * 0.4 + 'h' + -symbol * 0.15 + 'z"/>'

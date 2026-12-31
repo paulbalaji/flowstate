@@ -110,8 +110,8 @@
     <fieldset aria-label="Before the colours are worked out"><p class="lens-name">Red and blue pixels</p><p class="lens-pick"><label><input type="radio" name="lens-early" value="0" checked>As recorded</label><label><input type="radio" name="lens-early" value="1">Moved back first</label></p></fieldset>
   </div>
   <div class="lens-pics">
-    <div><p class="lens-label">As recorded, blue moved 2.43 px. Measured on this picture: blue lies 2.49 px to the side of green, red −2.05 px.</p><img src="/blog/it-was-the-lens/planes-recorded.png" width="576" height="360" alt="Drawn white strokes with an orange rim on the left and a blue rim on the right"></div>
-    <div class="lens-second"><p>Moved back first. Measured on this picture: blue lies 0.07 px to the side of green, red 0.08 px.</p><img src="/blog/it-was-the-lens/planes-aligned.png" width="576" height="360" alt="The same strokes in white"></div>
+    <div><p class="lens-label">As recorded, blue moved 2.43 px. Measured on this picture, to about 0.1 px: blue lies 2.49 px to the side of green, red −2.05 px.</p><img src="/blog/it-was-the-lens/planes-recorded.png" width="576" height="360" alt="Drawn white strokes with an orange rim on the left and a blue rim on the right"></div>
+    <div class="lens-second"><p>Moved back first. Measured on this picture, to about 0.1 px: blue lies 0.07 px to the side of green, red 0.08 px.</p><img src="/blog/it-was-the-lens/planes-aligned.png" width="576" height="360" alt="The same strokes in white"></div>
   </div>
   <p class="lens-say" hidden></p>
   <figcaption>Drawn strokes, not a photo, seen through a six by six filter pattern and shown with each colour smoothed over its own pixels: no reconstruction. Red is moved the other way in the proportion we measured. “Moved back first” runs the alignment from our code on the red and blue pixels. The page measures its own picture, and at a shift of zero that ruler still reads about 0.1 px.</figcaption>
@@ -175,7 +175,7 @@
     const run = (blue, early) => { const shift = lens(blue), raw = mosaic(shift), p = planes(early ? align(raw, shift) : raw)
       const r = offset(p[0], p[1]), b = offset(p[2], p[1])
       return { p, red: r[0], blue: b[0], want: shift[1][0],
-        say: `Measured on this picture: blue lies ${fixed(b[0])} px to the side of green, red ${fixed(r[0])} px.` } }
+        say: `Measured on this picture, to about 0.1 px: blue lies ${fixed(b[0])} px to the side of green, red ${fixed(r[0])} px.` } }
     const level = v => Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2))
     const figure = document.getElementById('lens')
     figure.querySelector('.lens-second').remove()

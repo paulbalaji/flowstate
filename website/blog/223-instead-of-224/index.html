@@ -66,7 +66,7 @@
 <p>One level of the wavelet turns a row of n samples into two shorter rows. The low half is a smoothed copy at half the width, the high half is the detail that the smoothing lost. With an odd n the samples at even positions outnumber the odd ones by one, so the low half gets ⌈n/2⌉ values and the high half ⌊n/2⌋. Then the low half is split again, and once more. The same happens to the columns, which gives ten bands per plane: one small picture and three sets of detail at each of three sizes.</p>
 <p>In these files the 7,128 × 4,732 mosaic spans two tiles side by side. Halve the width for the plane and halve it again for the tile and we’ve got 1,782 samples to rebuild per row.</p>
 <figure class="diagram">
-  <svg data-card viewBox="0 0 340 236" role="img" aria-label="A row of 1,782 samples splits into 891 low and 891 high. The 891 low split into 446 low and 445 high. The 446 low split into 223 low and 223 high. Dividing 1,782 by 8 directly gives 222.">
+  <svg data-card viewBox="0 0 340 210" role="img" aria-label="A row of 1,782 samples splits into 891 low and 891 high. The 891 low split into 446 low and 445 high. The 446 low split into 223 low and 223 high. Dividing 1,782 by 8 directly gives 222.">
     <text class="head" x="0" y="12">One row of the right tile</text>
     <rect class="box" x="1" y="22" width="338" height="30"/>
     <text x="170" y="42" text-anchor="middle">1,782 samples</text>
@@ -85,9 +85,8 @@
     <path class="wire" d="M85 52v20M43 102v20M22 152v20"/>
     <text x="96" y="184">223 high, from 446 ÷ 2.</text>
     <text x="96" y="202">We took floor(1,782 ÷ 8) = 222.</text>
-    <text class="dim" x="0" y="228">Outlined: low. Grey: high. Red: misread.</text>
   </svg>
-  <figcaption>The three splits of a 1,782-sample row. 891 is odd, so the second split rounds up to 446, and 446 ÷ 2 gives 223. Dividing 1,782 by eight and rounding down gives 222.</figcaption>
+  <figcaption>The three splits of a 1,782-sample row. Outlined boxes are the low half, grey ones the high half, and the red one is the one we misread. 891 is odd, so the second split rounds up to 446, and 446 ÷ 2 gives 223. Dividing 1,782 by eight and rounding down gives 222.</figcaption>
 </figure>
 <h2 id="why-the-right-tile-stores-one-extra-column">Why the right tile stores one extra column</h2>
 <p>To undo one level we interleave the low and high values. The integer 5/3 filter reconstructs an even sample by subtracting a quarter of the sum of the two adjacent high values, rounded with the <code>+ 2</code> below. An odd sample gets its high value plus the average of the two adjacent even samples, rounded down.</p>
@@ -142,6 +141,7 @@
   #halve input { width: 9rem; min-height: 2.75rem; margin-top: var(--half); font: inherit; font-variant-numeric: tabular-nums }
   #halve .halve-set { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: var(--half) }
   #halve .halve-set button { min-height: 2.75rem }
+  @media (max-width: 40rem) { #halve .halve-set { display: grid; grid-template-columns: 1fr 1fr } #halve .halve-set button { padding: 0 .5rem } }
   #halve table { width: 100%; margin-top: var(--step); border-collapse: collapse; font-variant-numeric: tabular-nums }
   #halve th, #halve td { padding: .5rem .5rem .5rem 0; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top }
   #halve th:first-child, #halve td:first-child { text-align: left }
@@ -150,7 +150,7 @@
   #halve .halve-say { margin-top: var(--step); min-height: 3em; color: var(--bright) }
   </style>
   <label for="halve-width">Width of the tile in samples</label>
-  <input id="halve-width" type="number" inputmode="numeric" min="8" max="6144" step="1" value="1782" disabled>
+  <input id="halve-width" type="text" inputmode="numeric" autocomplete="off" value="1,782" disabled>
   <p class="halve-set" hidden><button type="button" data-w="1782">1,782, EOS 90D</button><button type="button" data-w="1572">1,572</button><button type="button" data-w="1722">1,722</button><button type="button" data-w="1783">1,783</button></p>
   <table>
     <thead><tr><th scope="col">Split</th><th scope="col">Low + high</th><th scope="col">High + 1</th><th scope="col">Old line</th></tr></thead>
@@ -171,7 +171,7 @@
     const show = n => n.toLocaleString('en-GB')
     const div = (a, b) => Math.floor(a / b)
     const run = () => {
-      const width = Number(input.value)
+      const width = Number(input.value.replace(/[,\s]/g, '') || NaN)
       if (!Number.isInteger(width) || width < 8 || width > 6144) { say.textContent = 'Enter a whole number from 8 to 6,144. The table shows the last valid width.'; return }
       const wrong = []
       ;[2, 4, 8].forEach((scale, i) => {
@@ -196,7 +196,9 @@
     input.disabled = false
     figure.querySelector('.halve-set').hidden = false
     input.addEventListener('input', run)
-    figure.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { input.value = b.dataset.w; run() }))
+    // A number field can't show 1,782, and the buttons beside it do.
+    input.addEventListener('change', () => { const width = Number(input.value.replace(/[,\s]/g, '') || NaN); if (Number.isInteger(width)) input.value = show(width) })
+    figure.querySelectorAll('button').forEach(b => b.addEventListener('click', () => { input.value = show(Number(b.dataset.w)); run() }))
   }
   </script>
 </figure>
