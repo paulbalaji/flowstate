@@ -335,7 +335,11 @@ struct Workspace: View {
     }
     private var state: sg_workspace { lib.workspace }
     @ViewState private var visibleRegion = CGRect.zero
-    @ViewState private var centre = CGPoint(x: 0.5, y: 0.5)
+    @ViewState private var centre: CGPoint?
+    @ViewState private var cameraArea: (Photo.RenderID, CGPoint)?
+    private var zoomCentre: Binding<CGPoint> {
+        Binding(get: { centre ?? CGPoint(x: 0.5, y: 0.5) }, set: { centre = $0 })
+    }
     @ViewState private var secondary = SecondaryPreview()
     @ViewState private var selectedAdjustment: AdjustmentTarget?
 
@@ -948,7 +952,7 @@ struct Workspace: View {
                     split {
                         if lib.compare {
                             FrameView(engine: lib.viewer, photo: photo, edge: 2048, originalRevision: lib.revision(for: photo), before: true,
-                                      plate: "Before", zoom: Int(state.zoom), centre: $centre, toggleZoom: { lib.send(.zoom) })
+                                      plate: "Before", zoom: Int(state.zoom), centre: zoomCentre, toggleZoom: { lib.send(.zoom) })
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                         FrameView(engine: lib.viewer, photo: lib.cropPreview(photo, showFullFrame: true), edge: 2048,
@@ -960,11 +964,25 @@ struct Workspace: View {
                                               heal: lib.healing ? lib : nil,
                                               sampling: lib.sampling ? { point in lib.autoAdjust(photo, whiteBalance: true, point: point) } : nil,
                                               visibleRegion: showRegion ? $visibleRegion : nil,
-                                              zoom: lib.cropTool ? 0 : Int(state.zoom), centre: $centre,
+                                              zoom: lib.cropTool ? 0 : Int(state.zoom), centre: zoomCentre,
                                               toggleZoom: { lib.send(.zoom) })
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .frame(width: area.size.width, height: area.size.height)
+                    .task(id: lib.develop && centre == nil ? photo.focusFrame : nil) {
+                        cameraArea = nil
+                        guard lib.develop, centre == nil, let frame = photo.focusFrame,
+                              let area = await photo.focusArea(), !Task.isCancelled else { return }
+                        cameraArea = (frame, area)
+                    }
+                    .onChange(of: state.zoom) { _, zoom in
+                        guard zoom > 0, centre == nil else { return }
+                        if zoom == 1, lib.develop, !lib.cropTool, let (frame, area) = cameraArea, frame == photo.focusFrame {
+                            centre = area
+                        } else {
+                            centre = zoomCentre.wrappedValue
+                        }
+                    }
                     .overlay(alignment: .bottom) { EngineNote(lib: lib) }
                     .overlay(alignment: .topTrailing) {
                         if !lib.develop { stackBadge(photo).padding(5) }

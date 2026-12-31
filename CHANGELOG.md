@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- In Compare and Develop, zoom to 100% to start at the camera’s focus area on supported Canon EOS originals. Click anywhere on the photo to choose your own spot.
 - Open more Nikon NEFs and Canon CR2 and CR3 stills, including some reduced Canon RAWs. Develop tells you when it estimated white balance on a Canon, Fujifilm, Nikon or Sony photo.
 - Import, edit and export Fujifilm X-Trans RAF photos. Check fine lines and high ISO shadows at 100%.
 
