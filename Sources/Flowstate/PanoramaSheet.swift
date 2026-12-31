@@ -21,7 +21,7 @@ struct PanoramaSheet: View {
 
     private var detail: String {
         let photos = sketch?.photos ?? shots, count = PhotoCount(files: photos.count, pairs: 0).label
-        guard let panorama else { return count + (sketch == nil || !failure.isEmpty ? "" : " · Reading originals…") }
+        guard let panorama else { return failure.isEmpty ? count + " · Reading originals…" : count }
         let width = Int(panorama.size.width), height = Int(panorama.size.height)
         return "\(count) · \(width.formatted()) × \(height.formatted())" + (photos.contains { $0.hasEdits } ? " · Starts without their edits" : "")
     }
