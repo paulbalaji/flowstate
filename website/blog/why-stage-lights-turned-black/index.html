@@ -60,7 +60,7 @@
       </div>
       <!-- story -->
 <p>How much light did we get from a simulated blue lamp? On a Canon EOS 5D Mark IV we calculated as little as −11.7% of its strongest channel. We had quite a lot of blue and according to our colour matrix we had less light than none.</p>
-<p>flowstate drew that as black. You could get it with stage lights and LED signs at any ISO. In 0.6.0 we put a floor under the brightness of a colour at 6% of its strongest channel. Where did we get 6 from?</p>
+<p>flowstate drew that as black. You could get it with stage lights and LED signs at any ISO. The photos we found it in belong to review sites, so we link them further down and show a calculation here. In 0.6.0 we put a floor under the brightness of a colour at 6% of its strongest channel. Where did we get 6 from?</p>
 <h2 id="where-did-the-minus-come-from">Where did the minus come from?</h2>
 <p>A 3 by 3 colour matrix takes the three readings from the sensor and gives us a colour. The middle row gives us the brightness, Y. Here’s the one we use for the Sony α7 IV. In the script we wrote to check this we apply white balance first.</p>
 <figure class="code" data-language="text">
@@ -133,7 +133,7 @@
     }
   </script>
 </figure>
-<p>On the 5D Mark IV and the α7 IV we get zero or less from 400 to 460&nbsp;nm. The lowest is −11.7% at 425&nbsp;nm on the 5D Mark IV. For the R6 Mark III we get up to 465&nbsp;nm, using the R6 Mark II’s sensor data.</p>
+<p>On the 5D Mark IV and the α7 IV we get zero or less from 400 to 460&nbsp;nm. The lowest is −11.7% at 425&nbsp;nm on the 5D Mark IV. On the R6 Mark III it stays at zero or less up to 465&nbsp;nm, using the R6 Mark II’s sensor data.</p>
 <h2 id="why-did-we-draw-black">Why did we draw black?</h2>
 <p>We already had a function to deal with negative channels. It brings a colour back into the range a screen can show while keeping the brightness the same. The first thing it needs to know is how bright the colour is.</p>
 <figure class="code" data-file="Zig/gamut.zig" data-lines="61-69" data-commit="ed946717a32ebab526cd7c5ae67e68084087083f" data-before="3ef82141429caf59eab7ea630b04ff9f3372f8bf">

@@ -67,7 +67,7 @@
   <figure class="walk">
     <ol>
       <li>
-        <svg height="110" role="img" aria-label="In memory 0°, queue empty, on disk 0°"><text class="dim" x="0" y="12">In memory</text><text class="dim" x="35.294%" y="12">Queue</text><text class="dim" x="70.294%" y="12">On disk</text><rect class="box" x="0" y="22" width="29.706%" height="60"/><line class="wire" x1="4.412%" y1="52" x2="25.588%" y2="52" style="rotate: 0deg; transform-box: fill-box; transform-origin: center"/><text x="15%" y="102" text-anchor="middle">0°</text><rect class="box" x="35.294%" y="22" width="29.412%" height="60"/><text class="dim" x="50%" y="58" text-anchor="middle">empty</text><rect class="box" x="70.294%" y="22" width="29.706%" height="60"/><line class="wire" x1="74.412%" y1="52" x2="95.588%" y2="52" style="rotate: 0deg; transform-box: fill-box; transform-origin: center"/><text x="85%" y="102" text-anchor="middle">0°</text></svg>
+        <svg height="110" role="img" aria-label="In memory 0° with 4° pending in Crop, queue empty, on disk 0°"><text class="dim" x="0" y="12">In memory</text><text class="dim" x="35.294%" y="12">Queue</text><text class="dim" x="70.294%" y="12">On disk</text><rect class="box" x="0" y="22" width="29.706%" height="60"/><line class="wire" x1="4.412%" y1="52" x2="25.588%" y2="52" style="rotate: 0deg; transform-box: fill-box; transform-origin: center"/><line class="wire on" stroke-dasharray="4 3" x1="4.412%" y1="52" x2="25.588%" y2="52" style="rotate: -4deg; transform-box: fill-box; transform-origin: center"/><text x="15%" y="102" text-anchor="middle">0°, 4° pending</text><rect class="box" x="35.294%" y="22" width="29.412%" height="60"/><text class="dim" x="50%" y="58" text-anchor="middle">empty</text><rect class="box" x="70.294%" y="22" width="29.706%" height="60"/><line class="wire" x1="74.412%" y1="52" x2="95.588%" y2="52" style="rotate: 0deg; transform-box: fill-box; transform-origin: center"/><text x="85%" y="102" text-anchor="middle">0°</text></svg>
         <p><strong>Turn the photo by 4° in Crop.</strong> While the tool is open the crop is only pending. The photo’s record and the project still say 0°.</p>
       </li>
       <li>
@@ -87,7 +87,7 @@
         <p><strong>Quit.</strong> The queue replays. 4° isn’t what the photo has now, so it’s written. The save succeeds, the queue is empty, and Quit goes ahead without a question.</p>
       </li>
     </ol>
-    <figcaption>A drawing of the three places a crop angle lives, in the build with only the first fix. The line is the horizon. Red is what the step changed.</figcaption>
+    <figcaption>A drawing of the three places a crop angle lives, in the build with only the first fix. The line is the horizon, dashed while a crop is only pending. Red is what the step changed.</figcaption>
   </figure>
 
   <h2 id="wed-already-agreed-to-quit">We’d already agreed to quit</h2>

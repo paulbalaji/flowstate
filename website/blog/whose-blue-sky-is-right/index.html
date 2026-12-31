@@ -60,7 +60,7 @@
         <p class="line">On a chart’s blue sky patch we were 3.60° off to Lightroom’s 6.61°. What did we leave out?</p>
       </div>
       <!-- story -->
-<p>Should we move our blues towards cyan to match Lightroom? We tried a colour chart. On the patch called blue sky we were 3.60° off on hue and Lightroom was 6.61° off. That’s the result we wrote up.</p>
+<p>Should we move our blues towards cyan to match Lightroom? We tried a colour chart. On the patch called blue sky we were 3.60° off on hue and Lightroom was 6.61° off. That’s the result we wrote into our notes on camera profiles.</p>
 <p>How close were we on colour? Measure the distance from the same published colour in ΔE00, where the smaller number wins, and Lightroom was 9.8 away to our 10.9.</p>
 <p>That’s an average of two photos, one each from a Ricoh GR III and a Sony α7 IV at ISO 100. We haven’t confirmed which edition of the chart it was or what light it was under.</p>
 
@@ -120,9 +120,9 @@
 <button type="button" data-move="-17.53 -7.01 -10.03">Lightroom, GR III</button>
 <button type="button" data-move="0 0 0">Published value</button>
 </div>
-<label hidden>Lightness <input type="range" id="apart-lightness" min="-20" max="20" step="0.01" value="-4.9"></label>
-<label hidden>Chroma <input type="range" id="apart-chroma" min="-10" max="10" step="0.01" value="3.03"></label>
-<label hidden>Hue <input type="range" id="apart-hue" min="-12" max="12" step="0.01" value="-2.22"></label>
+<label hidden><span>Lightness <output for="apart-lightness">−4.90</output></span> <input type="range" id="apart-lightness" min="-20" max="20" step="0.01" value="-4.9"></label>
+<label hidden><span>Chroma <output for="apart-chroma">+3.03</output></span> <input type="range" id="apart-chroma" min="-10" max="10" step="0.01" value="3.03"></label>
+<label hidden><span>Hue <output for="apart-hue">−2.22°</output></span> <input type="range" id="apart-hue" min="-12" max="12" step="0.01" value="-2.22"></label>
 <p data-longest="Lightness −17.53, chroma −7.01, hue −10.03°: ΔE00 16.11. Lightness alone would be 15.54, chroma alone 3.77, hue alone 3.34." id="apart-say" role="status">flowstate on the α7 IV: ΔE00 5.14. Lightness alone would be 4.77, chroma alone 1.45, hue alone 0.77.</p>
 <figcaption>The same four renders, and the distance worked out in the page. <span class="play">Start from one of the four, then move one slider at a time and watch which one the distance follows. The swatches are computed from the numbers, not cut from a photo.</span></figcaption>
 <script>
@@ -158,6 +158,7 @@
   const show = () => {
     const [l, c, h] = sliders.map(slider => +slider.value), alone = (...move) => distance(target, moved(...move)).toFixed(2)
     swatch.style.background = colour(moved(l, c, h))
+    sliders.forEach((slider, i) => { document.querySelector('output[for=' + slider.id + ']').textContent = signed(+slider.value, i === 2 ? '°' : '') })
     say.textContent = 'Lightness ' + signed(l, '') + ', chroma ' + signed(c, '') + ', hue ' + signed(h, '°') + ': ΔE00 ' + alone(l, c, h) + '. Lightness alone would be ' + alone(l, 0, 0) + ', chroma alone ' + alone(0, c, 0) + ', hue alone ' + alone(0, 0, h) + '.'
   }
   for (const slider of sliders) slider.addEventListener('input', show)

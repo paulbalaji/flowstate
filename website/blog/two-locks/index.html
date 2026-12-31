@@ -204,13 +204,13 @@
           if (who === 'release' && first === 'cancel') items[1].textContent = 'Drop the budget lock. The request is gone.'
           for (let i = 0; i < 4; i++) {
             items[i].hidden = i >= steps(who).length
-            items[i].className = i < at[who] ? 'done' : i > at[who] ? '' : waits(who) ? 'stuck' : 'next'
+            items[i].className = i < at[who] ? 'done' : i > at[who] ? '' : waits(who) && at[who] ? 'stuck' : 'next'
             if (!items[i].hidden && i === at[who]) items[i].setAttribute('aria-current', 'step')
             else items[i].removeAttribute('aria-current')
           }
           const off = frozen || at[who] === steps(who).length
           buttons[who].setAttribute('aria-disabled', off || waits(who) ? 'true' : 'false')
-          buttons[who].textContent = at[who] === steps(who).length ? names[who] + ' is done' : waits(who) ? names[who] + ' is waiting' : names[who] + ' goes next'
+          buttons[who].textContent = at[who] === steps(who).length ? names[who] + ' is done' : waits(who) ? names[who] + (at[who] ? ' is waiting' : ' can’t start') : names[who] + ' goes next'
         }
         for (const lock of ['task', 'budget']) {
           figure.querySelector('[data-lock=' + lock + ']').textContent = held[lock] ? 'held by ' + names[held[lock]] : 'free'
@@ -225,7 +225,7 @@
             + (version === 'new' ? ' Try every order: in 0.8.1 Release never waits for the task’s lock while holding the budget lock.' : ' Now let each thread take one step before the other takes its second.')
         } else if (waits('cancel') || waits('release')) {
           const who = waits('cancel') ? 'cancel' : 'release'
-          say.textContent = names[who] + ' waits for ' + locks[waits(who)] + '. ' + names[other(who)] + ' can still go on.'
+          say.textContent = names[who] + (at[who] ? ' waits for ' : ' hasn’t started and would have to wait for ') + locks[waits(who)] + '. ' + names[other(who)] + ' can still go on.'
         } else {
           say.textContent = at.cancel + at.release === 0 ? 'Nobody has started. Choose who takes the first step.' : 'Choose who takes the next step.'
         }

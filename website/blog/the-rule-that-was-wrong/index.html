@@ -103,8 +103,8 @@
 <label><input type="radio" name="rolls-light" value="-3" checked> 3 stops under</label>
 </fieldset>
 <button type="button" id="rolls-roll" hidden>Roll new noise</button>
-<p data-longest="ISO 51200, 3 stops under: the perfect filter scores 16.26 and fails. With noise that averages to zero in every tile: 14.49. Passed 0 of 10 rolls at this setting." id="rolls-say" role="status">ISO 6400, three stops under, four rolls of ours: the perfect filter scores 1.86, 1.87, 2.06 and 1.95. The limit is 2.</p>
-<figcaption>The chart, the sensor and the rule, computed in your browser. <span class="play">Choose ISO and light, then roll new noise a few times.</span> Each roll photographs the chart again and scores the perfect filter. The first roll is one we picked because it fails. In each patch the left half is the true colour and the right half the average of its noisy tile. We show both lighter by as many stops as the chart is underexposed, or you couldn’t see them. The second number is the same roll with the noise adjusted so that it averages to exactly zero in every tile and channel. Here we compare the score with the limit after rounding to two decimal places.</figcaption>
+<p data-longest="ISO 51200, 3 stops under, a roll we picked: the perfect filter scores 16.26 and fails. With noise that averages to zero in every tile: 14.49. Passed 0 of 10 rolls at this setting." id="rolls-say" role="status">ISO 6400, three stops under, four rolls of ours: the perfect filter scores 1.86, 1.87, 2.06 and 1.95. The limit is 2.</p>
+<figcaption>The chart, the sensor and the rule, computed in your browser. <span class="play">Choose ISO and light, and roll new noise a few times.</span> Each choice and each roll photographs the chart again and scores the perfect filter. The first roll is a fifth one we picked because it fails, so its 2.07 is outside the range of our four. In each patch the left half is the true colour and the right half the average of its noisy tile. We show both lighter by as many stops as the chart is underexposed, or you couldn’t see them. The second number is the same roll with the noise adjusted so that it averages to exactly zero in every tile and channel. Here we compare the score with the limit after rounding to two decimal places.</figcaption>
 <script>
 {
   const tile = 32, patches = 144, pixels = tile * tile
@@ -189,17 +189,22 @@
   }
   const figure = document.getElementById('rolls'), canvas = document.getElementById('rolls-chart'), say = document.getElementById('rolls-say')
   const choice = name => +figure.querySelector('[name=rolls-' + name + ']:checked').value
-  let seed = 8, tally = { key: '', rolls: 0, passed: 0 }
+  let seed = 8, tally = { key: '', rolls: 0, passed: 0 }, picked = true, last = null
+  const narrow = matchMedia('(max-width: 40rem)')
   const next = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
   const encode = value => Math.round(255 * (value <= .0031308 ? 12.92 * value : 1.055 * Math.min(1, value) ** (1 / 2.4) - .055))
   // Each colour of the chart: its true colour on the left, the average of its noisy tile on the right.
   const show = (clean, noisy, lift) => {
-    const picture = canvas.getContext('2d').createImageData(288, 48)
+    // Twelve colours a row, or six on a narrow screen so that both halves of a patch can be told apart.
+    const across = narrow.matches ? 6 : 12, wide = across * 24
+    last = [clean, noisy, lift]
+    canvas.width = wide; canvas.height = 36 / across * 16
+    const picture = canvas.getContext('2d').createImageData(wide, canvas.height)
     for (let p = 0; p < 36; p++) {
       const mean = [0, 0, 0]
       for (let i = 0; i < pixels; i++) for (let c = 0; c < 3; c++) mean[c] += noisy[(p * 4 * pixels + i) * 3 + c] / pixels
       const truth = [0, 1, 2].map(c => clean[p * 4 * pixels * 3 + c])
-      for (let y = 0; y < 16; y++) for (let x = 0; x < 24; x++) picture.data.set([...(x < 12 ? truth : mean).map(value => encode(value * lift)), 255], ((Math.floor(p / 12) * 16 + y) * 288 + p % 12 * 24 + x) * 4)
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 24; x++) picture.data.set([...(x < 12 ? truth : mean).map(value => encode(value * lift)), 255], ((Math.floor(p / across) * 16 + y) * wide + p % across * 24 + x) * 4)
     }
     canvas.getContext('2d').putImageData(picture, 0, 0)
   }
@@ -213,11 +218,14 @@
     if (Number.isNaN(score)) { say.textContent = where + ': fewer than 20 tiles qualify, so the rule gives no score.'; return }
     const passes = +score.toFixed(2) <= 2
     tally.rolls++; tally.passed += passes
-    say.textContent = where + ': the perfect filter scores ' + score.toFixed(2) + ' and ' + (passes ? 'passes' : 'fails') + '. With noise that averages to zero in every tile: ' + levelled.toFixed(2) + '. Passed ' + tally.passed + ' of ' + tally.rolls + (tally.rolls === 1 ? ' roll' : ' rolls') + ' at this setting.'
+    say.textContent = where + (picked ? ', a roll we picked' : '') + ': the perfect filter scores ' + score.toFixed(2) + ' and ' + (passes ? 'passes' : 'fails') + '. With noise that averages to zero in every tile: ' + levelled.toFixed(2) + '. Passed ' + tally.passed + ' of ' + tally.rolls + (tally.rolls === 1 ? ' roll' : ' rolls') + ' at this setting.'
   }
   document.getElementById('rolls-roll').addEventListener('click', roll)
+  for (const radio of figure.querySelectorAll('input[type=radio]')) radio.addEventListener('change', roll)
+  narrow.addEventListener('change', () => last && show(...last))
   for (const hidden of figure.querySelectorAll('[hidden]')) hidden.hidden = false
   roll()
+  picked = false
   seed = Date.now() | 0
 }
 </script>
@@ -238,7 +246,7 @@
 <h2 id="would-a-bigger-tile-fix-it">Would a bigger tile fix it?</h2>
 <p>Even before we clip anything, a finite set of random samples won’t average to exactly zero. How much of the shift could we get rid of by taking that chance out?</p>
 <p>We took the same noise and centred it on zero in each tile and each raw channel. At ISO 6400, three stops under, the four scores now ranged from 1.39 to 1.56. Before that we’d had 1.86 to 2.06. About three quarters of the shift survived. With tiles 256 pixels across and sixteen times as many samples the perfect filter still scored 1.30 to 1.47.</p>
-<p>We’d put the cut at black first on our list of causes. Even at ISO 25600, three stops under, taking that cut out only moved the range from 7.7 to 9.5 down to 7.3 to 8.6.</p>
+<p>We’d put the cut at black first on our list of causes. Even at ISO 25600, three stops under, the range was 7.7 to 9.5 with the cut and 7.3 to 8.6 without it.</p>
 
 <h2 id="why-not-raise-the-limit">Why not raise the limit?</h2>
 <p>We’d still be marking the filter down for getting closer to the right colour.</p>

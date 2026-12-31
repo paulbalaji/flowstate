@@ -89,7 +89,7 @@
 </ol>
 <div class="queue-keys"><button type="button" id="queue-back" hidden>Back</button><button type="button" id="queue-next" hidden>Publish the next photo</button></div>
 <p data-longest="Rule of 0.12.0, with the JPEG: the guard passes. 1 published, 1 file in the window (the first two are always read alone)." class="queue-say" id="queue-say" role="status">Rule of 0.11.2, with the JPEG: three photos are published, the fourth is being read, nothing is read ahead. That stays so to the end of the card.</p>
-<figcaption>R is a RAW and J is a JPEG. Grey files have appeared in Grid. Red outlines mark the window, including files waiting for memory or for their turn in Grid. Each step publishes one file. We assume the drive, memory and size checks pass.</figcaption>
+<figcaption>R is a RAW and J is a JPEG, which also has a dashed outline. Grey files have appeared in Grid. Red outlines mark the window, including files waiting for memory or for their turn in Grid. Each step publishes one file. We assume the drive, memory and size checks pass.</figcaption>
 <script>
 {
   const figure = document.getElementById('queue')

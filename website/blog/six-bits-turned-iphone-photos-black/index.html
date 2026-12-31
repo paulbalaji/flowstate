@@ -89,9 +89,9 @@
   <table>
     <thead><tr><th>Tile</th><th>Header says</th><th>Stored</th><th>Handed back</th></tr></thead>
     <tbody>
-      <tr><th>Test file since 0.9.0</th><td>16 bits</td><td>1, 1,023</td><td>1, 1,023</td></tr>
-      <tr><th>Twelve-bit test file, 0.10.0</th><td>12 bits</td><td>1, 64</td><td>16, 1,024</td></tr>
-      <tr><th>Test file until 0.8.1</th><td>16 bits</td><td>4,096, 65,472</td><td>4,096, 65,472</td></tr>
+      <tr><th>Test file since 0.9.0</th><td>16 bits</td><td>1 and 1,023</td><td>1 and 1,023</td></tr>
+      <tr><th>Twelve-bit test file, 0.10.0</th><td>12 bits</td><td>1 and 64</td><td>16 and 1,024</td></tr>
+      <tr><th>Test file until 0.8.1</th><td>16 bits</td><td>4,096 and 65,472</td><td>4,096 and 65,472</td></tr>
     </tbody>
   </table>
   <figcaption>Three lossless tiles made with libjxl 0.11.1, decoded with ImageIO. The twelve-bit example came back stretched. The other two came back as stored.</figcaption>
@@ -161,7 +161,7 @@
     const view = (code, shifted, fixed) => {
       const word = arrives(code, shifted), i = index(word, fixed), out = table(Math.min(i, 1023)), want = table(code)
       return { word, i, out, want, html:
-        `<p class="bits-cap">Index ${show(code)}. ImageIO hands back ${show(word)}</p><p class="bits-row" role="img" aria-label="${word.toString(2).padStart(16, '0')}">${boxes(word, 16)}</p>` +
+        `<p class="bits-cap">Index ${show(code)} of 1,023. ImageIO hands back ${show(word)}</p><p class="bits-row" role="img" aria-label="${word.toString(2).padStart(16, '0')}">${boxes(word, 16)}</p>` +
         `<p class="bits-cap">${fixed ? 'Kept, at most 1,023' : 'Shifted right by six'}: index ${show(i)}</p><p class="bits-row" role="img" aria-label="${i.toString(2).padStart(16, '0')}">${boxes(i, 10)}</p>` +
         `<p class="bits-cap">Table entry ${show(Math.min(i, 1023))} gives ${show(out)} of 65,535</p><p class="bits-swatch"><b style="background:rgb(${level(out)} ${level(out)} ${level(out)})"></b><span>What this decoder shows</span><b style="background:rgb(${level(want)} ${level(want)} ${level(want)})"></b><span>What the file means, ${show(want)}</span></p>` }
     }
@@ -193,7 +193,7 @@
   </script>
 </figure>
 <h2 id="how-dark-does-that-make-the-picture">How dark does that make the picture?</h2>
-<p>We documented nearly black photos after import and in exports. We can show how much of the range we lost using the straight-line table in the test file.</p>
+<p>The changelog for 0.9.0 says the photos came out nearly black after import and in exports. We can show how much of the range we lost using the straight-line table in the test file.</p>
 <p>The largest index, 1,023, became 15. That gives us 960 of 65,535, or 1.5% of full scale. Each group of 64 neighbouring indices now points to the same entry. We’ve turned 1,024 levels into 16.</p>
 
 <h2 id="what-should-the-test-put-in-the-file">What should the test put in the file?</h2>

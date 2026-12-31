@@ -68,7 +68,8 @@
 <figure class="own" id="left">
 <style>
 #left label { display: block; color: var(--bright) }
-#left table { width: 100%; margin-top: var(--half); font-variant-numeric: tabular-nums }
+#left table { width: 100%; margin-top: var(--half); table-layout: fixed; font-variant-numeric: tabular-nums }
+#left thead th:first-child { width: 34% }
 #left th { text-align: left }
 #left td, #left thead th + th { text-align: right }
 #left td:last-child { color: var(--red) }

@@ -62,7 +62,7 @@
 <p>On 30 December a test double-clicked the empty part of flowstate’s top bar on macOS 26. We asked the window to zoom. So did AppKit.</p>
 <p>Zoom a window twice and you’re back where you started. You’d think the double-click did nothing. We caught the two requests in CI and fixed it in 0.11.2. We still don’t know how to do it by hand.</p>
 <h2 id="did-we-get-the-same-event-twice">Did we get the same event twice?</h2>
-<p>With double-click set to Maximize, a click then a double-click should give us <code>["drag", "zoom"]</code>. We got <code>["drag", "zoom", "zoom"]</code>. It failed again on the second run.</p>
+<p>With double-clicking a title bar set to Zoom in System Settings, which the test sets as <code>Maximize</code>, a click then a double-click should give us <code>["drag", "zoom"]</code>. We got <code>["drag", "zoom", "zoom"]</code>. It failed again on the second run.</p>
 <p>Did two things answer the same double-click? We recorded the call stack for each zoom request on macOS 15 and 26.</p>
 <figure class="code" data-language="text">
 <pre><code><span class="l">zoom  LMouseDown  click=2
