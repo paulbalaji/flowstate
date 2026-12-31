@@ -87,12 +87,15 @@ package actor ImportEstimate {
         }
     }
 
-    private func compare(_ source: URL, size: Int64, to target: URL, digests: inout [FileStamp: String]) async -> Match {
+    /// `known` is the original that the listing found for this file.
+    private func compare(_ source: URL, size: Int64, to target: URL, known: URL?, digests: inout [FileStamp: String]) async -> Match {
         guard let stamp = try? FileStamp(target) else { return .absent }
         guard !stamp.placeholder, stamp.size == size else { return .different }
         if source.pathExtension.lowercased() == "xmp" {
             return FileManager.default.contentsEqual(atPath: source.path, andPath: target.path) ? .same : .different
         }
+        // Where the headers left something out, the listing has compared contents.
+        if known?.path == target.path { return .same }
         guard let a = header(source), !a.time.isEmpty, let b = header(target), !b.time.isEmpty else {
             // Size alone cannot distinguish undated photos. Read a matching candidate
             // once while preparing the folders, never on a change of tick.
@@ -158,7 +161,7 @@ package actor ImportEstimate {
                 var matches = [Match]()
                 for (file, size) in zip(files, sizes) {
                     let target = base.appendingPathExtension(file.pathExtension)
-                    matches.append(await compare(file, size: size, to: target, digests: &digests))
+                    matches.append(await compare(file, size: size, to: target, known: known[file]?.url, digests: &digests))
                 }
                 let copy = Copy(inside: base.deletingLastPathComponent().path == targets[backup ? 1 : 0].path, matches: matches)
                 if backup { shot.second.append(copy) } else { shot.first.append(copy) }

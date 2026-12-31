@@ -153,15 +153,16 @@ extension Checks {
         twin[twin.count - 1] ^= 1
         let note = Data("<x a='1'/>".utf8), other = Data("<x a='2'/>".utf8)
         // Serial number and fraction of the second on the card and in the folder, whether the photo and its XMP are the same.
-        let cases: [(name: String, card: (String?, String?), folder: (String?, String?), photo: Data, note: Data?, upper: Bool, count: Int)] = [
-            ("everything known", ("7", "100"), ("7", "100"), jpeg, nil, false, 0),
-            ("the next photo of a burst", ("7", "500"), ("7", "100"), twin, nil, false, 1),
-            ("only the card has the fraction", ("7", "100"), ("7", nil), twin, nil, true, 1),
-            ("only the folder has the fraction", ("7", nil), ("7", "100"), twin, nil, true, 1),
-            ("no serial number, another photo", (nil, nil), (nil, nil), twin, nil, true, 1),
-            ("no serial number, the same photo", (nil, nil), (nil, nil), jpeg, nil, true, 1),
-            ("the same XMP", ("7", nil), ("7", nil), jpeg, note, false, 0),
-            ("another XMP of the same size", ("7", nil), ("7", nil), jpeg, other, false, 1),
+        let cases: [(name: String, card: (String?, String?), folder: (String?, String?), photo: Data, note: Data?, upper: Bool, count: Int, listed: Bool)] = [
+            ("everything known", ("7", "100"), ("7", "100"), jpeg, nil, false, 0, false),
+            ("the next photo of a burst", ("7", "500"), ("7", "100"), twin, nil, false, 1, false),
+            ("only the card has the fraction", ("7", "100"), ("7", nil), twin, nil, true, 1, false),
+            ("only the folder has the fraction", ("7", nil), ("7", "100"), twin, nil, true, 1, false),
+            ("no serial number, another photo", (nil, nil), (nil, nil), twin, nil, true, 1, false),
+            ("no serial number, the same photo", (nil, nil), (nil, nil), jpeg, nil, true, 1, false),
+            ("no serial number, but the listing found it", (nil, nil), (nil, nil), jpeg, nil, false, 0, true),
+            ("the same XMP", ("7", nil), ("7", nil), jpeg, note, false, 0, false),
+            ("another XMP of the same size", ("7", nil), ("7", nil), jpeg, other, false, 1, false),
         ]
         var failures = [String]()
         for (index, test) in cases.enumerated() {
@@ -182,7 +183,8 @@ extension Checks {
                 photo.exif?.subsecond = fraction
                 return ImportEstimate.Header(photo)
             }
-            guard let space = await estimate.space([file], selected: [file], first: shoot, second: nil, photographer: nil, known: [:], library: [],
+            let known = test.listed ? [file: ImportedPhotos.Copy(at: shoot.appending(path: "A.jpg"))] : [:]
+            guard let space = await estimate.space([file], selected: [file], first: shoot, second: nil, photographer: nil, known: known, library: [],
                                                    engine: engine)[shoot] else { throw Failure("No estimate for \(test.name)") }
             let batch = try await ImportBatch(engine: engine, destination: shoot, photographer: "", library: [])
             let written = try await batch.plan([file]).first.count

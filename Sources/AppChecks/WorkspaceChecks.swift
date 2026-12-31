@@ -4218,7 +4218,7 @@ private enum SecondDrive: String, CaseIterable {
         return url
     }
     func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
-    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, submit: Bool = false) throws {
+    func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, upTo: URL? = nil, submit: Bool = false) throws {
         try stage.open(source.deletingLastPathComponent(), "Import " + PhotoCount(files: new, pairs: 0).short)
         try stage.click("Copy")
         lib.importDraft?.testDrives = [source, main, spare]
@@ -4234,7 +4234,7 @@ private enum SecondDrive: String, CaseIterable {
         @MainActor func matches(_ folder: URL, _ count: Int) -> Bool {
             guard let text = line(folder) else { return false }
             let number = PhotoCount(files: count, pairs: 0).short + ", "
-            return text.contains("\n" + number)
+            return text.contains("\n" + (folder == upTo ? "Up to " : "") + number)
         }
         guard matches(first, a), matches(second, b) else {
             throw Failure("Expected \(a) and \(b) copies, got \(line(first) ?? "none") and \(line(second) ?? "none")")
@@ -4254,7 +4254,7 @@ private enum SecondDrive: String, CaseIterable {
     switch situation {
     case .gaps:
         let shots = try folder(base, "Card 2/DCIM")
-        let old = try (1...5).map { try cardPhoto(shots.appending(path: "s\($0).jpg"), 200 + $0, xmp: $0 == 1) }
+        let old = try (1...5).map { try cardPhoto(shots.appending(path: "s\($0).jpg"), 200 + $0, xmp: $0 == 1, serial: "7") }
         let family: Set = ["s1.jpg", "s1.xmp", "s2.jpg", "s3.jpg", "s4.jpg", "s5.jpg"]
 
         /// As Import does it, with what it lists and ticks.
@@ -4312,7 +4312,7 @@ private enum SecondDrive: String, CaseIterable {
               repaired.contains("XMP"), !repaired.contains("nothing new") else { throw Failure("Missing XMP: \(repaired)") }
 
         // Two more on the card, and one second copy was lost.
-        for i in 6...7 { _ = try cardPhoto(shots.appending(path: "s\(i).jpg"), 200 + i) }
+        for i in 6...7 { _ = try cardPhoto(shots.appending(path: "s\(i).jpg"), 200 + i, serial: "7") }
         try manager.removeItem(at: spare4.appending(path: "s2.jpg"))
         // Two new photos for the first drive, and the lost copy as well for the second.
         try estimates(shots, selected: 7, new: 2, first: drop4, 2, second: spare4, 3)
@@ -4335,6 +4335,9 @@ private enum SecondDrive: String, CaseIterable {
         guard try names(main6) == ["t1.jpg", "t1.xmp"], try names(spare6).isEmpty else {
             throw Failure("One drive has both copies: \(try names(main6)), \(try names(spare6))")
         }
+
+        // Without a serial number, the listing has compared the project's original. Nobody has compared the other copy yet.
+        try estimates(shots5, selected: 1, new: 0, first: main6, 1, second: spare6, 0, upTo: main6)
 
         // One format of a shot is on each drive. Each file has to end up on both.
         let shots7 = try folder(base, "Card 4/DCIM"), jpeg = try cardPhoto(shots7.appending(path: "u1.jpg"), 400), png = shots7.appending(path: "u1.png")
