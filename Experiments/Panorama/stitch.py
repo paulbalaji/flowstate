@@ -7,6 +7,8 @@ import sys
 import cv2 as cv
 import numpy as np
 
+from overlap import correct, gains, owners, upright
+
 D = cv.detail
 
 
@@ -31,9 +33,7 @@ def solve(imgs):
     ok, cams = adj.apply(feats, matches, cams)
     if not ok:
         return n, None
-    rotations = D.waveCorrect([c.R for c in cams], D.WAVE_CORRECT_HORIZ)
-    for c, r in zip(cams, rotations):
-        c.R = r
+    upright(imgs, cams)
     return n, cams
 
 
@@ -57,49 +57,19 @@ def plan(imgs, cams):
     return scale, poses, (left, top, width, height)
 
 
-def gains(imgs, poses):
-    # Measure each overlap on a coarse lattice. Ignore black and clipped patches.
-    edges, ratios = [], []
-    for i, (im, (k, r)) in enumerate(zip(imgs, poses)):
-        y, x = np.mgrid[4 : im.shape[0] : 12, 4 : im.shape[1] : 12]
-        world = r @ np.linalg.inv(k) @ np.stack([x.ravel(), y.ravel(), np.ones(x.size)])
-        for j in range(i):
-            k2, r2 = poses[j]
-            q = k2 @ r2.T @ world
-            u, v = q[:2] / np.maximum(q[2], 1e-7)
-            other = imgs[j]
-            good = (
-                (q[2] > 0)
-                & (u >= 0)
-                & (u < other.shape[1] - 1)
-                & (v >= 0)
-                & (v < other.shape[0] - 1)
-            )
-            if good.sum() < 40:
-                continue
-            a = im[y.ravel()[good], x.ravel()[good]].mean(axis=1)
-            b = other[v[good].round().astype(int), u[good].round().astype(int)].mean(
-                axis=1
-            )
-            ok = (np.minimum(a, b) > 20) & (np.maximum(a, b) < 230)
-            if ok.sum() < 30:
-                continue
-            edge = np.zeros(len(imgs))
-            edge[i], edge[j] = 1, -1
-            edges.append(edge)
-            ratios.append(np.median(np.log(b[ok] / a[ok])))
-    if not edges:
-        return np.ones(len(imgs))
-    return np.clip(np.exp(np.linalg.lstsq(edges, ratios, rcond=None)[0]), 0.5, 2)
-
-
 def preview(imgs, scale, poses, roi):
     left, top, width, height = roi
     header = struct.pack("<IIIiif", len(imgs), width, height, left, top, scale)
+    linear = [(im.astype("f") / 255) ** 2.2 for im in imgs]
+    gain, shade = gains(linear, poses, np.ones(len(imgs)))
+    images = [correct(im, g, shade) for im, g in zip(linear, gain)]
+    labels = owners(images, scale, poses, roi)
     pixels = []
-    for im, (k, r), gain in zip(imgs, poses, gains(imgs, poses)):
-        header += struct.pack("<IIIf9f", *im.shape[1::-1], 0, gain, *(k @ r.T).ravel())
-        pixels.append(cv.cvtColor(im, cv.COLOR_BGR2BGRA).tobytes())
+    for im, (k, r) in zip(images, poses):
+        header += struct.pack("<IIIf9f", *im.shape[1::-1], 0, 1, *(k @ r.T).ravel())
+        display = np.uint8(np.round(255 * np.minimum(im, 1) ** (1 / 2.2)))
+        pixels.append(cv.cvtColor(display, cv.COLOR_BGR2BGRA).tobytes())
+    pixels.append(labels.tobytes())
     exe = Path(__file__).resolve().parents[2] / ".build" / "pano"
     data = subprocess.check_output([exe], input=header + b"".join(pixels), timeout=15)
     return np.frombuffer(data, np.uint8).reshape(height, width, 4)

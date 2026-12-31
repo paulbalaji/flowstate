@@ -6,9 +6,10 @@ On Apple silicon with the macOS SDK, use the project's Zig 0.17.1 toolchain and 
 
 ```sh
 bash Experiments/Panorama/build.sh
+python3 Experiments/Panorama/checks.py
 python3 Experiments/Panorama/stitch.py result.png proofs/*.jpg
 ```
 
-OpenCV estimates camera rotations and focal lengths from SIFT correspondences, then fits a spherical canvas. The script rejects disconnected selections and measures brightness differences in overlaps. Zig bounds the preview and streams 128 rows at a time. Metal projects the input pixels directly into those rows and favours the frame furthest from its edge. Transparent pixels are outside the coverage.
+OpenCV estimates camera rotations and focal lengths from SIFT correspondences, then fits a spherical canvas. The script rejects disconnected selections and measures brightness differences in overlaps. Long verticals guide levelling. A coarse graph cut chooses one source per pixel, then nearby differences vote as a group. Zig bounds the preview and streams 128 rows at a time to Metal. Transparent pixels are outside the coverage.
 
-Use still subjects photographed from one position. Inspect lines and motion in the overlaps. The feather can double a moving subject. There is no parallax correction, automatic crop, RAW processing or full-size merge here.
+Use still subjects photographed from one position. Inspect lines and motion in the overlaps. A subject can still appear twice if it moves beyond the overlap. There is no parallax correction, automatic crop, RAW processing or full-size merge here.

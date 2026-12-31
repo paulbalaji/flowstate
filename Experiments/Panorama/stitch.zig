@@ -34,7 +34,7 @@ fn run() !void {
         view.offset = count;
         count += view.width * view.height;
     }
-    const pixels = try std.heap.page_allocator.alloc(u8, count * 4);
+    const pixels = try std.heap.page_allocator.alloc(u8, count * 4 + canvas.width * canvas.height);
     defer std.heap.page_allocator.free(pixels);
     try receive(pixels);
     const pipeline = prepare(@embedFile("stitch.metal"), pixels.ptr, pixels.len, canvas.width * band * 4) orelse return error.MetalUnavailable;
