@@ -210,3 +210,70 @@ test "lamp light leaves every screen colour alone and joins without a step" {
     const lanes: [4]f32 = light(@as(@Vector(4, f32), ys), @splat(1));
     for (ys, lanes) |y, lane| try std.testing.expectEqual(light(y, 1), lane);
 }
+
+// 8-bit codes of a file, not rounded, in ProPhoto, sRGB and Display P3.
+fn codes(rgb: Linear) [3]RGB {
+    const out = RGB{ rgb[0], rgb[1], rgb[2] };
+    var file: [3]RGB = .{ out, convert(srgb, out), convert(display_p3, out) };
+    for (&file, 0..) |*space, i| for (space) |*v| {
+        const x = std.math.clamp(v.*, 0, 1);
+        v.* = 255 * if (i == 0) std.math.pow(f64, x, 256.0 / 461.0) else if (x <= 0.0031308) 12.92 * x else 1.055 * std.math.pow(f64, x, 1.0 / 2.4) - 0.055;
+    };
+    return file;
+}
+
+// The furthest any code moves between two hues, in degrees.
+fn step(lightness: f64, chroma: f64, from: f64, to: f64) f64 {
+    var ends: [2][3]RGB = undefined;
+    for (&ends, [_]f64{ from, to }) |*end, hue| {
+        const angle = std.math.degreesToRadians(hue);
+        const rgb = scene.fromLab(.{ lightness, chroma * @cos(angle), chroma * @sin(angle) });
+        end.* = codes(deliver(.{ @floatCast(rgb[0]), @floatCast(rgb[1]), @floatCast(rgb[2]) }));
+    }
+    var most: f64 = 0;
+    for (ends[0], ends[1]) |a, b| {
+        for (a, b) |x, y| most = @max(most, @abs(x - y));
+    }
+    return most;
+}
+
+// Strong colours change fast with hue near a limit, so a large step alone is no
+// fault and a limit on it means nothing. Halve the distance: the change shrinks
+// with it, a jump stays.
+fn jump(lightness: f64, chroma: f64, first: f64, last: f64) f64 {
+    var worst: f64 = 0;
+    var hue = first;
+    while (hue < last) : (hue += 0.25) {
+        var from = hue;
+        var to = hue + 0.25;
+        var size = step(lightness, chroma, from, to);
+        if (size < 2 or size < worst) continue;
+        for (0..20) |_| {
+            const mid = (from + to) / 2;
+            const low = step(lightness, chroma, from, mid);
+            const high = step(lightness, chroma, mid, to);
+            if (low > high) to = mid else from = mid;
+            size = @max(low, high);
+        }
+        worst = @max(worst, size);
+    }
+    return worst;
+}
+
+test "halving the distance between two colours leaves no new jump in a file" {
+    var chroma: f64 = 20;
+    while (chroma <= 200) : (chroma += 20) {
+        var lightness: f64 = 8;
+        while (lightness < 98) : (lightness += 6) try std.testing.expect(jump(lightness, chroma, 0, 360) < 1);
+        while (lightness <= 104) : (lightness += 0.25) {
+            try std.testing.expect(jump(lightness, chroma, 0, 90) < 1);
+            try std.testing.expect(jump(lightness, chroma, 93, 360) < 1);
+            // Red leaves the range, comes back, and blue ends the ray further out.
+            const known = lightness >= 99 and lightness <= 100.5 and chroma >= 120;
+            try std.testing.expect(jump(lightness, chroma, 90, 93) < @as(f64, if (known) 87 else 1));
+        }
+        // The same in a violet that only sliders at their ends reach.
+        lightness = 1;
+        while (lightness <= 6) : (lightness += 1) try std.testing.expect(jump(lightness, chroma, 270, 310) < 163);
+    }
+}

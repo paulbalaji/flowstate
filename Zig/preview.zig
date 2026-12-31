@@ -2596,12 +2596,19 @@ test "live RAW sections rotate the sensor once and keep the same pixels across e
     }
 }
 
-test "preview maps signed and above-white primaries once into ProPhoto" {
-    const samples = [_]sdr.Linear{
+test "preview maps signed, above-white and bright yellow colours once into ProPhoto" {
+    var samples = [_]sdr.Linear{
         .{ -0.04, 0.04, 0.82 }, .{ 1.3, 0.8, 0 },  .{ 0.04, 0.9, 0.06 },
         .{ 0.02, 0.10, 0.91 },  .{ 1.02, 1, 0.2 }, @splat(0.33),
         @splat(1.15),
-    };
+    } ++ @as([4096]sdr.Linear, undefined);
+    // Yellow at L* 98 to 101, where red runs along its limit.
+    for (samples[7..], 0..) |*rgb, i| {
+        const hue = std.math.degreesToRadians(88 + 8 * @as(f64, @floatFromInt(i % 256)) / 256);
+        const lightness = 98 + 0.2 * @as(f64, @floatFromInt(i / 256));
+        const wide = @import("import_scene.zig").fromLab(.{ lightness, 150 * @cos(hue), 150 * @sin(hue) });
+        for (rgb, wide) |*v, x| v.* = @floatCast(x);
+    }
     var pixels: [*]f32 = undefined;
     const preview = sg_preview_prepare(samples.len, 1, samples.len, null, &pixels) orelse return unavailable();
     defer sg_preview_release(preview);
