@@ -46,8 +46,8 @@
       </div>
       <div>
         <p>Start editing the first photo while the rest of the shoot opens. At 100%, check the grain and the detail under a gradient as you drag. On the iPhone 18 Pro, ProRAW photos start closer to the phone’s picture.</p>
-        <p id="before"><strong>Back up each project before updating.</strong> Choose File → Back Up Project… and back up your originals separately. Once 0.10.0 updates a project, 0.9.0 can’t open it. Before the update, 0.10.0 saves a dated <a href="/features/projects/#update">backup with <strong>before v7</strong> in its name</a> beside the project. To go back, open a copy in 0.9.0. It won’t include later edits.</p>
-        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.10.0/flowstate-0.10.0.zip">Download 0.10.0</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.10.0">every change in it</a>. Once the newest version updates your project, versions before 0.13.0 can’t open it. flowstate keeps a dated backup beside it. <a href="/install/#update">How to go&nbsp;back</a></span></p>
+        <p id="before"><strong>Back up each project before updating.</strong> Choose File → Back Up Project…, or File → Back Up Catalogue… in 0.8.1 and earlier, and back up your originals separately. Once 0.10.0 updates a project, 0.9.0 can’t open it. <span class="backup">Before 0.10.0 updates a project, it saves a dated backup beside it, with <strong>before v7</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits.</span></p>
+        <p class="get"><a class="button" href="https://github.com/paulbalaji/flowstate/releases/download/v0.15.0/flowstate-0.15.0.zip">Download 0.15.0</a> <span>The newest version. <a href="https://github.com/paulbalaji/flowstate/releases/download/v0.10.0/flowstate-0.10.0.zip">Download 0.10.0</a> or see <a href="https://github.com/paulbalaji/flowstate/releases/tag/v0.10.0">every change in it</a>. Once 0.15.0 updates your project, versions before 0.13.0 can’t open it. 0.15.0 saves a dated backup first. <a href="/install/#update">How to go&nbsp;back</a></span></p>
       </div>
     </section>
 
@@ -208,7 +208,7 @@
         <li><strong>Lost drives</strong> If a drive disconnects during Add, flowstate retries failed reads when the drive returns.</li>
         <li><strong>Ejected drives</strong> Ejecting a drive ends waits for photos opened through a symbolic link or before you renamed the drive.</li>
         <li><strong>Show Spots</strong> While Show Spots waits for a drive, you can still open and export other photos.</li>
-        <li><strong>Interrupted updates</strong> If a project update stops partway through, flowstate reuses the backup on the next attempt if it still matches the project.</li>
+        <li><strong>Interrupted updates</strong> If a project update stops partway through, 0.10.0 reuses the backup on the next attempt if it still matches the project.</li>
         <li><strong>EOS 5D Mark IV</strong> Canon EOS 5D Mark IV Dual Pixel RAWs at ISO 102,400 open without a false warning that the file is damaged. Dark areas can still look purple.</li>
       </ul>
     </section>
