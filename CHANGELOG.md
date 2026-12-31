@@ -24,7 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Develop no longer shows an older edit over the latest one when you uncover the window.
-- Shadows look less purple in Leica Q3 photos with missing ISO. Develop tells you if two ISO readings disagree.
+- Shadows look less purple in Leica Q3 photos with missing ISO. Develop leaves out the ISO number when it can’t read it or two readings disagree.
 - More RAWs open after another app saves changes to the file. Some Fujifilm photos that opened sideways or with the wrong white balance now open correctly.
 - Import catches damaged RAWs that could look green, washed out or wrongly cropped. Develop only suggests a file is damaged if a check found a problem.
 - Bright colours no longer turn dark in some reduced Canon CR2s.

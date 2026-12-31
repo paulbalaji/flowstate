@@ -982,7 +982,7 @@ struct Workspace: View {
                             VStack(alignment: .leading) {
                                 Text(photo.name).font(.fileName(Style.heading, weight: .medium))
                                 Text(state.info == 1 ? photo.displayCapture : photo.displayCamera + "  " + photo.lens).font(.fileName(Style.heading))
-                                Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : photo.cameraSettings.display)
+                                Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : lib.shootingSettings(photo))
                             }
                             .lineLimit(1).truncationMode(.middle)
                             .foregroundStyle(Color.active).photoPlate(6).padding(4).allowsHitTesting(false)

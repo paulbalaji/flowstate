@@ -197,7 +197,7 @@ struct Inspector: View {
 
     private func histogram(_ layout: WorkspaceLayout.Inspector, compact: Bool, open: Binding<Bool>) -> some View {
         // The plot needs no title. Its shooting data stays when it is folded away.
-        let settings = photo.cameraSettings.display
+        let settings = lib.shootingSettings(photo)
         let shot = settings.components(separatedBy: "  ·  ")
         return VStack(spacing: 0) {
             if open.wrappedValue {

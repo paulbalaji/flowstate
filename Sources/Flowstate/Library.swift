@@ -1099,6 +1099,12 @@ final class Library {
         })
     }
 
+    func shootingSettings(_ photo: Photo) -> String {
+        var settings = photo.cameraSettings
+        if photo.isRaw, engineFrame(previewPhoto(photo))?.isoWarning != nil { settings.iso = nil }
+        return settings.display
+    }
+
     // Reading the revision updates the sliders when a photo finishes loading.
     func engineFrame(_ photo: Photo) -> EngineFrame? {
         _ = originalRevision
