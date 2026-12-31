@@ -358,7 +358,8 @@ p + .times, .times + p, .times + table, table + .fine { margin-top: var(--step) 
 .drag-map { padding: 0 }
 /* How a RAW opens. The drawing keeps its text readable at the width of a phone. */
 .raw-map { padding: 0; width: min(100%, 34rem) }
-p + .raw-map { margin-top: var(--block) }
+.prose div > figure { padding: 0 }
+p + :is(.raw-map, .drag-map), .prose p + figure { margin-top: var(--block) }
 .raw-map svg { display: block; width: 100%; height: auto }
 .raw-map text { font-size: 16px; fill: var(--text) }
 .raw-map .head { font-size: 17.5px; font-weight: 600; fill: var(--bright) }
