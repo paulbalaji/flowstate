@@ -66,17 +66,17 @@
   <p>Move a slider in Develop and we render the edit into a texture. We draw that into a drawable, a buffer the system can put on screen, then ask Metal to present it. At which point can we take the previous picture down?</p>
   <figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="394-408" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/PhotoCanvas.swift#L394-L408">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 394 to 408</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">let</span> shown: <b><span class="k">@MainActor</span></b> <b><span class="k">@Sendable</span></b> (<span class="t">Bool</span>) <b>-&gt;</b> <span class="t">Void</span> = { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> visible <span class="k">in</span>
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, <b class="w">generation.withLock({ <b>$0</b> <b>==</b> batch <b>}),</b></b> presented &lt; draw <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:4">    <span class="k">if</span> submission <b>==</b> draw <b class="w">{ awaitingPresentation = <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:4">    <span class="k">guard</span> visible <span class="k">else</span> <b>{ retry(draw); <span class="k">return</span> }</b>
+<pre><code><span class="l"><span class="k">let</span> shown: <b><span class="k">@MainActor</span></b> <b><span class="k">@Sendable</span></b> (<span class="t"><wbr>Bool</span>) <b>-&gt;</b> <span class="t">Void</span> = { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> visible <span class="k">in</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, <b class="w">generation<wbr>.withLock(<wbr>{ <b>$0</b> <b>==</b> batch <b>}),</b></b> presented &lt; draw <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> submission <b>==</b> draw <b class="w">{ awaitingPresentation = <span class="k">nil</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> visible <span class="k">else</span> <b>{ retry(draw); <span class="k">return</span> }</b>
 </span><span class="l">…
-</span><span class="l" style="--in:4">    presented = draw
-</span><span class="l" style="--in:4"><b>    r</b>equest.changed(.success((frame, sharp)))
+</span><span class="l" style="--in:4"><span class="in">    </span>presented = draw
+</span><span class="l" style="--in:4"><b><span class="in">    </span>r</b>equest<wbr>.changed(<wbr>.success((<wbr>frame, sharp)))
 </span><span class="l">}
-</span><span class="l">drawable.addPresentedHandler { <b><span class="k">@Sendable</span></b> result <span class="k">in</span>
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> visible = result.presentedTime &gt; <span class="n">0</span></mark>
-</span><span class="l" style="--in:4">    <span class="t">DispatchQueue</span>.main.async <b>{ shown(visible) }</b>
+</span><span class="l">drawable<wbr>.addPresentedHandler { <b><span class="k">@Sendable</span></b> result <span class="k">in</span>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> visible = result<wbr>.presentedTime &gt; <span class="n">0</span></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">DispatchQueue</span><wbr>.main<wbr>.async <b>{ shown(visible) }</b>
 </span><span class="l">}</span></code></pre>
 <figcaption>How the canvas learns that a frame reached the screen. Only then does the rest of the view hear “success”.</figcaption>
   </figure>
@@ -86,29 +86,29 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c86e614d4b4bbb1a0d579dc07f8d850bf384843b/Sources/Flowstate/FrameView.swift#L172-L180">Sources/Flowstate/FrameView.swift</a> <span>Lines 172 to 180</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Hold the saved picture above the canvas until the exact Fit is visible.</i>
 </span><span class="l"><span class="k">if</span> broken <b>==</b> <span class="k">nil</span>, failure <b>==</b> <span class="k">nil</span>, <b>!shown,</b> zoom <b>==</b> <span class="n">0</span>, whole <b>==</b> <span class="k">nil</span>, quick <b>==</b> <span class="k">nil</span> {
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <span class="k">let</span> thumbnail = <b>opening?.image</b> <b>??</b> <b class="w">engine.cachedPreview(photo, edge: <span class="n">640</span>)</b> {</mark>
-</span><span class="l" style="--in:8">        <span class="t">Image</span>(thumbnail, scale: <span class="n">1</span>, label: <span class="t">Text</span>(photo.name)).resizable().scaledToFit().accessibilityHidden(<span class="k">true</span>)
-</span><span class="l" style="--in:12"><b>            .</b>allowsHitTesting(<span class="k">false</span>)
-</span><span class="l" style="--in:12">            .zIndex(opening <b>==</b> <span class="k">nil</span> ? <span class="n">0</span> : <span class="n">1</span>)
-</span><span class="l" style="--in:12"><b>            .</b>transition(.asymmetric(insertion: .identity, removal: .opacity))
-</span><span class="l" style="--in:4">    } <span class="k">else</span> {
-</span><span class="l" style="--in:8">        <span class="t">Color</span>.clear.overlay { <span class="k">if</span> loading <b>&amp;&amp;</b> <b>!previewing</b> { <span class="t">ProgressView</span>().controlSize(.small) } }</span></code></pre>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> <span class="k">let</span> thumbnail = <b>opening?.image</b> <b>??</b> <b class="w">engine<wbr>.cachedPreview(<wbr>photo, edge: <span class="n">640</span>)</b> {</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="t">Image</span>(<wbr>thumbnail, scale: <span class="n">1</span>, label: <span class="t">Text</span>(<wbr>photo<wbr>.name))<wbr>.resizable()<wbr>.scaledToFit()<wbr>.accessibilityHidden(<span class="k"><wbr>true</span>)
+</span><span class="l" style="--in:12"><b><span class="in">            </span>.</b>allowsHitTesting(<span class="k"><wbr>false</span>)
+</span><span class="l" style="--in:12"><span class="in">            </span>.zIndex(<wbr>opening <b>==</b> <span class="k">nil</span> ? <span class="n">0</span> : <span class="n">1</span>)
+</span><span class="l" style="--in:12"><b><span class="in">            </span>.</b>transition(<wbr>.asymmetric(<wbr>insertion: .identity, removal: .opacity))
+</span><span class="l" style="--in:4"><span class="in">    </span>} <span class="k">else</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="t">Color</span><wbr>.clear<wbr>.overlay { <span class="k">if</span> loading <b>&amp;&amp;</b> <b>!previewing</b> { <span class="t">ProgressView</span>()<wbr>.controlSize(<wbr>.small) } }</span></code></pre>
 <figcaption>The candidate. <code>shown</code> becomes true on the “success” above.</figcaption>
   </figure>
   <p>Look at what we ask <code>cachedPreview(photo, edge: 640)</code> for during a drag. We want a saved preview with the edit you’re in the middle of making. There isn’t one. In a visible window the drawable can be presented within a frame or two and <code>shown</code> takes that branch away. With the window covered, <code>shown</code> can stay false. The lookup fails and the <code>else</code> puts up a spinner in an empty view. We saw this on 3 of 24 covered drags, so covering the window alone wasn’t enough to trigger it every time.</p>
   <figure class="diagram">
-    <svg data-card viewBox="0 0 340 214" role="img" aria-label="Three layers in a covered window: the placeholder was removed, the Metal canvas holds a finished picture that was never presented, and the window is covered">
+    <svg data-card height="214" role="img" aria-label="Three layers in a covered window: the placeholder was removed, the Metal canvas holds a finished picture that was never presented, and the window is covered">
       <text class="dim" x="0" y="12">On top</text>
-      <rect class="box on" x="1" y="22" width="338" height="44"/>
-      <text class="head" x="16" y="42">Placeholder: gone, a spinner</text>
-      <text x="16" y="58">no saved preview matches the new edit</text>
+      <rect class="box on" x="0" y="22" width="100%" height="44"/>
+      <text class="head" x="0" y="42" dx="16">Placeholder: gone, a spinner</text>
+      <text x="0" y="58" dx="16">no saved preview matches the new edit</text>
       <text class="dim" x="0" y="88">Under it</text>
-      <rect class="box" x="1" y="98" width="338" height="44"/>
-      <text class="head" x="16" y="118">Metal canvas: rendered</text>
-      <text x="16" y="134">presentedTime never above 0</text>
+      <rect class="box" x="0" y="98" width="100%" height="44"/>
+      <text class="head" x="0" y="118" dx="16">Metal canvas: rendered</text>
+      <text x="0" y="134" dx="16">presentedTime never above 0</text>
       <text class="dim" x="0" y="164">The window</text>
-      <rect class="fill" x="1" y="174" width="338" height="34"/>
-      <text x="16" y="196">covered by another window</text>
+      <rect class="fill" x="0" y="174" width="100%" height="34"/>
+      <text x="0" y="196" dx="16">covered by another window</text>
     </svg>
     <figcaption>The state the candidate could sit in. A drawing of the layers, not a capture.</figcaption>
   </figure>
@@ -123,13 +123,13 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/FrameView.swift#L174-L188">Sources/Flowstate/FrameView.swift</a> <span>Lines 174 to 188</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> The next slider sample has no matching thumbnail. A covered window</i>
 </span><span class="l"><b><i>//</i></b><i> can wait indefinitely for Metal to present its first drawable.</i>
-</span><span class="l"><mark><span class="k">if</span> <span class="k">let</span> thumbnail = <b>opening?.image</b> <b>??</b> <b class="w">engine.cachedPreview(photo, edge: <span class="n">640</span>)</b> <b>??</b> placeholder {</mark>
-</span><span class="l" style="--in:4">    <span class="t">Image</span>(thumbnail, scale: <span class="n">1</span>, label: <span class="t">Text</span>(photo.name)).resizable().scaledToFit().accessibilityHidden(<span class="k">true</span>)
-</span><span class="l" style="--in:8"><b>        .</b>allowsHitTesting(<span class="k">false</span>)
-</span><span class="l" style="--in:8"><mark>        .onAppear { placeholder = thumbnail }</mark>
+</span><span class="l"><mark><span class="k">if</span> <span class="k">let</span> thumbnail = <b>opening?.image</b> <b>??</b> <b class="w">engine<wbr>.cachedPreview(<wbr>photo, edge: <span class="n">640</span>)</b> <b>??</b> placeholder {</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">Image</span>(<wbr>thumbnail, scale: <span class="n">1</span>, label: <span class="t">Text</span>(<wbr>photo<wbr>.name))<wbr>.resizable()<wbr>.scaledToFit()<wbr>.accessibilityHidden(<span class="k"><wbr>true</span>)
+</span><span class="l" style="--in:8"><b><span class="in">        </span>.</b>allowsHitTesting(<span class="k"><wbr>false</span>)
+</span><span class="l" style="--in:8"><mark><span class="in">        </span>.onAppear { placeholder = thumbnail }</mark>
 </span><span class="l">…
-</span><span class="l" style="--in:12">            <b><i>//</i></b><i> No saved preview either. Use the finished pixels once, until presentation.</i>
-</span><span class="l" style="--in:12">            placeholder = <span class="k">try</span>? display.frame?.picture.image()</span></code></pre>
+</span><span class="l" style="--in:12"><span class="in">            </span><b><i>//</i></b><i> No saved preview either. Use the finished pixels once, until presentation.</i>
+</span><span class="l" style="--in:12"><span class="in">            </span>placeholder = <span class="k">try</span>? display<wbr>.frame?.picture<wbr>.image()</span></code></pre>
 <figcaption>The fix for the first fault. The last picture that was on top stays there until something better has been presented.</figcaption>
   </figure>
   <p>In both cases we wanted to keep the picture until its replacement was presented. The drag uses the <code>placeholder</code> above. For the refresh we took the revision out of the view’s identity, so the canvas can redraw in place with its last frame still up.</p>
@@ -160,9 +160,7 @@
       #cover fieldset { min-width: 0; margin: 0 0 var(--step); padding: 0; border: 0 }
       #cover legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding: 0; color: var(--bright); font-weight: 600 }
       #cover label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
-      #cover input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #b8b8b8 }
-      #cover label:has(:checked) { color: var(--bright) }
-      #cover dl { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 10rem; align-content: start }
+      #cover dl { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line); align-content: start }
       #cover dt { color: var(--bright) }
       #cover dd { margin: 0 }
       #cover dd.bad { color: var(--red) }
@@ -184,8 +182,8 @@
       </fieldset>
       <dl role="status">
         <dt>Rendered</dt><dd data-out="rendered"></dd>
-        <dt>Presented</dt><dd data-out="presented"></dd>
-        <dt>On top</dt><dd data-out="top"></dd>
+        <dt>Presented</dt><dd data-longest="no, presentedTime is 0 or the handler never runs" data-out="presented"></dd>
+        <dt>On top</dt><dd data-longest="the last picture that was on top, with the edit before this one" data-out="top"></dd>
         <dt>A texture check</dt><dd data-out="check"></dd>
       </dl>
     </div>
@@ -230,11 +228,11 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/PhotoCanvas.swift#L425-L432">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 425 to 432</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> A dropped drawable normally reports a zero time. If Metal never calls</i>
 </span><span class="l"><b><i>//</i></b><i> back, the last slider sample has no later draw to take its place.</i>
-</span><span class="l"><b><span class="t">D</span></b><span class="t">ispatchQueue</span>.main.asyncAfter(deadline: .now() + <span class="n">1</span>) { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> <span class="k">in</span>
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, submission <b>==</b> draw, awaitingPresentation <b>==</b> draw, <b class="w">generation.withLock({ <b>$0</b> <b>==</b> batch <b>}),</b></b>
-</span><span class="l" style="--in:10"><mark>          rendering <b>==</b> <span class="k">nil</span>, window?.occlusionState.contains(.visible) <b>==</b> <span class="k">true</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b></mark>
-</span><span class="l" style="--in:4">    <span class="t">Logger</span>().notice(<span class="s">"No presentation after one second. Retrying the prepared photo."</span>)
-</span><span class="l" style="--in:4">    retry(draw)
+</span><span class="l"><b><span class="t">D</span></b><span class="t">ispatchQueue</span><wbr>.main<wbr>.asyncAfter(<wbr>deadline: .now() + <span class="n">1</span>) { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> <span class="k">in</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, submission <b>==</b> draw, awaitingPresentation <b>==</b> draw, <b class="w">generation<wbr>.withLock(<wbr>{ <b>$0</b> <b>==</b> batch <b>}),</b></b>
+</span><span class="l" style="--in:10"><mark><span class="in">          </span>rendering <b>==</b> <span class="k">nil</span>, window?.occlusionState<wbr>.contains(<wbr>.visible) <b>==</b> <span class="k">true</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">Logger</span>()<wbr>.notice(<span class="s"><wbr>"No presentation after one second. Retrying the prepared photo."</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span>retry(draw)
 </span><span class="l">}</span></code></pre>
 <figcaption>A watchdog for the callback. It only fires for a window the system says is visible.</figcaption>
   </figure>
@@ -250,8 +248,8 @@
 <pre><code><span class="l"><b><i>//</i></b><i> Only a preview of this photo's current edits may cover its canvas.</i>
 </span><span class="l"><b><i>//</i></b><i> A hidden window can finish rendering without ever presenting a drawable.</i>
 </span><span class="l"><span class="k">private</span> <span class="k">var</span> opening: <b>(image: <span class="t">CGImage</span>, size: <span class="t">CGSize</span>)?</b> {
-</span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> <span class="k">let</span> savedOpening, savedOpening.edits <b>==</b> photo.edits <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></mark>
-</span><span class="l" style="--in:4">    <span class="k">return</span> savedOpening.preview
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> savedOpening, savedOpening<wbr>.edits <b>==</b> photo<wbr>.edits <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> savedOpening.preview
 </span><span class="l">}</span></code></pre>
 <figcaption>0.13.0. The first fix said when a picture may leave. This one says which picture may stay.</figcaption>
   </figure>

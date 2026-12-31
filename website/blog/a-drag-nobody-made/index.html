@@ -66,15 +66,15 @@
 <p>The canvas, previews, import and export all ask for a share of the same budget. The screen goes first. But between two samples of a drag the canvas has finished one draw and hasn’t asked for the next. Admit a RAW decode in that gap and the next draw could have to wait for it. So we left a little time after each draw.</p>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="109-118" data-commit="28d2d594fd5904ffba52b7378f9c5aee2d2964bc">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/28d2d594fd5904ffba52b7378f9c5aee2d2964bc/Sources/Grain/PhotoBudget.swift#L109-L118">Sources/Grain/PhotoBudget.swift</a> <span>Lines 109 to 118</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">drew</span>(_ viewer: <span class="t">ObjectIdentifier</span>) {
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> until = <span class="t">DispatchTime</span>.now() + .milliseconds(<span class="n">200</span>)</mark>
-</span><span class="l" style="--in:4">    shared.withLock {
-</span><span class="l" style="--in:8">        <b>$0.pause</b> = <b>(viewer, until)</b>
-</span><span class="l" style="--in:8">        <b>$0.idleAfter</b> = .now() + .seconds(<span class="n">1</span>)
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4"><b>    <span class="t">D</span></b><span class="t">ispatchQueue</span>.global().asyncAfter(deadline: until) {
-</span><span class="l" style="--in:8">        update { <span class="k">if</span> <b>$0.pause?.until</b> <b>==</b> until <b>{ $0.pause = <span class="k">nil</span> }</b> }
-</span><span class="l" style="--in:4">    }
+<pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">drew</span>(<wbr>_ viewer: <span class="t">ObjectIdentifier</span>) {
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> until = <span class="t">DispatchTime</span><wbr>.now() + .milliseconds(<span class="n"><wbr>200</span>)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>shared.withLock {
+</span><span class="l" style="--in:8"><span class="in">        </span><b>$0.pause</b> = <b>(viewer, until)</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><b>$0.idleAfter</b> = .now() + .seconds(<span class="n"><wbr>1</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><b><span class="in">    </span><span class="t">D</span></b><span class="t">ispatchQueue</span><wbr>.global()<wbr>.asyncAfter(<wbr>deadline: until) {
+</span><span class="l" style="--in:8"><span class="in">        </span>update { <span class="k">if</span> <b>$0.pause?.until</b> <b>==</b> until <b>{ $0.pause = <span class="k">nil</span> }</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>Before. Called at the end of every canvas draw, whoever asked for it.</figcaption>
 </figure>
@@ -82,19 +82,19 @@
 
 <h2 id="where-the-time-went">Where the time went</h2>
 <figure class="diagram">
-<svg data-card viewBox="0 0 340 132" role="img" aria-label="Two time lines from Return to the file. Before: the redraw of Grid until 246 milliseconds, an empty wait until 446, then the export until 592. After: the export runs from 53 to 223 milliseconds while Grid redraws beside it.">
-<text class="head" x="10" y="12">Before</text>
-<rect class="fill" x="32.7" y="20" width="104.3" height="16"/>
-<rect class="box" x="137.0" y="20" width="103.2" height="16"/>
-<rect class="box on" x="240.2" y="20" width="75.3" height="16"/>
-<text x="84.8" y="50" text-anchor="middle">Grid redraws</text>
-<text x="188.6" y="50" text-anchor="middle">199 ms, nothing</text>
-<text x="277.9" y="50" text-anchor="middle">export</text>
-<text class="head" x="10" y="78">After</text>
-<rect class="box on" x="37.4" y="86" width="87.7" height="16"/>
-<rect class="fill" x="50.8" y="104" width="56.2" height="16"/>
-<text x="133.9" y="98">export, file after 223 ms</text>
-<text x="133.9" y="116">Grid redraws</text>
+<svg data-card height="132" role="img" aria-label="Two time lines from Return to the file. Before: the redraw of Grid until 246 milliseconds, an empty wait until 446, then the export until 592. After: the export runs from 53 to 223 milliseconds while Grid redraws beside it.">
+<text class="head" x="0" y="12" dx="10">Before</text>
+<rect class="fill" x="9.618%" y="20" width="30.676%" height="16"/>
+<rect class="box" x="40.294%" y="20" width="30.353%" height="16"/>
+<rect class="box on" x="70.647%" y="20" width="22.147%" height="16"/>
+<text x="24.941%" y="50" text-anchor="middle">Grid redraws</text>
+<text x="55.471%" y="50" text-anchor="middle">199 ms, nothing</text>
+<text x="81.735%" y="50" text-anchor="middle">export</text>
+<text class="head" x="0" y="78" dx="10">After</text>
+<rect class="box on" x="11%" y="86" width="25.794%" height="16"/>
+<rect class="fill" x="14.941%" y="104" width="16.529%" height="16"/>
+<text x="36.794%" y="98" dx="8.8">export, file after 223 ms</text>
+<text x="36.794%" y="116" dx="8.8">Grid redraws</text>
 </svg>
 <figcaption>Ricoh GR III, from Return to the file in the folder, one run of each build. Marks from the trace: 44, 246, 446 and 592 ms before, 53, 79, 188 and 223 ms after. The redraw in the lower row ends where its Fit was reduced. The trace has no later mark for it.</figcaption>
 </figure>
@@ -104,18 +104,18 @@
 <h2 id="which-draws-need-the-time">Which draws need the time?</h2>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="109-121" data-commit="2d6a66f9d2753b25043dc0d953f93c6fa304a3a1">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/2d6a66f9d2753b25043dc0d953f93c6fa304a3a1/Sources/Grain/PhotoBudget.swift#L109-L121">Sources/Grain/PhotoBudget.swift</a> <span>Lines 109 to 121</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">drew</span>(_ viewer: <span class="t">ObjectIdentifier</span>, interactive: <span class="t">Bool</span>) {
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> A passive redraw (including Navigator and the histogram on return</i>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> from Export) needs its turn, but no gap for another pointer sample.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> until = interactive ? <span class="t">DispatchTime</span>.now() + .milliseconds(<span class="n">200</span>) : <span class="k">nil</span></mark>
-</span><span class="l" style="--in:4">    shared.withLock {
-</span><span class="l" style="--in:8">        <span class="k">if</span> <span class="k">let</span> until <b class="w">{ <b>$0.pause</b> = <b>(viewer, until)</b> }</b>
-</span><span class="l" style="--in:8">        <b>$0.idleAfter</b> = .now() + .seconds(<span class="n">1</span>)
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> until <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:4"><b>    <span class="t">D</span></b><span class="t">ispatchQueue</span>.global().asyncAfter(deadline: until) {
-</span><span class="l" style="--in:8">        update { <span class="k">if</span> <b>$0.pause?.until</b> <b>==</b> until <b>{ $0.pause = <span class="k">nil</span> }</b> }
-</span><span class="l" style="--in:4">    }
+<pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">drew</span>(<wbr>_ viewer: <span class="t">ObjectIdentifier</span>, interactive: <span class="t">Bool</span>) {
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> A passive redraw (<wbr>including Navigator and the histogram on return</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> from Export) needs its turn, but no gap for another pointer sample.</i>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> until = interactive ? <span class="t">DispatchTime</span><wbr>.now() + .milliseconds(<span class="n"><wbr>200</span>) : <span class="k">nil</span></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>shared.withLock {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> <span class="k">let</span> until <b class="w">{ <b>$0.pause</b> = <b>(viewer, until)</b> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><b>$0.idleAfter</b> = .now() + .seconds(<span class="n"><wbr>1</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> until <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><b><span class="in">    </span><span class="t">D</span></b><span class="t">ispatchQueue</span><wbr>.global()<wbr>.asyncAfter(<wbr>deadline: until) {
+</span><span class="l" style="--in:8"><span class="in">        </span>update { <span class="k">if</span> <b>$0.pause?.until</b> <b>==</b> until <b>{ $0.pause = <span class="k">nil</span> }</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>0.15.0. The main canvas passes <code>interactive: scrubbing</code>, so its draws leave the pause only while a slider is being dragged. The brush, healing and one other caller keep the default, which is the pause.</figcaption>
 </figure>
@@ -124,14 +124,14 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/2d6a66f9d2753b25043dc0d953f93c6fa304a3a1/Sources/Flowstate/Library.swift#L3099-L3110">Sources/Flowstate/Library.swift</a> <span>Lines 3099 to 3110</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">let</span> dismiss = sheet == .export
 </span><span class="l">…
-</span><span class="l">run(wait: <span class="t">Self</span>.exportWait, work: <span class="t">UnfinishedWork</span>(left: batch.count, total: batch.count)) { [<span class="k">self</span>] <span class="k">in</span>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Start delivery in the same turn that restores the workspace.</i>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Otherwise its previews get the screen queue before the job starts.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> dismiss, sheet <b>==</b> .export {</mark>
-</span><span class="l" style="--in:8">        <span class="k">if</span> viewedExport <b>==</b> <span class="k">nil</span> <b>{ exportDraft = <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:8">        sheet = <span class="k">nil</span>
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">try</span> <span class="k">await</span> deliver(batch)
+</span><span class="l">run(<wbr>wait: <span class="t">Self</span><wbr>.exportWait, work: <span class="t">UnfinishedWork</span>(<wbr>left: batch<wbr>.count, total: batch<wbr>.count)) { [<span class="k"><wbr>self</span>] <span class="k">in</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Start delivery in the same turn that restores the workspace.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Otherwise its previews get the screen queue before the job starts.</i>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> dismiss, sheet <b>==</b> .export {</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> viewedExport <b>==</b> <span class="k">nil</span> <b>{ exportDraft = <span class="k">nil</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>sheet = <span class="k">nil</span>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> <span class="k">await</span> deliver(batch)
 </span><span class="l">}</span></code></pre>
 <figcaption>The second fix. The sheet used to be closed before this task was created. Now closing it and starting the delivery happen in one turn of the main actor. The same commit takes the export’s first note in the project journal on the main actor too, before Grid gets its turn.</figcaption>
 </figure>

@@ -67,11 +67,11 @@
   <h2 id="what-if-the-drive-never-answers">What if the drive never answers?</h2>
   <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-31" data-commit="783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275/Sources/Grain/ProjectSaves.swift#L26-L31">Sources/Grain/ProjectSaves.swift</a> <span>Lines 26 to 31</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">package</span> <span class="k">func</span> <span class="f">submit</span>(_ name: <span class="t">String</span>, _ write: <b><span class="k">@escaping</span></b> <b><span class="k">@Sendable</span></b> (<span class="t">Catalogue</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">Void</span>) <span class="k">throws</span> {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <b>!sealed</b> <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s">"The project is closing."</span>)</b> }
-</span><span class="l" style="--in:4">    revision &amp;+= <span class="n">1</span>
-</span><span class="l" style="--in:4"><mark>    changes.append(<span class="t">Change</span>(name: name, write: write))</mark>
-</span><span class="l" style="--in:4">    <span class="k">if</span> !running { advance() }
+<pre><code><span class="l"><span class="k">package</span> <span class="k">func</span> <span class="f">submit</span>(<wbr>_ name: <span class="t">String</span>, _ write: <b><span class="k">@escaping</span></b> <b><span class="k">@Sendable</span></b> (<span class="t"><wbr>Catalogue</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">Void</span>) <span class="k">throws</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <b>!sealed</b> <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s"><wbr>"The project is closing."</span>)</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span>revision &amp;+= <span class="n">1</span>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>changes<wbr>.append(<span class="t"><wbr>Change</span>(<wbr>name: name, write: write))</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> !running { advance() }
 </span><span class="l">}</span></code></pre>
 <figcaption>The first version. Every edit is accepted, and one writer works through the list in order.</figcaption>
   </figure>
@@ -82,14 +82,14 @@
   <h2 id="why-eight-changes-or-three-seconds">Why eight changes or three seconds?</h2>
   <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="30-59" data-commit="5f0f90a6fcc318aec790392d219781c40a325c2f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/5f0f90a6fcc318aec790392d219781c40a325c2f/Sources/Grain/ProjectSaves.swift#L30-L59">Sources/Grain/ProjectSaves.swift</a> <span>Lines 30 to 59</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">let</span> age = first.submitted.duration(to: .now)
-</span><span class="l"><mark>paused = changes.count <b>&gt;=</b> <span class="n">8</span> <b>||</b> age <b>&gt;=</b> .seconds(<span class="n">3</span>)</mark>
-</span><span class="l"><span class="k">if</span> paused <b>||</b> age <b>&gt;=</b> .seconds(<span class="n">1</span>) {
-</span><span class="l" style="--in:4">    <span class="k">let</span> count = changes.count <b>==</b> <span class="n">1</span> ? <span class="s">"1 change"</span> : <b><span class="s">"\(</span>changes.count<span class="s">)</span></b><span class="s"> changes"</span>
-</span><span class="l" style="--in:4">    notice = <span class="s">"Saving… "</span> + count + (paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
+<pre><code><span class="l"><span class="k">let</span> age = first<wbr>.submitted<wbr>.duration(<wbr>to: .now)
+</span><span class="l"><mark>paused = changes<wbr>.count <b>&gt;=</b> <span class="n">8</span> <b>||</b> age <b>&gt;=</b> .seconds(<span class="n"><wbr>3</span>)</mark>
+</span><span class="l"><span class="k">if</span> paused <b>||</b> age <b>&gt;=</b> .seconds(<span class="n"><wbr>1</span>) {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> count = changes<wbr>.count <b>==</b> <span class="n">1</span> ? <span class="s">"1 change"</span> : <b><span class="s">"\(</span>changes.count<span class="s">)</span></b><span class="s"> changes"</span>
+</span><span class="l" style="--in:4"><span class="in">    </span>notice = <span class="s">"Saving… "</span> + count + (<wbr>paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
 </span><span class="l">} <span class="k">else</span> { notice = <span class="k">nil</span> }
 </span><span class="l">…
-</span><span class="l"><span class="k">guard</span> <b>!paused</b> <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Wait for the project to finish saving."</span>) }</span></code></pre>
+</span><span class="l"><span class="k">guard</span> <b>!paused</b> <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"Wait for the project to finish saving."</span>) }</span></code></pre>
 <figcaption>The first limit. <code>first</code> is the oldest change still waiting.</figcaption>
   </figure>
   <p>The numbers came from measuring healthy saves. Across ratings, slider drags, adding 1,000 photos and exporting 500, the longest save took 18.77 ms and there was never more than one change waiting. Eight leaves room for a burst of keys. One second is over 50 times the longest save we saw, so the notice shouldn’t flicker on a working drive. Three seconds stops editing even if only one change is stuck.</p>
@@ -110,12 +110,12 @@
   <h2 id="should-we-count-each-photo-separately">Should we count each photo separately?</h2>
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1837-1842" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/Library.swift#L1837-L1842">Sources/Flowstate/Library.swift</a> <span>Lines 1837 to 1842</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">saveMarks</span>(_ marks: [<span class="t">Photo</span>.<span class="t">Mark</span>], at slots: [<span class="t">Int</span>]) {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> <b>(slots, marks)</b> = changes(at: slots, marks, same: <b>{ $0.mark == $1 })</b> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:4">    burstOffer = <span class="k">nil</span>
-</span><span class="l" style="--in:4">    <span class="k">do</span> {
-</span><span class="l" style="--in:8">        <span class="k">let</span> records = slots.map <b>{ photos[$0] }</b>
-</span><span class="l" style="--in:8"><mark>        <span class="k">try</span> project.saves.submit(records[<span class="n">0</span>].name) { <span class="k">try</span> <b class="w"><b>$0.saveMarks(marks,</b> in: records)</b> }</mark></span></code></pre>
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">saveMarks</span>(<wbr>_ marks: [<span class="t"><wbr>Photo</span><wbr>.<span class="t">Mark</span>], at slots: [<span class="t"><wbr>Int</span>]) {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> <b>(slots, marks)</b> = changes(<wbr>at: slots, marks, same: <b>{ $0.mark == $1 })</b> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>burstOffer = <span class="k">nil</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">do</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> records = slots<wbr>.map <b>{ photos[$0] }</b>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">try</span> project<wbr>.saves<wbr>.submit(<wbr>records[<span class="n"><wbr>0</span>]<wbr>.name) { <span class="k">try</span> <b class="w"><b>$0.saveMarks(marks,</b> in: records)</b> }</mark></span></code></pre>
 <figcaption>Stars and flags in 0.11.0. <code>marks</code> and <code>records</code> include only photos whose marks change.</figcaption>
   </figure>
   <p>Undo needs to reverse one keypress. If the save fails we name the first photo and retry the lot together. All 500 rows go into one transaction. Count the keypress as 500 changes and the first eight photos fill the queue. What do we do with the other 492?</p>
@@ -127,41 +127,41 @@
 <pre><code><span class="l"><b><i>//</i></b><i> Date both deadlines from the oldest change, even when it arrived</i>
 </span><span class="l"><b><i>//</i></b><i> during a read. Further edits must not restart the clock.</i>
 </span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">updateProgress</span>() {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> first = changes.first, failure <b>==</b> <span class="k">nil</span> <span class="k">else</span> {
-</span><span class="l" style="--in:8">        notice = <span class="k">nil</span>
-</span><span class="l" style="--in:8">        paused = <span class="k">false</span>
-</span><span class="l" style="--in:8">        <span class="k">return</span>
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> showAfter = <span class="t">Duration</span>.milliseconds(<span class="n">500</span>)</mark>
-</span><span class="l" style="--in:4">    <span class="k">let</span> age = first.submitted.duration(to: .now)
-</span><span class="l" style="--in:4">    paused = changes.count <b>&gt;=</b> limit <b>||</b> age <b>&gt;=</b> .seconds(<span class="n">3</span>)
-</span><span class="l" style="--in:4">    <span class="k">if</span> paused <b>||</b> age <b>&gt;=</b> showAfter {
-</span><span class="l" style="--in:8">        <span class="k">let</span> count = changes.count <b>==</b> <span class="n">1</span> ? <span class="s">"1 change"</span> : <b><span class="s">"\(</span>changes.count<span class="s">)</span></b><span class="s"> changes"</span>
-</span><span class="l" style="--in:8">        notice = <span class="s">"Saving… "</span> + count + (paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
-</span><span class="l" style="--in:4">    } <span class="k">else</span> { notice = <span class="k">nil</span> }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> first = changes<wbr>.first, failure <b>==</b> <span class="k">nil</span> <span class="k">else</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span>notice = <span class="k">nil</span>
+</span><span class="l" style="--in:8"><span class="in">        </span>paused = <span class="k">false</span>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">return</span>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> showAfter = <span class="t">Duration</span><wbr>.milliseconds(<span class="n"><wbr>500</span>)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> age = first<wbr>.submitted<wbr>.duration(<wbr>to: .now)
+</span><span class="l" style="--in:4"><span class="in">    </span>paused = changes<wbr>.count <b>&gt;=</b> limit <b>||</b> age <b>&gt;=</b> .seconds(<span class="n"><wbr>3</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> paused <b>||</b> age <b>&gt;=</b> showAfter {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> count = changes<wbr>.count <b>==</b> <span class="n">1</span> ? <span class="s">"1 change"</span> : <b><span class="s">"\(</span>changes.count<span class="s">)</span></b><span class="s"> changes"</span>
+</span><span class="l" style="--in:8"><span class="in">        </span>notice = <span class="s">"Saving… "</span> + count + (<wbr>paused ? <span class="s">" · Editing paused"</span> : <span class="s">""</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span>} <span class="k">else</span> { notice = <span class="k">nil</span> }
 </span><span class="l">…
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> A pause stops new edits. Leave room for the release of a gesture</i>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> already on screen, even if the batch ahead of it just failed.</i>
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <b>!paused</b> <b>||</b> finishingGesture <b>&amp;&amp;</b> changes.count &lt;= limit <span class="k">else</span> {
-</span><span class="l" style="--in:8">        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Wait for the project to finish saving."</span>)
-</span><span class="l" style="--in:4">    }</span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> A pause stops new edits. Leave room for the release of a gesture</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> already on screen, even if the batch ahead of it just failed.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <b>!paused</b> <b>||</b> finishingGesture <b>&amp;&amp;</b> changes<wbr>.count &lt;= limit <span class="k">else</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"Wait for the project to finish saving."</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span>}</span></code></pre>
 <figcaption>The released version. <code>limit</code> is 8.</figcaption>
   </figure>
   <figure class="diagram">
-    <svg data-card viewBox="0 0 340 178" role="img" aria-label="A time line from the oldest waiting change: no notice until half a second, then Saving, and editing paused from three seconds. Eight waiting changes pause editing at once">
+    <svg data-card height="178" role="img" aria-label="A time line from the oldest waiting change: no notice until half a second, then Saving, and editing paused from three seconds. Eight waiting changes pause editing at once">
       <text class="head" x="0" y="14">Since the oldest waiting change</text>
-      <rect class="fill" x="10" y="30" width="50" height="30"/>
-      <rect class="box" x="60" y="30" width="250" height="30"/>
-      <rect class="box on" x="310" y="30" width="29" height="30"/>
-      <text x="185" y="50" text-anchor="middle">Saving… 1 change</text>
-      <path class="wire" d="M10 60V70M60 60V70M310 60V70"/>
-      <text class="dim" x="10" y="86" text-anchor="middle">0</text>
-      <text class="dim" x="60" y="86" text-anchor="middle">0.5 s</text>
-      <text class="dim" x="310" y="86" text-anchor="middle">3 s</text>
-      <text class="dim" x="10" y="112">Grey: nothing on screen yet.</text>
-      <text x="10" y="134">Red: Saving… 1 change · Editing paused</text>
-      <text x="10" y="156">Eight changes waiting: paused at once,</text>
-      <text x="10" y="174">whatever the clock says.</text>
+      <rect class="fill" x="2.941%" y="30" width="14.706%" height="30"/>
+      <rect class="box" x="17.647%" y="30" width="73.529%" height="30"/>
+      <rect class="box on" x="91.176%" y="30" width="8.824%" height="30"/>
+      <text x="54.412%" y="50" text-anchor="middle">Saving… 1 change</text>
+      <line class="wire" x1="2.941%" y1="60" x2="2.941%" y2="70"/><line class="wire" x1="17.647%" y1="60" x2="17.647%" y2="70"/><line class="wire" x1="91.176%" y1="60" x2="91.176%" y2="70"/>
+      <text class="dim" x="2.941%" y="86" text-anchor="middle">0</text>
+      <text class="dim" x="17.647%" y="86" text-anchor="middle">0.5 s</text>
+      <text class="dim" x="91.176%" y="86" text-anchor="middle">3 s</text>
+      <text class="dim" x="2.941%" y="112">Grey: nothing on screen yet.</text>
+      <text x="2.941%" y="134">Red: Saving… 1 change · Editing paused</text>
+      <text x="2.941%" y="156">Eight changes waiting: paused at once,</text>
+      <text x="2.941%" y="174">whatever the clock says.</text>
     </svg>
     <figcaption>The two limits in 0.11.0, to scale. Drawn from the code above, not a picture of the app.</figcaption>
   </figure>
@@ -181,11 +181,9 @@
       #stall legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding: 0; color: var(--bright); font-weight: 600 }
       #stall label { display: block; margin-top: var(--half) }
       #stall label span { color: var(--bright); font-variant-numeric: tabular-nums }
-      #stall input[type=range] { display: block; width: 100%; margin: 0 }
       #stall .size { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: var(--half) }
       #stall .size label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; margin: 0; cursor: pointer }
-      #stall .size input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #b8b8b8 }
-      #stall dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 8.5rem; align-content: start }
+      #stall dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); align-content: start }
       #stall dt { color: var(--bright) }
       #stall dd { margin: 0 }
       #stall dd.bad { color: var(--red) }
@@ -205,8 +203,8 @@
         </div>
       </fieldset>
       <dl role="status">
-        <dt>Notice</dt><dd data-out="notice"></dd>
-        <dt>Editing</dt><dd data-out="paused"></dd>
+        <dt>Notice</dt><dd data-longest="Saving… 8 changes · Editing paused" data-out="notice"></dd>
+        <dt>Editing</dt><dd data-longest="paused, browsing still works" data-out="paused"></dd>
         <dt>Only in memory</dt><dd data-out="risk"></dd>
       </dl>
     </div>

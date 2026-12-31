@@ -74,10 +74,8 @@
 <style>
 #guess svg { display: block; width: 100%; height: auto }
 #guess #guess-at { stroke: var(--bright); stroke-width: 1.5 }
-#guess button { min-height: 2.75rem; min-width: 5rem }
-#guess input[type=range]:not([hidden]) { display: block; width: 100%; min-height: 2.75rem; margin: 0 }
-#guess input:focus-visible { outline-offset: -2px }
-#guess p { font-variant-numeric: tabular-nums; min-height: 9em }
+#guess button { min-width: 5rem }
+#guess p { font-variant-numeric: tabular-nums; }
 </style>
 <svg data-card viewBox="0 0 340 114" role="img" aria-label="A hundred squares in five rows of twenty. Under the Leica Q3 one square is red. Under the Nikon ZR twenty-five are.">
 <text x="49" y="12" text-anchor="middle">Q3, Fit</text><text x="131" y="12" text-anchor="middle">ZR, Fit</text><text x="213" y="12" text-anchor="middle">Q3, 100%</text><text x="295" y="12" text-anchor="middle">ZR, 100%</text>
@@ -87,7 +85,7 @@
 <label for="guess-step" hidden>Step</label>
 <input id="guess-step" type="range" min="1" max="100" step="1" value="1" hidden>
 <button type="button" id="guess-back" hidden>Back</button> <button type="button" id="guess-next" hidden>Next</button>
-<p id="guess-say" role="status">Pair 1, step 1 of 20. Leica Q3, fitted to the window. The right photo was being prepared and wasn’t ready. Sharp picture after 729 ms without the trial, 1,699 ms with it: 970 ms slower. Up to here the trial has cost 970 ms.</p>
+<p data-longest="Pair 1, step 2 of 20. Leica Q3, fitted to the window. The right photo was being prepared and wasn&#x27;t ready. Sharp picture after 741 ms without the trial, 1,824 ms with it: 1,083 ms slower. Up to here the trial has cost 2,053 ms." id="guess-say" role="status">Pair 1, step 1 of 20. Leica Q3, fitted to the window. The right photo was being prepared and wasn’t ready. Sharp picture after 729 ms without the trial, 1,699 ms with it: 970 ms slower. Up to here the trial has cost 970 ms.</p>
 <figcaption>Every step of the five pairs, a row per pair. The running total adds the rounded milliseconds shown here. Red: the next photo was ready. Grey: it was the right photo and not ready. Empty: a turn back or the step after it, to photos already seen. <span class="play">Walk through them with the buttons or the slider and watch the total.</span></figcaption>
 <script>
 {

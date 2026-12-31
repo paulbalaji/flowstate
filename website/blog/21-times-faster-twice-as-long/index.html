@@ -103,23 +103,23 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c856137b6f615aa8b145b86c570665853aba36ec/Sources/Flowstate/PhotoCanvas.swift#L255-L274">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 255 to 274</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Wait only at Fit. A zoom before the delay gets the usual foreground</i>
 </span><span class="l"><b><i>//</i></b><i> read. A zoom during decoding joins that read through opening.</i>
-</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">prepareZoom</span>(_ view: <span class="t">PhotoCanvas</span>) {
-</span><span class="l" style="--in:4">    <span class="k">let</span> photo = view.picture
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    warming?.cancel()
-</span><span class="l" style="--in:4">    warming = <b><span class="t">Task</span>(priority: .utility)</b> { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> <span class="k">in</span>
-</span><span class="l" style="--in:8"><mark>        <span class="k">do</span> { <span class="k">try</span> <span class="k">await</span> <b class="w"><span class="t">Task</span>.sleep(for: .milliseconds(<span class="n">250</span>))</b> } <span class="k">catch</span> <b>{ <span class="k">return</span> }</b></mark>
-</span><span class="l" style="--in:8">        <span class="k">let</span> mac = <span class="t">ProcessInfo</span>.processInfo
-</span><span class="l" style="--in:8">        <span class="k">guard</span> !mac.isLowPowerModeEnabled, mac.thermalState.rawValue &lt; <span class="t">ProcessInfo</span>.<span class="t">ThermalState</span>.serious.rawValue <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:8">        <span class="k">let</span> release = <span class="k">await</span> <b class="w">view.engine.startPhoto(photo, .preview)</b>
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, <b>!<span class="t">Task</span>.isCancelled</b> <span class="k">else</span> <b>{ release(); <span class="k">return</span> }</b>
-</span><span class="l" style="--in:8"><del>        opening = <b class="w"><span class="t">Task</span>(priority: .utility)</b> { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> <span class="k">in</span></del>
-</span><span class="l" style="--in:8"><ins>        opening = <b><span class="t">Task</span>(priority: .medium)</b> { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> <span class="k">in</span></ins>
-</span><span class="l" style="--in:12">            <span class="k">defer</span> { release() }
-</span><span class="l" style="--in:12">            <span class="k">await</span> view.engine.engine.prepareZoom(photo)
-</span><span class="l" style="--in:12">            <span class="k">if</span> <b>!<span class="t">Task</span>.isCancelled</b> <b class="w">{ <b><span class="k">self</span>?.opening</b> = <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:8">        }
-</span><span class="l" style="--in:4">    }
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">prepareZoom</span>(<wbr>_ view: <span class="t">PhotoCanvas</span>) {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> photo = view.picture
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span>warming?.cancel()
+</span><span class="l" style="--in:4"><span class="in">    </span>warming = <b><span class="t">Task</span>(priority: .utility)</b> { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> <span class="k">in</span>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">do</span> { <span class="k">try</span> <span class="k">await</span> <b class="w"><span class="t">Task</span><wbr>.sleep(<wbr>for: .milliseconds(<span class="n"><wbr>250</span>))</b> } <span class="k">catch</span> <b>{ <span class="k">return</span> }</b></mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> mac = <span class="t">ProcessInfo</span><wbr>.processInfo
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> !mac<wbr>.isLowPowerModeEnabled, mac<wbr>.thermalState<wbr>.rawValue &lt; <span class="t">ProcessInfo</span><wbr>.<span class="t">ThermalState</span><wbr>.serious<wbr>.rawValue <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> release = <span class="k">await</span> <b class="w">view<wbr>.engine<wbr>.startPhoto(<wbr>photo, .preview)</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> <span class="k">self</span>, <b>!<span class="t">Task</span>.isCancelled</b> <span class="k">else</span> <b>{ release(); <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><del><span class="in">        </span>opening = <b class="w"><span class="t">Task</span>(<wbr>priority: .utility)</b> { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> <span class="k">in</span></del>
+</span><span class="l" style="--in:8"><ins><span class="in">        </span>opening = <b><span class="t">Task</span>(priority: .medium)</b> { <b>[<span class="k">weak</span> <span class="k">self</span>]</b> <span class="k">in</span></ins>
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">defer</span> { release() }
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">await</span> view<wbr>.engine<wbr>.engine<wbr>.prepareZoom(<wbr>photo)
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">if</span> <b>!<span class="t">Task</span>.isCancelled</b> <b class="w">{ <b><span class="k">self</span>?.opening</b> = <span class="k">nil</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>Going to another photo cancels the wait. A zoom that arrives while the read is running joins it and doesn’t start a second one.</figcaption>
 </figure>
@@ -132,8 +132,6 @@
   <style>
   #order [hidden] { display: none !important }
   #order .od-pick { display: flex; flex-wrap: wrap; gap: var(--half); margin: 0 0 var(--step) }
-  #order button { min-height: 2.75rem; padding: 0 .875rem; font: inherit; color: var(--bright); background: var(--ground); border: 1px solid var(--line); cursor: pointer }
-  #order button[aria-pressed=true] { border-color: var(--red) }
   #order .od-row { margin: 0 0 var(--step) }
   #order .od-row b { display: block; font-weight: 400; font-size: .875rem; color: var(--bright); margin: 0 0 var(--half) }
   #order .od-line { display: flex; height: 1.75rem; border-left: 1px solid var(--bright) }
@@ -143,11 +141,11 @@
   #order .od-zoom { background: var(--red) }
   #order .od-key { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: 0; padding: 0; list-style: none; font-size: .8125rem }
   #order .od-key b { display: inline-block; width: .75rem; height: .75rem; margin-right: .375rem; vertical-align: -1px }
-  #order .od-say { margin: var(--step) 0 0; min-height: 6em; color: var(--bright) }
+  #order .od-say { margin: var(--step) 0 0; color: var(--bright) }
   #order.live .od-static { display: none }
   #order .od-static th, #order .od-static td { text-align: right; padding: .375rem .75rem .375rem 0; font-size: .875rem }
   #order .od-static th:first-child { text-align: left }
-  @media (max-width: 40rem) { #order .od-say { min-height: 10em } }
+  @media (max-width: 40rem) { #order .od-say { } }
   </style>
   <div class="od-pick" role="group" aria-label="What you do with the photo" hidden>
     <button type="button" data-do="none" aria-pressed="false">Open, move on</button>
@@ -163,7 +161,7 @@
       <li><b style="background:var(--red)"></b>Waiting for 100%</li>
     </ul>
   </div>
-  <p class="od-say" role="status" hidden></p>
+  <p data-longest="Zoom at once and you’re done sooner in the candidate, 900 ms against 1,115. But the zoom itself now takes 857 ms where it took 585, and that’s the step you feel." class="od-say" role="status" hidden></p>
   <table class="od-static">
     <thead><tr><th>Median, ms</th><th>0.7.0</th><th>0.8.0 candidate</th></tr></thead>
     <tbody>

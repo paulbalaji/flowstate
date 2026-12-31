@@ -66,25 +66,25 @@
 <p>One level of the wavelet turns a row of n samples into two shorter rows. The low half is a smoothed copy at half the width, the high half is the detail that the smoothing lost. With an odd n the samples at even positions outnumber the odd ones by one, so the low half gets ⌈n/2⌉ values and the high half ⌊n/2⌋. Then the low half is split again, and once more. The same happens to the columns, which gives ten bands per plane: one small picture and three sets of detail at each of three sizes.</p>
 <p>In these files the 7,128 × 4,732 mosaic spans two tiles side by side. Halve the width for the plane and halve it again for the tile and we’ve got 1,782 samples to rebuild per row.</p>
 <figure class="diagram">
-  <svg data-card viewBox="0 0 340 236" role="img" aria-label="A row of 1,782 samples splits into 891 low and 891 high. The 891 low split into 446 low and 445 high. The 446 low split into 223 low and 223 high. Dividing 1,782 by 8 directly gives 222.">
+  <svg data-card height="236" role="img" aria-label="A row of 1,782 samples splits into 891 low and 891 high. The 891 low split into 446 low and 445 high. The 446 low split into 223 low and 223 high. Dividing 1,782 by 8 directly gives 222.">
     <text class="head" x="0" y="12">One row of the right tile</text>
-    <rect class="box" x="1" y="22" width="338" height="30"/>
-    <text x="170" y="42" text-anchor="middle">1,782 samples</text>
-    <rect class="box" x="1" y="72" width="169" height="30"/>
-    <text x="85" y="92" text-anchor="middle">891 low</text>
-    <rect class="fill" x="170" y="72" width="169" height="30"/>
-    <text x="254" y="92" text-anchor="middle">891 high</text>
-    <rect class="box" x="1" y="122" width="85" height="30"/>
-    <text x="43" y="142" text-anchor="middle">446 low</text>
-    <rect class="fill" x="86" y="122" width="84" height="30"/>
-    <text x="128" y="142" text-anchor="middle">445 high</text>
-    <rect class="box" x="1" y="172" width="43" height="30"/>
-    <text x="22" y="192" text-anchor="middle" font-size="11">223</text>
-    <rect class="box on" x="44" y="172" width="42" height="30"/>
-    <text x="65" y="192" text-anchor="middle" font-size="11">223</text>
-    <path class="wire" d="M85 52v20M43 102v20M22 152v20"/>
-    <text x="96" y="184">223 high, from 446 ÷ 2.</text>
-    <text x="96" y="202">We took floor(1,782 ÷ 8) = 222.</text>
+    <rect class="box" x="0" y="22" width="100%" height="30"/>
+    <text x="50%" y="42" text-anchor="middle">1,782 samples</text>
+    <rect class="box" x="0" y="72" width="50%" height="30"/>
+    <text x="25%" y="92" text-anchor="middle">891 low</text>
+    <rect class="fill" x="50%" y="72" width="50%" height="30"/>
+    <text x="74.706%" y="92" text-anchor="middle">891 high</text>
+    <rect class="box" x="0" y="122" width="25.294%" height="30"/>
+    <text x="12.647%" y="142" text-anchor="middle">446 low</text>
+    <rect class="fill" x="25.294%" y="122" width="24.706%" height="30"/>
+    <text x="37.647%" y="142" text-anchor="middle">445 high</text>
+    <rect class="box" x="0" y="172" width="12.941%" height="30"/>
+    <text x="6.471%" y="192" text-anchor="middle" font-size="11">223</text>
+    <rect class="box on" x="12.941%" y="172" width="12.353%" height="30"/>
+    <text x="19.118%" y="192" text-anchor="middle" font-size="11">223</text>
+    <line class="wire" x1="25%" y1="52" x2="25%" y2="72"/><line class="wire" x1="12.647%" y1="102" x2="12.647%" y2="122"/><line class="wire" x1="6.471%" y1="152" x2="6.471%" y2="172"/>
+    <text x="25.294%" y="184" dx="10">223 high, from 446 ÷ 2.</text>
+    <text x="25.294%" y="202" dx="10">We took floor(1,782 ÷ 8) = 222.</text>
     <text class="dim" x="0" y="228">Outlined: low. Grey: high. Red: misread.</text>
   </svg>
   <figcaption>The three splits of a 1,782-sample row. 891 is odd, so the second split rounds up to 446, and 446 ÷ 2 gives 223. Dividing 1,782 by eight and rounding down gives 222.</figcaption>
@@ -93,18 +93,18 @@
 <p>To undo one level we interleave the low and high values. The integer 5/3 filter reconstructs an even sample by subtracting a quarter of the sum of the two adjacent high values, rounded with the <code>+ 2</code> below. An odd sample gets its high value plus the average of the two adjacent even samples, rounded down.</p>
 <figure class="code" data-file="Zig/r6_craw.zig" data-lines="204-216" data-commit="4ec69d1809b481b12d9e13b5e10691df2b3b0378">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4ec69d1809b481b12d9e13b5e10691df2b3b0378/Zig/r6_craw.zig#L204-L216">Zig/r6_craw.zig</a> <span>Lines 204 to 216</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">fn</span> <span class="f">liftTile</span>(low: []<span class="k">const</span> <span class="t">i32</span>, high: []<span class="k">const</span> <span class="t">i32</span>, out: []<span class="t">i32</span>, right: <span class="t">bool</span>) <span class="t">void</span> {
-</span><span class="l" style="--in:4">    <span class="k">const</span> offset: <span class="t">usize</span> = <b><span class="f">@intFromBool</span>(right);</b>
-</span><span class="l" style="--in:4">    <span class="k">var</span> prev: <span class="t">i32</span> = <span class="n">0</span>;
-</span><span class="l" style="--in:4">    <span class="k">for</span> <b class="w"><b>(<span class="n">0</span>..<span class="f">@min</span>(low.len,</b> out.len / <span class="n">2</span> + <span class="n">1</span>))</b> <b>|i|</b> {
-</span><span class="l" style="--in:8"><mark>        <span class="k">const</span> a = <b>high[(i + offset)</b> <b>-|</b> <span class="n">1</span>];</mark>
-</span><span class="l" style="--in:8">        <span class="k">const</span> b = <b class="w"><b>high[<span class="f">@min</span>(i</b> + offset, high.len - <span class="n">1</span>)];</b>
-</span><span class="l" style="--in:8"><mark>        <span class="k">const</span> even = low[i] - <b>((a + b + <span class="n">2</span>) &gt;&gt; <span class="n">2</span>);</b></mark>
-</span><span class="l" style="--in:8">        <span class="k">if</span> <b>(<span class="n">2</span> * i &lt; out.len)</b> <b>out[<span class="n">2</span> * i]</b> = even;
-</span><span class="l" style="--in:8">        <span class="k">if</span> <b>(i != <span class="n">0</span>)</b> <b>out[<span class="n">2</span> * i - <span class="n">1</span>]</b> = a + <b>((prev + even) &gt;&gt; <span class="n">1</span>);</b>
-</span><span class="l" style="--in:8">        prev = even;
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">if</span> <b class="w">(right <span class="k">and</span> out.len % <span class="n">2</span> <b>==</b> <span class="n">0</span>)</b> <b>out[out.len - <span class="n">1</span>]</b> = prev + <b>high[high.len - <span class="n">1</span>];</b>
+<pre><code><span class="l"><span class="k">fn</span> <span class="f">liftTile</span>(<wbr>low: []<span class="k">const</span> <span class="t">i32</span>, high: []<span class="k">const</span> <span class="t">i32</span>, out: []<span class="t">i32</span>, right: <span class="t">bool</span>) <span class="t">void</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> offset: <span class="t">usize</span> = <b><span class="f">@intFromBool</span>(right);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> prev: <span class="t">i32</span> = <span class="n">0</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> <b class="w"><b>(<span class="n">0</span>..<span class="f">@min</span>(low.len,</b> out<wbr>.len / <span class="n">2</span> + <span class="n">1</span>))</b> <b>|i|</b> {
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">const</span> a = <b>high[(i + offset)</b> <b>-|</b> <span class="n">1</span>];</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">const</span> b = <b class="w"><b>high[<span class="f">@min</span>(i</b> + offset, high<wbr>.len - <span class="n">1</span>)];</b>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">const</span> even = low[<wbr>i] - <b>((a + b + <span class="n">2</span>) &gt;&gt; <span class="n">2</span>);</b></mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> <b>(<span class="n">2</span> * i &lt; out.len)</b> <b>out[<span class="n">2</span> * i]</b> = even;
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> <b>(i != <span class="n">0</span>)</b> <b>out[<span class="n">2</span> * i - <span class="n">1</span>]</b> = a + <b>((prev + even) &gt;&gt; <span class="n">1</span>);</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>prev = even;
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <b class="w">(<wbr>right <span class="k">and</span> out<wbr>.len % <span class="n">2</span> <b>==</b> <span class="n">0</span>)</b> <b>out[out.len - <span class="n">1</span>]</b> = prev + <b>high[high.len - <span class="n">1</span>];</b>
 </span><span class="l">}</span></code></pre>
 <figcaption>In Zig, <code class="option">-|</code> on these unsigned indices stops at zero. For the first even sample on the right, <code>a</code> is <code>high[0]</code>, the detail value across the seam.</figcaption>
 </figure>
@@ -116,9 +116,9 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/a2f8fc8456c5c441bb9c7b69a26cddafc90782aa/Zig/r6_craw.zig#L145-L150">Zig/r6_craw.zig</a> <span>Lines 145 to 150</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">const</span> n = <b>(width + scale - <span class="n">1</span>)</b> / scale;
 </span><span class="l"><span class="k">const</span> w = <span class="k">switch</span> (side) {
-</span><span class="l" style="--in:4">    .whole <b>=&gt;</b> <span class="k">if</span> (low) n <span class="k">else</span> <b>(width + scale / <span class="n">2</span> - <span class="n">1</span>)</b> / scale,
-</span><span class="l" style="--in:4">    .left <b>=&gt;</b> n + <span class="n">1</span> + <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <b><span class="f">@intFromBool</span>(low</b> <span class="k">and</span> scale <b>!=</b> <span class="n">8</span> <span class="k">and</span> n % <span class="n">2</span> <b>!=</b> <span class="n">0</span>)),
-</span><span class="l" style="--in:4"><mark>    .right <b>=&gt;</b> <span class="k">if</span> (low) n <span class="k">else</span> width / scale + <span class="n">1</span>,</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>.whole <b>=&gt;</b> <span class="k">if</span> (<wbr>low) n <span class="k">else</span> <b>(width + scale / <span class="n">2</span> - <span class="n">1</span>)</b> / scale,
+</span><span class="l" style="--in:4"><span class="in">    </span>.left <b>=&gt;</b> n + <span class="n">1</span> + <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <b><span class="f">@intFromBool</span>(low</b> <span class="k">and</span> scale <b>!=</b> <span class="n">8</span> <span class="k">and</span> n % <span class="n">2</span> <b>!=</b> <span class="n">0</span>)),
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>.right <b>=&gt;</b> <span class="k">if</span> (<wbr>low) n <span class="k">else</span> width / scale + <span class="n">1</span>,</mark>
 </span><span class="l">};</span></code></pre>
 <figcaption>Before. <code>n</code> rounds up, which is right for a low band. The marked line rounds the high band down from the full width.</figcaption>
 </figure>
@@ -128,24 +128,23 @@
 <pre><code><span class="l"><span class="k">const</span> n = <b>(width + scale - <span class="n">1</span>)</b> / scale;
 </span><span class="l"><mark><span class="k">const</span> high = <b>(width + scale / <span class="n">2</span> - <span class="n">1</span>)</b> / scale;</mark>
 </span><span class="l"><span class="k">const</span> w = <span class="k">switch</span> (side) {
-</span><span class="l" style="--in:4">    .whole <b>=&gt;</b> <span class="k">if</span> (low) n <span class="k">else</span> high,
-</span><span class="l" style="--in:4">    .left <b>=&gt;</b> n + <span class="n">1</span> + <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <b><span class="f">@intFromBool</span>(low</b> <span class="k">and</span> scale <b>!=</b> <span class="n">8</span> <span class="k">and</span> n % <span class="n">2</span> <b>!=</b> <span class="n">0</span>)),
-</span><span class="l" style="--in:4"><mark>    .right <b>=&gt;</b> <span class="k">if</span> (low) n <span class="k">else</span> high + <span class="n">1</span>,</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>.whole <b>=&gt;</b> <span class="k">if</span> (<wbr>low) n <span class="k">else</span> high,
+</span><span class="l" style="--in:4"><span class="in">    </span>.left <b>=&gt;</b> n + <span class="n">1</span> + <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <b><span class="f">@intFromBool</span>(low</b> <span class="k">and</span> scale <b>!=</b> <span class="n">8</span> <span class="k">and</span> n % <span class="n">2</span> <b>!=</b> <span class="n">0</span>)),
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>.right <b>=&gt;</b> <span class="k">if</span> (<wbr>low) n <span class="k">else</span> high + <span class="n">1</span>,</mark>
 </span><span class="l">};</span></code></pre>
 <figcaption>After. Both cases now share one expression for the high band.</figcaption>
 </figure>
 <figure class="own" id="halve">
   <style>
   #halve label { display: block; color: var(--bright); font-weight: 600 }
-  #halve input { width: 9rem; min-height: 2.75rem; margin-top: var(--half); font: inherit; font-variant-numeric: tabular-nums }
+  #halve input { width: 9rem; margin-top: var(--half) }
   #halve .halve-set { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: var(--half) }
-  #halve .halve-set button { min-height: 2.75rem }
   #halve table { width: 100%; margin-top: var(--step); border-collapse: collapse; font-variant-numeric: tabular-nums }
   #halve th, #halve td { padding: .5rem .5rem .5rem 0; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top }
   #halve th:first-child, #halve td:first-child { text-align: left }
   #halve thead th { font-weight: 400; font-size: .875rem }
   #halve tr.off td:last-child { color: var(--red); font-weight: 600 }
-  #halve .halve-say { margin-top: var(--step); min-height: 3em; color: var(--bright) }
+  #halve .halve-say { margin-top: var(--step); color: var(--bright) }
   </style>
   <label for="halve-width">Width of the tile in samples</label>
   <input id="halve-width" type="number" inputmode="numeric" min="8" max="6144" step="1" value="1782" disabled>
@@ -158,7 +157,7 @@
       <tr class="off"><td>446</td><td>223 + 223</td><td>224</td><td>223</td></tr>
     </tbody>
   </table>
-  <p class="halve-say" role="status">At 1,782 the old line is one short at the third split.</p>
+  <p data-longest="At 1,783 the old line is one short at the second and third splits. Width leaves 7 when divided by 8." class="halve-say" role="status">At 1,782 the old line is one short at the third split.</p>
   <figcaption>Type a width or pick one. The two right-hand columns are the two expressions from the code above, run for the three values of <code>scale</code>. “High + 1” is what the file holds for the right tile.</figcaption>
   <script>
   {

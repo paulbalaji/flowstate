@@ -69,12 +69,12 @@
 <pre><code><span class="l"><span class="k">private</span> <span class="k">static</span> <span class="k">let</span> headroom: <span class="t">UInt64</span> = <span class="n">400_000_000</span>
 </span><span class="l">…
 </span><span class="l"><span class="k">package</span> <span class="k">static</span> <span class="k">func</span> <b><span class="f">limit</span>(_ memory: <span class="t">UInt64</span>)</b> <b>-&gt;</b> <span class="t">UInt64</span> {
-</span><span class="l" style="--in:4">    <span class="k">switch</span> memory &gt;&gt; <span class="n">30</span> {
-</span><span class="l" style="--in:4">    <span class="k">case</span> <span class="n">36</span>...: <span class="n">12_000_000_000</span>
-</span><span class="l" style="--in:4">    <span class="k">case</span> <span class="n">24</span>...: <span class="n">8_000_000_000</span>
-</span><span class="l" style="--in:4">    <span class="k">case</span> <span class="n">16</span>...: <span class="n">5_000_000_000</span>
-</span><span class="l" style="--in:4">    <span class="k">default</span>: <span class="n">2_500_000_000</span>
-</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">switch</span> memory &gt;&gt; <span class="n">30</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">case</span> <span class="n">36</span>...: <span class="n">12_000_000_000</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">case</span> <span class="n">24</span>...: <span class="n">8_000_000_000</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">case</span> <span class="n">16</span>...: <span class="n">5_000_000_000</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">default</span>: <span class="n">2_500_000_000</span>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>0.11.1. The limit for photo work by installed memory, and the 400 MB we allow for the photo on screen and its caches.</figcaption>
 </figure>
@@ -83,13 +83,13 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc79395f68c7fc3e2aba1593ae0684b1cc289031/Sources/Grain/PhotoBudget.swift#L147-L155">Sources/Grain/PhotoBudget.swift</a> <span>Lines 147 to 155</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">var</span> count = <b>running.values.reduce(<span class="n">0</span>, +)</b>
 </span><span class="l"><span class="k">while</span> count &lt; slots, <span class="k">let</span> index = nextRequest() {
-</span><span class="l" style="--in:4">    <span class="k">let</span> next = waiting[index]
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Leave room for the canvas and caches. A large original can</i>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> always run alone, subject to the decoder's own size check.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> reserved &gt; <span class="n">0</span> <b>&amp;&amp;</b> max(reserved + <span class="t">Self</span>.headroom, usage.ri_phys_footprint) + next.bytes &gt; next.limit <b>{ <span class="k">break</span> }</b></mark>
-</span><span class="l" style="--in:4">    take(next.id, <span class="t">Place</span>(work: next.work, limit: next.limit, cost: next.bytes))
-</span><span class="l" style="--in:4">    count += <span class="n">1</span>
-</span><span class="l" style="--in:4"><b>    r</b>eady.append(waiting.remove(at: index))</span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> next = waiting[index]
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Leave room for the canvas and caches. A large original can</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> always run alone, subject to the decoder's own size check.</i>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> reserved &gt; <span class="n">0</span> <b>&amp;&amp;</b> max(<wbr>reserved + <span class="t">Self</span><wbr>.headroom, usage<wbr>.ri_phys_footprint) + next<wbr>.bytes &gt; next<wbr>.limit <b>{ <span class="k">break</span> }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>take(<wbr>next<wbr>.id, <span class="t">Place</span>(<wbr>work: next<wbr>.work, limit: next<wbr>.limit, cost: next<wbr>.bytes))
+</span><span class="l" style="--in:4"><span class="in">    </span>count += <span class="n">1</span>
+</span><span class="l" style="--in:4"><b><span class="in">    </span>r</b>eady<wbr>.append(<wbr>waiting<wbr>.remove(<wbr>at: index))</span></code></pre>
 <figcaption>0.11.1. <code>reserved</code> is the sum of the capped charges for admitted work and the memory still held. <code>ri_phys_footprint</code> is what macOS says the process really uses, from <code>proc_pid_rusage</code>. The larger of the two counts.</figcaption>
 </figure>
 <p>With the 8 GB settings we allow 2.5 GB. At 64 bytes per pixel a 60 megapixel export comes to about 3.9 GB. If we made everything fit the sum, how would that photo ever get out? The <code>reserved &gt; 0 &amp;&amp;</code> lets it through when nothing else has memory reserved.</p>
@@ -101,16 +101,16 @@
 <p class="formula">2,500 MB − 400 MB − 24 MB = 2,076 MB = 32,437,500 pixels × 64 bytes</p>
 <p>Up to and including that size an export fits beside the plane if the process footprint stays below 424 MB. Above it, it needs to be alone and can’t be.</p>
 <figure class="diagram">
-  <svg data-card viewBox="0 0 340 136" role="img" aria-label="A bar for the 2,500 MB limit. 400 MB of headroom, a sliver of 24 MB kept by the mask, and a request of 2,112 MB that ends 36 MB past the limit.">
+  <svg data-card height="136" role="img" aria-label="A bar for the 2,500 MB limit. 400 MB of headroom, a sliver of 24 MB kept by the mask, and a request of 2,112 MB that ends 36 MB past the limit.">
     <text class="head" x="0" y="12">33 megapixels on the 8 GB limit</text>
-    <rect class="fill" x="0" y="34" width="50" height="34"/>
-    <rect class="tip on" x="50" y="34" width="3" height="34"/>
-    <rect class="box" x="53.5" y="34.5" width="263" height="33"/>
-    <path class="wire on" d="M312.5 24v54"/>
-    <text x="4" y="56">400</text>
-    <text x="185" y="56" text-anchor="middle">Export, 2,112 MB</text>
-    <text x="312" y="92" text-anchor="end">Limit, 2,500 MB</text>
-    <text x="50" y="92">Mask, 24 MB</text>
+    <rect class="fill" x="0" y="34" width="14.706%" height="34"/>
+    <rect class="tip on" x="15.147%" y="34" width="3" height="34" transform="translate(-1.5)"/>
+    <rect class="box" x="15.735%" y="34.5" width="77.353%" height="33"/>
+    <line class="wire on" x1="91.912%" y1="24" x2="91.912%" y2="78"/>
+    <text x="0" y="56" dx="4">400</text>
+    <text x="54.412%" y="56" text-anchor="middle">Export, 2,112 MB</text>
+    <text x="91.765%" y="92" text-anchor="end">Limit, 2,500 MB</text>
+    <text x="14.706%" y="92">Mask, 24 MB</text>
     <text class="dim" x="0" y="112">36 MB over the limit with the mask.</text>
     <text class="dim" x="0" y="130">12 MB over without it, and then it starts alone.</text>
   </svg>
@@ -122,8 +122,6 @@
   #budget .bg-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .75rem 1rem; margin: 0 0 var(--step) }
   #budget .bg-form label { display: grid; gap: .25rem; font-size: .875rem }
   #budget .bg-form label.bg-check { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; grid-column: 1 / -1; color: var(--bright); cursor: pointer }
-  #budget select { min-height: 2.75rem; font: inherit; color: var(--bright); background: var(--ground); border: 1px solid var(--line); padding: 0 .5rem }
-  #budget input[type=checkbox] { width: 1.25rem; height: 1.25rem; flex: none }
   #budget .bg-bar { position: relative; display: flex; height: 3rem; margin-top: var(--block); border: 1px solid var(--line) }
   #budget .bg-bar i { display: block; height: 100%; box-sizing: border-box; min-width: 0 }
   #budget .bg-head { background: #2b2b2b }
@@ -136,13 +134,12 @@
   #budget .bg-limit.left span { left: auto; right: .375rem }
   #budget .bg-key { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .25rem 1rem; margin: var(--step) 0 0; padding: 0; list-style: none; font-size: .8125rem }
   #budget .bg-key b { display: inline-block; width: .75rem; height: .75rem; margin-right: .375rem; vertical-align: -1px }
-  #budget .bg-say { margin: var(--step) 0 0; min-height: 7.5em; color: var(--bright) }
+  #budget .bg-say { margin: var(--step) 0 0; color: var(--bright) }
   #budget .bg-say strong { display: block }
   #budget .bg-say.stuck strong { color: var(--red) }
   #budget.live .bg-static { display: none }
   #budget .bg-static th, #budget .bg-static td { text-align: left; padding: .375rem 1rem .375rem 0; font-size: .875rem }
   @media (max-width: 40rem) {
-    #budget .bg-say { min-height: 12em }
     #budget .bg-key { grid-template-columns: minmax(0, 1fr) }
   }
   </style>
@@ -166,7 +163,7 @@
     <li><b style="background:#6b6b6b"></b>The export that’s running</li>
     <li><b style="outline:2px dashed var(--bright);outline-offset:-2px"></b>The export that’s asking</li>
   </ul>
-  <p class="bg-say" role="status" hidden></p>
+  <p data-longest="It waits while the mask stays open.400 MB + 24 MB + 2,112 MB = 2,536 MB is over 2,500 MB by 36 MB. Nothing is running, so nothing will end and call admit() with less reserved. The 24 MB go when you leave Masks." class="bg-say" role="status" hidden></p>
   <table class="bg-static">
     <thead><tr><th>Export on the 8 GB limit, 0.11.1</th><th>Nothing kept</th><th>24 MB kept</th></tr></thead>
     <tbody>
@@ -231,14 +228,14 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/865819d691d198b72a70263e3241f44742254111/Sources/Grain/PhotoBudget.swift#L148-L157">Sources/Grain/PhotoBudget.swift</a> <span>Lines 148 to 157</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">var</span> count = <b>running.values.reduce(<span class="n">0</span>, +)</b>
 </span><span class="l"><span class="k">while</span> count &lt; slots, <span class="k">let</span> index = nextRequest() {
-</span><span class="l" style="--in:4">    <span class="k">let</span> next = waiting[index]
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> A cache or a silent drive can hold bytes indefinitely. Always</i>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> let one photo run alone, then charge only new reservations.</i>
-</span><span class="l" style="--in:4">    <span class="k">let</span> extra = places[next.id] <b>==</b> <span class="k">nil</span> ? next.bytes : <span class="n">0</span>
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> count &gt; <span class="n">0</span> <b>&amp;&amp;</b> max(reserved + <span class="t">Self</span>.headroom, usage.ri_phys_footprint) + extra &gt; next.limit <b>{ <span class="k">break</span> }</b></mark>
-</span><span class="l" style="--in:4">    take(next.id, <span class="t">Place</span>(work: next.work, limit: next.limit, cost: next.bytes))
-</span><span class="l" style="--in:4">    count += <span class="n">1</span>
-</span><span class="l" style="--in:4"><b>    r</b>eady.append(waiting.remove(at: index))</span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> next = waiting[index]
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> A cache or a silent drive can hold bytes indefinitely. Always</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> let one photo run alone, then charge only new reservations.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> extra = places[<wbr>next<wbr>.id] <b>==</b> <span class="k">nil</span> ? next<wbr>.bytes : <span class="n">0</span>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> count &gt; <span class="n">0</span> <b>&amp;&amp;</b> max(<wbr>reserved + <span class="t">Self</span><wbr>.headroom, usage<wbr>.ri_phys_footprint) + extra &gt; next<wbr>.limit <b>{ <span class="k">break</span> }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>take(<wbr>next<wbr>.id, <span class="t">Place</span>(<wbr>work: next<wbr>.work, limit: next<wbr>.limit, cost: next<wbr>.bytes))
+</span><span class="l" style="--in:4"><span class="in">    </span>count += <span class="n">1</span>
+</span><span class="l" style="--in:4"><b><span class="in">    </span>r</b>eady<wbr>.append(<wbr>waiting<wbr>.remove(<wbr>at: index))</span></code></pre>
 <figcaption>0.11.2. Bytes still count towards the limit for work that wants to run beside other work. They no longer decide whether one photo may run alone.</figcaption>
 </figure>
 <p>We had to change what counted as running too. After a second of silence a foreground or background read lends its worker to another photo. We mark it <code>paused</code> and leave the buffer in <code>reserved</code>. When the drive answers we queue for a worker again with <code>extra</code> set to zero. We’ve already counted those bytes. If nothing’s running or drawing, one photo can start even with a cached plane or a partial file in memory.</p>
@@ -262,13 +259,13 @@
 <figure class="code" data-file="Sources/Checks/PhotoBudgetChecks.swift" data-lines="141-149" data-commit="865819d691d198b72a70263e3241f44742254111">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/865819d691d198b72a70263e3241f44742254111/Sources/Checks/PhotoBudgetChecks.swift#L141-L149">Sources/Checks/PhotoBudgetChecks.swift</a> <span>Lines 141 to 149</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">do</span> {
-</span><span class="l" style="--in:4"><mark>    <span class="t">PhotoBudget</span>.detail(from: <span class="n">0</span>, to: <span class="n">24_000_000</span>)</mark>
-</span><span class="l" style="--in:4">    <span class="k">defer</span> { <b class="w"><span class="t">PhotoBudget</span>.detail(from: <span class="n">24_000_000</span>, to: <span class="n">0</span>)</b> }
-</span><span class="l" style="--in:4">    <span class="k">try</span> <span class="k">await</span> finishes(<span class="s">"starting a large export with a mask plane still in memory"</span>) {
-</span><span class="l" style="--in:8">        <span class="k">let</span> release = <span class="k">await</span> <span class="t">PhotoBudget</span>.start(.export, bytes: <span class="n">3_000_000_000</span>, memory: <span class="n">8</span> &lt;&lt; <span class="n">30</span>)
-</span><span class="l" style="--in:8">        release()
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    print(<span class="s">"PASS a large export starts while a mask plane is kept"</span>)
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="t">PhotoBudget</span><wbr>.detail(<wbr>from: <span class="n">0</span>, to: <span class="n">24_000_000</span>)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">defer</span> { <b class="w"><span class="t">PhotoBudget</span><wbr>.detail(<wbr>from: <span class="n">24_000_000</span>, to: <span class="n">0</span>)</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> <span class="k">await</span> finishes(<span class="s"><wbr>"starting a large export with a mask plane still in memory"</span>) {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> release = <span class="k">await</span> <span class="t">PhotoBudget</span><wbr>.start(<wbr>.export, bytes: <span class="n">3_000_000_000</span>, memory: <span class="n">8</span> &lt;&lt; <span class="n">30</span>)
+</span><span class="l" style="--in:8"><span class="in">        </span>release()
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>print(<span class="s"><wbr>"PASS a large export starts while a mask plane is kept"</span>)
 </span><span class="l">}</span></code></pre>
 <figcaption>A kept plane, a request larger than the limit, nothing running. It has to start.</figcaption>
 </figure>

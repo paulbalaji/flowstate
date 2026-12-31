@@ -82,10 +82,7 @@
 #noisy label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.5rem; color: var(--bright) }
 #noisy label.noisy-wide { display: block; min-height: 0; margin: var(--half) 0 0 }
 #noisy fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
-#noisy input[type=range]:not([hidden]) { display: block; width: 100%; min-height: 2.75rem; margin: 0 }
-#noisy input:focus-visible { outline-offset: -2px }
-#noisy button { min-height: 2.75rem }
-#noisy p { font-variant-numeric: tabular-nums; min-height: 4.5em }
+#noisy p { font-variant-numeric: tabular-nums; }
 #noisy [hidden] { display: none !important }
 </style>
 <canvas id="noisy-picture" width="96" height="96" role="img" aria-label="A made-up patch with five dark strands on a grey ramp, with noise on it" hidden></canvas>
@@ -97,7 +94,7 @@
 </fieldset>
 <label hidden><input type="checkbox" id="noisy-other"> Pick the edges in a second picture with other noise</label>
 <button type="button" id="noisy-new" hidden>New noise</button>
-<p id="noisy-say" role="status">Strands, with 50% of the noise left: score 82 of 100. The clean picture scores 63, the one with all the noise 100. Distance from the clean picture: 8 steps.</p>
+<p data-longest="Strands, edges picked under other noise, with 65% of the noise left: score 62 of 100. The clean picture scores 62, the one with all the noise 61. Distance from the clean picture: 10.4 steps." id="noisy-say" role="status">Strands, with 50% of the noise left: score 82 of 100. The clean picture scores 63, the one with all the noise 100. Distance from the clean picture: 8 steps.</p>
 <figcaption>A made-up patch of 96 by 96 pixels with made-up noise of 16 steps, and the score computed in your browser by the four steps above. <span class="play">Take the noise out and watch the score fall. Then pick the edges in a second picture and do it again.</span> On a patch this small the control wanders: over 21 noises it ended between 8 points lower and 8 higher with all the noise left than with none, 0.6 higher on average. With the same noise the climb is about 37.</figcaption>
 <script>
 {

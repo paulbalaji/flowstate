@@ -70,8 +70,8 @@
 <pre><code><span class="l"><b><i>//</i></b><i> A pyramid or surround map depends on the whole scene. A pan</i>
 </span><span class="l"><b><i>//</i></b><i> can reuse that work up to the first finite detail filter.</i>
 </span><span class="l"><b><i>//</i></b><i> The 64 by 64 noise sample would exceed a tiny original.</i>
-</span><span class="l"><span class="k">const</span> whole_noise = denoise <span class="k">and</span> (s.texture <b>!=</b> <span class="n">0</span> <span class="k">or</span> <b><span class="f">@max</span>(size[<span class="n">0</span>], size[<span class="n">1</span>])</b> &lt; <span class="n">64</span>);
-</span><span class="l"><mark><span class="k">if</span> (s.highlights <b>!=</b> <span class="n">0</span> <span class="k">or</span> s.shadows <b>!=</b> <span class="n">0</span> <span class="k">or</span> s.clarity <b>!=</b> <span class="n">0</span> <span class="k">or</span> s.dehaze <b>!=</b> <span class="n">0</span> <span class="k">or</span> s.glow.on() <span class="k">or</span> whole_noise) {</mark></span></code></pre>
+</span><span class="l"><span class="k">const</span> whole_noise = denoise <span class="k">and</span> (<wbr>s<wbr>.texture <b>!=</b> <span class="n">0</span> <span class="k">or</span> <b><span class="f">@max</span>(size[<span class="n">0</span>], size[<span class="n">1</span>])</b> &lt; <span class="n">64</span>);
+</span><span class="l"><mark><span class="k">if</span> (<wbr>s<wbr>.highlights <b>!=</b> <span class="n">0</span> <span class="k">or</span> s<wbr>.shadows <b>!=</b> <span class="n">0</span> <span class="k">or</span> s<wbr>.clarity <b>!=</b> <span class="n">0</span> <span class="k">or</span> s<wbr>.dehaze <b>!=</b> <span class="n">0</span> <span class="k">or</span> s<wbr>.glow<wbr>.on() <span class="k">or</span> whole_noise) {</mark></span></code></pre>
 <figcaption>The test for “this edit needs the whole scene”. We may already have the maps we need.</figcaption>
 </figure>
 <p>The filters that follow read a fixed number of neighbours. For those we can get away with a border around the view.</p>
@@ -79,8 +79,8 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Zig/region.zig#L396-L400">Zig/region.zig</a> <span>Lines 396 to 400</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Maximum native filter supports, in application order.</i>
 </span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <b><span class="f">support</span>(s: d.<span class="t">Settings</span>)</b> <span class="t">usize</span> {
-</span><span class="l" style="--in:4">    <span class="k">return</span> <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.texture != <span class="n">0</span>)</b> <span class="f">@import</span>(<span class="s">"texture.zig"</span>).radius <span class="k">else</span> <span class="n">0</span>) + <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.chroma != <span class="n">0</span>)</b> <span class="n">43</span> <span class="k">else</span> <span class="n">0</span>) +
-</span><span class="l" style="--in:8">        <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.luminance != <span class="n">0</span>)</b> <span class="n">6</span> <span class="k">else</span> <span class="n">0</span>) + <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.sharpen != <span class="n">0</span>)</b> <span class="n">6</span> <span class="k">else</span> <span class="n">0</span>);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.texture != <span class="n">0</span>)</b> <span class="f">@import</span>(<span class="s"><wbr>"texture<wbr>.zig"</span>)<wbr>.radius <span class="k">else</span> <span class="n">0</span>) + <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.chroma != <span class="n">0</span>)</b> <span class="n">43</span> <span class="k">else</span> <span class="n">0</span>) +
+</span><span class="l" style="--in:8"><span class="in">        </span><b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.luminance != <span class="n">0</span>)</b> <span class="n">6</span> <span class="k">else</span> <span class="n">0</span>) + <b><span class="f">@as</span>(<span class="t">usize</span>,</b> <span class="k">if</span> <b>(s.sharpen != <span class="n">0</span>)</b> <span class="n">6</span> <span class="k">else</span> <span class="n">0</span>);
 </span><span class="l">}</span></code></pre>
 <figcaption>Pixels of border per filter: 21 for Texture, 43 for colour noise, 6 for luminance noise, 6 for sharpening. They add up because each filter reads the output of the one before.</figcaption>
 </figure>
@@ -91,22 +91,22 @@
 <p>Give that area a quarter of the photo’s pixels and on the Q3 we’re keeping 15.1 megapixels at 12 bytes each, or 181 MB. Here’s how we choose the shape.</p>
 <figure class="code" data-file="Zig/region.zig" data-lines="123-141" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Zig/region.zig#L123-L141">Zig/region.zig</a> <span>Lines 123 to 141</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">fn</span> <span class="f">nearby</span>(size: <span class="t">Size</span>, r: <span class="t">Rect</span>, local: <span class="t">bool</span>) <b>?<span class="t">Rect</span></b> {
-</span><span class="l" style="--in:4"><mark>    <span class="k">const</span> budget = size[<span class="n">0</span>] * size[<span class="n">1</span>] / <span class="n">4</span>;</mark>
-</span><span class="l" style="--in:4">    <span class="k">if</span> <b class="w">(r.width * r.height <b>&gt;=</b> budget)</b> <span class="k">return</span> <span class="k">null</span>;
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    <span class="k">const</span> next = r.expanded(size, <b><span class="f">@min</span>(r.width, r.height)</b> / <span class="n">2</span>);
-</span><span class="l" style="--in:4">    <span class="k">if</span> (local <span class="k">and</span> next.width * next.height &lt;= budget) <span class="k">return</span> next;
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Leave space to pan horizontally even on a wide display. Shift</i>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> unused margin back into the picture when close to an edge.</i>
-</span><span class="l" style="--in:4">    <span class="k">const</span> w = <b><span class="f">@min</span>(size[<span class="n">0</span>],</b> <b class="w"><b><span class="f">@max</span>(size[<span class="n">0</span>]</b> / <span class="n">2</span>, <span class="n">2</span> * r.width),</b> budget / r.height);
-</span><span class="l" style="--in:4">    <span class="k">const</span> h = <b><span class="f">@min</span>(size[<span class="n">1</span>], budget / w);</b>
-</span><span class="l" style="--in:4">    <span class="k">return</span> .{
-</span><span class="l" style="--in:8">        .x = <b><span class="f">@min</span>(size[<span class="n">0</span>]</b> - w, r.x <b>-|</b> <b>((w - r.width) / <span class="n">2</span>)),</b>
-</span><span class="l" style="--in:8">        .y = <b><span class="f">@min</span>(size[<span class="n">1</span>]</b> - h, r.y <b>-|</b> <b>((h - r.height) / <span class="n">2</span>)),</b>
-</span><span class="l" style="--in:8">        .width = w,
-</span><span class="l" style="--in:8">        .height = h,
-</span><span class="l" style="--in:4">    };
+<pre><code><span class="l"><span class="k">fn</span> <span class="f">nearby</span>(<wbr>size: <span class="t">Size</span>, r: <span class="t">Rect</span>, local: <span class="t">bool</span>) <b>?<span class="t">Rect</span></b> {
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">const</span> budget = size[<span class="n"><wbr>0</span>] * size[<span class="n"><wbr>1</span>] / <span class="n">4</span>;</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <b class="w">(<wbr>r<wbr>.width * r<wbr>.height <b>&gt;=</b> budget)</b> <span class="k">return</span> <span class="k">null</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> next = r<wbr>.expanded(<wbr>size, <b><span class="f">@min</span>(r.width, r.height)</b> / <span class="n">2</span>);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> (<wbr>local <span class="k">and</span> next<wbr>.width * next<wbr>.height &lt;= budget) <span class="k">return</span> next;
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Leave space to pan horizontally even on a wide display. Shift</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> unused margin back into the picture when close to an edge.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> w = <b><span class="f">@min</span>(size[<span class="n">0</span>],</b> <b class="w"><b><span class="f">@max</span>(size[<span class="n">0</span>]</b> / <span class="n">2</span>, <span class="n">2</span> * r<wbr>.width),</b> budget / r<wbr>.height);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> h = <b><span class="f">@min</span>(size[<span class="n">1</span>], budget / w);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> .{
+</span><span class="l" style="--in:8"><span class="in">        </span>.x = <b><span class="f">@min</span>(size[<span class="n">0</span>]</b> - w, r<wbr>.x <b>-|</b> <b>((w - r.width) / <span class="n">2</span>)),</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>.y = <b><span class="f">@min</span>(size[<span class="n">1</span>]</b> - h, r<wbr>.y <b>-|</b> <b>((h - r.height) / <span class="n">2</span>)),</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>.width = w,
+</span><span class="l" style="--in:8"><span class="in">        </span>.height = h,
+</span><span class="l" style="--in:4"><span class="in">    </span>};
 </span><span class="l">}</span></code></pre>
 <figcaption><code class="option">-|</code> is Zig's saturating subtraction: at the left or top edge the result stops at zero, and the <code>@min</code> does the same on the other side.</figcaption>
 </figure>
@@ -115,8 +115,7 @@
 <style>
 #ring svg { display: block; width: 100%; height: auto }
 #ring .ring-keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin-top: var(--step) }
-#ring button { min-height: 2.75rem; padding: 0 }
-#ring .ring-say { min-height: 4.5em; margin-top: var(--half) }
+#ring .ring-say { margin-top: var(--half) }
 </style>
 <svg data-card viewBox="0 0 340 228" role="img" aria-label="The outline of a 9,520 by 6,336 pixel photo. A grey area of half its width and height is kept. A small red rectangle in the middle of the grey area is the view.">
 <rect class="box" x=".5" y=".5" width="339" height="226.300"/>
@@ -124,7 +123,7 @@
 <rect class="box on" id="ring-view" x="135.700" y="78.600" width="68.600" height="45.700"/>
 </svg>
 <div class="ring-keys"><button type="button" hidden data-x="-1" data-y="0">Left</button><button type="button" hidden data-x="1" data-y="0">Right</button><button type="button" hidden data-x="0" data-y="-1">Up</button><button type="button" hidden data-x="0" data-y="1">Down</button></div>
-<p class="ring-say" id="ring-say" role="status">The view is 1,920 × 1,280 pixels of a 9,520 × 6,336 photo. The grey area, 4,760 × 3,168, is kept.</p>
+<p data-longest="Inside what is kept: only noise reduction, sharpening and the stages after them run. 10 moves reused, 4 developed again." class="ring-say" id="ring-say" role="status">The view is 1,920 × 1,280 pixels of a 9,520 × 6,336 photo. The grey area, 4,760 × 3,168, is kept.</p>
 <figcaption>To scale. Red is the view, grey what is kept. Each press moves the view up to 640 pixels. We measured a 640 px step to the right. For this example we’ve kept Highlights and Sharpening on, with no other edits, so the view needs 6 pixels of border. The area comes from <code>nearby</code> above and the test from <code>holds</code> in the same file.</figcaption>
 <script>
 {

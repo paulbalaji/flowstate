@@ -67,12 +67,12 @@
 <h2 id="how-grid-draws">How Grid draws</h2>
 <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="884-889" data-commit="f0154b6dfd365863b75f9110586a2d7e2f2bc673">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f0154b6dfd365863b75f9110586a2d7e2f2bc673/Sources/Flowstate/App.swift#L884-L889">Sources/Flowstate/App.swift</a> <span>Lines 884 to 889</span></p><!-- /drawn -->
-<pre><code><span class="l"><mark><span class="t">LazyVStack</span>(alignment: .leading, spacing: grid.gap) {</mark>
-</span><span class="l" style="--in:4">    <span class="t">ForEach</span>(<span class="n">0</span>..&lt;rows, id: <b>\.self)</b> { row <span class="k">in</span>
-</span><span class="l" style="--in:8">        <span class="k">let</span> start = row * grid.columns
-</span><span class="l" style="--in:8">        <span class="t">HStack</span>(spacing: grid.gap) {
-</span><span class="l" style="--in:12">            <b><i>//</i></b><i> Reuse the cells when filtering. Each thumbnail keys its work by photo.</i>
-</span><span class="l" style="--in:12"><b>            <span class="t">F</span></b><span class="t">orEach</span>(start..&lt;min(start + grid.columns, items.count), id: <b>\.self)</b> { index <span class="k">in</span></span></code></pre>
+<pre><code><span class="l"><mark><span class="t">LazyVStack</span>(<wbr>alignment: .leading, spacing: grid<wbr>.gap) {</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">ForEach</span>(<span class="n"><wbr>0</span>..&lt;rows, id: <b>\.self)</b> { row <span class="k">in</span>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> start = row * grid<wbr>.columns
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="t">HStack</span>(<wbr>spacing: grid<wbr>.gap) {
+</span><span class="l" style="--in:12"><span class="in">            </span><b><i>//</i></b><i> Reuse the cells when filtering. Each thumbnail keys its work by photo.</i>
+</span><span class="l" style="--in:12"><b><span class="in">            </span><span class="t">F</span></b><span class="t">orEach</span>(<wbr>start..&lt;min(<wbr>start + grid<wbr>.columns, items<wbr>.count), id: <b>\.self)</b> { index <span class="k">in</span></span></code></pre>
 <figcaption>The grid at the commit we measured. A lazy stack of rows, each row an <code>HStack</code> of tiles, identified by row and column number and not by photo.</figcaption>
 </figure>
 <p>We compute the columns ourselves and give SwiftUI rows. Rows and cells are identified by position, so a filter that changes which photo sits at position 40 reuses the cell, and finding a distant row doesn’t mean asking every photo before it who it is. An arrow key changes the current photo. SwiftUI then updates its view graph, lays out, and a <code>ScrollViewReader</code> scrolls the new row into view.</p>
@@ -96,25 +96,25 @@
 <h2 id="what-did-we-actually-replace">What did we actually replace?</h2>
 <figure class="code" data-language="swift">
 <pre><code><span class="l"><span class="k">final</span> <span class="k">class</span> <span class="t">Viewport</span>: <span class="t">NSScrollView</span> {
-</span><span class="l" style="--in:4">    <span class="k">var</span> cells = [<span class="t">Int</span>:<span class="t">NSHostingView</span>&lt;<span class="t">AnyView</span>&gt;]()
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    <span class="k">func</span> <span class="f">fill</span>() {
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> a = config <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:8">        <span class="k">let</span> g = a.grid, cols = g.columns, stride = …
-</span><span class="l" style="--in:8">        <span class="k">let</span> first = max(<span class="n">0</span>,<span class="t">Int</span>((contentView.bounds.minY-g.inset)/stride)-<span class="n">1</span>)*cols
-</span><span class="l" style="--in:8">        <span class="k">let</span> end = min(a.items.count,(<span class="t">Int</span>((contentView.bounds.maxY-g.inset)/stride)+<span class="n">2</span>)*cols)
-</span><span class="l" style="--in:8">        <span class="k">guard</span> end &gt; first <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:8">        <span class="k">let</span> span = first..&lt;end
-</span><span class="l" style="--in:8"><mark>        <span class="k">for</span> i <span class="k">in</span> cells.keys <span class="k">where</span> <b>!span.contains(i)</b> { cells.removeValue(forKey:i)?.removeFromSuperview() }</mark>
-</span><span class="l" style="--in:8">        <span class="k">for</span> i <span class="k">in</span> span <span class="k">where</span> cells[i] <b>==</b> <span class="k">nil</span> {
-</span><span class="l" style="--in:12">            <span class="k">let</span> cell = <span class="t">NSHostingView</span>(rootView:content(i,a))
-</span><span class="l" style="--in:12">            cell.sizingOptions = []
-</span><span class="l" style="--in:12">            cell.frame = <span class="t">NSRect</span>(x:g.inset+<span class="t">CGFloat</span>(i%cols)*(g.cell+g.gap),y:g.inset+<span class="t">CGFloat</span>(i/cols)*stride, <b>…)</b>
-</span><span class="l" style="--in:12"><b>            p</b>age.addSubview(cell); cells[i] = cell
-</span><span class="l" style="--in:8">        }
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">reflectScrolledClipView</span>(_ c: <span class="t">NSClipView</span>)</b> { <span class="k">super</span>.reflectScrolledClipView(c);fill() }
-</span><span class="l" style="--in:4">    …
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> cells = [<span class="t"><wbr>Int</span>:<span class="t"><wbr>NSHostingView</span>&lt;<span class="t">AnyView</span>&gt;]()
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">func</span> <span class="f">fill</span>() {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> a = config <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> g = a<wbr>.grid, cols = g<wbr>.columns, stride = …
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> first = max(<span class="n"><wbr>0</span>,<span class="t"><wbr>Int</span>((<wbr>contentView<wbr>.bounds<wbr>.minY-g<wbr>.inset)/<wbr>stride)-<span class="n">1</span>)*cols
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> end = min(<wbr>a<wbr>.items<wbr>.count,<wbr>(<span class="t"><wbr>Int</span>((<wbr>contentView<wbr>.bounds<wbr>.maxY-g<wbr>.inset)/<wbr>stride)+<span class="n">2</span>)*cols)
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> end &gt; first <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> span = first..&lt;end
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">for</span> i <span class="k">in</span> cells<wbr>.keys <span class="k">where</span> <b>!span.contains(i)</b> { cells<wbr>.removeValue(<wbr>forKey:<wbr>i)?.removeFromSuperview() }</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">for</span> i <span class="k">in</span> span <span class="k">where</span> cells[<wbr>i] <b>==</b> <span class="k">nil</span> {
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">let</span> cell = <span class="t">NSHostingView</span>(<wbr>rootView:<wbr>content(<wbr>i,<wbr>a))
+</span><span class="l" style="--in:12"><span class="in">            </span>cell<wbr>.sizingOptions = []
+</span><span class="l" style="--in:12"><span class="in">            </span>cell<wbr>.frame = <span class="t">NSRect</span>(<wbr>x:<wbr>g<wbr>.inset+<span class="t">CGFloat</span>(<wbr>i%cols)*(<wbr>g<wbr>.cell+g<wbr>.gap),<wbr>y:<wbr>g<wbr>.inset+<span class="t">CGFloat</span>(<wbr>i/<wbr>cols)*stride, <b>…)</b>
+</span><span class="l" style="--in:12"><b><span class="in">            </span>p</b>age<wbr>.addSubview(<wbr>cell); cells[<wbr>i] = cell
+</span><span class="l" style="--in:8"><span class="in">        </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">override</span> <span class="k">func</span> <b class="w"><span class="f">reflectScrolledClipView</span>(<wbr>_ c: <span class="t">NSClipView</span>)</b> { <span class="k">super</span><wbr>.reflectScrolledClipView(<wbr>c);fill() }
+</span><span class="l" style="--in:4"><span class="in">    </span>…
 </span><span class="l">}</span></code></pre>
 <figcaption>From the unreleased AppKit prototype, shortened.</figcaption>
 </figure>
@@ -122,45 +122,45 @@
 <p>We threw out the first set of timings. We’d missed the refresh of the old and new tiles, so we were timing a grid that did less work. The corrected version also stops the run if the current photo has no cell.</p>
 <h2 id="was-appkit-faster">Was AppKit faster?</h2>
 <figure class="diagram">
-  <svg data-card viewBox="0 0 340 256" role="img" aria-label="Five runs each. SwiftUI Grid from 10.41 to 14.13 ms per arrow key, median 13.62. With isolated cells 12.96 to 14.42, median 13.91. AppKit 11.34 to 13.06, median 12.38. Loupe 8.96 to 9.46, median 9.29. All are right of the goal at 8.3 ms.">
-    <text x="187.3" y="12" text-anchor="middle">Goal, 8.3 ms</text>
+  <svg data-card height="256" role="img" aria-label="Five runs each. SwiftUI Grid from 10.41 to 14.13 ms per arrow key, median 13.62. With isolated cells 12.96 to 14.42, median 13.91. AppKit 11.34 to 13.06, median 12.38. Loupe 8.96 to 9.46, median 9.29. All are right of the goal at 8.3 ms.">
+    <text x="55.088%" y="12" text-anchor="middle">Goal, 8.3 ms</text>
     <text class="head" x="0" y="38">SwiftUI, as shipped</text>
-    <text x="332.0" y="38" text-anchor="end">13.62</text>
-    <path class="wire" d="M8.0 58H332.0"/>
-    <path class="wire" d="M187.3 46V70"/>
-    <rect class="tip" x="311.7" y="50" width="3" height="16"/>
-    <rect class="tip" x="302.9" y="50" width="3" height="16"/>
-    <rect class="tip" x="300.7" y="50" width="3" height="16"/>
-    <rect class="tip" x="293.6" y="50" width="3" height="16"/>
-    <rect class="tip" x="231.4" y="50" width="3" height="16"/>
+    <text x="97.647%" y="38" text-anchor="end">13.62</text>
+    <line class="wire" x1="2.353%" y1="58" x2="97.647%" y2="58"/>
+    <line class="wire" x1="55.088%" y1="46" x2="55.088%" y2="70"/>
+    <rect class="tip" x="92.118%" y="50" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="89.529%" y="50" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="88.882%" y="50" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="86.794%" y="50" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="68.5%" y="50" width="3" height="16" transform="translate(-1.5)"/>
     <text class="head" x="0" y="90">SwiftUI, isolated cells</text>
-    <text x="332.0" y="90" text-anchor="end">13.91</text>
-    <path class="wire" d="M8.0 110H332.0"/>
-    <path class="wire" d="M187.3 98V122"/>
-    <rect class="tip" x="286.4" y="102" width="3" height="16"/>
-    <rect class="tip" x="307.0" y="102" width="3" height="16"/>
-    <rect class="tip" x="309.8" y="102" width="3" height="16"/>
-    <rect class="tip" x="294.2" y="102" width="3" height="16"/>
-    <rect class="tip" x="318.0" y="102" width="3" height="16"/>
+    <text x="97.647%" y="90" text-anchor="end">13.91</text>
+    <line class="wire" x1="2.353%" y1="110" x2="97.647%" y2="110"/>
+    <line class="wire" x1="55.088%" y1="98" x2="55.088%" y2="122"/>
+    <rect class="tip" x="84.676%" y="102" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="90.735%" y="102" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="91.559%" y="102" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="86.971%" y="102" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="93.971%" y="102" width="3" height="16" transform="translate(-1.5)"/>
     <text class="head" x="0" y="142">AppKit container</text>
-    <text x="332.0" y="142" text-anchor="end">12.38</text>
-    <path class="wire" d="M8.0 162H332.0"/>
-    <path class="wire" d="M187.3 150V174"/>
-    <rect class="tip on" x="260.7" y="154" width="3" height="16"/>
-    <rect class="tip on" x="288.6" y="154" width="3" height="16"/>
-    <rect class="tip on" x="251.4" y="154" width="3" height="16"/>
-    <rect class="tip on" x="273.9" y="154" width="3" height="16"/>
-    <rect class="tip on" x="280.2" y="154" width="3" height="16"/>
+    <text x="97.647%" y="142" text-anchor="end">12.38</text>
+    <line class="wire" x1="2.353%" y1="162" x2="97.647%" y2="162"/>
+    <line class="wire" x1="55.088%" y1="150" x2="55.088%" y2="174"/>
+    <rect class="tip on" x="77.118%" y="154" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip on" x="85.324%" y="154" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip on" x="74.382%" y="154" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip on" x="81%" y="154" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip on" x="82.853%" y="154" width="3" height="16" transform="translate(-1.5)"/>
     <text class="head" x="0" y="194">Loupe, no grid</text>
-    <text x="332.0" y="194" text-anchor="end">9.29</text>
-    <path class="wire" d="M8.0 214H332.0"/>
-    <path class="wire" d="M187.3 202V226"/>
-    <rect class="tip" x="203.7" y="206" width="3" height="16"/>
-    <rect class="tip" x="210.8" y="206" width="3" height="16"/>
-    <rect class="tip" x="207.2" y="206" width="3" height="16"/>
-    <rect class="tip" x="209.5" y="206" width="3" height="16"/>
-    <rect class="tip" x="200.0" y="206" width="3" height="16"/>
-    <text class="dim" x="8.0" y="250">0</text><text class="dim" x="116.0" y="250" text-anchor="middle">5</text><text class="dim" x="224.0" y="250" text-anchor="middle">10</text><text class="dim" x="332.0" y="250" text-anchor="end">15 ms</text>
+    <text x="97.647%" y="194" text-anchor="end">9.29</text>
+    <line class="wire" x1="2.353%" y1="214" x2="97.647%" y2="214"/>
+    <line class="wire" x1="55.088%" y1="202" x2="55.088%" y2="226"/>
+    <rect class="tip" x="60.353%" y="206" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="62.441%" y="206" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="61.382%" y="206" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="62.059%" y="206" width="3" height="16" transform="translate(-1.5)"/>
+    <rect class="tip" x="59.265%" y="206" width="3" height="16" transform="translate(-1.5)"/>
+    <text class="dim" x="0" y="250" dx="8">0</text><text class="dim" x="34.118%" y="250" text-anchor="middle">5</text><text class="dim" x="65.882%" y="250" text-anchor="middle">10</text><text class="dim" x="97.647%" y="250" text-anchor="end">15 ms</text>
   </svg>
   <figcaption>Milliseconds per held arrow key, 40 keys a run, five runs each after a warm-up, the builds taking turns. Each tick is a run, the number is the median, and the short upright line is the goal. The rows: the grid as shipped, the same with each cell given its own selection inputs, the AppKit scroll view around the same tiles, and Loupe, where there is no grid. The load average was higher in this session. We think that helps explain the slower times.</figcaption>
 </figure>

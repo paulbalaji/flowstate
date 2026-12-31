@@ -76,9 +76,7 @@
 #queue li.read { border-color: var(--red); color: var(--red) }
 #queue li.jpeg { border-style: dashed }
 #queue .queue-keys { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; margin-top: var(--step) }
-#queue button { min-height: 2.75rem; padding: 0 1.25rem }
-#queue button[aria-disabled=true] { opacity: .5 }
-#queue .queue-say { min-height: 4.5em; margin-top: var(--half) }
+#queue .queue-say { margin-top: var(--half) }
 </style>
 <fieldset>
 <legend>Example import of 13 files</legend>
@@ -90,7 +88,7 @@
 <li class="done">R</li><li class="done">R</li><li class="done">R</li><li class="read">R</li><li class="jpeg">J</li><li>R</li><li>R</li><li>R</li><li>R</li><li>R</li><li>R</li><li>R</li><li>R</li>
 </ol>
 <div class="queue-keys"><button type="button" id="queue-back" hidden>Back</button><button type="button" id="queue-next" hidden>Publish the next photo</button></div>
-<p class="queue-say" id="queue-say" role="status">Rule of 0.11.2, with the JPEG: three photos are published, the fourth is being read, nothing is read ahead. That stays so to the end of the card.</p>
+<p data-longest="Rule of 0.12.0, with the JPEG: the guard passes. 1 published, 1 file in the window (the first two are always read alone)." class="queue-say" id="queue-say" role="status">Rule of 0.11.2, with the JPEG: three photos are published, the fourth is being read, nothing is read ahead. That stays so to the end of the card.</p>
 <figcaption>R is a RAW and J is a JPEG. Grey files have appeared in Grid. Red outlines mark the window, including files waiting for memory or for their turn in Grid. Each step publishes one file. We assume the drive, memory and size checks pass.</figcaption>
 <script>
 {
@@ -133,15 +131,15 @@
 <p>We made the decision just after opening the first file. Here’s the four-reader build before the fix.</p>
 <figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1089" data-commit="7b957a2c63fd73aaf849211962d2b28c1fcd8d3c">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7b957a2c63fd73aaf849211962d2b28c1fcd8d3c/Sources/Grain/Import.swift#L1080-L1089">Sources/Grain/Import.swift</a> <span>Lines 1080 to 1089</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">guard</span> destination <b>!=</b> <span class="k">nil</span>, engine.memory <b>&gt;=</b> <span class="n">24</span> &lt;&lt; <span class="n">30</span>, items.count &gt; <span class="n">2</span>,
-</span><span class="l" style="--in:6"><b>      i</b>tems.dropFirst().allSatisfy({
-</span><span class="l" style="--in:10"><b>          $</b>0.stamp.identity.device <b>==</b> first.stamp.identity.device <b>&amp;&amp;</b> <b>$0.stamp.size</b> &lt;= <span class="n">128</span> &lt;&lt; <span class="n">20</span> <b>&amp;&amp;</b>
-</span><span class="l" style="--in:10"><mark><b>          <span class="t">I</span></b><span class="t">maging</span>.raw.contains($0.url.pathExtension.lowercased())</mark>
-</span><span class="l" style="--in:6">      <b>}),</b> <span class="t">Imaging</span>.internalDrive(first.url) <span class="k">else</span> {
-</span><span class="l" style="--in:4">    <span class="k">for</span> i <span class="k">in</span> items.indices.dropFirst() {
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">try</span> <span class="k">await</span> <b>visit(i, items[i])</b> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">return</span>
+<pre><code><span class="l"><span class="k">guard</span> destination <b>!=</b> <span class="k">nil</span>, engine<wbr>.memory <b>&gt;=</b> <span class="n">24</span> &lt;&lt; <span class="n">30</span>, items<wbr>.count &gt; <span class="n">2</span>,
+</span><span class="l" style="--in:6"><b><span class="in">      </span>i</b>tems<wbr>.dropFirst()<wbr>.allSatisfy(<wbr>{
+</span><span class="l" style="--in:10"><b><span class="in">          </span>$</b>0<wbr>.stamp<wbr>.identity<wbr>.device <b>==</b> first<wbr>.stamp<wbr>.identity<wbr>.device <b>&amp;&amp;</b> <b>$0.stamp.size</b> &lt;= <span class="n">128</span> &lt;&lt; <span class="n">20</span> <b>&amp;&amp;</b>
+</span><span class="l" style="--in:10"><mark><b><span class="in">          </span><span class="t">I</span></b><span class="t">maging</span><wbr>.raw<wbr>.contains(<wbr>$0<wbr>.url<wbr>.pathExtension<wbr>.lowercased())</mark>
+</span><span class="l" style="--in:6"><span class="in">      </span><b>}),</b> <span class="t">Imaging</span><wbr>.internalDrive(<wbr>first<wbr>.url) <span class="k">else</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">for</span> i <span class="k">in</span> items<wbr>.indices<wbr>.dropFirst() {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">guard</span> <span class="k">try</span> <span class="k">await</span> <b>visit(i, items[i])</b> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span>
 </span><span class="l">}</span></code></pre>
 <figcaption>Copy needs at least three files and 24 GiB of memory. The first copy must be on an internal drive. Every subsequent file must be a RAW of at most 128 MiB on that same device. The first file skips the type and size checks.</figcaption>
 </figure>
@@ -151,24 +149,24 @@
 <h2 id="let-jpegs-in-and-check-their-dimensions">Let JPEGs in and check their dimensions</h2>
 <figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1087" data-commit="040f260cdc351e73f8138cc6996858289abaf761">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/040f260cdc351e73f8138cc6996858289abaf761/Sources/Grain/Import.swift#L1080-L1087">Sources/Grain/Import.swift</a> <span>Lines 1080 to 1087</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">let</span> remaining = items.dropFirst()
-</span><span class="l"><span class="k">guard</span> destination <b>!=</b> <span class="k">nil</span>, engine.memory <b>&gt;=</b> <span class="n">24</span> &lt;&lt; <span class="n">30</span>, items.count &gt; <span class="n">2</span>,
-</span><span class="l" style="--in:6"><mark>      remaining.contains(where: { <span class="t">Imaging</span>.raw.contains($0.url.pathExtension.lowercased()) <b>}),</b></mark>
-</span><span class="l" style="--in:6">      remaining.allSatisfy({ item <span class="k">in</span>
-</span><span class="l" style="--in:10">          <span class="k">let</span> ext = item.url.pathExtension.lowercased()
-</span><span class="l" style="--in:10">          <span class="k">return</span> item.stamp.identity.device <b>==</b> first.stamp.identity.device <b>&amp;&amp;</b> item.stamp.size &lt;= <span class="n">128</span> &lt;&lt; <span class="n">20</span> <b>&amp;&amp;</b>
-</span><span class="l" style="--in:14"><mark><b>              (</b><span class="t">Imaging</span>.raw.contains(ext) <b>||</b> ext <b>==</b> <span class="s">"jpg"</span> <b>||</b> ext <b>==</b> <span class="s">"jpeg"</span>)</mark>
-</span><span class="l" style="--in:6">      <b>}),</b> <span class="t">Imaging</span>.internalDrive(first.url) <span class="k">else</span> {</span></code></pre>
+<pre><code><span class="l"><span class="k">let</span> remaining = items<wbr>.dropFirst()
+</span><span class="l"><span class="k">guard</span> destination <b>!=</b> <span class="k">nil</span>, engine<wbr>.memory <b>&gt;=</b> <span class="n">24</span> &lt;&lt; <span class="n">30</span>, items<wbr>.count &gt; <span class="n">2</span>,
+</span><span class="l" style="--in:6"><mark><span class="in">      </span>remaining<wbr>.contains(<wbr>where: { <span class="t">Imaging</span><wbr>.raw<wbr>.contains(<wbr>$0<wbr>.url<wbr>.pathExtension<wbr>.lowercased()) <b>}),</b></mark>
+</span><span class="l" style="--in:6"><span class="in">      </span>remaining<wbr>.allSatisfy(<wbr>{ item <span class="k">in</span>
+</span><span class="l" style="--in:10"><span class="in">          </span><span class="k">let</span> ext = item<wbr>.url<wbr>.pathExtension<wbr>.lowercased()
+</span><span class="l" style="--in:10"><span class="in">          </span><span class="k">return</span> item<wbr>.stamp<wbr>.identity<wbr>.device <b>==</b> first<wbr>.stamp<wbr>.identity<wbr>.device <b>&amp;&amp;</b> item<wbr>.stamp<wbr>.size &lt;= <span class="n">128</span> &lt;&lt; <span class="n">20</span> <b>&amp;&amp;</b>
+</span><span class="l" style="--in:14"><mark><b><span class="in">              </span>(</b><span class="t"><wbr>Imaging</span><wbr>.raw<wbr>.contains(<wbr>ext) <b>||</b> ext <b>==</b> <span class="s">"jpg"</span> <b>||</b> ext <b>==</b> <span class="s">"jpeg"</span>)</mark>
+</span><span class="l" style="--in:6"><span class="in">      </span><b>}),</b> <span class="t">Imaging</span><wbr>.internalDrive(<wbr>first<wbr>.url) <span class="k">else</span> {</span></code></pre>
 <figcaption>After the first file, we need at least one RAW and every other file must be a RAW or JPEG. A TIFF later in the batch still sends the remainder through the serial loop.</figcaption>
 </figure>
 <p>Add already reads the header to import a file in place. Copy now reuses that read to get a JPEG’s dimensions before queuing it.</p>
 <figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1119-1123" data-commit="040f260cdc351e73f8138cc6996858289abaf761">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/040f260cdc351e73f8138cc6996858289abaf761/Sources/Grain/Import.swift#L1119-L1123">Sources/Grain/Import.swift</a> <span>Lines 1119 to 1123</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> A JPEG beside a RAW can be larger than the 64 MP RAW allowance.</i>
-</span><span class="l"><span class="k">let</span> raw = <span class="t">Imaging</span>.raw.contains(item.url.pathExtension.lowercased())
-</span><span class="l"><mark><span class="k">let</span> pixels = raw ? <span class="n">64e6</span> : max(<span class="n">64e6</span>, <span class="k">await</span> <span class="t">Imaging</span>.headerPixels(item.url) <b>??</b> <span class="n">0</span>)</mark>
-</span><span class="l"><span class="k">let</span> bytes = <span class="t">UInt64</span>(min(<span class="n">12e9</span>, pixels * <span class="n">32</span> + <span class="t">Double</span>(item.stamp.size)))
-</span><span class="l"><span class="k">let</span> release = <span class="k">await</span> <span class="t">PhotoBudget</span>.start(.importing, bytes: bytes, memory: engine.memory)</span></code></pre>
+</span><span class="l"><span class="k">let</span> raw = <span class="t">Imaging</span><wbr>.raw<wbr>.contains(<wbr>item<wbr>.url<wbr>.pathExtension<wbr>.lowercased())
+</span><span class="l"><mark><span class="k">let</span> pixels = raw ? <span class="n">64e6</span> : max(<span class="n"><wbr>64e6</span>, <span class="k">await</span> <span class="t">Imaging</span><wbr>.headerPixels(<wbr>item<wbr>.url) <b>??</b> <span class="n">0</span>)</mark>
+</span><span class="l"><span class="k">let</span> bytes = <span class="t">UInt64</span>(<wbr>min(<span class="n"><wbr>12e9</span>, pixels * <span class="n">32</span> + <span class="t">Double</span>(<wbr>item<wbr>.stamp<wbr>.size)))
+</span><span class="l"><span class="k">let</span> release = <span class="k">await</span> <span class="t">PhotoBudget</span><wbr>.start(<wbr>.importing, bytes: bytes, memory: engine<wbr>.memory)</span></code></pre>
 <figcaption>RAWs skip the header read. A missing JPEG size leaves the 64 megapixel estimate in place. The reservation, including file size, is capped at 12 GB.</figcaption>
 </figure>
 

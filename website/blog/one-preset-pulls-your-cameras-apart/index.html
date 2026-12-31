@@ -121,25 +121,24 @@
 <p>Call the value one camera gives a patch x and the other x + d. Where the slope is 1.4, the gap on the way out is about 1.4 times as big. The curve has no way of knowing whether that difference was detail in the photo or a disagreement between cameras.</p>
 <figure class="code" data-file="Zig/develop_tone.zig" data-lines="52-57" data-commit="811fe75bf8ee423b82a75bc5e41c1241cf61ff70">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/811fe75bf8ee423b82a75bc5e41c1241cf61ff70/Zig/develop_tone.zig#L52-L57">Zig/develop_tone.zig</a> <span>Lines 52 to 57</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">fn</span> <span class="f">adjust</span>(linear: <span class="t">f64</span>, ev: <span class="t">f64</span>, s: <span class="t">f64</span>) <span class="t">f64</span> {
-</span><span class="l" style="--in:4">    <span class="k">const</span> t = std.math.pow(<span class="t">f64</span>, linear, <span class="n">1</span> / ev);
-</span><span class="l" style="--in:4">    <span class="k">const</span> w = <span class="n">1</span> - <b><span class="f">@abs</span>(<span class="n">2</span> * t - <span class="n">1</span>);</b>
-</span><span class="l" style="--in:4"><mark>    <span class="k">const</span> g = <span class="k">if</span> <b>(s &gt;= <span class="n">0</span>)</b> <span class="n">1</span> + <span class="n">0.76</span> * s * w <span class="k">else</span> <span class="n">1</span> / <b>(<span class="n">1</span> + (<span class="f">@exp2</span>(-s) - <span class="n">1</span>) * w);</b></mark>
-</span><span class="l" style="--in:4">    <span class="k">return</span> std.math.pow(<span class="t">f64</span>, <b class="w">std.math.clamp(<span class="n">0.5</span> + <b>(t - <span class="n">0.5</span>)</b> * g, <span class="n">0</span>, <span class="n">1</span>),</b> ev);
+<pre><code><span class="l"><span class="k">fn</span> <span class="f">adjust</span>(<wbr>linear: <span class="t">f64</span>, ev: <span class="t">f64</span>, s: <span class="t">f64</span>) <span class="t">f64</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> t = std<wbr>.math<wbr>.pow(<span class="t"><wbr>f64</span>, linear, <span class="n">1</span> / ev);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> w = <span class="n">1</span> - <b><span class="f">@abs</span>(<span class="n">2</span> * t - <span class="n">1</span>);</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">const</span> g = <span class="k">if</span> <b>(s &gt;= <span class="n">0</span>)</b> <span class="n">1</span> + <span class="n">0.76</span> * s * w <span class="k">else</span> <span class="n">1</span> / <b>(<span class="n">1</span> + (<span class="f">@exp2</span>(-s) - <span class="n">1</span>) * w);</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> std<wbr>.math<wbr>.pow(<span class="t"><wbr>f64</span>, <b class="w">std<wbr>.math<wbr>.clamp(<span class="n"><wbr>0.5</span> + <b>(t - <span class="n">0.5</span>)</b> * g, <span class="n">0</span>, <span class="n">1</span>),</b> ev);
 </span><span class="l">}</span></code></pre>
 <figcaption>Contrast in flowstate 0.3.1, the same six lines as in 0.15.0. <code>t</code> is the tone on a scale where the pivot sits at one half, <code>s</code> is the slider divided by 100. In the middle <code>w</code> is 1, so +50 gives a slope of 1.38 there and +100 gives 1.76.</figcaption>
 </figure>
 <figure class="own" id="steeper">
 <style>
-#steeper svg { display: block; width: 100%; max-width: 30rem; height: auto }
+#steeper svg { --most: 30rem; display: block; width: 100%; max-width: var(--most); height: auto }
 #steeper .axis { stroke: var(--line); stroke-width: 1 }
 #steeper .even { stroke: var(--text); stroke-width: 1; stroke-dasharray: 3 4 }
 #steeper .curve { stroke: var(--bright) }
 #steeper .guide { stroke: var(--text); stroke-width: 1 }
 #steeper .gap { stroke-width: 5 }
 #steeper label { display: grid; gap: .25rem; margin-top: .75rem; color: var(--bright) }
-#steeper input { width: 100%; min-height: 2.75rem; margin: 0; outline-offset: -2px }
-#steeper p { font-variant-numeric: tabular-nums; min-height: 4.5em; margin-top: .75rem }
+#steeper p { font-variant-numeric: tabular-nums; margin-top: .75rem }
 #steeper [hidden] { display: none !important }
 </style>
 <svg data-card viewBox="0 0 320 290" role="img" aria-label="A contrast curve drawn over a diagonal. Two tones close together on the bottom axis come out further apart on the left axis">
@@ -154,7 +153,7 @@
 </svg>
 <label hidden>Contrast <input type="range" id="steeper-contrast" min="-50" max="100" step="5" value="50"></label>
 <label hidden>Where the two tones sit <input type="range" id="steeper-where" min="0.06" max="0.94" step="0.02" value="0.5"></label>
-<p id="steeper-say" role="status">Contrast +50, in the middle: two tones 0.040 apart come out 0.055 apart, 36% further.</p>
+<p data-longest="Contrast +100, in the middle: two tones 0.040 apart come out 0.069 apart, 73% further." id="steeper-say" role="status">Contrast +50, in the middle: two tones 0.040 apart come out 0.055 apart, 36% further.</p>
 <figcaption>The curve from the code above, running in the page. The dashed line is Contrast 0. The red mark on the bottom axis is the difference between two cameras going in, the red mark on the left is what comes out. <span class="play">Move the slider, then move the pair towards black or white, where the curve is flatter than the dashed line.</span></figcaption>
 <script>
 {

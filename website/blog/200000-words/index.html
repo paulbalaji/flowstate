@@ -144,9 +144,9 @@
 <pre><code><span class="l"># A longer page in docs/ has become a diary. The Apple silicon study is still to be cut.
 </span><span class="l"><mark>DIARY, UNCUT = 4_000, <b>"apple-silicon.md"</b></mark>
 </span><span class="l">…
-</span><span class="l" style="--in:4">    for file in <b class="w">sorted((ROOT.parent / <b>"docs").glob("*.md")):</b></b>
-</span><span class="l" style="--in:8">        if file.name <b>!=</b> UNCUT and (words := len(file.read_text().split())) &gt; DIARY:
-</span><span class="l" style="--in:12"><b>            w</b>rong.append(f"docs/{file.name} has <b>{words}</b> words. Keep what is true today and move trials and measurements to the issue or commit")</span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span>for file in <b class="w">sorted((<wbr>ROOT<wbr>.parent / <b>"docs").glob("*.md")):</b></b>
+</span><span class="l" style="--in:8"><span class="in">        </span>if file<wbr>.name <b>!=</b> UNCUT and (<wbr>words := len(<wbr>file<wbr>.read_text()<wbr>.split())) &gt; DIARY:
+</span><span class="l" style="--in:12"><b><span class="in">            </span>w</b>rong<wbr>.append(<wbr>f"docs/<wbr>{file<wbr>.name} has <b>{words}</b> words. Keep what is true today and move trials and measurements to the issue or commit")</span></code></pre>
 <figcaption>The failure message is the rule. It counts words the way Python splits them, which can differ a little from <code>wc -w</code>.</figcaption>
 </figure>
   <p>Why 4,000? We don’t have a calculation for it. The longest page it applied to had 2,352 words after the cut. That left it room to grow by 70%. We could still write 3,900 words about yesterday’s experiments and pass.</p>

@@ -74,7 +74,7 @@
 <pre><code><span class="l">pred += diff;
 </span><span class="l">
 </span><span class="l"><span class="k">if</span> (!isIntN(pred, <span class="n">12</span>))
-</span><span class="l" style="--in:2">  <span class="t">ThrowRDE</span>(<span class="s">"Error decompressing"</span>);</span></code></pre>
+</span><span class="l" style="--in:2"><span class="in">  </span><span class="t">ThrowRDE</span>(<span class="s"><wbr>"Error decompressing"</span>);</span></code></pre>
 <figcaption><a href="https://github.com/darktable-org/rawspeed/blob/f04002f5e698dd81e994959dfb88806e345901b3/src/librawspeed/decompressors/SonyArw1Decompressor.cpp#L84-L87">RawSpeed, SonyArw1Decompressor.cpp, lines 84 to 87</a>. Copyright Klaus Post, Pedro Côrte-Real and Roman Lebedev, LGPL 2 or later.</figcaption>
 </figure>
 <p>RawSpeed, used by darktable, checks whether the sum fits in 12 unsigned bits. It doesn’t, so we’d get an error on the first sample.</p>
@@ -83,9 +83,9 @@
 <h2 id="what-if-you-still-want-the-photo">What if you still want the photo?</h2>
 <figure class="code" data-language="c">
 <pre><code><span class="l"><span class="k">if</span> <b>((sum += ljpeg_diff(huff))</b> <b>&gt;&gt;</b> <span class="n">12</span>)
-</span><span class="l" style="--in:2">  derror();
+</span><span class="l" style="--in:2"><span class="in">  </span>derror();
 </span><span class="l"><span class="k">if</span> (row &lt; height)
-</span><span class="l" style="--in:2">  RAW(row, col) = sum;</span></code></pre>
+</span><span class="l" style="--in:2"><span class="in">  </span>RAW(row, col) = sum;</span></code></pre>
 <figcaption><a href="https://github.com/LibRaw/LibRaw/blob/9646d776c7c61976080a8f2be67928df0750493e/src/decoders/decoders_dcraw.cpp#L1465-L1468">LibRaw 0.21.4, decoders_dcraw.cpp, lines 1465 to 1468</a>. Copyright LibRaw LLC and Dave Coffin, LGPL 2.1 or CDDL 1.0.</figcaption>
 </figure>
 <p>LibRaw also checks the sum against 12 bits. Look at the line after <code>derror()</code>. How do we ever get there?</p>
@@ -105,9 +105,9 @@
 <style>
 #sum fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
 #sum label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.25rem; color: var(--bright) }
-#sum button { min-height: 2.75rem; min-width: 8rem; margin: .5rem .5rem 0 0 }
+#sum button { min-width: 8rem; margin: .5rem .5rem 0 0 }
 #sum table { width: 100%; margin-top: .75rem; font-variant-numeric: tabular-nums }
-#sum p { font-variant-numeric: tabular-nums; min-height: 3em; margin-top: .75rem }
+#sum p { font-variant-numeric: tabular-nums; margin-top: .75rem }
 #sum [hidden] { display: none !important }
 </style>
 <fieldset aria-label="File" hidden>
@@ -115,7 +115,7 @@
 <label><input type="radio" name="sum-file" value="flip"> A photo with one damaged sample</label>
 </fieldset>
 <button type="button" id="sum-next" hidden>Next sample</button><button type="button" id="sum-again" hidden>Start again</button>
-<p id="sum-say" role="status">After the first sample of the all-zero data the sum is −131,071.</p>
+<p data-longest="Sample 1: difference −131,071, sum −131,071, outside 0 to 4,095." id="sum-say" role="status">After the first sample of the all-zero data the sum is −131,071.</p>
 <table>
 <thead><tr><td></td><th>After this sample</th></tr></thead>
 <tbody>
@@ -156,8 +156,8 @@
 <p>We didn’t find a reader for this version of ARW in flowstate. We did find the same decision in the predictor 6 path of our lossless JPEG reader for 14-bit DNG mosaics. We have a prediction and a difference. What happens if their sum doesn’t fit?</p>
 <figure class="code" data-file="Zig/lossless_jpeg.zig" data-lines="243-245" data-commit="0ff1f535e84157adb370c5fa661eeef0a73f564f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/0ff1f535e84157adb370c5fa661eeef0a73f564f/Zig/lossless_jpeg.zig#L243-L245">Zig/lossless_jpeg.zig</a> <span>Lines 243 to 245</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">const</span> value = prediction + <span class="k">try</span> <b class="w">reader.difference(<span class="k">true</span>, <span class="n">15</span>, <span class="n">14</span>, <b>&amp;lut);</b></b>
-</span><span class="l"><mark><span class="k">if</span> <b>(value &lt; <span class="n">0</span> <span class="k">or</span> value &gt;= <span class="n">16384</span>)</b> <span class="k">return</span> <span class="k">error</span>.InvalidSample;</mark>
+<pre><code><span class="l"><span class="k">const</span> value = prediction + <span class="k">try</span> <b class="w">reader<wbr>.difference(<span class="k"><wbr>true</span>, <span class="n">15</span>, <span class="n">14</span>, <b>&amp;lut);</b></b>
+</span><span class="l"><mark><span class="k">if</span> <b>(value &lt; <span class="n">0</span> <span class="k">or</span> value &gt;= <span class="n">16384</span>)</b> <span class="k">return</span> <span class="k">error</span><wbr>.InvalidSample;</mark>
 </span><span class="l">v.* = <span class="f">@intCast</span>(value);</span></code></pre>
 <figcaption>A value outside 14 bits ends the decode, and the file doesn’t open.</figcaption>
 </figure>

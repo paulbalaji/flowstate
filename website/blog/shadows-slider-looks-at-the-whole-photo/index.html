@@ -71,8 +71,8 @@
 <figcaption>One of the two charts. The other one has the black and the white field swapped under the same patches. The 5% patch is the brightest one on the black field.</figcaption>
 </figure>
 <figure class="code" data-language="shell">
-<pre><code><span class="l">python <b>Scripts/synthetic_dng.py</b> Left.dng <b>--surround</b> <b>left-dark</b>
-</span><span class="l">python <b>Scripts/synthetic_dng.py</b> Right.dng <b>--surround</b> <b>right-dark</b></span></code></pre>
+<pre><code><span class="l">python <b>Scripts/synthetic_dng.py</b> Left<wbr>.dng <b>--surround</b> <b>left-dark</b>
+</span><span class="l">python <b>Scripts/synthetic_dng.py</b> Right<wbr>.dng <b>--surround</b> <b>right-dark</b></span></code></pre>
 <figcaption>The script is in the repository, and so is the recipe for the exports. Anyone with Lightroom can repeat this.</figcaption>
 </figure>
 <p>In Lightroom Classic we used process version 15.4, the embedded profile and As Shot white balance. We set all six tone controls to zero and turned off sharpening, noise reduction and lens corrections. Each change got its own full-size 16-bit TIFF. We exported the unchanged chart before and after each set of seven changes. Every pixel matched.</p>
@@ -88,7 +88,7 @@
 #patch .fields span { aspect-ratio: 3 / 2; display: grid; place-items: center; border: 1px solid var(--line, #444) }
 #patch .fields i { display: block; width: 38%; aspect-ratio: 1 }
 #patch .fields p { margin: 0 }
-#patch p[role=status] { font-variant-numeric: tabular-nums; min-height: 4.5em }
+#patch p[role=status] { font-variant-numeric: tabular-nums; }
 #patch [hidden] { display: none !important }
 </style>
 <fieldset aria-label="Field around the patch" hidden>
@@ -103,7 +103,7 @@
 <div><p>Lightroom Classic</p><span id="patch-theirs"><i></i></span></div>
 <div><p>Ours, 23 December</p><span id="patch-ours"><i></i></span></div>
 </div>
-<p role="status" id="patch-say" hidden></p>
+<p data-longest="On black, Shadows +50: Lightroom Classic 0.3747, ours 0.0926. That is 2.38 stops up in Lightroom Classic and 0.52 in ours." role="status" id="patch-say" hidden></p>
 <table>
 <thead><tr><td></td><th>Shadows 0</th><th>+50 on black</th><th>+50 on white</th></tr></thead>
 <tbody>
@@ -160,9 +160,9 @@
 <pre><code><span class="l"><b><i>//</i></b><i> Pass small differences to the next scale. Retain large steps in the</i>
 </span><span class="l"><b><i>//</i></b><i> guide so a contrasting field cannot pull detail across a strong edge.</i>
 </span><span class="l"><span class="k">pub</span> <span class="k">fn</span> <b><span class="f">remap</span>(value: <span class="t">f32</span>, parent: <span class="t">f32</span>)</b> <span class="t">f32</span> {
-</span><span class="l" style="--in:4">    <span class="k">const</span> delta = parent - value;
-</span><span class="l" style="--in:4">    <span class="k">const</span> t = delta / <span class="n">0.28</span>;
-</span><span class="l" style="--in:4"><mark>    <span class="k">return</span> value + delta / <b>(<span class="n">1</span> + t * t);</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> delta = parent - value;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> t = delta / <span class="n">0.28</span>;
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">return</span> value + delta / <b>(<span class="n">1</span> + t * t);</b></mark>
 </span><span class="l">}</span></code></pre>
 <figcaption>From 0.15.0. Past a certain distance, the further a pixel is from its coarser surroundings, the less of them it takes on. A step from black to white is as far as it goes, so we think this chart now says little about our own slider. We haven’t tried it on softer edges.</figcaption>
 </figure>

@@ -68,11 +68,11 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/61efbc2137c230645f11079332c56c1d7f99f02d/Sources/Flowstate/Library.swift#L1560-L1577">Sources/Flowstate/Library.swift</a> <span>Lines 1560 to 1577</span></p><!-- /drawn -->
 <pre><code><span class="l"><mark><span class="k">var</span> next = photos</mark>
 </span><span class="l"><span class="k">var</span> counts = tally
-</span><span class="l"><span class="k">let</span> previous = slots.map <b>{ next[$0].mark }</b>
+</span><span class="l"><span class="k">let</span> previous = slots<wbr>.map <b>{ next[$0].mark }</b>
 </span><span class="l"><span class="k">let</span> ids = <b>zip(slots, marks).map</b> { slot, mark <span class="k">in</span>
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4"><mark>    next[slot].mark = mark</mark>
-</span><span class="l" style="--in:4">    <span class="k">return</span> <b>model.mark(mark, at: slot)</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>next[slot].mark = mark</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <b>model.mark(mark, at: slot)</b>
 </span><span class="l">}
 </span><span class="l">…
 </span><span class="l"><mark>photos = next</mark></span></code></pre>
@@ -92,9 +92,9 @@
 <figure class="code" data-file="Sources/Grain/Catalogue.swift" data-lines="167-170" data-commit="8e3b7a9949a6dcb2d59751c02ef0759e33d7d4e5">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/8e3b7a9949a6dcb2d59751c02ef0759e33d7d4e5/Sources/Grain/Catalogue.swift#L167-L170">Sources/Grain/Catalogue.swift</a> <span>Lines 167 to 170</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">package</span> <span class="k">struct</span> <span class="t">Photo</span>: <span class="t">Identifiable</span>, <span class="t">Codable</span>, <span class="t">Sendable</span> {
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> A grid snapshot copies a list of references. Swift's </i><b><i>copy-on-write</i></b>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> array gives each changed photo its own record, including across tasks.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">private</span> <span class="k">var</span> record: [<span class="t">Record</span>]</mark></span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> A grid snapshot copies a list of references. Swift's </i><b><i>copy-on-write</i></b>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> array gives each changed photo its own record, including across tasks.</i>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">private</span> <span class="k">var</span> record: [<span class="t"><wbr>Record</span>]</mark></span></code></pre>
 <figcaption>After. The stride of <code>Photo</code> is 8 bytes.</figcaption>
 </figure>
 <figure class="code" data-file="Sources/Grain/Catalogue.swift" data-lines="316-317" data-commit="8e3b7a9949a6dcb2d59751c02ef0759e33d7d4e5">
@@ -108,8 +108,6 @@
 <figure class="own" id="star">
 <style>
 #star label { display: block; color: var(--bright) }
-#star input { display: block; width: 100%; min-height: 2.75rem; margin: 0 }
-#star input:focus-visible { outline-offset: -2px }
 #star dl { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; margin: var(--step) 0 0 }
 #star dt { margin-top: var(--half) }
 #star dd { margin: 0; color: var(--bright); font-variant-numeric: tabular-nums }

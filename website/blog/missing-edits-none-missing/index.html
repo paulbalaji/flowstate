@@ -71,11 +71,11 @@
 <figure class="code" data-language="text">
 <pre><code><span class="l"><mark>crs:PerspectiveUpright="0"</mark>
 </span><span class="l">crs:UprightTransformCount="6"
-</span><span class="l"><b>c</b>rs:UprightTransform_0="1,0,0,0,1,0,0,0,1"
+</span><span class="l"><b>c</b>rs:<wbr>UprightTransform_0="1,<wbr>0,<wbr>0,<wbr>0,<wbr>1,<wbr>0,<wbr>0,<wbr>0,<wbr>1"
 </span><span class="l">…
-</span><span class="l"><b>c</b>rs:UprightTransform_3="0.9893,-0.0974,0.0541,0.2191,0.9893,-0.1042,0,0,1"
+</span><span class="l"><b>c</b>rs:<wbr>UprightTransform_3="0.9893,<wbr>-0.0974,<wbr>0.0541,<wbr>0.2191,<wbr>0.9893,<wbr>-0.1042,<wbr>0,<wbr>0,<wbr>1"
 </span><span class="l">…
-</span><span class="l"><b>c</b>rs:UprightTransform_5="1,0,0,0,1,0,0,0,1"</span></code></pre>
+</span><span class="l"><b>c</b>rs:<wbr>UprightTransform_5="1,<wbr>0,<wbr>0,<wbr>0,<wbr>1,<wbr>0,<wbr>0,<wbr>0,<wbr>1"</span></code></pre>
 <figcaption>How such a record looks. We wrote these lines ourselves: slot 3, Level, is a turn of 8.4° in a 3:2 picture, and <code>1,0,0,0,1,0,0,0,1</code> means no change. The marked line says none of it is in use.</figcaption>
 </figure>
 <p>Why keep the results when you’ve switched Upright off? We don’t know. We wanted to see how often we could find both in the same file.</p>
@@ -88,9 +88,9 @@
 <pre><code><span class="l"><b><i>//</i></b><i> A catalogue stores the complete current state, including inactive groups,</i>
 </span><span class="l"><b><i>//</i></b><i> cached legacy controls and metadata. Only report actual omissions.</i>
 </span><span class="l"><span class="k">fn</span> <b><span class="f">inactive</span>(node: *<span class="k">const</span> <span class="t">Node</span>)</b> <span class="t">bool</span> {
-</span><span class="l" style="--in:4">    <span class="k">const</span> k = node.key;
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <b class="w">(std.mem.startsWith(<span class="t">u8</span>, k, <span class="s">"Upright"</span>)</b> <span class="k">and</span> <b>!oneOf(k,</b> <b>&amp;.{</b> <span class="s">"UprightTransform_5"</span>, <span class="s">"UprightMode"</span> <b>}))</b> <span class="k">return</span> <span class="k">true</span>;</mark></span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> k = node.key;
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> <b class="w">(<wbr>std<wbr>.mem<wbr>.startsWith(<span class="t"><wbr>u8</span>, k, <span class="s">"Upright"</span>)</b> <span class="k">and</span> <b>!oneOf(k,</b> <b>&amp;.{</b> <span class="s">"UprightTransform_5"</span>, <span class="s">"UprightMode"</span> <b>}))</b> <span class="k">return</span> <span class="k">true</span>;</mark></span></code></pre>
 <figcaption>Before the fix. Everything whose name starts with Upright is inactive, with two exceptions.</figcaption>
 </figure>
 <p>We read the old code to work this out. We didn’t run the old importer. The comment says to report actual omissions. The line below it lets slots 0 to 4 through as inactive but makes an exception for slot 5.</p>
@@ -101,18 +101,18 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/666d1118a70c3a2d0b169ae70bb25d829d56cea3/Zig/preset.zig#L214-L231">Zig/preset.zig</a> <span>Lines 214 to 231</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Classic can retain all six candidate matrices even on untouched photos.</i>
 </span><span class="l"><b><i>//</i></b><i> Only the selected mode is an edit. Never infer it from guides or a digest.</i>
-</span><span class="l"><span class="k">fn</span> <span class="f">upright</span>(root: <b>*<span class="k">const</span></b> <span class="t">Node</span>, seen: std.<span class="t">StringHashMapUnmanaged</span>(<span class="t">bool</span>)) !?<span class="f">@import</span>(<span class="s">"perspective.zig"</span>).<span class="t">Matrix</span> {
-</span><span class="l" style="--in:4">    <span class="k">const</span> mode = root.child(<span class="s">"PerspectiveUpright"</span>) <span class="k">orelse</span> root.child(<span class="s">"UprightMode"</span>) <span class="k">orelse</span> <span class="k">return</span> <span class="k">null</span>;
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    <span class="k">const</span> value = <span class="k">try</span> <b>scalar(mode, <span class="n">0</span>, <span class="n">5</span>);</b>
-</span><span class="l" style="--in:4">    <span class="k">if</span> <b>(<span class="f">@floor</span>(value) != value)</b> <span class="k">return</span> invalid;
-</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> <b>(value == <span class="n">0</span>)</b> <span class="k">return</span> <span class="f">@import</span>(<span class="s">"perspective.zig"</span>).identity;</mark>
-</span><span class="l" style="--in:4">    <span class="k">var</span> key = <b><span class="s">"UprightTransform_0"</span>.*;</b>
-</span><span class="l" style="--in:4">    <b>key[key.len - <span class="n">1</span>]</b> <b>+=</b> <b><span class="f">@intFromFloat</span>(value);</b>
-</span><span class="l" style="--in:4">    <span class="k">const</span> matrix = <b>root.child(&amp;key)</b> <span class="k">orelse</span> <span class="k">return</span> invalid;
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    <span class="k">if</span> (entries.next() <b>!=</b> <span class="k">null</span> <span class="k">or</span> !<span class="f">@import</span>(<span class="s">"perspective.zig"</span>).valid(result)) <span class="k">return</span> invalid;
-</span><span class="l" style="--in:4">    <span class="k">return</span> result;
+</span><span class="l"><span class="k">fn</span> <span class="f">upright</span>(<wbr>root: <b>*<span class="k">const</span></b> <span class="t">Node</span>, seen: std<wbr>.<span class="t">StringHashMapUnmanaged</span>(<span class="t"><wbr>bool</span>)) !?<span class="f">@import</span>(<span class="s"><wbr>"perspective<wbr>.zig"</span>)<wbr>.<span class="t">Matrix</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> mode = root<wbr>.child(<span class="s"><wbr>"PerspectiveUpright"</span>) <span class="k">orelse</span> root<wbr>.child(<span class="s"><wbr>"UprightMode"</span>) <span class="k">orelse</span> <span class="k">return</span> <span class="k">null</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> value = <span class="k">try</span> <b>scalar(mode, <span class="n">0</span>, <span class="n">5</span>);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <b>(<span class="f">@floor</span>(value) != value)</b> <span class="k">return</span> invalid;
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">if</span> <b>(value == <span class="n">0</span>)</b> <span class="k">return</span> <span class="f">@import</span>(<span class="s"><wbr>"perspective<wbr>.zig"</span>)<wbr>.identity;</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> key = <b><span class="s">"UprightTransform_0"</span>.*;</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><b>key[key.len - <span class="n">1</span>]</b> <b>+=</b> <b><span class="f">@intFromFloat</span>(value);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> matrix = <b>root.child(&amp;key)</b> <span class="k">orelse</span> <span class="k">return</span> invalid;
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> (<wbr>entries<wbr>.next() <b>!=</b> <span class="k">null</span> <span class="k">or</span> !<span class="f">@import</span>(<span class="s"><wbr>"perspective<wbr>.zig"</span>)<wbr>.valid(<wbr>result)) <span class="k">return</span> invalid;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> result;
 </span><span class="l">}</span></code></pre>
 <figcaption>Since 0.5.0. The mode is read first and its number becomes the last character of the slot’s name. Mode 0 returns the matrix for no change without looking at any slot.</figcaption>
 </figure>
@@ -124,7 +124,6 @@
     #upright fieldset { border: 0; margin: 0 0 .5rem; padding: 0; display: flex; flex-wrap: wrap; gap: 0 1.25rem }
     #upright .group { margin: 0 }
     #upright label { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem }
-    #upright input { width: 1.5rem; height: 1.5rem; margin: 0 }
     #upright svg { display: block; width: 100%; max-width: 30rem; height: auto }
     #upright svg rect { fill: none; stroke: var(--line); stroke-width: 1 }
     #upright svg line { stroke: var(--line); stroke-width: 1 }
@@ -147,7 +146,7 @@
     <label><input type="radio" name="upright-reader" value="before"> Before the fix</label>
   </fieldset>
   <svg viewBox="0 0 240 160" role="img" aria-label="A 3:2 picture with nine points, and where the selected correction puts its outline and the points"><rect x="30" y="20" width="180" height="120"/><line x1="75" y1="20" x2="75" y2="140"/><line x1="30" y1="50" x2="210" y2="50"/><line x1="120" y1="20" x2="120" y2="140"/><line x1="30" y1="80" x2="210" y2="80"/><line x1="165" y1="20" x2="165" y2="140"/><line x1="30" y1="110" x2="210" y2="110"/><path d="M30.0 20.0L210.0 20.0L210.0 140.0L30.0 140.0Z"/><path d="M75 50L75.0 50.0"/><circle cx="75.0" cy="50.0" r="3"/><path d="M75 80L75.0 80.0"/><circle cx="75.0" cy="80.0" r="3"/><path d="M75 110L75.0 110.0"/><circle cx="75.0" cy="110.0" r="3"/><path d="M120 50L120.0 50.0"/><circle cx="120.0" cy="50.0" r="3"/><path d="M120 80L120.0 80.0"/><circle cx="120.0" cy="80.0" r="3"/><path d="M120 110L120.0 110.0"/><circle cx="120.0" cy="110.0" r="3"/><path d="M165 50L165.0 50.0"/><circle cx="165.0" cy="50.0" r="3"/><path d="M165 80L165.0 80.0"/><circle cx="165.0" cy="80.0" r="3"/><path d="M165 110L165.0 110.0"/><circle cx="165.0" cy="110.0" r="3"/></svg>
-  <p role="status">Since 0.5.0, mode 0 (Off): the picture stays as it is. The report lists nothing.</p>
+  <p data-longest="Since 0.5.0, mode 4 (Vertical): nine points move by a median of 46 px and at most 68 px, in a picture 1,620 px wide. The report lists the correction as carried over." role="status">Since 0.5.0, mode 0 (Off): the picture stays as it is. The report lists nothing.</p>
   <figcaption><span class="play">Change the mode, then the reader.</span> The record on this page stores slots 0, 3, 4 and 5. Slot 3 is the turn of 8.4° and gives the 59 px of the public file. Slot 4 is made up, slots 0 and 5 hold no change, and 1 and 2 are missing on purpose. The page picks the slot the way <code>upright</code> does and reports the way a catalogue import does. It’s a drawing of where the matrix puts nine points, not the app’s picture, which also trims the empty corners.</figcaption>
   <script>
     {
