@@ -24,7 +24,7 @@ One "no" keeps a feature out until the answer changes.
 - **Perspective** is level, vertical and horizontal.
 - **Masks, healing, Glow and Lens Blur** belong here. Lens Blur is on hold while thin lines still break up. The plan is one shape with five blades.
 - **Presets** from Lightroom come across at a similar strength. A preset shows what it changes, what was adapted and what was skipped. You can switch off each part, also after reopening the photo.
-- **Panoramas** are planned: overlapping photos in one row or several, stitched into one photo you can edit like any other.
+- **Panoramas** join overlapping RAWs, from one row or several, into one photo you can edit like any other. Select, check the preview, merge. There’s nothing else to choose.
 - **Going back**: undo while you work, and saved snapshots and virtual copies for later.
 - **Export** has saved settings, JPEG, 16-bit TIFF and the original RAW.
 

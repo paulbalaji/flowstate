@@ -294,6 +294,14 @@ Export counts existing files before you start. If an export fails, the report op
 
 Press ⌘' to make a virtual copy. It shares the original file and has its own edits. In Develop, press ⌘N to save a named snapshot. Choose it in Snapshots to apply it, then use ⌘Z to go back. Removing a photo from the project also removes its copies, snapshots and export records. The original file stays in place. Undo restores everything you removed.
 
+### Merge a panorama
+
+From 0.18.0, select 2 to 32 overlapping RAWs from one camera and choose **Photo → Merge to Panorama…**, or right-click the selection. The photos can be one row, several rows or a loose grid, and flowstate finds the order itself. Check the preview, then click **Merge**.
+
+The panorama is one DNG next to the first photo, named after it with `-Panorama`, and joins the same project. White balance and highlights stay adjustable as in any RAW. It starts without the edits of its photos, but photos you turned by 90° say which way is up. The originals don’t change. Undo never deletes the file.
+
+If a photo doesn’t fit the others, or the result would be too large for this Mac, flowstate names the reason before it merges anything. JPEGs and ProRAW photos can’t be joined. Turn the camera without moving it: branches, railings and other things close by can break where two photos meet if you stepped to the side.
+
 ### Find the edit behind an export
 
 Open the project you exported from. Drop a JPEG or TIFF on the window or choose **File → Find Exported Edit…**. A single exact match opens in Develop and shows the export date, even after a rename. If several edits match, flowstate selects the one with the same filename first.
@@ -458,6 +466,7 @@ Versions up to 0.12.0 came out under the MIT licence and keep it.
 flowstate includes work by others:
 
 - Quantisation tables for JPEG export from [jpegli](https://github.com/google/jpegli), under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
+- Matching, camera fit and seams for panoramas from [OpenCV](https://github.com/opencv/opencv), under the [Apache License 2.0](docs/opencv-LICENSE.txt). [What was adapted](docs/ported.md)
 - Camera colour from [rawtoaces-data](https://github.com/AcademySoftwareFoundation/rawtoaces-data), under the [Apache License 2.0](docs/rawtoaces-LICENSE.txt), and colour-matching functions from the CIE, under CC BY 4.0. [Sources](docs/camera-profiles.md#sources-and-licences)
 
 [Issues](https://github.com/paulbalaji/flowstate/issues)

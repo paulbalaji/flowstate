@@ -28,6 +28,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Check port notices against the register
+        run: python3 Scripts/ported.py
       - name: Check the pictures on the website and in the README
         run: |
           for scene in develop library; do

@@ -8,7 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Join overlapping RAWs from one row or several with **Photo → Merge to Panorama…**. The result is one DNG next to the first photo that you can edit like any other RAW.
 - Open larger uncompressed, tiled linear DNGs when memory allows.
+
+### Fixed
+
+- **Check Originals**, **Locate** and **Try Again** recognise DNGs over 256 MB after a change to their metadata.
 
 ## [0.14.0] - 2026-12-31
 
