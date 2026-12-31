@@ -48,7 +48,7 @@ for scene in import library develop export; do
 done)
 ```
 
-The home page and the post for 0.9.0 also show `import.jpg` and `export.jpg`, the same workspace at 1512 × 945 points. Take 3024 × 1888 at (0, 0) and resize it to 2640 × 1648.
+The home page and the post for 0.9.0 also show `import.jpg` and `export.jpg`. For `import`, open the folder with the twelve samples in Import on Add at 1320 × 830 points and use the whole window at 2640 × 1660. For `export`, use the same workspace at 1512 × 945 points, take 3024 × 1888 at (0, 0) and resize it to 2640 × 1648.
 
 ## Website photographs
 
@@ -87,10 +87,10 @@ The other pictures show the workspace at 1080 × 720 points, captured offscreen 
 
 | File | Workspace | Phone crop |
 |---|---|---|
-| `compare` | Compare with Golden Valley, Fifty Mountain, Many Glacier and Mount Wilbur | 1080 × 1350 at (0, 78) |
+| `compare` | Compare with Golden Valley, Fifty Mountain, Many Glacier and Mount Wilbur | 1640 × 1214 at (0, 66) of a window at 820 × 640 points |
 | `grain` | Golden Valley at 100% in Develop. Grain is Speckled, Amount 45, Size 25, Roughness 50. The left panel and filmstrip are hidden. | 1040 × 1300 at (1120, 72) |
 | `presets` | Many Glacier in Develop with four saved presets and Black and White applied. The presets and folders, including Landscape and Glacier, are examples created for the screenshot. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
-| `lightroom` | Library after importing a made-up Lightroom catalogue with eleven samples and one virtual copy. The right panel and filmstrip are hidden. | 1040 × 1300 at (0, 72) |
+| `lightroom` | Library after importing a made-up Lightroom catalogue with eleven samples and one virtual copy. The right panel and filmstrip are hidden. | 822 × 1142 at (0, 74) |
 | `heal-tool` | Grinnell at 100% in Develop with Heal open, centred on (84%, 65.5%), after the eleven clicks above. The first repair is selected. The left panel and filmstrip are hidden. | 944 × 1180 at (380, 104) |
 
 Save the phone crops as `-tall.avif`, with an even width and height. Use `sips` as above at quality 55 for AVIF, and 70 at 1000 pixels wide for JPEG.
@@ -101,10 +101,10 @@ Each page under `website/features/` has at least one picture of its own. Exports
 
 | File | Sample | How to remake it |
 |---|---|---|
-| `lodge-before`, `lodge-after` | Lodge | Export at 3608 on the long edge. Take 2405 × 1603 at (0, 150) before and at (0, 0) after, then resize to 1800 × 1200. The guides run from (6%, 52%) to (7.5%, 44%) and from (74.5%, 12%) to (76.5%, 54%). |
+| `lodge-before`, `lodge-after` | Lodge | Export at 3608 on the long edge. Take 2405 × 1804 at (0, 0) of both and resize to 1800 × 1350. The guides run from (6%, 52%) to (7.5%, 44%) and from (74.5%, 12%) to (76.5%, 54%). |
 | `road-before`, `road-after` | Road | Exposure +0.70, Highlights −60, Shadows +60. 1800 × 1200 |
 | `flowers-colour`, `flowers-mono` | Clements | Colour and Monochrome, nothing else. 1024 × 682 |
-| `grain-standard`, `grain-speckled`, `grain-coarse`, `grain-night` | Saint Mary | Amount 60, Size 35, Roughness 50. Export at 2400 on the long edge, take 440 × 330 at (820, 1190) and double it without smoothing |
+| `grain-standard`, `grain-speckled`, `grain-coarse`, `grain-night` | Saint Mary | Amount 60, Size 35, Roughness 50. Export at 2400 on the long edge, take 220 × 166 at (930, 1272) and enlarge it four times without smoothing |
 | `glow-diffusion`, `glow-bloom`, `glow-halation`, `glow-motion`, `glow-streak` | Sun Point | Amount 70, Range 50, Spread 60. 800 wide |
 
 These show the workspace, captured offscreen like the pictures above.
@@ -112,34 +112,35 @@ These show the workspace, captured offscreen like the pictures above.
 | File | Workspace | Crop |
 |---|---|---|
 | `compare-100` | Compare at 100% with Golden Valley and Fifty Mountain | None |
-| `masks-subject` | In 0.12.0, open `lodge-before.jpg` in Dark with Subject and the overlay on | Resize 2200 × 1468 to 2160 × 1440. Phone 1040 × 1300 at (570, 88) before resizing |
+| `masks-subject` | In 0.12.0, open `lodge-before.jpg` in Dark with Subject and the overlay on | Resize 2200 × 1468 to 2160 × 1440. Phone 1118 × 830 at (1042, 74) after resizing |
 | `crop-tool` | Fifty Mountain in Crop, turned 3.5° | Phone 1160 × 920 at (430, 120) |
-| `guides` | The Guides sheet with the two guides above | 2100 × 1370 at (30, 30) |
-| `save-preset` | Save Preset with Clements open | 1500 × 1050 at (330, 190) |
-| `recall` | Find Exported Edit with Oldman Lake. The renamed export is in Colour and the photo is now in Monochrome | 2060 × 1000 at (50, 230) |
-| `capture-time` | Adjust capture time on three photos in Library | 1500 × 1000 at (100, 300). Phone 1040 × 640 at (560, 470) |
-| `lightroom-review` | The review for the made-up Lightroom catalogue, before Import | 1560 × 900 at (300, 270) |
+| `guides` | The Guides sheet with the two guides above, in a window at 1600 × 1300 points | 1026 × 900 at (1086, 584) |
+| `save-preset` | Save Preset with Clements open | 1352 × 1018 at (404, 211) |
+| `recall` | Find Exported Edit with Oldman Lake. The renamed export is in Colour and the photo is now in Monochrome | 2000 × 932 at (80, 253) |
+| `capture-time` | Adjust capture time on three photos in Library | 992 × 416 at (584, 512) |
+| `lightroom-review` | The review for the made-up Lightroom catalogue, before Import | 1520 × 668 at (320, 386). Phone 1190 × 560 at the same place |
 
 These come from full window captures at 2640 × 1660, with a narrower one at 1640 × 1000.
 
 | File | Workspace | Crop |
 |---|---|---|
-| `stacks` | Library with four copies of Golden Valley, named Valley 01 to 04, in a closed stack beside eleven samples | None. 2160 wide. Phone 1040 × 980 at (450, 76) |
+| `stacks` | Library with four copies of Golden Valley, named Valley 01 to 04, in a closed stack beside eleven samples | 2160 × 890 at (0, 0) after resizing to 2160 wide. Phone 650 × 546 at (366, 64) of that |
 | `stacks-open` | The same with the stack open | 1580 × 664 at (450, 76) |
-| `try-preset` | Try with fifteen samples, the made-up preset Evening Warmth and Fifty Mountain left out | 2640 × 1420 at (0, 0), resized to 2160 wide. Phone 910 × 1000 at (730, 0) of the narrow capture |
+| `try-preset` | Try with fifteen samples, the made-up preset Evening Warmth and Fifty Mountain left out | 2640 × 1420 at (0, 0), resized to 2160 wide. Phone 1070 × 966 at (372, 0) of that |
 | `import-photographers` | Import on Copy with ten samples, four made-up photographers and Ann Lee ticked. The samples on the card and her photo in the project have the same made-up camera serial number | 1380 × 552 at (1256, 94). Phone 836 × 552 at (1800, 94). Leave out the source path and the free space, which are those of the Mac |
 
 These come from full window captures of 0.9.0 with the window’s own buttons, at 3024 × 1890, 2560 × 1600, 2640 × 1660 and 1640 × 1000. All of them use the twelve samples.
 
 | File | Workspace | Crop |
 |---|---|---|
-| `export`, `import` | Export with six photos and the default settings. Import on Add with twelve photos | None. 2160 wide. Phone `export-tall` 1080 × 1000 at (560, 0) of the narrow capture |
+| `export` | Export with six photos and the default settings | None. 2160 wide. Phone 1080 × 1000 at (560, 0) of the narrow capture |
+| `import` | In 0.15.0, Import on Copy at 1100 × 700 points, with fifteen samples on a made-up card, a destination and a second copy | 1846 × 968 at (354, 0). Phone 1058 × 904 at (1142, 64) |
 | `export-row` | The same Export | 3024 × 1260 at (0, 0) |
-| `wall` | Nine projects, named after the samples | None. 2160 wide. Phone 1090 × 680 at (0, 0) of the narrow capture |
+| `wall` | In 0.15.0, eight projects named after places in the park, with a pick in each | None. Phone 1090 × 1244 at (0, 66) of a window at 820 × 900 points |
 | `wall-two` | Two projects | 1700 × 926 at (0, 64) of the 2560 capture |
 | `top-081`, `top-090` | Library in 0.8.1 and 0.9.0, both 1320 points wide. For 0.8.1, give the capture tool a titled window called flowstate and draw the view around its content | 2640 × 330 at (0, 0) |
 
-The files ending in `-sketch.svg` are drawings. Say so under any picture of something that isn’t in the app yet.
+The files ending in `-sketch.svg`, `drag-map.svg` and `drive-wait.svg` are drawings, 696 wide with labels at 15 units. Each has a `-tall.svg` for phones, 390 wide with labels at 13 or 14. Say so under any picture of something that isn’t in the app yet.
 
 ### The two comparisons in 0.10.0
 
@@ -154,7 +155,8 @@ The four appearances come from full window captures at 2640 × 1660, with the tw
 |---|---|---|
 | `dark-zoom`, `islands-zoom`, `shell-zoom`, `glow-zoom` | Golden Valley at 100% in Develop | None. A copy at 1320 wide. Phone 1100 × 1100 at (0, 0) |
 | `dark-library`, `islands-library`, `shell-library`, `glow-library` | Library with four photos selected and Grinnell current | The same |
-| `looks-row` | The four `zoom` captures | 642 × 1100 at (300, 0) of each in sRGB, side by side on #0e0e0e with 24 between them, resized to 1320 × 550 |
+| `looks-row` | The four `zoom` captures | 642 × 1100 at (0, 70) of each in sRGB, side by side on #0e0e0e with 24 between them. The JPEG is 1320 wide. Phone two by two |
+| `glow-panel` | `glow-zoom` | 1320 × 550 at (0, 64) |
 | `export-results` | Export in Dark after a batch with one photo skipped | 1900 × 180 at (0, 1486). Phone the first 720 |
 | `import-ticks` | Import in Dark with six samples already in the project | 1600 × 510 at (420, 206). Phone the first 800 |
 
@@ -172,13 +174,13 @@ The four appearances come from full window captures at 2640 × 1660, with the tw
 
 For the new title bar, capture `islands-library` and `shell-library` as above. Use All photos in import order, with the first four selected. Use lines 1, 6, 7, 4, 2, 3, 11, 10, 8, 9, 5 and 12 of `Scripts/samples.tsv` in that order. Keep the window buttons in the 1100 × 1100 phone crop at (0, 0).
 
-For `blog/0-11-2/islands.jpg`, take 400 × 224 at (0, 0) from the full Islands Library picture in 0.11.1 and the new capture. Put them side by side in sRGB with 24 pixels of #0e0e0e between them.
+For `islands-0111` and `islands-0112` in `blog/0-11-2/`, take 400 × 224 at (0, 0) from the full Islands Library picture in 0.11.1 and from the new capture.
 
 ### 0.12.0
 
 For both versions and the Subject and Limit to pictures, capture the window frame with its own buttons, as in [Screenshots.swift](../Sources/Screenshots/Screenshots.swift). Check the top left of each full window before making the crops.
 
-For `blog/0-12-0/before` and `after`, open Golden Valley at Fit in Dark, 1100 × 700 pt, in 0.11.2 and 0.12.0. Keep the filmstrip open. Draw four linear gradients from the top, bottom, left and lower left, with a radial gradient on the right before the fourth and another in the middle last. Keep the sixth mask selected. Use the full 2200 × 1400 capture and a 1300 × 1300 phone crop at (900, 66). For `masks-row`, take 1320 × 550 at (880, 240) from `after`.
+For `blog/0-12-0/before` and `after`, open Golden Valley at Fit in Dark, 1100 × 700 pt, in 0.11.2 and 0.12.0. Keep the filmstrip open. Draw four linear gradients from the top, bottom, left and lower left, with a radial gradient on the right before the fourth and another in the middle last. Keep the sixth mask selected. Use the full 2200 × 1400 capture and a 1300 × 1124 phone crop at (900, 66). For `masks-row`, take 1320 × 550 at (880, 240) from `after`.
 
 For `limit-panel`, use Golden Valley in Dark at 2640 × 1660. Draw a linear gradient down from the sky, set Exposure to −0.62 and turn on Show Overlay. Set Limit to Brightness, From 63, To 100. Take 1240 × 840 at (1400, 188).
 
@@ -186,9 +188,11 @@ For `limit-panel`, use Golden Valley in Dark at 2640 × 1660. Draw a linear grad
 
 The [Nikon D5600](https://rawdb.dnglab.org/sets/Nikon/D5600) at ISO 12800 and [Fujifilm X-S20](https://rawdb.dnglab.org/sets/Fujifilm/X-S20) at ISO 160 are from RawDB (CC0). Both use Colour, As Shot and Colour Noise 25. Resize the imports to 1200 × 800. For the release lists, centre a 1320 × 550 crop on the garden after reducing its width to 1320.
 
-For the branches, use [MaySeikatsu’s Nikon ZR FX L](https://rawdb.dnglab.org/sets/Nikon/ZR) at ISO 400 (CC0). From each 6048 × 4032 import, save the same 512 × 360 pixels starting at (5264, 1180) as sRGB PNG, without resizing. Use 0.12.0 for the first picture and 0.13.0 for the second.
+For the branches, use [MaySeikatsu’s Nikon ZR FX L](https://rawdb.dnglab.org/sets/Nikon/ZR) at ISO 400 (CC0). From each 6048 × 4032 import, take the same 64 × 45 pixels at (5522, 1418), enlarge them eight times without smoothing and save an sRGB PNG. Use 0.12.0 for the first picture and 0.13.0 for the second.
 
 ### Pictures on the roadmap and releases pages
+
+`orientation` is 796 × 332 at (452, 784) of `screenshots/library`.
 
 Show one change per version at 12∶5, from a working build, at 1320 × 550. Leave the picture out while there is nothing real to show. Save the crop as a PNG outside the site and use `sips` as above. Keep both files below 120 KB and put their size in pixels on the image. Git ignores JPEGs so that private photos stay out. Add a new public one with `git add -f` and its full name.
 
