@@ -76,6 +76,8 @@ package struct PhotoBudget {
     //
     // `pause` is the gap after a picture of a drag. Export, Copy, Grid and previews then run one photo at a time,
     // because two delay the next picture. Only the last picture can extend it, and returning to Grid ends it.
+    // If a picture took longer than `slowPicture`, the drag needs the Mac itself, as with a brush on 60 megapixels.
+    // The next photo then starts `slowGap` after the last one, or right away if that one took longer.
     //
     // `lastEdit` is that picture, the release after it, or now while the button is down. A slider can be held without
     // a new picture. New rows and copied RAWs wait for it, because each one redraws the window.
@@ -83,6 +85,8 @@ package struct PhotoBudget {
     // `lastDraw` is any picture, also for somebody who only looks through photos. A second reader waits for it,
     // because it takes memory and processor time from the next photo.
     private var pause: (viewer: ObjectIdentifier, until: DispatchTime)?
+    private static let slowPicture = DispatchTimeInterval.milliseconds(33), slowGap = DispatchTimeInterval.milliseconds(600)
+    private var slow = false, lastStart = DispatchTime(uptimeNanoseconds: 1)
     private var editing = Set<ObjectIdentifier>()
     private var lastEdit = DispatchTime(uptimeNanoseconds: 1), lastDraw = DispatchTime(uptimeNanoseconds: 1)
 
@@ -124,13 +128,16 @@ package struct PhotoBudget {
         if spare && !idle { throw CancellationError() }
     }
 
-    static func drew(_ viewer: ObjectIdentifier, interactive: Bool) {
+    static func drew(_ viewer: ObjectIdentifier, interactive: Bool, since start: DispatchTime = .now()) {
         // A passive redraw (including Navigator and the histogram on return
         // from Export) needs its turn, but no gap for another pointer sample.
         let until = interactive ? DispatchTime.now() + .milliseconds(200) : nil
         shared.withLock {
             $0.lastDraw = .now()
-            if let until { ($0.pause, $0.lastEdit) = ((viewer, until), $0.lastDraw) }
+            if let until {
+                ($0.pause, $0.lastEdit) = ((viewer, until), $0.lastDraw)
+                if start + slowPicture < $0.lastDraw { $0.slow = true }
+            }
         }
         guard let until else { return }
         DispatchQueue.global().asyncAfter(deadline: until) {
@@ -174,7 +181,7 @@ package struct PhotoBudget {
     }
 
     private mutating func admit() -> [Request] {
-        guard screens.isEmpty, !waiting.isEmpty else { return [] }
+        guard screens.isEmpty, !waiting.isEmpty, pause == nil || !slow || lastStart + Self.slowGap <= .now() else { return [] }
         var ready = [Request]()
         let mac = ProcessInfo.processInfo
         let serial = pause != nil || pressure || mac.isLowPowerModeEnabled || mac.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue
@@ -206,7 +213,11 @@ package struct PhotoBudget {
     private mutating func take(_ id: UUID, _ place: Place) {
         if place.work == .screen {
             screens.insert(id)
-        } else { running[place.work, default: 0] += 1 }
+        } else {
+            running[place.work, default: 0] += 1
+            (lastStart, slow) = (.now(), false)
+            if pause != nil { DispatchQueue.global().asyncAfter(deadline: lastStart + Self.slowGap) { Self.update { _ in } } }
+        }
         reserved -= places[id]?.charge ?? 0
         var active = places[id] ?? place
         // A silent sibling can lend this place again immediately. Charge
@@ -380,8 +391,8 @@ extension Imaging {
     // All background work must pass admit, even a late Grid refinement.
     package func withCanvas<T>(_ photo: Photo, interactive: Bool = true, bytesPerPixel: Int = 32,
                                isolation: isolated (any Actor)? = #isolation, _ draw: () async throws -> T) async rethrows -> T {
-        let release = await startPhoto(photo, .screen, bytesPerPixel: bytesPerPixel)
-        defer { PhotoBudget.drew(ObjectIdentifier(self), interactive: interactive); release() }
+        let release = await startPhoto(photo, .screen, bytesPerPixel: bytesPerPixel), start = DispatchTime.now()
+        defer { PhotoBudget.drew(ObjectIdentifier(self), interactive: interactive, since: start); release() }
         return try await release.hold(isolation: isolation, draw)
     }
 

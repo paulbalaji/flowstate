@@ -60,6 +60,26 @@ extension Checks {
             if let problem { throw Failure("FAIL during a drag at \(gigabytes) GB, \(problem)") }
         }
         print("PASS background photos follow one another during a drag, on every Mac")
+
+        // Three short photos beside a brush that takes 40 ms for each picture. A lower limit, so a stopped Mac can't spoil it.
+        let brush = Task {
+            while !Task.isCancelled {
+                PhotoBudget.drew(ObjectIdentifier(viewer), interactive: true, since: .now() - .milliseconds(40))
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        defer { brush.cancel() }
+        try? await Task.sleep(for: .milliseconds(20))
+        var starts = [ContinuousClock.Instant]()
+        for _ in 0..<3 {
+            let release = await PhotoBudget.start(.export, bytes: 64_000_000, memory: 48 << 30)
+            starts.append(.now)
+            try? await Task.sleep(for: .milliseconds(30))
+            release()
+        }
+        let gaps = zip(starts, starts.dropFirst()).map { $1 - $0 }
+        guard gaps.allSatisfy({ $0 > .milliseconds(550) }) else { throw Failure("FAIL photos follow a slow brush stroke after \(gaps)") }
+        print("PASS a photo leaves a gap after slow pictures of a drag")
     }
 
     @MainActor private static func photosDuringDrag(_ memory: UInt64) async -> String? {
