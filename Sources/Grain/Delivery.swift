@@ -569,6 +569,11 @@ package struct DeliveryReport: Sendable {
 extension Photo {
     package var isRaw: Bool { Imaging.raw.contains(url.pathExtension.lowercased()) }
 
+    // Check Originals can accept a DNG metadata change without changing the picture.
+    package func sameOriginal(as other: Photo) -> Bool {
+        digest == other.digest || (dngDigest != nil && dngDigest == other.dngDigest)
+    }
+
     /// Reading an original can wait for its drive. Checks count the reads that would hold up the window.
     package nonisolated(unsafe) private(set) static var headerReadsOnMain = 0
 
@@ -783,7 +788,7 @@ package struct DeliveryBatch: Sendable {
     package mutating func relink(_ candidates: [Photo.ID: Photo]) -> [Photo.ID: Photo] {
         var moved = [Photo.ID: Photo]()
         func match(_ photo: Photo?) {
-            guard let photo, let found = candidates[photo.id], found.digest == photo.digest else { return }
+            guard let photo, let found = candidates[photo.id], found.sameOriginal(as: photo) else { return }
             moved[photo.id] = found
         }
         for plan in plans {

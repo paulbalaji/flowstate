@@ -29,7 +29,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - If you stop **Copy** or a drive disconnects, the report counts saved photos and lists checked copies still waiting to be added.
 - Retrying **Copy** with the drives swapped or just the backup keeps your edits. If you stopped halfway through adding a RAW and JPEG pair, flowstate keeps them together when the original folder and filename are available.
 - Import opens JPEGs that couldn’t produce a smaller preview.
-- **Try Again** in Export skips a different photo that has taken a removed photo’s place, even after **Locate Original**. **Show in Library** also skips a replacement for a RAW whose edits were left out.
+- **Try Again** in Export keeps a DNG after **Check Originals** accepts a change to its metadata.
+- **Try Again** and **Show in Library** skip a different photo that has taken a removed photo’s place, even after **Locate Original**.
 
 ## [0.13.0] - 2026-12-31
 

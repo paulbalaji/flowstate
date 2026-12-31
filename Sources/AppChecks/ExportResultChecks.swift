@@ -265,6 +265,39 @@ enum ExportResultRun: String { case formats, conflicts }
         || lib.exportSummary?.groups.first?.items.first?.source.url != only.url {
         problems.append("Locate Original gave the failed export to a different photo")
     }
+
+    // Check Originals can accept a new TIFF rating without changing the picture.
+    lib.cancelPresentation()
+    let returned = try folder("Rated DNG"), originals = try folder("Offline DNGs")
+    for photo in [raw, solo] { try manager.moveItem(at: photo.url, to: originals.appending(path: photo.name)) }
+    let failed = try export([([raw], "pair"), ([solo], "solo")], .jpeg, to: returned)
+    guard failed.isEmpty, lib.exportSummary?.groups.flatMap(\.items).count == 2 else {
+        throw Failure("Expected two missing DNGs")
+    }
+    try stage.click("Show in Library")
+    try waitFor("Still checking the missing DNGs") { !lib.checkingOriginals }
+    var rated = try Data(contentsOf: originals.appending(path: raw.name))
+    // Copy greyDNG’s 23-entry directory to the end, inserting Rating (0x4746) before CFARepeatPatternDim.
+    guard rated.prefix(10) == Data([73, 73, 42, 0, 8, 0, 0, 0, 23, 0]) else { throw Failure("Unexpected DNG header") }
+    let insert = 10 + 13 * 12
+    var directory = Data([24, 0])
+    directory.append(rated[10..<insert])
+    directory.append(contentsOf: [0x46, 0x47, 3, 0, 1, 0, 0, 0, 4, 0, 0, 0])
+    directory.append(rated[insert..<(10 + 23 * 12 + 4)])
+    withUnsafeBytes(of: UInt32(rated.count).littleEndian) { rated.replaceSubrange(4..<8, with: $0) }
+    try (rated + directory).write(to: raw.url, options: .atomic)
+    try manager.moveItem(at: originals.appending(path: solo.name), to: solo.url)
+    try actions.press("Check Originals")
+    try waitFor("Check Originals did not accept the DNG rating") {
+        !lib.checkingOriginals && lib.originalIssues[raw.url] == nil && lib.originalIssues[solo.url] == nil
+            && lib.photos.contains { $0.id == raw.id && $0.digest != raw.digest && $0.dngDigest == raw.dngDigest }
+    }
+    try stage.click("Export incomplete")
+    try waitFor("No retry for the two DNGs") { stage.spoken.contains("Try Again") }
+    try stage.click("Try Again")
+    try waitFor("Retry after Check Originals did not finish") { lib.job == nil }
+    let written = try files(returned).keys.sorted()
+    if written != ["pair.jpg", "solo.jpg"] { problems.append("Try Again after a DNG rating wrote \(written)") }
     return try result()
 }
 

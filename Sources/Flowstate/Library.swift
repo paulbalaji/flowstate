@@ -3137,12 +3137,12 @@ final class Library {
     func confirmReplacement() {
         guard let batch = replacement, job == nil else { return }
         replacement = nil
-        startExport(batch.updating { reportedPhoto($0) })
+        startExport(batch.updating { photoAtPath($0) })
     }
 
     // An export report can outlive a photo removed from the project.
     private func reportedPhoto(_ photo: Photo) -> Photo? {
-        guard let found = photoAtPath(photo), found.digest == photo.digest else { return nil }
+        guard let found = photoAtPath(photo), found.sameOriginal(as: photo) else { return nil }
         return found
     }
 
