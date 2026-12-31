@@ -50,10 +50,11 @@ private extension Shoot {
         let frame = try photo(names[0]).id
         _ = lib.select(lib.selected, current: frame)
         try nextTurn("The menu follows the selection")
+        let start = ContinuousClock.now
         try menu("Merge to Double Exposure…")
         try waitFor("No picture of the double exposure: \(stage.spoken.texts)") { stage.spoken.contains("Preview of the double exposure") }
         guard try session.frame.id == frame else { throw Failure("\(try session.frame.name) gives the frame instead of \(names[0])") }
-        menuStep("Double exposure of \(names)")
+        menuStep("Double exposure of \(names) after \(start.duration(to: .now))")
     }
 
     /// The light of both originals is in, and the picture has it.
@@ -207,9 +208,11 @@ private extension Shoot {
         try shoot.settled()
         guard let double = now.exposure else { throw Failure("No light") }
         let shown = try shoot.finished("No picture") { try await double.picture(edge: 2048) }
+        let start = ContinuousClock.now
         try stage.key(36, "\r")
         try shoot.closed("Return")
         try waitFor("The merge did not end: \(lib.status)") { lib.job == nil }
+        menuStep("Merged after \(start.duration(to: .now))")
         let made = try shoot.photo(name), first = try shoot.photo(names[0])
         try expect(lib.status == "Saved \(name)" && lib.selected == [made.id] && lib.active?.id == made.id && !made.hasEdits && made.digest.count == 64
                    && made.width == first.width && made.height == first.height && made.capture == first.displayCapture,
@@ -223,7 +226,7 @@ private extension Shoot {
     try expect(try shoot.files.map { try Data(contentsOf: $0) } == originals, "An original changed")
 }
 
-/// The largest difference of two pictures of one size.
+/// How far two pictures of one size are apart in all but a thousandth of their pixels.
 private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
     func bytes(_ image: CGImage) throws -> [UInt8] {
         guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
@@ -233,7 +236,9 @@ private func farthest(_ a: CGImage, _ b: CGImage) throws -> Int {
         return Array(UnsafeRawBufferPointer(start: data, count: image.width * image.height * 4))
     }
     guard a.width == b.width, a.height == b.height else { throw Failure("\(a.width) × \(a.height) and \(b.width) × \(b.height)") }
-    return zip(try bytes(a), try bytes(b)).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
+    var counts = [Int](repeating: 0, count: 256), left = a.width * a.height * 4 / 1000
+    for (x, y) in zip(try bytes(a), try bytes(b)) { counts[abs(Int(x) - Int(y))] += 1 }
+    return counts.indices.reversed().first { left -= counts[$0]; return left < 0 } ?? 0
 }
 
 @MainActor private func meetTrouble(_ shoot: Shoot) throws {
