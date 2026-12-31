@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Plans for faster exports, colour noise and grain.">
+  <meta name="description" content="Plans for highlights, noise reduction and copying cards.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/roadmap/">
   <meta property="og:title" content="Roadmap · flowstate">
-  <meta property="og:description" content="Plans for faster exports, colour noise and grain.">
+  <meta property="og:description" content="Plans for highlights, noise reduction and copying cards.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/roadmap/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Roadmap, Exports in strips">
+  <meta property="og:image:alt" content="Roadmap, Highlights that keep their colour">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="Plans for faster exports, colour noise and grain.">
+  <meta name="twitter:description" content="Plans for highlights, noise reduction and copying cards.">
   <meta name="theme-color" content="#0e0e0e">
   <title>Roadmap · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/roadmap/">
@@ -37,33 +37,28 @@
   </header>
 
   <main>
-    <!-- Exports in strips, soonest first. -->
+    <!-- Highlights, soonest first. -->
     <section class="list" aria-labelledby="roadmap-title">
       <div class="head">
         <h1 id="roadmap-title">Roadmap</h1>
-        <p class="when">Exports in strips</p>
+        <p class="when">Highlights that keep their colour</p>
       </div>
       <ol class="releases">
         <li id="next">
-          <h2>0.15.0 <span class="when">Planned</span></h2>
+          <h2>0.16.0 <span class="when">Planned</span></h2>
           <ul>
-            <li><strong><a href="/features/export/">Export large RAWs in strips</a></strong> Work on one part of the photo at a time to use less memory. Simple edits come first, then masks and effects.</li>
-            <li><strong>One photo</strong> Less waiting between pressing Return in Export and seeing the file in its folder.</li>
+            <li><strong>Highlights</strong> Lamps and bright skies keep more of their colour where the light was too much for the camera.</li>
+            <li><strong><a href="/features/high-iso/">Noise Reduction</a></strong> We’re working on fewer coloured blotches in shadows and greys, without draining the colour from small lights and coloured thread. We also want to keep hair and small print crisp as you turn it up.</li>
+            <li><strong><a href="/features/import/">Copying a card</a></strong> Less waiting for the next photo while the card copies. If you copy the same card again, its photos aren’t added twice.</li>
           </ul>
         </li>
         <li id="after">
-          <h2>0.16.0 <span class="when">Planned</span></h2>
-          <ul>
-            <li><strong><a href="/features/high-iso/">Colour noise and grain</a></strong> We’re working on fewer coloured blotches in shadows and greys at the normal setting, without draining the colour from small lights and coloured thread. We also want to keep hair and small print crisp as you turn up noise reduction.</li>
-          </ul>
-        </li>
-        <li>
           <h2>After that <span class="when">Planned, soonest first in each group. What isn’t ready waits.</span></h2>
           <div class="plans">
             <div>
               <h3>In your photos</h3>
               <ul>
-                <li><strong>Shadows</strong> Open up dark and backlit photos without making them look flat. First we want to bring back more colour in lamps and bright skies.</li>
+                <li><strong>Shadows</strong> Open up dark and backlit photos without making them look flat.</li>
                 <li><strong>Sharpening</strong> Crisper small print and eyelashes without a white outline, and fewer red and cyan edges on branches.</li>
                 <li><strong><a href="/features/raw/">Colour</a></strong> Measured instead of estimated for more cameras. On Canon, strong reds should stay red instead of leaning pink.</li>
               </ul>

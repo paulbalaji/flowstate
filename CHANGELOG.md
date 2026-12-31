@@ -6,12 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-31
+
+[See what changed in 0.15.0](https://flowstate.rocks/blog/0-15-0/)
+
 ### Changed
 
-- Export starts sooner when you return to Grid or Develop.
+- Export starts writing sooner after you press Return.
+- Full-size RAW exports with masks, Glow, Grain, Heal or straightening finish sooner and need less memory.
+- One RAW with Texture, Clarity, Dehaze and noise reduction exports sooner. A batch takes about half the processor time, but on a 48 GB Mac with Develop open 19 of them took 3.5 seconds instead of 3.2.
+- Opening the report while a photo exports needs more memory. For one RAW from a Ricoh GR III, the peak rose by 9%.
+- An export stops sooner when you press **Stop**.
 - Sharpened RAW photos settle faster as you pan at 100% or 200%.
-- Full-size RAW exports use less working memory with masks, Texture, Clarity, Dehaze, Glow, Grain and lens corrections. Sliders and Stop respond sooner during export.
-- Full-size exports without framing changes finish sooner when a preset combines Texture, Clarity, Dehaze and noise reduction.
 
 ### Fixed
 
@@ -723,7 +729,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.14.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/paulbalaji/flowstate/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/paulbalaji/flowstate/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/paulbalaji/flowstate/compare/v0.11.2...v0.12.0

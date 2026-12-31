@@ -1,0 +1,1160 @@
+{
+  "increases": {
+    "ms": {
+      "mixedat48": {
+        "before": 10898.597,
+        "after": 11109.635,
+        "increasePercent": 1.9
+      },
+      "presetat48": {
+        "before": 3301.586,
+        "after": 3400.904,
+        "increasePercent": 3.0
+      },
+      "idle48": {
+        "before": 3151.098,
+        "after": 3529.836,
+        "increasePercent": 12.0
+      },
+      "colour48": {
+        "before": 20929.26,
+        "after": 21046.287,
+        "increasePercent": 0.6
+      },
+      "oneRated": {
+        "before": 519.257,
+        "after": 532.559,
+        "increasePercent": 2.6
+      },
+      "jpggrid": {
+        "before": 1617.351,
+        "after": 1630.938,
+        "increasePercent": 0.8
+      }
+    },
+    "cpuMs": {
+      "mixedat48": {
+        "before": 95538.897,
+        "after": 97030.15,
+        "increasePercent": 1.6
+      },
+      "oneRated": {
+        "before": 1225.478,
+        "after": 1273.984,
+        "increasePercent": 4.0
+      },
+      "jpggrid": {
+        "before": 9669.891,
+        "after": 9697.355,
+        "increasePercent": 0.3
+      }
+    },
+    "peakMB": {
+      "plainGRIII": {
+        "before": 807.274,
+        "after": 808.175,
+        "increasePercent": 0.1
+      },
+      "plainGRIIITiff": {
+        "before": 1015.334,
+        "after": 1015.924,
+        "increasePercent": 0.1
+      },
+      "plainR6III": {
+        "before": 1178.011,
+        "after": 1178.798,
+        "increasePercent": 0.1
+      },
+      "plainR6IIITiff": {
+        "before": 1307.33,
+        "after": 1307.707,
+        "increasePercent": 0.0
+      },
+      "report": {
+        "before": 996.739,
+        "after": 1082.411,
+        "increasePercent": 8.6
+      },
+      "plainGRIIIat8": {
+        "before": 727.762,
+        "after": 727.795,
+        "increasePercent": 0.0
+      },
+      "reportat8": {
+        "before": 846.956,
+        "after": 933.332,
+        "increasePercent": 10.2
+      },
+      "raw20at48": {
+        "before": 1476.84,
+        "after": 1483.803,
+        "increasePercent": 0.5
+      },
+      "limitat48": {
+        "before": 1508.379,
+        "after": 1563.462,
+        "increasePercent": 3.7
+      },
+      "mixedat16": {
+        "before": 2292.355,
+        "after": 2308.477,
+        "increasePercent": 0.7
+      },
+      "idle48": {
+        "before": 2601.602,
+        "after": 2663.943,
+        "increasePercent": 2.4
+      },
+      "exposure48": {
+        "before": 2474.905,
+        "after": 2636.926,
+        "increasePercent": 6.5
+      },
+      "jpggrid": {
+        "before": 218.989,
+        "after": 224.216,
+        "increasePercent": 2.4
+      },
+      "cr3": {
+        "before": 798.541,
+        "after": 841.107,
+        "increasePercent": 5.3
+      }
+    }
+  },
+  "settings": [
+    "5%",
+    "100%",
+    "200%"
+  ],
+  "versions": [
+    "0.14.0",
+    "0.15.0"
+  ],
+  "preliminary": false,
+  "sources": {
+    "commits": [
+      "2626510810cf435580364a6afc51fe2b9da3cb22",
+      "09db80d874c51f0767d226b9710737e50922a621"
+    ],
+    "method": "Apple M5 Pro, 48 GB. One untimed run per build and kind of job, then two quiet pairs in alternating order. A third pair where the first two disagreed by more than 5% or the gain was below 8%. Jobs that 0.15.0 does not touch got one pair and more only if that was not level. Fresh processes and projects, no swapouts. Average of two runs or median of three. The untouched arrows and first zoom vary between runs, so they got six and nine pairs. Total CPU time across threads. Highest lifetime physical footprint across the runs, including setup.",
+    "limits": "The 8 GB and 16 GB rows use the limits flowstate sets on those Macs, on the same 48 GB Mac.",
+    "returnToFile": "From a real Return key press in Export until the finished file is in the folder.",
+    "allEdits": "Mask with exposure, contrast and Texture, brush stroke with a subtracted subject, rotation and lens distortion, crop, Texture 65, Clarity 60, Dehaze 40, luminance noise reduction 60, Glow 60, Grain 85 and one Heal spot.",
+    "stop": "Timed on 09db80d8. The three commits after it change what Stop reports, not how a job is cancelled.",
+    "slider": "Timings from the change to a completed Metal draw while the export runs. 95th percentile over all runs.",
+    "pictures": "Four RAWs with six sets of edits, exported as 16-bit TIFFs by both versions. The largest difference in any value was 126 of 65,535.",
+    "wholeShoot": {
+      "commits": [
+        "b4b3a54558e35800eb3a211ceb3d09e3ebf9506c",
+        "09db80d874c51f0767d226b9710737e50922a621"
+      ],
+      "method": "Sum of waits in one pair. Same script, files and limits as in 0.14.0.json. No physical card, picker, eject or pauses to judge photos. No swapouts."
+    }
+  },
+  "charts": {
+    "one": {
+      "rows": [
+        "plainGRIII",
+        "allGRIII",
+        "plainQ3",
+        "allQ3"
+      ],
+      "unit": "s",
+      "step": 2000,
+      "how": "JPEGs at full size, from Return to the finished file."
+    },
+    "batch": {
+      "rows": [
+        "raw20at48",
+        "q3maskat48",
+        "finishat48",
+        "straightat48",
+        "presetat48"
+      ],
+      "unit": "s",
+      "step": 4000,
+      "how": "Full-size JPEGs on a 48 GB Mac."
+    },
+    "drag": {
+      "rows": [
+        "exposureDrag48",
+        "colourDrag48",
+        "exposureDrag8",
+        "colourDrag8"
+      ],
+      "unit": "ms",
+      "step": 20,
+      "how": "Slowest 5% left out. 19 RAWs export in the background."
+    },
+    "shoot": {
+      "rows": [
+        "wholeShoot"
+      ],
+      "unit": "s",
+      "step": 10000,
+      "how": "One run per version on an internal SSD with the memory limits for a 16 GB Mac.",
+      "versions": [
+        "0.12.0",
+        "0.15.0"
+      ]
+    }
+  },
+  "work": {
+    "rows": [
+      {
+        "id": "allQ3",
+        "name": "Leica Q3, 60 MP, all edits",
+        "memory": [
+          5622.964,
+          2710.721
+        ],
+        "includes": ""
+      },
+      {
+        "id": "q3maskat48",
+        "name": "10 Leica Q3 RAWs with masks",
+        "cpu": [
+          134338.022,
+          7835.881
+        ],
+        "memory": [
+          6503.767,
+          1997.949
+        ],
+        "includes": ""
+      },
+      {
+        "id": "finishat48",
+        "name": "20 RAWs with Glow, Grain and Heal",
+        "cpu": [
+          71881.536,
+          11659.685
+        ],
+        "memory": [
+          2248.478,
+          1413.45
+        ],
+        "includes": ""
+      },
+      {
+        "id": "presetat48",
+        "name": "20 RAWs with Texture, Clarity, Dehaze and Noise Reduction",
+        "cpu": [
+          26271.186,
+          11952.341
+        ],
+        "memory": [
+          1888.144,
+          1647.987
+        ],
+        "includes": ""
+      },
+      {
+        "id": "raw20at48",
+        "name": "20 RAWs, Exposure only",
+        "cpu": [
+          11440.732,
+          11137.998
+        ],
+        "memory": [
+          1476.84,
+          1483.803
+        ],
+        "includes": ""
+      },
+      {
+        "id": "mixedat48",
+        "name": "50 RAWs and 50 JPEGs",
+        "cpu": [
+          95538.897,
+          97030.15
+        ],
+        "memory": [
+          4395.145,
+          4250.769
+        ],
+        "includes": ""
+      }
+    ],
+    "cpu": {
+      "unit": "s",
+      "step": 40000,
+      "how": "Total processor time across cores for each job."
+    },
+    "memory": {
+      "unit": "MB",
+      "step": 3000,
+      "how": "Highest process footprint across the runs, including setup."
+    }
+  },
+  "table": [
+    {
+      "name": "One RAW, from Return to the file",
+      "rows": [
+        {
+          "id": "plainGRIII",
+          "name": "Ricoh GR III, 24 MP, no edits",
+          "ms": [
+            415.916,
+            202.19
+          ],
+          "peakMB": [
+            807.274,
+            808.175
+          ],
+          "includes": ""
+        },
+        {
+          "id": "plainGRIIITiff",
+          "name": "Ricoh GR III, 24 MP, no edits, TIFF",
+          "ms": [
+            730.756,
+            505.746
+          ],
+          "peakMB": [
+            1015.334,
+            1015.924
+          ],
+          "includes": ""
+        },
+        {
+          "id": "allGRIII",
+          "name": "Ricoh GR III, 24 MP, all edits",
+          "ms": [
+            2505.812,
+            966.998
+          ],
+          "peakMB": [
+            2671.629,
+            1512.885
+          ],
+          "includes": "",
+          "sentence": "A Ricoh GR III photo with every kind of edit now takes {seconds[1]:.1f} seconds from Return to the finished JPEG. In 0.14.0 it took {seconds[0]:.1f} seconds."
+        },
+        {
+          "id": "allGRIIITiff",
+          "name": "Ricoh GR III, 24 MP, all edits, TIFF",
+          "ms": [
+            2675.669,
+            1174.091
+          ],
+          "peakMB": [
+            2705.298,
+            1580.256
+          ],
+          "includes": ""
+        },
+        {
+          "id": "plainQ3",
+          "name": "Leica Q3, 60 MP, no edits",
+          "ms": [
+            573.682,
+            343.894
+          ],
+          "peakMB": [
+            1096.616,
+            1096.304
+          ],
+          "includes": ""
+        },
+        {
+          "id": "plainQ3Tiff",
+          "name": "Leica Q3, 60 MP, no edits, TIFF",
+          "ms": [
+            1266.613,
+            1070.121
+          ],
+          "peakMB": [
+            1819.233,
+            1819.102
+          ],
+          "includes": ""
+        },
+        {
+          "id": "allQ3",
+          "name": "Leica Q3, 60 MP, all edits",
+          "ms": [
+            6502.441,
+            2410.887
+          ],
+          "peakMB": [
+            5622.964,
+            2710.721
+          ],
+          "includes": ""
+        },
+        {
+          "id": "allQ3Tiff",
+          "name": "Leica Q3, 60 MP, all edits, TIFF",
+          "ms": [
+            7277.966,
+            2906.442
+          ],
+          "peakMB": [
+            5788.688,
+            2777.568
+          ],
+          "includes": ""
+        },
+        {
+          "id": "plainR6III",
+          "name": "Canon R6 Mark III, 32 MP, no edits",
+          "ms": [
+            554.307,
+            341.334
+          ],
+          "peakMB": [
+            1178.011,
+            1178.798
+          ],
+          "includes": ""
+        },
+        {
+          "id": "plainR6IIITiff",
+          "name": "Canon R6 Mark III, 32 MP, no edits, TIFF",
+          "ms": [
+            958.288,
+            748.916
+          ],
+          "peakMB": [
+            1307.33,
+            1307.707
+          ],
+          "includes": ""
+        },
+        {
+          "id": "allR6III",
+          "name": "Canon R6 Mark III, 32 MP, all edits",
+          "ms": [
+            3401.758,
+            1423.152
+          ],
+          "peakMB": [
+            3715.29,
+            2009.451
+          ],
+          "includes": ""
+        },
+        {
+          "id": "allR6IIITiff",
+          "name": "Canon R6 Mark III, 32 MP, all edits, TIFF",
+          "ms": [
+            3773.78,
+            1738.778
+          ],
+          "peakMB": [
+            3870.447,
+            2140.72
+          ],
+          "includes": ""
+        },
+        {
+          "id": "presetGRIII",
+          "name": "Ricoh GR III, 24 MP, Texture, Clarity, Dehaze and Noise Reduction",
+          "ms": [
+            506.962,
+            273.922
+          ],
+          "peakMB": [
+            1105.234,
+            1001.293
+          ],
+          "includes": ""
+        },
+        {
+          "id": "presetQ3",
+          "name": "Leica Q3, 60 MP, Texture, Clarity, Dehaze and Noise Reduction",
+          "ms": [
+            777.067,
+            520.449
+          ],
+          "peakMB": [
+            1686.047,
+            1302.759
+          ],
+          "includes": ""
+        },
+        {
+          "id": "report",
+          "name": "Ricoh GR III, no edits, with the report open",
+          "ms": [
+            393.944,
+            256.574
+          ],
+          "peakMB": [
+            996.739,
+            1082.411
+          ],
+          "includes": "Export opened again right after Return."
+        }
+      ]
+    },
+    {
+      "name": "One RAW with the limits for a smaller Mac",
+      "rows": [
+        {
+          "id": "plainGRIIIat8",
+          "name": "Ricoh GR III, no edits, 8 GB",
+          "ms": [
+            432.314,
+            216.934
+          ],
+          "peakMB": [
+            727.762,
+            727.795
+          ],
+          "includes": ""
+        },
+        {
+          "id": "plainQ3at8",
+          "name": "Leica Q3, no edits, 8 GB",
+          "ms": [
+            615.952,
+            374.712
+          ],
+          "peakMB": [
+            1099.532,
+            1099.532
+          ],
+          "includes": ""
+        },
+        {
+          "id": "reportat8",
+          "name": "Ricoh GR III, no edits, with the report open, 8 GB",
+          "ms": [
+            395.768,
+            256.022
+          ],
+          "peakMB": [
+            846.956,
+            933.332
+          ],
+          "includes": "Export opened again right after Return.",
+          "sentence": "If you open the report while a photo exports, flowstate needs more memory. For one Ricoh GR III photo the peak rose from 997 to 1,082 MB, and from 847 to 933 MB with the limits for an 8 GB Mac."
+        },
+        {
+          "id": "allGRIIIat16",
+          "name": "Ricoh GR III, all edits, 16 GB",
+          "ms": [
+            2503.074,
+            1012.303
+          ],
+          "peakMB": [
+            2635.83,
+            1514.392
+          ],
+          "includes": ""
+        },
+        {
+          "id": "allGRIIIat8",
+          "name": "Ricoh GR III, all edits, 8 GB",
+          "ms": [
+            3785.803,
+            1060.838
+          ],
+          "peakMB": [
+            1836.927,
+            1836.55
+          ],
+          "includes": ""
+        },
+        {
+          "id": "allQ3at8",
+          "name": "Leica Q3, all edits, 8 GB",
+          "ms": [
+            10738.727,
+            2769.31
+          ],
+          "peakMB": [
+            3050.902,
+            2662.207
+          ],
+          "includes": ""
+        }
+      ]
+    },
+    {
+      "name": "Export a batch",
+      "rows": [
+        {
+          "id": "raw20at48",
+          "name": "20 RAWs, Exposure only",
+          "ms": [
+            2205.396,
+            1967.103
+          ],
+          "cpuMs": [
+            11440.732,
+            11137.998
+          ],
+          "peakMB": [
+            1476.84,
+            1483.803
+          ],
+          "includes": ""
+        },
+        {
+          "id": "mixedat48",
+          "name": "50 RAWs and 50 JPEGs",
+          "ms": [
+            10898.597,
+            11109.635
+          ],
+          "cpuMs": [
+            95538.897,
+            97030.15
+          ],
+          "peakMB": [
+            4395.145,
+            4250.769
+          ],
+          "includes": ""
+        },
+        {
+          "id": "limitat48",
+          "name": "20 RAWs with a 6 MB limit",
+          "ms": [
+            2796.922,
+            2567.028
+          ],
+          "cpuMs": [
+            21897.921,
+            21740.704
+          ],
+          "peakMB": [
+            1508.379,
+            1563.462
+          ],
+          "includes": "Quality 92 with a limit of 6,000,000 bytes."
+        },
+        {
+          "id": "q3maskat48",
+          "name": "10 Leica Q3 RAWs with masks",
+          "ms": [
+            11223.716,
+            4281.294
+          ],
+          "cpuMs": [
+            134338.022,
+            7835.881
+          ],
+          "peakMB": [
+            6503.767,
+            1997.949
+          ],
+          "includes": ""
+        },
+        {
+          "id": "presetat48",
+          "name": "20 RAWs with Texture, Clarity, Dehaze and Noise Reduction",
+          "ms": [
+            3301.586,
+            3400.904
+          ],
+          "cpuMs": [
+            26271.186,
+            11952.341
+          ],
+          "peakMB": [
+            1888.144,
+            1647.987
+          ],
+          "includes": ""
+        },
+        {
+          "id": "finishat48",
+          "name": "20 RAWs with Glow, Grain and Heal",
+          "ms": [
+            5985.187,
+            2683.019
+          ],
+          "cpuMs": [
+            71881.536,
+            11659.685
+          ],
+          "peakMB": [
+            2248.478,
+            1413.45
+          ],
+          "includes": ""
+        },
+        {
+          "id": "straightat48",
+          "name": "20 straightened RAWs",
+          "ms": [
+            2803.09,
+            1975.778
+          ],
+          "cpuMs": [
+            19943.673,
+            10650.667
+          ],
+          "peakMB": [
+            2684.571,
+            1411.009
+          ],
+          "includes": ""
+        }
+      ]
+    },
+    {
+      "name": "Export a batch with the limits for an 8 GB Mac",
+      "rows": [
+        {
+          "id": "raw20at8",
+          "name": "20 RAWs, Exposure only",
+          "ms": [
+            4446.078,
+            4138.777
+          ],
+          "cpuMs": [
+            11090.501,
+            10834.057
+          ],
+          "peakMB": [
+            1026.296,
+            830.507
+          ],
+          "includes": ""
+        },
+        {
+          "id": "mixedat8",
+          "name": "50 RAWs and 50 JPEGs",
+          "ms": [
+            27357.841,
+            26278.397
+          ],
+          "cpuMs": [
+            93738.567,
+            92940.871
+          ],
+          "peakMB": [
+            1651.199,
+            1618.185
+          ],
+          "includes": ""
+        },
+        {
+          "id": "limitat8",
+          "name": "20 RAWs with a 6 MB limit",
+          "ms": [
+            5283.903,
+            5079.002
+          ],
+          "cpuMs": [
+            21024.652,
+            20775.873
+          ],
+          "peakMB": [
+            1003.719,
+            770.377
+          ],
+          "includes": "Quality 92 with a limit of 6,000,000 bytes."
+        },
+        {
+          "id": "q3maskat8",
+          "name": "10 Leica Q3 RAWs with masks",
+          "ms": [
+            15387.449,
+            5875.698
+          ],
+          "cpuMs": [
+            133804.163,
+            8081.382
+          ],
+          "peakMB": [
+            2302.184,
+            798.951
+          ],
+          "includes": ""
+        },
+        {
+          "id": "presetat8",
+          "name": "20 RAWs with Texture, Clarity, Dehaze and Noise Reduction",
+          "ms": [
+            6552.034,
+            6050.443
+          ],
+          "cpuMs": [
+            26045.888,
+            10969.612
+          ],
+          "peakMB": [
+            1099.991,
+            769.624
+          ],
+          "includes": ""
+        },
+        {
+          "id": "finishat8",
+          "name": "20 RAWs with Glow, Grain and Heal",
+          "ms": [
+            10880.822,
+            5448.426
+          ],
+          "cpuMs": [
+            68334.499,
+            10677.941
+          ],
+          "peakMB": [
+            1021.118,
+            769.82
+          ],
+          "includes": ""
+        },
+        {
+          "id": "straightat8",
+          "name": "20 straightened RAWs",
+          "ms": [
+            5834.538,
+            4276.323
+          ],
+          "cpuMs": [
+            18221.639,
+            10219.182
+          ],
+          "peakMB": [
+            1470.532,
+            769.656
+          ],
+          "includes": ""
+        }
+      ]
+    },
+    {
+      "name": "Export a batch with the limits for a 16 GB Mac",
+      "rows": [
+        {
+          "id": "mixedat16",
+          "name": "50 RAWs and 50 JPEGs",
+          "ms": [
+            26828.697,
+            25880.359
+          ],
+          "cpuMs": [
+            92909.088,
+            92049.698
+          ],
+          "peakMB": [
+            2292.355,
+            2308.477
+          ],
+          "includes": ""
+        }
+      ]
+    },
+    {
+      "name": "Edit while photos export",
+      "rows": [
+        {
+          "id": "idle48",
+          "name": "19 RAWs, nobody edits",
+          "ms": [
+            3151.098,
+            3529.836
+          ],
+          "cpuMs": [
+            26681.042,
+            14116.17
+          ],
+          "peakMB": [
+            2601.602,
+            2663.943
+          ],
+          "includes": "JPEGs with Texture, Clarity, Dehaze and Noise Reduction. Develop is open.",
+          "sentence": "With Develop open on a 48 GB Mac, 19 RAWs with Texture, Clarity, Dehaze and Noise Reduction took {seconds[1]:.1f} seconds to export instead of {seconds[0]:.1f}. That’s 13% more time for 47% less processor time."
+        },
+        {
+          "id": "exposure48",
+          "name": "19 RAWs while you drag Exposure",
+          "ms": [
+            16711.649,
+            16187.726
+          ],
+          "cpuMs": [
+            34807.914,
+            20410.244
+          ],
+          "peakMB": [
+            2474.905,
+            2636.926
+          ],
+          "includes": "The slider moves until the last file is written.",
+          "sentence": "An export still takes much longer while a slider keeps moving. With Exposure moving the whole time, the 19 RAWs took {seconds[1]:.1f} seconds instead of 3.5. In 0.14.0 it was {seconds[0]:.1f} instead of 3.2."
+        },
+        {
+          "id": "colour48",
+          "name": "19 RAWs while you drag Colour under Noise Reduction",
+          "ms": [
+            20929.26,
+            21046.287
+          ],
+          "cpuMs": [
+            45751.032,
+            30947.453
+          ],
+          "peakMB": [
+            3161.821,
+            2912.767
+          ],
+          "includes": "At 100%. The slider moves until the last file is written."
+        },
+        {
+          "id": "exposureDrag48",
+          "name": "Drag Exposure",
+          "ms": [
+            17.253,
+            16.202
+          ],
+          "statistic": "p95",
+          "includes": "From moving the slider to a finished picture, 95th percentile."
+        },
+        {
+          "id": "colourDrag48",
+          "name": "Drag Colour under Noise Reduction at 100%",
+          "ms": [
+            41.115,
+            38.39
+          ],
+          "statistic": "p95",
+          "includes": "From moving the slider to a finished picture, 95th percentile."
+        },
+        {
+          "id": "stop48",
+          "name": "Stop an export of 19 RAWs, usual wait",
+          "ms": [
+            163.208,
+            45.478
+          ],
+          "includes": "From pressing Stop until flowstate is free again. Middle of 16 attempts per version on RAWs with every kind of edit."
+        },
+        {
+          "id": "stopLongest48",
+          "name": "Stop an export of 19 RAWs, longest wait",
+          "ms": [
+            401.346,
+            272.032
+          ],
+          "includes": "Longest of 16 attempts per version on RAWs with every kind of edit."
+        }
+      ]
+    },
+    {
+      "name": "Edit while photos export, with the limits for an 8 GB Mac",
+      "rows": [
+        {
+          "id": "idle8",
+          "name": "19 RAWs, nobody edits",
+          "ms": [
+            6816.665,
+            6713.613
+          ],
+          "cpuMs": [
+            27028.67,
+            13061.35
+          ],
+          "peakMB": [
+            1483.197,
+            1393.986
+          ],
+          "includes": "JPEGs with Texture, Clarity, Dehaze and Noise Reduction. Develop is open."
+        },
+        {
+          "id": "exposure8",
+          "name": "19 RAWs while you drag Exposure",
+          "ms": [
+            22320.954,
+            21397.222
+          ],
+          "cpuMs": [
+            38596.377,
+            22637.323
+          ],
+          "peakMB": [
+            1590.233,
+            1298.926
+          ],
+          "includes": "The slider moves until the last file is written."
+        },
+        {
+          "id": "colour8",
+          "name": "19 RAWs while you drag Colour under Noise Reduction",
+          "ms": [
+            26985.935,
+            26560.648
+          ],
+          "cpuMs": [
+            52677.159,
+            38676.56
+          ],
+          "peakMB": [
+            1535.593,
+            1401.866
+          ],
+          "includes": "At 100%. The slider moves until the last file is written."
+        },
+        {
+          "id": "exposureDrag8",
+          "name": "Drag Exposure, 8 GB limits",
+          "ms": [
+            16.554,
+            15.866
+          ],
+          "statistic": "p95",
+          "includes": "From moving the slider to a finished picture, 95th percentile."
+        },
+        {
+          "id": "colourDrag8",
+          "name": "Drag Colour under Noise Reduction at 100%, 8 GB limits",
+          "ms": [
+            38.886,
+            37.277
+          ],
+          "statistic": "p95",
+          "includes": "From moving the slider to a finished picture, 95th percentile."
+        },
+        {
+          "id": "stop8",
+          "name": "Stop an export of 19 RAWs, usual wait",
+          "ms": [
+            22.586,
+            20.423
+          ],
+          "includes": "From pressing Stop until flowstate is free again. Middle of 16 attempts per version on RAWs with every kind of edit."
+        },
+        {
+          "id": "stopLongest8",
+          "name": "Stop an export of 19 RAWs, longest wait",
+          "ms": [
+            142.664,
+            23.038
+          ],
+          "includes": "Longest of 16 attempts per version on RAWs with every kind of edit."
+        }
+      ]
+    },
+    {
+      "name": "The rest of the app",
+      "rows": [
+        {
+          "id": "one",
+          "name": "Copy 100 RAWs to one folder and rate the first",
+          "ms": [
+            11541.86,
+            11365.403
+          ],
+          "cpuMs": [
+            87791.231,
+            82030.515
+          ],
+          "peakMB": [
+            2745.471,
+            2512.441
+          ],
+          "includes": "Includes checking the files and saving all photos."
+        },
+        {
+          "id": "oneRated",
+          "name": "First rating during Copy",
+          "ms": [
+            519.257,
+            532.559
+          ],
+          "cpuMs": [
+            1225.478,
+            1273.984
+          ],
+          "peakMB": [
+            789.563,
+            789.448
+          ],
+          "includes": "From starting Copy until the first photo accepted five stars."
+        },
+        {
+          "id": "inplace",
+          "name": "Add 100 RAWs in place",
+          "ms": [
+            3504.971,
+            3264.317
+          ],
+          "cpuMs": [
+            10795.135,
+            10344.891
+          ],
+          "peakMB": [
+            2501.053,
+            2224.655
+          ],
+          "includes": "From starting Add through the last save, with Grid open."
+        },
+        {
+          "id": "jpggrid",
+          "name": "100 JPEGs in Grid",
+          "ms": [
+            1617.351,
+            1630.938
+          ],
+          "cpuMs": [
+            9669.891,
+            9697.355
+          ],
+          "peakMB": [
+            218.989,
+            224.216
+          ],
+          "includes": "From a list of 100 files to 100 thumbnails at 640 pixels. The files use 46 photos."
+        },
+        {
+          "id": "arrows",
+          "name": "16 right arrows in Loupe at 100%",
+          "ms": [
+            1342.595,
+            1232.52
+          ],
+          "cpuMs": [
+            2756.383,
+            2754.478
+          ],
+          "peakMB": [
+            1987.383,
+            1936.019
+          ],
+          "includes": ""
+        },
+        {
+          "id": "cr3",
+          "name": "First zoom to 100% on a Canon CR3",
+          "ms": [
+            52.949,
+            50.677
+          ],
+          "cpuMs": [
+            45.91,
+            43.981
+          ],
+          "peakMB": [
+            798.541,
+            841.107
+          ],
+          "includes": "From pressing Z in Develop at Fit to full detail."
+        }
+      ]
+    },
+    {
+      "name": "Replay from 0.12.0",
+      "rows": [
+        {
+          "id": "wholeShoot",
+          "name": "Total waiting time",
+          "ms": [
+            40779.787,
+            28918.036
+          ],
+          "hidden": "The replay starts at 0.12.0. The tables compare with 0.14.0.",
+          "includes": "We copied 92 RAWs to one folder, rated 60, checked every tenth photo at 100%, edited Exposure on six and synced the last edit to 24 others. We waited for Copy to finish and exported 30 JPEGs. We left out the time you’d spend judging each photo."
+        }
+      ]
+    }
+  ]
+}

@@ -10,7 +10,7 @@ one of its measures in "work" as id.measure. "settings" lists numbers in the pos
 Before you name a row, open the script that measured it. Write what else is inside the number into "includes", such as a
 pause, another job or something prepared in advance, as a sentence for the reader. It is printed beside the row. Leave it
 empty if there is nothing. The table has the rows that no chart shows, except those with a reason under "hidden".
-With cpuMs and peakMB on every row, those two tables show the cost of all jobs, including the ones in charts.
+The tables for cpuMs and peakMB show the cost of every job that has them, including the ones in charts.
 
 When every number is final, set "preliminary" to false. Until then the check fails as soon as Scripts/host.sh has the
 version of the post."""
@@ -173,7 +173,7 @@ def table(data, groups, _, measure="ms"):
     bodies = []
     charted = {row for chart in data["charts"].values() for row in chart["rows"]}
     for group in groups:
-        shown = [row for row in group["rows"] if (measure != "ms" or row["id"] not in charted) and "hidden" not in row]
+        shown = [row for row in group["rows"] if measure in row and (measure != "ms" or row["id"] not in charted) and "hidden" not in row]
         if not shown:
             continue
         rows = "\n".join(line(row) for row in shown)
