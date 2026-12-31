@@ -17,7 +17,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A project is a picture, not a name, Interface. A drawing can repeat a sunset. The app picks from a real shoot and admits when it has six photos, or none. A mosaic of nine places with six photos">
+  <meta property="og:image:alt" content="A project is a picture, not a name, Interface. A drawing can repeat a sunset. The app picks from a real shoot and admits when it has six photos, or none. A picture of mountains, and below it the word Name struck out in red">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="A drawing can repeat a sunset. The app picks from a real shoot and admits when it has six photos, or none.">
   <meta name="theme-color" content="#0e0e0e">
@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T09:06:00Z">28 December 2026</time>, after <a href="/blog/0-7-0/">0.7.0</a></span></p>
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T09:06:00Z">28 December 2026</time>, <a href="/blog/0-7-0/">0.7.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#which-nine-photos-would-you-pick">Which nine photos would you pick?</a></li>
@@ -63,12 +63,12 @@
   <p>We managed to fit nine photos into the first project tile in the drawing. We used the same flowers more than once. An early build of flowstate got it down to six photos and still managed to show the flowers twice.</p>
   <p>We used to give you a list of recent projects by name. To show you the shoots as well we drew three layouts, one project at a time, wide strips and a wall of tiles. We shipped the wall in 0.7.0. Compare the drawing with the early build below, particularly Night Sky. Three photos have become one.</p>
   <figure>
-    <img src="/blog/a-project-is-a-picture-not-a-name/drawing.jpg" width="1344" height="840" alt="A drawn project screen with eight tiles. The first is a mosaic of nine photos in which the same flowers and the same sunset appear several times. Night Sky has three photos, two of them almost the same">
-    <figcaption>The drawing. Count the flowers in the first tile. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain. Mirrored, cropped or turned black and white. Projects and numbers are made up</cite></figcaption>
+    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/drawing-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/drawing.jpg" width="1344" height="840" alt="A drawn project screen with eight tiles. The first is a mosaic of nine photos in which the same flowers and the same sunset appear several times. Night Sky has three photos, two of them almost the same"></picture>
+    <figcaption>The drawing. Count the flowers in the first tile. Projects and numbers are made up. A narrow screen shows the first tile and Night Sky, and <a href="/blog/a-project-is-a-picture-not-a-name/drawing.jpg">the whole drawing</a> is one tap away. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain. Mirrored, cropped or turned black and white</cite></figcaption>
   </figure>
   <figure>
-    <img src="/blog/a-project-is-a-picture-not-a-name/app.jpg" width="1344" height="840" alt="The same screen drawn by the app. The first tile has six larger photos, Night Sky is one photo, one mosaic has a cell of bare brown rock, and the last tile says No photos yet" data-card="6% 20% 1.7">
-    <figcaption>The app, with made-up projects of the same names. Six photos in the first tile, one where the drawing had three, a cell of bare rock in the second tile, and it still shows the flowers twice. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain</cite></figcaption>
+    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/app-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/app.jpg" width="1344" height="840" alt="The same screen drawn by the app. The first tile has six larger photos, Night Sky is one photo, one mosaic has a cell of bare brown rock, and the last tile says No photos yet" data-card="6% 20% 1.7"></picture>
+    <figcaption>The app, with made-up projects of the same names. Six photos in the first tile, one in Night Sky where the drawing had three, a cell of bare rock in the second tile, and it still shows the flowers twice. Default catalogue, the third tile, is what older installations had. A new one starts without it. A narrow screen shows two of the tiles, <a href="/blog/a-project-is-a-picture-not-a-name/app.jpg">the whole screen</a> has all eight. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain</cite></figcaption>
   </figure>
 
   <h2 id="which-nine-photos-would-you-pick">Which nine photos would you pick?</h2>
@@ -77,7 +77,7 @@
   <figure class="code" data-file="Zig/projects.zig" data-lines="17-19" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/projects.zig#L17-L19">Zig/projects.zig</a> <span>Lines 17 to 19</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">fn</span> <span class="f">worth</span>(p: <span class="t">Photo</span>) <span class="t">i64</span> {
-</span><span class="l" style="--in:4">    <span class="k">return</span> <b class="w"><b><span class="f">@as</span>(<span class="t">i64</span>,</b> <b><span class="f">@intFromBool</span>(p.flag == <span class="n">1</span>))</b></b> * <span class="n">100</span> + <b class="w">std.math.clamp(p.rating, <span class="n">0</span>, <span class="n">5</span>)</b> * <span class="n">10</span> + <b><span class="f">@intFromBool</span>(p.edited);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <b class="w"><b><span class="f">@as</span>(<span class="t">i64</span>,</b> <b><span class="f">@intFromBool</span>(p.flag == <span class="n">1</span>))</b></b> * <span class="n">100</span> + <b class="w">std<wbr>.math<wbr>.clamp(<wbr>p<wbr>.rating, <span class="n">0</span>, <span class="n">5</span>)</b> * <span class="n">10</span> + <b><span class="f">@intFromBool</span>(p.edited);</b>
 </span><span class="l">}</span></code></pre>
 <figcaption>“Best” in one line: a pick beats any rating, a rating beats an edit, an edit breaks a tie.</figcaption>
   </figure>
@@ -90,12 +90,12 @@
   <figure class="code" data-file="Zig/projects.zig" data-lines="179-186" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/projects.zig#L179-L186">Zig/projects.zig</a> <span>Lines 179 to 186</span></p><!-- /drawn -->
 <pre><code><span class="l"><mark><b><i>//</i></b><i> Limits from 86 pictures of 19 places. Of the pairs from two places, 4 % count as alike.</i></mark>
-</span><span class="l"><span class="k">fn</span> <span class="f">alike</span>(a: <b>*<span class="k">const</span></b> <span class="t">Look</span>, b: <b>*<span class="k">const</span></b> <span class="t">Look</span>, same_day: <span class="t">bool</span>) <span class="t">bool</span> {
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Dark photos differ less in numbers than to the eye.</i>
-</span><span class="l" style="--in:4">    <span class="k">const</span> light = std.math.clamp((a.brightness() + b.brightness()) / <span class="n">160</span>, <span class="n">0.5</span>, <span class="n">1</span>);
-</span><span class="l" style="--in:4">    <span class="k">const</span> apart = a.places(b) / light;
-</span><span class="l" style="--in:4">    <span class="k">if</span> <b>(!same_day)</b> <span class="k">return</span> apart &lt; <span class="n">14</span>;
-</span><span class="l" style="--in:4">    <span class="k">return</span> apart &lt; <span class="n">28</span> <span class="k">or</span> (apart &lt; <span class="n">40</span> <span class="k">and</span> a.colours(b) / light &lt; <span class="n">13</span>);
+</span><span class="l"><span class="k">fn</span> <span class="f">alike</span>(<wbr>a: <b>*<span class="k">const</span></b> <span class="t">Look</span>, b: <b>*<span class="k">const</span></b> <span class="t">Look</span>, same_day: <span class="t">bool</span>) <span class="t">bool</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Dark photos differ less in numbers than to the eye.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> light = std<wbr>.math<wbr>.clamp((<wbr>a<wbr>.brightness() + b<wbr>.brightness()) / <span class="n">160</span>, <span class="n">0.5</span>, <span class="n">1</span>);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> apart = a<wbr>.places(<wbr>b) / light;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <b>(!same_day)</b> <span class="k">return</span> apart &lt; <span class="n">14</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> apart &lt; <span class="n">28</span> <span class="k">or</span> (<wbr>apart &lt; <span class="n">40</span> <span class="k">and</span> a<wbr>.colours(<wbr>b) / light &lt; <span class="n">13</span>);
 </span><span class="l">}</span></code></pre>
 <figcaption>The limits and where they come from. On the same day the app is quicker to call two photos alike.</figcaption>
   </figure>
@@ -109,7 +109,7 @@
 <pre><code><span class="l"><span class="k">const</span> crop = <span class="f">@log</span>(stretch);
 </span><span class="l"><b><i>//</i></b><i> Too much would be lost. Show the photos whole, with room around them.</i>
 </span><span class="l"><span class="k">const</span> whole = stretch &lt; kept_side <span class="k">or</span> stretch &gt; <span class="n">1.0</span> / kept_side;
-</span><span class="l"><mark><span class="k">const</span> cost = crop * crop * <span class="n">60</span> + uneven * <span class="n">0.35</span> + small + <span class="k">if</span> (whole) unfilled <span class="k">else</span> <span class="n">0</span>;</mark></span></code></pre>
+</span><span class="l"><mark><span class="k">const</span> cost = crop * crop * <span class="n">60</span> + uneven * <span class="n">0.35</span> + small + <span class="k">if</span> (<wbr>whole) unfilled <span class="k">else</span> <span class="n">0</span>;</mark></span></code></pre>
 <figcaption><code>stretch</code> is how much thicker or thinner the rows must become to fill the picture. <code>kept_side</code> is 0.65 and <code>unfilled</code> is 1,000.</figcaption>
   </figure>
   <p>We penalise cropping, uneven sizes and cells whose short side is less than about a quarter of the tile’s width. We want to keep at least 65% of each side of each photo. If we’d lose more than 35% of a side we show the photos whole on grey and add 1,000 to the cost.</p>
@@ -119,26 +119,31 @@
     <style>
       #mosaic label { display: block; margin-top: var(--half) }
       #mosaic label span { color: var(--bright); font-variant-numeric: tabular-nums }
-      #mosaic input[type=range] { display: block; width: 100%; margin: 0 }
       #mosaic svg { display: block; width: 100%; max-width: 21rem; height: auto; margin: var(--step) 0; background: #1e1e1e }
       #mosaic .wide { fill: #5a5a5a } #mosaic .tall { fill: #8a8a8a }
-      #mosaic dl { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 7rem; align-content: start }
+      #mosaic dl { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line); align-content: start }
       #mosaic dt { color: var(--bright) }
       #mosaic dd { margin: 0 }
       #mosaic table { width: 100%; border-collapse: collapse; font-size: .875rem }
       #mosaic :is(th, td) { padding: .5rem .75rem .5rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); font-weight: 400 }
       #mosaic thead th { border-top: 0; color: var(--bright); font-weight: 600 }
       #mosaic [hidden] { display: none }
+      @media (min-width: 85rem) {
+        #mosaic .mosaic-pair { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter); align-items: start }
+        #mosaic dl { grid-template-columns: minmax(0, 6rem) minmax(0, 1fr); margin-top: calc(var(--step) + (1cap - 1lh) / 2); padding-top: 0; border-top: 0 }
+      }
     </style>
     <div hidden>
       <label>Different photos to choose from: <span data-out="count"></span><input type="range" name="count" min="1" max="9" step="1" value="9"></label>
       <label>Upright ones among them: <span data-out="tall"></span><input type="range" name="tall" min="0" max="9" step="1" value="0"></label>
+      <div class="mosaic-pair">
       <svg viewBox="0 0 338 334" role="img" aria-label="The arrangement the app’s rule picks for these photos"></svg>
       <dl role="status">
         <dt>Shown</dt><dd data-out="shown"></dd>
         <dt>Arranged</dt><dd data-out="lines"></dd>
         <dt>Cropped</dt><dd data-out="crop"></dd>
       </dl>
+      </div>
     </div>
     <table>
       <thead><tr><th>Photos</th><th>Shown</th><th>Arranged</th><th>Cropped</th></tr></thead>
@@ -239,10 +244,10 @@
   <p>You can see a project on the wall without opening it. While it’s open we make a single JPEG for it, 338 by 334 points at twice that in pixels. Older projects don’t have one, so while the wall is up we read those projects in the background, one at a time.</p>
   <figure class="code" data-file="Sources/Grain/ProjectPicture.swift" data-lines="186-189" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Grain/ProjectPicture.swift#L186-L189">Sources/Grain/ProjectPicture.swift</a> <span>Lines 186 to 189</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">let</span> thumbnails = best.0.map <b>{ found[$0]! }</b>
-</span><span class="l"><span class="k">let</span> names = <b class="w">thumbnails.map(\.name).joined(separator: <b><span class="s">"\n"</span>)</b></b>
-</span><span class="l"><mark><span class="k">let</span> key = <span class="t">String</span>(<span class="t">PreviewKey</span>.hex(<span class="t">SHA256</span>.hash(data: <span class="t">Data</span>(names.utf8))).prefix(<span class="n">32</span>))</mark>
-</span><span class="l"><span class="k">return</span> <span class="k">try</span> <span class="t">ProjectPicture</span>(key: key, jpeg: key <b>==</b> known ? <span class="k">nil</span> : jpeg(<span class="t">ProjectPicture</span>.draw(thumbnails, best.1.frames), quality: <span class="n">0.88</span>))</span></code></pre>
+<pre><code><span class="l"><span class="k">let</span> thumbnails = best.0<wbr>.map <b>{ found[$0]! }</b>
+</span><span class="l"><span class="k">let</span> names = <b class="w">thumbnails<wbr>.map(<wbr>\.name)<wbr>.joined(<wbr>separator: <b><span class="s">"\n"</span>)</b></b>
+</span><span class="l"><mark><span class="k">let</span> key = <span class="t">String</span>(<span class="t"><wbr>PreviewKey</span><wbr>.hex(<span class="t"><wbr>SHA256</span><wbr>.hash(<wbr>data: <span class="t">Data</span>(<wbr>names<wbr>.utf8)))<wbr>.prefix(<span class="n"><wbr>32</span>))</mark>
+</span><span class="l"><span class="k">return</span> <span class="k">try</span> <span class="t">ProjectPicture</span>(<wbr>key: key, jpeg: key <b>==</b> known ? <span class="k">nil</span> : jpeg(<span class="t"><wbr>ProjectPicture</span><wbr>.draw(<wbr>thumbnails, best.1<wbr>.frames), quality: <span class="n">0.88</span>))</span></code></pre>
 <figcaption>The picture’s key is a hash of the names of the thumbnail files it was drawn from.</figcaption>
   </figure>
   <p>We only need the thumbnails flowstate has already saved, so the drive with the RAWs can stay on the shelf. If we pick the same photos with the same edits we get the same key and skip both drawing and writing the JPEG.</p>
@@ -253,12 +258,12 @@
   <figure class="code" data-file="Sources/Flowstate/Wall.swift" data-lines="169-175" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/Wall.swift#L169-L175">Sources/Flowstate/Wall.swift</a> <span>Lines 169 to 175</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="t">ZStack</span> {
-</span><span class="l" style="--in:4">    <span class="t">Color</span>(white: <span class="n">30</span> / <span class="n">255</span>)
-</span><span class="l" style="--in:4">    <span class="k">if</span> <span class="k">let</span> picture { <span class="t">Image</span>(decorative: picture, scale: <span class="n">2</span>).resizable() }
-</span><span class="l" style="--in:4"><mark>    <span class="k">else</span> <span class="k">if</span> <b>record.summary?.photos</b> <b>==</b> <span class="n">0</span> <b>{ <span class="t">Text</span>(<span class="s">"No photos yet"</span>) }</b></mark>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Without a picture of a project that was read, there's nothing to show, as with only rejects.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">else</span> <span class="k">if</span> record.summary <b>==</b> <span class="k">nil</span> <b class="w">{ <b><span class="t">Text</span>(<span class="s">"Preview unavailable"</span>)</b> }</b></mark>
-</span><span class="l"><b>}.frame(width:</b> layout.picture_width, height: layout.picture_height)</span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">Color</span>(white: <span class="n">30</span> / <span class="n">255</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <span class="k">let</span> picture { <span class="t">Image</span>(<wbr>decorative: picture, scale: <span class="n">2</span>)<wbr>.resizable() }
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">else</span> <span class="k">if</span> <b>record.summary?.photos</b> <b>==</b> <span class="n">0</span> <b>{ <span class="t">Text</span>(<span class="s">"No photos yet"</span>) }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Without a picture of a project that was read, there's nothing to show, as with only rejects.</i>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">else</span> <span class="k">if</span> record<wbr>.summary <b>==</b> <span class="k">nil</span> <b class="w">{ <b><span class="t">Text</span>(<span class="s">"Preview unavailable"</span>)</b> }</b></mark>
+</span><span class="l"><b>}.frame(width:</b> layout<wbr>.picture_width, height: layout<wbr>.picture_height)</span></code></pre>
 <figcaption>Three states without a picture, and only two of them have words.</figcaption>
   </figure>
   <p>Reject that photo and we have to delete the JPEG. Otherwise the one photo you rejected would be the only one you saw on the wall.</p>
@@ -276,7 +281,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

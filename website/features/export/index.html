@@ -42,18 +42,18 @@
         <p class="when now"><a href="/blog/0-1-0/">Since 0.1.0</a></p>
         <h1 id="title">Export photos</h1>
       </div>
-      <p>Select photos in Library and press ⇧⌘E. Check the size and name of each file. For your first export, flowstate suggests an <strong>Exports</strong> folder beside the project if it can write there. Click <strong>Change…</strong> to choose another folder. The new folder is created only when you click Export.</p>
+      <p>Select photos in Library and press ⇧⌘E. Check the size and name of each file. For your first export, flowstate suggests an <strong>Exports</strong> folder beside the project if it can write there. Click <strong>Change…</strong> to choose another folder. The new folder is created only when you click <strong>Export</strong>.</p>
     </section>
 
     <figure>
       <picture><source type="image/avif" media="(max-width: 40rem)" srcset="/photos/export-tall.avif"><source type="image/avif" srcset="/photos/export.avif"><img src="/photos/export.jpg" data-card="50% 0% 1" fetchpriority="high" width="2160" height="1350" alt="A sunlit cliff in Export with six photos in the filmstrip, and format, quality, names and folder on the right"></picture>
-      <figcaption>Export in 0.9.0. Photo by the National Park Service.</figcaption>
+      <figcaption>Six photos in Export, with the settings on the right.</figcaption>
     </figure>
 
     <section class="prose" id="check" aria-labelledby="check-title">
       <h2 id="check-title">Check, then press Return</h2>
       <div>
-        <p>Use ← and → to go through the selected photos. Click Remove from export to leave one out. That deselects it in Library too. ⌘Z brings it back while you’re still in Export.</p>
+        <p>Use ← and → to go through the selected photos. Click <strong>Remove from export</strong> to leave one out. That deselects it in Library too. ⌘Z brings it back while you’re still in Export.</p>
         <p>Tab takes you to the settings and Return starts the export. If you leave without exporting, your settings are still there when you come back.</p>
       </div>
     </section>
@@ -62,8 +62,8 @@
       <h2 id="quality-title">Which JPEG quality?</h2>
       <div>
         <p>New exports start at 80%. Try 92% for very fine detail, or 70% if the files have to be small. Settings and presets you saved before 0.9.0 keep their quality.</p>
-        <p>Since 0.9.0, JPEGs keep the full colour resolution at every quality. Before that, macOS halved it below 100%, which softened the edges between strong colours. At 92%, files can be larger than in earlier versions.</p>
-        <p>If there’s a size limit, tick Limit to and enter it in KB. flowstate lowers the quality until the file fits, to 10% at the lowest. It never makes the photo smaller to fit.</p>
+        <p>JPEGs keep the full colour resolution at every quality. Up to 0.8.1, macOS halved it below 100%, which softened the edges between strong colours. At 92%, our 20 test JPEGs took 22% more space in 0.9.0.</p>
+        <p>If there’s a size limit, tick <strong>Limit to</strong> and enter it in KB. flowstate lowers the quality until the file fits, to 10% at the lowest. It never makes the photo smaller to fit.</p>
       </div>
     </section>
 
@@ -71,7 +71,7 @@
       <h2 id="pairs-title">Export a RAW and JPEG pair</h2>
       <div>
         <p>Select both files and choose JPEG. If you edited only the RAW, flowstate uses it. Otherwise it uses the camera JPEG. Turning Colour under Noise Reduction down from 25 to zero counts as an edit on the RAW. A hidden effect doesn’t count.</p>
-        <p>If you edited both, the line below the preview says “JPEG (RAW edits skipped)”. Export and Export Again count the photos this affects. Choose Show in Library in the results to find them. Export each file separately to keep both edits. If the camera or capture times disagree, Export makes two JPEGs. For TIFF it prefers the RAW.</p>
+        <p>If you edited both, the line below the preview says “JPEG (RAW edits skipped)”. Export and Export Again count the photos this affects. Choose <strong>Show in Library</strong> in the results to find them. Export each file separately to keep both edits. If the camera or capture times disagree, Export makes two JPEGs. For TIFF it prefers the RAW.</p>
         <p>If you remove a file, the count and names update.</p>
       </div>
     </section>
@@ -80,12 +80,12 @@
       <h2 id="formats-title">Formats and files</h2>
       <ul>
         <li><strong>TIFF</strong> 16-bit with your edits, in ProPhoto RGB, Display P3 or sRGB.</li>
-        <li><strong>Original RAW and JPEG + RAW</strong> Since 0.11.0, RAW copies carry the time you corrected in <a href="/features/import/#time">Adjust Capture Time…</a> Your originals don’t change. If a copy couldn’t be corrected, Export tells you which one. Location data stays in the copy.</li>
+        <li><strong>Original RAW and JPEG + RAW</strong> RAW copies carry the time you corrected in <a href="/features/import/#time">Adjust Capture Time…</a> Your originals don’t change. If a copy couldn’t be corrected, Export tells you which one. Location data stays in the copy.</li>
         <li><strong>Virtual copies</strong> Export a RAW and its copies together, one after another. New JPEG and TIFF files can share the work of opening the RAW if Colour under Noise Reduction is the same and none has brush strokes.</li>
         <li><strong>Long edge</strong> Set the size in pixels. flowstate doesn’t enlarge smaller photos.</li>
         <li><strong>Names</strong> Keep the original names or add a prefix and a number. The line below the preview shows the source and the name each file will get.</li>
         <li><strong>If a file exists</strong> Export counts existing files before you start. Skip them, add a number or replace them. flowstate asks before it replaces anything. Replace skips a moved or linked original if its contents still match the project. If it can’t identify a RAW, it leaves the file alone.</li>
-        <li><strong>Finishing in Lightroom</strong> 0.10.0 was the last version with Include edits for Lightroom. Export a TIFF instead.</li>
+        <li><strong>Finishing in Lightroom</strong> Export a TIFF. 0.10.0 was the last version that could include edits for Lightroom.</li>
         <li><strong>Private details</strong> JPEGs and TIFFs leave out location, camera details and Develop settings. You choose whether they include credit, copyright and keywords.</li>
       </ul>
     </section>
@@ -93,10 +93,10 @@
     <section class="prose" id="after" aria-labelledby="after-title">
       <h2 id="after-title">After the export</h2>
       <div>
-        <p>You can keep editing while flowstate exports. The line under Export shows how far it is. Click Export to see more or to stop. Each thumbnail shows its result, and an eye marks the photo you’re checking.</p>
+        <p>You can keep editing while flowstate exports. The line under Export shows how far it is. Click <strong>Export</strong> to see more or to stop. Each thumbnail shows its result, and an eye marks the photo you’re checking.</p>
         <p>If a file fails, the report opens unless you’re editing or answering a dialogue. Choose <strong>Show in Library</strong> to see the affected photos. Click <strong>Export incomplete</strong> to return to the report. <strong>Try Again</strong> leaves finished files alone. If you removed a photo and another took its place, flowstate skips the replacement. If you edited either file in a pair since the export failed, flowstate checks again which one to use.</p>
-        <p>Since 0.11.0, Export can save new files while another drive in the project sleeps. If a file with the same name is there already, it may <a href="/features/projects/#drives">wait for that drive</a>. Before Replace overwrites anything, it checks every folder to protect your originals.</p>
-        <p>Under After export, choose Finder or any app. It gets all finished JPEGs or TIFFs together. Check how that app saves, because it may change the files.</p>
+        <p>Export can save new files while another drive in the project sleeps. If a file with the same name is there already, it may <a href="/features/projects/#drives">wait for that drive</a>. Before Replace overwrites anything, it checks every folder to protect your originals.</p>
+        <p>Under <strong>After export</strong>, choose Finder or any app. It gets all finished JPEGs or TIFFs together. Check how that app saves, because it may change the files.</p>
         <p>To repeat an export with other photos, choose File → Export Again or press ⌥⇧⌘E. It uses the same folder, settings and app.</p>
       </div>
     </section>
@@ -105,13 +105,14 @@
       <h2 id="more-title">Read next</h2>
       <ul>
         <li><strong><a href="/features/find-exported-edit/">Find the edit behind an export</a></strong> Start from a JPEG you delivered.</li>
-        <li><strong><a href="/shortcuts/#export">Shortcuts</a></strong> The keys in Import and Export.</li>
+        <li><strong><a href="/shortcuts/#export">All shortcuts</a></strong> The keys in Import and Export.</li>
+        <li><strong><a href="/features/import/">Import a shoot</a></strong> From the card to the first rating.</li>
       </ul>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

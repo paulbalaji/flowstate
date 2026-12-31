@@ -155,7 +155,7 @@
       ],
       "unit": "ms",
       "step": 5,
-      "how": "We dragged Amount, Detail and Smoothness. For each slider we measured 60 steps after the first move. The bars show the longest of the three 95th percentiles, including the redraw."
+      "how": "Under Noise Reduction we dragged Colour and the Detail and Smoothness sliders below it. For each slider we measured 60 steps after the first move. The bars show the slowest of the three. 95% of its steps took this long or less, including the redraw."
     }
   },
   "work": {
@@ -248,7 +248,7 @@
       ]
     },
     {
-      "name": "Colour Noise",
+      "name": "Colour under Noise Reduction",
       "rows": [
         {
           "id": "Q3-fit",
@@ -372,7 +372,7 @@
             2005.798,
             2107.788
           ],
-          "includes": "We adjusted Exposure and Colour Noise and painted a mask during the export."
+          "includes": "We adjusted Exposure and Colour under Noise Reduction and painted a mask during the export."
         },
         {
           "id": "brush",
@@ -557,7 +557,7 @@
         },
         {
           "id": "jpeg",
-          "name": "Golden Valley at Fit",
+          "name": "Golden Valley, edited JPEG at Fit",
           "ms": [
             138.733,
             138.054

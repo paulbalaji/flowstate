@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-29T06:08:00Z">29 December 2026</time>, after <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-29T06:08:00Z">29 December 2026</time>, <a href="/blog/0-9-0/">0.9.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#which-modifierflags">Which modifierFlags?</a></li>
@@ -67,35 +67,35 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/baa244747abd49f07781c5841748e15acef47a0c/Sources/Flowstate/App.swift#L1071-L1076">Sources/Flowstate/App.swift</a> <span>Lines 1071 to 1076</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> macOS counts clicks when they happen. SwiftUI can time out between two queued clicks.</i>
 </span><span class="l">.onTapGesture {
-</span><span class="l" style="--in:4">    <span class="k">let</span> same = lib.current <b>==</b> item.id
-</span><span class="l" style="--in:4"><mark>    lib.select(item, modifiers: <span class="t">NSEvent</span>.modifierFlags)</mark>
-</span><span class="l" style="--in:4">    <span class="k">if</span> same, <b>!lib.develop,</b> lib.current <b>==</b> item.id, <span class="k">let</span> event = <span class="t">NSApp</span>.currentEvent,
-</span><span class="l" style="--in:7">       event.type <b>==</b> .leftMouseUp, event.clickCount <b>==</b> <span class="n">2</span> <b>{ lib.send(.loupe) }</b></span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> same = lib<wbr>.current <b>==</b> item<wbr>.id
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>lib<wbr>.select(<wbr>item, modifiers: <span class="t">NSEvent</span><wbr>.modifierFlags)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> same, <b>!lib.develop,</b> lib<wbr>.current <b>==</b> item<wbr>.id, <span class="k">let</span> event = <span class="t">NSApp</span><wbr>.currentEvent,
+</span><span class="l" style="--in:7"><span class="in">       </span>event<wbr>.type <b>==</b> .leftMouseUp, event<wbr>.clickCount <b>==</b> <span class="n">2</span> <b>{ lib.send(.loupe) }</b></span></code></pre>
 <figcaption>Before. The comment shows we’d been here once: the double-click two lines down already takes its count from the event.</figcaption>
   </figure>
   <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="1071-1076" data-commit="efdc6be14ac55a4d538e9e41875fb7f28300d02e">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/efdc6be14ac55a4d538e9e41875fb7f28300d02e/Sources/Flowstate/App.swift#L1071-L1076">Sources/Flowstate/App.swift</a> <span>Lines 1071 to 1076</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> By the time SwiftUI handles a queued click, Command or Shift may have changed.</i>
 </span><span class="l">.onTapGesture {
-</span><span class="l" style="--in:4">    <span class="k">let</span> same = lib.current <b>==</b> item.id, event = <span class="t">NSApp</span>.currentEvent
-</span><span class="l" style="--in:4"><mark>    lib.select(item, modifiers: <b>event?.modifierFlags</b> <b>??</b> [])</mark>
-</span><span class="l" style="--in:4">    <span class="k">if</span> same, <b>!lib.develop,</b> lib.current <b>==</b> item.id, <span class="k">let</span> event,
-</span><span class="l" style="--in:7">       event.type <b>==</b> .leftMouseUp, event.clickCount <b>==</b> <span class="n">2</span> <b>{ lib.send(.loupe) }</b></span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> same = lib<wbr>.current <b>==</b> item<wbr>.id, event = <span class="t">NSApp</span><wbr>.currentEvent
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>lib<wbr>.select(<wbr>item, modifiers: <b>event?.modifierFlags</b> <b>??</b> [])</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> same, <b>!lib.develop,</b> lib<wbr>.current <b>==</b> item<wbr>.id, <span class="k">let</span> event,
+</span><span class="l" style="--in:7"><span class="in">       </span>event<wbr>.type <b>==</b> .leftMouseUp, event<wbr>.clickCount <b>==</b> <span class="n">2</span> <b>{ lib.send(.loupe) }</b></span></code></pre>
 <figcaption>After.</figcaption>
   </figure>
   <p>AppKit has two properties with the same name. The one on an event, <code>event.modifierFlags</code>, is a value stored in that event when it was made. The one on the class, <code>NSEvent.modifierFlags</code>, is what <a href="https://developer.apple.com/documentation/appkit/nsevent/modifierflags-swift.type.property">Apple’s documentation</a> calls “the currently pressed modifier keys”, read “at the moment, independent of which events have been delivered via the event stream”. That last clause is the whole problem. Events wait in a queue while the main thread is busy, and the class property doesn’t wait with them.</p>
   <p>We’d already learnt this with double-clicks. SwiftUI could time out between two queued clicks, so we’d switched to the event’s <code>clickCount</code>. One line above it we were still reading the keyboard live.</p>
   <figure class="diagram">
-    <svg data-card viewBox="0 0 340 170" role="img" aria-label="Command is held during the click and released before the app handles it. The click’s own flags say Command, the live keyboard says none">
+    <svg data-card height="170" role="img" aria-label="Command is held during the click and released before the app handles it. The click’s own flags say Command, the live keyboard says none">
       <text class="dim" x="0" y="12">⌘ held</text>
-      <rect class="fill" x="20" y="22" width="150" height="16"/>
-      <path class="wire" d="M0 60H340"/>
-      <path class="wire" d="M110 46V74"/>
-      <text class="head" x="110" y="92" text-anchor="middle">click</text>
-      <text x="110" y="112" text-anchor="middle">event says ⌘</text>
-      <path class="wire on" d="M270 46V74"/>
-      <text class="head" x="270" y="92" text-anchor="middle">tap handled</text>
-      <text x="270" y="112" text-anchor="middle">keyboard says none</text>
+      <rect class="fill" x="5.882%" y="22" width="44.118%" height="16"/>
+      <line class="wire" x1="0" y1="60" x2="100%" y2="60"/>
+      <line class="wire" x1="32.353%" y1="46" x2="32.353%" y2="74"/>
+      <text class="head" x="32.353%" y="92" text-anchor="middle">click</text>
+      <text x="32.353%" y="112" text-anchor="middle">event says ⌘</text>
+      <line class="wire on" x1="79.412%" y1="46" x2="79.412%" y2="74"/>
+      <text class="head" x="79.412%" y="92" text-anchor="middle">tap handled</text>
+      <text x="79.412%" y="112" text-anchor="middle">keyboard says none</text>
       <text class="dim" x="0" y="144">Not to scale. We forced this order in a test,</text>
       <text class="dim" x="0" y="162">we never measured the gap.</text>
     </svg>
@@ -109,7 +109,7 @@
 <pre><code><span class="l">DOWN <b>#225</b> <b>(326.5, 712.0)</b> PlatformGroupContainer <b>AX=0.jpg</b> · 1 of 5 stars <b class="w"><b>frame=(230.0,</b> 631.0, 193.0, 162.0)</b>
 </span><span class="l">LAYOUT <b>#225</b> <b>(326.5, 712.0)</b> PlatformGroupContainer <b>AX=0.jpg</b> · 1 of 5 stars <b class="w"><b>frame=(230.0,</b> 631.0, 193.0, 162.0)</b>
 </span><span class="l">UP <b>#225</b> <b>(326.5, 712.0)</b> PlatformGroupContainer <b>AX=0.jpg</b> · 1 of 5 stars <b class="w"><b>frame=(230.0,</b> 631.0, 193.0, 162.0)</b>
-</span><span class="l"><mark>TAP 0.jpg <b>event=2</b> <b>flags=0</b> <b>live=0</b></mark>
+</span><span class="l"><mark>TAP 0<wbr>.jpg <b>event=2</b> <b>flags=0</b> <b>live=0</b></mark>
 </span><span class="l">AFTER 0.jpg selected=1</span></code></pre>
 <figcaption>One of the 1,100 clicks in the trace, on a generated test photo. <code>flags</code> is the event’s, <code>live</code> is the keyboard’s.</figcaption>
   </figure>
@@ -130,8 +130,7 @@
       #late legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding: 0; color: var(--bright); font-weight: 600 }
       #late label { display: block; margin-top: var(--half) }
       #late label span { color: var(--bright); font-variant-numeric: tabular-nums }
-      #late input[type=range] { display: block; width: 100%; margin: 0 }
-      #late dl { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); min-height: 6rem; align-content: start }
+      #late dl { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); align-content: start }
       #late dt { color: var(--bright) }
       #late dd { margin: 0 }
       #late dd.bad { color: var(--red) }
@@ -148,14 +147,14 @@
       </fieldset>
       <dl role="status">
         <dt>The click’s own flags</dt><dd data-out="event"></dd>
-        <dt>The live keyboard</dt><dd data-out="live"></dd>
+        <dt>The live keyboard</dt><dd data-longest="no modifier, 1 photo selected" data-out="live"></dd>
       </dl>
     </div>
     <table>
       <thead><tr><th>⌘ released</th><th>Tap handled</th><th>Click’s flags</th><th>Live keyboard</th></tr></thead>
       <tbody>
-        <tr><td>80 ms after the click</td><td>at once</td><td>⌘, 2 selected</td><td>⌘, 2 selected</td></tr>
-        <tr><td>80 ms after the click</td><td>150 ms after</td><td>⌘, 2 selected</td><td>none, 1 selected</td></tr>
+        <tr><td>80&nbsp;ms after the click</td><td>at once</td><td>⌘, 2 selected</td><td>⌘, 2 selected</td></tr>
+        <tr><td>80&nbsp;ms after the click</td><td>150&nbsp;ms after</td><td>⌘, 2 selected</td><td>none, 1 selected</td></tr>
       </tbody>
     </table>
     <figcaption>The two reads from the code above, in JavaScript. The milliseconds are made up for you to move. We didn’t measure the delay. If the two times match here, we count the release first.</figcaption>
@@ -187,18 +186,18 @@
   <figure class="code" data-file="Scripts/host.sh" data-lines="6-15" data-commit="09c790fec32b8553ea4ed87d469255987e8d1759">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/09c790fec32b8553ea4ed87d469255987e8d1759/Scripts/host.sh#L6-L15">Scripts/host.sh</a> <span>Lines 6 to 15</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">if</span> [[ <b>$action</b> <b>==</b> library <b>&amp;&amp;</b> <b>$3</b> <b>==</b> FlowstateMac ]]; <span class="k">then</span>
-</span><span class="l" style="--in:4">    <i># Only the crop cursor follows the live keyboard. A queued click carries its own modifiers.</i>
-</span><span class="l" style="--in:4">    awk <span class="s">'</span>
-</span><span class="l" style="--in:8"><span class="s">        FILENAME </span><b><span class="s">==</span></b><span class="s"> "Sources/Flowstate/CropCanvas.swift" { </span><b><span class="s">sub(/func</span></b><span class="s"> </span><b><span class="s">updateCursor\(command:</span></b><span class="s"> Bool = NSEvent\.modifierFlags/, "") }</span>
-</span><span class="l" style="--in:8"><mark><b><span class="s">        /</span></b><span class="s">NSEvent[[:space:]]*\.[[:space:]]*modifierFlags/ {</span></mark>
-</span><span class="l" style="--in:12"><span class="s">            print FILENAME ":" FNR ": use the </span><b><span class="s">event’s</span></b><span class="s"> modifierFlags for this action"</span>
-</span><span class="l" style="--in:12"><span class="s">            exit 1</span>
-</span><span class="l" style="--in:8"><span class="s">        }</span>
-</span><span class="l" style="--in:4"><span class="s">    '</span> <b>Sources/Flowstate/*.swift</b> <b>&gt;&amp;<span class="n">2</span></b>
+</span><span class="l" style="--in:4"><span class="in">    </span><i># Only the crop cursor follows the live keyboard. A queued click carries its own modifiers.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span>awk <span class="s">'</span>
+</span><span class="l" style="--in:8"><span class="in"><span class="s">        </span></span><span class="s">FILENAME </span><b><span class="s">==</span></b><span class="s"> "Sources/<wbr>Flowstate/<wbr>CropCanvas<wbr>.swift" { </span><b><span class="s">sub(/func</span></b><span class="s"> </span><b><span class="s">updateCursor\(command:</span></b><span class="s"> Bool = NSEvent\.modifierFlags/, "") }</span>
+</span><span class="l" style="--in:8"><mark><b><span class="in"><span class="s">        </span></span><span class="s">/</span></b><span class="s"><wbr>NSEvent[[<wbr>:<wbr>space:]]*\.[[<wbr>:<wbr>space:]]*modifierFlags/ {</span></mark>
+</span><span class="l" style="--in:12"><span class="in"><span class="s">            </span></span><span class="s">print FILENAME ":" FNR ": use the </span><b><span class="s">event’s</span></b><span class="s"> modifierFlags for this action"</span>
+</span><span class="l" style="--in:12"><span class="in"><span class="s">            </span></span><span class="s">exit 1</span>
+</span><span class="l" style="--in:8"><span class="in"><span class="s">        </span></span><span class="s">}</span>
+</span><span class="l" style="--in:4"><span class="in"><span class="s">    </span></span><span class="s">'</span> <b>Sources/Flowstate/*.swift</b> <b>&gt;&amp;<span class="n">2</span></b>
 </span><span class="l"><span class="k">fi</span></span></code></pre>
 <figcaption>Ten lines in the script that builds the app. It runs before the compiler does.</figcaption>
   </figure>
-  <p>The wrong spelling is shorter and works while the keys stay the same. A click test covers the places we already know about. To catch the next one we added ten lines of awk to stop the build. There’s one deliberate exception. The crop cursor follows the keyboard between events, so it needs the live state.</p>
+  <p><code>NSEvent.modifierFlags</code> is shorter to type and works while the keys stay the same. A click test covers the places we already know about. To catch the next one we added ten lines of awk to stop the build. There’s one deliberate exception. The crop cursor follows the keyboard between events, so it needs the live state.</p>
 
   <h2 id="when-does-a-click-end">When does a click end?</h2>
   <p>After the change the Export check passed 40 of 40 runs under the same load, and a new one ⌘-clicks in Grid, clicks plainly, and Shift-clicks in the filmstrip, with the modifier set on the event and not on the keyboard.</p>
@@ -213,7 +212,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-27T10:31:00Z">27 December 2026</time>, before <a href="/blog/0-4-0/">0.4.0</a></span></p>
+        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-27T10:31:00Z">27 December 2026</time>, <a href="/blog/0-4-0/">0.4.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#could-we-get-the-same-odd-file-again">Could we get the same odd file again?</a></li>
@@ -85,7 +85,7 @@
     <figcaption><span class="play">Drag the line, or use the arrow keys.</span> Every pixel that differs is drawn as a square 9 pixels wide before we shrink the picture, or you wouldn’t find one. The marks follow nothing in the photo that we can name. <cite>Photo: <a href="https://raw.pixls.us/">raw.pixls.us</a> no. 983, CC0</cite></figcaption>
   </figure>
   <p>How many numbers had to change in the file to move that many pixels? The decoder spreads colour across neighbours. We had to look a step earlier.</p>
-  <p>A JPEG stores blocks of 8 × 8 numbers called DCT coefficients, each divided by a step size and rounded. In this file colour is at half resolution. For each square of 16 × 16 pixels we have four blocks of brightness and one each of the two colour channels, Cb and Cr.</p>
+  <p>A JPEG stores blocks of 8&nbsp;×&nbsp;8 numbers called DCT coefficients, each divided by a step size and rounded. In this file colour is at half resolution. For each square of 16&nbsp;×&nbsp;16 pixels we have four blocks of brightness and one each of the two colour channels, Cb and Cr.</p>
   <p>ImageIO put a restart marker between rows of 420 squares. That let us compare the 280 rows as bytes.</p>
   <p>We could skip 259 rows. They were identical. In the other 21 we read back the coefficients. We found 22 blocks that differed, 16 in Cr and 6 in Cb. In all, 31 numbers had moved by one step each. None in brightness.</p>
   <figure class="table">
@@ -110,18 +110,18 @@
   <p>We do know who’d spot it. A test that compares an export byte for byte with a known file would fail on that one JPEG.</p>
 
   <h2 id="what-if-we-give-it-exactly-the-same-pixels-2-000-times">What if we give it exactly the same pixels 2,000 times?</h2>
-  <p>Was it the RAW decoder? Our shaders? How we split the work between cores? We saved a finished picture, 6,720 × 4,480 at 16 bits. That left Core Image to convert it to 8-bit sRGB and ImageIO to write the JPEG.</p>
+  <p>Was it the RAW decoder? Our shaders? How we split the work between cores? We saved a finished picture, 6,720&nbsp;×&nbsp;4,480 at 16 bits. That left Core Image to convert it to 8-bit sRGB and ImageIO to write the JPEG.</p>
   <figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="671-682" data-commit="ad49fe043d1087bd3311c5f0c7e41ee46dbc40c6">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/ad49fe043d1087bd3311c5f0c7e41ee46dbc40c6/Sources/Grain/Engine.swift#L671-L682">Sources/Grain/Engine.swift</a> <span>Lines 671 to 682</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">extension</span> <span class="t">CIContext</span> {
-</span><span class="l" style="--in:4">    <span class="k">func</span> <span class="f">convert</span>(_ picture: <span class="t">CGImage</span>, format: <span class="t">CIFormat</span>, space: <span class="t">CGColorSpace</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">CGImage</span> {
-</span><span class="l" style="--in:8">        …
-</span><span class="l" style="--in:8">        <span class="k">let</span> image = <span class="t">CIImage</span>(cgImage: picture)
-</span><span class="l" style="--in:8"><mark>        <span class="k">guard</span> <span class="k">let</span> result = createCGImage(image, from: image.extent, format: format, colorSpace: space) <span class="k">else</span> {</mark>
-</span><span class="l" style="--in:12">            <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Could not create the image."</span>)
-</span><span class="l" style="--in:8">        }
-</span><span class="l" style="--in:8">        <span class="k">return</span> result
-</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">func</span> <span class="f">convert</span>(<wbr>_ picture: <span class="t">CGImage</span>, format: <span class="t">CIFormat</span>, space: <span class="t">CGColorSpace</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">CGImage</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span>…
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> image = <span class="t">CIImage</span>(<wbr>cgImage: picture)
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> result = createCGImage(<wbr>image, from: image<wbr>.extent, format: format, colorSpace: space) <span class="k">else</span> {</mark>
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"Could not create the image."</span>)
+</span><span class="l" style="--in:8"><span class="in">        </span>}
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">return</span> result
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>The conversion going into 0.4.0. The marked call has a longer form with one more argument, <code>deferred</code>.</figcaption>
   </figure>
@@ -143,23 +143,23 @@
   <h2 id="why-didnt-we-ship-the-fix">Why didn’t we ship the fix?</h2>
   <p>It’s one extra argument, <code>deferred: false</code>. We were willing to spend 5% more time on it.</p>
   <figure class="bars" data-unit="s" data-change="no">
-      <!-- drawn --><div class="times" style="--version: 7.75rem; --label: 5rem" aria-hidden="true">
+      <!-- drawn --><div class="times wordy" style="--version: 7.75rem; --label: 5rem" aria-hidden="true">
         <div>
           <p>200 JPEGs</p>
-          <div><span>Short call</span><svg class="old" width="85.389%"><rect width="100%" height="100%"/></svg><span>61.145 s</span></div>
-          <div><span>Rendered first</span><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>71.608 s</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="69.825%" x2="69.825%" y2="100%"/><text x="69.825%" y="100%" dy="1.4em">50 s</text></svg>
+          <div><span>Short call</span><svg class="new" width="85.389%"><rect width="100%" height="100%"/></svg><span>61.145 s</span></div>
+          <div><span>Rendered first</span><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>71.608 s</span></div>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="27.930%" x2="27.930%" y2="100%"/><text x="27.930%" y="100%" dy="1.4em">20</text><line x1="55.860%" x2="55.860%" y2="100%"/><text x="55.860%" y="100%" dy="1.4em">40</text><line x1="83.790%" x2="83.790%" y2="100%"/><text x="83.790%" y="100%" dy="1.4em">60 s</text></svg>
         </div>
       </div><!-- /drawn -->
     <table>
-      <thead><tr><td></td><th>Short call</th><th>Rendered first</th></tr></thead>
+      <thead><tr><td></td><th class="on">Short call</th><th>Rendered first</th></tr></thead>
       <tbody>
         <tr><th>200 JPEGs</th><td>61.145</td><td>71.608</td></tr>
       </tbody>
     </table>
     <figcaption>Shorter is better. M5 Pro, full-size JPEGs at quality 92. We timed export through the checked writes for 20 photos from seven cameras ten times over, two at once. A fresh process for each run, the two builds in alternating order.</figcaption>
   </figure>
-  <p>It took 17.1% longer for the batch. For one 60 MP Leica Q3 RAW the median of five runs went from 1.037 to 1.274 s, up 23%. On one photo from each camera the files grew by 2.1 to 12.7% with the same tables at the same quality setting. That was more than we wanted to pay on every export for a difference we’d seen three times in 2,000. We left it out.</p>
+  <p>It took 17.1% longer for the batch. For one 60&nbsp;MP Leica Q3 RAW the median of five runs went from 1.037 to 1.274&nbsp;s, up 23%. On one photo from each camera the files grew by 2.1 to 12.7% with the same tables at the same quality setting. That was more than we wanted to pay on every export for a difference we’d seen three times in 2,000. We left it out.</p>
 
   <aside>
     <p><strong>Since then</strong> 0.9.0 took a different way. Below quality 100 it copies the pixels out of the image once and <a href="https://github.com/paulbalaji/flowstate/commit/9d41433aa9c8181e137018423e7c8f3e364473b3">writes the JPEG with its own encoder</a>, using ImageIO for a one-pixel sample to get the metadata. On 31 December we exported the same photo again at quality 90, in a fresh process each time. We ran it 1,206 times with 0.4.0 and 1,200 times with 0.15.0. 0.4.0 gave 1,205 usual files and one odd one, byte for byte the two files from four days before. The same 1,296 pixels differed. 0.15.0 gave one file 1,200 times. That alone proves little, since at a constant, independent chance of one in 1,206 you’d see none in 37 of 100 such runs. Quality 100 still goes through ImageIO with the short call, and we haven’t repeated the test there.</p>
@@ -175,7 +175,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

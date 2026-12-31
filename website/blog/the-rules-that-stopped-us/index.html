@@ -17,7 +17,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The rules that stopped us were there to protect something, How it’s made. Five limits that held up good work, who made each one up, and four questions to put to any rule. A ruler running off both edges, with one of its marks thick and red: the rule that stopped the work">
+  <meta property="og:image:alt" content="The rules that stopped us were there to protect something, How it’s made. Five limits that held up good work, who made each one up, and four questions to put to any rule. An arrow stopped by a low red fence. Behind the fence stands a seedling">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="Five limits that held up good work, who made each one up, and four questions to put to any rule.">
   <meta name="theme-color" content="#0e0e0e">
@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#made">How it’s made</a> <span><time datetime="2026-12-31T12:40:00Z">31 December 2026</time>, after <a href="/blog/0-15-0/">0.15.0</a></span></p>
+        <p class="when"><a href="/blog/#made">How it’s made</a> <span><time datetime="2026-12-31T12:40:00Z">31 December 2026</time>, <a href="/blog/0-15-0/">0.15.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#would-the-app-we-already-have-pass">Would the app we already have pass?</a></li>
@@ -59,7 +59,7 @@
         <p class="line">Five limits that held up good work, who made each one up, and four questions to put to any rule.</p>
       </div>
       <!-- story -->
-<p>We got the graphics chip’s memory down from 1,607 to 955 MB on an export change. We held the change. Why? Drag a slider meanwhile and the app’s peak went from 904 to 922 MB. A round later we decided that was too strict and lifted the hold.</p>
+<p>We got the graphics chip’s memory down from 1,607 to 955&nbsp;MB on an export change. We held the change. Why? Drag a slider meanwhile and the app’s peak went from 904 to 922&nbsp;MB. A round later we decided that was too strict and lifted the hold.</p>
 
 <p>I build flowstate with AI agents. Claude Code coordinates the work, writes the briefs, merges and releases. Codex agents build most of the engine. A reviewer gets the commit without the story of how we got there. Most of the rules that cost us time were Claude’s, there to protect something. Some came from me. An agent drafts these posts from the logs, another checks them and I fill in what only I can know.</p>
 
@@ -68,7 +68,7 @@
     <table>
       <thead><tr><th>Rule</th><th>Who made it up</th></tr></thead>
       <tbody>
-        <tr><td>At most 5% more memory, later 1,200 MB a photo</td><td>The coordinating agent</td></tr>
+        <tr><td>At most 5% more memory, later 1,200&nbsp;MB a photo</td><td>The coordinating agent</td></tr>
         <tr><td>Take brightness from the camera’s own picture</td><td>The coordinating agent</td></tr>
         <tr><td>Pictures stay byte for byte the same</td><td>The coordinating agent</td></tr>
         <tr><td>Stop when another window is in front</td><td>Me, as a request. The agent wrote the rule</td></tr>
@@ -92,7 +92,7 @@
     <table>
       <thead><tr><th>Rule</th><th>What it says now</th></tr></thead>
       <tbody>
-        <tr><td>Memory</td><td>A limit for the whole app, from 2.5 GB on an 8 GB Mac to 12 GB from 36 GB. A rise at the 8 GB limits is logged and holds nothing up</td></tr>
+        <tr><td>Memory</td><td>A limit for the whole app, from 2.5&nbsp;GB on an 8&nbsp;GB Mac to 12&nbsp;GB from 36&nbsp;GB. A rise at the 8&nbsp;GB limits is logged and holds nothing up</td></tr>
         <tr><td>The camera’s picture</td><td>Evidence for colour and framing, not a target for brightness</td></tr>
         <tr><td>Byte for byte</td><td>Identical, not visible or visible: three answers</td></tr>
         <tr><td>Another window</td><td>No input but your own for five minutes means nobody’s there</td></tr>
@@ -105,15 +105,15 @@
 
 <h2 id="would-the-app-we-already-have-pass">Would the app we already have pass?</h2>
 
-<p>The first memory rule was “at most 5% more”. The second was 1,200 MB for one 60 MP photo. <a href="/blog/one-question-at-0904/">The app we already had took 2,607 MB above idle to write one TIFF</a>. We hadn’t checked that limit against what we had. Claude put both down as its own mistakes. By its count that second limit was the fourth number it had picked that stopped good work. For that engine it became “at most 10% above today’s peak for the same job”.</p>
+<p>The first memory rule was “at most 5% more”. The second was 1,200&nbsp;MB for one 60&nbsp;MP photo. <a href="/blog/one-question-at-0904/">The app we already had took 2,607&nbsp;MB above idle to write one TIFF</a>. We hadn’t checked that limit against what we had. Claude put both down as its own mistakes. By its count that second limit was the fourth number it had picked that stopped good work. For that engine it became “at most 10% above today’s peak for the same job”.</p>
 
-<p>On 29 December we had a faster RAW export that used less memory on its own. It passed its checks. Why hadn’t we merged it? Zoom a 60 MP photo to 100% during export with the 8 GB limits and we peaked at 2,834 MB. In 0.10.0 it was 2,496. Claude’s rule that day was that nothing could use more memory than the last release in any case. I said to log the regression and look into it, not to hold the change for it. It went in that minute. Five hours later another change took the same case from 2.79 to 2.06 GB.</p>
+<p>On 29 December we had a faster RAW export that used less memory on its own. It passed its checks. Why hadn’t we merged it? Zoom a 60&nbsp;MP photo to 100% during export with the 8&nbsp;GB limits and we peaked at 2,834&nbsp;MB. In 0.10.0 it was 2,496. Claude’s rule that day was that nothing could use more memory than the last release in any case. I said to log the regression and look into it, not to hold the change for it. It went in that minute. Five hours later another change took the same case from 2.79 to 2.06&nbsp;GB.</p>
 
-<p>Does flowstate have to run well on an 8 GB Mac? It just needs to run. I imagine most people aren’t going to handicap themselves with 8 GB.</p>
+<p>Does flowstate have to run well on an 8&nbsp;GB Mac? It just needs to run. I imagine most people aren’t going to handicap themselves with 8&nbsp;GB.</p>
 
-<p>On the 31st, with the slider at 904 to 922 MB, Claude lifted the hold itself and cited what I’d said on the 29th.</p>
+<p>On the 31st, with the slider at 904 to 922&nbsp;MB, Claude lifted the hold itself and cited what I’d said on the 29th.</p>
 
-<p>Where did we run all this? On an M5 Pro with 48 GB. We set the limits for 8 and 16 GB. We didn’t have an 8 GB Mac in these tests.</p>
+<p>Where did we run all this? On an M5 Pro with 48&nbsp;GB. We set the limits for 8 and 16&nbsp;GB. We didn’t have an 8&nbsp;GB Mac in these tests.</p>
 
 <h2 id="can-we-improve-the-score-without-improving-the-app">Can we improve the score without improving the app?</h2>
 
@@ -133,7 +133,7 @@
 
 <p>Now we check for input other than the agent’s own. After five minutes without any, the test app can come forward.</p>
 
-<p>One of mine let too much through. “A difference you can’t see is fine” leaves one question. Who’s looking? On the 31st an agent found a grid, measured it, called it invisible and put the picture in three comparisons. Claude opened the sheet at 600% and saw a 2 px grid, 16.9 times as strong as its surroundings. We had to throw out all three comparisons.</p>
+<p>One of mine let too much through. “A difference you can’t see is fine” leaves one question. Who’s looking? On the 31st an agent found a grid, measured it, called it invisible and put the picture in three comparisons. Claude opened the sheet at 600% and saw a 2&nbsp;px grid, 16.9 times as strong as its surroundings. We had to throw out all three comparisons.</p>
       <!-- /story -->
       </article>
     </div>
@@ -145,7 +145,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

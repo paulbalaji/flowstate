@@ -17,7 +17,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="2,442 edges from one shade of grey, Testing. We tried a rule for blown highlights again. Every new edge on the plate was grey 254 beside 255. Grey 254 beside grey 255, and the edge between them marked">
+  <meta property="og:image:alt" content="2,442 edges from one shade of grey, Testing. We tried a rule for blown highlights again. Every new edge on the plate was grey 254 beside 255. 2,442 edges on a plate of two greys that are one shade apart">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="We tried a rule for blown highlights again. Every new edge on the plate was grey 254 beside 255.">
   <meta name="theme-color" content="#0e0e0e">
@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-26T21:50:00Z">26 December 2026</time>, before <a href="/blog/0-1-0/">0.1.0</a></span></p>
+        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-26T21:50:00Z">26 December 2026</time>, <a href="/blog/0-1-0/">0.1.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#why-wasnt-the-plate-white">Why wasn’t the plate white?</a></li>
@@ -60,11 +60,11 @@
       </div>
       <!-- story -->
 <p>We tried to make a white plate white and added 2,442 edges to the photo. Can you see any of them? Every one is grey 254 next to grey 255.</p>
-<p>We dropped the rule before 0.1.0, partly because it added edges where there hadn’t been any. The build is gone. On 31 December we put the rule back together from the notes of 24 December and tried it in the 0.15.0 engine on 12 public-domain photos. That’s where the 2,442 comes from.</p>
+<p>We dropped the rule before 0.1.0, partly because it added edges where there hadn’t been any. The build is gone. We put the rule back together on 31 December from the notes of 24 December and tried it in the 0.15.0 engine on 12 public-domain photos. That’s where the 2,442 comes from.</p>
 <figure class="compare pixels" style="--across: 90">
   <div><p>Without the rule</p><img src="/blog/edges-too-small-to-see/before.png" width="720" height="480" alt="A patch of almost white pixels with no visible structure"></div>
   <div><p>With the rule</p><img src="/blog/edges-too-small-to-see/rule.png" width="720" height="480" alt="The same patch, which looks the same"></div>
-  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> 90 by 60 pixels of a plate of rice, enlarged, in Monochrome, built again for this post. There are 243 new edges inside this crop, counting pairs across and down. 3,881 of its 5,400 pixels differ, each by one level. <cite>Photo: ddddavid-he, CC0</cite></figcaption>
+  <figcaption><span class="play">Drag the line, or use the arrow keys.</span> 90 by 60 pixels of a plate of rice, enlarged, in Monochrome, built again for this post. There are 243 new edges inside this crop, counting pairs across and down. 3,881 of its 5,400 pixels differ, each by one level. <cite>Photo: <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he</a>, CC0</cite></figcaption>
 </figure>
 <h2 id="why-wasnt-the-plate-white">Why wasn’t the plate white?</h2>
 <p>We still don’t know. Once all three channels hit the limit of the 16-bit image, those values can’t tell us how much brighter the plate was. We wanted white there. In Monochrome we got 99.39% on this photo. We haven’t traced the missing 0.61%.</p>
@@ -76,15 +76,15 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d09e0cbfd81e96c74d2e4224f8684701a2614aca/Scripts/reference_score.py#L77-L87">Scripts/reference_score.py</a> <span>Lines 77 to 87</span></p><!-- /drawn -->
 <pre><code><span class="l">a, b = <b>(prophoto.y(rgb[y:y+129])</b> for rgb in <b>(candidate, reference))</b>
 </span><span class="l">for src, ref in <b class="w"><b>((a.T, b.T),</b> <b>(a[:128], b[:128])):</b></b>
-</span><span class="l" style="--in:4">    left, right = <b>ref[:, :-1],</b> <b>ref[:, 1:]</b>
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    actual = np.diff(src, <b>axis=1).ravel()</b>
-</span><span class="l" style="--in:4">    expected = <b>(right - left).ravel()</b>
-</span><span class="l" style="--in:4">    strong = np.abs(expected) &gt; .001
-</span><span class="l" style="--in:4"><mark>    flat = np.abs(expected) &lt; .00025</mark>
-</span><span class="l" style="--in:4">    missed = strong &amp; <b>(np.abs(actual) &lt; .00025)</b>
-</span><span class="l" style="--in:4">    reversed_edge = strong &amp; <b>(np.abs(actual) &gt; .001)</b> &amp; <b>(actual * expected &lt; 0)</b>
-</span><span class="l" style="--in:4"><mark>    spurious = flat &amp; <b>(np.abs(actual) &gt; .001)</b></mark></span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span>left, right = <b>ref[:, :-1],</b> <b>ref[:, 1:]</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span>actual = np<wbr>.diff(<wbr>src, <b>axis=1).ravel()</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>expected = <b>(right - left).ravel()</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>strong = np<wbr>.abs(<wbr>expected) &gt; .001
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>flat = np<wbr>.abs(<wbr>expected) &lt; .00025</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>missed = strong &amp; <b>(np.abs(actual) &lt; .00025)</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>reversed_edge = strong &amp; <b>(np.abs(actual) &gt; .001)</b> &amp; <b>(actual * expected &lt; 0)</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>spurious = flat &amp; <b>(np.abs(actual) &gt; .001)</b></mark></span></code></pre>
 <figcaption>The two marked lines are the false edge: two neighbours that differ by less than 0.00025 in the reference and by more than 0.001 in ours. Both numbers are in linear brightness, where 1 is white.</figcaption>
 </figure>
 <p>Take two neighbours at 0.9939. One passes the 7 by 7 test and goes to 1. The other stays at 0.9939. Before we applied the rule the difference was zero, well under the script’s first cut-off of 0.00025. Now the difference is 0.0061, about six times the 0.001 cut-off for a new edge. We’ve drawn a line round the bit we turned white.</p>
@@ -100,17 +100,15 @@
 <figure class="own" id="cut">
   <style>
     #cut label { display: block }
-    #cut input { width: 100%; min-height: 2.75rem; margin: 0 }
     #cut svg { display: block; width: 100%; height: auto }
     #cut svg line { stroke: var(--line); stroke-width: 1 }
     #cut svg path { stroke: var(--red); stroke-width: 2; fill: none }
-    #cut svg text { fill: var(--text); font-size: 11px }
     #cut svg text.cut { fill: var(--bright) }
     #cut [role=status] { margin: .5rem 0 0 }
   </style>
   <label>Cut-off for a new edge, in linear brightness <input type="range" min="0" max="12" step="1" value="4"></label>
   <svg viewBox="0 0 320 110" role="img" aria-label="A scale of step sizes from 0.00025 to 0.016 with the cut-off, one level at grey 50, the rule’s step and one level at white marked on it"><line x1="1" y1="34" x2="299" y2="34"/><line x1="112.4" y1="34" x2="112.4" y2="49"/><text x="112.4" y="62" text-anchor="middle">one level at grey 50</text><line x1="229.9" y1="34" x2="229.9" y2="69"/><text x="225.9" y="76" text-anchor="end">the rule’s step</text><line x1="257.0" y1="34" x2="257.0" y2="89"/><text x="253.0" y="96" text-anchor="end">one level at white</text><path d="M100.3 10V44"/><text class="cut" x="100.3" y="8" text-anchor="middle">cut-off</text></svg>
-  <p role="status">Cut-off 0.001: that is 0.11 levels at white and 0.85 levels at grey 50. New edges counted on the plate: 2,442.</p>
+  <p data-longest="Cut-off 0.00025: that is 0.03 levels at white and 0.21 levels at grey 50. New edges counted on the plate: 2,442." role="status">Cut-off 0.001: that is 0.11 levels at white and 0.85 levels at grey 50. New edges counted on the plate: 2,442.</p>
   <figcaption><span class="play">Move the cut-off.</span> The cut-off doubles every two steps, from 0.00025 at the left to 0.016 at the right. The count comes from the measured photo, where we raised the pixels by 0.0061 to four places. Their neighbours were less than 0.00025 away to begin with. The size of a level is the sRGB curve. The page starts at 0.001, the cut-off in the script.</figcaption>
   <script>
     {
@@ -151,7 +149,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

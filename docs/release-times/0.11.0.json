@@ -265,27 +265,7 @@
       }
     }
   },
-  "charts": {
-    "level": {
-      "rows": [
-        "copy",
-        "zoom",
-        "jpggrid",
-        "heicgrid",
-        "add92",
-        "arrows",
-        "copies",
-        "grid",
-        "fit60",
-        "first",
-        "fit24",
-        "jpeg"
-      ],
-      "unit": "ms",
-      "step": 10000,
-      "how": "Elapsed time in milliseconds. Median of three runs on an M5 Pro with 48 GB."
-    }
-  },
+  "charts": {},
   "work": {
     "rows": [
       {
@@ -300,7 +280,7 @@
       {
         "id": "zoom",
         "name": "Edit at 100% during a 20-photo export",
-        "includes": "We adjusted Exposure and Colour noise reduction and painted a mask during the export.",
+        "includes": "We adjusted Exposure and Colour under Noise Reduction and painted a mask during the export.",
         "memory": [
           2540.375,
           2001.784
@@ -310,12 +290,12 @@
     "cpu": {
       "unit": "ms",
       "step": 500,
-      "how": "Time added across processor cores. Median of three runs on an M5 Pro with 48 GB."
+      "how": "Time added across processor cores. The middle of three runs."
     },
     "memory": {
       "unit": "MB",
       "step": 1000,
-      "how": "Highest memory footprint of the whole app, including setup, over three runs on an M5 Pro with 48 GB."
+      "how": "Highest memory footprint of the whole app, including setup, over three runs."
     }
   },
   "table": [
@@ -333,14 +313,14 @@
         },
         {
           "id": "colourNoise",
-          "name": "Drag Colour noise reduction, slowest steps, 60 MP",
+          "name": "Drag Colour under Noise Reduction, slowest steps, 60 MP",
           "ms": [
             15.769,
             21.594
           ],
           "statistic": "p95",
           "includes": "At Fit on a Leica Q3 RAW at ISO 100,000, we timed each redraw of the 1,920 × 1,280 preview. We left out the first step of each drag. 95% of the 50 remaining steps took this long or less.",
-          "sentence": "On a 60 MP RAW, the slowest steps when dragging Colour noise reduction at Fit took {1}, up from {0}."
+          "sentence": "On a 60 MP RAW, the slowest steps when dragging Colour under Noise Reduction at Fit took {1}, up from {0}."
         },
         {
           "id": "zoom",
@@ -349,7 +329,7 @@
             8720.058,
             9084.431
           ],
-          "includes": "We adjusted Exposure and Colour noise reduction and painted a mask during the export."
+          "includes": "We adjusted Exposure and Colour under Noise Reduction and painted a mask during the export."
         },
         {
           "id": "brush",
@@ -390,7 +370,7 @@
             2390.221,
             2393.562
           ],
-          "includes": "Add ends after saving the photo details."
+          "includes": "Ends after saving the photo details."
         },
         {
           "id": "first",
@@ -399,7 +379,7 @@
             218.791,
             219.839
           ],
-          "includes": "For the first edit we used 100 files at ten paths each."
+          "includes": "We used 100 files at ten paths each."
         }
       ]
     },
@@ -413,7 +393,7 @@
             6791.589,
             6803.329
           ],
-          "includes": "Grid ends at the last thumbnail."
+          "includes": "Ends at the last thumbnail."
         },
         {
           "id": "heicgrid",
@@ -422,7 +402,7 @@
             2434.852,
             2468.42
           ],
-          "includes": "The HEICs use one 24 MP photo in 100 distinct files."
+          "includes": "One 24 MP photo in 100 distinct files."
         },
         {
           "id": "grid",
@@ -431,7 +411,7 @@
             911.623,
             887.718
           ],
-          "includes": "Grid ends at the last thumbnail."
+          "includes": "Ends at the last thumbnail."
         },
         {
           "id": "fit24",
@@ -453,7 +433,7 @@
         },
         {
           "id": "jpeg",
-          "name": "Golden Valley at Fit",
+          "name": "Golden Valley, edited JPEG at Fit",
           "ms": [
             140.783,
             140.558
@@ -481,7 +461,7 @@
             1169.553,
             1137.597
           ],
-          "includes": "Exports include preparation and writing full-size JPEGs."
+          "includes": "Includes preparing and writing full-size JPEGs."
         }
       ]
     }

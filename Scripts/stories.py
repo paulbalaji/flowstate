@@ -17,9 +17,6 @@ import release_times
 HUB = "https://github.com/paulbalaji/flowstate"
 TOPICS = {"Speed": "speed", "Colour and detail": "colour", "Files and safety": "files", "Interface": "interface", "How we test": "tests", "How it’s made": "made"}
 # What a reader sees for a topic. Short, so that all of them fit on two rows of a phone.
-# What stands above a topic's stories once it is chosen on /blog/: a line, and a plain sentence saying who speaks. Only a
-# topic that has a story shows it. "How it’s made" speaks as "I"; everything else on the site as "we".
-ABOVE = {"How it’s made": ("We’re each other’s force multipliers.", "How flowstate gets made, by me and a team of AI agents.")}
 SHORT = {"Colour and detail": "Colour", "Files and safety": "Files", "How we test": "Testing"}
 
 
@@ -61,10 +58,10 @@ def attribute(tag, name, missing=""):
 
 
 class Table(HTMLParser):
-    """The cells of the first table, row by row, and which rows are marked."""
+    """The cells of the first table, row by row, which rows are marked, what they say about their change, and which columns are marked."""
     def __init__(self, text):
         super().__init__()
-        self.rows, self.marked, self.inside, self.done = [], [], False, False
+        self.rows, self.marked, self.said, self.columns, self.inside, self.done = [], [], [], [], False, False
         self.feed(text)
         self.rows = [[" ".join(cell.split()) for cell in row] for row in self.rows]
 
@@ -74,9 +71,12 @@ class Table(HTMLParser):
         if tag == "tr":
             self.rows.append([])
             self.marked.append("on" in (dict(attributes).get("class") or "").split())
+            self.said.append(dict(attributes).get("data-change"))
         elif tag in ("td", "th") and self.rows:
             self.rows[-1].append("")
             self.inside = True
+            if len(self.rows) == 1:
+                self.columns.append("on" in (dict(attributes).get("class") or "").split())
 
     def handle_endtag(self, tag):
         self.inside = self.inside and tag not in ("td", "th")
@@ -113,37 +113,45 @@ def marks(longest, unit, width):
         labels = [short(tick) for tick in ticks[:-1]] + [with_unit(short(ticks[-1]), unit)]
         middles = [width * tick / longest for tick in ticks]
         if all(right - left > 4 * (len(one) + len(other)) + 10 for left, right, one, other in zip(middles, middles[1:], labels, labels[1:])):
-            break
-    return list(zip(ticks, labels))
+            return list(zip(ticks, labels))
+    # The bars have the unit too, so the last number can do without where it would run into the zero.
+    return list(zip(ticks, map(short, ticks)))
 
 
 def bars(tag, body):
-    """The older ones grey, the newest red. With one column the marked rows are red, or all of them."""
+    """Red is the newer build, which stands in the last column, or whatever is marked. data-red="no" leaves every bar grey.
+    With one column its rows are what is compared, and short names stand beside their bars, as the names of columns do."""
     table = Table(body)
-    head, rows, marked = table.rows[0][1:], table.rows[1:], table.marked[1:]
+    head, rows, marked, columns = table.rows[0][1:], table.rows[1:], table.marked[1:], table.columns[1:]
+    newest = attribute(tag, "data-red") != "no" and not any(marked + columns) and len(head) > 1
     unit = attribute(tag, "data-unit")
-    longest = max(value(cell) for row in rows for cell in row[1:])
-    names = head if len(head) > 1 else [""]
+    # “of 7” counts out of seven, so a full bar is seven and the line below it says 0 and 7.
+    total = value(unit[3:]) if unit.startswith("of ") else None
+    longest = total or max(value(cell) for row in rows for cell in row[1:])
+    beside = len(head) == 1 and max(len(row[0]) for row in rows) <= 12
+    names = head if len(head) > 1 else [row[0] for row in rows] if beside else [""]
     numbers = [with_unit(cell, unit) for row in rows for cell in row[1:]]
     drawn = []
-    for row, on in zip(rows, marked):
-        change = ""
-        if len(head) == 2 and unit in ("ms", "s", "MB") and attribute(tag, "data-change") != "no":
+    for row, on, said in zip(rows, marked, table.said[1:]):
+        change = f" <strong>{escape(said)}</strong>" if said else ""
+        if not said and len(head) == 2 and unit in ("ms", "s", "MB") and attribute(tag, "data-change") != "no":
             scale = 1000 if unit == "s" else 1
             change = f" <strong>{release_times.change(*(value(cell) * scale for cell in row[1:]), unit, unit == 'MB')}</strong>"
-        drawn.append(f"          <p>{escape(row[0])}{change}</p>")
-        for place, (name, cell) in enumerate(zip(names, row[1:])):
-            red = place == len(names) - 1 if len(names) > 1 or not any(marked) else on
+        if not beside:
+            drawn.append(f"          <p>{escape(row[0])}{change}</p>")
+        for place, (name, cell) in enumerate(zip([row[0]] if beside else names, row[1:])):
+            red = on or columns[place] or newest and place == len(head) - 1
             label = f"<span>{escape(name)}</span>" if name else ""
             drawn.append(f'          <div>{label}<svg class="{"new" if red else "old"}" width="{100 * value(cell) / longest:.3f}%"><rect width="100%" height="100%"/></svg><span>{escape(with_unit(cell, unit))}</span></div>')
-    left = max(map(len, names)) * .5 + .75 if len(names) > 1 else 0
+    longest_name = max(map(len, names)) if len(names) > 1 else 0
+    left, wordy = longest_name and longest_name * .5 + .75, longest_name > 12
     room = max(len(number) + number.count("%") for number in numbers) * .5 + 1
     lines = []
-    for tick, label in marks(longest, unit, 324 - 16 * (left + room)):
+    for tick, label in [(0, "0"), (total, short(total))] if total else marks(longest, unit, 284 - 16 * ((0 if wordy else left) + room)):
         place = f"{100 * tick / longest:.3f}%"
         lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{label}</text>')
     drawn.append(f'          <svg class="axis">{"".join(lines)}</svg>')
-    return f'<div class="times" style="--version: {left:g}rem; --label: {room:g}rem" aria-hidden="true">\n        <div>\n' + "\n".join(drawn) + "\n        </div>\n      </div>"
+    return f'<div class="times{" wordy" if wordy else ""}" style="--version: {left:g}rem; --label: {room:g}rem" aria-hidden="true">\n        <div>\n' + "\n".join(drawn) + "\n        </div>\n      </div>"
 
 
 def lines(tag, body):
@@ -153,7 +161,9 @@ def lines(tag, body):
     unit, along = attribute(tag, "data-unit"), attribute(tag, "data-x")
     longest = max(value(cell) for row in rows for cell in row[1:] if cell)
     ticks = steps(longest * 1.02, 5)
-    top = max(longest * 1.04, ticks[-1])
+    # The last line stands above everything drawn.
+    ticks.append(round(ticks[-1] + ticks[1], 10))
+    top = ticks[-1]
     places = [value(row[0]) for row in rows]
     if None in places:
         places = [100 * at / (len(rows) - 1) for at in range(len(rows))]
@@ -165,7 +175,11 @@ def lines(tag, body):
         if low and names[0][0] > 12:
             names.insert(0, (0, rows[places.index(low)][0]))
         places = [100 * (place - low) / (high - low) for place in places]
-    colours = ["mid", "old", "new"][-len(head):] if len(head) > 1 else ["new"]
+    colours = ["mid", "old", "new"][-len(head):]
+    if any(table.columns):
+        colours = ["new" if on else "old" for on in table.columns[1:]]
+    elif attribute(tag, "data-red") == "no":
+        colours = ["mid", "old"][-len(head):]
     drawn = []
     for tick in ticks:
         y = f"{100 - 100 * tick / top:.3f}%"
@@ -179,7 +193,8 @@ def lines(tag, body):
             pen = "L" if point else "M"
         drawn.append(f'<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="{colour}" d="{path}"/></svg>')
         drawn += [f'<circle class="{colour}" cx="{point[0]:.3f}%" cy="{point[1]:.3f}%" r="3.5"/>' for point in points if point and len(rows) <= 25]
-    left = f"{max(len(with_unit(short(tick), unit) if tick == ticks[-1] else short(tick)) for tick in ticks) * .5 + .75:g}rem"
+    # A capital, as in MB, is wider than a digit.
+    left = f"{max(sum(.7 if letter.isupper() else .5 for letter in (with_unit(short(tick), unit) if tick == ticks[-1] else short(tick))) for tick in ticks) + .75:g}rem"
     # The name of the last place stands half beside the chart.
     right = f"{max(.3 * len(names[-1][1]), .5):g}rem"
     key = "".join(f'<span class="{colour}">{escape(name)}</span>' for colour, name in zip(colours, head)) if len(head) > 1 else ""
@@ -214,6 +229,7 @@ def source(tag, body):
     if not file:
         return ""
     first, _, last = places.partition("-")
+    last = "" if last == first else last
     where = f"#L{first}-L{last}" if last else f"#L{first}"
     said = f"Lines {first} to {last}" if last else f"Line {first}"
     return f'<p class="from"><a href="{HUB}/blob/{commit}/{escape(file)}{where}">{escape(file)}</a> <span>{said}</span></p>'
@@ -244,6 +260,36 @@ def named(body):
     return HEADING.sub(name, body)
 
 
+UNITS = r"(?:ms|s|h|[KMGT]i?B|px|pt|K|nm|mm|cm|MP|Hz|kHz|EV|µs|ns)"
+APART = re.compile(r"(<!--.*?-->|<(script|style|svg|pre|code|kbd)\b.*?</\2>|<[^>]*>)", re.S)
+
+
+def held(body):
+    """A number and its unit, or two numbers with × between them, never part at the end of a line. Neither does the unit a
+    column has in its head."""
+    parts, at = [], 0
+    for tag in APART.finditer(body):
+        # What a demo says at its longest has to break where the text does.
+        longest = re.sub(r'(?<= data-longest=")[^"]*', lambda said: held_text(said[0]), tag[0])
+        parts += [held_text(body[at:tag.start()]), breakable(tag[0]) if tag[2] == "code" else longest]
+        at = tag.end()
+    body = "".join(parts) + held_text(body[at:])
+    return re.sub(rf"(<th\b[^>]*>[^<]*,) ({UNITS})(?=</th>)", r"\1&nbsp;\2", body)
+
+
+def breakable(code):
+    """A long name in the text may break where its words meet, on a phone it has to."""
+    def humps(name):
+        return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=_)(?=\w)", "<wbr>", name[0])
+    return re.sub(r"(?<![&\w])\w{16,}", humps, code.replace("<wbr>", ""))
+
+
+def held_text(text):
+    text = re.sub(rf"(?<=\d) ({UNITS})(?![\w%])", r"&nbsp;\1", text)
+    text = re.sub(r"(?<=\d) × (?=\d)", "&nbsp;×&nbsp;", text)
+    return re.sub(r"(?<=\w)'(?=\w)", "’", text)
+
+
 def fill(body):
     """The text of a story with everything that follows from its words and numbers."""
     def draw(figure):
@@ -258,7 +304,7 @@ def fill(body):
         if "lines" in names.split():
             inside = re.sub(r"<table>.*?</table>", lambda table: f"<!-- drawn --><details><summary>The numbers</summary><!-- /drawn -->{table[0]}<!-- drawn --></details><!-- /drawn -->", inside, count=1, flags=re.S)
         return tag + inside + end
-    return named(FIGURE.sub(draw, DRAWN.sub("", body)))
+    return named(FIGURE.sub(draw, held(DRAWN.sub("", body))))
 
 
 def broken(tag, names, inside):
@@ -314,7 +360,7 @@ def beside(story):
     """What stands beside a story: its topic, its day, its release and, from three headings on, its parts."""
     when = moment(story.published)
     known = story.release_page
-    place = f', {"before" if known.published > story.published else "after"} <a href="{known.path}">{story.release}</a>' if known else ""
+    place = f', <a href="{known.path}">{story.release}</a>' if known else ""
     parts = re.findall(r'<h2 id="([^"]*)">(.*?)</h2>', story.body, re.S)
     rows = "\n".join(f'            <li><a href="#{name}">{escape(words(heading), quote=False)}</a></li>' for name, heading in parts)
     listed = f"""
@@ -344,7 +390,7 @@ def main(story):
       <article class="story">
       <div class="topic">
         <h1>{story.name}</h1>
-        <p class="line">{story.description}</p>
+        <p class="line">{held_text(story.description)}</p>
       </div>
       <!-- story -->
 {story.body}
@@ -365,13 +411,9 @@ COVER = "cover.svg"
 
 def listing(stories):
     """The list, newest first: the newest large, the next few with large covers, the rest with small ones. A topic in the address
-    leaves only its stories and keeps that shape, without a script: website/style.css counts within the topic. A topic
-    in ABOVE has its line over its stories then, and only then."""
+    leaves only its stories and keeps that shape, without a script: website/style.css counts within the topic."""
     used = [(short, name, count) for name, short in TOPICS.items() if (count := sum(story.topic == name for story in stories))]
     rules = " ".join(f".stories:has(#{short}:target) li:not(.{short}) {{ display: none }}" for short, _, _ in used)
-    above = [(short, *ABOVE[name]) for short, name, _ in used if name in ABOVE]
-    rules += "".join(f" .stories:has(#{short}:target) .above.{short} {{ display: block }}" for short, _, _ in above)
-    above = "".join(f'\n      <p class="above {short}"><strong>{escape(line)}</strong> {escape(who)}</p>' for short, line, who in above)
     links = "\n".join(f'        <a href="#{short}"><span id="{short}">{label(name)}</span> <small>{count}</small></a>' for short, name, count in used)
     rows = []
     for place, story in enumerate(sorted(stories, key=lambda story: story.published, reverse=True)):
@@ -388,12 +430,27 @@ def listing(stories):
       <nav class="topics" aria-label="Topics">
         <a href="#all"><span id="all">All</span> <small>{len(stories)}</small></a>
 {links}
-      </nav>{above}
+      </nav>
       <ol>
 {rows}
       </ol>
       <p class="more end"><a href="/releases/">All releases</a> <a href="/feed.xml">Atom feed</a></p>
 """
+
+
+CONTROL = re.compile(r"(?:input|select|button|\[type=[^\]]*\])(?::[\w-]+(?:\([^)]*\))?|\[aria[^\]]*\])*$")
+LOOK = re.compile(r"(?:^|;)\s*(?:background|border|box-shadow|outline|appearance|accent-color|color|opacity|height|min-height|padding|font)[\w-]*\s*:")
+
+
+# Classes of style.css that a demo may use too.
+SHARED = {"formula"}
+
+
+def bare(css):
+    """The classes that a rule of style.css names without saying where. Such a rule would reach into any demo."""
+    selectors = re.findall(r"([^{};]+)\{", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
+    single = re.compile(r"(?:^|,)\s*\.([\w-]+)(?:[:\[.][^\s>+~,]*)?\s*(?=,|$)")
+    return {name for selector in selectors for name in single.findall(selector)} - SHARED
 
 
 def problems(story, releases):
@@ -422,7 +479,17 @@ def problems(story, releases):
         near |= {min(later, key=lambda release: release.published).version} if later else set()
         if story.release not in near:
             yield f"{place} belongs to {story.release}, but at {story.published} it lies next to {' and '.join(sorted(near))}"
+    for css in re.findall(r"<style>(.*?)</style>", body, re.S):
+        for selector, rules in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"@media[^{]*\{", "", css)):
+            if CONTROL.search(selector.strip()) and LOOK.search(rules):
+                yield f"{place}: “{' '.join(selector.split())}” changes how a control looks. style.css draws all of them, so only place them"
     figures = FIGURE.findall(body)
+    reaching = bare(story.file.parents[2].joinpath("style.css").read_text())
+    for tag, names, inside, _ in figures:
+        if "own" in names.split():
+            used = {name for given in re.findall(r'<[a-z][^>]* class="([^"]*)"', re.sub(r"<script.*?</script>", "", inside, flags=re.S)) for name in given.split()}
+            for name in sorted(used & reaching):
+                yield f"{place} has the class “{name}” in a demo, and style.css has a rule for it. Start the name with the id of the figure"
     if not figures:
         yield f"{place} needs at least one figure"
     if body.count("<figure") != len(figures):
@@ -457,11 +524,11 @@ def problems(story, releases):
     for image in re.findall(r"<img\b[^>]*>", body):
         if not re.search(r'\salt="[^"]+"', image) or not re.search(r' width="\d*[02468]" height="\d*[02468]"', image):
             yield f"{place} needs a description in alt and an even width and height on {image}"
-    for svg in re.findall(r"<svg\b[^>]*>", body):
+    for svg in re.findall(r"<svg\b(?! x=)[^>]*>", body):
         if "aria-label=" not in svg and "aria-hidden=" not in svg:
             yield f"{place} needs an aria-label on {svg}"
-        if "viewBox=" not in svg:
-            yield f"{place} needs a viewBox on {svg}"
+        if "viewBox=" not in svg and " height=" not in svg:
+            yield f"{place} needs a height on {svg}, or a viewBox if it has to keep its proportions"
     for note in re.findall(r"<aside\b.*?</aside>", body, re.S):
         if not words(note).startswith("Since then") or not re.search(r"\d+\.\d+\.\d+|\d{1,2} [A-Z][a-z]+", note):
             yield f"{place} has an aside that doesn’t start with “Since then” or names no version or date"

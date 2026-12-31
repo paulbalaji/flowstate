@@ -49,8 +49,8 @@
       <input id="lodge-one" name="lodge" type="radio">
       <input id="lodge-two" name="lodge" type="radio" checked>
       <div class="view">
-        <picture class="one"><source type="image/avif" srcset="/photos/lodge-before.avif"><img src="/photos/lodge-before.jpg" fetchpriority="high" width="1800" height="1200" alt="A wooden lodge behind yellow irises, its walls leaning"></picture>
-        <picture class="two"><source type="image/avif" srcset="/photos/lodge-after.avif"><img src="/photos/lodge-after.jpg" data-card="50% 25%" fetchpriority="high" width="1800" height="1200" alt="The same lodge with its walls and lamp post upright"></picture>
+        <picture class="one"><source type="image/avif" srcset="/photos/lodge-before.avif"><img src="/photos/lodge-before.jpg" fetchpriority="high" width="1800" height="1350" alt="A wooden lodge behind yellow irises, its walls leaning"></picture>
+        <picture class="two"><source type="image/avif" srcset="/photos/lodge-after.avif"><img src="/photos/lodge-after.jpg" data-card="50% 45%" fetchpriority="high" width="1800" height="1350" alt="The same lodge with its walls and lamp post upright"></picture>
       </div>
       <div class="panel">
         <h2 id="lodge-title">When Auto finds no lines</h2>
@@ -68,21 +68,25 @@
       <h2 id="use-title">Auto first, then guides</h2>
       <ol>
         <li>Open Transform in Develop and click Auto. It looks for the upright edges of a building. If it finds none, it says so and the photo stays as it was.</li>
-        <li>If Auto misses, click Guides… and mark two to four edges. Use at most two vertical and two horizontal guides. Choose long edges well apart. Two short lines close together won’t work.</li>
+        <li>If Auto misses, click Guides… and mark two to four edges. Use at most two vertical and two horizontal guides. <a href="#guides">Where to draw them</a></li>
         <li>Click Apply. If the correction looks too strong, ease it back with Vertical and Horizontal.</li>
       </ol>
     </section>
 
-    <figure>
-      <picture><source type="image/avif" srcset="/photos/guides.avif"><img src="/photos/guides.jpg" loading="lazy" width="2100" height="1370" alt="Two guides on the lodge photo, one along the lamp post and one at the far end of the building"></picture>
-      <figcaption>The guides span most of the width of the photo.</figcaption>
-    </figure>
+    <section class="beside" id="guides" aria-labelledby="guides-title">
+      <div>
+        <h2 id="guides-title">Where to draw guides</h2>
+        <p>Choose long edges well apart. One guide follows the lamp post and the other the far end of the building, so together they span most of the width of the photo.</p>
+        <p>Two short lines close together won’t work.</p>
+      </div>
+      <picture><source type="image/avif" srcset="/photos/guides.avif"><img src="/photos/guides.jpg" loading="lazy" width="1026" height="900" alt="Two guides on the lodge photo, one along the lamp post and one at the far end of the building"></picture>
+    </section>
 
     <section class="prose" id="rest" aria-labelledby="rest-title">
       <h2 id="rest-title">Copying a correction</h2>
       <div>
         <p>Your crop, masks and repairs stay in place when you straighten afterwards. Copy and Sync include Transform once you’ve changed it, so untick it for photos taken from another spot.</p>
-        <p>Lightroom presets and catalogue edits skip Vertical, Horizontal and Aspect. Rotate, Scale and offsets come across when they fill the frame. Since 0.11.0, flowstate names every setting it leaves out.</p>
+        <p>Lightroom presets and catalogue edits skip Vertical, Horizontal and Aspect. Rotate, Scale and offsets come across when they fill the frame. flowstate names every setting it leaves out.</p>
         <p>flowstate applies an Upright correction if its result was saved with the photo. Otherwise it’s listed as left out under Presets in Develop.</p>
       </div>
     </section>
@@ -98,13 +102,14 @@
       <h2 id="more-title">Read next</h2>
       <ul>
         <li><strong><a href="/features/crop/">Crop and straighten</a></strong> Change the frame and level the horizon.</li>
-        <li><strong><a href="/features/lightroom-import/">Import a Lightroom catalogue</a></strong> Including crops and saved Upright corrections.</li>
+        <li><strong><a href="/features/lightroom-import/">Import a Lightroom Classic catalogue</a></strong> Including crops and saved Upright corrections.</li>
+        <li><strong><a href="/shortcuts/">All shortcuts</a></strong> Keys for Library and Develop.</li>
       </ul>
     </section>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

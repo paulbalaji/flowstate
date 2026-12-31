@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-31T14:50:00Z">31 December 2026</time>, after <a href="/blog/0-15-0/">0.15.0</a></span></p>
+        <p class="when"><a href="/blog/#tests">Testing</a> <span><time datetime="2026-12-31T14:50:00Z">31 December 2026</time>, <a href="/blog/0-15-0/">0.15.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#what-happens-if-we-break-it-on-purpose">What happens if we break it on purpose?</a></li>
@@ -77,11 +77,11 @@
 <figure class="code" data-file="Zig/iphone_jpeg.zig" data-lines="155-161" data-commit="8a44d00995f086a403ca640e161d786d22ad6877">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/8a44d00995f086a403ca640e161d786d22ad6877/Zig/iphone_jpeg.zig#L155-L161">Zig/iphone_jpeg.zig</a> <span>Lines 155 to 161</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">test</span> <span class="s">"iPhone table that promises more codes than it holds stops at its end"</span> {
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Two </i><b><i>2-bit</i></b><i> codes, one category, and no byte after the segment.</i>
-</span><span class="l" style="--in:4">    <span class="k">var</span> bytes: [<span class="n">22</span>]<span class="t">u8</span> = <b><span class="f">@splat</span>(<span class="n">0</span>);</b>
-</span><span class="l" style="--in:4">    <b><span class="f">@memcpy</span>(bytes[<span class="n">0</span>..<span class="n">7</span>],</b> <span class="s">"\xff\xc4\x00\x14\x00\x00\x02"</span>);
-</span><span class="l" style="--in:4">    <span class="k">var</span> table: <span class="t">Table</span> = <span class="k">undefined</span>;
-</span><span class="l" style="--in:4">    <span class="k">try</span> std.testing.expectError(<span class="k">error</span>.InvalidTable, <b class="w"><b>readTable(&amp;bytes,</b> <span class="n">0</span>, <b>&amp;table));</b></b>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Two </i><b><i>2-bit</i></b><i> codes, one category, and no byte after the segment.</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> bytes: [<span class="n"><wbr>22</span>]<span class="t">u8</span> = <b><span class="f">@splat</span>(<span class="n">0</span>);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><span class="f">@memcpy</span>(bytes[<span class="n">0</span>..<span class="n">7</span>],</b> <span class="s">"\xff\xc4\x00\x14\x00\x00\x02"</span>);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> table: <span class="t">Table</span> = <span class="k">undefined</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> std<wbr>.testing<wbr>.expectError(<span class="k"><wbr>error</span><wbr>.InvalidTable, <b class="w"><b>readTable(&amp;bytes,</b> <span class="n">0</span>, <b>&amp;table));</b></b>
 </span><span class="l">}</span></code></pre>
 <figcaption>With the check gone, this test ends in “index out of bounds: index 22”. Before it existed, nothing did.</figcaption>
 </figure>
@@ -103,19 +103,19 @@
 </figure>
 <p>Start at the bottom. The last two are in scripts we use to check lens data and prepare comparisons. Neither runs when you open a photo in flowstate. And without the length check, what happens to a record that’s only 18 or 19 bytes long? With the right prefix it gets as far as <code>struct.unpack_from</code>. That still needs two bytes after the 18 we’ve read. Instead of our message about the record you get a Python error about the size of the buffer.</p>
 <h2 id="why-didnt-the-test-for-faint-edges-fail">Why didn’t the test for faint edges fail?</h2>
-<p>Take the third row. Our note said “the weak-step check”. We took that to mean <code>weakest &lt;= 1</code>. When we render an R6 Mark III file for comparison with Adobe Monochrome at 0 EV, we brighten narrow ridges. We limit how far we go by the smallest step to a neighbouring pixel so we don’t flatten a faint edge. Look at the two marked lines.</p>
+<p>Take the third row. Our note said “the weak-step check”. We took that to mean <code>weakest &lt;= 1</code>. When we render an R6 Mark III file for comparison with Adobe Monochrome at 0&nbsp;EV, we brighten narrow ridges. We limit how far we go by the smallest step to a neighbouring pixel so we don’t flatten a faint edge. Look at the two marked lines.</p>
 <figure class="code" data-file="Zig/mono_contrast.zig" data-lines="7-78" data-commit="560cf1bd0543688d8ee7d5677871c4af3efef79f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/560cf1bd0543688d8ee7d5677871c4af3efef79f/Zig/mono_contrast.zig#L7-L78">Zig/mono_contrast.zig</a> <span>Lines 7 to 78</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">fn</span> <span class="f">smooth</span>(t: <span class="t">f32</span>) <span class="t">f32</span> {
-</span><span class="l" style="--in:4">    <span class="k">const</span> x = <b>std.math.clamp(t, <span class="n">0</span>, <span class="n">1</span>);</b>
-</span><span class="l" style="--in:4">    <span class="k">return</span> x * x * (<span class="n">3</span> - <span class="n">2</span> * x);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> x = <b>std.math.clamp(t, <span class="n">0</span>, <span class="n">1</span>);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> x * x * (<span class="n">3</span> - <span class="n">2</span> * x);
 </span><span class="l">}
 </span><span class="l">…
 </span><span class="l"><span class="k">var</span> weakest: <span class="t">f32</span> = <span class="n">100</span>;
 </span><span class="l"><span class="k">var</span> relief: <span class="t">f32</span> = <span class="n">0</span>;
 </span><span class="l"><span class="k">for</span> (adjacent) |j| {
-</span><span class="l" style="--in:4">    weakest = <b><span class="f">@min</span>(weakest,</b> <b><span class="f">@abs</span>(c - light[j]));</b>
-</span><span class="l" style="--in:4">    relief += c - light[j];
+</span><span class="l" style="--in:4"><span class="in">    </span>weakest = <b><span class="f">@min</span>(weakest,</b> <b><span class="f">@abs</span>(c - light[j]));</b>
+</span><span class="l" style="--in:4"><span class="in">    </span>relief += c - light[j];
 </span><span class="l">}
 </span><span class="l"><mark><span class="k">if</span> <b>(weakest &lt;= <span class="n">1</span> <span class="k">or</span> relief &lt;= <span class="n">0</span>)</b> <span class="k">return</span> <span class="n">0</span>;</mark>
 </span><span class="l"><mark><span class="k">const</span> gain = <b>smooth(weakest - <span class="n">1</span>)</b> * <b><span class="f">@min</span>(<span class="n">0.25</span></b> * <b>(c - original),</b> <span class="n">0.125</span> * weakest);</mark>
@@ -134,15 +134,15 @@
 <pre><code><span class="l"><b><i>//</i></b><i> At ISO 320 and 400, small shadow shifts can amplify noise. Shrink</i>
 </span><span class="l"><b><i>//</i></b><i> them towards the original projection, tapering at both ends.</i>
 </span><span class="l"><span class="k">fn</span> <span class="f">quiet</span>(x: <span class="t">f64</span>, y: <span class="t">f64</span>) <span class="t">f64</span> {
-</span><span class="l" style="--in:4">    <span class="k">const</span> floor = x / <span class="n">32</span> * <b class="w">std.math.clamp((x - <span class="n">1.0</span> / <span class="n">128.0</span>)</b> * <span class="n">32</span>, <span class="n">0</span>, <span class="n">1</span>);
-</span><span class="l" style="--in:4">    <span class="k">const</span> weight = <b class="w"><b>std.math.clamp((<span class="n">0.125</span> - x)</b> * <span class="n">16</span>, <span class="n">0</span>, <span class="n">1</span>);</b>
-</span><span class="l" style="--in:4">    <span class="k">return</span> y - <b class="w">std.math.clamp(y - x, <b>-floor,</b> floor)</b> * weight;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> floor = x / <span class="n">32</span> * <b class="w">std<wbr>.math<wbr>.clamp((<wbr>x - <span class="n">1.0</span> / <span class="n">128.0</span>)</b> * <span class="n">32</span>, <span class="n">0</span>, <span class="n">1</span>);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> weight = <b class="w"><b>std.math.clamp((<span class="n">0.125</span> - x)</b> * <span class="n">16</span>, <span class="n">0</span>, <span class="n">1</span>);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> y - <b class="w">std<wbr>.math<wbr>.clamp(<wbr>y - x, <b>-floor,</b> floor)</b> * weight;
 </span><span class="l">}
 </span><span class="l">…
-</span><span class="l" style="--in:4"><mark>    <span class="k">const</span> output = <span class="k">if</span> (neutral) <b>|g|</b> <b class="w">midtones(late, <b>quiet(late, v),</b> g)</b> <span class="k">else</span> v;</mark>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">const</span> output = <span class="k">if</span> (<wbr>neutral) <b>|g|</b> <b class="w">midtones(<wbr>late, <b>quiet(late, v),</b> g)</b> <span class="k">else</span> v;</mark>
 </span><span class="l">…
-</span><span class="l" style="--in:4">    <span class="k">try</span> <b class="w">expect(projection(<span class="n">320</span>, <span class="n">128</span>, <span class="n">16249</span>, <span class="k">false</span>)</b> <b>==</b> .guarded);
-</span><span class="l" style="--in:4">    <span class="k">try</span> <b class="w">expect(projection(<span class="n">400</span>, <span class="n">128</span>, <span class="n">16122</span>, <span class="k">false</span>)</b> <b>==</b> .guarded);</span></code></pre>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> <b class="w">expect(<wbr>projection(<span class="n"><wbr>320</span>, <span class="n">128</span>, <span class="n">16249</span>, <span class="k">false</span>)</b> <b>==</b> .guarded);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span> <b class="w">expect(<wbr>projection(<span class="n"><wbr>400</span>, <span class="n">128</span>, <span class="n">16122</span>, <span class="k">false</span>)</b> <b>==</b> .guarded);</span></code></pre>
 <figcaption>We replaced <code>quiet(late, v)</code> with <code>v</code>. The two checks below it still pass. They test which setting we pick.</figcaption>
 </figure>
 <p>Would the comparison look worse? We haven’t rendered an ISO 320 GR III file both ways to check. The tests that compare real camera files with references don’t run in CI and we didn’t run them here.</p>
@@ -155,7 +155,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

@@ -17,7 +17,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Nothing got faster, only the order changed, Speed. Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner. The same 4.4 s, the twelve in view ready 23% sooner">
+  <meta property="og:image:alt" content="Nothing got faster, only the order changed, Speed. Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner. The same four tiles twice, 1 2 3 4 and below them 4 1 2 3. The two rows are equally long">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.">
   <meta name="theme-color" content="#0e0e0e">
@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T09:20:00Z">28 December 2026</time>, after <a href="/blog/0-7-0/">0.7.0</a></span></p>
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T09:20:00Z">28 December 2026</time>, <a href="/blog/0-7-0/">0.7.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#why-were-we-opening-sixteen-raws">Why were we opening sixteen RAWs?</a></li>
@@ -56,29 +56,28 @@
       <article class="story">
       <div class="topic">
         <h1>Nothing got faster, only the order changed</h1>
-        <p class="line">Sixteen RAWs took 4.4 s to open before and after. The twelve you could see in full were ready 23% sooner.</p>
+        <p class="line">Sixteen RAWs took 4.4&nbsp;s to open before and after. The twelve you could see in full were ready 23% sooner.</p>
       </div>
       <!-- story -->
-<p>We got a screenful of preset previews ready 23% sooner. Opening all sixteen RAWs took slightly longer.</p>
-<p>At the median we went from 4,422 ms to 4,441 ms for the lot. But you could only see twelve photos in full. Those took 3,408 ms where they used to take all 4,422. We changed which photos we opened first.</p>
+<p>At the median we went from 4,422&nbsp;ms to 4,441&nbsp;ms for all sixteen. But you could only see twelve photos in full. Those took 3,408&nbsp;ms where they used to take all 4,422. We changed which photos we opened first.</p>
 
 <h2 id="why-were-we-opening-sixteen-raws">Why were we opening sixteen RAWs?</h2>
-<p>Try a preset and flowstate shows you what it does to a grid of your photos. For a RAW we need the original. In our test window we could see three full rows of four. The fourth row started at 664 pt and the view ended at 786 pt. That left 122 pt of each 217 pt tile showing, enough for all four to ask for their RAWs.</p>
+<p>Try a preset and flowstate shows you what it does to a grid of your photos. For a RAW we need the original. In our test window we could see three full rows of four. The fourth row started at 664&nbsp;pt and the view ended at 786&nbsp;pt. That left 122&nbsp;pt of each 217&nbsp;pt tile showing, enough for all four to ask for their RAWs.</p>
 <p>Opening a RAW keeps most cores busy so we only open two at a time. Which two?</p>
 <figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="205-215" data-commit="4211cd97d80ee259874489b8765b565bcc294d43">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4211cd97d80ee259874489b8765b565bcc294d43/Sources/Flowstate/PresetTrial.swift#L205-L215">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 205 to 215</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Reading a RAW keeps most cores busy, so two at a time. The row that came into</i>
 </span><span class="l"><b><i>//</i></b><i> view last goes first, and a quick scroll never waits for photos it has passed.</i>
 </span><span class="l"><span class="k">func</span> <span class="f">opening</span>&lt;<span class="t">T</span>: <b class="w"><b><span class="t">Sendable</span>&gt;(_</b> work: () <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span>)</b> <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span> {
-</span><span class="l" style="--in:4">    <span class="k">if</span> turns <b>==</b> <span class="n">0</span> { <span class="k">await</span> withCheckedContinuation <b class="w">{ <b>waiting.append((.now, $0))</b> }</b> } <span class="k">else</span> <b>{ turns -= <span class="n">1</span> }</b>
-</span><span class="l" style="--in:4">    <span class="k">defer</span> {
-</span><span class="l" style="--in:8"><mark>        <span class="k">if</span> <span class="k">let</span> last = <b>waiting.last?.since,</b> <span class="k">let</span> next = waiting.firstIndex(where: { <b>$0.since</b> <b>&gt;=</b> last - .milliseconds(<span class="n">30</span>) <b>})</b> {</mark>
-</span><span class="l" style="--in:12">            waiting.remove(at: next).turn.resume()
-</span><span class="l" style="--in:8">        } <span class="k">else</span> { turns += <span class="n">1</span> }
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="k">try</span> <span class="k">await</span> work()
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> turns <b>==</b> <span class="n">0</span> { <span class="k">await</span> withCheckedContinuation <b class="w">{ <b>waiting.append((.now, $0))</b> }</b> } <span class="k">else</span> <b>{ turns -= <span class="n">1</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">defer</span> {
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">if</span> <span class="k">let</span> last = <b>waiting.last?.since,</b> <span class="k">let</span> next = waiting<wbr>.firstIndex(<wbr>where: { <b>$0.since</b> <b>&gt;=</b> last - .milliseconds(<span class="n"><wbr>30</span>) <b>})</b> {</mark>
+</span><span class="l" style="--in:12"><span class="in">            </span>waiting<wbr>.remove(<wbr>at: next)<wbr>.turn<wbr>.resume()
+</span><span class="l" style="--in:8"><span class="in">        </span>} <span class="k">else</span> { turns += <span class="n">1</span> }
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <span class="k">try</span> <span class="k">await</span> work()
 </span><span class="l">}</span></code></pre>
-<figcaption>Before. When an opening finishes, the next one is the first request that arrived within 30 ms of the newest.</figcaption>
+<figcaption>Before. When an opening finishes, the next one is the first request that arrived within 30&nbsp;ms of the newest.</figcaption>
 </figure>
 <p>Scroll quickly and the last requests tend to come from the row you’ve just reached. It makes sense to serve those first. But when sixteen tiles ask almost at once, how do you know which four are half hidden?</p>
 
@@ -87,13 +86,11 @@
 <figure class="own" id="order">
 <style>
 #order svg { display: block; width: 100%; height: auto }
-#order button { min-height: 2.75rem; min-width: 5rem }
-#order input[type=range]:not([hidden]) { display: block; width: 100%; min-height: 2.75rem; margin: 0 }
-#order input:focus-visible { outline-offset: -2px }
-#order p { font-variant-numeric: tabular-nums; min-height: 3em }
+#order button { min-width: 5rem }
+#order p { font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { #order button { display: none } }
 </style>
-<svg data-card viewBox="0 0 340 150" role="img" aria-label="Two grids of sixteen tiles, numbered in the order they were opened. Before, the first five opened were four of the bottom row and one other. After, the tiles open from the top left, row by row.">
+<svg data-card viewBox="6 0 328 150" role="img" aria-label="Two grids of sixteen tiles, numbered in the order they were opened. Before, the first five opened were four of the bottom row and one other. After, the tiles open from the top left, row by row.">
 <text class="head" x="10" y="14">Before</text>
 <rect class="box" data-run="before" data-start="2290" data-end="2932" data-row="0" x="10" y="22" width="34" height="26"/><text x="27" y="39" text-anchor="middle">11</text>
 <rect class="box" data-run="before" data-start="1329" data-end="2290" data-row="0" x="48" y="22" width="34" height="26"/><text x="65" y="39" text-anchor="middle">8</text>
@@ -134,8 +131,8 @@
 <label for="order-time" hidden>Time since the preset was chosen</label>
 <input id="order-time" type="range" min="0" max="4600" step="20" value="1100" hidden>
 <button type="button" id="order-play" hidden>Play</button>
-<p id="order-say" role="status">1,100 ms after choosing the preset. Before: 1 of the twelve in full view is ready. After: 4.</p>
-<figcaption>One traced run of each build, with the start and end of every RAW opening, rounded to milliseconds. These two runs aren’t among the five pairs measured below, so their times differ a little. The number on a tile is its place in the order. Grey is being opened, red has finished opening, and the dashed line is the bottom of the window. <span class="play">Drag the time, or press Play to run it at its real speed.</span> The first two openings start before 0 because tiles ask for their photo as soon as they exist, and the preset was chosen 200 ms later.</figcaption>
+<p data-longest="3,840&nbsp;ms after choosing the preset. Before: 10 of the twelve in full view are ready. After: 12." id="order-say" role="status">1,100&nbsp;ms after choosing the preset. Before: 1 of the twelve in full view is ready. After: 4.</p>
+<figcaption>One traced run of each build, with the start and end of every RAW opening, rounded to milliseconds. These two runs aren’t among the five pairs measured below, so their times differ a little. The number on a tile is its place in the order. Grey is being opened, red has finished opening, and the dashed line is the bottom of the window. <span class="play">Drag the time, or press Play to run it at its real speed.</span> The first two openings start before 0 because tiles ask for their photo as soon as they exist, and the preset was chosen 200&nbsp;ms later.</figcaption>
 <script>
 {
   const figure = document.getElementById('order'), time = document.getElementById('order-time'), play = document.getElementById('order-play')
@@ -168,26 +165,26 @@
 }
 </script>
 </figure>
-<p>When we chose the preset we were already opening two photos from the bottom row. A third followed. The first photo in full view came fourth and finished opening after 1,011 ms. We opened the selected photo eleventh. In the new trace it went first, finished opening after 118 ms, and the bottom row went last.</p>
+<p>When we chose the preset we were already opening two photos from the bottom row. A third followed. The first photo in full view came fourth and finished opening after 1,011&nbsp;ms. We opened the selected photo eleventh. In the new trace it went first, finished opening after 118&nbsp;ms, and the bottom row went last.</p>
 
 <h2 id="where-is-the-tile-now">Where is the tile now?</h2>
 <p>Each tile reports 0 if it’s fully in view, 1 if it’s partly visible and 2 otherwise. Whenever a place frees up we compare the waiting tiles using their latest positions.</p>
 <figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="210-220" data-commit="7d8a17c45326dc5b2edc04600972b4382c107da3">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7d8a17c45326dc5b2edc04600972b4382c107da3/Sources/Flowstate/PresetTrial.swift#L210-L220">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 210 to 220</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">admit</span>() {
-</span><span class="l" style="--in:4"><mark>    <span class="k">func</span> <b><span class="f">priority</span>(_ id: <span class="t">Photo</span>.<span class="t">ID</span>)</b> <b>-&gt;</b> <b>(<span class="t">Int</span>, <span class="t">Int</span>, <span class="t">Int</span>)</b> {</mark>
-</span><span class="l" style="--in:8"><mark>        (visibility[id] <b>??</b> <span class="n">2</span>, id <b>==</b> hovered ? <span class="n">0</span> : id <b>==</b> current ? <span class="n">1</span> : <span class="n">2</span>, index[id] <b>??</b> <span class="n">0</span>)</mark>
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">while</span> active.count &lt; <span class="n">2</span>, <span class="k">let</span> next = waiting.indices.filter({ !active.contains(waiting[$0].id) <b>})</b>
-</span><span class="l" style="--in:8">        .min(by: { priority(waiting[$0].id) &lt; priority(waiting[$1].id) <b>})</b> {
-</span><span class="l" style="--in:8">        <span class="k">let</span> request = waiting.remove(at: next)
-</span><span class="l" style="--in:8"><b>        a</b>ctive.insert(request.id)
-</span><span class="l" style="--in:8">        request.turn.resume()
-</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">func</span> <b><span class="f">priority</span>(_ id: <span class="t">Photo</span>.<span class="t">ID</span>)</b> <b>-&gt;</b> <b>(<span class="t">Int</span>, <span class="t">Int</span>, <span class="t">Int</span>)</b> {</mark>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span>(<wbr>visibility[<wbr>id] <b>??</b> <span class="n">2</span>, id <b>==</b> hovered ? <span class="n">0</span> : id <b>==</b> current ? <span class="n">1</span> : <span class="n">2</span>, index[<wbr>id] <b>??</b> <span class="n">0</span>)</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">while</span> active<wbr>.count &lt; <span class="n">2</span>, <span class="k">let</span> next = waiting<wbr>.indices<wbr>.filter(<wbr>{ !active<wbr>.contains(<wbr>waiting[<wbr>$0]<wbr>.id) <b>})</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>.min(<wbr>by: { priority(<wbr>waiting[<wbr>$0]<wbr>.id) &lt; priority(<wbr>waiting[<wbr>$1]<wbr>.id) <b>})</b> {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> request = waiting<wbr>.remove(<wbr>at: next)
+</span><span class="l" style="--in:8"><b><span class="in">        </span>a</b>ctive<wbr>.insert(<wbr>request<wbr>.id)
+</span><span class="l" style="--in:8"><span class="in">        </span>request.turn.resume()
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>0.7.0. Swift compares tuples from the left: how visible, then the tile under the pointer, then the selected photo, then position in the grid.</figcaption>
 </figure>
-<p>We let both RAWs finish. In a separate run we jumped to the end of 400 photos while two were opening. Every photo we started afterwards belonged to the last screen.</p>
+<p>We let the two RAWs that were already opening finish. In a separate run we jumped to the end of 400 photos while two were opening. Every photo we started afterwards belonged to the last screen.</p>
 
 <h2 id="how-often-did-that-help">How often did that help?</h2>
 <p>We left the two traced runs out of the timings below.</p>
@@ -216,9 +213,9 @@
 </table>
 <figcaption>Shorter is better. Medians of five alternating pairs after a warm-up pair, each in a fresh process, on an M5 Pro with macOS 27.3.1. 400 photos in the grid, made from sixteen different RAWs. Time from choosing the Exposure preset until the edited previews are ready, before the display shows them. This includes work after the RAW opens.</figcaption>
 </figure>
-<p>By the time the twelve were ready we’d used 38.5 s of processor time, down from 49.7 s. Once the bottom row was ready both builds had used about the same amount, 49.6 to 49.7 s. Median peak resident memory rose 3.8%, from 2,190 MB to 2,273 MB.</p>
-<p>The first tile used to take 1,193, 1,230, 1,068, 807 and 50 ms across the five pairs. Now it took 131 to 144 ms. We lost the pair where it took 50 ms. For all sixteen we lost three of the five pairs and finished 0.4% later at the median.</p>
-<p>The sixteen RAWs came from <a href="https://www.fotopolis.pl/">fotopolis.pl</a>, <a href="https://www.photographyblog.com/">photographyblog.com</a>, <a href="https://froknowsphoto.com/">froknowsphoto.com</a>, <a href="https://www.dkamera.de/">dkamera.de</a>, <a href="https://www.prophotos.ru/">prophotos.ru</a>, <a href="https://dc.watch.impress.co.jp/">dc.watch.impress.co.jp</a>, <a href="https://discuss.pixls.us/">discuss.pixls.us</a> and the CC0 set at <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he/lightcraft-r6iii-cc0-samples</a>. We haven’t measured this with the pointer over a tile or on a Mac with 8 GB.</p>
+<p>By the time the twelve were ready we’d used 38.5&nbsp;s of processor time, down from 49.7&nbsp;s. Once the bottom row was ready both builds had used about the same amount, 49.6 to 49.7&nbsp;s. Median peak resident memory rose 3.8%, from 2,190&nbsp;MB to 2,273&nbsp;MB.</p>
+<p>The first tile used to take 1,193, 1,230, 1,068, 807 and 50&nbsp;ms across the five pairs. Now it took 131 to 144&nbsp;ms. The old build won the one pair where its first tile took 50&nbsp;ms. For all sixteen we lost three of the five pairs and finished 0.4% later at the median.</p>
+<p>The sixteen RAWs came from <a href="https://www.fotopolis.pl/">Fotopolis</a>, <a href="https://www.photographyblog.com/">Photography Blog</a>, <a href="https://froknowsphoto.com/">FroKnowsPhoto</a>, <a href="https://www.dkamera.de/">dkamera</a>, <a href="https://www.prophotos.ru/">Prophotos</a>, <a href="https://dc.watch.impress.co.jp/">DC Watch</a>, <a href="https://discuss.pixls.us/">PIXLS.US</a> and the CC0 set at <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">ddddavid-he/lightcraft-r6iii-cc0-samples</a>. We haven’t measured this with the pointer over a tile or on a Mac with 8&nbsp;GB.</p>
       <!-- /story -->
       </article>
     </div>
@@ -229,7 +226,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

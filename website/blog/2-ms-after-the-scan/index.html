@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-30T03:30:00Z">30 December 2026</time>, before <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-30T03:30:00Z">30 December 2026</time>, <a href="/blog/0-11-0/">0.11.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#when-does-now-start">When does “now” start?</a></li>
@@ -56,27 +56,27 @@
       <article class="story">
       <div class="topic">
         <h1>Track Folder missed a write we started 2 ms after the scan</h1>
-        <p class="line">A file slipped into the 15 ms between a scan and a watch. Why 60 passes in a row didn’t settle it.</p>
+        <p class="line">A file slipped into the 15&nbsp;ms between a scan and a watch. Why 60 passes in a row didn’t settle it.</p>
       </div>
       <!-- story -->
-  <p>Our test started writing a photo to a tracked folder 1.96 ms after we’d finished scanning it. Too late for the scan. It would be another 12.8 ms before we logged the new watch as ready.</p>
+  <p>Our test started writing a photo to a tracked folder 1.96&nbsp;ms after we’d finished scanning it. Too late for the scan. It would be another 12.8&nbsp;ms before we logged the new watch as ready.</p>
   <p>Four seconds later our loop gave up. The photo was still there. You could get it to show up by choosing <strong>Library → Look for New Photos</strong> or just by changing something else in the folder. Either would start another scan. Why did we need one?</p>
 
   <h2 id="when-does-now-start">When does “now” start?</h2>
   <p>Turn on <strong>Track Folder</strong> and we go through the folder for photos the project doesn’t have yet and offer them for review. For the ones you add later we ask macOS to tell us when something changes. That’s the watch, an FSEvents stream. When we hear from it we scan again.</p>
   <figure class="code" data-file="Sources/Flowstate/FolderEvents.swift" data-lines="35-58" data-commit="4a22e13f62af8f3de74e2ece4b3cac35c38383cb">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4a22e13f62af8f3de74e2ece4b3cac35c38383cb/Sources/Flowstate/FolderEvents.swift#L35-L58">Sources/Flowstate/FolderEvents.swift</a> <span>Lines 35 to 58</span></p><!-- /drawn -->
-<pre><code><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> stream = <span class="t">FSEventStreamCreate</span>(<span class="k">nil</span>, { _, info, count, rawPaths, flags, _ <span class="k">in</span>
-</span><span class="l" style="--in:8">        …
-</span><span class="l" style="--in:8"><mark>        <b>},</b> <b>&amp;context,</b> paths.union(roots).map(\.value) <span class="k">as</span> <span class="t">CFArray</span>, <span class="t">FSEventStreamEventId</span>(kFSEventStreamEventIdSinceNow),</mark>
-</span><span class="l" style="--in:7"><mark>       <span class="n">0.35</span>, FSEventStreamCreateFlags(options)) <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></mark>
-</span><span class="l" style="--in:4">    …
+<pre><code><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> stream = <span class="t">FSEventStreamCreate</span>(<span class="k"><wbr>nil</span>, { _, info, count, rawPaths, flags, _ <span class="k">in</span>
+</span><span class="l" style="--in:8"><span class="in">        </span>…
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><b>},</b> <b>&amp;context,</b> paths<wbr>.union(<wbr>roots)<wbr>.map(<wbr>\.value) <span class="k">as</span> <span class="t">CFArray</span>, <span class="t">FSEventStreamEventId</span>(<wbr>k<wbr>FSEvent<wbr>Stream<wbr>Event<wbr>Id<wbr>Since<wbr>Now),</mark>
+</span><span class="l" style="--in:7"><mark><span class="in">       </span><span class="n">0.35</span>, FSEventStreamCreateFlags(<wbr>options)) <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>…
 </span><span class="l"><span class="k">deinit</span> {
-</span><span class="l" style="--in:4">    <span class="t">FSEventStreamStop</span>(ref)
-</span><span class="l" style="--in:4"><b>    <span class="t">F</span></b><span class="t">SEventStreamInvalidate</span>(ref)
-</span><span class="l" style="--in:4">    <span class="t">FSEventStreamRelease</span>(ref)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">FSEventStreamStop</span>(ref)
+</span><span class="l" style="--in:4"><b><span class="in">    </span><span class="t">F</span></b><span class="t">SEventStreamInvalidate</span>(<wbr>ref)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">FSEventStreamRelease</span>(ref)
 </span><span class="l">}</span></code></pre>
-<figcaption>We ask <a href="https://developer.apple.com/documentation/coreservices/1443980-fseventstreamcreate">FSEvents</a> for changes from “now” and a delay of 0.35 s so a burst of writes can arrive in one call.</figcaption>
+<figcaption>We ask <a href="https://developer.apple.com/documentation/coreservices/1443980-fseventstreamcreate">FSEvents</a> for changes from “now” and a delay of 0.35&nbsp;s so a burst of writes can arrive in one call.</figcaption>
   </figure>
   <p>Look at “since now”. What if you put a file in the folder just before “now”? We need the first scan to find it. Which means we have to have the watch ready by the time we read the folder. We’d started the two jobs together and left it to them which went first.</p>
 
@@ -84,11 +84,11 @@
   <p>Track Folder timed out once in a full run of the checks. We took that check out and ran it on its own in a loop, cutting the timeout from 30 seconds to four. It passed 24 times. On run 25 we got it.</p>
   <figure class="code" data-file="Sources/AppChecks/WorkspaceChecks.swift" data-lines="1675-1680" data-commit="4a22e13f62af8f3de74e2ece4b3cac35c38383cb">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4a22e13f62af8f3de74e2ece4b3cac35c38383cb/Sources/AppChecks/WorkspaceChecks.swift#L1675-L1680">Sources/AppChecks/WorkspaceChecks.swift</a> <span>Lines 1675 to 1680</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">let</span> twin = <b class="w">folder.appending(path: <span class="s">"4.jpg"</span>),</b> copy = <b class="w">destination.appending(path: <span class="s">"4.jpg"</span>)</b>
+<pre><code><span class="l"><span class="k">let</span> twin = <b class="w">folder<wbr>.appending(<wbr>path: <span class="s">"4<wbr>.jpg"</span>),</b> copy = <b class="w">destination<wbr>.appending(<wbr>path: <span class="s">"4<wbr>.jpg"</span>)</b>
 </span><span class="l"><mark><span class="k">for</span> url <span class="k">in</span> <b>[twin, copy]</b> <b>{ <span class="k">try</span> bytes[<span class="n">3</span>].write(to: url) }</b></mark>
 </span><span class="l">lib.monitor?.resume()
-</span><span class="l"><span class="k">try</span> waitFor(<span class="s">"Duplicate originals did not reach review"</span>) {
-</span><span class="l" style="--in:4">    <b>!lib.scanningFolders</b> <b>&amp;&amp;</b> <span class="t">Set</span>(lib.newPhotos) <b>==</b> <b><span class="t">Set</span>([files[<span class="n">3</span>], twin])</b>
+</span><span class="l"><span class="k">try</span> waitFor(<span class="s"><wbr>"Duplicate originals did not reach review"</span>) {
+</span><span class="l" style="--in:4"><span class="in">    </span><b>!lib.scanningFolders</b> <b>&amp;&amp;</b> <span class="t">Set</span>(<wbr>lib<wbr>.newPhotos) <b>==</b> <b><span class="t">Set</span>([files[<span class="n">3</span>], twin])</b>
 </span><span class="l">}</span></code></pre>
 <figcaption>The step that timed out. It writes a file into the tracked folder and waits for flowstate to offer it. Just before, the check stops tracking the folder and starts again.</figcaption>
   </figure>
@@ -103,23 +103,20 @@
         <tr><th>A watch call returns uncancelled</th><td>14.76</td></tr>
       </tbody>
     </table>
-    <figcaption>One failing run with a generated 24 × 16 JPEG. We timed the start of the write step, not when the file reached the folder. The logs don’t name the Mac.</figcaption>
+    <figcaption>One failing run with a generated 24&nbsp;×&nbsp;16 JPEG. We timed the start of the write step, not when the file reached the folder. The logs don’t name the Mac.</figcaption>
   </figure>
-  <p>In passing runs we saw watch calls return in about a millisecond. Here the first start and the last return were 16 ms apart. In one that passed we got the event 354 ms after the start of the write step, about the 0.35 s we’d asked for.</p>
+  <p>In passing runs we saw watch calls return in about a millisecond. Here the first start and the last return were 16&nbsp;ms apart. In one that passed we got the event 354&nbsp;ms after the start of the write step, about the 0.35&nbsp;s we’d asked for.</p>
   <p>What about the watch we were replacing? We can’t tell if it heard the write. Even if it did, we stop the old stream without asking it for any events it’s holding. That could have happened in the gap. There’s a second project in the test and we can’t tell the two watches apart in the log.</p>
 
   <h2 id="drop-a-file-onto-the-timeline">Drop a file onto the timeline</h2>
   <figure class="own" id="drop">
     <style>
-      #drop svg { display: block; width: 100%; max-width: 26rem; height: auto }
+      #drop svg { display: block; width: 100%; height: auto }
       #drop fieldset { min-width: 0; margin: 0 0 var(--step); padding: 0; border: 0 }
       #drop legend { padding: 0; color: var(--bright); font-weight: 600 }
       #drop label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
-      #drop [type=radio] { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #b8b8b8 }
-      #drop label:has(:checked) { color: var(--bright) }
       #drop .at { color: var(--bright); font-weight: 600 }
-      #drop [type=range] { display: block; width: 100%; max-width: 26rem; margin: 0 }
-      #drop [role=status] { margin: var(--half) 0 0; min-height: 5lh; max-width: 26rem }
+      #drop [role=status] { margin: var(--half) 0 0; max-width: 26rem }
       #drop [hidden] { display: none }
     </style>
     <div hidden>
@@ -142,7 +139,7 @@
       <text class="dim" data-is="second-at" x="224" y="68">14.8 ms</text>
       <path class="tip on" data-is="file" d="M74 21h12l-6 10z"/>
     </svg>
-    <p role="status">At 2 ms the file falls between the scan and the watch. Both could miss it.</p>
+    <p data-longest="5.0&nbsp;ms before the scan returns. The scan is still running. Whether it lists the file depends on whether it has read this folder yet, and the trace doesn’t say." role="status">At 2&nbsp;ms the file falls between the scan and the watch. Both could miss it.</p>
     <figcaption><span class="play">Move the file with the slider or the arrow keys, then change the order.</span> The red triangle is the file. The race uses the times we logged. It treats the return of the watch call as the moment the watch starts listening. We don’t know exactly when that happened. Watch first is drawn in equal steps, because we know its order and have no times for it.</figcaption>
     <script>
       {
@@ -189,17 +186,17 @@
   <h2 id="which-one-has-to-wait">Which one has to wait?</h2>
   <figure class="code" data-file="Sources/Flowstate/OriginalMonitor.swift" data-lines="126-141" data-commit="4a22e13f62af8f3de74e2ece4b3cac35c38383cb" data-before="26b4c92d8e34feedaafa9384c66cb149818d1022">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4a22e13f62af8f3de74e2ece4b3cac35c38383cb/Sources/Flowstate/OriginalMonitor.swift#L126-L141">Sources/Flowstate/OriginalMonitor.swift</a> <span>Lines 126 to 141</span></p><!-- /drawn -->
-<pre><code><span class="l"><del>folderTask = <b><span class="t">Task</span>(priority: .utility)</b> { [<span class="k">weak</span> <span class="k">self</span>, roots = library.trackedFolders, photos = library.photos, discovery] <span class="k">in</span></del>
-</span><span class="l"><ins>folderTask = <b><span class="t">Task</span>(priority: .utility)</b> { [<span class="k">weak</span> <span class="k">self</span>, roots = library.trackedFolders, photos = library.photos, discovery, watch] <span class="k">in</span></ins>
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    <span class="k">do</span> {
-</span><span class="l" style="--in:8"><ins>        <b><i>//</i></b><i> FSEvents starts at the current event. A file arriving after the first</i></ins>
-</span><span class="l" style="--in:8"><ins>        <b><i>//</i></b><i> scan but before the watch starts would be missed by both.</i></ins>
-</span><span class="l" style="--in:8"><ins>        <span class="k">await</span> watch?.value</ins>
-</span><span class="l" style="--in:8"><ins>        <span class="k">try</span> <span class="t">Task</span>.checkCancellation()</ins>
-</span><span class="l" style="--in:8">        <span class="k">let</span> removed = <span class="k">try</span> <span class="k">await</span> library.catalogue.saves.perform <b class="w">{ <span class="k">try</span> <b>$0.removedOriginals()</b> }</b>
-</span><span class="l" style="--in:8">        <span class="k">while</span> <b>!<span class="t">Task</span>.isCancelled</b> {
-</span><span class="l" style="--in:12">            <span class="k">let</span> changes = <span class="k">try</span> <span class="k">await</span> discovery.scan(roots: roots, photos: photos, removed: removed)</span></code></pre>
+<pre><code><span class="l"><del>folderTask = <b><span class="t">Task</span>(priority: .utility)</b> { [<span class="k"><wbr>weak</span> <span class="k">self</span>, roots = library<wbr>.trackedFolders, photos = library<wbr>.photos, discovery] <span class="k">in</span></del>
+</span><span class="l"><ins>folderTask = <b><span class="t">Task</span>(priority: .utility)</b> { [<span class="k"><wbr>weak</span> <span class="k">self</span>, roots = library<wbr>.trackedFolders, photos = library<wbr>.photos, discovery, watch] <span class="k">in</span></ins>
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">do</span> {
+</span><span class="l" style="--in:8"><ins><span class="in">        </span><b><i>//</i></b><i> FSEvents starts at the current event. A file arriving after the first</i></ins>
+</span><span class="l" style="--in:8"><ins><span class="in">        </span><b><i>//</i></b><i> scan but before the watch starts would be missed by both.</i></ins>
+</span><span class="l" style="--in:8"><ins><span class="in">        </span><span class="k">await</span> watch?.value</ins>
+</span><span class="l" style="--in:8"><ins><span class="in">        </span><span class="k">try</span> <span class="t">Task</span><wbr>.checkCancellation()</ins>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> removed = <span class="k">try</span> <span class="k">await</span> library<wbr>.catalogue<wbr>.saves<wbr>.perform <b class="w">{ <span class="k">try</span> <b>$0.removedOriginals()</b> }</b>
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">while</span> <b>!<span class="t">Task</span>.isCancelled</b> {
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">let</span> changes = <span class="k">try</span> <span class="k">await</span> discovery<wbr>.scan(<wbr>roots: roots, photos: photos, removed: removed)</span></code></pre>
 <figcaption><code>watch</code> is the task that creates the stream. The scan now waits for it to finish.</figcaption>
   </figure>
   <p>Now if you save a file before the watch is ready, we still have to scan the folder. Save it after we’ve scanned and the watch is already there. In between we might hear about it twice. We still get the same list.</p>
@@ -216,7 +213,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

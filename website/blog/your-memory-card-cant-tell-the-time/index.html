@@ -17,7 +17,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Your memory card can’t tell the time, Files. Rounding the time could make an import refuse a copy it had just verified. A tolerance would be worse. 21.337 s and 21.737 s are both kept as 20 s">
+  <meta property="og:image:alt" content="Your memory card can’t tell the time, Files. Rounding the time could make an import refuse a copy it had just verified. A tolerance would be worse. A memory card with a clock on it. Where the hands should be there is a red question mark">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="Rounding the time could make an import refuse a copy it had just verified. A tolerance would be worse.">
   <meta name="theme-color" content="#0e0e0e">
@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-27T08:25:00Z">27 December 2026</time>, after <a href="/blog/0-3-1/">0.3.1</a></span></p>
+        <p class="when"><a href="/blog/#files">Files</a> <span><time datetime="2026-12-27T08:25:00Z">27 December 2026</time>, <a href="/blog/0-3-1/">0.3.1</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#how-much-time-fits-in-five-bits">How much time fits in five bits?</a></li>
@@ -69,27 +69,27 @@
 <table>
 <thead><tr><td></td><th>FAT32</th><th>exFAT</th></tr></thead>
 <tbody>
-<tr><th>Last written</th><td>date and time, 2 s</td><td>date and time, 2 s, plus one byte of 10 ms steps, 0 to 199</td></tr>
-<tr><th>Created</th><td>2 s, plus one byte of <a href="https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times">10 ms steps</a></td><td>the same as last written</td></tr>
-<tr><th>Last read</th><td>date only</td><td>date and time, 2 s</td></tr>
+<tr><th>Last&nbsp;written</th><td>date and time, 2&nbsp;s</td><td>date and time, 2&nbsp;s, plus one byte of 10&nbsp;ms steps, 0 to 199</td></tr>
+<tr><th>Created</th><td>2&nbsp;s, plus one byte of <a href="https://learn.microsoft.com/en-us/windows/win32/sysinfo/file-times">10&nbsp;ms steps</a></td><td>the same as last written</td></tr>
+<tr><th>Last read</th><td>date only</td><td>date and time, 2&nbsp;s</td></tr>
 <tr><th>Time zone</th><td>none</td><td>one byte per time, in quarter hours</td></tr>
 </tbody>
 </table>
-<figcaption>The time fields of a directory entry, from Microsoft’s <a href="https://www.scs.stanford.edu/~zyedidia/docs/_other/fat.pdf#page=23">FAT32</a> and <a href="https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification">exFAT</a> specifications. In exFAT the extra bytes are called <code>Create10msIncrement</code> and <code>LastModified10msIncrement</code>.</figcaption>
+<figcaption>The time fields of a directory entry, from Microsoft’s <a href="https://www.scs.stanford.edu/~zyedidia/docs/_other/fat.pdf#page=23">FAT32</a> and <a href="https://learn.microsoft.com/en-us/windows/win32/fileio/exfat-specification">exFAT</a> specifications. In exFAT the extra bytes are called <code>Create10ms<wbr>Increment</code> and <code>Last<wbr>Modified10ms<wbr>Increment</code>.</figcaption>
 </figure>
-<p>So the finest a write time can be is 2 s on FAT32 and 10 ms on exFAT. There’s no change time at all, and nowhere to put a nanosecond.</p>
+<p>So the finest a write time can be is 2&nbsp;s on FAT32 and 10&nbsp;ms on exFAT. There’s no change time at all, and nowhere to put a nanosecond.</p>
 
 <h2 id="how-did-we-get-nanoseconds-in-the-first-place">How did we get nanoseconds in the first place?</h2>
 <p>Call <a href="https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/stat.h#L121-L122"><code>stat</code></a> on macOS and you get the same structure back for either file system. The write time and the last change to the file’s status both have room for nanoseconds. While the file’s in use macOS can have a finer time in memory than the drive can keep. Ask straight after writing and you might get that time. Read the entry back from disk and you’re down to what fitted.</p>
 <p>We compared four file systems on disk images made by macOS 27.3:</p>
 <figure class="table words">
 <table>
-<thead><tr><td></td><th>Write time in steps of</th><th>Number changes on first write</th></tr></thead>
+<thead><tr><td></td><th>Write time in steps of</th><th>File number (inode) changes on first write</th></tr></thead>
 <tbody>
-<tr><th>exFAT</th><td>10 ms</td><td>yes</td></tr>
-<tr><th>FAT32</th><td>2 s</td><td>yes</td></tr>
-<tr><th>HFS+</th><td>1 s</td><td>no</td></tr>
-<tr><th>APFS, case-sensitive</th><td>under 1 ms</td><td>no</td></tr>
+<tr><th>exFAT</th><td>10&nbsp;ms</td><td>yes</td></tr>
+<tr><th>FAT32</th><td>2&nbsp;s</td><td>yes</td></tr>
+<tr><th>HFS+</th><td>1&nbsp;s</td><td>no</td></tr>
+<tr><th>APFS, case-sensitive</th><td>under 1&nbsp;ms</td><td>no</td></tr>
 </tbody>
 </table>
 <figcaption>What we observed on four disk images, not what the formats promise. No physical card or card reader was tested.</figcaption>
@@ -100,21 +100,21 @@
 <figure class="code" data-file="Sources/Grain/Relink.swift" data-lines="6-14" data-commit="968526b435a3199c87df749adb661bf5b8644bb7">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/968526b435a3199c87df749adb661bf5b8644bb7/Sources/Grain/Relink.swift#L6-L14">Sources/Grain/Relink.swift</a> <span>Lines 6 to 14</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">struct</span> <span class="t">FileStamp</span>: <span class="t">Hashable</span>, <span class="t">Codable</span> {
-</span><span class="l" style="--in:4">    <span class="k">struct</span> <span class="t">Identity</span>: <span class="t">Hashable</span>, <span class="t">Codable</span> {
-</span><span class="l" style="--in:8">        <span class="k">let</span> device: dev_t
-</span><span class="l" style="--in:8">        <span class="k">let</span> inode: ino_t
-</span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4">    <span class="k">let</span> identity: <span class="t">Identity</span>
-</span><span class="l" style="--in:4">    <span class="k">let</span> size: off_t
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> seconds, nanos, changeSeconds, changeNanos: <span class="t">Int</span></mark>
-</span><span class="l" style="--in:4">    <span class="k">let</span> placeholder: <span class="t">Bool</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">struct</span> <span class="t">Identity</span>: <span class="t">Hashable</span>, <span class="t">Codable</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> device: dev_t
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> inode: ino_t
+</span><span class="l" style="--in:4"><span class="in">    </span>}
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> identity: <span class="t">Identity</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> size: off_t
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> seconds, nanos, changeSeconds, changeNanos: <span class="t">Int</span></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> placeholder: <span class="t">Bool</span>
 </span><span class="l">…</span></code></pre>
 <figcaption>0.3.0. <a href="https://docs.swift.org/latest/documentation/swift/equatable/">Swift synthesises</a> <code>==</code> for a <code>Hashable</code> struct by comparing every field, so two stamps were equal only if both times matched to the nanosecond.</figcaption>
 </figure>
 <p>During import we read the copy back, compare its checksum with the original’s and keep a stamp of the verified file. If you interrupt the import we can use that stamp to avoid copying the same photo twice.</p>
 <figure class="code" data-file="Sources/Grain/Import.swift" data-lines="290-290" data-commit="968526b435a3199c87df749adb661bf5b8644bb7">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/968526b435a3199c87df749adb661bf5b8644bb7/Sources/Grain/Import.swift#L290-L290">Sources/Grain/Import.swift</a> <span>Lines 290 to 290</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">guard</span> <span class="k">try</span> <span class="t">FileStamp</span>(match.url) <b>==</b> match.stamp <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"The destination changed during import."</span>) }</span></code></pre>
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/968526b435a3199c87df749adb661bf5b8644bb7/Sources/Grain/Import.swift#L290">Sources/Grain/Import.swift</a> <span>Line 290</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">guard</span> <span class="k">try</span> <span class="t">FileStamp</span>(<wbr>match<wbr>.url) <b>==</b> match<wbr>.stamp <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"The destination changed during import."</span>) }</span></code></pre>
 <figcaption>The second look. Even the fractions of a second have to match.</figcaption>
 </figure>
 <p>If we take the stamp while macOS still has the finer time, the second lookup can fail on <code>nanos</code> alone. On FAT32 we can get zero nanoseconds back for a file we’ve just checked.</p>
@@ -122,37 +122,35 @@
 <h2 id="why-not-allow-two-seconds-either-way">Why not allow two seconds either way?</h2>
 <p>If another program rewrites the copy without changing its size, the time is one of the few clues we have left. On FAT32 both writes can already fall in the same two-second step. Why ignore a rewrite that actually did land in the next one?</p>
 <figure class="diagram">
-<svg data-card viewBox="0 0 340 120" role="img" aria-label="A time line with steps at 20, 22 and 24 seconds. Our write at 21.337 seconds and a rewrite at 21.737 seconds are both kept as 20 seconds.">
-<path class="wire" d="M10 70H330M30 62v16M170 62v16M310 62v16"/>
-<text x="30" y="98" text-anchor="middle">:20</text><text x="170" y="98" text-anchor="middle">:22</text><text x="310" y="98" text-anchor="middle">:24</text>
-<path class="wire on" d="M123.600 30v40M151.600 44v26"/>
-<text class="head" x="119" y="24" text-anchor="end">our write, 21.337</text>
-<text class="head" x="157" y="48">rewrite, 21.737</text>
-<path class="tip on" d="M30 70l10-6v12z"/>
-<path class="wire on" d="M40 70H151"/>
+<svg data-card height="120" role="img" aria-label="A time line with steps at 20, 22 and 24 seconds. Our write at 21.337 seconds and a rewrite at 21.737 seconds are both kept as 20 seconds.">
+<line class="wire" x1="2.941%" y1="70" x2="97.059%" y2="70"/><line class="wire" x1="8.824%" y1="62" x2="8.824%" y2="78"/><line class="wire" x1="50%" y1="62" x2="50%" y2="78"/><line class="wire" x1="91.176%" y1="62" x2="91.176%" y2="78"/>
+<text x="8.824%" y="98" text-anchor="middle">:20</text><text x="50%" y="98" text-anchor="middle">:22</text><text x="91.176%" y="98" text-anchor="middle">:24</text>
+<line class="wire on" x1="36.353%" y1="30" x2="36.353%" y2="70"/><line class="wire on" x1="44.588%" y1="44" x2="44.588%" y2="70"/>
+<text class="head" x="35%" y="24" text-anchor="end">our write, 21.337</text>
+<text class="head" x="46.176%" y="48">rewrite, 21.737</text>
+<svg x="8.824%" overflow="visible"><path class="tip on" d="M0 70L10 64L10 76z"/></svg>
+<line class="wire on" x1="11.765%" y1="70" x2="44.412%" y2="70"/>
 </svg>
-<figcaption>Two writes 0.4 s apart on a FAT32 drive, with made-up times. Both are kept as 14:10:20.</figcaption>
+<figcaption>Two writes 0.4&nbsp;s apart on a FAT32 drive, with made-up times. Both are kept as 14:10:20.</figcaption>
 </figure>
 <figure class="own" id="tick">
 <style>
 #tick fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
 #tick label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-right: 1.5rem; color: var(--bright) }
-#tick label.tick-wide { display: block; margin: var(--half) 0 0 }
-#tick input[type=range]:not([hidden]) { display: block; width: 100%; min-height: 2.75rem; margin: 0 }
-#tick input:focus-visible { outline-offset: -2px }
-#tick table { width: 100%; margin-top: var(--step) }
+#tick label.tick-wide { display: flow-root; margin: var(--half) 0 0 }
+#tick table { table-layout: fixed; width: 100%; margin-top: var(--step) }
 #tick td, #tick th { text-align: left; vertical-align: top }
 #tick td.bad { color: var(--red) }
-#tick .tick-times { margin-top: var(--step); font-variant-numeric: tabular-nums; min-height: 4.5em }
+#tick .tick-times { margin-top: var(--step); font-variant-numeric: tabular-nums; }
 </style>
 <fieldset aria-label="The drive keeps write times in steps of">
-<label><input type="radio" name="tick-step" value="2000" checked disabled> Steps of 2 s, FAT32</label>
-<label><input type="radio" name="tick-step" value="10" disabled> Steps of 10 ms, exFAT</label>
+<label><input type="radio" name="tick-step" value="2000" checked disabled> Steps of 2&nbsp;s, FAT32</label>
+<label><input type="radio" name="tick-step" value="10" disabled> Steps of 10&nbsp;ms, exFAT</label>
 </fieldset>
-<label class="tick-wide" for="tick-gap">Another program rewrites the copy, same size: <output id="tick-out" for="tick-gap">0.4 s</output> after we wrote it</label>
+<label class="tick-wide" data-longest="Another program rewrites the copy, same size: 290&nbsp;ms after we wrote it" for="tick-gap">Another program rewrites the copy, same size: <output id="tick-out" for="tick-gap">0.4&nbsp;s</output> after we wrote it</label>
 <input id="tick-gap" type="range" min="0" max="30" step="1" value="2" hidden>
 <label><input type="checkbox" id="tick-late" disabled> We noted the time after the drive had rounded it</label>
-<p class="tick-times" id="tick-times" role="status">We wrote at 14:10:21.337 and noted that. The drive kept 14:10:20.000. The rewrite at 14:10:21.737 is kept as 14:10:20.000 too.</p>
+<p data-longest="We wrote at 14:10:21.337 and noted 14:10:20.000, after the drive had rounded it. The drive kept 14:10:20.000. The rewrite at 14:10:21.737 is kept as 14:10:20.000 too." class="tick-times" id="tick-times" role="status">We wrote at 14:10:21.337 and noted that. The drive kept 14:10:20.000. The rewrite at 14:10:21.737 is kept as 14:10:20.000 too.</p>
 <table>
 <thead><tr><th>Rule</th><th>Untouched copy</th><th>Rewritten copy</th></tr></thead>
 <tbody>
@@ -173,7 +171,7 @@
     const step = +steps.find(input => input.checked).value, delay = gap.value * step / 10
     const round = time => Math.floor(time / step) * step
     const noted = late.checked ? round(wrote) : wrote, cases = { a: round(wrote), b: round(wrote + delay) }
-    document.getElementById('tick-out').textContent = step === 2000 ? (delay / 1000).toFixed(1) + ' s' : delay + ' ms'
+    document.getElementById('tick-out').textContent = step === 2000 ? (delay / 1000).toFixed(1) + '\u00a0s' : delay + '\u00a0ms'
     document.getElementById('tick-times').textContent = 'We wrote at ' + clock(wrote) + ' and noted ' + (late.checked ? clock(noted) + ', after the drive had rounded it' : 'that') + '. The drive kept ' + clock(cases.a) + '. The rewrite at ' + clock(wrote + delay) + ' is kept as ' + clock(cases.b) + (cases.a === cases.b ? ' too.' : '.')
     for (const which of ['a', 'b']) {
       const now = cases[which], changed = which === 'b', equal = now === noted, near = Math.abs(now - noted) < step
@@ -197,23 +195,23 @@
 <figure class="code" data-file="Sources/Grain/Import.swift" data-lines="258-270" data-commit="811fe75bf8ee423b82a75bc5e41c1241cf61ff70">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/811fe75bf8ee423b82a75bc5e41c1241cf61ff70/Sources/Grain/Import.swift#L258-L270">Sources/Grain/Import.swift</a> <span>Lines 258 to 270</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> A card can round the time when it flushes a previously verified copy.</i>
-</span><span class="l"><span class="k">func</span> <span class="f">recheck</span>(_ url: <span class="t">URL</span>, _ stamp: <span class="t">FileStamp</span>, using file: <span class="t">FileHandle</span>? = <span class="k">nil</span>) <span class="k">throws</span> <b>-></b> <span class="t">FileStamp</span>? {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> current = <span class="k">try</span> <span class="t">FileStamp</span>(url), current.identity <b>==</b> stamp.identity,
-</span><span class="l" style="--in:10">          current.size <b>==</b> stamp.size, <b>!current.placeholder</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:4">    <span class="k">if</span> current <b>==</b> stamp <b>{ <span class="k">return</span> current }</b>
-</span><span class="l" style="--in:4">    <span class="k">let</span> handle = <span class="k">try</span> file <b>??</b> <span class="t">FolderDiscovery</span>.openLocal(url)
-</span><span class="l" style="--in:4">    <span class="k">defer</span> { <span class="k">if</span> file <b>==</b> <span class="k">nil</span> <b>{ <span class="k">try</span>? handle.close() }</b> }
-</span><span class="l" style="--in:4">    <span class="k">var</span> info = stat()
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <b class="w">fstat(handle.fileDescriptor, <b>&amp;info)</b></b> <b>==</b> <span class="n">0</span>, info.st_dev <b>==</b> current.identity.device,
-</span><span class="l" style="--in:10"><mark>          info.st_ino <b>==</b> current.identity.inode, <span class="k">try</span> <span class="t">Imaging</span>.digest(handle) <b>==</b> digest,</mark>
-</span><span class="l" style="--in:10">          <span class="k">try</span> <span class="t">FileStamp</span>(url) <b>==</b> current <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
-</span><span class="l" style="--in:4">    <span class="k">return</span> current
+</span><span class="l"><span class="k">func</span> <span class="f">recheck</span>(<wbr>_ url: <span class="t">URL</span>, _ stamp: <span class="t">FileStamp</span>, using file: <span class="t">FileHandle</span>? = <span class="k">nil</span>) <span class="k">throws</span> <b>-></b> <span class="t">FileStamp</span>? {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> current = <span class="k">try</span> <span class="t">FileStamp</span>(<wbr>url), current<wbr>.identity <b>==</b> stamp<wbr>.identity,
+</span><span class="l" style="--in:10"><span class="in">          </span>current<wbr>.size <b>==</b> stamp<wbr>.size, <b>!current.placeholder</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> current <b>==</b> stamp <b>{ <span class="k">return</span> current }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> handle = <span class="k">try</span> file <b>??</b> <span class="t">FolderDiscovery</span><wbr>.openLocal(<wbr>url)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">defer</span> { <span class="k">if</span> file <b>==</b> <span class="k">nil</span> <b>{ <span class="k">try</span>? handle.close() }</b> }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">var</span> info = stat()
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <b class="w">fstat(<wbr>handle<wbr>.fileDescriptor, <b>&amp;info)</b></b> <b>==</b> <span class="n">0</span>, info<wbr>.st_dev <b>==</b> current<wbr>.identity<wbr>.device,
+</span><span class="l" style="--in:10"><mark><span class="in">          </span>info<wbr>.st_ino <b>==</b> current<wbr>.identity<wbr>.inode, <span class="k">try</span> <span class="t">Imaging</span><wbr>.digest(<wbr>handle) <b>==</b> digest,</mark>
+</span><span class="l" style="--in:10"><span class="in">          </span><span class="k">try</span> <span class="t">FileStamp</span>(<wbr>url) <b>==</b> current <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> current
 </span><span class="l">}</span></code></pre>
 <figcaption>0.3.1, for a retried import. <code>digest</code> is the checksum of the original that the copy was verified against.</figcaption>
 </figure>
 <p>On retry the number and size still have to match. If the times match too, we’re done. Otherwise we take the open file, or open it ourselves, and use <code>fstat</code> to compare its device and number with what <code>stat</code> saw. That checks for a swap between the two calls. We hash the contents and check the name again in case the file changed during the read. Only if all that agrees do we keep the rounded times for next time.</p>
 <p>That extra read can cost tens of megabytes for a RAW. Once we’ve updated the stamp, the same rounded time won’t trigger another read.</p>
-<p>We forced write times to round to 10 ms and 2 s on an ordinary drive. The old comparison failed six times. We used disk images for the table above and haven’t tried a card in a reader.</p>
+<p>We forced write times to round to 10&nbsp;ms and 2&nbsp;s on an ordinary drive. The old comparison failed six times. We used disk images for the table above and haven’t tried a card in a reader.</p>
 <aside>
 <p><strong>Since then</strong> 0.3.1 fixed retried imports. In 0.4.0 we extended the check to export and reconnecting a drive. Before replacing an export whose write and change times both fall on whole milliseconds we read the old file even if the stamp matches. That’s the fourth rule above. All 14 test cases passed with the 0.4.0 check, including a same-size rewrite with the old time put back.</p>
 </aside>
@@ -221,13 +219,13 @@
       </article>
     </div>
     <nav class="onward" aria-label="More stories">
-      <a class="previous" href="/blog/the-test-for-cancel-missed-the-job/" rel="prev"><span>Previous</span> <strong>Cancel missed 19 jobs and the test passed</strong></a>
+      <a class="previous" href="/blog/the-test-for-cancel-missed-the-job/" rel="prev"><span>Previous</span> <strong>Cancel missed 19 runs of 20 and the test passed</strong></a>
       <a class="next" href="/blog/80000-random-edits/" rel="next"><span>Next</span> <strong>80,000 random edits and 3,616 sudden deaths</strong></a>
     </nav>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

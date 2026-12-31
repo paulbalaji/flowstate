@@ -38,12 +38,16 @@ NUMBER = r"(?<![\w$])(?<!\w\.)(?:0[xX][\da-fA-F_]+(?:\.[\da-fA-F_]+)?(?:[pP][+-]
 PARTS = {language: re.compile(rf'(?P<comment>{COMMENT.get(language, LINE + "|" + BLOCK)})|(?P<plain>@"[^"\n]*")|(?P<string>{STRING.get(language, QUOTED)})'
                               rf"|(?P<number>{NUMBER})|(?P<word>[@#$]?[^\W\d]\w*)|(?P<bracket>[()])", re.S) for language in KEYWORDS}
 MARKS = {"keyword": "k", "type": "t", "function": "f", "number": "n", "string": "s"}
-LINES = re.compile(r'<span class="l(?: row)?"(?: style="--in:\d+")?>|</span>|<b(?: class="w")?>|</b>')
+LINES = re.compile(r'<span class="l(?: row)?"(?: style="--in:\d+")?>|<span class="in">|</span>|<b(?: class="w")?>|</b>|<wbr>')
 OURS = re.compile(rf'<i>|</i>|<span class="[ktfns]">|{LINES.pattern}')
 # This many characters fit in a wrapped row on the narrowest phone, and in the narrowest box beside the text of a story.
 # Brackets with up to SHORT characters stay in one row.
 NARROWEST, BESIDE, SHORT = 31, 48, 32
+# The longest name that fits at 320 pixels, and where a longer one may break.
+SMALL, HUMPS = 26, re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=_)(?=[A-Za-z])")
 UNIT = re.compile(r"<[^>]+>|&#?\w+;|.", re.S)
+# Where a long line may break without a space: before the dot of a name in a chain, after what opens a list or separates its parts.
+BREAKS = re.compile(r"(?<=[\w)\]])(?=\.[A-Za-z_])|(?<=[(\[])(?=[^\s()\[\]])|(?<=[,:/=])(?=[^\s,:/=)\]\"'])")
 
 
 def language(name, file):
@@ -173,7 +177,8 @@ def join(spans, more, room):
 def held(line, text, indent):
     """The line with <b> around what stays in one row: short brackets, a word that a browser would break after - ? ! } or \\,
     and the start of the line with a first word that is too long for one row. Brackets that fit in a row beside the text of a
-    story but not on every phone get <b class="w">."""
+    story but not on every phone get <b class="w">. Everywhere else a <wbr> says where a name may end a row, so none is cut in
+    two. The spaces in front get an element, which makes them narrower on a phone."""
     room, words = NARROWEST - indent, []
     for word in re.finditer(r"\S+", text):
         if len(word[0]) > room:
@@ -183,7 +188,12 @@ def held(line, text, indent):
     short = brackets(text)
     phone = join(words, short, room) if len(text) > NARROWEST else []
     beside = join(phone, short, BESIDE - indent) if len(text) > BESIDE else []
-    levels = [('<b class="w">', [span for span in beside if span not in phone]), ("<b>", phone)]
+    levels = [('<b class="w">', [span for span in beside if span not in phone]), ("<b>", phone), ('<span class="in">', [(0, indent)] if indent else [])]
+    breaks = {found.start() for found in BREAKS.finditer(text) if found.start() > indent and not any(start < found.start() < end for start, end in phone)} if len(text) > NARROWEST else set()
+    # A name that no phone can show in one row breaks where its words meet.
+    for word in re.finditer(r"\w+", text):
+        if len(word[0]) > min(room, SMALL):
+            breaks |= {word.start() + found.start() for found in HUMPS.finditer(word[0])}
     out, at, kind, now = [], 0, "", []
 
     def turn(new):
@@ -201,6 +211,8 @@ def held(line, text, indent):
             out.append(unit)
         else:
             turn([(tag, span) for tag, spans in levels for span in spans if span[0] <= at < span[1]] + ([(kind, None)] if kind else []))
+            if at in breaks:
+                out.append("<wbr>")
             out.append(unit)
             at += 1
     turn([])

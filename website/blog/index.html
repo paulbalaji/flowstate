@@ -40,21 +40,19 @@
     <section class="list stories" aria-labelledby="title">
       <div class="head">
         <h1 id="title">Blog</h1>
-        <p>What broke, what we measured and what we changed. Each post carries the date of the work it describes.</p>
         <p class="more"><a href="/releases/">All releases</a> <a href="/feed.xml">Atom feed</a></p>
       </div>
       <!-- stories -->
-      <style>.stories:has(#speed:target) li:not(.speed) { display: none } .stories:has(#colour:target) li:not(.colour) { display: none } .stories:has(#files:target) li:not(.files) { display: none } .stories:has(#interface:target) li:not(.interface) { display: none } .stories:has(#tests:target) li:not(.tests) { display: none } .stories:has(#made:target) li:not(.made) { display: none } .stories:has(#made:target) .above.made { display: block }</style>
+      <style>.stories:has(#speed:target) li:not(.speed) { display: none } .stories:has(#colour:target) li:not(.colour) { display: none } .stories:has(#files:target) li:not(.files) { display: none } .stories:has(#interface:target) li:not(.interface) { display: none } .stories:has(#tests:target) li:not(.tests) { display: none } .stories:has(#made:target) li:not(.made) { display: none }</style>
       <nav class="topics" aria-label="Topics">
-        <a href="#all"><span id="all">All</span> <small>63</small></a>
-        <a href="#speed"><span id="speed">Speed</span> <small>15</small></a>
-        <a href="#colour"><span id="colour">Colour</span> <small>10</small></a>
-        <a href="#files"><span id="files">Files</span> <small>13</small></a>
+        <a href="#all"><span id="all">All</span> <small>66</small></a>
+        <a href="#speed"><span id="speed">Speed</span> <small>16</small></a>
+        <a href="#colour"><span id="colour">Colour</span> <small>11</small></a>
+        <a href="#files"><span id="files">Files</span> <small>14</small></a>
         <a href="#interface"><span id="interface">Interface</span> <small>9</small></a>
         <a href="#tests"><span id="tests">Testing</span> <small>12</small></a>
         <a href="#made"><span id="made">How it’s made</span> <small>4</small></a>
       </nav>
-      <p class="above made"><strong>We’re each other’s force multipliers.</strong> How flowstate gets made, by me and a team of AI agents.</p>
       <ol>
         <li class="tests">
           <img src="/blog/five-safeguards-no-test-noticed/cover.svg" fetchpriority="high" width="1200" height="800" alt="">
@@ -133,7 +131,7 @@
           <div>
             <p class="about"><time datetime="2026-12-31T06:52:00Z">31 December 2026</time> <span>Colour</span></p>
             <h2><a href="/blog/it-was-the-lens/">The blue fringe was already in the Fujifilm RAW</a></h2>
-            <p>After five attempts at X-Trans reconstruction we measured the blue shift before it ran.</p>
+            <p>After five attempts at X-Trans reconstruction we measured the blue shift before the reconstruction ran.</p>
           </div>
         </li>
         <li class="files">
@@ -157,7 +155,7 @@
           <div>
             <p class="about"><time datetime="2026-12-31T00:10:00Z">31 December 2026</time> <span>Testing</span></p>
             <h2><a href="/blog/our-score-was-counting-the-noise/">Our score loved the trial. It was counting the noise</a></h2>
-            <p>A detail score gave the clean picture 24 of 100 and the noisiest one 100. One control shows why.</p>
+            <p>A detail score gave the noisiest picture 100 and the clean one about a quarter of that. One control shows why.</p>
           </div>
         </li>
         <li class="speed">
@@ -189,7 +187,7 @@
           <div>
             <p class="about"><time datetime="2026-12-30T16:34:00Z">30 December 2026</time> <span>Speed</span></p>
             <h2><a href="/blog/a-small-mask-in-the-way/">A small mask stood in the way of every large photo</a></h2>
-            <p>A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone.</p>
+            <p>A photo too big for the memory limit may run alone. With 24 MB kept for a brightness limit, it never could.</p>
           </div>
         </li>
         <li class="files">
@@ -205,15 +203,23 @@
           <div>
             <p class="about"><time datetime="2026-12-30T12:22:00Z">30 December 2026</time> <span>Interface</span></p>
             <h2><a href="/blog/return-backspace-and-the-mask-was-gone/">Return, Backspace, and the mask was gone</a></h2>
-            <p>A name field takes the keyboard a moment after Return. On 0.10.0 a key in that moment went to the photo.</p>
+            <p>A name field takes the keyboard a moment after Return. In 0.10.0 a key in that moment went to the photo.</p>
           </div>
         </li>
         <li class="interface">
           <img src="/blog/three-themes-that-looked-like-one/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-30T12:08:00Z">30 December 2026</time> <span>Interface</span></p>
-            <h2><a href="/blog/three-themes-that-looked-like-one/">Three themes that looked like one</a></h2>
-            <p>Three glass looks needed one idea each. The grey around the photo was the part none of them could have.</p>
+            <h2><a href="/blog/three-themes-that-looked-like-one/">Three appearances that looked like one</a></h2>
+            <p>Three glass appearances needed one idea each. The grey around the photo was the part none of them could have.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/black-hair-that-came-out-purple/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-30T11:54:00Z">30 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/black-hair-that-came-out-purple/">Black hair that came out purple</a></h2>
+            <p>At ISO 102,400 black hair turned purple. The cause was clipping the noise before averaging it.</p>
           </div>
         </li>
         <li class="files">
@@ -246,6 +252,22 @@
             <p class="about"><time datetime="2026-12-29T16:04:00Z">29 December 2026</time> <span>Speed</span></p>
             <h2><a href="/blog/zero-means-now/">Zero means now</a></h2>
             <p>A DispatchTime of zero isn’t the distant past. Add 250 ms to it and you get a quarter of a second from now.</p>
+          </div>
+        </li>
+        <li class="colour">
+          <img src="/blog/half-of-apples-recipe/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-29T15:36:00Z">29 December 2026</time> <span>Colour</span></p>
+            <h2><a href="/blog/half-of-apples-recipe/">Why we used half the iPhone’s brightness map</a></h2>
+            <p>We lifted the same midtones twice. Apple’s map and our curve took us three times as far from Lightroom.</p>
+          </div>
+        </li>
+        <li class="files">
+          <img src="/blog/one-row-too-late/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-29T15:11:00Z">29 December 2026</time> <span>Files</span></p>
+            <h2><a href="/blog/one-row-too-late/">Every sample was right and the photo was magenta</a></h2>
+            <p>Our Canon RAW decoder agreed with LibRaw on every sensor value in both files.</p>
           </div>
         </li>
         <li class="speed">
@@ -405,7 +427,7 @@
           <div>
             <p class="about"><time datetime="2026-12-28T08:16:00Z">28 December 2026</time> <span>Testing</span></p>
             <h2><a href="/blog/128-checks-passed-then-we-clicked/">128 checks passed. Then we clicked for real</a></h2>
-            <p>Our checks read what was rendered. A covered window never presents it, and the photo went blank.</p>
+            <p>Our checks read the frame we rendered. A covered test window never put it on screen, and the photo went blank.</p>
           </div>
         </li>
         <li class="interface">
@@ -464,10 +486,10 @@
             <p>We cancelled grain along rows and columns. That left positive weights in the corners.</p>
           </div>
         </li>
-        <li class="colour">
+        <li class="speed">
           <img src="/blog/your-crop-was-drawn-from-205-pixels/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
-            <p class="about"><time datetime="2026-12-27T12:20:00Z">27 December 2026</time> <span>Colour</span></p>
+            <p class="about"><time datetime="2026-12-27T12:20:00Z">27 December 2026</time> <span>Speed</span></p>
             <h2><a href="/blog/your-crop-was-drawn-from-205-pixels/">Your crop was drawn from 205 pixels</a></h2>
             <p>Crop a 60 megapixel photo to a tenth of each side and the screen had 205 pixels for it. The export had 952.</p>
           </div>
@@ -501,7 +523,7 @@
           <div>
             <p class="about"><time datetime="2026-12-27T09:20:00Z">27 December 2026</time> <span>Testing</span></p>
             <h2><a href="/blog/80000-random-edits/">80,000 random edits and 3,616 sudden deaths</a></h2>
-            <p>2,000 random runs against the catalogue. Five failed at first, none was the app. A review found the bug.</p>
+            <p>2,000 random runs against a project. Five failed at first, none was the app. A review found the bug.</p>
           </div>
         </li>
         <li class="files">
@@ -516,7 +538,7 @@
           <img src="/blog/the-test-for-cancel-missed-the-job/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-27T06:40:00Z">27 December 2026</time> <span>Testing</span></p>
-            <h2><a href="/blog/the-test-for-cancel-missed-the-job/">Cancel missed 19 jobs and the test passed</a></h2>
+            <h2><a href="/blog/the-test-for-cancel-missed-the-job/">Cancel missed 19 runs of 20 and the test passed</a></h2>
             <p>The export finished before the test could cancel it. One missing original made the assertion pass.</p>
           </div>
         </li>
@@ -541,7 +563,7 @@
           <div>
             <p class="about"><time datetime="2026-12-26T22:10:00Z">26 December 2026</time> <span>Speed</span></p>
             <h2><a href="/blog/one-app-for-every-apple-silicon-mac/">One app for every Apple silicon Mac</a></h2>
-            <p>Five compiler targets, one hand-written SME loop and a hardware JPEG encoder on one M5 Pro.</p>
+            <p>Five compiler targets, a hand-written loop for Arm’s matrix extension, a hardware JPEG encoder and one M5 Pro.</p>
           </div>
         </li>
         <li class="colour">
@@ -549,7 +571,7 @@
           <div>
             <p class="about"><time datetime="2026-12-26T22:00:00Z">26 December 2026</time> <span>Colour</span></p>
             <h2><a href="/blog/shadows-slider-looks-at-the-whole-photo/">One grey patch, two answers at Shadows +50</a></h2>
-            <p>The same grey patch comes out of Shadows +50 at 0.3747 on black and at 0.2256 on white.</p>
+            <p>At Shadows +50 Lightroom lifts the same grey patch about fivefold on black and threefold on white.</p>
           </div>
         </li>
         <li class="tests">
@@ -567,7 +589,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

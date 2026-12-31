@@ -17,7 +17,7 @@
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="We checked the memory of small Macs and forgot their speed, Speed. A Colour Noise step took three times as long when we applied the limits for 8 GB. Three times as long with the limits for 8 GB">
+  <meta property="og:image:alt" content="We checked the memory of small Macs and forgot their speed, Speed. A Colour Noise step took three times as long when we applied the limits for 8 GB. A list of two: memory is ticked, speed has an empty red box">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:description" content="A Colour Noise step took three times as long when we applied the limits for 8 GB.">
   <meta name="theme-color" content="#0e0e0e">
@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-29T06:36:00Z">29 December 2026</time>, after <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-29T06:36:00Z">29 December 2026</time>, <a href="/blog/0-9-0/">0.9.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#why-let-go-of-the-raw">Why let go of the RAW?</a></li>
@@ -58,44 +58,44 @@
       <article class="story">
       <div class="topic">
         <h1>We checked the memory of small Macs and forgot their speed</h1>
-        <p class="line">A Colour Noise step took three times as long when we applied the limits for 8 GB.</p>
+        <p class="line">A Colour Noise step took three times as long when we applied the limits for 8&nbsp;GB.</p>
       </div>
       <!-- story -->
-<p>We timed Colour Noise on our 48 GB Mac and it got faster in 0.8.0. On the same Mac with the limits for 8 GB, a step of the same drag went from 132 to 395 ms. We’d checked how much memory those limits saved and never timed a slider with them.</p>
-<p>We think the difference came down to <code>let keep = memory &gt;= 16 &lt;&lt; 30</code>. Below 16 GB we let go of the decoded RAW after making the frame for Fit.</p>
+<p>We timed Colour Noise on our 48&nbsp;GB Mac and it got faster in 0.8.0. On the same Mac with the limits for 8&nbsp;GB, a step of the same drag went from 132 to 395&nbsp;ms. We’d checked how much memory those limits saved and never timed a slider with them.</p>
+<p>We think the difference came down to <code>let keep = memory &gt;= 16 &lt;&lt; 30</code>. Below 16&nbsp;GB we let go of the decoded RAW after making the frame for Fit.</p>
 
 <h2 id="why-let-go-of-the-raw">Why let go of the RAW?</h2>
-<p>flowstate reads how much memory the Mac has and sets a budget for the process: 2.5 GB below 16 GB of memory, 5 GB from 16, 8 GB from 24 and 12 GB from 36. Below 16 GB a few more rules apply. A rendered export releases cached samples from the original. And since 0.8.0 this one:</p>
+<p>flowstate reads how much memory the Mac has and sets a budget for the process: 2.5&nbsp;GB below 16&nbsp;GB of memory, 5&nbsp;GB from 16, 8&nbsp;GB from 24 and 12&nbsp;GB from 36. Below 16&nbsp;GB a few more rules apply. A rendered export releases cached samples from the original. And since 0.8.0 this one:</p>
 <figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="517-523" data-commit="d1b51b709479e6b8ddee2cb296283de993ec444c">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d1b51b709479e6b8ddee2cb296283de993ec444c/Sources/Grain/Engine.swift#L517-L523">Sources/Grain/Engine.swift</a> <span>Lines 517 to 523</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">func</span> <b class="w"><span class="f">prepare</span>(_ photo: <span class="t">Photo</span>, memory: <span class="t">UInt64</span>)</b> <span class="k">throws</span> <b>-></b> <span class="t">EngineState</span> {
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Fit only needs the reduced frame. On smaller Macs leave room for</i>
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> the export instead of holding a second full original for a zoom.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> keep = memory <b>&gt;=</b> <span class="n">16</span> &lt;&lt; <span class="n">30</span></mark>
-</span><span class="l" style="--in:4">    <span class="k">if</span> <b>!keep</b> { retainOnly(photo.digest) }
-</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="k">try</span> reduce(photo, keep: keep).state
+<pre><code><span class="l"><span class="k">func</span> <b class="w"><span class="f">prepare</span>(<wbr>_ photo: <span class="t">Photo</span>, memory: <span class="t">UInt64</span>)</b> <span class="k">throws</span> <b>-></b> <span class="t">EngineState</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Fit only needs the reduced frame. On smaller Macs leave room for</i>
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> the export instead of holding a second full original for a zoom.</i>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> keep = memory <b>&gt;=</b> <span class="n">16</span> &lt;&lt; <span class="n">30</span></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <b>!keep</b> { retainOnly(<wbr>photo<wbr>.digest) }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <span class="k">try</span> reduce(<wbr>photo, keep: keep)<wbr>.state
 </span><span class="l">}</span></code></pre>
 <figcaption>Fit is the whole photo scaled to the window. The reduced frame is the RAW scaled down for that, a few megapixels instead of 60.</figcaption>
 </figure>
 <p>A decoded 60 megapixel RAW takes hundreds of megabytes. At Fit we’ve already got what we need to draw the photo, and a concurrent export could use the space. We’d even written down a cost at the time. Zooming to 100% might mean decoding the RAW again.</p>
 
 <h2 id="which-sliders-need-the-original-at-fit">Which sliders need the original at Fit?</h2>
-<p>Exposure, the tone curve and the colour mixer can work from the reduced frame and redraw in 3 to 6 ms. That covers how almost every slider in Develop works.</p>
+<p>Exposure, the tone curve and the colour mixer can work from the reduced frame and redraw in 3 to 6&nbsp;ms. That covers how almost every slider in Develop works.</p>
 <p>Colour noise reduction removes coloured speckle from the sensor samples before we apply the camera profile. By the time we make the reduced frame we’ve already filtered those samples. Change Amount, Detail or Smoothness and we need to go back to the original we’ve just thrown away.</p>
 <p>We think that meant opening and decoding the file on every step of a drag.</p>
 
-<h2 id="what-can-we-simulate-with-8-gb-limits">What can we simulate with 8 GB limits?</h2>
-<p>We don't have a Mac with 8 GB. The limits all hang on one number, and that number is a parameter:</p>
+<h2 id="what-can-we-simulate-with-8-gb-limits">What can we simulate with 8&nbsp;GB limits?</h2>
+<p>We don’t have a Mac with 8&nbsp;GB. The limits all hang on one number, and that number is a parameter:</p>
 <figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="229-229" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2">
-      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Grain/Imaging.swift#L229-L229">Sources/Grain/Imaging.swift</a> <span>Lines 229 to 229</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">package</span> <span class="k">init</span>(previews: <span class="t">URL</span>, memory: <span class="t">UInt64</span> = <span class="t">ProcessInfo</span>.processInfo.physicalMemory,</span></code></pre>
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Grain/Imaging.swift#L229">Sources/Grain/Imaging.swift</a> <span>Line 229</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">package</span> <span class="k">init</span>(<wbr>previews: <span class="t">URL</span>, memory: <span class="t">UInt64</span> = <span class="t">ProcessInfo</span><wbr>.processInfo<wbr>.physicalMemory,</span></code></pre>
 <figcaption>A test passes <code>8 &lt;&lt; 30</code> here and selects the rules that depend on this memory value.</figcaption>
 </figure>
-<p>We get the rules for 8 GB with the processor, graphics chip, drive and 48 GB of an M5 Pro. That tells us which code ran and what it cost here. It can’t tell us how long the drag would take on a slower chip or with macOS compressing memory or swapping under pressure.</p>
-<p>We already used the parameter for the tests that watch peak memory during export, import and opening. Our earlier slider timings missed the 8 GB case.</p>
+<p>We get the rules for 8&nbsp;GB with the processor, graphics chip, drive and 48&nbsp;GB of an M5 Pro. That tells us which code ran and what it cost here. It can’t tell us how long the drag would take on a slower chip or with macOS compressing memory or swapping under pressure.</p>
+<p>We already used the parameter for the tests that watch peak memory during export, import and opening. Our earlier slider timings missed the 8&nbsp;GB case.</p>
 
 <h2 id="timing-both-settings-on-the-same-mac">Timing both settings on the same Mac</h2>
-<p>For the release we compared 145 Develop sliders, old build against new, on two noisy RAWs, a Leica Q3 at ISO 100,000 and a Canon EOS R6 Mark III at ISO 12,800. We ran it twice, once with the limits for 8 GB and once for 48. Each slider gets one first change and then 20 more. Where a slider changes the picture we counted from the change to the finished 1,920 × 1,280 draw. Brush Size, Feather and Flow only affect future strokes.</p>
+<p>For the release we compared 145 Develop sliders, old build against new, on two noisy RAWs, a Leica Q3 at ISO 100000 and a Canon EOS R6 Mark III at ISO 12800. We ran it twice, once with the limits for 8&nbsp;GB and once for 48. Each slider gets one first change and then 20 more. Where a slider changes the picture we counted from the change to the finished 1,920&nbsp;×&nbsp;1,280 draw. Brush Size, Feather and Flow only affect future strokes.</p>
 <figure class="bars" data-unit="ms" data-card>
       <!-- drawn --><div class="times" style="--version: 3.25rem; --label: 5rem" aria-hidden="true">
         <div>
@@ -108,32 +108,32 @@
           <p>48 GB, later steps <strong>1.3x faster</strong></p>
           <div><span>0.7.0</span><svg class="old" width="32.556%"><rect width="100%" height="100%"/></svg><span>128.5 ms</span></div>
           <div><span>0.8.0</span><svg class="new" width="24.018%"><rect width="100%" height="100%"/></svg><span>94.8 ms</span></div>
-          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="25.336%" x2="25.336%" y2="100%"/><text x="25.336%" y="100%" dy="1.4em">100</text><line x1="50.671%" x2="50.671%" y2="100%"/><text x="50.671%" y="100%" dy="1.4em">200</text><line x1="76.007%" x2="76.007%" y2="100%"/><text x="76.007%" y="100%" dy="1.4em">300 ms</text></svg>
+          <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="50.671%" x2="50.671%" y2="100%"/><text x="50.671%" y="100%" dy="1.4em">200 ms</text></svg>
         </div>
       </div><!-- /drawn -->
 <table>
 <thead><tr><td></td><th>0.7.0</th><th>0.8.0</th></tr></thead>
 <tbody>
-<tr><th>Limits for 8 GB, first step</th><td>127.3</td><td>391.9</td></tr>
-<tr><th>Limits for 8 GB, later steps</th><td>132.2</td><td>394.7</td></tr>
-<tr><th>48 GB, later steps</th><td>128.5</td><td>94.8</td></tr>
+<tr><th>Limits for 8&nbsp;GB, first step</th><td>127.3</td><td>391.9</td></tr>
+<tr><th>Limits for 8&nbsp;GB, later steps</th><td>132.2</td><td>394.7</td></tr>
+<tr><th>48&nbsp;GB, later steps</th><td>128.5</td><td>94.8</td></tr>
 </tbody>
 </table>
-<figcaption>Shorter is better. Smoothness under Colour Noise on the Leica Q3 photo, M5 Pro with 48 GB, drawn off screen. Later steps: the slowest but one of 20. One run of each build per setting, in fresh processes. The reports don’t give the macOS version.</figcaption>
+<figcaption>Shorter is better. Smoothness under Colour Noise on the Leica Q3 photo, M5 Pro with 48&nbsp;GB, drawn off screen. Later steps: the slowest but one of 20. One run of each build per setting, in fresh processes. The reports don’t give the macOS version.</figcaption>
 </figure>
-<p>The run flagged the R6 III too, up from 83.7 to 288.0 ms. The build marked “hold” was the one that shipped as 0.8.0. Forty minutes later 0.8.1 listed the slider as a known issue.</p>
+<p>The run flagged the R6 III too, up from 83.7 to 288.0&nbsp;ms. The build marked “hold” was the one that shipped as 0.8.0. Forty minutes later 0.8.1 listed the slider as a known issue.</p>
 <p>The Q3 file came from <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a> and the R6 III file from <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">a CC0 collection on GitHub</a>.</p>
-<p>The same run flagged four more sliders on the R6 III, up by 1 to 2 ms from about 3 to 4 ms. With one run of each build we couldn't tell whether those were real.</p>
+<p>The same run flagged four more sliders on the R6 III, up by 1 to 2&nbsp;ms from about 3 to 4&nbsp;ms. With one run of each build we couldn’t tell whether those were real.</p>
 
 <h2 id="how-long-do-we-need-the-raw">How long do we need the RAW?</h2>
 <p>Keeping it whenever you’re at Fit would cost us the memory we’d just saved. In 0.9.0 we keep it for the duration of a Colour Noise drag.</p>
 <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="562-567" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Flowstate/Library.swift#L562-L567">Sources/Flowstate/Library.swift</a> <span>Lines 562 to 567</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">if</span> viewer.memory &lt; <span class="n">16</span> &lt;&lt; <span class="n">30</span>, <b>oldValue?.digest</b> <b>!=</b> <b>draft?.digest</b> {
-</span><span class="l" style="--in:4">    <b><i>//</i></b><i> Only a live change to RAW colour noise needs another reduction from the original.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> changing = <b>keyboard.drag?.cancelled</b> <b>==</b> <span class="k">false</span> <b>&amp;&amp;</b> <b>draft?.isRaw</b> <b>==</b> <span class="k">true</span> <b>&amp;&amp;</b></mark>
-</span><span class="l" style="--in:8"><mark>        <b>draft?.edits.rawColour</b> <b>!=</b> <b>active?.edits.rawColour</b></mark>
-</span><span class="l" style="--in:4"><b>    v</b>iewer.engine.trackDrag(changing <b>&amp;&amp;</b> job <b>==</b> <span class="k">nil</span> <b>&amp;&amp;</b> <b>!conserveMemory</b> ? <b>draft?.digest</b> : <span class="k">nil</span>)
+<pre><code><span class="l"><span class="k">if</span> viewer<wbr>.memory &lt; <span class="n">16</span> &lt;&lt; <span class="n">30</span>, <b>oldValue?.digest</b> <b>!=</b> <b>draft?.digest</b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Only a live change to RAW colour noise needs another reduction from the original.</i>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> changing = <b>keyboard.drag?.cancelled</b> <b>==</b> <span class="k">false</span> <b>&amp;&amp;</b> <b>draft?.isRaw</b> <b>==</b> <span class="k">true</span> <b>&amp;&amp;</b></mark>
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><b>draft?.edits.rawColour</b> <b>!=</b> <b>active?.edits.rawColour</b></mark>
+</span><span class="l" style="--in:4"><b><span class="in">    </span>v</b>iewer<wbr>.engine<wbr>.trackDrag(<wbr>changing <b>&amp;&amp;</b> job <b>==</b> <span class="k">nil</span> <b>&amp;&amp;</b> <b>!conserveMemory</b> ? <b>draft?.digest</b> : <span class="k">nil</span>)
 </span><span class="l">}</span></code></pre>
 <figcaption>A job such as an export, or a request to conserve memory, stops us keeping the RAW for the drag. Letting go of the mouse lets go of the RAW.</figcaption>
 </figure>
@@ -156,32 +156,32 @@
 <table>
 <thead><tr><td></td><th>0.8.1</th><th>0.9.0</th></tr></thead>
 <tbody>
-<tr><th>Limits for 8 GB, first step</th><td>410.3</td><td>331.8</td></tr>
-<tr><th>Limits for 8 GB, later steps</th><td>415.7</td><td>15.8</td></tr>
-<tr><th>48 GB, later steps</th><td>105.6</td><td>16.9</td></tr>
+<tr><th>Limits for 8&nbsp;GB, first step</th><td>410.3</td><td>331.8</td></tr>
+<tr><th>Limits for 8&nbsp;GB, later steps</th><td>415.7</td><td>15.8</td></tr>
+<tr><th>48&nbsp;GB, later steps</th><td>105.6</td><td>16.9</td></tr>
 </tbody>
 </table>
 <figcaption>Shorter is better. Same slider, photo and Mac, a separate comparison: four rounds in alternating order, five later steps a round, the first step as a median. The 0.9.0 column is a build from three hours before the tag.</figcaption>
 </figure>
-<p>So with the limits for 8 GB, the first step of a Colour Noise drag takes 332 ms in 0.9.0. In 0.7.0 it took 127. That part isn't fixed, and the release notes say so. On the R6 III it's 218 ms against 82.</p>
+<p>So with the limits for 8&nbsp;GB, the first step of a Colour Noise drag takes 332&nbsp;ms in 0.9.0. In 0.7.0 it took 127. That part isn’t fixed, and the release notes say so. On the R6 III it’s 218&nbsp;ms against 82.</p>
 
 <h2 id="how-much-slower-counts">How much slower counts?</h2>
-<p>We now compare both sets of limits before each release and run the old build against itself too. To hold a slider, the 95th percentile has to rise by more than 5% and more than 1 ms both overall and in most rounds. The overall rise also has to beat the difference between the two old runs. We check both when screening and after any extra rounds. That last check is for cases like those four small changes on the R6 III. None of the 580 comparisons for 0.9.0 triggered a hold.</p>
-<p>We still haven’t timed a real 8 GB Mac.</p>
+<p>We now compare both sets of limits before each release and run the old build against itself too. To hold a slider, the 95th percentile has to rise by more than 5% and more than 1&nbsp;ms both overall and in most rounds. The overall rise also has to beat the difference between the two old runs. We check both when screening and after any extra rounds. That last check is for cases like those four small changes on the R6 III. None of the 580 comparisons for 0.9.0 triggered a hold.</p>
+<p>We still haven’t timed a real 8&nbsp;GB Mac.</p>
 <aside>
-<p><strong>Since then</strong> In 0.10.0 the first change to Colour Noise can reuse the RAW you just opened. In a separate test of Amount with the limits for 8 GB the median first step on the Q3 went from 398 ms in 0.8.1 to 23.5 ms, and on the R6 III from 275 to 18.6 ms. Timing the two halves on the Q3 showed how lopsided the trade had been: letting go of the RAW took 0.39 ms, getting it back 330 ms.</p>
+<p><strong>Since then</strong> In 0.10.0 the first change to Colour Noise can reuse the RAW you just opened. In a separate test of Amount with the limits for 8&nbsp;GB the median first step on the Q3 went from 398&nbsp;ms in 0.8.1 to 23.5&nbsp;ms, and on the R6 III from 275 to 18.6&nbsp;ms. Timing the two halves on the Q3 showed how lopsided the trade had been: letting go of the RAW took 0.39&nbsp;ms, getting it back 330&nbsp;ms.</p>
 </aside>
       <!-- /story -->
       </article>
     </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/quit-brought-back-the-old-crop/" rel="prev"><span>Previous</span> <strong>Quit brought back the old crop</strong></a>
-      <a class="next" href="/blog/zero-means-now/" rel="next"><span>Next</span> <strong>Zero means now</strong></a>
+      <a class="next" href="/blog/one-row-too-late/" rel="next"><span>Next</span> <strong>Every sample was right and the photo was magenta</strong></a>
     </nav>
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

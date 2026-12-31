@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T23:15:00Z">28 December 2026</time>, before <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-28T23:15:00Z">28 December 2026</time>, <a href="/blog/0-9-0/">0.9.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#why-did-we-try-a-third-time">Why did we try a third time?</a></li>
@@ -60,11 +60,11 @@
         <p class="line">We matched Core Image on one conversion and still lost time drawing the photo.</p>
       </div>
       <!-- story -->
-<p>We’d given up twice on replacing Core Image for the last colour conversion before we draw a photo. On a 60 megapixel texture two calls to <code>pow</code> accounted for 10.6 ms of the 12.2 ms gap.</p>
-<p>We got our conversion down to 1.41 ms of graphics time against 1.70 for Core Image. We kept Core Image in Develop. The change went into JPEG export.</p>
+<p>We’d given up twice on replacing Core Image for the last colour conversion before we draw a photo. On a 60 megapixel texture two calls to <code>pow</code> accounted for 10.6&nbsp;ms of the 12.2&nbsp;ms gap.</p>
+<p>We got our conversion down to 1.41&nbsp;ms of graphics time against 1.70 for Core Image. We kept Core Image in Develop. The change went into JPEG export.</p>
 <h2 id="why-did-we-try-a-third-time">Why did we try a third time?</h2>
-<p>We edit in 16-bit ProPhoto RGB and need 8-bit sRGB for the screen. To get there we undo a power curve to get linear light, apply a 3 × 3 matrix and put the result through the sRGB curve.</p>
-<p>Our first attempt did all that while drawing. We had to convert four samples for each filtered pixel and the canvas work at Fit went from 1.57 to 3.64 ms. So we tried converting once per edited frame. That still took 1.05 ms against Core Image’s 0.51 at Fit and 4.87 against 2.95 for a tile at 100%. We wrote down “slower” and dropped it.</p>
+<p>We edit in 16-bit ProPhoto RGB and need 8-bit sRGB for the screen. To get there we undo a power curve to get linear light, apply a 3&nbsp;×&nbsp;3 matrix and put the result through the sRGB curve.</p>
+<p>Our first attempt did all that while drawing. We had to convert four samples for each filtered pixel and the canvas work at Fit went from 1.57 to 3.64&nbsp;ms. So we tried converting once per edited frame. That still took 1.05&nbsp;ms against Core Image’s 0.51 at Fit and 4.87 against 2.95 for a tile at 100%. We wrote down “slower” and dropped it.</p>
 <p>We’d also compared both against double precision. Core Image was one step out in 22,833 of 20,193,024 channel values. We were out in 213. How much were we paying to get the last bit right?</p>
 <h2 id="do-both-curves-need-the-precision">Do both curves need the precision?</h2>
 <p>Here’s how we compile the shaders.</p>
@@ -72,12 +72,12 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/038f10eea4006cfbdf595f70d7b5671211abcc1b/Zig/preview.m#L66-L74">Zig/preview.m</a> <span>Lines 66 to 74</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="t">MTLCompileOptions</span> <b>*options</b> = <b>[<span class="t">MTLCompileOptions</span> new];</b>
 </span><span class="l"><b><i>//</i></b><i> The language of macOS 14, so every Mac compiles the same shader.</i>
-</span><span class="l">options.languageVersion = <span class="t">MTLLanguageVersion3_1</span>;
+</span><span class="l">options<wbr>.languageVersion = <span class="t">MTLLanguageVersion3_1</span>;
 </span><span class="l"><span class="k">if</span> (<span class="k">@available</span>(macOS <span class="n">15</span>, *)) {
-</span><span class="l" style="--in:4">    options.mathMode = <span class="t">MTLMathModeSafe</span>;
-</span><span class="l" style="--in:4"><mark><b>    o</b>ptions.mathFloatingPointFunctions = <span class="t">MTLMathFloatingPointFunctionsPrecise</span>;</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>options<wbr>.mathMode = <span class="t">MTLMathModeSafe</span>;
+</span><span class="l" style="--in:4"><mark><b><span class="in">    </span>o</b>ptions<wbr>.mathFloatingPointFunctions = <span class="t">MTLMath<wbr>Floating<wbr>Point<wbr>Functions<wbr>Precise</span>;</mark>
 </span><span class="l">} <span class="k">else</span> {
-</span><span class="l" style="--in:4">    options.fastMathEnabled = NO;
+</span><span class="l" style="--in:4"><span class="in">    </span>options<wbr>.fastMathEnabled = NO;
 </span><span class="l">}</span></code></pre>
 <figcaption>One setting for every shader in the file, the last conversion included.</figcaption>
 </figure>
@@ -89,67 +89,68 @@
           <p>Core Image</p>
           <div><svg class="new" width="12.248%"><rect width="100%" height="100%"/></svg><span>1.70 ms</span></div>
           <p>Ours, two exact curves</p>
-          <div><svg class="new" width="100.000%"><rect width="100%" height="100%"/></svg><span>13.88 ms</span></div>
+          <div><svg class="old" width="100.000%"><rect width="100%" height="100%"/></svg><span>13.88 ms</span></div>
           <p>Ours, two fast curves</p>
-          <div><svg class="new" width="23.559%"><rect width="100%" height="100%"/></svg><span>3.27 ms</span></div>
+          <div><svg class="old" width="23.559%"><rect width="100%" height="100%"/></svg><span>3.27 ms</span></div>
           <p>Fast, opaque, no 16-bit rounding</p>
-          <div><svg class="new" width="10.159%"><rect width="100%" height="100%"/></svg><span>1.41 ms</span></div>
+          <div><svg class="old" width="10.159%"><rect width="100%" height="100%"/></svg><span>1.41 ms</span></div>
           <p>Copy only, no conversion</p>
-          <div><svg class="new" width="9.366%"><rect width="100%" height="100%"/></svg><span>1.30 ms</span></div>
+          <div><svg class="old" width="9.366%"><rect width="100%" height="100%"/></svg><span>1.30 ms</span></div>
           <svg class="axis"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="36.023%" x2="36.023%" y2="100%"/><text x="36.023%" y="100%" dy="1.4em">5</text><line x1="72.046%" x2="72.046%" y2="100%"/><text x="72.046%" y="100%" dy="1.4em">10 ms</text></svg>
         </div>
       </div><!-- /drawn -->
   <table>
     <thead><tr><td></td><th>GPU time</th></tr></thead>
     <tbody>
-      <tr><th>Core Image</th><td>1.70</td></tr>
+      <tr class="on"><th>Core Image</th><td>1.70</td></tr>
       <tr><th>Ours, two exact curves</th><td>13.88</td></tr>
       <tr><th>Ours, two fast curves</th><td>3.27</td></tr>
       <tr><th>Fast, opaque, no 16-bit rounding</th><td>1.41</td></tr>
       <tr><th>Copy only, no conversion</th><td>1.30</td></tr>
     </tbody>
   </table>
-  <figcaption>Shorter is better. 9,504 × 6,336 texture, median of ten calls each, a Mac with 48 GB. We repeated one Fit-sized picture from a <a href="https://rawdb.dnglab.org/sets/Sony/ILCE-7M4">Sony α7 IV on RawDB</a> to fill the texture.</figcaption>
+  <figcaption>Shorter is better. 9,504&nbsp;×&nbsp;6,336 texture, median of ten calls each, a Mac with 48&nbsp;GB. We repeated one Fit-sized picture from a <a href="https://rawdb.dnglab.org/sets/Sony/ILCE-7M4">Sony α7 IV on RawDB</a> to fill the texture.</figcaption>
 </figure>
-<p>Changing both curves took us from 13.88 to 3.27 ms. We’d closed 87% of the gap and still took nearly twice as long. What else were we doing for each pixel?</p>
-<p>We were rebuilding and rounding 16-bit codes, dividing by transparency and mixing onto white. For an opaque photo we could skip that work and use the normalised values directly. That got us to 1.41 ms. Just copying the texture took 1.30.</p>
-<p>In the app at Fit we got 0.65 ms with exact curves, 0.16 with fast ones and 0.09 for Core Image. That closed 88% of the gap. Changing either curve on its own saved about half of it.</p>
-<p>Did we beat Core Image? The total time for each version included about 5 ms outside the GPU work. Include the waits and we’re at 6.9 against 7.0 ms. We have medians of ten calls and no spread for the GPU times. We don’t know how Core Image evaluates its curves.</p>
+<p>Changing both curves took us from 13.88 to 3.27&nbsp;ms. We’d closed 87% of the gap and still took nearly twice as long. What else were we doing for each pixel?</p>
+<p>We were rebuilding and rounding 16-bit codes, dividing by transparency and mixing onto white. For an opaque photo we could skip that work and use the normalised values directly. That got us to 1.41&nbsp;ms. Just copying the texture took 1.30.</p>
+<p>In the app at Fit we got 0.65&nbsp;ms with exact curves, 0.16 with fast ones and 0.09 for Core Image. That closed 88% of the gap. Changing either curve on its own saved about half of it.</p>
+<p>Did we beat Core Image? The total time for each version included about 5&nbsp;ms outside the GPU work. Include the waits and we’re at 6.9 against 7.0&nbsp;ms. We have medians of ten calls and no spread for the GPU times. We don’t know how Core Image evaluates its curves.</p>
 <h2 id="how-often-did-the-last-bit-change">How often did the last bit change?</h2>
 <p>On the Fit picture we checked 8,386,560 channel values against double precision. Core Image was off by one step in 8,218, our exact curves in 57 and the fast ones in 114. None missed by more than one step.</p>
-<p>On 31 December we wrote a separate test just for greys for this post. We ran all 65,536 possible 16-bit greys through both versions on an M5 Pro running macOS 27.3.1. Before rounding we got different floats for 29,837 levels. Against double precision the worst error of either version was 0.000053 of one 8-bit step.</p>
+<p>For this post we wrote a separate test just for greys, on 31 December. We ran all 65,536 possible 16-bit greys through both versions on an M5 Pro running macOS 27.3.1. Before rounding we got different floats for 29,837 levels. Against double precision the worst error of either version was 0.000053 of one 8-bit step.</p>
 <figure class="own" id="curve">
   <style>
   #curve [hidden] { display: none !important }
   #curve .cv-zoom { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1rem }
-  #curve button { min-height: 2.75rem; padding: 0 .875rem; font: inherit; color: var(--bright); background: var(--ground); border: 1px solid var(--line); cursor: pointer }
-  #curve button[aria-pressed=true] { border-color: var(--red); color: #fff }
   #curve svg { display: block; width: 100%; height: auto; border: 1px solid var(--line) }
   #curve .cv-base { fill: none; stroke: #6b6b6b; stroke-width: 1 }
   #curve .cv-exact { fill: none; stroke: var(--bright); stroke-width: 1.5 }
   #curve .cv-fast { fill: none; stroke: var(--red); stroke-width: 1.5 }
   #curve .cv-key { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .75rem 0 0; padding: 0; list-style: none; font-size: .8125rem }
   #curve .cv-key b { display: inline-block; width: .75rem; height: .1875rem; margin-right: .375rem; vertical-align: middle }
-  #curve .cv-say { margin: 1rem 0 0; min-height: 6em; color: var(--bright) }
-  #curve table { margin-top: 1rem }
-  #curve th, #curve td { text-align: right; padding: .375rem .75rem .375rem 0; font-size: .875rem }
-  #curve th:first-child { text-align: left }
-  @media (max-width: 40rem) { #curve .cv-say { min-height: 9em } }
+  #curve .cv-say { margin: 1rem 0 0; color: var(--bright) }
+  #curve .cv-axis { margin: 0; font-size: .8125rem }
+  #curve svg + .cv-axis { margin-top: var(--half); text-align: right }
+  #curve table { margin-top: var(--step) }
+  #curve thead th { color: var(--text) }
+  #curve th { color: var(--bright) }
   </style>
   <div class="cv-zoom" role="group" aria-label="Magnify the error" hidden>
     <button type="button" data-zoom="1" aria-pressed="true">As it is</button>
-    <button type="button" data-zoom="1000" aria-pressed="false">Error × 1,000</button>
-    <button type="button" data-zoom="1000000" aria-pressed="false">Error × 1,000,000</button>
+    <button type="button" data-zoom="1000" aria-pressed="false">× 1,000</button>
+    <button type="button" data-zoom="1000000" aria-pressed="false">× 1,000,000</button>
   </div>
+  <p class="cv-axis" hidden>↑ 8-bit code out</p>
   <svg viewBox="0 0 340 200" role="img" aria-label="The conversion curve from 16-bit grey levels to 8-bit codes, with the error of each version drawn above it" hidden>
     <path class="cv-base"/><path class="cv-exact"/><path class="cv-fast"/>
   </svg>
+  <p class="cv-axis" hidden>16-bit grey in, 0 to 65,535 →</p>
   <ul class="cv-key" hidden>
     <li><b style="background:#6b6b6b"></b>Double precision, computed here</li>
     <li><b style="background:var(--bright)"></b>Exact curves on the chip</li>
     <li><b style="background:var(--red)"></b>Fast curves on the chip</li>
   </ul>
-  <p class="cv-say" role="status" hidden></p>
+  <p data-longest="A million times larger the errors show, up to 53 steps high on this chart. The fast curves are further off in the darker half. Towards white the two agree." class="cv-say" role="status" hidden></p>
   <table>
     <thead><tr><th>Of 65,536 greys</th><th>Exact</th><th>Fast</th></tr></thead>
     <tbody>
@@ -171,7 +172,7 @@
       return 255 * (g > 0.0031308 ? 1.055 * Math.pow(g, 1 / 2.4) - 0.055 : 12.92 * g)
     }
     const say = {
-      1: 'Three lines, and you see one. Both versions follow double precision to within 0.000054 of a step.',
+      1: 'Three lines, and you see one. The worst error of either version is 0.000053 of a step.',
       1000: 'Still one line. A thousand times larger, the worst error is about a twentieth of a step.',
       1000000: 'A million times larger the errors show, up to 53 steps high on this chart. The fast curves are further off in the darker half. Towards white the two agree.'
     }
@@ -199,27 +200,27 @@
 </figure>
 <p>To change the result you have to cross the halfway point between two codes. At level 32,928 double precision gives 146.49999. The fast curve gives 146.5 and rounds up. Across the ramp we crossed that boundary once with the exact curves and twice with the fast ones.</p>
 <h2 id="why-keep-core-image-on-screen">Why keep Core Image on screen?</h2>
-<p>Time the whole edit at 100% and our faster shader made it slower. The median went from 11.20 to 11.79 ms and the 95th percentile from 17.55 to 19.17. We’d spent 1.80 ms uploading the tile to the chip before we could use it.</p>
+<p>Time the whole edit at 100% and our faster shader made it slower. The median went from 11.20 to 11.79&nbsp;ms and the 95th percentile from 17.55 to 19.17. We’d spent 1.80&nbsp;ms uploading the tile to the chip before we could use it.</p>
 <p>JPEG export already works on buffers. We could use both fast curves there.</p>
 <figure class="code" data-language="metal" data-file="Zig/preview.metal" data-lines="1509-1525" data-commit="34c29b6dd71d2524754c181192a401e0509967ea" data-before="038f10eea4006cfbdf595f70d7b5671211abcc1b">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/34c29b6dd71d2524754c181192a401e0509967ea/Zig/preview.metal#L1509-L1525">Zig/preview.metal</a> <span>Lines 1509 to 1525</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="t">float4</span> pixel = <span class="t">float4</span>(src[i]);
-</span><span class="l"><del><span class="t">float3</span> v = pow(pixel.rgb / <b>max(<span class="n">1</span>.f, pixel.a),</b> <span class="n">461</span>.f / <span class="n">256</span>.f);</del>
-</span><span class="l"><ins><span class="t">float3</span> straight = pixel.rgb / <b>max(<span class="n">1</span>.f, pixel.a);</b></ins>
-</span><span class="l"><ins><span class="t">float3</span> v = tiff ? <b>pow(straight, <span class="n">461</span>.f / <span class="n">256</span>.f)</b> : fast::powr(straight, <b><span class="t">float3</span>(<span class="n">461</span>.f / <span class="n">256</span>.f));</b></ins>
+</span><span class="l"><del><span class="t">float3</span> v = pow(<wbr>pixel<wbr>.rgb / <b>max(<span class="n">1</span>.f, pixel.a),</b> <span class="n">461</span><wbr>.f / <span class="n">256</span><wbr>.f);</del>
+</span><span class="l"><ins><span class="t">float3</span> straight = pixel<wbr>.rgb / <b>max(<span class="n">1</span>.f, pixel.a);</b></ins>
+</span><span class="l"><ins><span class="t">float3</span> v = tiff ? <b>pow(straight, <span class="n">461</span>.f / <span class="n">256</span>.f)</b> : fast::<wbr>powr(<wbr>straight, <b><span class="t">float3</span>(<span class="n">461</span>.f / <span class="n">256</span>.f));</b></ins>
 </span><span class="l">…
-</span><span class="l"><del><span class="t">float3</span> code = select(<span class="n">12.92f</span> * rgb, <span class="n">1.055f</span> * <b>pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>)</b> - <span class="n">.055f</span>, rgb &gt; <span class="n">.0031308f</span>);</del>
-</span><span class="l"><ins><span class="t">float3</span> power = tiff ? <b>pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>)</b> : <b class="w">fast::powr(rgb, <b><span class="t">float3</span>(<span class="n">1</span>.f / <span class="n">2.4f</span>));</b></b></ins>
-</span><span class="l"><ins><span class="t">float3</span> code = select(<span class="n">12.92f</span> * rgb, <span class="n">1.055f</span> * power - <span class="n">.055f</span>, rgb &gt; <span class="n">.0031308f</span>);</ins>
-</span><span class="l"><span class="k">if</span> (tiff) reinterpret_cast&lt;<span class="k">device</span> <span class="t">ushort4</span> <b>*&gt;(dst)[i]</b> = <b class="w"><span class="t">ushort4</span>(<span class="t">ushort3</span>(round(code * pixel.a)),</b> src[i].a);
-</span><span class="l"><del><span class="k">else</span> dst[i] = <span class="t">uchar4</span>(<span class="t">uchar3</span>(round(<span class="n">255</span> * mix(<span class="t">float3</span>(<span class="n">1</span>), code, pixel.a / <span class="n">65535</span>.f))), <span class="n">255</span>);</del>
+</span><span class="l"><del><span class="t">float3</span> code = select(<span class="n"><wbr>12.92f</span> * rgb, <span class="n">1.055f</span> * <b>pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>)</b> - <span class="n">.055f</span>, rgb &gt; <span class="n">.0031308f</span>);</del>
+</span><span class="l"><ins><span class="t">float3</span> power = tiff ? <b>pow(rgb, <span class="n">1</span>.f / <span class="n">2.4f</span>)</b> : <b class="w">fast::<wbr>powr(<wbr>rgb, <b><span class="t">float3</span>(<span class="n">1</span>.f / <span class="n">2.4f</span>));</b></b></ins>
+</span><span class="l"><ins><span class="t">float3</span> code = select(<span class="n"><wbr>12.92f</span> * rgb, <span class="n">1.055f</span> * power - <span class="n">.055f</span>, rgb &gt; <span class="n">.0031308f</span>);</ins>
+</span><span class="l"><span class="k">if</span> (<wbr>tiff) reinterpret_cast&lt;<span class="k">device</span> <span class="t">ushort4</span> <b>*&gt;(dst)[i]</b> = <b class="w"><span class="t">ushort4</span>(<span class="t"><wbr>ushort3</span>(<wbr>round(<wbr>code * pixel<wbr>.a)),</b> src[<wbr>i]<wbr>.a);
+</span><span class="l"><del><span class="k">else</span> dst[<wbr>i] = <span class="t">uchar4</span>(<span class="t"><wbr>uchar3</span>(<wbr>round(<span class="n"><wbr>255</span> * mix(<span class="t"><wbr>float3</span>(<span class="n"><wbr>1</span>), code, pixel<wbr>.a / <span class="n">65535</span><wbr>.f))), <span class="n">255</span>);</del>
 </span><span class="l"><ins><span class="k">else</span> {</ins>
-</span><span class="l" style="--in:4"><ins>    <span class="k">if</span> <b>(pixel.a != <span class="n">65535</span>.f)</b> code = mix(<span class="t">float3</span>(<span class="n">1</span>), code, pixel.a / <span class="n">65535</span>.f);</ins>
-</span><span class="l" style="--in:4"><ins>    dst[i] = <b class="w"><span class="t">uchar4</span>(<span class="t">uchar3</span>(round(<span class="n">255</span> * code)), <span class="n">255</span>);</b></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">if</span> <b>(pixel.a != <span class="n">65535</span>.f)</b> code = mix(<span class="t"><wbr>float3</span>(<span class="n"><wbr>1</span>), code, pixel<wbr>.a / <span class="n">65535</span><wbr>.f);</ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span>dst[<wbr>i] = <b class="w"><span class="t">uchar4</span>(<span class="t"><wbr>uchar3</span>(<wbr>round(<span class="n"><wbr>255</span> * code)), <span class="n">255</span>);</b></ins>
 </span><span class="l"><ins>}</ins></span></code></pre>
 <figcaption>461/256 is the power we use for ProPhoto, 1/2.4 the sRGB one. A 16-bit TIFF keeps the exact versions, where the extra precision can land in the file.</figcaption>
 </figure>
-<p>We kept the 16-bit buffer reads and the division for transparency. Converting 60 megapixels went from 25.83 to 16.26 ms over twelve calls at the median. Exporting 20 JPEGs went from 3,301 to 3,224 ms. The change came out ahead in five of six alternating pairs, but at 2.3% we’d call the batch time level.</p>
+<p>We kept the 16-bit buffer reads and the division for transparency. Converting 60 megapixels went from 25.83 to 16.26&nbsp;ms over twelve calls at the median. Exporting 20 JPEGs went from 3,301 to 3,224&nbsp;ms. The change came out ahead in five of six alternating pairs, but at 2.3% we’d call the batch time level.</p>
 <h2 id="what-did-slower-tell-us">What did “slower” tell us?</h2>
 <p>We knew why the first attempt lost. Four conversions per pixel couldn’t explain the second one. When we went back through 157 decisions to drop an idea we found 54 where we’d written down a number without a cause.</p>
 <p>Since 28 December we record why an idea lost and whether we measured the cause or inferred it. If we don’t know yet we leave it open.</p>
@@ -236,7 +237,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

@@ -43,7 +43,7 @@
   <main>
     <div class="post">
       <div class="margin">
-        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-28T10:55:00Z">28 December 2026</time>, after <a href="/blog/0-7-0/">0.7.0</a></span></p>
+        <p class="when"><a href="/blog/#colour">Colour</a> <span><time datetime="2026-12-28T10:55:00Z">28 December 2026</time>, <a href="/blog/0-7-0/">0.7.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
             <li><a href="#why-does-a-lamp-go-yellow-before-it-goes-white">Why does a lamp go yellow before it goes white?</a></li>
@@ -60,7 +60,7 @@
       </div>
       <!-- story -->
 <p>We took a photo of clouds, raised Exposure by two stops and got 4.32% pure white. With a curve we tried we got that down to zero. The most we’d changed any pixel by was 4 steps out of 255.</p>
-<p>We tried the curve on 28 December and took it out again. On 31 December we repeated the test for this post with four public photos. In the two under warm lamps, 3.1% and 2.2% of the pixels moved by more than 8 steps, some by as much as 241. Look at the plate in the market stall. It’s yellow again. Which pixels made the difference?</p>
+<p>We tried the curve on 28 December and took it out again. The photos here can’t tell you why. For this post we repeated the test on 31 December with four public photos. In the two under warm lamps, 3.1% and 2.2% of the pixels moved by more than 8 steps, some by as much as 241. Look at the plate in the market stall. It’s yellow again. Which pixels made the difference?</p>
 <figure class="compare pixels" style="--across: 600">
   <div><p>Without the curve</p><img src="/blog/we-saved-the-highlights/stall-without.png" width="600" height="400" alt="Clay figures and a plate on a market stall, so bright that the plate and most faces are white with yellow edges"></div>
   <div><p>With the curve</p><img data-card src="/blog/we-saved-the-highlights/stall-with.png" width="600" height="400" alt="The same figures, the plate now plainly yellow and the faces cream with their lines visible"></div>
@@ -70,14 +70,14 @@
 <p>We’re working in linear light. Two stops more Exposure multiplies the values by four. Once we’ve decided that 1 is white, what do we do with anything brighter?</p>
 <figure class="code" data-file="Zig/preview.metal" data-lines="345-357" data-commit="99c99788e789a59ad3f96dfcddc25f0653204099">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/99c99788e789a59ad3f96dfcddc25f0653204099/Zig/preview.metal#L345-L357">Zig/preview.metal</a> <span>Lines 345 to 357</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="t">float3</span> <span class="f">camera</span>(<span class="t">float3</span> codes, <span class="k">device</span> <span class="k">const</span> <span class="t">Tables</span> <b>&amp;t,</b> <span class="t">float</span> gain) {
-</span><span class="l" style="--in:4">    <span class="t">float3</span> scene = <b class="w">transform(t.cameraMatrix, codes)</b> * gain;
-</span><span class="l" style="--in:4">    …
-</span><span class="l" style="--in:4">    scene = sceneColour(scene);
-</span><span class="l" style="--in:4"><mark>    <span class="t">float3</span> v = saturate(scene);</mark>
-</span><span class="l" style="--in:4">    <span class="t">float</span> a = low(v), b = high(v);
-</span><span class="l" style="--in:4">    <span class="t">float</span> l = <b class="w">cameraTone(t, a * <span class="n">4096</span>, gain),</b> h = <b class="w">cameraTone(t, b * <span class="n">4096</span>, gain);</b>
-</span><span class="l" style="--in:4">    <span class="t">float3</span> toned = b <b>==</b> a ? <span class="t">float3</span>(l) : select(l + <b>(h - l)</b> * <b>((v - a) / (b - a)),</b> <span class="t">float3</span>(h), v <b>==</b> b);</span></code></pre>
+<pre><code><span class="l"><span class="t">float3</span> <span class="f">camera</span>(<span class="t"><wbr>float3</span> codes, <span class="k">device</span> <span class="k">const</span> <span class="t">Tables</span> <b>&amp;t,</b> <span class="t">float</span> gain) {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">float3</span> scene = <b class="w">transform(<wbr>t<wbr>.cameraMatrix, codes)</b> * gain;
+</span><span class="l" style="--in:4"><span class="in">    </span>…
+</span><span class="l" style="--in:4"><span class="in">    </span>scene = sceneColour(scene);
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="t">float3</span> v = saturate(scene);</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">float</span> a = low(<wbr>v), b = high(<wbr>v);
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">float</span> l = <b class="w">cameraTone(<wbr>t, a * <span class="n">4096</span>, gain),</b> h = <b class="w">cameraTone(<wbr>t, b * <span class="n">4096</span>, gain);</b>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">float3</span> toned = b <b>==</b> a ? <span class="t">float3</span>(<wbr>l) : select(<wbr>l + <b>(h - l)</b> * <b>((v - a) / (b - a)),</b> <span class="t">float3</span>(<wbr>h), v <b>==</b> b);</span></code></pre>
 <figcaption>The shader that draws a RAW photo on screen. <code>saturate</code> clamps each of the three channels to the range from 0 to 1, each by itself.</figcaption>
 </figure>
 <p>For a grey cloud the three channels reach 1 at about the same time. Now take a lamp with red at 2.4 times white, green at 1.3 and blue at 0.5. Cut each channel off at 1 and red and green are equal. Orange goes yellow. Add another stop and blue catches up. That gives you a white centre with a yellow rim.</p>
@@ -87,13 +87,13 @@
 <figure class="code" data-language="zig">
 <pre><code><span class="l"><b><i>//</i></b><i> Start bending at about L* 94 on the common curve. An already brighter</i>
 </span><span class="l"><b><i>//</i></b><i> sample keeps its reset value as the knee. Join with unit slope and</i>
-</span><span class="l"><b><i>//</i></b><i> reach white at 2.75 times unity. Mirror in preview.metal.</i>
-</span><span class="l"><span class="k">fn</span> <span class="f">highlightLevel</span>(gain: <span class="t">f64</span>, x: <span class="t">f64</span>) <span class="t">f64</span> {
-</span><span class="l" style="--in:4">    <span class="k">if</span> (x &lt;= <span class="n">0.5</span>) <span class="k">return</span> x;
-</span><span class="l" style="--in:4"><mark>    <span class="k">const</span> knee = <b><span class="f">@max</span>(<span class="n">0.5</span>, x / gain);</b></mark>
-</span><span class="l" style="--in:4">    <span class="k">if</span> <b>(knee &gt;= <span class="n">1</span> <span class="k">or</span> x &gt;= <span class="n">2.75</span>)</b> <span class="k">return</span> <span class="n">1</span>;
-</span><span class="l" style="--in:4">    <span class="k">const</span> room = <span class="n">1</span> - knee;
-</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="n">1</span> - room * room * <b>(<span class="n">2.75</span> - x)</b> / (room * <b>(<span class="n">2.75</span> - knee)</b> + <span class="n">1.75</span> * <b>(x - knee));</b>
+</span><span class="l"><b><i>//</i></b><i> reach white at 2.75 times unity. Mirror in preview<wbr>.metal.</i>
+</span><span class="l"><span class="k">fn</span> <span class="f">highlightLevel</span>(<wbr>gain: <span class="t">f64</span>, x: <span class="t">f64</span>) <span class="t">f64</span> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> (x &lt;= <span class="n">0.5</span>) <span class="k">return</span> x;
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">const</span> knee = <b><span class="f">@max</span>(<span class="n">0.5</span>, x / gain);</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">if</span> <b>(knee &gt;= <span class="n">1</span> <span class="k">or</span> x &gt;= <span class="n">2.75</span>)</b> <span class="k">return</span> <span class="n">1</span>;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">const</span> room = <span class="n">1</span> - knee;
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <span class="n">1</span> - room * room * <b>(<span class="n">2.75</span> - x)</b> / (<wbr>room * <b>(<span class="n">2.75</span> - knee)</b> + <span class="n">1.75</span> * <b>(x - knee));</b>
 </span><span class="l">}</span></code></pre>
 <figcaption>From the trial. It was never merged, so there’s no line in the repository to link to.</figcaption>
 </figure>
@@ -104,15 +104,15 @@
     #shoulder fieldset { border: 0; margin: 0 0 .75rem; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem 1.25rem }
     #shoulder .group { margin: 0 }
     #shoulder label { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem }
-    #shoulder input[type=radio] { width: 1.5rem; height: 1.5rem; margin: 0 }
-    #shoulder input[type=range] { width: 100%; min-height: 2.75rem; margin: 0 }
     #shoulder .ev { display: block }
     #shoulder .out { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem }
     #shoulder .out p { margin: 0 0 .25rem }
     #shoulder svg { display: block; width: 100%; height: auto; border: 1px solid var(--line) }
     #shoulder svg path { fill: none; stroke: var(--bright); stroke-width: 1.5; vector-effect: non-scaling-stroke }
     #shoulder svg line { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke }
-    #shoulder svg circle { fill: var(--red) }
+    #shoulder svg circle { fill: var(--bright) }
+    #shoulder svg text { fill: var(--text); font: 5.5px/1 system-ui, sans-serif }
+    @media (max-width: 40rem) { #shoulder .out { grid-template-columns: minmax(0, 1fr) } }
     #shoulder .swatch { height: 2.75rem; margin-top: .5rem; border: 1px solid var(--line) }
     #shoulder [role=status] { margin: .75rem 0 0 }
   </style>
@@ -122,9 +122,9 @@
     <label><input type="radio" name="shoulder-light" value="cloud"> Pale cloud</label>
   </fieldset>
   <label class="ev">Exposure, in stops <input type="range" min="0" max="3" step="0.25" value="2" aria-describedby="shoulder-say"></label>
-  <div class="out"><div><p>Cut off at white</p><svg viewBox="0 0 144 100" role="img" aria-label="Cut off at white: the three channels over Exposure from 0 to +3 stops"><line x1="8" y1="8" x2="136" y2="8"/><line x1="93.3" y1="4" x2="93.3" y2="96"/><path d="M8.0 41.6L10.1 39.8L12.3 38.0L14.4 36.1L16.5 34.1L18.7 32.1L20.8 30.0L22.9 27.8L25.1 25.5L27.2 23.2L29.3 20.7L31.5 18.2L33.6 15.6L35.7 12.9L37.9 10.1L40.0 8.0L42.1 8.0L44.3 8.0L46.4 8.0L48.5 8.0L50.7 8.0L52.8 8.0L54.9 8.0L57.1 8.0L59.2 8.0L61.3 8.0L63.5 8.0L65.6 8.0L67.7 8.0L69.9 8.0L72.0 8.0L74.1 8.0L76.3 8.0L78.4 8.0L80.5 8.0L82.7 8.0L84.8 8.0L86.9 8.0L89.1 8.0L91.2 8.0L93.3 8.0L95.5 8.0L97.6 8.0L99.7 8.0L101.9 8.0L104.0 8.0L106.1 8.0L108.3 8.0L110.4 8.0L112.5 8.0L114.7 8.0L116.8 8.0L118.9 8.0L121.1 8.0L123.2 8.0L125.3 8.0L127.5 8.0L129.6 8.0L131.7 8.0L133.9 8.0L136.0 8.0"/><path d="M8.0 64.3L10.1 63.3L12.3 62.3L14.4 61.2L16.5 60.2L18.7 59.0L20.8 57.9L22.9 56.7L25.1 55.4L27.2 54.1L29.3 52.8L31.5 51.4L33.6 50.0L35.7 48.5L37.9 47.0L40.0 45.4L42.1 43.7L44.3 42.0L46.4 40.3L48.5 38.4L50.7 36.6L52.8 34.6L54.9 32.6L57.1 30.5L59.2 28.3L61.3 26.1L63.5 23.7L65.6 21.3L67.7 18.8L69.9 16.3L72.0 13.6L74.1 10.8L76.3 8.0L78.4 8.0L80.5 8.0L82.7 8.0L84.8 8.0L86.9 8.0L89.1 8.0L91.2 8.0L93.3 8.0L95.5 8.0L97.6 8.0L99.7 8.0L101.9 8.0L104.0 8.0L106.1 8.0L108.3 8.0L110.4 8.0L112.5 8.0L114.7 8.0L116.8 8.0L118.9 8.0L121.1 8.0L123.2 8.0L125.3 8.0L127.5 8.0L129.6 8.0L131.7 8.0L133.9 8.0L136.0 8.0"/><path d="M8.0 81.9L10.1 81.6L12.3 81.2L14.4 80.8L16.5 80.4L18.7 80.0L20.8 79.6L22.9 79.2L25.1 78.7L27.2 78.2L29.3 77.7L31.5 77.2L33.6 76.7L35.7 76.2L37.9 75.6L40.0 75.0L42.1 74.4L44.3 73.8L46.4 73.2L48.5 72.5L50.7 71.8L52.8 71.1L54.9 70.4L57.1 69.6L59.2 68.8L61.3 68.0L63.5 67.2L65.6 66.3L67.7 65.4L69.9 64.5L72.0 63.5L74.1 62.5L76.3 61.4L78.4 60.4L80.5 59.2L82.7 58.1L84.8 56.9L86.9 55.7L89.1 54.4L91.2 53.1L93.3 51.7L95.5 50.3L97.6 48.8L99.7 47.3L101.9 45.7L104.0 44.1L106.1 42.4L108.3 40.6L110.4 38.8L112.5 36.9L114.7 35.0L116.8 33.0L118.9 30.9L121.1 28.7L123.2 26.5L125.3 24.2L127.5 21.8L129.6 19.3L131.7 16.8L133.9 14.1L136.0 11.4"/><circle cx="93.3" cy="8.0" r="3"/><circle cx="93.3" cy="8.0" r="3"/><circle cx="93.3" cy="51.7" r="3"/></svg><p class="swatch" style="background:rgb(255,255,184)"></p><p class="formula">255 255 184</p></div><div><p>With the curve</p><svg viewBox="0 0 144 100" role="img" aria-label="With the curve: the three channels over Exposure from 0 to +3 stops"><line x1="8" y1="8" x2="136" y2="8"/><line x1="93.3" y1="4" x2="93.3" y2="96"/><path d="M8.0 41.6L10.1 39.9L12.3 38.3L14.4 36.7L16.5 35.3L18.7 33.9L20.8 32.5L22.9 31.2L25.1 30.0L27.2 28.8L29.3 27.7L31.5 26.7L33.6 25.7L35.7 24.7L37.9 23.7L40.0 22.8L42.1 22.0L44.3 21.2L46.4 20.4L48.5 19.6L50.7 18.9L52.8 18.2L54.9 17.5L57.1 16.9L59.2 16.3L61.3 15.7L63.5 15.1L65.6 14.6L67.7 14.1L69.9 13.6L72.0 13.1L74.1 12.6L76.3 12.2L78.4 11.8L80.5 11.3L82.7 10.9L84.8 10.6L86.9 10.2L89.1 9.8L91.2 9.5L93.3 9.2L95.5 8.9L97.6 8.6L99.7 8.3L101.9 8.0L104.0 8.0L106.1 8.0L108.3 8.0L110.4 8.0L112.5 8.0L114.7 8.0L116.8 8.0L118.9 8.0L121.1 8.0L123.2 8.0L125.3 8.0L127.5 8.0L129.6 8.0L131.7 8.0L133.9 8.0L136.0 8.0"/><path d="M8.0 64.3L10.1 63.3L12.3 62.4L14.4 61.5L16.5 60.7L18.7 59.8L20.8 59.0L22.9 58.2L25.1 57.4L27.2 56.6L29.3 55.9L31.5 55.1L33.6 54.4L35.7 53.6L37.9 52.9L40.0 52.2L42.1 51.5L44.3 50.8L46.4 50.1L48.5 49.4L50.7 48.7L52.8 48.0L54.9 47.3L57.1 46.6L59.2 45.9L61.3 45.1L63.5 44.4L65.6 43.7L67.7 42.9L69.9 42.2L72.0 41.4L74.1 40.7L76.3 39.9L78.4 39.1L80.5 38.3L82.7 37.5L84.8 36.6L86.9 35.8L89.1 34.9L91.2 34.0L93.3 33.1L95.5 32.1L97.6 31.2L99.7 30.3L101.9 29.4L104.0 28.6L106.1 27.9L108.3 27.1L110.4 26.4L112.5 25.7L114.7 25.0L116.8 24.3L118.9 23.7L121.1 23.0L123.2 22.4L125.3 21.8L127.5 21.2L129.6 20.6L131.7 20.1L133.9 19.5L136.0 19.0"/><path d="M8.0 81.9L10.1 81.6L12.3 81.2L14.4 80.8L16.5 80.4L18.7 80.0L20.8 79.6L22.9 79.2L25.1 78.7L27.2 78.2L29.3 77.7L31.5 77.2L33.6 76.7L35.7 76.2L37.9 75.6L40.0 75.0L42.1 74.4L44.3 73.8L46.4 73.2L48.5 72.5L50.7 71.8L52.8 71.1L54.9 70.4L57.1 69.6L59.2 68.8L61.3 68.0L63.5 67.2L65.6 66.3L67.7 65.4L69.9 64.5L72.0 63.5L74.1 62.5L76.3 61.4L78.4 60.4L80.5 59.2L82.7 58.1L84.8 56.9L86.9 55.7L89.1 54.4L91.2 53.1L93.3 51.7L95.5 50.3L97.6 48.8L99.7 47.4L101.9 46.0L104.0 44.6L106.1 43.3L108.3 42.0L110.4 40.7L112.5 39.5L114.7 38.2L116.8 37.1L118.9 35.9L121.1 34.7L123.2 33.6L125.3 32.5L127.5 31.5L129.6 30.4L131.7 29.4L133.9 28.4L136.0 27.5"/><circle cx="93.3" cy="9.2" r="3"/><circle cx="93.3" cy="33.1" r="3"/><circle cx="93.3" cy="51.7" r="3"/></svg><p class="swatch" style="background:rgb(253,218,184)"></p><p class="formula">253 218 184</p></div></div>
-  <p role="status" id="shoulder-say">At +2 stops the lamp is 255, 255, 184 cut off and 253, 218, 184 with the curve. At white: 2 of 3 channels cut off, 0 with the curve.</p>
-  <figcaption><span class="play">Choose a light and move Exposure.</span> The three lines are the channels over Exposure from 0 to +3 stops, the upper grey line is white, and the dots are where you are. The page runs the trial’s formula on two lights we made up. The colours are written with the plain sRGB curve. In the app a camera profile and a tone curve follow, so read the swatches as a direction, not as the photo.</figcaption>
+  <div class="out"><div><p>Cut off at white</p><svg viewBox="0 0 144 100" role="img" aria-label="Cut off at white: the three channels over Exposure from 0 to +3 stops"><line x1="14" y1="8" x2="136" y2="8"/><text x="136" y="6" text-anchor="end">white</text><line x1="95.3" y1="10" x2="95.3" y2="96"/><path d="M14.0 41.6L16.0 39.8L18.1 38.0L20.1 36.1L22.1 34.1L24.2 32.1L26.2 30.0L28.2 27.8L30.3 25.5L32.3 23.2L34.3 20.7L36.4 18.2L38.4 15.6L40.4 12.9L42.5 10.1L44.5 8.0L46.5 8.0L48.6 8.0L50.6 8.0L52.6 8.0L54.7 8.0L56.7 8.0L58.7 8.0L60.8 8.0L62.8 8.0L64.8 8.0L66.9 8.0L68.9 8.0L70.9 8.0L73.0 8.0L75.0 8.0L77.0 8.0L79.1 8.0L81.1 8.0L83.1 8.0L85.2 8.0L87.2 8.0L89.2 8.0L91.3 8.0L93.3 8.0L95.3 8.0L97.4 8.0L99.4 8.0L101.4 8.0L103.5 8.0L105.5 8.0L107.5 8.0L109.6 8.0L111.6 8.0L113.6 8.0L115.7 8.0L117.7 8.0L119.7 8.0L121.8 8.0L123.8 8.0L125.8 8.0L127.9 8.0L129.9 8.0L131.9 8.0L134.0 8.0L136.0 8.0"/><path d="M14.0 64.3L16.0 63.3L18.1 62.3L20.1 61.2L22.1 60.2L24.2 59.0L26.2 57.9L28.2 56.7L30.3 55.4L32.3 54.1L34.3 52.8L36.4 51.4L38.4 50.0L40.4 48.5L42.5 47.0L44.5 45.4L46.5 43.7L48.6 42.0L50.6 40.3L52.6 38.4L54.7 36.6L56.7 34.6L58.7 32.6L60.8 30.5L62.8 28.3L64.8 26.1L66.9 23.7L68.9 21.3L70.9 18.8L73.0 16.3L75.0 13.6L77.0 10.8L79.1 8.0L81.1 8.0L83.1 8.0L85.2 8.0L87.2 8.0L89.2 8.0L91.3 8.0L93.3 8.0L95.3 8.0L97.4 8.0L99.4 8.0L101.4 8.0L103.5 8.0L105.5 8.0L107.5 8.0L109.6 8.0L111.6 8.0L113.6 8.0L115.7 8.0L117.7 8.0L119.7 8.0L121.8 8.0L123.8 8.0L125.8 8.0L127.9 8.0L129.9 8.0L131.9 8.0L134.0 8.0L136.0 8.0"/><path d="M14.0 81.9L16.0 81.6L18.1 81.2L20.1 80.8L22.1 80.4L24.2 80.0L26.2 79.6L28.2 79.2L30.3 78.7L32.3 78.2L34.3 77.7L36.4 77.2L38.4 76.7L40.4 76.2L42.5 75.6L44.5 75.0L46.5 74.4L48.6 73.8L50.6 73.2L52.6 72.5L54.7 71.8L56.7 71.1L58.7 70.4L60.8 69.6L62.8 68.8L64.8 68.0L66.9 67.2L68.9 66.3L70.9 65.4L73.0 64.5L75.0 63.5L77.0 62.5L79.1 61.4L81.1 60.4L83.1 59.2L85.2 58.1L87.2 56.9L89.2 55.7L91.3 54.4L93.3 53.1L95.3 51.7L97.4 50.3L99.4 48.8L101.4 47.3L103.5 45.7L105.5 44.1L107.5 42.4L109.6 40.6L111.6 38.8L113.6 36.9L115.7 35.0L117.7 33.0L119.7 30.9L121.8 28.7L123.8 26.5L125.8 24.2L127.9 21.8L129.9 19.3L131.9 16.8L134.0 14.1L136.0 11.4"/><circle cx="95.3" cy="8.0" r="3"/><circle cx="95.3" cy="8.0" r="3"/><circle cx="95.3" cy="51.7" r="3"/><text x="2" y="43.6">R</text><text x="2" y="66.3">G</text><text x="2" y="83.9">B</text></svg><p class="swatch" style="background:rgb(255,255,184)"></p><p class="formula">255 255 184</p></div><div><p>With the curve</p><svg viewBox="0 0 144 100" role="img" aria-label="With the curve: the three channels over Exposure from 0 to +3 stops"><line x1="14" y1="8" x2="136" y2="8"/><text x="136" y="6" text-anchor="end">white</text><line x1="95.3" y1="10" x2="95.3" y2="96"/><path d="M14.0 41.6L16.0 39.9L18.1 38.3L20.1 36.7L22.1 35.3L24.2 33.9L26.2 32.5L28.2 31.2L30.3 30.0L32.3 28.8L34.3 27.7L36.4 26.7L38.4 25.7L40.4 24.7L42.5 23.7L44.5 22.8L46.5 22.0L48.6 21.2L50.6 20.4L52.6 19.6L54.7 18.9L56.7 18.2L58.7 17.5L60.8 16.9L62.8 16.3L64.8 15.7L66.9 15.1L68.9 14.6L70.9 14.1L73.0 13.6L75.0 13.1L77.0 12.6L79.1 12.2L81.1 11.8L83.1 11.3L85.2 10.9L87.2 10.6L89.2 10.2L91.3 9.8L93.3 9.5L95.3 9.2L97.4 8.9L99.4 8.6L101.4 8.3L103.5 8.0L105.5 8.0L107.5 8.0L109.6 8.0L111.6 8.0L113.6 8.0L115.7 8.0L117.7 8.0L119.7 8.0L121.8 8.0L123.8 8.0L125.8 8.0L127.9 8.0L129.9 8.0L131.9 8.0L134.0 8.0L136.0 8.0"/><path d="M14.0 64.3L16.0 63.3L18.1 62.4L20.1 61.5L22.1 60.7L24.2 59.8L26.2 59.0L28.2 58.2L30.3 57.4L32.3 56.6L34.3 55.9L36.4 55.1L38.4 54.4L40.4 53.6L42.5 52.9L44.5 52.2L46.5 51.5L48.6 50.8L50.6 50.1L52.6 49.4L54.7 48.7L56.7 48.0L58.7 47.3L60.8 46.6L62.8 45.9L64.8 45.1L66.9 44.4L68.9 43.7L70.9 42.9L73.0 42.2L75.0 41.4L77.0 40.7L79.1 39.9L81.1 39.1L83.1 38.3L85.2 37.5L87.2 36.6L89.2 35.8L91.3 34.9L93.3 34.0L95.3 33.1L97.4 32.1L99.4 31.2L101.4 30.3L103.5 29.4L105.5 28.6L107.5 27.9L109.6 27.1L111.6 26.4L113.6 25.7L115.7 25.0L117.7 24.3L119.7 23.7L121.8 23.0L123.8 22.4L125.8 21.8L127.9 21.2L129.9 20.6L131.9 20.1L134.0 19.5L136.0 19.0"/><path d="M14.0 81.9L16.0 81.6L18.1 81.2L20.1 80.8L22.1 80.4L24.2 80.0L26.2 79.6L28.2 79.2L30.3 78.7L32.3 78.2L34.3 77.7L36.4 77.2L38.4 76.7L40.4 76.2L42.5 75.6L44.5 75.0L46.5 74.4L48.6 73.8L50.6 73.2L52.6 72.5L54.7 71.8L56.7 71.1L58.7 70.4L60.8 69.6L62.8 68.8L64.8 68.0L66.9 67.2L68.9 66.3L70.9 65.4L73.0 64.5L75.0 63.5L77.0 62.5L79.1 61.4L81.1 60.4L83.1 59.2L85.2 58.1L87.2 56.9L89.2 55.7L91.3 54.4L93.3 53.1L95.3 51.7L97.4 50.3L99.4 48.8L101.4 47.4L103.5 46.0L105.5 44.6L107.5 43.3L109.6 42.0L111.6 40.7L113.6 39.5L115.7 38.2L117.7 37.1L119.7 35.9L121.8 34.7L123.8 33.6L125.8 32.5L127.9 31.5L129.9 30.4L131.9 29.4L134.0 28.4L136.0 27.5"/><circle cx="95.3" cy="9.2" r="3"/><circle cx="95.3" cy="33.1" r="3"/><circle cx="95.3" cy="51.7" r="3"/><text x="2" y="43.6">R</text><text x="2" y="66.3">G</text><text x="2" y="83.9">B</text></svg><p class="swatch" style="background:rgb(253,218,184)"></p><p class="formula">253 218 184</p></div></div>
+  <p data-longest="At +0.25 stops the cloud is 213, 220, 229 cut off and 211, 217, 225 with the curve. At white: 0 of 3 channels cut off, 0 with the curve." role="status" id="shoulder-say">At +2 stops the lamp is 255, 255, 184 cut off and 253, 218, 184 with the curve. At white: 2 of 3 channels cut off, 0 with the curve.</p>
+  <figcaption><span class="play">Choose a light and move Exposure.</span> The three lines are red, green and blue over Exposure from 0 to +3 stops, each named at its left end. The upper grey line is white, and the dots are where you are. The page runs the trial’s formula on two lights we made up. The colours are written with the plain sRGB curve. In the app a camera profile and a tone curve follow, so read the swatches as a direction, not as the photo.</figcaption>
   <script>
     {
       // The trial's curve for one channel.
@@ -148,8 +148,10 @@
       const lights = { cloud: [.56, .6, .66], lamp: [.6, .33, .12] }
       const byte = c => Math.round(255 * (c <= .0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - .055))
       const panel = (name, f, light, ev) => {
-        const X = e => 8 + 128 * e / 3, Y = v => 92 - 84 * v
-        let lines = ''
+        const X = e => 14 + 122 * e / 3, Y = v => 92 - 84 * v
+        let lines = '', last = -9
+        // Each line is named at its left end, the names kept apart.
+        const names = f(light, 1).map((v, c) => [Y(v) + 2, 'RGB'[c]]).sort((p, q) => p[0] - q[0]).map(([y, name]) => { last = Math.max(y, last + 7); return `<text x="2" y="${last.toFixed(1)}">${name}</text>` }).join('')
         for (const c of [0, 1, 2]) {
           let d = ''
           for (let e = 0; e <= 3.0001; e += .05) d += (d ? 'L' : 'M') + X(e).toFixed(1) + ' ' + Y(f(light.map(q => q * 2 ** e), 2 ** e)[c]).toFixed(1)
@@ -157,7 +159,7 @@
         }
         const now = f(light.map(q => q * 2 ** ev), 2 ** ev), b = now.map(byte)
         const dots = now.map(v => `<circle cx="${X(ev).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="3"/>`).join('')
-        return `<div><p>${name}</p><svg viewBox="0 0 144 100" role="img" aria-label="${name}: the three channels over Exposure from 0 to +3 stops"><line x1="8" y1="8" x2="136" y2="8"/><line x1="${X(ev).toFixed(1)}" y1="4" x2="${X(ev).toFixed(1)}" y2="96"/>${lines}${dots}</svg><p class="swatch" style="background:rgb(${b})"></p><p class="formula">${b.join(' ')}</p></div>`
+        return `<div><p>${name}</p><svg viewBox="0 0 144 100" role="img" aria-label="${name}: the three channels over Exposure from 0 to +3 stops"><line x1="14" y1="8" x2="136" y2="8"/><text x="136" y="6" text-anchor="end">white</text><line x1="${X(ev).toFixed(1)}" y1="10" x2="${X(ev).toFixed(1)}" y2="96"/>${lines}${dots}${names}</svg><p class="swatch" style="background:rgb(${b})"></p><p class="formula">${b.join(' ')}</p></div>`
       }
       const show = (which, ev) => {
         const light = lights[which], a = clip(light.map(q => q * 2 ** ev)).map(byte), b = curve(light.map(q => q * 2 ** ev), 2 ** ev).map(byte)
@@ -218,7 +220,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>
