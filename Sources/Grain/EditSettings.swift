@@ -1,6 +1,34 @@
 import Foundation
 import GrainZig
 
+// One immutable table per negative, Push and B&W Mix. A tile and a
+// full-size render can share the same pages even if the cache evicts them.
+private final class FilmTable {
+    // NSCache synchronises lookup and eviction. Build outside its lock so
+    // an export never blocks a preview of a different film.
+    private final class Cache: @unchecked Sendable {
+        let tables = NSCache<NSString, FilmTable>()
+        init() { tables.countLimit = 12 }
+    }
+    private static let cache = Cache()
+    let profile: sg_film_profile
+
+    private init(_ value: sg_film_profile) { profile = value }
+    deinit { sg_film_release(profile.table) }
+
+    static func get(_ film: Film, mix: [Float]) throws -> FilmTable {
+        let id = "\(film.key.rawValue)/\(film.push)/\(mix)" as NSString
+        if let cached = cache.tables.object(forKey: id) { return cached }
+        var profile = sg_film_profile()
+        guard sg_film_build(film.key.rawValue, film.push, mix, &profile) else {
+            throw Failure("Could not prepare the \(film.key.title) profile.")
+        }
+        let table = FilmTable(profile)
+        cache.tables.setObject(table, forKey: id)
+        return table
+    }
+}
+
 // The one place that turns saved Develop settings into the engine's. Exposure,
 // Temp and Tint act before these, on the RAW or on the light of a finished picture.
 extension Edits {
@@ -20,7 +48,18 @@ extension Edits {
         guard !geometryOnly else { return try body(&settings) }
         if let reason = masks?.brushFailure { throw Failure(reason) }
         tone(&settings)
-        colour(&settings)
+        let film = profile.film
+        let printFilm = raw && (film?.strength ?? 0) > 0
+        colour(&settings, printFilm: printFilm)
+        var table: FilmTable?
+        defer { withExtendedLifetime(table) {} }
+        if printFilm, let film {
+            let mix = ColourEdits.names.map { Float(film.key.monochrome ? colour?.grayMixer?[$0] ?? 0 : 0) }
+            let active = try FilmTable.get(film, mix: mix)
+            table = active
+            settings.film = active.profile
+            settings.film.strength = Float(film.strength / 100)
+        }
         finish(&settings)
         if let glow { settings.glow = glow.value }
         // RAW colour noise was removed on the sensor grid before the profile.
@@ -149,8 +188,8 @@ extension Edits {
     }
 
     // Monochrome keeps the colour settings for the return to colour.
-    private func colour(_ settings: inout sg_develop_settings) {
-        settings.black_and_white = profile.isMonochrome
+    private func colour(_ settings: inout sg_develop_settings, printFilm: Bool) {
+        settings.black_and_white = profile.isMonochrome && !printFilm
         if !profile.isMonochrome {
             settings.vibrance = Float((vibrance ?? 0) * 100)
             settings.saturation = Self.percent((saturation - 1) * 100)
@@ -163,7 +202,7 @@ extension Edits {
             }
         }
         if profile.isMonochrome {
-            Self.fill(&settings.grey_mix, ColourEdits.names.map { Float(colour.grayMixer?[$0] ?? 0) })
+            if !printFilm { Self.fill(&settings.grey_mix, ColourEdits.names.map { Float(colour.grayMixer?[$0] ?? 0) }) }
         } else {
             Self.fill(&settings.mixer, controls(ColourEdits.names, colour.mixer))
         }

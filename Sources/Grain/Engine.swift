@@ -298,11 +298,11 @@ package final class EngineFrame: @unchecked Sendable {
 
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
     func image(_ edits: Edits, edge: Int, geometryOnly: Bool, prepared: MaskSet? = nil) throws -> CGImage {
-        let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
         var settings = settings(edits)
         return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, raw: true, prepared: prepared) { develop in
             settings.develop = develop
             return try Imaging.engineImage(width, height, develop) { output, w, h in
+                let profile = edits.profile.isMonochrome && develop.pointee.film.table == nil ? SG_MONOCHROME : SG_COLOUR
                 let status = sg_raw_profile(handle, Int32(profile), output.baseAddress, w, h, &settings)
                 if status == 4 { throw Failure("Could not read this camera’s colour information.") }
                 return status
@@ -1121,7 +1121,7 @@ extension Imaging {
             } else {
                 // A grid cell has no pending Develop frame to replace an As Shot stand-in.
                 let needsWhite = edge == 640 && edits.white != nil
-                guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
+                guard photo.rendering?.earlier != nil || edits.profile.film != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
                       (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0 || edits.repairs != nil,
                       let stamp = try? await photo.askStamp(), !stamp.placeholder else { return nil }
                 let camera = try EngineFrame(await Self.verifiedOriginal(photo))
