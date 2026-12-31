@@ -3,19 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Plans for 0.12.0 include a row of masks above the sliders, a quicker start when copying RAWs from a card and one tick to import a RAW and its JPEG.">
+  <meta name="description" content="Plans for more Nikon, Canon and Fujifilm RAW files and fewer coloured specks in fine patterns at 100%.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://flowstate.rocks/roadmap/">
   <meta property="og:title" content="Roadmap · flowstate">
-  <meta property="og:description" content="Plans for 0.12.0 include a row of masks above the sliders, a quicker start when copying RAWs from a card and one tick to import a RAW and its JPEG.">
+  <meta property="og:description" content="Plans for more Nikon, Canon and Fujifilm RAW files and fewer coloured specks in fine patterns at 100%.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/roadmap/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Roadmap, What comes next">
+  <meta property="og:image:alt" content="Roadmap, More RAW formats and finer detail">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="Plans for 0.12.0 include a row of masks above the sliders, a quicker start when copying RAWs from a card and one tick to import a RAW and its JPEG.">
+  <meta name="twitter:description" content="Plans for more Nikon, Canon and Fujifilm RAW files and fewer coloured specks in fine patterns at 100%.">
   <meta name="theme-color" content="#0e0e0e">
   <title>Roadmap · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/roadmap/">
@@ -37,31 +37,62 @@
   </header>
 
   <main>
-    <!-- What comes next, soonest first. -->
+    <!-- More RAW formats and finer detail, soonest first. -->
     <section class="list" aria-labelledby="roadmap-title">
       <div class="head">
         <h1 id="roadmap-title">Roadmap</h1>
-        <p class="when">What comes next</p>
+        <p class="when">More RAW formats and finer detail</p>
       </div>
       <ol class="releases">
         <li id="next">
-          <h2>0.12.0 <span class="when">In progress</span></h2>
-          <ul>
-            <li><strong>Masks</strong> A row of thumbnails above the sliders leaves the photo clear. Point at one to see the area it covers.</li>
-            <li><strong>Import</strong> A RAW and its JPEG appear as one photo. One tick selects both. Start editing sooner when you copy RAWs from a card to the internal drive of a Mac with at least 24 GB of memory.</li>
-          </ul>
-        </li>
-        <li>
-          <h2>After that <span class="when">Planned</span></h2>
+          <h2>Next <span class="when">Planned</span></h2>
           <ul>
             <li><strong><a href="#cameras">More RAW formats</a></strong> Nikon NEF, Canon CR2 and CR3 and Fujifilm RAF.</li>
             <li><strong>Fine detail</strong> Fewer coloured specks in fine patterns such as wire mesh when you view a RAW at 100%.</li>
+            <li><strong>RAW and JPEG pairs</strong> One photo everywhere you see a count. Before you export a pair as JPEGs, you see both names.</li>
           </ul>
+        </li>
+        <li id="after">
+          <h2>After that <span class="when">Planned, soonest first in each group. What isn’t ready waits.</span></h2>
+          <div class="plans">
+            <div>
+              <h3>In your photos</h3>
+              <ul>
+                <li><strong>False colour</strong> Still less of it in fabric, wire and branches. We’re testing a method from other free photo software.</li>
+                <li><strong><a href="/features/high-iso/">Noise</a></strong> Keep hair and small print crisp when you turn it up. The filters we’ve tried so far aren’t good enough.</li>
+                <li><strong>Strong colours</strong> Yellow, orange and gold should keep their colour in exports. We’re still trying this.</li>
+                <li><strong>Shadows</strong> Open up dark and backlit photos without making them look flat. First we want to bring back more colour in lamps and bright skies.</li>
+                <li><strong>Sharpening</strong> Crisper small print and eyelashes without a white outline, and fewer red and cyan edges on branches.</li>
+                <li><strong><a href="/features/raw/">Colour</a></strong> Measured instead of estimated for more cameras. On Canon, strong reds should stay red instead of leaning pink.</li>
+              </ul>
+            </div>
+            <div>
+              <h3>Speed</h3>
+              <ul>
+                <li><strong><a href="/features/import/">First photo from a card</a></strong> Open and rate it while the rest still copies. We’re testing this now.</li>
+                <li><strong>Arrow keys at 100%</strong> Less waiting when you go from photo to photo to check focus.</li>
+                <li><strong><a href="/features/export/">Export</a></strong> Large RAWs go through in strips, so they finish sooner and need much less memory. Simple edits come first, then masks and effects.</li>
+                <li><strong>Sliders at 100%</strong> Less waiting when you move one, because only the steps after it are worked out again.</li>
+                <li><strong>Big shoots</strong> Quicker thumbnails after Sync, and less waiting when you add a thousand RAWs.</li>
+              </ul>
+            </div>
+            <div>
+              <h3>One new thing at a time</h3>
+              <ul>
+                <li><strong>Zoom to the focus</strong> The first zoom to 100% starts where the camera focused, on Canon EOS to begin with.</li>
+                <li><strong><a href="/features/masks/">One person in Subject</a></strong> Click the person you want to mask. Today Subject selects everything it finds.</li>
+                <li><strong><a href="/features/presets/">Parts of a preset</a></strong> Switch off the settings you don’t want and keep the rest.</li>
+                <li><strong>Panoramas</strong> Stitch overlapping photos into one, from a row or a grid. People who move between two shots still go wrong.</li>
+                <li><strong><a href="/features/export/">Space for an export</a></strong> See the estimated size and the free space before you start.</li>
+              </ul>
+            </div>
+          </div>
         </li>
         <li class="later">
           <h2>Later <span class="when">No release date</span></h2>
           <ul>
             <li><strong>One white balance for a group</strong> An idea for photos taken in the same light.</li>
+            <li><strong>Lens corrections</strong> Complete them on every camera we’ve checked. The Canon R6 Mark III and Sony α7 IV still miss some.</li>
             <li><strong><a href="/features/lens-blur/">Lens Blur</a></strong> On hold. Thin lines such as cables still break up against the sky.</li>
             <li><strong><a href="/features/remove-objects/">Remove objects</a></strong> On hold. Too many of the filled gaps still look wrong.</li>
           </ul>
@@ -83,14 +114,14 @@
             <tr><th scope="row">Nikon</th><td>Z6 and Z7 series, Z8, Z9</td></tr>
           </tbody>
         </table>
-        <p class="fine">Nikon High Efficiency files need separate work.</p>
+        <p class="fine">Nikon High Efficiency files aren’t supported yet.</p>
       </div>
     </section>
   </main>
 
   <footer>
     <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>
 </html>

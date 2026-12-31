@@ -2,9 +2,9 @@
 
 Import a shoot, choose your photos and edit them on your Mac. Export JPEGs, 16-bit TIFFs or the original RAWs. Your edits stay in the project. Your originals stay untouched.
 
-**[Download 0.11.2](https://github.com/paulbalaji/flowstate/releases/tag/v0.11.2)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
+**[Download 0.12.0](https://github.com/paulbalaji/flowstate/releases/tag/v0.12.0)** · [Install](#install) · [Build](#build) · [What changed](CHANGELOG.md)
 
-Export, Try and Grid could get stuck on large photos. [0.11.2 fixes this](https://flowstate.rocks/blog/0-11-2/). You can open the same projects in 0.11.0 and 0.11.1.
+[0.12.0](https://flowstate.rocks/blog/0-12-0/) moves Masks off the photo and imports a RAW and JPEG with one tick. You can open the same projects in 0.11.x.
 
 **Updating from before 0.11.0?** [Read the 0.11.0 notes](https://flowstate.rocks/blog/0-11-0/) and [back up each project first](https://flowstate.rocks/blog/0-11-0/#before). Use **File → Back Up Project…** and back up the original photos separately. Versions before 0.11.0 can’t open the updated project. Before the update, flowstate automatically saves a dated **before v8** backup in the same folder as the project. [How to go back](#projects-and-backups)
 
@@ -131,7 +131,7 @@ Apple can't vouch for an app that isn't notarised, so only use downloads from th
 To build it yourself you also need Swift 6.2 or later, the macOS SDK, Git and Python 3. These commands install [Zig 0.17.1](https://ziglang.org/download/) inside the project folder. Skip the two Python lines if you already have that version.
 
 ```sh
-git clone --branch v0.11.2 https://github.com/paulbalaji/flowstate.git
+git clone --branch v0.12.0 https://github.com/paulbalaji/flowstate.git
 cd flowstate
 python3 -m venv .build/toolchain
 .build/toolchain/bin/python -m pip install ziglang==0.17.1
@@ -152,7 +152,7 @@ Choose **New Project…** and save the project. The bar at the top switches betw
 
 ### Import from a card
 
-Cards and USB sticks start on **Copy**. Choose a drive separate from the card. Choose **Second copy…** to check a second copy against the card. From 0.10.0, the second drive can start copying while the first reads its copy back. A warning appears if flowstate cannot confirm the drives are separate.
+Cards and USB sticks start on **Copy**. Choose a drive separate from the card. Choose **Second copy…** to check a second copy against the card. From 0.10.0, the second drive can start copying while the first reads its copy back. If you choose the drive with the originals or the first copy, a warning beside **Second copy…** tells you which one. Choose a separate drive to enable Import.
 
 Import shows the number and size of the selected photos, then estimates how much each folder will receive. The estimate uses file names, sizes, capture times and camera details. If a date is missing, you may see **Up to**. Copy checks every selected original, even files flowstate cannot open. It skips identical copies and adds a number when names clash, keeping RAW, JPEG and XMP files together.
 
@@ -225,7 +225,7 @@ Point at a thumbnail above the sliders to see the mask’s name and the area it 
 
 On a RAW photo, Exposure in a mask adds to Exposure in Basic before highlights roll off. On JPEG, HEIC, PNG and TIFF photos, lowering Exposure in either place deepens mid-tones and keeps more colour in bright skies. Small changes leave white clouds bright. Pull the slider further to darken them too. O shows the overlay, ↑ and ↓ move between masks and their parts. Drag a thumbnail or press ⌥↑ or ⌥↓ to change the order. Delete removes the selected part. Sync and Paste leave the destination’s masks alone if the source includes Subject.
 
-**Limit to** narrows the selected mask. For bright clouds above trees, draw a gradient and choose **Brightness**. Raise **From** until the trees drop out. Lower **To** to leave the brightest spots alone.
+**Limit to**, below Amount and Exposure, narrows the selected mask. For bright clouds above trees, draw a gradient and choose **Brightness**. Raise **From** until the trees drop out. Lower **To** to leave the brightest spots alone.
 
 For **Colour**, click or drag across the photo to sample up to five colours. You can also move the sample point with the arrow keys and press Return. Shift takes bigger steps. Click a swatch to remove it. **Width** sets how close a match has to be. **Off** removes the limit and keeps the mask. Exposure and white balance leave the selection in place.
 
@@ -410,7 +410,8 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ## Roadmap
 
-- **[0.11.2](https://flowstate.rocks/blog/0-11-2/), latest** · 30 December 2026 · Export, Try and Grid no longer get stuck on large photos with a mask limit. Untouched RAWs no longer show as edited. The window buttons have more room in Islands and Shell.
+- **[0.12.0](https://flowstate.rocks/blog/0-12-0/), latest** · 30 December 2026 · Masks sit above the sliders. Import groups a RAW with its JPEG. Export counts existing files and lets you reopen a failure report.
+- **[0.11.2](https://flowstate.rocks/blog/0-11-2/)** · 30 December 2026 · Export, Try and Grid no longer get stuck on large photos with a mask limit. Untouched RAWs no longer show as edited. The window buttons have more room in Islands and Shell.
 - **[0.11.1](https://flowstate.rocks/blog/0-11-1/)** · 30 December 2026 · Fixed a rare crash in Shell and Glow. If a preview fails to load, the panels try again.
 - **[0.11.0](https://flowstate.rocks/blog/0-11-0/)** · 30 December 2026 · Three new [appearance choices](https://github.com/paulbalaji/flowstate/issues/142) beside Dark. [Limit to](https://github.com/paulbalaji/flowstate/issues/52) keeps a mask to one brightness or colour. [Opening RAWs by format](https://github.com/paulbalaji/flowstate/issues/127) covers DNGs from other cameras and more Sony ARWs, and the [original Sony α7](https://github.com/paulbalaji/flowstate/issues/157) joins the [cameras we’ve checked](#required-raw-cameras). Check the colour on a few photos before editing a whole shoot.
 - **[0.10.0](https://flowstate.rocks/blog/0-10-0/)** · 29 December 2026 · Start editing the first photo after Copy while the rest open. [Check fine detail](https://github.com/paulbalaji/flowstate/issues/140) at 100% as you drag Grain or Colour Noise on a RAW. [ProRAW photos from the iPhone 18 Pro](https://github.com/paulbalaji/flowstate/issues/149) start closer to the phone’s picture. Export shows which [drive](https://github.com/paulbalaji/flowstate/issues/144) it’s waiting for.
@@ -430,11 +431,11 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 
 ### What comes next
 
-- **[0.12.0, in progress](https://flowstate.rocks/roadmap/#next)** · Masks in a row above the sliders. A RAW and its JPEG appear as one photo in Import. Start editing sooner when you copy RAWs from a card to the internal drive of a Mac with at least 24 GB of memory.
-- **After that** · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **Planned** · More Nikon, Canon and Fujifilm RAWs. Fewer coloured specks in fine detail at 100%. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
+- **[After that](https://flowstate.rocks/roadmap/)** · Rating the first photo while a card still copies, large exports with much less memory, less false colour, and crisper edges with Noise turned up.
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
-Tethering, HDR and panorama merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
+Tethering, HDR merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).
 
 There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md) covers each workflow in detail.
 
@@ -442,6 +443,17 @@ There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md
 
 [App structure, data and tests](docs/zig.md) · [Compare with Lightroom](docs/lightroom-rendering.md#compare-with-lightroom-locally) · [Reference tests](docs/reference-rendering.md) · [RAW processing](docs/raw-profiles.md) · [Apple silicon](docs/apple-silicon.md) · [Screenshots and website](docs/screenshots.md)
 
-JPEG export uses quantisation tables from [jpegli](https://github.com/google/jpegli) under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
+## Licence
 
-[Issues](https://github.com/paulbalaji/flowstate/issues) · [MIT licence](LICENSE)
+Copyright © 2026 Paul Balaji
+
+flowstate is free software. You can use, change and share it under the [GNU General Public License](LICENSE), version 3 or any later version. It comes without any warranty. Your photos, edits and exports stay yours.
+
+Versions up to 0.12.0 came out under the MIT licence and keep it.
+
+flowstate includes work by others:
+
+- Quantisation tables for JPEG export from [jpegli](https://github.com/google/jpegli), under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
+- Camera colour from [rawtoaces-data](https://github.com/AcademySoftwareFoundation/rawtoaces-data), under the [Apache License 2.0](docs/rawtoaces-LICENSE.txt), and colour-matching functions from the CIE, under CC BY 4.0. [Sources](docs/camera-profiles.md#sources-and-licences)
+
+[Issues](https://github.com/paulbalaji/flowstate/issues)

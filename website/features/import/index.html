@@ -42,7 +42,7 @@
         <p class="when now"><a href="/blog/0-1-0/">Since 0.1.0</a></p>
         <h1 id="title">Import a shoot</h1>
       </div>
-      <p>Press ⇧⌘I and choose Copy for a memory card. If you choose Add, the originals stay on the card.</p>
+      <p>Press ⇧⌘I and choose Copy for a memory card. If you choose Add, the originals stay on the card. Click <strong>Choose files or folders…</strong> for photos already on your Mac.</p>
     </section>
 
     <figure>
@@ -55,8 +55,9 @@
       <div>
         <p><strong>Add</strong> leaves photos where they are. Use it for files already on the right drive. You can rate photos as they arrive. If you return to Import straight away, the photos you just added are unticked.</p>
         <p><strong>Copy</strong> is the default for cards and USB sticks. flowstate compares every copy with the original, skips files that are already there and keeps a RAW with its JPEG and XMP file. If two names clash, the new file gets a number.</p>
-        <p>Since 0.10.0, large JPEGs open faster at Fit. Grid fills sooner with JPEGs and HEICs. It limits how many originals it reads ahead. With Copy, you can edit the first new photo while the others open. Second copy can start writing to the second drive while the first copy is still being checked. With Add, earlier shots may appear at the end of Grid. Choose Capture time again to sort them.</p>
-        <p>During Add, a photo you open at Fit no longer waits behind a busy export. If a drive disconnects during Add, flowstate retries failed reads when the drive returns.</p>
+        <p>A RAW and JPEG with the same name in one folder share a thumbnail and a tick. Import and Library count them as one photo and two files. If the project has one file, Add brings in the other. Copy checks both files at each destination. In Library, press S to open the stack and edit either file.</p>
+        <p>Once copying finishes, you can edit the first photo while the others open. On a Mac with at least 24 GB of memory, Copy opens the first two photos one at a time, then up to four together. This uses more memory and shortens the wait for the last photo. It works when you copy RAWs to the internal drive, even with JPEGs among them. For Copy to open files together, each must be 128 MiB or smaller.</p>
+        <p>With Add, earlier shots can appear at the end of Grid. Choose Capture time again to sort them. During Add, a photo you open at Fit no longer waits behind a busy export. If a drive disconnects during Add, flowstate retries failed reads when the drive returns.</p>
         <p>Add doesn’t read edits that Lightroom saved in XMP files. <a href="/features/lightroom-import/">Import the Lightroom catalogue</a> for supported edits.</p>
       </div>
     </section>
@@ -64,7 +65,7 @@
     <section class="facts" id="options" aria-labelledby="options-title">
       <h2 id="options-title">Import options</h2>
       <ul>
-        <li><strong>A second copy</strong> Click Second copy… and choose another drive. That copy is checked against the card too.</li>
+        <li><strong>A second copy</strong> Choose <strong>Second copy…</strong> to make another checked copy. If you pick the drive with the originals or the first copy, you’ll see a warning. Choose a separate drive to enable Import.</li>
         <li><strong>Several photographers</strong> Click a photographer in Import and their folder is back. If only one of them has used this camera in the project before, the list says so. From 0.6.0, the project remembers the folder and whether to use a subfolder. You can filter by photographer later.</li>
         <li><strong>Free space</strong> Before you copy, check the destination in Import. From 0.6.0 you can compare the size of your selection with the free space on the drive. If the photos won’t fit, the copy won’t start.</li>
         <li><strong>Stopping early</strong> If you stop a copy, flowstate 0.6.0 tells you how many photos it copied but hasn’t added to the project yet. Import again to add them without making another copy.</li>
@@ -75,7 +76,7 @@
     <section class="beside" id="already" aria-labelledby="already-title">
       <div>
         <h2 id="already-title">What you already have</h2>
-        <p>Photos already in the project start without a tick. Since 0.11.0, a stack marks them and the ticks are easier to see.</p>
+        <p>Photos already in the project start without a tick. A pair stays ticked if either file is missing. Since 0.11.0, a stack marks them and the ticks are easier to see.</p>
         <p>To copy them to a new folder as well, tick them or click Select them.</p>
         <p>If an original goes missing, choose Copy and select its old folder to restore it from the card. Your edits stay with the photo.</p>
       </div>
@@ -114,7 +115,7 @@
 
   <footer>
     <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
-    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">MIT licence</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>
 </html>

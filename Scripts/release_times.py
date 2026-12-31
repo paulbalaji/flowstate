@@ -9,6 +9,7 @@ one of its measures in "work" as id.measure. "settings" lists numbers in the pos
 Before you name a row, open the script that measured it. Write what else is inside the number into "includes", such as a
 pause, another job or something prepared in advance, as a sentence for the reader. It is printed beside the row. Leave it
 empty if there is nothing. The table has the rows that no chart shows, except those with a reason under "hidden".
+With cpuMs and peakMB on every row, those two tables show the cost of all jobs, including the ones in charts.
 
 When every number is final, set "preliminary" to false. Until then the check fails as soon as Scripts/host.sh has the
 version of the post."""
@@ -42,8 +43,8 @@ def show(ms, unit):
     return f"{value.quantize(Decimal(places), ROUND_HALF_UP):,}\N{NO-BREAK SPACE}{unit}"
 
 
-def unit(row):
-    return "s" if max(row["ms"]) >= 2000 else "ms"
+def unit(pair):
+    return "s" if max(pair) >= 2000 else "ms"
 
 
 def change(before, after, amount=False):
@@ -143,7 +144,7 @@ def boasts(data, chosen, rows):
         if measure:
             pair, shown = next(row for row in data["work"]["rows"] if row.get("id") == job)[measure], data["work"][measure]["unit"]
         else:
-            pair, shown = rows[name]["ms"], unit(rows[name])
+            pair, shown = rows[name]["ms"], unit(rows[name]["ms"])
         items.append(f'          <li><strong>{change(*pair, bool(measure))}</strong> {escape(words)}<span>{show(pair[0], shown)} down to {show(pair[1], shown)}</span></li>')
     return "        <ul>\n" + "\n".join(items) + "\n        </ul>\n"
 
@@ -152,22 +153,28 @@ def note(row):
     return f"<span>{escape(row['includes'])}</span>" if row.get("includes") else ""
 
 
-def table_times(row):
-    if row.get("statistic") == "p95":
-        return [f"{ms:.1f}\N{NO-BREAK SPACE}ms" for ms in row["ms"]]
-    return [show(ms, unit(row)) for ms in row["ms"]]
+def table_times(row, measure="ms"):
+    pair = row[measure]
+    if measure == "ms" and row.get("statistic") == "p95":
+        return [f"{ms:.1f}\N{NO-BREAK SPACE}ms" for ms in pair]
+    display = "MB" if measure == "peakMB" else unit(pair)
+    return [show(value, display) for value in pair]
 
 
-def table(data, groups, _):
+def table(data, groups, _, measure="ms"):
+    def line(row):
+        label = escape(row["name"]) + (note(row) if measure == "ms" else "")
+        cells = "".join(f"<td>{value}</td>" for value in table_times(row, measure))
+        return f'            <tr><th scope="row">{label}</th>{cells}<td>{change(*row[measure], measure != "ms")}</td></tr>'
+
     head = "".join(f'<th scope="col">{version}</th>' for version in data["versions"])
     bodies = []
     charted = {row for chart in data["charts"].values() for row in chart["rows"]}
     for group in groups:
-        shown = [row for row in group["rows"] if row["id"] not in charted and "hidden" not in row]
+        shown = [row for row in group["rows"] if (measure != "ms" or row["id"] not in charted) and "hidden" not in row]
         if not shown:
             continue
-        rows = "\n".join(f'            <tr><th scope="row">{escape(row["name"])}{note(row)}</th>{"".join(f"<td>{value}</td>" for value in table_times(row))}<td>{change(*row["ms"])}</td></tr>'
-                         for row in shown)
+        rows = "\n".join(line(row) for row in shown)
         bodies.append(f'          <tbody>\n            <tr><th scope="rowgroup" colspan="4">{escape(group["name"])}</th></tr>\n{rows}\n          </tbody>')
     if not bodies:
         return ""
@@ -183,6 +190,9 @@ def load(version):
 def parts(data):
     rows = {row["id"]: row for group in data["table"] for row in group["rows"]}
     found = {part.__name__: part(data, data[part.__name__], rows) for part in (boasts, frames, table) if part.__name__ in data}
+    for measure in ("cpuMs", "peakMB"):
+        if any(measure in row for row in rows.values()):
+            found[measure] = table(data, data["table"], rows, measure)
     for name, row in rows.items():
         if "sentence" in row:
             found[name] = "        <p>" + escape(row["sentence"].format(*table_times(row))) + "</p>\n"
