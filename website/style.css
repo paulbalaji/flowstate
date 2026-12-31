@@ -63,7 +63,8 @@ section, .app { padding: var(--gap) var(--side) 0 }
 /* Radio buttons choose which picture shows. They stay in the keyboard order. */
 legend, .pick input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .pick { min-width: 0; position: relative }
-.pick input { scroll-margin-block: 6rem }
+/* The label with the ring stands below them, under a line or two of text. */
+.pick input { scroll-margin-block: 6rem 16rem }
 .bar { display: flex; gap: 1.75rem }
 .bar label { position: relative; padding: .625rem 0; cursor: pointer }
 .bar label::after { content: ""; position: absolute; left: 0; bottom: .25rem; right: 0; height: 4px }
@@ -518,6 +519,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .hero img { height: calc(100svh - 24.5rem); max-height: 110vw; object-position: 34% 50% }
   /* One column: the heading and what it switches, the picture, its credit, then the rest. */
   .photo { grid-template-columns: minmax(0, 1fr); padding: 0 var(--side) }
+  .topic + .photo { margin-top: var(--block) }
   .photo .panel { display: contents }
   .photo .panel > :is(h2, .bar) { order: -1 }
   .photo .panel > h2:not(:has(+ .bar)) { margin-bottom: var(--step) }
