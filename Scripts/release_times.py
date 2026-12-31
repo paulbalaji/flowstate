@@ -50,9 +50,9 @@ def unit(pair):
 
 def change(before, after, unit, amount=False):
     """Follows from the two numbers as shown. A gain is rounded down and a loss up. Processor work and memory are amounts, not waits."""
-    before, after = (float(show(value, unit).split()[0].replace(",", "")) for value in (before, after))
     if abs(after - before) < LEVEL * before:
         return "level"
+    before, after = (float(show(value, unit).split()[0].replace(",", "")) for value in (before, after))
     if after > before:
         return f"{ceil(100 * (after / before - 1))}% {'more' if amount else 'more time'}"
     if amount:
