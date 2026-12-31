@@ -191,7 +191,6 @@ private struct ProjectTile: View {
                     Text(record.name).font(.system(size: Style.heading, weight: .semibold))
                         .captionInk(current ? .active : usable ? .ink : nil)
                     Spacer(minLength: 0)
-                    if current { Rectangle().frame(width: 16, height: 2) }
                     Text(words.opened).captionInk(current ? .ink : nil).fixedSize()
                 }.frame(height: 18).padding(.top, 6)
                 ViewThatFits(in: .horizontal) {
