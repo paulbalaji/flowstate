@@ -14,6 +14,12 @@ extension Checks {
             try expect(Delivery.Kind.jpeg.reservation(for: unmeasured) >= 64 * 6000 * 4000,
                        "unmeasured \(ext) keeps the full export allowance")
         }
+        var brushed = Photo(url: URL(filePath: "/example.dng"), digest: "", width: 9520, height: 6336,
+                            camera: "", lens: "", capture: "", settings: "", correctable: false)
+        brushed.edits.masks = try paintedMask(brushed, follow: true)
+        let charge = Delivery.Kind.jpeg.reservation(for: brushed)
+        try expect(charge >= 64 * 9520 * 6336 && PhotoBudget.exportWorkers([charge, charge, charge], memory: 48 << 30) == 3,
+                   "three brushed 60 MP RAWs still fit together at 48 GB")
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -25,13 +31,16 @@ extension Checks {
             let photo = try await engine.ingest(url)
             let record = folder.appending(path: "photo.json")
             try JSONEncoder().encode(photo).write(to: record)
-            for format in [ExportFormat.jpeg, .tiff, .raw] where photo.isRaw || format != .raw {
+            for (format, brush) in [(ExportFormat.jpeg, false), (.tiff, false), (.tiff, true), (.raw, false)]
+                where photo.isRaw || format != .raw {
                 let child = Process()
                 child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
                 child.arguments = ["--export-memory", record.path, format.rawValue]
+                if brush { child.arguments?.append("--brush") }
                 try child.run()
                 child.waitUntilExit()
-                try expect(child.terminationStatus == 0, "\(photo.format) to \(format.rawValue) fits its reservation")
+                try expect(child.terminationStatus == 0,
+                           "\(photo.format) to \(format.rawValue)\(brush ? " with brush" : "") fits its reservation")
             }
         }
     }
@@ -42,9 +51,10 @@ extension Checks {
         let folder = record.deletingLastPathComponent()
         var photo = try JSONDecoder().decode(Photo.self, from: Data(contentsOf: record))
         photo.edits.exposure = 0.35
-        if format == .tiff { photo.edits.masks = try paintedMask(photo, follow: true) }
+        if CommandLine.arguments.last == "--brush" { photo.edits.masks = try paintedMask(photo, follow: true) }
         var options = ExportOptions()
         options.prefix = photo.format
+        if photo.edits.masks != nil { options.prefix += "-brush" }
         options.format = format
         let engine = Imaging(previews: folder)
         let batch = try await engine.prepareExport([photo], project: [photo], folder: folder, options: options)

@@ -80,7 +80,11 @@ package struct Delivery: Sendable {
                 case "DNG", "CR2", "CR3", "ARW", "NEF", "RAF":
                     // Metal bands still need the sensor, colour noise and
                     // RGBA16 output. Follow Edges can keep full mask planes.
-                    if photo.edits.masks?.needsPlane == true { return bytes(Imaging.bytesPerPixel) }
+                    if photo.edits.masks?.needsPlane == true {
+                        // The full rate already covers the fixed costs on
+                        // large RAWs. Keep three 60 MP brushes within 12 GB.
+                        return max(128_000_000, bytes(Imaging.bytesPerPixel, plus: 0))
+                    }
                     return bytes(self == .jpeg ? 24 : 36)
                 case "JPG", "JPEG", "HEIC", "TIF", "TIFF", "PNG":
                     // Finished photos also hold a float RGB plane. Mask
