@@ -301,9 +301,36 @@ extension Checks {
         print("PASS reading a cropped RAW later leaves its whole picture for Loupe")
     }
 
+    /// Measures a wait twice. `wall` also grows while the process is stopped or the Mac sleeps, `running` doesn't.
+    /// A limit on `running` still fails if the wait itself hangs, because the beats go on.
+    private final class RunningClock: Sendable {
+        private let beats = OSAllocatedUnfairLock(initialState: (time: Duration.zero, on: true))
+
+        init() {
+            Thread.detachNewThread { [beats] in
+                var last = ContinuousClock.now
+                while beats.withLock({ $0.on }) {
+                    Thread.sleep(forTimeInterval: 0.01)
+                    let now = ContinuousClock.now, step = min(now - last, .milliseconds(100))
+                    beats.withLock { $0.time += step }
+                    last = now
+                }
+            }
+        }
+
+        func stop() { beats.withLock { $0.on = false } }
+
+        func measure(_ wait: () async -> Void) async -> (wall: Duration, running: Duration) {
+            let before = beats.withLock { $0.time }
+            let wall = await ContinuousClock().measure { await wait() }
+            return (wall, beats.withLock { $0.time } - before)
+        }
+    }
+
     /// New rows and RAW checks give way to a held slider, and the checks also to the second after it.
     private static func waitsForEdits(_ engine: Imaging) async throws {
-        let clock = ContinuousClock()
+        let clock = RunningClock()
+        defer { clock.stop() }
         PhotoBudget.drag(engine, held: true)
         defer { PhotoBudget.drag(engine, held: false) }
         let row = await clock.measure { await PhotoBudget.rowDuringEdit() }
@@ -314,11 +341,12 @@ extension Checks {
         PhotoBudget.drag(engine, held: false)
         let wait = await check, longest = await patient
         // A busy Mac can stretch one wait, hardly three.
-        var next = Duration.seconds(60)
+        var next = (wall: Duration.seconds(60), running: Duration.seconds(60))
         for _ in 0..<3 {
             PhotoBudget.drag(engine, held: true)
             PhotoBudget.drag(engine, held: false)
-            next = min(next, await clock.measure { await PhotoBudget.rowDuringEdit() })
+            let once = await clock.measure { await PhotoBudget.rowDuringEdit() }
+            next = (min(next.wall, once.wall), min(next.running, once.running))
         }
         // Somebody who only looks at photos doesn’t hold it up, but a brush stroke’s last picture does.
         PhotoBudget.drew(ObjectIdentifier(engine), interactive: true)
@@ -326,11 +354,11 @@ extension Checks {
         PhotoBudget.drew(ObjectIdentifier(engine), interactive: false)
         guard !PhotoBudget.idle else { throw Failure("FAIL Grid’s second reader starts right after a picture") }
         let looking = await clock.measure { await PhotoBudget.afterEdits() }
-        guard stroke > .milliseconds(900), looking < .milliseconds(500) else {
+        guard stroke.wall > .milliseconds(900), looking.running < .milliseconds(500) else {
             throw Failure("FAIL a check waits \(stroke) after a stroke and \(looking) after another photo")
         }
-        guard row > .milliseconds(900), next > .milliseconds(150), next < .milliseconds(700), wait > .milliseconds(1200),
-              longest > .milliseconds(1900), longest < .seconds(6) else {
+        guard row.wall > .milliseconds(900), next.wall > .milliseconds(150), next.running < .milliseconds(700),
+              wait.wall > .milliseconds(1200), longest.wall > .milliseconds(1900), longest.running < .seconds(6) else {
             throw Failure("FAIL a drag during Copy: rows after \(row) and \(next), a check after \(wait) and \(longest)")
         }
         print("PASS rows and RAW checks give way to a drag")

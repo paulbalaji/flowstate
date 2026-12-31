@@ -21,16 +21,18 @@ package actor ImportEstimate {
             [(time, other.time), (camera, other.camera), (serial ?? "", other.serial ?? "")].contains { !$0.isEmpty && !$1.isEmpty && $0 != $1 }
         }
 
-        /// Nil if nothing contradicts, but one side leaves out the second, the camera or its serial number, or only one
-        /// has the fraction of the second.
-        func matches(_ other: Header) -> Bool? {
-            if contradicts(other) || fraction != nil && other.fraction != nil && fraction != other.fraction { return false }
+        /// Whether two files hold the same photo. Unknown if nothing contradicts, but one side leaves out the second, the
+        /// camera or its serial number, or only one has the fraction of the second. Every caller has to say what that means to it.
+        enum Answer { case same, different, unknown }
+
+        func compared(to other: Header) -> Answer {
+            if contradicts(other) || fraction != nil && other.fraction != nil && fraction != other.fraction { return .different }
             let known = [self, other].allSatisfy { $0.identified && $0.serial?.isEmpty == false }
-            return known && fraction == other.fraction ? true : nil
+            return known && fraction == other.fraction ? .same : .unknown
         }
     }
 
-    private enum Match { case absent, same, different, undated }
+    private enum Match { case absent, same, different, unknown }
     private struct Copy {
         let inside: Bool
         let matches: [Match]
@@ -45,7 +47,7 @@ package actor ImportEstimate {
             var best: Copy?, uncertain = false
             for copy in copies {
                 if indices.allSatisfy({ copy.matches[$0] == .same }) { return }
-                if indices.contains(where: { copy.matches[$0] == .undated }) { uncertain = true }
+                if indices.contains(where: { copy.matches[$0] == .unknown }) { uncertain = true }
                 // Only a compatible partial shot in the chosen folder can be completed in place.
                 if copy.inside, indices.allSatisfy({ copy.matches[$0] == .same || copy.matches[$0] == .absent }),
                    indices.contains(where: { $0 < photos && copy.matches[$0] == .same }) { best = copy }
@@ -85,20 +87,30 @@ package actor ImportEstimate {
         }
     }
 
-    private func compare(_ source: URL, size: Int64, to target: URL, digests: inout [FileStamp: String]) async -> Match {
+    /// `known` is the original that the listing found for this file.
+    private func compare(_ source: URL, size: Int64, to target: URL, known: URL?, digests: inout [FileStamp: String]) async -> Match {
         guard let stamp = try? FileStamp(target) else { return .absent }
         guard !stamp.placeholder, stamp.size == size else { return .different }
-        if source.pathExtension.lowercased() == "xmp" { return .same }
+        if source.pathExtension.lowercased() == "xmp" {
+            return FileManager.default.contentsEqual(atPath: source.path, andPath: target.path) ? .same : .different
+        }
+        // Where the headers left something out, the listing has compared contents.
+        if known?.path == target.path { return .same }
         guard let a = header(source), !a.time.isEmpty, let b = header(target), !b.time.isEmpty else {
             // Size alone cannot distinguish undated photos. Read a matching candidate
             // once while preparing the folders, never on a change of tick.
-            guard let original = try? FileStamp(source), !original.placeholder else { return .undated }
+            guard let original = try? FileStamp(source), !original.placeholder else { return .unknown }
             if digests[original] == nil { digests[original] = try? await original.originalDigest(source) }
             if digests[stamp] == nil { digests[stamp] = try? await stamp.originalDigest(target) }
-            guard let left = digests[original], let right = digests[stamp] else { return .undated }
+            guard let left = digests[original], let right = digests[stamp] else { return .unknown }
             return left == right ? .same : .different
         }
-        return a.matches(b) == false ? .different : .same
+        switch a.compared(to: b) {
+        case .same: return .same
+        case .different: return .different
+        // Copy reads both files to find out. An estimate that did would take as long.
+        case .unknown: return .unknown
+        }
     }
 
     /// Index earlier shoots and numbered names once. An unlisted second copy may be beside a different shoot.
@@ -149,7 +161,7 @@ package actor ImportEstimate {
                 var matches = [Match]()
                 for (file, size) in zip(files, sizes) {
                     let target = base.appendingPathExtension(file.pathExtension)
-                    matches.append(await compare(file, size: size, to: target, digests: &digests))
+                    matches.append(await compare(file, size: size, to: target, known: known[file]?.url, digests: &digests))
                 }
                 let copy = Copy(inside: base.deletingLastPathComponent().path == targets[backup ? 1 : 0].path, matches: matches)
                 if backup { shot.second.append(copy) } else { shot.first.append(copy) }
