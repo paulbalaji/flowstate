@@ -2,7 +2,7 @@
 """Draw the picture that chats show for a link to a page of the website, one preview.jpg beside each index.html.
 
 The title, the state of a plan and the picture come from the page, and docs/link-preview.html is the template. A story
-uses docs/story-preview.html and gets small.jpg for the list of stories as well. Only previews that no longer match their
+uses docs/story-preview.html, with its cover on the right. Only previews that no longer match their
 page are drawn again. Needs macOS and Chrome or Chromium, which stays headless."""
 import os
 import subprocess
@@ -45,13 +45,11 @@ def draw(page, chrome, folder):
 
 
 def draw_story(page, chrome, folder):
-    """The preview with title and line, and the picture alone for the list of stories."""
-    card, inside = page.card, picture(page.card)
-    if card.drawing:
-        inside = f'<div class="story">{inside if inside.startswith("<figure") else f"""<figure class="diagram">{inside}</figure>"""}</div>'
-    texts = {"picture": inside, "length": "long" if len(card.title) > 44 else "", "style": (website.ROOT / "style.css").as_uri()}
+    """The preview with title and line, and the cover on more of its own ground, so it fills the right half."""
+    card = page.card
+    cover = card.picture.read_text().replace('viewBox="0 0 600 400" width="1200" height="800"', 'viewBox="0 -115 600 630"', 1) if card.picture else ""
+    texts = {"picture": cover, "length": "long" if len(card.title) > 44 else "", "style": (website.ROOT / "style.css").as_uri()}
     save(fill(website.STORY_TEMPLATE, card, kind="", **texts), page.preview, card.digest, chrome, folder)
-    save(fill(website.STORY_TEMPLATE, card, kind="small", **texts), page.small, card.digest, chrome, folder, (960, 640), website.SMALL)
 
 
 def fill(template, card, **texts):
@@ -61,13 +59,12 @@ def fill(template, card, **texts):
     return html
 
 
-def save(html, file, digest, chrome, folder, window=(1200, 630), size=None):
+def save(html, file, digest, chrome, folder, window=(1200, 630)):
     (folder / "card.html").write_text(html)
     subprocess.run([chrome, "--headless=new", "--use-mock-keychain", "--password-store=basic", "--allow-file-access-from-files", f"--user-data-dir={folder}/profile",
                     "--hide-scrollbars", f"--window-size={window[0]},{window[1]}", f"--screenshot={folder}/card.png", (folder / "card.html").as_uri()], check=True, capture_output=True)
-    smaller = ["-z", str(size[1]), str(size[0])] if size else []
     for quality in range(88, 40, -6):
-        subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), *smaller, folder / "card.png", "--out", folder / "card.jpg"], check=True, capture_output=True)
+        subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", str(quality), folder / "card.png", "--out", folder / "card.jpg"], check=True, capture_output=True)
         data = (folder / "card.jpg").read_bytes()
         if len(data) < website.HEAVIEST - 100:
             break
@@ -84,7 +81,7 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         for page in website.read():
             if page.is_story:
-                if website.jpeg(page.preview)[1] != page.card.digest or website.jpeg(page.small) != (website.SMALL, page.card.digest):
+                if website.jpeg(page.preview)[1] != page.card.digest:
                     draw_story(page, chrome, Path(folder))
             elif website.jpeg(page.preview)[1] != page.card.digest:
                 draw(page, chrome, Path(folder))

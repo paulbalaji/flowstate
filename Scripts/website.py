@@ -29,7 +29,6 @@ TEMPLATE, MARK = ROOT.parent / "docs" / "link-preview.html", ROOT / "mark.svg"
 STORY_TEMPLATE = ROOT.parent / "docs" / "story-preview.html"
 HEAVIEST = 200_000
 # The picture of a story in the list.
-SMALL = (720, 480)
 # The line below the headline of a release takes at most two lines on its link preview.
 LONGEST = 90
 # Words that praise without saying anything.
@@ -125,7 +124,7 @@ class Page:
             self.main = release_times.fill(self.version, self.main)
         self.line = self.find(r'</h1>\s*<p class="line">([^<]+)</p>') if release else ""
         self.published = self.find(r'<meta property="article:published_time" content="(.*?)">')
-        self.preview, self.small = file.with_name("preview.jpg"), file.with_name("small.jpg")
+        self.preview = file.with_name("preview.jpg")
         self.is_story = self.path.startswith("/blog/") and self.path != "/blog/" and not release
         if self.is_story:
             self.name = self.title.removesuffix(" · flowstate")
@@ -147,7 +146,7 @@ class Page:
 
         The picture is the first one the page shows, or the one with data-card="X Y ZOOM", which also says which part. With
         data-card="none", or without a picture, the title fills the card. A drawing named preview.svg beside the page
-        comes before all of them. A story shows its topic, title, line and the element with data-card."""
+        comes before all of them."""
         if self.is_story:
             return self.story_card()
         title = unescape(re.sub("<[^>]+>", "", self.find(r"<h1[^>]*>(.*?)</h1>")))
@@ -167,15 +166,10 @@ class Page:
         return Card(title, note, picture, place, chosen["alt"] if picture.suffix == ".svg" else f"Part of a picture: {chosen['alt']}", line)
 
     def story_card(self):
-        title, line = unescape(self.name), unescape(self.description)
-        drawing = self.file.with_name("preview.svg")
-        if drawing.is_file():
-            return Card(title, stories.SHORT.get(self.topic, self.topic), drawing, "50% 50%", stories.words(re.search(r"<title>(.*?)</title>|$", drawing.read_text())[0]), line, story=True)
-        marked = stories.picture(self.body)
-        if marked.tag == "img":
-            return Card(title, stories.SHORT.get(self.topic, self.topic), ROOT / marked.values["src"].lstrip("/"), marked.values["data-card"] or "50% 50%", f"Part of a picture: {marked.values.get('alt')}", line, story=True)
-        about = marked.values.get("aria-label") or f"Chart: {', '.join(row[0] for row in stories.Table(marked.html).rows[1:4])}"
-        return Card(title, stories.SHORT.get(self.topic, self.topic), None, "", about, line, marked.html, True)
+        """A story shows its topic, title, line and its cover."""
+        drawn = self.file.with_name(stories.COVER)
+        about = stories.words(re.search(r"<title>(.*?)</title>|$", drawn.read_text())[0]) if drawn.is_file() else ""
+        return Card(unescape(self.name), stories.SHORT.get(self.topic, self.topic), drawn if drawn.is_file() else None, "50% 50%", about, unescape(self.description), story=True)
 
     def shared(self):
         menu = "\n".join(f'      <a href="{path}"{self.current(path)}>{name}</a>' for path, name in MENU)
@@ -344,8 +338,6 @@ def problems(pages):
                 yield f"/releases/ should list {page.path} with its version"
         if page.is_story:
             yield from stories.problems(page, [release for release in pages if release.version])
-            if jpeg(page.small) != (SMALL, page.card.digest):
-                yield f"The small picture of {page.path} is missing or out of date. Run Scripts/link_previews.py"
         for outside in OUTSIDE.findall(re.sub(r"<code>.*?</code>", "", page.main, flags=re.S)):
             yield f"{page.path} loads something from another site: {outside}. Keep a copy here"
         for tag, code in re.findall(r"<script\b([^>]*)>(.*?)</script>", page.main, re.S):
