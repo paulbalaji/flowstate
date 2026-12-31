@@ -4,8 +4,16 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T14:48:00Z</updated>
+  <updated>2026-12-31T14:55:00Z</updated>
   <author><name>flowstate</name></author>
+  <entry>
+    <title>I couldn’t have made this without AI, and it couldn’t have made this without me</title>
+    <link href="https://flowstate.rocks/blog/not-without-ai-not-without-me/"/>
+    <id>https://flowstate.rocks/blog/not-without-ai-not-without-me/</id>
+    <published>2026-12-31T12:30:00Z</published>
+    <updated>2026-12-31T14:55:00Z</updated>
+    <summary>Under eight days from first commit to 0.15.0. What I said, what the agents found, and where each was wrong.</summary>
+  </entry>
   <entry>
     <title>We held the export back for a drag nobody made</title>
     <link href="https://flowstate.rocks/blog/a-drag-nobody-made/"/>
@@ -285,6 +293,14 @@
     <published>2026-12-28T22:45:00Z</published>
     <updated>2026-12-31T14:21:00Z</updated>
     <summary>102 of 580 slider timings were over the limit. With old and new taking turns, none were.</summary>
+  </entry>
+  <entry>
+    <title>One question at 09:04, a release at 20:16</title>
+    <link href="https://flowstate.rocks/blog/one-question-at-0904/"/>
+    <id>https://flowstate.rocks/blog/one-question-at-0904/</id>
+    <published>2026-12-28T21:20:00Z</published>
+    <updated>2026-12-31T14:55:00Z</updated>
+    <summary>0.8.0 was ready at 08:59. It shipped that evening with a new RAW engine and a way to freeze.</summary>
   </entry>
   <entry>
     <title>We resumed a continuation while holding a lock</title>

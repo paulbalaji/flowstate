@@ -44,18 +44,28 @@
         <p class="more"><a href="/releases/">All releases</a> <a href="/feed.xml">Atom feed</a></p>
       </div>
       <!-- stories -->
-      <style>.stories:has(#speed:target) li:not(.speed) { display: none } .stories:has(#colour:target) li:not(.colour) { display: none } .stories:has(#files:target) li:not(.files) { display: none } .stories:has(#interface:target) li:not(.interface) { display: none } .stories:has(#tests:target) li:not(.tests) { display: none }</style>
+      <style>.stories:has(#speed:target) li:not(.speed) { display: none } .stories:has(#colour:target) li:not(.colour) { display: none } .stories:has(#files:target) li:not(.files) { display: none } .stories:has(#interface:target) li:not(.interface) { display: none } .stories:has(#tests:target) li:not(.tests) { display: none } .stories:has(#made:target) li:not(.made) { display: none } .stories:has(#made:target) .above.made { display: block }</style>
       <nav class="topics" aria-label="Topics">
-        <a href="#all"><span id="all">All</span> <small>56</small></a>
+        <a href="#all"><span id="all">All</span> <small>58</small></a>
         <a href="#speed"><span id="speed">Speed</span> <small>15</small></a>
         <a href="#colour"><span id="colour">Colour</span> <small>10</small></a>
         <a href="#files"><span id="files">Files</span> <small>12</small></a>
         <a href="#interface"><span id="interface">Interface</span> <small>9</small></a>
         <a href="#tests"><span id="tests">Testing</span> <small>10</small></a>
+        <a href="#made"><span id="made">How it’s made</span> <small>2</small></a>
       </nav>
+      <p class="above made"><strong>We’re each other’s force multipliers.</strong> How flowstate gets made, by me and a team of AI agents.</p>
       <ol>
+        <li class="made">
+          <img src="/blog/not-without-ai-not-without-me/cover.svg" fetchpriority="high" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-31T12:30:00Z">31 December 2026</time> <span>How it’s made</span></p>
+            <h2><a href="/blog/not-without-ai-not-without-me/">I couldn’t have made this without AI, and it couldn’t have made this without me</a></h2>
+            <p>Under eight days from first commit to 0.15.0. What I said, what the agents found, and where each was wrong.</p>
+          </div>
+        </li>
         <li class="speed">
-          <img src="/blog/a-drag-nobody-made/cover.svg" fetchpriority="high" width="1200" height="800" alt="">
+          <img src="/blog/a-drag-nobody-made/cover.svg" decoding="async" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-31T12:06:00Z">31 December 2026</time> <span>Speed</span></p>
             <h2><a href="/blog/a-drag-nobody-made/">We held the export back for a drag nobody made</a></h2>
@@ -87,7 +97,7 @@
           </div>
         </li>
         <li class="speed">
-          <img src="/blog/a-hundred-jpegs-and-nothing-to-do/cover.svg" decoding="async" width="1200" height="800" alt="">
+          <img src="/blog/a-hundred-jpegs-and-nothing-to-do/cover.svg" loading="lazy" width="1200" height="800" alt="">
           <div>
             <p class="about"><time datetime="2026-12-31T07:45:00Z">31 December 2026</time> <span>Speed</span></p>
             <h2><a href="/blog/a-hundred-jpegs-and-nothing-to-do/">A hundred JPEGs, and the Mac had nothing to do</a></h2>
@@ -260,6 +270,14 @@
             <p class="about"><time datetime="2026-12-28T22:45:00Z">28 December 2026</time> <span>Testing</span></p>
             <h2><a href="/blog/the-stopwatch-was-timing-the-mac/">Why did 102 slider checks fail and then pass?</a></h2>
             <p>102 of 580 slider timings were over the limit. With old and new taking turns, none were.</p>
+          </div>
+        </li>
+        <li class="made">
+          <img src="/blog/one-question-at-0904/cover.svg" loading="lazy" width="1200" height="800" alt="">
+          <div>
+            <p class="about"><time datetime="2026-12-28T21:20:00Z">28 December 2026</time> <span>How it’s made</span></p>
+            <h2><a href="/blog/one-question-at-0904/">One question at 09:04, a release at 20:16</a></h2>
+            <p>0.8.0 was ready at 08:59. It shipped that evening with a new RAW engine and a way to freeze.</p>
           </div>
         </li>
         <li class="tests">
