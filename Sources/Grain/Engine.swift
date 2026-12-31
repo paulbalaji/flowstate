@@ -72,9 +72,12 @@ package final class EngineFrame: @unchecked Sendable {
         (handle, width, height, asShot) = (frame, dimensions[0], dimensions[1], settings)
     }
 
-    private static func graphicsFailure() -> Failure {
+    /// Metal stopped. That says nothing about the file.
+    struct GraphicsFailure: LocalizedError { let errorDescription: String? = "Couldn’t finish this photo. Try again." }
+
+    private static func graphicsFailure() -> GraphicsFailure {
         Logger().error("Metal could not finish RAW processing")
-        return Failure("Couldn’t finish this photo. Try again.")
+        return GraphicsFailure()
     }
 
     static func checkDamage(_ raw: Data, status: Int32 = 0) throws {

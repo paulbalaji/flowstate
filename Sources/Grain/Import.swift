@@ -668,11 +668,11 @@ package actor ImportBatch {
     var candidates = [Int: [URL]]()
     var verified = [String: [(url: URL, stamp: FileStamp)]]()
 
-    private let checkRAW: (@MainActor @Sendable (Photo) -> Void)?
+    /// Photos join with the camera's picture. Whoever admits them has to read the RAW's own pixels later.
+    private let cameraFirst: Bool
 
-    package init(engine: Imaging, destination: URL?, photographer: String, library: [Photo],
-                 checkRAW: (@MainActor @Sendable (Photo) -> Void)? = nil) async throws {
-        self.checkRAW = checkRAW
+    package init(engine: Imaging, destination: URL?, photographer: String, library: [Photo], cameraFirst: Bool = false) async throws {
+        self.cameraFirst = cameraFirst
         self.engine = engine
         self.destination = destination
         self.photographer = photographer
@@ -1089,7 +1089,7 @@ package actor ImportBatch {
 
     // Hash the card once for both destinations. A bad drive must not stop
     // the other one. Only the planned copy can enter the project.
-    package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String]) {
+    package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String], known: Photo?) {
         guard let stamp = try await FileStamp.read(file.url) else { throw Failure("The original is unavailable.") }
         // Planning may have read this XMP before another editor saved it.
         // A card can give a same-size rewrite the same timestamps.
@@ -1126,13 +1126,10 @@ package actor ImportBatch {
                 primary = Original(source: file.url, url: url, digest: digest, stamp: copy.stamp)
             }
             // After both copies, so that a lost original is back by now.
-            let photo = readable(digest, besides: stamp)
-            if !file.wanted, photo != nil { primary = nil }
+            let photo = file.wanted ? nil : readable(digest, besides: stamp)
+            if photo != nil { primary = nil }
             if let item = primary, !queued.insert(item.stamp.identity).inserted { primary = nil }
-            // Without a new row nobody opens this RAW again. If its pixels
-            // have never opened, this report must say so as well.
-            if primary == nil, let photo, photo.isRaw, let checkRAW, !engine.hasOpened(photo) { await checkRAW(photo) }
-            return (primary, failures)
+            return (primary, failures, photo)
         }
     }
 
@@ -1332,7 +1329,7 @@ package actor ImportBatch {
         do {
             try PhotoBudget.checkReader()
             copy.prepared = .success(try await release.hold {
-                try await reader.read(item.url, digest: item.digest, photographer: photographer, camera: checkRAW != nil)
+                try await reader.read(item.url, digest: item.digest, photographer: photographer, camera: cameraFirst)
             })
         } catch is CancellationError where PhotoBudget.spare && !Task.isCancelled {
             // The second reader yielded. Open in order on the first reader.
@@ -1341,10 +1338,10 @@ package actor ImportBatch {
         return copy
     }
 
-    package func open(_ item: Original, viewer: Imaging? = nil, publish: @MainActor @Sendable (Photo) async throws -> Bool) async throws -> Photo? {
+    package func open(_ item: Original, viewer: Imaging? = nil, publish: @MainActor @Sendable (Photo, _ unread: Bool) async throws -> Bool) async throws -> Photo? {
         try Task.checkCancellation()
         let opened = if let prepared = item.prepared { try prepared.get() }
-                    else { try await engine.read(item.url, digest: item.digest, photographer: photographer, camera: checkRAW != nil) }
+                    else { try await engine.read(item.url, digest: item.digest, photographer: photographer, camera: cameraFirst) }
         guard let current = try await item.stamp.recheckOriginal(item.url, digest: item.digest) else {
             throw Failure("The file changed during import.")
         }
@@ -1352,8 +1349,7 @@ package actor ImportBatch {
         if receipts[item.url] != nil { receipts[item.url] = (current, item.digest) }
         try Task.checkCancellation()
         let photo = opened.photo
-        let added = try await publish(photo)
-        if added, opened.camera { await checkRAW?(photo) }
+        let added = try await publish(photo, opened.camera)
         if added, let frame = opened.reduced {
             viewer?.engine.reductions.offer(frame, for: photo, stamp: current)
         }

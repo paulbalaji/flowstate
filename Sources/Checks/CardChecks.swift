@@ -59,7 +59,7 @@ extension Checks {
                     progress.finish(file, original: result.item, failed: !result.failures.isEmpty)
                 }
                 for item in progress.ready where item.url.pathExtension == "jpg" {
-                    if try await batches[0].open(item, publish: { _ in true }) == nil { failures.append("can't open \(item.url.lastPathComponent)") }
+                    if try await batches[0].open(item, publish: { _, _ in true }) == nil { failures.append("can't open \(item.url.lastPathComponent)") }
                 }
                 for batch in batches { failures += await batch.recheck().map(\.path) }
                 let after = try contents(), written = after.keys.filter { before[$0] == nil }.sorted()
@@ -131,7 +131,7 @@ extension Checks {
     }
 
     /// A RAW can have a good camera picture and damaged pixels, so it’s in the project like any other. Copying its card
-    /// again adds nothing. It still has to name that RAW, without opening the ones that have opened before.
+    /// again adds nothing, but says which photos those are, so that the report can name that RAW.
     private static func damagedAgain(_ root: URL, engine: Imaging) async throws {
         let manager = FileManager.default, base = root.appending(path: "Damaged")
         defer { try? manager.removeItem(at: base) }
@@ -146,28 +146,60 @@ extension Checks {
             return Photo(url: file, digest: try Imaging.digest(file), width: 768, height: 512, camera: "Synthetic",
                          lens: "", capture: "2026:04:20 05:12:09", settings: "", correctable: false)
         }
-        @MainActor final class Queue { var photos = [Photo]() }
         for (round, folder) in [folders[1], folders[3], folders[3]].enumerated() {
-            let queue = await Queue()
-            let batch = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: project) { queue.photos.append($0) }
+            let batch = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: project, cameraFirst: true)
             let second = try await ImportBatch(engine: engine, destination: folders[2], photographer: "", library: project)
             let plan = try await batch.plan(names.map { folders[0].appending(path: $0) }, second: second, wanted: [])
-            var rows = 0, unread = [String]()
+            var rows = 0, unread = [String](), asked = [Photo]()
             for file in plan.items {
                 let result = try await batch.copy(file, second: second)
                 guard result.failures.isEmpty else { throw Failure("Copy failed: \(result.failures)") }
                 if result.item != nil { rows += 1 }
+                if let photo = result.known { asked.append(photo) }
             }
-            let asked = await queue.photos
             for photo in asked {
-                do { try await engine.checkCopiedRAW(photo) } catch { unread.append("\(photo.url.lastPathComponent) \(error.localizedDescription)") }
+                if let reason = try await engine.checkCopiedRAW(photo) { unread.append("\(photo.name) \(reason)") }
             }
-            let expected = round == 0 ? project : [project[0]]
-            guard rows == 0, unread.count == 1, unread[0].hasPrefix("cut.dng"), asked.map(\.url) == expected.map(\.url) else {
+            guard rows == 0, unread.count == 1, unread[0].hasPrefix("cut.dng"), asked.map(\.url) == project.map(\.url) else {
                 throw Failure("FAIL a damaged RAW copied again, round \(round + 1): \(rows) rows, opened \(asked.map(\.url.lastPathComponent)), named \(unread)")
             }
         }
         print("PASS copying a damaged RAW again names it again")
+    }
+
+    /// Loupe crops the saved picture of a RAW itself. A later check of the pixels must not save it cropped.
+    private static func previewKeepsItsCrop(_ root: URL) async throws {
+        let file = root.appending(path: "Cropped.dng")
+        try syntheticDNG(model: "Synthetic", at: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        func previews(_ name: String) throws -> URL {
+            let folder = root.appending(path: "Crop " + name)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            return folder
+        }
+        let checked = try previews("checked")
+        defer { try? FileManager.default.removeItem(at: checked) }
+        var photo = Photo(url: file, digest: try Imaging.digest(file), width: 768, height: 512, camera: "Synthetic",
+                          lens: "", capture: "2026:04:20 05:12:09", settings: "", correctable: false)
+        photo.rendering = Rendering()
+        photo.edits = photo.initialEdits
+        photo.edits.exposure = 0.5
+        photo.edits.crop = .square
+        let reader = Imaging(previews: checked)
+        _ = try await reader.checkCopiedRAW(photo)
+        guard try !Imaging.exists(reader.file(reader.gridKey(photo))) else { throw Failure("FAIL the check drew an edited tile") }
+        // Loupe has to look as if the check had never saved anything.
+        for exposure in [0, 0.5] {
+            photo.edits.exposure = exposure
+            photo.edits.crop = .original
+            let fresh = try previews("fresh \(exposure)")
+            defer { try? FileManager.default.removeItem(at: fresh) }
+            let after = try await Imaging(previews: checked).preview(photo, edge: 2048), clean = try await Imaging(previews: fresh).preview(photo, edge: 2048)
+            guard after.width == 768, after.height == 512, let a = after.dataProvider?.data, let b = clean.dataProvider?.data, a as Data == b as Data else {
+                throw Failure("FAIL without its crop, Loupe has \(after.width) × \(after.height) after the check, not the picture it draws itself")
+            }
+        }
+        print("PASS reading a cropped RAW later leaves its whole picture for Loupe")
     }
 
     /// New rows and RAW checks give way to a held slider, and the checks also to the second after it.
@@ -177,9 +209,11 @@ extension Checks {
         defer { PhotoBudget.drag(engine, held: false) }
         let row = await clock.measure { await PhotoBudget.rowDuringEdit() }
         async let check = clock.measure { await PhotoBudget.afterEdits() }
+        // Nobody can edit for so long that it never gets a turn, and the end of a drag can get lost.
+        async let patient = clock.measure { await PhotoBudget.giveWay(for: .seconds(60), atMost: .seconds(2)) }
         try await Task.sleep(for: .milliseconds(300))
         PhotoBudget.drag(engine, held: false)
-        let wait = await check
+        let wait = await check, longest = await patient
         // A busy Mac can stretch one wait, hardly three.
         var next = Duration.seconds(60)
         for _ in 0..<3 {
@@ -187,8 +221,9 @@ extension Checks {
             PhotoBudget.drag(engine, held: false)
             next = min(next, await clock.measure { await PhotoBudget.rowDuringEdit() })
         }
-        guard row > .milliseconds(900), next > .milliseconds(150), next < .milliseconds(700), wait > .milliseconds(1200) else {
-            throw Failure("FAIL a drag during Copy: rows after \(row) and \(next), a check after \(wait)")
+        guard row > .milliseconds(900), next > .milliseconds(150), next < .milliseconds(700), wait > .milliseconds(1200),
+              longest > .milliseconds(1900), longest < .seconds(6) else {
+            throw Failure("FAIL a drag during Copy: rows after \(row) and \(next), a check after \(wait) and \(longest)")
         }
         print("PASS rows and RAW checks give way to a drag")
     }
@@ -417,6 +452,8 @@ extension Checks {
         try expect(partialPair.jpeg == [partner: a] && partialPair.partial == [a], "Add keeps the pair ticked and adds just the missing RAW")
         try manager.removeItem(at: partner)
 
+        try await previewKeepsItsCrop(root)
+
         let offline = root.appending(path: "Offline")
         try manager.moveItem(at: cardA, to: offline)
         try await expectError("disconnected card cannot start import") {
@@ -566,6 +603,6 @@ extension Checks {
 extension ImportBatch {
     func add(_ file: URL, flush: @Sendable (Int32) throws -> Void = Imaging.flush) async throws -> Photo? {
         guard let original = try await transfer(file, flush: flush) else { return nil }
-        return try await open(original) { _ in true }
+        return try await open(original) { _, _ in true }
     }
 }

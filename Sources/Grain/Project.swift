@@ -858,9 +858,20 @@ package final class Project {
 
     package func finishAdding() { importOrder.removeAll() }
 
-    package func admit(_ photo: Photo) throws {
-        try save([photo], admission: "")
+    /// `unread` when only the camera's picture has been read so far, not the RAW's own pixels.
+    package func admit(_ photo: Photo, unread: Bool = false) throws {
+        try save([photo], admission: "", unread: unread ? photo.digest : nil)
     }
+
+    /// The contents of copied RAWs whose own pixels nobody has read yet, with an empty reason, or that can’t be read.
+    package func unreadOriginals() throws -> [String: String] {
+        guard let rows = sg_project_unread(db) else { throw failure() }
+        defer { sg_project_rows_close(rows) }
+        guard let data = try next(rows) else { return [:] }
+        return try JSONDecoder().decode([String: String].self, from: data)
+    }
+
+    package func pixelsRead(_ digest: String, failure reason: String?) throws { try check(sg_project_pixels_read(db, digest, reason)) }
 
     package func saveMarks(_ marks: [Photo.Mark], in photos: [Photo]) throws {
         precondition(marks.count == photos.count)
@@ -873,7 +884,7 @@ package final class Project {
         try check(sg_project_commit(db))
     }
 
-    package func save(_ photos: [Photo], admission pending: String? = nil, notice: UpdateNotice? = nil) throws {
+    package func save(_ photos: [Photo], admission pending: String? = nil, notice: UpdateNotice? = nil, unread: String? = nil) throws {
         let encoder = JSONEncoder()
         var data = [UInt8]()
         var books = [OpaquePointer?]()
@@ -909,7 +920,7 @@ package final class Project {
         try order.withUnsafeBufferPointer { rows in
             try withExtendedLifetime(photos) {
                 try check(sg_project_save(db, data, data.count, defaults, defaults.count, pending,
-                                          rows.isEmpty ? nil : rows.baseAddress, books, books.count, ids, message))
+                                          rows.isEmpty ? nil : rows.baseAddress, books, books.count, ids, message, unread))
             }
         }
     }
@@ -1294,6 +1305,8 @@ extension Project {
             guard let update = updates[photo.url] else { throw Failure.changedOriginal }
             try check(sg_project_update_dng(db, photo.projectKey, update.old, update.new, update.picture))
         }
+        let moved = updates.values.filter { $0.old != $0.new }.map { [$0.old, $0.new] }
+        if !moved.isEmpty { try check(sg_project_move_unread(db, String(decoding: JSONEncoder().encode(moved), as: UTF8.self))) }
         try check(sg_project_commit(db))
         for update in updates.values where update.old != update.new {
             NSLog("DNG metadata %@ %@ -> %@", Date().description, update.old, update.new)

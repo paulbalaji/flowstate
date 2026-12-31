@@ -188,6 +188,9 @@ private let longerChecks = [
         }
         check("Stop, drive loss and swapped copies agree with the saved photos") { try checkCopyInterruptions(root); return true }
         check("Copy keeps a rating across card removal and retry") { try checkEarlyCopy(root) }
+        check("Copied RAWs are still read after their drive was away") { try checkUnreadCopies(root, .drive) }
+        check("Copied RAWs are still read after another project was open") { try checkUnreadCopies(root, .project) }
+        check("Copied RAWs are still read after Quit") { try checkUnreadCopies(root, .quit) }
         check("Stop in the middle of a copy says what it leaves, and the next one uses it") {
             try checkStoppedCopy(root)
             return true

@@ -1077,6 +1077,7 @@ final class Library {
         // A drive can go offline and return during one edit, while the
         // monitor is paused. Retry provisional RAW frames even then.
         originalRevision &+= 1
+        defer { if complete { queueUnread() } }
         guard issues != originalIssues else { return }
         // Finish while the tool still owns its source and can read the draft.
         if let active, issues[active.url] == .offline, !originalOffline, keepTool() { endTools() }
@@ -1351,6 +1352,11 @@ final class Library {
         // Only edited, unfinished references survive an interrupted Add.
         // Resume their checked read before the original audit starts.
         resumeAdding()
+        unreadRAW = (try? project.unreadOriginals()) ?? [:]
+        for photo in photos where !unreadRAW.isEmpty {
+            if let reason = unreadRAW[photo.digest], !reason.isEmpty { viewer.knownUnreadable(photo, reason) }
+        }
+        queueUnread(reopened: true)
         #if TIMING
         WindowTiming.current = { [unowned self] in current?.value }
         #endif
@@ -2799,15 +2805,8 @@ final class Library {
                 try Task.checkCancellation()
             }
             let report = UUID()
-            let enqueue: @MainActor @Sendable (Photo) -> Void = { [self] photo in
-                guard generation == jobGeneration else { return }
-                // Copying a card again can meet a RAW that still waits from last time.
-                if let i = pendingRAW.firstIndex(where: { $0.photo.id == photo.id }) { return pendingRAW[i].report = report }
-                pendingRAW.append((photo, report))
-                checkingRAW += 1
-            }
             let batch = try await ImportBatch(engine: worker, destination: folder, photographer: photographer, library: photos,
-                                              checkRAW: folder != nil && !reviewing ? enqueue : nil)
+                                              cameraFirst: folder != nil && !reviewing)
             try Task.checkCancellation()
             incoming = ([], folder != nil)
             defer { if generation == jobGeneration { incoming = nil } }
@@ -2907,6 +2906,8 @@ final class Library {
                             let result = try await batch.copy(planned, second: backup)
                             progress.finish(planned, original: result.item, failed: !result.failures.isEmpty)
                             failures.append(contentsOf: result.failures)
+                            // Without a new row nobody would hear about this RAW. The report still has to name a damaged one.
+                            if let photo = result.known, unreadRAW[photo.digest] != nil { queueRead(photo, report: report) }
                         }
                     } catch is CancellationError { break }
                     catch {
@@ -2937,7 +2938,7 @@ final class Library {
                     // Keep the first selection ready to edit while Copy runs.
                     // The final admission can then use the same place.
                     let keep = (!reviewing && first == nil) || transferred && i + 1 == progress.ready.count
-                    let photo = try await batch.open(item, viewer: keep ? viewer : nil) { [self] photo in
+                    let photo = try await batch.open(item, viewer: keep ? viewer : nil) { [self] photo, unread in
                         if folder == nil { try await discovery?.validateAddition(file) }
                         try Task.checkCancellation()
                         // Between grid refreshes the newest copies are not indexed yet.
@@ -2950,8 +2951,12 @@ final class Library {
                         if !reviewing {
                             try await project.saves.drain()
                             try Task.checkCancellation()
-                            try project.admit(photo)
+                            try project.admit(photo, unread: unread)
                             photos.append(photo)
+                            if unread {
+                                unreadRAW[photo.digest] = unreadRAW[photo.digest] ?? ""
+                                queueRead(photo, report: report)
+                            }
                         }
                         return true
                     }
@@ -3065,11 +3070,7 @@ final class Library {
                 // What was not copied comes first, because the offer to stack a burst can cut off the end.
                 status = omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · "
                 if !new.isEmpty {
-                    if pendingRAW.last?.report == report {
-                        status += "Finished copying · " + copied.label + " checked"
-                    } else {
-                        status += (omitted.isEmpty && copied.photos > 1 && copied.pairs == 0 ? "All " : "") + copied.label + " copied and checked"
-                    }
+                    status += (omitted.isEmpty && copied.photos > 1 && copied.pairs == 0 ? "All " : "") + copied.label + " copied and checked"
                     status += (firstCopies.isEmpty || secondCopies.isEmpty ? "" : drives) + "."
                 } else if !sidecars.isEmpty {
                     status += (sidecars.count == 1 ? "1 XMP file" : "\(sidecars.count.formatted()) XMP files") + " copied and checked."
@@ -3099,20 +3100,42 @@ final class Library {
         }
     }
 
-    // A copied RAW already has a checked file and a project row. Keep its
-    // import settings for the preview, even if the photographer edits it.
-    private typealias CopyCheck = (photo: Photo, report: UUID)
-    @ObservationIgnored private var pendingRAW = ArraySlice<CopyCheck>()
-    @ObservationIgnored private var rawChecks = [UUID: Task<Void, Never>]()
+    // Copy adds a RAW with its camera picture. What the project says about its own pixels, by contents: nothing once
+    // they have been read, an empty reason until then, or why they can’t be.
+    @ObservationIgnored private var unreadRAW = [String: String]()
+    private typealias CopyCheck = (photo: Photo, report: UUID?)
+    private var pendingRAW = [CopyCheck]()
+    private var rawChecks = [String: Task<Void, Never>]()
+    var checkingRAW: Int { pendingRAW.count + rawChecks.count }
     @ObservationIgnored private var openReports = Set<UUID>()
-    private(set) var checkingRAW = 0
-    private(set) var unreadableCopies = [(report: UUID, reason: String)]()
+    private(set) var unreadableCopies = [(report: UUID?, reason: String)]()
 
     func showUnreadableCopies() {
         guard !unreadableCopies.isEmpty, error == nil else { return }
         error = unreadableCopies.map(\.reason).joined(separator: "\n")
-        openReports = Set(unreadableCopies.map(\.report))
+        openReports = Set(unreadableCopies.compactMap(\.report))
         unreadableCopies.removeAll()
+    }
+
+    private func queueRead(_ photo: Photo, report: UUID? = nil) {
+        // Copying a card again can meet a RAW that still waits from last time.
+        if let i = pendingRAW.firstIndex(where: { $0.photo.digest == photo.digest }) {
+            if let report { pendingRAW[i].report = report }
+            return
+        }
+        pendingRAW.append((photo, report))
+    }
+
+    /// Go on with the RAWs that nobody has read when the project opens and when the drive returns. A damaged one is
+    /// read again only on opening, in case a newer flowstate can.
+    private func queueUnread(reopened: Bool = false) {
+        guard !unreadRAW.isEmpty else { return }
+        var known = Set(pendingRAW.map(\.photo.digest)).union(rawChecks.keys)
+        for photo in photos where photo.isRaw && issue(for: photo) == nil {
+            guard let reason = unreadRAW[photo.digest], reopened || reason.isEmpty, known.insert(photo.digest).inserted else { continue }
+            queueRead(photo)
+        }
+        checkCopies()
     }
 
     private func checkCopies() {
@@ -3120,41 +3143,42 @@ final class Library {
             for task in rawChecks.values { task.cancel() }
             return
         }
-        let width = viewer.memory < 24 << 30 ? 1 : 2
-        while rawChecks.count < (PhotoBudget.idle ? width : 1), !pendingRAW.isEmpty {
-            let next = neighbor(1)?.id
-            let preferred = pendingRAW.firstIndex { $0.photo.id == current } ?? pendingRAW.firstIndex { $0.photo.id == next }
-            let item = preferred.map { pendingRAW.remove(at: $0) } ?? pendingRAW.removeFirst()
-            if pendingRAW.isEmpty { pendingRAW = [] }
-            let id = UUID()
-            rawChecks[id] = Task(priority: .medium) { [weak self] in
+        let width = viewer.memory < 24 << 30 ? 1 : 2, next = neighbor(1)?.id
+        while rawChecks.count < (PhotoBudget.idle ? width : 1) {
+            // A cancelled one can still be finishing when its successor is due.
+            func first(_ wanted: (Photo) -> Bool) -> Int? { pendingRAW.firstIndex { rawChecks[$0.photo.digest] == nil && wanted($0.photo) } }
+            guard let slot = first({ $0.id == current }) ?? first({ $0.id == next }) ?? first({ _ in true }) else { return }
+            let item = pendingRAW.remove(at: slot), photo = item.photo
+            rawChecks[photo.digest] = Task(priority: .medium) { [weak self] in
                 guard let self else { return }
                 defer {
-                    rawChecks[id] = nil
-                    checkingRAW = pendingRAW.count + rawChecks.count
+                    rawChecks[photo.digest] = nil
                     checkCopies()
                 }
-                let photo = item.photo
                 await PhotoBudget.afterEdits()
                 let release = await worker.startPhoto(photo, .preview)
                 defer { release() }
-                guard photoAtPath(photo)?.digest == photo.digest else { return }
+                // Somebody may have removed the photo, or read the same contents in another file.
+                guard let known = unreadRAW[photo.digest], photoAtPath(photo)?.digest == photo.digest else { return }
+                let reason: String?
                 do {
                     try Task.checkCancellation()
-                    try await release.hold { try await self.viewer.checkCopiedRAW(photo) }
-                    viewer.discardLoupe(photo)
-                } catch is CancellationError {
-                    pendingRAW.append(item)
-                } catch let failure {
-                    guard !closed, photoAtPath(photo)?.digest == photo.digest else { return }
+                    reason = try await release.hold { try await self.viewer.checkCopiedRAW(photo) }
+                } catch is CancellationError { return queueRead(photo, report: item.report) }
+                // The drive is away, the file is another one or Metal stopped. The photo stays unread until queueUnread.
+                catch { return }
+                unreadRAW[photo.digest] = reason
+                if reason != known {
+                    Task { try? await project.saves.perform { try $0.pixelsRead(photo.digest, failure: reason) } }
                     originalRevision &+= 1
-                    let reason = "\(photo.url.path) · Copied but couldn’t be read. \(failure.localizedDescription)"
-                    if openReports.contains(item.report), let message {
-                        self.message = message + "\n" + reason
-                    } else {
-                        unreadableCopies.append((item.report, reason))
-                    }
                 }
+                guard let reason else { return viewer.discardLoupe(photo) }
+                // Name it once. After that the warning on its tile stays, and only another Copy names it again.
+                guard known.isEmpty || item.report != nil, !closed else { return }
+                let text = "\(photo.url.path) · Copied but couldn’t be read. \(reason)"
+                if let report = item.report, openReports.contains(report), let message {
+                    self.message = message + "\n" + text
+                } else { unreadableCopies.append((item.report, text)) }
             }
         }
     }

@@ -600,29 +600,32 @@ package actor Imaging {
         _ = try saveThumbnail(image, for: photo)
     }
 
-    /// The RAW’s own pixels are in a saved preview, not only the camera’s picture.
-    nonisolated func hasOpened(_ photo: Photo) -> Bool { Self.exists(file(try? Self.engineKey(photo))) }
-
-    // A camera thumbnail proves nothing about the compressed pixels.
-    // Check even when another copy has already saved a preview.
-    @concurrent package nonisolated func checkCopiedRAW(_ photo: Photo) async throws {
+    /// A camera thumbnail proves nothing about the compressed pixels. Returns why they can’t be read, or nil once they
+    /// have been. Anything that says nothing about them is thrown: a missing or replaced file, or Metal.
+    @concurrent package nonisolated func checkCopiedRAW(_ photo: Photo) async throws -> String? {
         let bytes = try await Self.verifiedOriginal(photo)
         let frame: EngineFrame
-        do {
-            frame = try EngineFrame.forImport(bytes)
-            engine.recordFailure(nil, for: photo)
-        } catch is CancellationError { throw CancellationError() }
+        do { frame = try EngineFrame.forImport(bytes) }
+        catch let error where error is CancellationError || error is EngineFrame.GraphicsFailure { throw error }
         catch {
-            engine.recordFailure(error.localizedDescription, for: photo)
-            throw error
+            knownUnreadable(photo, error.localizedDescription)
+            return error.localizedDescription
         }
-        let loupe = try frame.forLoupe(photo.edits)
+        engine.recordFailure(nil, for: photo)
+        // Import saves this picture without any edits, because crop, tone and colour come on top of it.
+        var photo = photo
+        photo.edits = photo.initialEdits
+        // The grid can draw it later, too, so a full disk is no reason to read the RAW again.
+        if let url = try? file(Self.engineKey(photo)), !Self.exists(url), let loupe = try? frame.forLoupe(photo.edits) {
+            try Task.checkCancellation()
+            if let image = try? develop(loupe, edits: photo.edits, edge: 2048) { try? await savePreview(image, for: photo, to: url) }
+        }
         try Task.checkCancellation()
-        if let url = try file(Self.engineKey(photo)) {
-            let image = try develop(loupe, edits: photo.edits, edge: 2048)
-            try await savePreview(image, for: photo, to: url)
-        }
+        return nil
     }
+
+    /// Show why instead of the camera’s picture, before anybody opens the photo.
+    package nonisolated func knownUnreadable(_ photo: Photo, _ reason: String) { engine.recordFailure(reason, for: photo) }
 
     // Add can publish the project and its thumbnails before making the
     // same profile previews as Copy. Never write edits under a neutral key.
