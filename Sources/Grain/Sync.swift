@@ -52,7 +52,7 @@ extension Photo {
     package var modifiedGroups: Set<EditGroup> {
         var groups = edits.modifiedGroups
         if isRaw {
-            if edits.rawColour == Edits.rawDefaults.rawColour { groups.remove(.colorNoise) }
+            if edits.finishing == nil || edits.rawColour == Edits.rawDefaults.rawColour { groups.remove(.colorNoise) }
             else { groups.insert(.colorNoise) }
         }
         return groups
@@ -82,17 +82,45 @@ extension Edits {
         return source
     }
 
-    var forComparison: Edits {
-        var source = withoutExplicitZeros
+    /// Compare what the renderer can draw. Leave the saved controls alone for
+    /// Reset, Sync and the next time an effect is turned on.
+    func effective(raw: Bool) -> Edits {
+        var value = withoutExplicitZeros
         let neutral = Edits.neutralGroups
-        if basic == neutral.basic { source.basic = nil }
-        if curves == neutral.curves { source.curves = nil }
-        if source.colour == neutral.colour { source.colour = nil }
-        if finishing == neutral.finishing { source.finishing = nil }
-        if glow?.glows.isEmpty == true { source.glow = nil }
-        if repairs?.count == 0 { source.repairs = nil }
-        if masks?.isEmpty == true { source.masks = nil }
-        return source
+        value.lens = true // See undrawn.
+        if !raw { value.white = nil }
+        if value.basic == neutral.basic { value.basic = nil }
+        if !profile.isMonochrome { value.colour?.grayMixer = nil }
+        if value.colour?.hasGrading == false {
+            let defaults = ColourEdits()
+            value.colour?.grading = defaults.grading
+            value.colour?.blending = defaults.blending
+            value.colour?.balance = defaults.balance
+        }
+        if value.colour == neutral.colour { value.colour = nil }
+        if let curves, !curves.hasParametricAdjustments,
+           [curves.composite, curves.red, curves.green, curves.blue].allSatisfy(\.isIdentity) {
+            value.curves = nil
+        }
+        if var f = finishing {
+            let start = FinishingEdits()
+            if f.sharpen == 0 { (f.radius, f.detail, f.masking) = (start.radius, start.detail, start.masking) }
+            if f.luminance == 0 { (f.lumaDetail, f.lumaContrast) = (start.lumaDetail, start.lumaContrast) }
+            if f.chroma == 0 { (f.chromaDetail, f.smoothness) = (start.chromaDetail, start.smoothness) }
+            if f.lensAmount == 0 { f.lensMidpoint = start.lensMidpoint }
+            if f.amount == 0 {
+                (f.midpoint, f.roundness, f.feather, f.highlights) = (start.midpoint, start.roundness, start.feather, start.highlights)
+            }
+            if f.grain == 0 { (f.grainType, f.size, f.roughness) = (start.grainType, start.size, start.roughness) }
+            if f.perspective?.matrix == [1, 0, 0, 0, 1, 0, 0, 0, 1] { f.perspective = nil }
+            value.finishing = !raw && f == start ? nil : f
+        } else if raw {
+            value.finishing = Edits.rawDefaults.finishing
+        }
+        if glow?.active == false { value.glow = nil }
+        if repairs?.active == false { value.repairs = nil }
+        if masks?.active == false { value.masks = nil }
+        return value
     }
 
     package var modifiedGroups: Set<EditGroup> {
@@ -125,7 +153,7 @@ extension Edits {
     package func applying(to photos: [Photo], fromRaw: Bool, groups: Set<EditGroup>, previous: Edits?,
                           preservingBalance: Set<Photo.ID> = [], cropOf origin: CGSize? = nil, preset: Bool = false,
                           removingLastSample: Bool = false,
-                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (changes: [Transfer], skipped: Int, skippedLimits: [String]) {
+                          asShot: (Photo) -> WhiteBalance? = { _ in nil }) throws -> (changes: [Transfer], skipped: PhotoCount, skippedLimits: [Photo]) {
         var targets = photos.map(\.edits), protected = preservingBalance
         // As Shot has no stored axes. A single slider needs the recipient's
         // other value. Never open a RAW on the main thread to find it.
@@ -152,7 +180,7 @@ extension Edits {
             }
         }
         let balance = previous.map { $0.white != white || $0.warmth != warmth || $0.tint != tint } ?? groups.contains(.whiteBalance)
-        var skipped = 0
+        var skipped = [Photo]()
         if balance {
             // A relative RAW adjustment belongs to the offline original.
             // Copy it only once its own As Shot value has been resolved.
@@ -162,7 +190,7 @@ extension Edits {
                 values[i].white = target.white
                 values[i].warmth = target.warmth
                 values[i].tint = target.tint
-                skipped += 1
+                skipped.append(photos[i])
             }
         }
         // Turning can shrink a frame to fit, or expand it back to the whole photo.
@@ -188,10 +216,15 @@ extension Edits {
         let copiedCrop = previous.map { $0.framing != framing } ?? groups.contains(.crop)
         let transfers = photos.indices.map { i in
             let target = photos[i]
+            // Sync collapses a group of zeros. On a RAW those zeros switch
+            // Colour Noise off, including when copied from a JPEG.
+            if values[i].finishing == nil, target.isRaw, target.edits.finishing != nil || groups.contains(.colorNoise) {
+                values[i].finishing = FinishingEdits()
+            }
             return target.edits.receiving(values[i], upright: target.uprightSize,
                                           cropFrom: copiedCrop && !levelled && target.cropSize != nil ? origin : nil)
         }
-        return (transfers, skipped, result.skippedLimits.map { photos[$0].name })
+        return (transfers, PhotoCount(skipped), result.skippedLimits.map { photos[$0] })
     }
 
     private func applying(to targets: [Edits], groups: Set<EditGroup> = [], previous: Edits? = nil,

@@ -69,8 +69,8 @@ package struct ProjectSummary: Codable, Equatable, Sendable {
 
     /// `folders` saves looking at every photo.
     package init(_ photos: [Photo], folders: Set<URL>? = nil) {
-        self.photos = photos.count
-        picks = photos.reduce(0) { $0 + ($1.flag == .pick ? 1 : 0) }
+        self.photos = PhotoCount(photos).photos
+        picks = PhotoCount(photos.filter { $0.flag == .pick }).photos
         var first: String?, last: String?
         for photo in photos {
             let day = photo.displayCapture

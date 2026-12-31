@@ -204,7 +204,7 @@ struct ImportWorkspace: View {
     private func estimate(_ folder: URL, to target: URL) -> some View {
         let title = "To " + target.folderLabel
         let amount = space[folder].map { estimate in
-            let count = photoCountLabel(estimate.count, files: estimate.count + estimate.pairs)
+            let count = PhotoCount(files: estimate.count + estimate.pairs, pairs: estimate.pairs).label
             let copies = (estimate.upper ? "Up to " : "") + count + ", " + size(estimate.bytes)
             guard let free = estimate.free else { return copies }
             return copies + (estimate.pairs > 0 ? "\n" : ", ") + size(free) + " free"
@@ -214,7 +214,7 @@ struct ImportWorkspace: View {
 
     @ViewBuilder private var summary: some View {
         VStack(alignment: .leading, spacing: 5) {
-            let selected = photoCountLabel(selection.selectedCount, files: selection.selectedCount + selection.selectedPairs)
+            let selected = selection.selectionCount.label
             Text("Selected " + selected + (selection.selectedBytes.map { ", " + size($0) } ?? ""))
             if copy, let destination, let target {
                 Text("Estimated copies").foregroundStyle(appearance.caption)
@@ -356,7 +356,7 @@ struct ImportWorkspace: View {
                             else {
                                 let files = lib.newPhotos.filter { $0.pathComponents.starts(with: folder.pathComponents) }
                                 if files.isEmpty { Text("Up to date") }
-                                else { Button(photoCountLabel(files.count, verb: "Review")) { select(files, review: true) } }
+                                else { Button("Review " + PhotoCount(urls: files).short) { select(files, review: true) } }
                             }
                         }
                     }
@@ -400,7 +400,7 @@ struct ImportWorkspace: View {
                     .padding(.horizontal, Style.edge).padding(.top, 5)
             }
             Button(action: submit) {
-                Text(photoCountLabel(selection.selectedCount, verb: "Import")).frame(maxWidth: .infinity)
+                Text("Import " + selection.selectionCount.short).frame(maxWidth: .infinity)
             }
             .buttonStyle(StudioButtonStyle(primary: true, primaryFill: appearance.primaryFill))
             .disabled(lib.job != nil || selection.scanning || selection.selectedCount == 0 || (copy && (target == nil || shortage != nil || sameDrive != nil)))

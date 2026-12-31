@@ -43,7 +43,7 @@ struct FindOriginals: View {
                     } else if lib.reviewingMoves {
                         Text("Originals  \(lib.possibleMoves.count)").font(.figures(Style.body))
                     } else {
-                        Text("\(lib.sheetSelection.count) selected").captionInk().font(.figures(Style.body))
+                        Text("\(PhotoCount(lib.sheetSelection).photos) selected").captionInk().font(.figures(Style.body))
                     }
                 }.padding(.horizontal, Style.margin).frame(height: 46)
                 HStack(spacing: 1) {
@@ -123,7 +123,7 @@ struct FindOriginals: View {
             }
             Spacer()
             Button("Cancel") { lib.sheet = nil }.keyboardShortcut(.cancelAction)
-            Button(locating ? "Update folder" : results.isEmpty || checked.isEmpty ? "Reconnect" : photoCountLabel(checked.count, verb: "Reconnect"), action: confirm)
+            Button(locating ? "Update folder" : results.isEmpty || checked.isEmpty ? "Reconnect" : "Reconnect " + PhotoCount(urls: Array(checked)).short, action: confirm)
                 .buttonStyle(StudioButtonStyle(primary: true)).disabled(!canConfirm)
         }.padding(.horizontal, Style.margin).frame(height: 46)
     }

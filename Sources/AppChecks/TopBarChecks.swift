@@ -170,7 +170,7 @@ private final class BarWindow: PointerWindow {
     try click("Library")
     try shows(.library, "Library")
     lib.job = Task { try? await Task.sleep(for: .seconds(60)) }
-    lib.unfinished = UnfinishedWork(left: 3, total: 4)
+    lib.unfinished = UnfinishedWork(left: 3, total: PhotoCount(files: 4, pairs: 0))
     try usable([.library, .develop, .export], "A running export")
     guard lib.exportProgress == 0.25 else { throw Failure("One of four photos fills \(lib.exportProgress ?? -1) of the line") }
     lib.job?.cancel()

@@ -39,7 +39,7 @@ package actor ImportPreviews {
 
     // The camera thumbnail is only for unedited rows awaiting verification.
     @concurrent package static func pending(_ photo: Photo, viewer: Imaging) async -> Imaging.Preview? {
-        guard let stamp = photo.pendingStamp, photo.isRaw, photo.edits == photo.initialEdits else { return nil }
+        guard let stamp = photo.pendingStamp, photo.isRaw, !photo.hasEdits else { return nil }
         return try? await viewer.withPhoto(photo, .grid) {
             try await PhotoBudget.reading(photo.url) {
                 guard (try? FileStamp(photo.url)) == stamp, let image = picture(photo.url, create: false),

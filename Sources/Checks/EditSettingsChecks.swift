@@ -3,6 +3,7 @@ import Foundation
 @testable import Grain
 import ImageIO
 import Metal
+import GrainZig
 import UniformTypeIdentifiers
 
 extension Checks {
@@ -41,6 +42,7 @@ extension Checks {
         func shot(_ edits: Edits, geometry: Bool = false) async throws -> Shot {
             Shot(try await develop(geometry ? squares : chart, on: engine, edits: edits))
         }
+        try await neutralSettings(controls, chart: chart, engine: engine, folder: previews)
         var wrong = [String]()
         for control in controls {
             var values = [Double]()
@@ -111,6 +113,92 @@ extension Checks {
         try await transparencyChecks(engine, folder: previews)
         try await jpegBackgroundChecks(engine, folder: previews)
         try await memoryChecks(chart, folder: previews)
+    }
+
+    private static func neutralSettings(_ controls: [Control], chart: CGImage, engine: Imaging, folder: URL) async throws {
+        let start = Shot(try await develop(chart, on: engine, edits: Edits()))
+        func photo(_ name: String) -> Photo {
+            Photo(url: folder.appending(path: name), digest: name, width: start.width, height: start.height,
+                  camera: "", lens: "", capture: "", settings: "", correctable: false)
+        }
+        var raw = photo("A.DNG"), jpeg = photo("A.JPG")
+        raw.edits = raw.initialEdits
+        raw.edits.profile = .mono
+        var neutral = controls.map { control in
+            var edits = Edits()
+            control.set(&edits, control.neutral)
+            return (control.name, edits)
+        }
+        func check(_ label: String, _ set: (inout Edits) -> Void) {
+            var edits = Edits.neutralGroups
+            set(&edits)
+            neutral.append((label, edits))
+        }
+        check("crop") {
+            $0.centerX = 0.9
+            $0.centerY = 0.1
+            $0.framing = CropFraming(rect: [0, 0, 1, 1], angle: 0)
+            $0.turns = 4
+        }
+        check("unused fields") {
+            $0.lens = false
+            $0.white = WhiteBalance(4200, 15)
+            $0.colour?.grayMixer = ["Red": 40]
+            $0.finishing?.perspective = Perspective(.auto, [1, 0, 0, 0, 1, 0, 0, 0, 1])
+        }
+        check("inactive amounts") {
+            $0.finishing?.radius = 2.3
+            $0.finishing?.detail = 60
+            $0.finishing?.masking = 75
+            $0.finishing?.lumaDetail = 25
+            $0.finishing?.lumaContrast = 10
+            $0.finishing?.chromaDetail = 40
+            $0.finishing?.smoothness = 15
+            $0.finishing?.lensMidpoint = 90
+            $0.finishing?.midpoint = 70
+            $0.finishing?.feather = 10
+            $0.finishing?.roundness = 40
+            $0.finishing?.highlights = 80
+            $0.finishing?.size = 90
+            $0.finishing?.grainType = .coarse
+            $0.finishing?.roughness = 30
+        }
+        check("grading and splits") {
+            $0.colour?.grading["Shadows", default: .init()].hue = 240
+            $0.colour?.blending = 0
+            $0.colour?.balance = -40
+            $0.curves?.shadowSplit = 10
+            $0.curves?.midtoneSplit = 60
+            $0.curves?.highlightSplit = 85
+        }
+        var list = sg_glow_list()
+        _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_ADD), 0)
+        check("zero Glow") { $0.glow = GlowList(list).setting(\.amount, to: 0, on: 0) }
+        _ = sg_glow_edit(&list, 0, UInt32(SG_GLOW_TOGGLE), 0)
+        check("hidden Glow") { $0.glow = GlowList(list) }
+        for extra in ["", #""enabled":false,"edits":{"exposure":1},"#, #""amount":0,"edits":{"exposure":1},"#] {
+            check("inactive mask \(extra)") {
+                $0.masks = MaskRecord(json: #"{"version":1,"masks":[{"id":"sky",\#(extra)"components":[{"id":"a","shape":{"linear":{"start":[0.5,0.2],"end":[0.5,0.6]}}}]}]}"#)
+            }
+        }
+        let repair = try repairFixture(
+            #"{"version":1,"orientation":1,"spots":[{"id":"a","mode":"heal","target":[0.2,0.3],"source":[0.5,0.6],"size":0.02,"opacity":0}]}"#)
+        check("transparent repair") { $0.repairs = repair }
+        var failures = [String]()
+        for (label, edits) in neutral {
+            jpeg.edits = edits
+            let rendered = Shot(try await develop(chart, on: engine, edits: edits))
+            if rendered.width != start.width || rendered.height != start.height || rendered.values != start.values {
+                failures.append(label + " pixels")
+            }
+            let plan = try ExportOptions().plan([raw, jpeg])
+            if jpeg.developed || jpeg.hasEdits || plan.first?.photoIDs != [raw.id] { failures.append(label + " source") }
+        }
+        jpeg.edits = Edits()
+        raw.edits = Edits()
+        let old = try ExportOptions().plan([raw, jpeg])
+        if raw.developed || raw.hasEdits || old.first?.photoIDs != [jpeg.id] { failures.append("missing finishing") }
+        try expect(failures.isEmpty, "neutral settings preserve the picture, mark and source in \(neutral.count) cases \(failures)")
     }
 
     private static func controls() -> [Control] {

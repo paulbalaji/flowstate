@@ -26,6 +26,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - More RAWs open after another app saves changes to the file. Some Fujifilm photos that opened sideways or with the wrong white balance now open correctly.
 - Import catches damaged RAWs that could look green, washed out or wrongly cropped. Develop only suggests a file is damaged if a check found a problem.
 - Bright colours no longer turn dark in some reduced Canon CR2s.
+- A RAW and JPEG count as one photo even if the names differ in case. Try counts skipped files separately.
+- If you edited just the RAW, Export uses it for the JPEG, even if all you did was turn Colour Noise off. A hidden effect on the camera JPEG no longer changes that choice.
+- The line below the Export preview shows which file gets each name. Removing a file updates the count and names.
+- In a small window, the full Limit to menu in Masks and the note about what’s saved with each JPEG in Export stay in view.
+- In Detail, the Colour slider stays visible at zero when Noise Reduction is folded.
 
 ## [0.12.0] - 2026-12-30
 

@@ -107,11 +107,12 @@ private let longerChecks = [
         var failures = 0
         func check(_ name: String, _ body: () throws -> Bool) {
             Watchdog.shared.begin(name)
+            menuLaunch = .zero
             let start = ContinuousClock.now
             do {
                 // These checks drive the run loop themselves. Drain each one's closed windows before the next.
                 guard try autoreleasepool(invoking: body) else { throw Failure("This Mac cannot run it") }
-                let took = start.duration(to: .now)
+                let took = start.duration(to: .now) - menuLaunch
                 if took > .seconds(30), ProcessInfo.processInfo.environment["CI"] != nil, longerChecks[name] == nil {
                     throw Failure("Took \(took.components.seconds) s, over the 30 s limit")
                 }
@@ -318,7 +319,7 @@ private let longerChecks = [
         check("a queued crop keeps Undo and Redo through refusal and retry") { try walks.failedCropKeepsRedo() }
         check("Quit retries a crop that couldn’t be saved when switching collections") { try walks.retryCropAfterCollectionChange() }
         check("Paste keeps the orientation of a reconnected original and copy") { try walks.movedCrop() }
-        check("a known upright crop keeps the edited RAW in a pair") { try walks.pairedCrop() }
+        check("an edited JPEG keeps priority in a pair without rereading its orientation") { try walks.pairedCrop() }
         check("export keeps the verified orientation on reopening") { try walks.verifiedCrop(export: true) }
         check("Develop keeps the verified orientation on reopening") { try walks.verifiedCrop(export: false) }
         check("a lost destination requires a fresh export") { try walks.lostExportFolder() }
@@ -511,13 +512,13 @@ private let longerChecks = [
     let long = "Going-to-the-Sun Road and Logan Pass, a name that never fits"
     let name = Style.edge + Style.indent, end = width - Style.edge
     // Letters and digits carry a little room of their own, so each edge has a point and a half of play.
-    let rows = [SidebarRow(title: long, count: 8) {}, SidebarRow(title: long, count: 12_348) {},
-                SidebarRow(title: long, count: 8, note: "Offline") {}, SidebarRow(title: long, count: 8, open: nil, inset: 0) {}]
+    let rows = [SidebarRow(title: long, count: PhotoCount(files: 8, pairs: 0)) {}, SidebarRow(title: long, count: PhotoCount(files: 12_348, pairs: 0)) {},
+                SidebarRow(title: long, count: PhotoCount(files: 8, pairs: 0), note: "Offline") {}, SidebarRow(title: long, count: PhotoCount(files: 8, pairs: 0), open: nil, inset: 0) {}]
     for row in rows {
         let found = try edges(row, height: Style.row)
         guard abs(found.lowerBound - name) < 1.5, abs(found.upperBound - end) < 1.5 else { throw Failure("Sidebar row edges \(found)") }
     }
-    let deep = try edges(SidebarRow(title: long, count: 8, inset: 60) {}, height: Style.row)
+    let deep = try edges(SidebarRow(title: long, count: PhotoCount(files: 8, pairs: 0), inset: 60) {}, height: Style.row)
     guard abs(deep.lowerBound - name - 60) < 1.5, abs(deep.upperBound - end) < 1.5 else { throw Failure("Deep folder edges \(deep)") }
     for symbol in ["chevron.right", "chevron.down"] {
         let found = try edges(SidebarRow(title: "", open: symbol == "chevron.down") {}, height: Style.row)
@@ -532,7 +533,7 @@ private let longerChecks = [
 /// A heading button is drawn clear until the pointer or the keyboard is there. It must stay in the
 /// accessibility tree all the same.
 @MainActor private func checkSidebarButtons() throws -> Bool {
-    let labels = try spokenLabels(SidebarGroup("Test group") { SidebarRow(title: "Row", count: 3, open: false) {} } actions: { shown in
+    let labels = try spokenLabels(SidebarGroup("Test group") { SidebarRow(title: "Row", count: PhotoCount(files: 3, pairs: 0), open: false) {} } actions: { shown in
         HeadingMenu(title: "Add something", shown: shown) { _ in EmptyView() }
     }.frame(width: 186), size: CGSize(width: 186, height: 60))
     guard let labels else { return false }
@@ -552,21 +553,21 @@ private let longerChecks = [
     let library = try Library(project: project)
     let undo = UndoManager()
     library.undo = undo
-    guard library.tally[.all] == 4, library.tally[.picks] == 1, library.tally[.rejects] == 0, library.tally[.duplicates] == 2,
-          library.tally[.album("Best")] == 1 else { throw Failure("Sidebar numbers \(library.tally)") }
+    guard library.tally[.all]?.photos == 4, library.tally[.picks]?.photos == 1, library.tally[.rejects]?.photos == 0, library.tally[.duplicates]?.photos == 2,
+          library.tally[.album("Best")]?.photos == 1 else { throw Failure("Sidebar numbers \(library.tally)") }
     library.change([photos[0].id, photos[1].id]) { $0.flag = .reject; $0.albums = ["Best"] }
-    guard library.tally[.picks] == 0, library.tally[.rejects] == 2, library.tally[.album("Best")] == 2 else { throw Failure("Sidebar numbers after a change") }
+    guard library.tally[.picks]?.photos == 0, library.tally[.rejects]?.photos == 2, library.tally[.album("Best")]?.photos == 2 else { throw Failure("Sidebar numbers after a change") }
     undo.undo()
-    guard library.tally[.picks] == 1, library.tally[.rejects] == 0, library.tally[.album("Best")] == 1 else { throw Failure("Sidebar numbers after undo") }
+    guard library.tally[.picks]?.photos == 1, library.tally[.rejects]?.photos == 0, library.tally[.album("Best")]?.photos == 1 else { throw Failure("Sidebar numbers after undo") }
     // Different prior marks must follow the photos even as a new rating
     // reorders them and a flag filter hides them from the grid.
     library.ordering = .rating
     library.selectAll()
     library.mark { $0.flag = .reject; $0.rating = 3 }
     library.scope = .picks
-    guard library.visible.isEmpty, library.tally[.rejects] == 4 else { throw Failure("Stale pick filter after marking") }
+    guard library.visible.isEmpty, library.tally[.rejects]?.photos == 4 else { throw Failure("Stale pick filter after marking") }
     undo.undo()
-    guard library.visible.map(\.id) == [photos[0].id], library.tally[.picks] == 1, library.tally[.rejects] == 0,
+    guard library.visible.map(\.id) == [photos[0].id], library.tally[.picks]?.photos == 1, library.tally[.rejects]?.photos == 0,
           try project.savedPhotos().map(\.flag) == photos.map(\.flag) else { throw Failure("Undo lost mixed flags") }
     library.scope = .all
     guard library.visible.first?.id == photos[1].id, try project.savedPhotos().map(\.rating) == [0, 5, 0, 0] else {
@@ -583,6 +584,20 @@ private let longerChecks = [
     guard library.smartCollection?.name == "Three" else { throw Failure("Smart collection on show") }
     library.filter.stars = 4
     guard library.smartCollection == nil else { throw Failure("Changed smart collection") }
+
+    let mixed = try Project.fixture(at: root.appending(path: "Mixed"))
+    let pair = try ["A.DNG", "A.JPG", "B.JPG"].enumerated().map { i, name in
+        try workspacePhoto(root.appending(path: name), bytes: Data([UInt8(i)]))
+    }
+    try mixed.save(pair)
+    let lib = try Library(project: mixed)
+    lib.selectAll()
+    lib.mark { $0.flag = .pick }
+    guard lib.tally[.picks]?.label == "2 photos, 3 files",
+          lib.counts(for: .iso).values.reduce(0, +) == 2,
+          ShootingStats(lib.photos, by: .iso).overall.picks == 2 else { throw Failure("Picked counts both files of one photo") }
+    lib.mark({ $0.flag = .reject }, on: [pair[1].id])
+    guard lib.tally[.picks]?.photos == 2, lib.tally[.rejects]?.photos == 1 else { throw Failure("A lone JPEG lost its flag count") }
 }
 
 @MainActor private func checkSliderRail() throws {
@@ -830,6 +845,10 @@ private func checkImportMode() throws {
         copy.edits.masks = MaskRecord(json: #"{"version":1,"masks":[]}"#)
         guard !copy.developed else { throw Failure("Empty settings mark a \(copy.format) as developed") }
         copy.edits.masks = MaskRecord(json: #"{"version":1,"masks":[{"id":"own","components":[]}]}"#)
+        guard !copy.developed else { throw Failure("An empty mask marks a photo as developed") }
+        copy.edits.masks = MaskRecord(json: """
+        {"version":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0,0],"end":[0,1]}}}]}]}
+        """)
         guard copy.developed else { throw Failure("A mask alone has no Develop mark") }
     }
     return true
@@ -1173,7 +1192,7 @@ func workspacePhoto(_ url: URL, bytes: Data, camera: String = "", width: Int = 1
     lib.showOriginalIssues([negative.url: .offline])
     lib.apply(settings, raw: true, to: [negative.id, lens.id, online.id], groups: [.exposure])
     guard try db.savedPhotos().last?.edits.exposure == 2, lib.photos[0].edits.exposure == 1,
-          lib.photos[3].edits == lens.edits, lib.status.contains(photoCountLabel(2)) else {
+          lib.photos[3].edits == lens.edits, lib.status.contains(PhotoCount(files: 2, pairs: 0).short) else {
         throw Failure("Paste missed a connected RAW before its first thumbnail or changed an offline RAW")
     }
     lib.scope = .updated
@@ -1787,6 +1806,7 @@ private enum Interruption { case cancel, abandon, move }
 
 /// Starts the app in a process of its own to check its menu bar, which does not exist outside the running app.
 let menuCheck = "--check-menu"
+@MainActor private var menuLaunch = Duration.zero
 
 @MainActor private func checkAppMenu(_ root: URL, export: Bool = false, transform: TransformRun? = nil) throws -> Bool {
     guard hasSession else { return false }
@@ -1830,9 +1850,17 @@ let menuCheck = "--check-menu"
     let log = try FileHandle(forWritingTo: output)
     app.standardOutput = log
     func trace() -> String { (try? String(contentsOf: output, encoding: .utf8)) ?? "" }
+    let launch = ContinuousClock.now
     try app.run()
     defer { if app.isRunning { app.terminate(); app.waitUntilExit() } }
-    // The child flushes a line at each step. Give each its own deadline, including launch and quit.
+    // The first flushed step comes from checkMenu, once the app is running.
+    // Leave launch to the job timeout. Only charge the menu steps to this check.
+    while try log.offset() == 0 && app.isRunning {
+        Watchdog.shared.moved()
+        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+    }
+    menuLaunch = launch.duration(to: .now)
+    guard try log.offset() > 0 else { throw Failure("The app quit before checking its menu") }
     while app.isRunning {
         let start = try log.offset()
         try waitFor("The app did not check its menu\n\(trace())") { try log.offset() != start || !app.isRunning }
@@ -2280,7 +2308,7 @@ let menuCheck = "--check-menu"
 
     // An export goes on behind this screen and holds the project.
     let lib = projects.library!
-    lib.unfinished = UnfinishedWork(left: 2, total: 3)
+    lib.unfinished = UnfinishedWork(left: 2, total: PhotoCount(files: 3, pairs: 0))
     lib.job = Task { try? await Task.sleep(for: .seconds(60)) }
     defer { lib.job?.cancel() }
     try showWall()
@@ -3394,7 +3422,7 @@ private struct LateField: View {
     try waitFor("Copy did not finish") { lib.job == nil && !lib.checkingOriginals }
     lib.scope = .folder(folder.path)
     guard lines.count == 2, lib.status.contains(counts), lib.selectionSummary.contains(counts),
-          lib.visible.count == 3, lib.tally[.all] == 3, lib.photoCount(in: folder.path) == 2 else {
+          lib.visible.count == 3, lib.tally[.all]?.photos == 3, lib.photoCount(in: folder.path).photos == 2 else {
         throw Failure("Copy summary \(lines), result \(lib.status), Library \(lib.selectionSummary)")
     }
     return true
@@ -3940,7 +3968,7 @@ private enum SecondDrive: String, CaseIterable {
     }
     func names(_ folder: URL) throws -> Set<String> { try Set(manager.contentsOfDirectory(atPath: folder.path)) }
     func estimates(_ source: URL, selected: Int, new: Int, first: URL, _ a: Int, second: URL, _ b: Int, submit: Bool = false) throws {
-        try stage.open(source.deletingLastPathComponent(), photoCountLabel(new, verb: "Import"))
+        try stage.open(source.deletingLastPathComponent(), "Import " + PhotoCount(files: new, pairs: 0).short)
         try stage.click("Copy")
         lib.importDraft?.testDrives = [source, main, spare]
         lib.importDraft?.picked = first
@@ -3949,12 +3977,12 @@ private enum SecondDrive: String, CaseIterable {
             stage.spoken.texts.first { $0.hasPrefix("To \(folder.folderLabel)\n") && !$0.contains("Checking") }
         }
         try waitFor("No copy estimates: \(stage.spoken.texts)") {
-            stage.spoken.texts.contains { $0.hasPrefix("Selected \(photoCountLabel(selected)), ") } &&
+            stage.spoken.texts.contains { $0.hasPrefix("Selected \(PhotoCount(files: selected, pairs: 0).short), ") } &&
                 line(first) != nil && line(second) != nil
         }
         @MainActor func matches(_ folder: URL, _ count: Int) -> Bool {
             guard let text = line(folder) else { return false }
-            let number = photoCountLabel(count) + ", "
+            let number = PhotoCount(files: count, pairs: 0).short + ", "
             return text.contains("\n" + number)
         }
         guard matches(first, a), matches(second, b) else {
@@ -3966,7 +3994,7 @@ private enum SecondDrive: String, CaseIterable {
             guard line(first)?.contains("1 photo, " + size) == true else { throw Failure("The estimate leaves out the sidecar") }
         }
         if submit {
-            try stage.click(photoCountLabel(selected, verb: "Import"))
+            try stage.click("Import " + PhotoCount(files: selected, pairs: 0).short)
             try finish("Import from the card")
             guard lib.sheet != .ingest else { throw Failure("The import did not start") }
         } else { try stage.click("Library") }
@@ -4182,7 +4210,7 @@ private enum SecondDrive: String, CaseIterable {
     try waitFor("The copy did not stop") { lib.job == nil }
     let missing = 60 - whole()
     note {
-        guard missing > 0, lib.error?.contains("\(photoCountLabel(missing)) not copied yet. 1 left unselected, 2 videos not copied.") == true else {
+        guard missing > 0, lib.error?.contains("\(PhotoCount(files: missing, pairs: 0).short) not copied yet. 1 left unselected, 2 videos not copied.") == true else {
             throw Failure("Stop leaves \(missing) photos without their XMP files and says \(lib.error ?? lib.status)")
         }
     }
@@ -4304,7 +4332,8 @@ private enum SecondDrive: String, CaseIterable {
         let names = try FileManager.default.contentsOfDirectory(atPath: out.path).filter { $0.hasPrefix("IMG_") }
         let count = selection == Array(files.prefix(2)) ? 1 : 2
         guard lib.job == nil, names.count == count * 3,
-              lib.error?.contains("\n\(selection.count) photos · Invalid or unsupported image. (IMG_0001.CR3, IMG_0001.jpg") == true else {
+              lib.status.contains(PhotoCount(urls: selection).label + " could not be added"),
+              lib.error?.contains("\n\(selection.count) files · Invalid or unsupported image. (IMG_0001.CR3, IMG_0001.jpg") == true else {
             throw Failure("Missing or repeated camera family: \(names), \(lib.error ?? lib.status)")
         }
         for n in 1...count {
@@ -4524,7 +4553,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     let failures = files.map { "\($0.path) · Destination \(folder.path) · Another photo in this project already uses this destination." }
     try runImport()
     guard lib.status.contains("7 failed"),
-          lib.error?.components(separatedBy: "\n") == [lib.status, "7 photos · Destination \(folder.path) · " +
+          lib.error?.components(separatedBy: "\n") == [lib.status, "7 files · Destination \(folder.path) · " +
             "Another photo in this project already uses this destination. (conflict-1.jpg, conflict-2.jpg, conflict-3.jpg and 4 more)"],
           zip(originals, files).allSatisfy({ FileManager.default.contentsEqual(atPath: $0.url.path, andPath: $1.path) }),
           try project.savedPhotos().map(\.digest) == originals.map(\.digest) else {
@@ -5755,7 +5784,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     }
     library.showOriginalIssues([missing: .offline, other.url: .changed])
     library.scope = .unavailable
-    guard library.unavailableCount == 3, library.visible.map(\.id) == [master.id, copy.id, other.id],
+    guard library.unavailableCount.files == 3, library.visible.map(\.id) == [master.id, copy.id, other.id],
           library.issue(for: copy) == .offline, library.issue(for: duplicate) == nil, !undo.canUndo else {
         throw Failure("Unavailable filter lost family identity")
     }
@@ -5779,7 +5808,7 @@ func checkMixedDeliveries(_ root: URL) throws {
     library.scope = .unavailable
     let family = try project.relinkForCheck(copy, to: moved)
     library.applyRelinks([missing: family])
-    guard library.unavailableCount == 0, library.scope == .all, undo.canUndo, library.selected == Set(family.map(\.id)),
+    guard library.unavailableCount.files == 0, library.scope == .all, undo.canUndo, library.selected == Set(family.map(\.id)),
           library.selection.count == 2, library.selection.allSatisfy({ $0.url == moved }),
           let active = library.active, active.virtualCopy == "proof", active.edits.exposure == 1,
           library.history(active.id) == [Edits()], library.history(copy.id) == nil else {
@@ -6611,7 +6640,7 @@ func checkMixedDeliveries(_ root: URL) throws {
 private func checkImportSafety() throws -> Bool {
     let failures = (1...5).map { "/a/\($0).jpg · The file “\($0).jpg” couldn’t be opened." } + ["/a/6.jpg · Damaged.", "No drive."]
     let lines = ImportReceipt.reasons(failures)
-    guard lines == ["5 photos · The file couldn’t be opened. (1.jpg, 2.jpg, 3.jpg and 2 more)", "/a/6.jpg · Damaged.", "No drive."] else {
+    guard lines == ["5 files · The file couldn’t be opened. (1.jpg, 2.jpg, 3.jpg and 2 more)", "/a/6.jpg · Damaged.", "No drive."] else {
         throw Failure("Import lists its failures as \(lines)")
     }
     // A stick, a card, a card that says nothing about itself, and an external drive or a folder on this Mac.
@@ -6632,10 +6661,10 @@ private func checkImportSafety() throws -> Bool {
     guard !mode.copy, !mode.staysOnCard else { throw Failure("Reviewing a tracked folder on this Mac does not start on Add") }
     let shoot = URL(filePath: "/Shoots/Harbour", directoryHint: .isDirectory)
     for (receipt, text) in [
-        (ImportReceipt(added: 12, folder: nil, cancelled: false), "12 photos added. The files stay where they are."),
-        (ImportReceipt(added: 1, folder: nil, cancelled: false), "1 photo added. The file stays where it is."),
-        (ImportReceipt(added: 12, folder: shoot, cancelled: false), "12 photos copied to Harbour."),
-        (ImportReceipt(added: 5, skipped: 1, failed: 2, folder: shoot, cancelled: true),
+        (ImportReceipt(added: PhotoCount(files: 12, pairs: 0), folder: nil, cancelled: false), "12 photos added. The files stay where they are."),
+        (ImportReceipt(added: PhotoCount(files: 1, pairs: 0), folder: nil, cancelled: false), "1 photo added. The file stays where it is."),
+        (ImportReceipt(added: PhotoCount(files: 12, pairs: 0), folder: shoot, cancelled: false), "12 photos copied to Harbour."),
+        (ImportReceipt(added: PhotoCount(files: 5, pairs: 0), skipped: PhotoCount(files: 1, pairs: 0), failed: PhotoCount(files: 2, pairs: 0), folder: shoot, cancelled: true),
          "Cancelled. 5 photos copied to Harbour. 1 photo already in the project. 2 photos failed."),
         (ImportReceipt(folder: nil, cancelled: true), "Cancelled. No photos added.")
     ] where receipt.text != text { throw Failure("Import says \(receipt.text)") }
@@ -7302,10 +7331,12 @@ private func checkImportSafety() throws -> Bool {
         return names.count
     }
 
-    for (work, text) in [(UnfinishedWork(left: 1, total: 1), "1 photo hasn’t been exported yet."),
-                         (UnfinishedWork(left: 1, total: 12), "1 of 12 photos hasn’t been exported yet."),
-                         (UnfinishedWork(left: 7, total: 12), "7 of 12 photos haven’t been exported yet."),
-                         (UnfinishedWork(importing: true, left: 12, total: 12), "12 photos haven’t been imported yet.")] {
+    for (work, text) in [(UnfinishedWork(importing: true, left: 3, total: PhotoCount(files: 3, pairs: 1)), "2 photos, 3 files still to import."),
+                         (UnfinishedWork(importing: true, left: 1, total: PhotoCount(files: 3, pairs: 1)), "1 of 3 files hasn’t been imported yet."),
+                         (UnfinishedWork(left: 1, total: PhotoCount(files: 1, pairs: 0)), "1 photo hasn’t been exported yet."),
+                         (UnfinishedWork(left: 1, total: PhotoCount(files: 12, pairs: 0)), "1 of 12 photos hasn’t been exported yet."),
+                         (UnfinishedWork(left: 7, total: PhotoCount(files: 12, pairs: 0)), "7 of 12 photos haven’t been exported yet."),
+                         (UnfinishedWork(importing: true, left: 12, total: PhotoCount(files: 12, pairs: 0)), "12 photos haven’t been imported yet.")] {
         guard work.question.informativeText == text else { throw Failure("Question before quitting: \(work.question.informativeText)") }
     }
     guard try quit(library, projects, answer: false) == ([], true) else { throw Failure("Quitting asks without an export") }
@@ -7319,7 +7350,7 @@ private func checkImportSafety() throws -> Bool {
     try export(to: kept)
     try waitFor("No photo was exported") { library.unfinished?.left ?? total < total }
     let left = library.unfinished?.left ?? 0
-    guard try quit(library, projects, answer: false) == (["Quit while exporting?", UnfinishedWork(left: left, total: total).question.informativeText,
+    guard try quit(library, projects, answer: false) == (["Quit while exporting?", UnfinishedWork(left: left, total: PhotoCount(files: total, pairs: 0)).question.informativeText,
                                                           "Keep Exporting", "Quit"], false) else { throw Failure("Keep Exporting") }
     try waitFor("The export did not go on") { library.job == nil }
     close(writing)
@@ -7396,7 +7427,7 @@ private func checkImportSafety() throws -> Bool {
     try waitFor("The review did not open its copies") {
         reviewer.status.hasPrefix("Opening") && !["Opening 1 ", "Opening 2 "].contains(where: reviewer.status.hasPrefix)
     }
-    let question = UnfinishedWork(importing: true, left: total, total: total).question.informativeText
+    let question = UnfinishedWork(importing: true, left: total, total: PhotoCount(files: total, pairs: 0)).question.informativeText
     guard try quit(reviewer, reviewing, answer: false).asked.dropFirst().first == question, reviewer.job != nil else {
         throw Failure("Quitting counts a review that is not saved yet")
     }
@@ -7411,7 +7442,7 @@ private func checkImportSafety() throws -> Bool {
     var release: CheckedContinuation<Void, Never>?
     importer.run { await withCheckedContinuation { release = $0 } }
     try waitFor("No stalled job") { release != nil }
-    importer.unfinished = UnfinishedWork(left: 1, total: 1)
+    importer.unfinished = UnfinishedWork(left: 1, total: PhotoCount(files: 1, pairs: 0))
     guard try quit(importer, importing, answer: true, limit: .milliseconds(200)).ends, importer.job != nil else { throw Failure("A stalled drive holds up Quit") }
     release?.resume()
     try waitFor("The stalled job did not end") { importer.job == nil }

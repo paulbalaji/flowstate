@@ -11,14 +11,36 @@ extension Edits {
 extension Photo {
     package var initialEdits: Edits { isRaw ? .rawDefaults : Edits() }
 
-    /// The crop and its rotation have their own place in the photo marks.
-    package var developed: Bool {
-        let edit = edits.forComparison
-        var start = initialEdits
-        (start.crop, start.framing, start.centerX, start.centerY, start.turns) =
-            (edit.crop, edit.framing, edit.centerX, edit.centerY, edit.turns)
-        return edit != start
+    // An import must also protect dormant controls, just as Reset must clear them.
+    var hasSavedSettings: Bool { edits != initialEdits }
+
+    var effectiveEdits: EffectiveEdits { EffectiveEdits(self) }
+    package var hasEdits: Bool { effectiveEdits.changed }
+    package var developed: Bool { effectiveEdits.developed }
+}
+
+/// The crop and quarter turns have separate marks. They still change the
+/// picture, so they count when choosing which half of a pair to export.
+struct EffectiveEdits {
+    let developed: Bool
+    let changed: Bool
+
+    fileprivate init(_ photo: Photo) {
+        let start = photo.initialEdits
+        guard photo.edits != start else {
+            developed = false
+            changed = false
+            return
+        }
+        var edit = photo.edits.effective(raw: photo.isRaw)
+        let turned = edit.turns % 4 != 0
+        let cropped = edit.cropped && edit.cropFrame(photo: photo.uprightSize) != CropFrame(photo: photo.uprightSize)
+        (edit.crop, edit.framing, edit.centerX, edit.centerY, edit.turns) = (.original, nil, 0.5, 0.5, 0)
+        developed = edit != start
+        changed = developed || turned || cropped
     }
+
+    func prefersRaw(over jpeg: EffectiveEdits) -> Bool { changed && !jpeg.changed }
 }
 
 package enum GrainType: String, Codable, CaseIterable, Sendable {

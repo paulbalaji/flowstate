@@ -15,6 +15,11 @@ if [[ $action == library && $3 == FlowstateMac ]]; then
             print FILENAME ":" FNR ": derive nested corners from Style"
             bad = 1
         }
+        # File and row totals are not photo counts. Keep the noun with PhotoCount.
+        /\\[(][^"\\]*[)] (other |new )?photos?([^[:alpha:]]|$)/ {
+            print FILENAME ":" FNR ": use PhotoCount for photo labels"
+            bad = 1
+        }
         # Only the surface and control styles decide what sits behind a view.
         FILENAME !~ /\/(Style|Appearance)\.swift$/ && /\.(background|backgroundStyle)[[:space:]]*\([[:space:]]*(Color\(|(Color)?\.[a-zA-Z])/ {
             print FILENAME ":" FNR ": use PanelSurface or a shared control style"

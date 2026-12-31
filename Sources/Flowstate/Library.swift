@@ -485,7 +485,7 @@ final class Library {
         guard !items.isEmpty else { return }
         endPreview()
         appliedTrial = nil
-        presetTrial = PresetTrial(items, hidden: items.reduce(0) { $0 + hidden(behind: $1.id) }, viewer: viewer, issues: originalIssues, preset: preset)
+        presetTrial = PresetTrial(items, hidden: PhotoCount(items.flatMap { hidden(behind: $0.id) }), viewer: viewer, issues: originalIssues, preset: preset)
     }
 
     func pinPreset(_ preset: Preset?) {
@@ -540,10 +540,10 @@ final class Library {
         let unread = session.items.indices.filter { session.plan[$0].skip == .unread && !session.excluded.contains(session.items[$0].id) }
         if !unread.isEmpty { readOrientation(of: unread.map { session.items[$0] }) }
         let applied = session.excluded.isEmpty
-            ? session.transformNotice ?? "Applied \(preset.name) to \(photoCountLabel(changes.count))."
-            : "Applied to \(changes.count.formatted()) of \(session.items.count.formatted()) · \(session.excluded.count.formatted()) left out"
+            ? session.transformNotice ?? "Applied \(preset.name) to \(PhotoCount(changes).label)."
+            : "Applied to \(PhotoCount(changes).photos.formatted()) of \(session.total.photos.formatted()) · \(count(session.excluded).photos.formatted()) left out"
                 + (session.transformNotice.map { " · " + $0 } ?? "")
-        reportSkipped(session.count(.offline, .unreadable), unread: unread.count,
+        reportSkipped(session.count(.offline, .unreadable), unread: PhotoCount(unread.map { session.items[$0] }),
                       after: applied)
         appliedTrial = session
         endTrial()
@@ -922,7 +922,7 @@ final class Library {
 
     private func reportImport(_ receipt: ImportReceipt) {
         status = receipt.text
-        showingImportReceipt = !receipt.cancelled && receipt.failed == 0 && receipt.added > 0
+        showingImportReceipt = !receipt.cancelled && receipt.failed.files == 0 && receipt.added.files > 0
     }
 
     func clearImportReceipt() {
@@ -1026,7 +1026,7 @@ final class Library {
     }
     @ObservationIgnored var monitor: OriginalMonitor?
     private(set) var originalIssues = [URL: OriginalIssue]()
-    private(set) var unavailableCount = 0
+    private(set) var unavailableCount = PhotoCount.zero
     var checkingOriginals = false
     private(set) var originalRevision = 0
 
@@ -1093,7 +1093,10 @@ final class Library {
         let issues = originalIssues
         let missing = photos.indices.filter { issues[photos[$0].url] != nil }
         model.offline(missing.filter { $0 < model.count })
-        unavailableCount = missing.count
+        unavailableCount = PhotoCount(files: missing.count, pairs: folders.pairs.values.count { pair in
+            guard let raw = model.find(pair.raw), let jpeg = model.find(pair.jpeg) else { return false }
+            return issues[photos[raw].url] != nil && issues[photos[jpeg].url] != nil
+        })
     }
 
     // Reading the revision updates the sliders when a photo finishes loading.
@@ -1178,7 +1181,7 @@ final class Library {
         return folders.range(path, recursive: true).count > 1
     }
 
-    func photoCount(in folder: String) -> Int { folders.count(folder, recursive: includeSubfolders) }
+    func photoCount(in folder: String) -> PhotoCount { folders.count(folder, recursive: includeSubfolders) }
 
     func toggleFolder(_ path: String) {
         folders.toggle(path)
@@ -1234,7 +1237,17 @@ final class Library {
         }
     }
     /// Photos in each place on the left, before any filter. Folders count themselves.
-    private(set) var tally = [Scope: Int]()
+    private(set) var tally = [Scope: PhotoCount]()
+
+    func count(_ ids: Set<Photo.ID>) -> PhotoCount {
+        guard ids.count >= 2, !folders.pairs.isEmpty else { return PhotoCount(files: ids.count, pairs: 0) }
+        let pairs = folders.pairs.values.count { ids.contains($0.raw) && ids.contains($0.jpeg) }
+        return PhotoCount(files: ids.count, pairs: pairs)
+    }
+
+    var selectionCount: PhotoCount {
+        selected.count == visible.count && comparison == nil ? PhotoCount(files: visible.count, pairs: visiblePairs) : count(selected)
+    }
     var credits = [String]()
     /// One name is worth a filter too once other photos have none.
     private(set) var creditsDiffer = false
@@ -1401,18 +1414,31 @@ final class Library {
                 }
             }
         }
-        var counts: [Scope: Int] = [.all: photos.count - folders.pairs.count, .updated: model.updated.count,
-                                    .rawReview: model.rawReview.count, .picks: 0, .rejects: 0, .duplicates: 0]
+        var counts: [Scope: PhotoCount] = [
+            .all: PhotoCount(files: photos.count, pairs: folders.pairs.count),
+            .updated: PhotoCount(files: model.updated.count, pairs: 0),
+            .rawReview: PhotoCount(files: model.rawReview.count, pairs: 0),
+            .picks: .zero, .rejects: .zero, .duplicates: .zero
+        ]
         var named = Set<String>(), people = Set<String>()
         for photo in photos {
-            if photo.flag == .pick { counts[.picks, default: 0] += 1 }
-            if photo.flag == .reject { counts[.rejects, default: 0] += 1 }
-            if photo.virtualCopy == nil && model.duplicate(photo.digest) { counts[.duplicates, default: 0] += 1 }
+            if photo.flag == .pick { counts[.picks, default: .zero].files += 1 }
+            if photo.flag == .reject { counts[.rejects, default: .zero].files += 1 }
+            if photo.virtualCopy == nil && model.duplicate(photo.digest) { counts[.duplicates, default: .zero].files += 1 }
             for album in photo.albums {
                 named.insert(album)
-                counts[.album(album), default: 0] += 1
+                counts[.album(album), default: .zero].files += 1
             }
             people.insert(photo.photographer)
+        }
+        for pair in folders.pairs.values {
+            guard let i = model.find(pair.raw), let j = model.find(pair.jpeg) else { continue }
+            let raw = photos[i], jpeg = photos[j]
+            if raw.flag == jpeg.flag && raw.flag != .none { counts[raw.flag == .pick ? .picks : .rejects, default: .zero].pairs += 1 }
+            if model.updated.contains(i), model.updated.contains(j) { counts[.updated, default: .zero].pairs += 1 }
+            if model.rawReview.contains(i), model.rawReview.contains(j) { counts[.rawReview, default: .zero].pairs += 1 }
+            if model.duplicate(raw.digest), model.duplicate(jpeg.digest) { counts[.duplicates, default: .zero].pairs += 1 }
+            for name in raw.albums.intersection(jpeg.albums) { counts[.album(name), default: .zero].pairs += 1 }
         }
         tally = counts
         albums = named.sorted()
@@ -1475,7 +1501,8 @@ final class Library {
         case .rating: SG_RATING
         }
         guard !searchPending else { return ([], []) }
-        return model.query(filter, scope: kind, term: term, recursive: includeSubfolders, ordering: order, facet: facet)
+        return model.query(filter, scope: kind, term: term, recursive: includeSubfolders, ordering: order, facet: facet,
+                           pairs: facet == nil ? [] : Array(folders.pairs.values))
     }
 
     func counts(for field: MetadataField) -> [MetadataValue: Int] {
@@ -1609,16 +1636,16 @@ final class Library {
         before = false
     }
 
-    private func reportSkipped(_ count: Int, unread: Int = 0, after message: String = "") {
+    private func reportSkipped(_ count: PhotoCount, unread: PhotoCount = .zero, after message: String = "") {
         guard error == nil else { return }
         var parts = message.isEmpty ? [] : [message]
-        if count > 0 {
-            let subject = count == 1 ? "the original is" : "the originals are"
-            parts.append("Skipped \(photoCountLabel(count)) because \(subject) offline or couldn’t be read.")
+        if count.files > 0 {
+            let subject = count.files == 1 ? "the original is" : "the originals are"
+            parts.append("Skipped \(count.label) because \(subject) offline or couldn’t be read.")
         }
-        if unread > 0 {
-            let reason = unread == 1 ? "Its original hasn’t" : "Their originals haven’t"
-            parts.append("Skipped \(photoCountLabel(unread)). \(reason) been read yet.")
+        if unread.files > 0 {
+            let reason = unread.files == 1 ? "Its original hasn’t" : "Their originals haven’t"
+            parts.append("Skipped \(unread.label). \(reason) been read yet.")
         }
         if !parts.isEmpty { status = parts.joined(separator: " ") }
     }
@@ -1642,7 +1669,7 @@ final class Library {
             apply(edits, raw: photo.isRaw, to: selected, from: photo, asShot: resolve ? engineFrame(photo)?.asShotWhite : nil,
                   removingLastSample: removingLastSample)
         } else {
-            guard !sync || canEdit(photo) else { reportSkipped(1); return }
+            guard !sync || canEdit(photo) else { reportSkipped(PhotoCount(files: 1, pairs: 0)); return }
             updateEdits(sync ? selected : [photo.id]) { item in
                 var result = reset ? item.initialEdits : edits
                 if item.id != photo.id { result.repairs = item.edits.repairs }
@@ -1654,7 +1681,7 @@ final class Library {
     func apply(_ edits: Edits, raw: Bool, to targets: Set<Photo.ID>, groups: Set<EditGroup> = [],
                from source: Photo? = nil, asShot: WhiteBalance? = nil, copying: Photo? = nil, cropSize: CGSize? = nil, preset: Bool = false, confirmation: String = "",
                queue: Bool = false, removingLastSample: Bool = false) {
-        if let source, !canEdit(source) { reportSkipped(1); return }
+        if let source, !canEdit(source) { reportSkipped(PhotoCount(files: 1, pairs: 0)); return }
         guard queue || canChangeSelection else { return }
         let all = model.positions(targets), online = all.filter { canEdit(photos[$0]) }
         // A crop has to fit each photo, so both have to be known the right way up.
@@ -1665,7 +1692,9 @@ final class Library {
         })
         if !unread.isEmpty { readOrientation(of: [origin].compactMap(\.self) + unread.map { photos[$0] }) }
         let slots = online.filter { !unread.contains($0) }
-        guard !slots.isEmpty else { reportSkipped(all.count - online.count, unread: unread.count); return }
+        let offlineCount = all.count == online.count ? PhotoCount.zero : PhotoCount(all.compactMap { canEdit(photos[$0]) ? nil : photos[$0] })
+        let unreadCount = PhotoCount(unread.map { photos[$0] })
+        guard !slots.isEmpty else { reportSkipped(offlineCount, unread: unreadCount); return }
         do {
             let recipients = slots.filter { photos[$0].id != source?.id }
             // A drive may have reconnected while Sync was open. Keep the
@@ -1694,16 +1723,16 @@ final class Library {
                 }
             }
             var message = notice == nil && job == nil && !searchPending && targets.count == slots.count ? confirmation : ""
-            if skipped > 0 {
+            if skipped.files > 0 {
                 message = raw && edits.relativeBalance
-                    ? "White Balance skipped for \(photoCountLabel(skipped)). Connect the original and copy again."
-                    : "White Balance skipped for \(photoCountLabel(skipped))."
+                    ? "White Balance skipped for \(skipped.label). Connect the original and copy again."
+                    : "White Balance skipped for \(skipped.label)."
             }
             if let notice { message += (message.isEmpty ? "" : " ") + notice }
             if !skippedLimits.isEmpty {
-                let names = skippedLimits.prefix(3).joined(separator: ", ")
+                let names = skippedLimits.prefix(3).map(\.name).joined(separator: ", ")
                 let more = skippedLimits.count > 3 ? " and \((skippedLimits.count - 3).formatted()) more" : ""
-                message += (message.isEmpty ? "" : " ") + "Mask limit skipped for \(photoCountLabel(skippedLimits.count)) · \(names)\(more)"
+                message += (message.isEmpty ? "" : " ") + "Mask limit skipped for \(PhotoCount(skippedLimits).label) · \(names)\(more)"
             }
             let skipMasks = if let source {
                 source.edits.masks != edits.masks && (source.edits.masks?.hasSubject == true || edits.masks?.hasSubject == true)
@@ -1711,7 +1740,7 @@ final class Library {
             if skipMasks && !recipients.isEmpty {
                 message += (message.isEmpty ? "" : " ") + "Masks skipped because the selection includes Subject."
             }
-            reportSkipped(all.count - online.count, unread: unread.count, after: message)
+            reportSkipped(offlineCount, unread: unreadCount, after: message)
             if error == nil, notice != nil || !skippedLimits.isEmpty { settingsNotice = status }
         } catch { self.error = error.localizedDescription }
     }
@@ -1789,7 +1818,7 @@ final class Library {
     @ObservationIgnored private var balanceNotice: Task<Void, Never>?
 
     func autoAdjust(_ photo: Photo, whiteBalance: Bool, point: CGPoint? = nil) {
-        guard canEdit(photo) else { reportSkipped(1); return }
+        guard canEdit(photo) else { reportSkipped(PhotoCount(files: 1, pairs: 0)); return }
         guard keepTool() else { return }
         endTools()
         let photo = photos.first { $0.id == photo.id } ?? photo
@@ -1861,8 +1890,16 @@ final class Library {
         let ids = zip(slots, marks).map { slot, mark in
             let old = next[slot].mark
             if old.flag != mark.flag {
-                if old.flag != .none { counts[old.flag == .pick ? .picks : .rejects, default: 0] -= 1 }
-                if mark.flag != .none { counts[mark.flag == .pick ? .picks : .rejects, default: 0] += 1 }
+                // Use the other file's flag at this step, including changes earlier in the same batch.
+                let partner = folders.partner(of: next[slot]).flatMap { model.find($0) }.map { next[$0].flag }
+                func adjust(_ flag: Flag, by delta: Int) {
+                    guard flag != .none else { return }
+                    let scope: Scope = flag == .pick ? .picks : .rejects
+                    counts[scope, default: .zero].files += delta
+                    if partner == flag { counts[scope, default: .zero].pairs += delta }
+                }
+                adjust(old.flag, by: -1)
+                adjust(mark.flag, by: 1)
             }
             next[slot].mark = mark
             return model.mark(mark, at: slot)
@@ -1889,7 +1926,7 @@ final class Library {
                   WorkspaceKeys.finishEntry() else { return }
         }
         guard let source = active else { return }
-        guard canEdit(source) else { reportSkipped(1); return }
+        guard canEdit(source) else { reportSkipped(PhotoCount(files: 1, pairs: 0)); return }
         switch source.matchedExposure(to: source) {
         case .missingMetadata:
             status = "Active photo needs aperture, shutter speed and ISO"
@@ -1899,7 +1936,7 @@ final class Library {
             return
         case .matched: break
         }
-        let unavailable = selection.filter { $0.id != source.id && !canEdit($0) }.count
+        let unavailable = PhotoCount(selection.filter { $0.id != source.id && !canEdit($0) })
         var changed = 0, missing = 0, outside = 0
         updateEdits(selected.subtracting([source.id])) { photo in
             switch photo.matchedExposure(to: source) {
@@ -1929,7 +1966,7 @@ final class Library {
     private func syncSettings(from source: Photo, groups: Set<EditGroup>) {
         let targets = selected.subtracting([source.id])
         apply(source.edits, raw: source.isRaw, to: targets, groups: groups, copying: source,
-              confirmation: "Synced settings to \(photoCountLabel(targets.count))")
+              confirmation: "Synced settings to \(count(targets).label)")
     }
 
     func beginSettings(_ action: Sheet) {
@@ -1968,7 +2005,7 @@ final class Library {
         guard !presenting, WorkspaceKeys.finishEntry(), canPaste, keepTool(), draft == nil, let copied, current != nil else { return }
         let targets = editTargets
         apply(copied.source.edits, raw: copied.source.isRaw, to: targets, groups: copied.groups, copying: copied.source,
-              confirmation: "Pasted settings to \(photoCountLabel(targets.count))")
+              confirmation: "Pasted settings to \(count(targets).label)")
     }
 
     func applyPrevious() {
@@ -2110,7 +2147,7 @@ final class Library {
         saveChanges(at: indices, changed, editsOnly: editsOnly)
         if editsOnly {
             let notice = report?()
-            reportSkipped(all.count - indices.count, after: notice ?? "")
+            reportSkipped(all.count == indices.count ? .zero : count(ids.subtracting(indices.map { photos[$0].id })), after: notice ?? "")
             if error == nil, notice != nil { settingsNotice = status }
         }
     }
@@ -2537,7 +2574,7 @@ final class Library {
         }
         var changed = [Photo.ID]()
         var receipts = OriginalAudit.Receipts()
-        var failures = [String]()
+        var failures = [String](), failed = [URL](), skipped = [URL]()
         async let listing: Void = listRows()
         await withTaskGroup(of: Int.self) { group in
             var updates = progress.makeAsyncIterator(), through = 0
@@ -2577,11 +2614,13 @@ final class Library {
                     try Task.checkCancellation()
                     guard let pending = model.find(PathKey(file.path)).map({ photos[$0] }), pending.needsDetails else {
                         guard try await batch.transfer(file) == nil else { throw Failure("The file became available after scanning. Add it again.") }
+                        skipped.append(file)
                         queue.finish(skipped: 1)
                         continue
                     }
                     // An offline Classic reference has no stamp until the drive returns.
                     guard let stamp = await batch.referenceStamp(pending) else {
+                        skipped.append(file)
                         queue.finish(skipped: 1)
                         continue
                     }
@@ -2613,7 +2652,7 @@ final class Library {
                     queue.finish(written: 1)
                     if queue.progress.refresh { index(changed: changed.compactMap { model.find($0) }); changed.removeAll() }
                 } catch is CancellationError { break }
-                catch { queue.finish(failed: 1); failures.append("\(file.path) · \(error.localizedDescription)") }
+                catch { queue.finish(failed: 1); failed.append(file); failures.append("\(file.path) · \(error.localizedDescription)") }
             }
         }
         do { try await listing }
@@ -2667,12 +2706,9 @@ final class Library {
                 }
             }
         }
-        var pairs = 0
-        if let shots = importDraft?.selection.shots, !shots.jpeg.isEmpty, let incoming {
-            pairs = shots.pairs(in: Set(incoming.added))
-        }
-        reportImport(.init(added: queue.progress.written, skipped: queue.progress.skipped,
-                           failed: failures.count, pairs: pairs, folder: nil, cancelled: Task.isCancelled))
+        let shots = importDraft?.selection.shots ?? ImportedPhotos.Listing(review: files)
+        reportImport(.init(added: shots.count(Set(incoming?.added ?? [])), skipped: shots.count(Set(skipped)), failed: shots.count(Set(failed)),
+                           folder: nil, cancelled: Task.isCancelled))
         if !failures.isEmpty || error != nil {
             error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
         }
@@ -2694,7 +2730,7 @@ final class Library {
         final class Folders { var made = [URL]() }
         let folders = Folders()
         let submitted = sheet == .ingest ? importDraft : nil
-        let work = UnfinishedWork(importing: true, left: files.count, total: files.count)
+        let work = UnfinishedWork(importing: true, left: files.count, total: PhotoCount(urls: files))
         run(wait: "Finish importing first", work: work, finally: { await CardImport.removeEmpty(folders.made) }) { [self] in
             workingFile = files.count == 1 ? files[0].lastPathComponent : nil
             status = "Preparing import…"
@@ -2752,6 +2788,7 @@ final class Library {
             var done = Set<URL>()
             var added = Set<URL>()
             var failures = plan.failures
+            var failedFiles = Set<URL>()
             var first: Photo?
             @MainActor func showFirst(_ photo: Photo) {
                 guard follow() else { return }
@@ -2792,7 +2829,7 @@ final class Library {
                         failures.append(contentsOf: result.failures)
                     }
                 } catch is CancellationError { break }
-                catch { failures.append("\(file.path) · \(error.localizedDescription)") }
+                catch { failedFiles.insert(file); failures.append("\(file.path) · \(error.localizedDescription)") }
                 completed += 1
             }
             let transferFailures = failures.count
@@ -2809,7 +2846,7 @@ final class Library {
                 // A review only counts once the whole batch is in the project.
                 if !reviewing { unfinished?.left = ready.count - i }
                 workingFile = file.lastPathComponent
-                status = "Opening \((i + 1).formatted()) of \(ready.count.formatted())  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left == 0 ? "" : ", \(photoCountLabel(left)) failed"))
+                status = "Opening \((i + 1).formatted()) of \(ready.count.formatted())  ·  " + (folder == nil ? file.lastPathComponent : "Finished copying" + (left.files == 0 ? "" : ", \(left.label) failed"))
             }
             opening(0)
             await batch.forOpening(ready) { [self] i, item in
@@ -2851,12 +2888,11 @@ final class Library {
                         showFirst(photo)
                     } else if added.count % 25 == 0 { index() }
                 } catch is CancellationError { waiting = ready.count - i; return false }
-                catch { failures.append("\(file.path) · \(error.localizedDescription)") }
+                catch { failedFiles.insert(file); failures.append("\(file.path) · \(error.localizedDescription)") }
                 return true
             }
             guard generation == jobGeneration else { return }
             if !reviewing { unfinished = nil }
-            let notAdded = failures.count - transferFailures
             workingFile = nil
             var changed = await batch.recheck()
             if let discovery {
@@ -2880,8 +2916,9 @@ final class Library {
                 }
                 unfinished = nil
                 if folder == nil {
-                    reportImport(.init(added: added.count, skipped: completed - added.count - failures.count,
-                                       failed: failures.count, pairs: submitted?.selection.shots.pairs(in: added) ?? 0,
+                    let shots = submitted?.selection.shots ?? ImportedPhotos.Listing(review: listed)
+                    let skipped = Set(plan.items.prefix(completed).map(\.url)).subtracting(added).subtracting(failedFiles)
+                    reportImport(.init(added: shots.count(added), skipped: shots.count(skipped), failed: shots.count(failedFiles),
                                        folder: nil, cancelled: Task.isCancelled))
                     if !failures.isEmpty { error = ([status] + ImportReceipt.reasons(failures)).joined(separator: "\n") }
                     return
@@ -2897,35 +2934,34 @@ final class Library {
             guard generation == jobGeneration else { return }
             // Copies from an earlier import can be on a third drive.
             let drives = backup == nil ? "" : (separate ? " on " : " in ") + (out.isEmpty ? "both " : "two ") + (separate ? "drives" : "folders")
-            let shots = submitted?.selection.shots
-            func count(_ urls: Set<URL>) -> Int { urls.count - (shots?.pairs(in: urls) ?? 0) }
+            let shots = submitted?.selection.shots ?? ImportedPhotos.Listing(review: listed)
             let ticked = Set(files), unticked = Set(listed).subtracting(ticked), marked = unticked.compactMap { known[$0] }
-            let copied = count(new)
+            let copied = shots.count(new)
             let elsewhere = (backup == nil ? Array(out.values) : []) + marked
             var omitted = [String]()
             if !elsewhere.isEmpty {
                 let copies = Set(unticked.filter { known[$0] != nil }).union(backup == nil ? Set(out.keys) : [])
-                omitted.append("\(count(copies).formatted()) already in " + ImportedPhotos.places(elsewhere))
+                omitted.append("\(shots.count(copies).photos.formatted()) already in " + ImportedPhotos.places(elsewhere))
             }
-            if unticked.count > marked.count { omitted.append("\(count(unticked.filter { known[$0] == nil }).formatted()) left unselected") }
+            if unticked.count > marked.count { omitted.append("\(shots.count(unticked.filter { known[$0] == nil }).photos.formatted()) left unselected") }
             if let others { omitted.append(others + " not copied") }
             let checks = failed == 1 ? "1 failed check" : "\(failed.formatted()) failed checks"
             if Task.isCancelled || completed < plan.items.count {
-                status = left == 0 ? "Cancelled." : "Cancelled. \(photoCountLabel(left)) not copied yet."
+                status = left.files == 0 ? "Cancelled." : "Cancelled. \(left.label) not copied yet."
                 if failed > 0 { status += " \(checks)." }
                 if !omitted.isEmpty { status += " \(omitted.joined(separator: ", "))." }
-                if waiting > 0 { status += " \(photoCountLabel(waiting)) copied but not added. Import again to add \(waiting == 1 ? "it" : "them")." }
+                if waiting > 0 { status += " \(PhotoCount(urls: ready.suffix(waiting).map(\.source)).label) copied but not added. Import again to add \(waiting == 1 ? "it" : "them")." }
             } else if failed > 0 {
                 let reason = failures.first?.components(separatedBy: " · ").last ?? "Check the import report."
-                status = (["Copy incomplete (\(checks), \(added.count.formatted()) imported)"] + omitted + [reason]).joined(separator: " · ")
+                status = (["Copy incomplete (\(checks), \(PhotoCount(urls: Array(added)).photos.formatted()) imported)"] + omitted + [reason]).joined(separator: " · ")
             } else {
-                let there = count(ticked) - copied - (backup == nil ? count(Set(out.keys)) : 0)
+                let there = shots.count(ticked).photos - copied.photos - (backup == nil ? shots.count(Set(out.keys)).photos : 0)
                 if there > 0 { omitted.insert("\(there) already" + (backup == nil ? " there" : drives), at: 0) }
-                if notAdded > 0 { omitted.append("\(notAdded) could not be added") }
+                if !failedFiles.isEmpty { omitted.append("\(shots.count(failedFiles).label) could not be added") }
                 // What was not copied comes first, because the offer to stack a burst can cut off the end.
                 status = omitted.isEmpty ? "" : omitted.joined(separator: ", ") + " · "
                 if !new.isEmpty {
-                    status += (omitted.isEmpty && copied > 1 && copied == new.count ? "All " : "") + photoCountLabel(copied, files: new.count) + " copied and checked"
+                    status += (omitted.isEmpty && copied.photos > 1 && copied.pairs == 0 ? "All " : "") + copied.label + " copied and checked"
                         + (firstCopies.isEmpty || secondCopies.isEmpty ? "" : drives) + "."
                 } else if sidecars > 0 {
                     status += (sidecars == 1 ? "1 XMP file" : "\(sidecars.formatted()) XMP files") + " copied and checked."
@@ -2935,7 +2971,7 @@ final class Library {
                 }
             }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
-            if left > 0 || !failures.isEmpty || error != nil {
+            if left.files > 0 || !failures.isEmpty || error != nil {
                 error = ([error, status].compactMap { $0 } + ImportReceipt.reasons(failures)).joined(separator: "\n")
             }
         }
@@ -3004,7 +3040,7 @@ final class Library {
             return
         }
         let targets = selection
-        run(wait: Self.exportWait, work: UnfinishedWork(left: targets.count, total: targets.count)) { [self] in
+        run(wait: Self.exportWait, work: UnfinishedWork(left: targets.count, total: selectionCount)) { [self] in
             status = "Checking export folder…"
             let prepared = try await worker.prepareExport(targets, project: photos, repeating: previous, journal: Project.Journal(project))
             try Task.checkCancellation()
@@ -3055,7 +3091,7 @@ final class Library {
         sheet = nil
         // Export can have asked about existing files in the meantime.
         let batch = batch.updating { latest($0) }
-        run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: batch.count)) { [self] in
+        run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))) { [self] in
             try await deliver(batch)
         }
     }
@@ -3076,7 +3112,7 @@ final class Library {
             }
         }
         status = "Exporting 0 of \(batch.count.formatted())"
-        unfinished = UnfinishedWork(left: batch.count, total: batch.count)
+        unfinished = UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))
         let results = try await viewer.export(batch, journal: journal) { [self] finished, ids, report in
             guard generation == jobGeneration else { return }
             // Each proof represents one plan, which can have both a JPEG and a RAW.
@@ -3104,23 +3140,28 @@ final class Library {
             for (reason, files) in Dictionary(grouping: notices, by: \.reason).sorted(by: { $0.key < $1.key }) {
                 let heading: String
                 if reason == ExportConflict.skipped && files.count > 1 {
-                    heading = "\(files.count.formatted()) files already existed. Choose Number in Export to keep both."
+                    heading = "\(PhotoCount.fileLabel(files.count)) already existed. Choose Number in Export to keep both."
                 } else {
-                    heading = files.count == 1 ? reason : "\(files.count.formatted()) files  ·  \(reason)"
+                    heading = files.count == 1 ? reason : "\(PhotoCount.fileLabel(files.count))  ·  \(reason)"
                 }
                 details.append(([heading] + files.map(\.filename)).joined(separator: "\n"))
             }
         }
         describe(warnings)
         describe(skipped.map { .init($0.filename, $0.reason) } + withoutRaw.map { .init($0.name, "No RAW selected.") })
-        // Only JPEG + RAW can write two files for one photo.
+        // JPEG + RAW can write two outputs from one source. In the other formats,
+        // count only the originals whose outputs are in this part of the receipt.
         let paired = batch.options.format == .both
-        func count(_ files: Int) -> String { paired ? (files == 1 ? "1 file" : "\(files.formatted()) files") : photoCountLabel(files) }
-        var counts = "\(count(written)) exported"
+        func resultCount(_ files: Int, where included: (DeliveryReport) -> Bool) -> String {
+            if paired { return PhotoCount.fileLabel(files) }
+            let ids = Set(results.compactMap { included($0) ? $0.photo : nil })
+            return count(ids).label
+        }
+        var counts = resultCount(written) { !$0.written.isEmpty } + " exported"
         if !skipped.isEmpty { counts += "  ·  \(skipped.count.formatted()) skipped" }
         if missing.count > stopped { counts += "  ·  \((missing.count - stopped).formatted()) failed" }
         if stopped > 0 { counts += "  ·  \(stopped.formatted()) unfinished" }
-        if !withoutRaw.isEmpty { counts += "  ·  \(photoCountLabel(withoutRaw.count)) without RAW" }
+        if !withoutRaw.isEmpty { counts += "  ·  \(PhotoCount(withoutRaw).label) without RAW" }
         let rendered = results.compactMap(\.renderedFile)
         var handoffFailed = false
         let action = batch.options.action
@@ -3158,7 +3199,7 @@ final class Library {
         else if !missing.isEmpty || handoffFailed { title = "Export incomplete" }
         else if written == 0 {
             title = "Nothing exported"
-            counts = (skipped.count == 1 ? "1 photo" : count(skipped.count)) + " skipped"
+            counts = resultCount(skipped.count) { !$0.skippedFiles.isEmpty } + " skipped"
         } else if !skipped.isEmpty { title = paired ? "Some files skipped" : "Some photos skipped" }
         else if !warnings.isEmpty { title = "Exported with warnings" }
         else { title = "Exported" }
@@ -3184,7 +3225,7 @@ final class Library {
         let ids = items.isSubset(of: selected) ? selected : items
         change(ids) { $0.albums.insert(name) }
         guard error == nil else { return false }
-        status = "Added \(ids.count.formatted()) to \(name)"
+        status = "Added \(count(ids).photos.formatted()) to \(name)"
         return true
     }
 
@@ -3202,7 +3243,7 @@ final class Library {
             return !photos[slot].albums.contains(targetCollection)
         }
         if !additions.isEmpty { change(additions) { $0.albums.insert(targetCollection) } }
-        if error == nil { status = "Added \(additions.count.formatted()) of \(targets.count.formatted()) to \(targetCollection)" }
+        if error == nil { status = "Added \(count(additions).photos.formatted()) of \(count(targets).photos.formatted()) to \(targetCollection)" }
     }
 
     func replaceCollection(_ title: String, with newTitle: String?) {
@@ -3221,22 +3262,22 @@ final class Library {
 
 /// What an import did, in words that say where the photos are now.
 struct ImportReceipt {
-    var added = 0, skipped = 0, failed = 0, pairs = 0
+    var added = PhotoCount.zero, skipped = PhotoCount.zero, failed = PhotoCount.zero
     /// Nothing when the files stay where they are.
     let folder: URL?
     let cancelled: Bool
 
     var text: String {
         var parts = cancelled ? ["Cancelled."] : []
-        if added == 0 { parts.append(folder == nil ? "No photos added." : "No photos copied.") }
-        else if let folder { parts.append("\(photoCountLabel(added - pairs, files: added)) copied to \(folder.lastPathComponent).") }
-        else { parts.append("\(photoCountLabel(added - pairs, files: added)) added. The \(added == 1 ? "file stays where it is" : "files stay where they are").") }
-        if skipped > 0 { parts.append("\(photoCountLabel(skipped)) already in the project.") }
-        if failed > 0 { parts.append("\(photoCountLabel(failed)) failed.") }
+        if added.files == 0 { parts.append(folder == nil ? "No photos added." : "No photos copied.") }
+        else if let folder { parts.append("\(added.label) copied to \(folder.lastPathComponent).") }
+        else { parts.append("\(added.label) added. The \(added.files == 1 ? "file stays where it is" : "files stay where they are").") }
+        if skipped.files > 0 { parts.append("\(skipped.label) already in the project.") }
+        if failed.files > 0 { parts.append("\(failed.label) failed.") }
         return parts.joined(separator: " ")
     }
 
-    /// One line for each reason, however many photos it stopped.
+    /// One line per reason, counting the files it names, including sidecars.
     static func reasons(_ failures: [String]) -> [String] {
         var order = [String](), groups = [String: [String]]()
         for failure in failures {
@@ -3252,7 +3293,7 @@ struct ImportReceipt {
             if lines.count == 1 || lines[0] == reason { return lines[0] }
             let names = lines.prefix(3).map { ($0.components(separatedBy: " · ")[0] as NSString).lastPathComponent }.joined(separator: ", ")
             let more = lines.count > 3 ? " and \((lines.count - 3).formatted()) more" : ""
-            return "\(lines.count.formatted()) photos · \(reason) (\(names)\(more))"
+            return "\(PhotoCount.fileLabel(lines.count)) · \(reason) (\(names)\(more))"
         }
     }
 
@@ -3260,9 +3301,9 @@ struct ImportReceipt {
     static func disconnected(_ card: URL, _ added: [URL]?) -> String {
         let label = "Card disconnected.", root = card.pathComponents
         // Photos added from a disk in the same import still open.
-        let count = added?.filter { $0.pathComponents.starts(with: root) }.count ?? 0
-        guard count > 0 else { return label + " Reconnect the card to import from it." }
-        return label + " \(photoCountLabel(count)) added so far. \(count == 1 ? "The file is" : "The files are") still on the card. Reconnect it to continue."
+        let count = PhotoCount(urls: added?.filter { $0.pathComponents.starts(with: root) } ?? [])
+        guard count.files > 0 else { return label + " Reconnect the card to import from it." }
+        return label + " \(count.label) added so far. \(count.files == 1 ? "The file is" : "The files are") still on the card. Reconnect it to continue."
     }
 }
 
@@ -3449,24 +3490,26 @@ extension Library {
 
     var selectionSummary: String {
         // The filmstrip has no numbers, so this says where you are.
+        let total = PhotoCount(files: visible.count, pairs: visiblePairs)
         let place = visible.count > 1 ? visibleIndex(current).map { "\(($0 + 1).formatted()) of " } ?? "" : ""
         if !searchPending, model.matched > visible.count {
             return place + "\(visible.count.formatted()) shown · \((model.matched - visible.count).formatted()) hidden in stacks · \(selected.count.formatted()) selected"
         }
         if visiblePairs > 0 {
-            let count = photoCountLabel(visible.count - visiblePairs, files: visible.count)
+            let count = total.label
             if selected.count == 1, let index = visibleIndex(current) {
                 return "\((index + 1).formatted())/\(visible.count.formatted()) · " + count
             }
-            return count + ", \(selected.count.formatted()) selected"
+            if selected.count == visible.count { return count + ", all selected" }
+            return count + ", \(PhotoCount.fileLabel(selected.count)) selected"
         }
-        return place + photoCountLabel(visible.count) + (visible.count > 1 ? ", \(selected.count.formatted()) selected" : "")
+        return place + total.label + (visible.count > 1 ? ", \(selected.count.formatted()) selected" : "")
     }
 
     /// How many photos a closed stack hides behind this one.
-    func hidden(behind id: Photo.ID) -> Int {
-        guard let info = stack(id), !info.expanded, !info.partial else { return 0 }
-        return info.files - 1
+    func hidden(behind id: Photo.ID) -> [Photo] {
+        guard let info = stack(id), !info.expanded, !info.partial else { return [] }
+        return model.members(at: info.top).compactMap { photos[$0].id == id ? nil : photos[$0] }
     }
 
     var activeStack: sg_stack? { stack(current) }
@@ -3491,7 +3534,7 @@ extension Library {
         let earlier = earlier.compactMap { model.find(PathKey($0.path)) }.map { photos[$0].id }
         let plan = burstPlan(added, earlier)
         let offer = [plan.count == 0 ? nil : "Stack " + bursts(plan.count) + " (\(plan.shots.formatted()) shots)",
-                     plan.grown == 0 ? nil : "Add " + photoCountLabel(plan.joining) + " to " + stacks(plan.grown)].compactMap { $0 }
+                     plan.grown == 0 ? nil : "Add " + PhotoCount(files: plan.joining, pairs: 0).short + " to " + stacks(plan.grown)].compactMap { $0 }
         if !offer.isEmpty { burstOffer = (added, earlier, offer.joined(separator: ", ")) }
     }
 
@@ -3518,7 +3561,7 @@ extension Library {
         guard plan.members.isEmpty else { applyStacks(plan); return }
         // Photos from before 0.6.0, and cameras that only write whole seconds.
         let vague = originals.count { photos[$0].exif?.subsecond?.isEmpty != false }
-        status = "No bursts found in " + photoCountLabel(slots.count)
+        status = "No bursts found in " + PhotoCount(slots.map { photos[$0] }).label
             + (vague == 0 ? "" : " · \(vague) without an exact time. Select a burst and press ⌘G.")
     }
 
@@ -3552,7 +3595,7 @@ extension Library {
         saveChanges(at: plan.members.map(\.slot), changed)
         guard error == nil else { return }
         status = [plan.count == 0 ? nil : "\(plan.shots.formatted()) shots in " + stacks(plan.count),
-                  plan.grown == 0 ? nil : "Added " + photoCountLabel(plan.joining) + " to " + stacks(plan.grown)]
+                  plan.grown == 0 ? nil : "Added " + PhotoCount(files: plan.joining, pairs: 0).short + " to " + stacks(plan.grown)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -3597,7 +3640,7 @@ extension Library {
         var label = "Pick outlined shot"
         if counts.rejected > 0 {
             label += " · Reject \(counts.rejected)"
-            if counts.files != counts.rejected { label += " (\(counts.files) files)" }
+            if counts.files != counts.rejected { label += " (\(PhotoCount.fileLabel(counts.files)))" }
         }
         if counts.protected_shots > 0 { label += " · Keep \(counts.protected_shots) picked or rated" }
         return (plan.changes, label)
@@ -3614,7 +3657,7 @@ extension Library {
         current = photos[winner].id
         refresh()
         send(.grid)
-        status = "Picked " + photos[winner].name + " · Rejected " + photoCountLabel(choice.changes.count(where: \.reject))
+        status = "Picked " + photos[winner].name + " · Rejected " + PhotoCount(choice.changes.compactMap { $0.reject ? photos[$0.slot] : nil }).label
     }
 }
 
@@ -3667,7 +3710,7 @@ extension Library {
             let ids = plan.photos.isEmpty ? [] : try model.identities(plan.photos.map(\.id))
             registerUndo(projectChange: true) { try $0.undoClassic(ids, updated: updated, prior: prior, before: before) }
             classicDone = true
-            status = photoCountLabel(plan.count, verb: "Imported")
+            status = "Imported " + plan.total.label
         }
     }
 
@@ -3745,5 +3788,5 @@ extension Library {
 
 extension sg_stack {
     /// Photos count only where RAW and JPEG of a shot make a difference.
-    var size: String { "\(shots.formatted()) shots" + (files == shots ? "" : " · " + photoCountLabel(files)) }
+    var size: String { "\(shots.formatted()) shots" + (files == shots ? "" : " · " + PhotoCount.fileLabel(files)) }
 }

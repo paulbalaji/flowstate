@@ -533,7 +533,7 @@ final class Projects {
             }
             try await withTaskCancellationHandler { try await writer.value } onCancel: { writer.cancel() }
             try Task.checkCancellation()
-            library.status = "Exported metadata for \(photoCountLabel(records.count))"
+            library.status = "Exported metadata for \(PhotoCount(records).label)"
         }
     }
 }

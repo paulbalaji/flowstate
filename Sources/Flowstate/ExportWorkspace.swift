@@ -29,8 +29,7 @@ struct ExportWorkspace: View {
     @ViewState private var pendingReturn = false
     @ViewState private var warning: String?
     @ViewState private var existingFiles: String?
-    @ViewState private var names = [Photo.ID: String]()
-    @ViewState private var paired = [Photo.ID: Photo]()
+    @ViewState private var proofs: DeliveryBatch.Preview?
     @FocusState private var onPhoto: Bool
 
     private var photos: [Photo] { lib.selection }
@@ -75,7 +74,7 @@ struct ExportWorkspace: View {
         do {
             guard let example = try sample?.get(), example.format == export.format else { return ("Preparing filenames…", nil) }
             guard try !example.filenames(export).isEmpty else { return ("Nothing to export in this format", nil) }
-            return (example.count == 1 ? "1 file" : "\(example.count.formatted()) files", export)
+            return (PhotoCount.fileLabel(example.count), export)
         } catch {
             return (error.localizedDescription, nil)
         }
@@ -91,12 +90,16 @@ struct ExportWorkspace: View {
     private var listing: Listing { Listing(format: options.format, ids: photos.map(\.id)) }
     private var request: Destination { Destination(folder: destination, options: preview.options, ids: photos.map(\.id)) }
 
+    private var selection: ImportedPhotos.Listing {
+        (try? sample?.get().selection) ?? PhotoCount.listing(photos)
+    }
+
     var body: some View {
         GeometryReader { area in
             VStack(spacing: appearance.frame.divider) {
                 HStack(spacing: appearance.frame.divider) {
-                    ExportPicture(lib: lib, photos: photos, current: $lib.current,
-                                  options: preview.options ?? options, paired: paired, names: names, remove: { remove() },
+                    ExportPicture(lib: lib, photos: photos, selection: selection, current: $lib.current,
+                                  options: preview.options ?? options, paired: proofs?.paired ?? [:], names: proofs?.names ?? [:], remove: { remove() },
                                   undo: lib.canUndoRemoval ? { lib.undoRemoval() } : nil)
                         .background {
                             // Focusing the whole view gives every button inside it a focus ring.
@@ -155,18 +158,23 @@ struct ExportWorkspace: View {
     }
 
     private func checkNames() async {
-        names = [:]
-        paired = [:]
+        proofs = nil
         warning = nil
         existingFiles = nil
-        guard suggestion?.new != true, let destination, let settings = preview.options else { return }
+        guard let settings = preview.options else { return }
         do {
+            let selection = photos
+            guard let destination, suggestion?.new != true else {
+                let planned = try await DeliveryBatch.preview(selection, options: settings)
+                try Task.checkCancellation()
+                proofs = planned
+                return
+            }
             try await Task.sleep(for: .milliseconds(140))
-            let batch = try await lib.worker.prepareExport(photos, project: lib.photos, folder: destination, options: settings,
+            let batch = try await lib.worker.prepareExport(selection, project: lib.photos, folder: destination, options: settings,
                                                            journal: Project.Journal(lib.project))
             try Task.checkCancellation()
-            names = batch.names
-            paired = batch.paired
+            proofs = batch.preview
             warning = batch.warning
             existingFiles = batch.existingFiles
         } catch { if !Task.isCancelled { warning = error.localizedDescription } }
@@ -201,7 +209,10 @@ struct ExportWorkspace: View {
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, Self.labelWidth + 6)
                     }
                 }
-            }.padding(Style.edge)
+            }
+            .padding(.horizontal, Style.edge)
+            .padding(.top, Style.edge - appearance.frame.edge / 2)
+            .padding(.bottom, Style.edge)
         }
         .scrollBounceBehavior(.basedOnSize)
         .disabled(checking != nil)
@@ -215,12 +226,6 @@ struct ExportWorkspace: View {
         Button("Show in Finder") { Finder.show(folder) }
     }
 
-    private var exampleName: String {
-        guard let example = try? sample?.get(), let options = preview.options,
-              let first = try? example.filenames(options).first else { return "—" }
-        return first
-    }
-
     private var naming: some View {
         section("File naming") {
             row("Prefix") {
@@ -232,10 +237,6 @@ struct ExportWorkspace: View {
                         .font(.figures(Style.body)).accessibilityLabel("Start number")
                     Toggle("Four digits", isOn: $draft.options.padSequence)
                 }
-            }
-            row("Example") {
-                let name = exampleName
-                Text(name).lineLimit(1).truncationMode(.middle).captionInk().help(name)
             }
         }
     }
@@ -304,16 +305,19 @@ struct ExportWorkspace: View {
             VStack(alignment: .leading, spacing: 3) {
                 if let reason { Text(reason) }
                 else {
-                    if let missing = photos.first(where: { lib.issue(for: $0) != nil }) {
-                        Text(missing.name + "  ·  Original unavailable").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.warning)
-                    } else { Text(preview.text).lineLimit(1).truncationMode(.middle) }
+                    HStack {
+                        if let missing = photos.first(where: { lib.issue(for: $0) != nil }) {
+                            Text(missing.name + "  ·  Original unavailable").lineLimit(1).truncationMode(.middle).foregroundStyle(Color.warning)
+                        } else { Text(preview.text).lineLimit(1).truncationMode(.middle) }
+                        if warning == nil, let suggestion {
+                            Text("·  Exports beside your project").fixedSize().help(suggestion.folder.path)
+                        }
+                    }
                     if let warning {
                         HStack {
                             Text(warning).lineLimit(2).truncationMode(.middle).help(warning)
                             if let existingFiles { Text(existingFiles).fixedSize() }
                         }.foregroundStyle(Color.warning)
-                    } else if let suggestion {
-                        Text("Exports beside your project").lineLimit(1).help(suggestion.folder.path)
                     }
                 }
                 appAdvice
@@ -323,7 +327,7 @@ struct ExportWorkspace: View {
                 Button("Discard and close") { checking?.cancel(); lib.exportDraft = nil; lib.sheet = nil }
                     .help("Discard these export settings and go back")
             }
-            Button(checking == nil ? photoCountLabel(photos.count, verb: "Export") : "Checking…", action: submit)
+            Button(checking == nil ? "Export " + PhotoCount(files: photos.count, pairs: selection.jpeg.count).short : "Checking…", action: submit)
                 .buttonStyle(StudioButtonStyle(primary: true, primaryFill: appearance.primaryFill)).fixedSize()
                 .disabled(checking != nil || photos.isEmpty || lib.job != nil || managingPresets
                           || (!restoring && sample != nil && reason != nil))
@@ -483,7 +487,9 @@ struct ExportWorkspace: View {
             }
             .buttonStyle(BareButtonStyle()).accessibilityValue(open ? "Expanded" : "Collapsed")
             if open {
-                VStack(alignment: .leading, spacing: 4) { content() }.padding(.bottom, 8)
+                // Account for the outer frame so the metadata note fits at 500 pt.
+                VStack(alignment: .leading, spacing: 4) { content() }
+                    .padding(.bottom, max(2, 8 - appearance.frame.edge))
             }
         }
     }

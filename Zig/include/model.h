@@ -64,9 +64,9 @@ void sg_model_remove(sg_model *model, const size_t *slots, size_t count);
 void sg_model_begin_search(sg_model *model);
 size_t sg_model_slot(sg_model *model, uint64_t id);
 void sg_model_offline(sg_model *model, const size_t *slots, size_t count);
-// Output capacity is the project size. A facet query also writes frequencies.
+// Output capacity is the project size. A facet query also writes frequencies and, if requested, the group of each match.
 size_t sg_model_query(sg_model *model, sg_query query, const uint8_t *bytes,
-                     const sg_constraint *ranges, size_t count, size_t *slots, int32_t facet, size_t *frequencies,
+                     const sg_constraint *ranges, size_t count, size_t *slots, int32_t facet, size_t *frequencies, size_t *groups,
                      const uint8_t *search, const size_t *offsets, size_t indexed);
 size_t sg_model_find(const sg_model *model, const char *key, bool visible);
 bool sg_model_identities(const sg_model *model, const uint8_t *bytes, const sg_span *keys, size_t count, uint64_t *ids);

@@ -38,11 +38,7 @@ package struct Rendering: Codable, Hashable, Sendable {
             guard photo.isRaw, let record = photo.edits.masks, let book = record.book, let set = try? MaskSet(record),
                   withExtendedLifetime((book, set), { sg_brush_changes_edges(book.handle, set.handle) }) else { return false }
             if photo.edits.rawColour.amount > 0 { return true }
-            guard let repairs = photo.edits.repairs else { return false }
-            return (try? repairs.withSpots { spots in
-                var item = sg_repair()
-                return (0..<repairs.count).contains { sg_spots_item(spots, $0, &item) && item.opacity > 0 }
-            }) == true
+            return photo.edits.repairs?.active == true
         },
         // 8, in 0.11.0. The project knows the camera even offline, but cannot tell which photos have bright blues.
         { photo, _ in
@@ -107,7 +103,7 @@ extension Photo {
         var rest = self
         (rest.edits.turns, rest.edits.crop, rest.edits.exposure) = (0, .original, max(0, edits.exposure))
         if edits.framing?.angle == 0 { rest.edits.framing = nil }
-        return rest.hasDeliveryEdits
+        return rest.hasEdits
     }
 
     /// Transform, Distortion and the crop no longer show what they did in this photo's version.

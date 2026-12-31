@@ -321,10 +321,10 @@ private enum Action: CaseIterable {
                     lib.stopMonitoring()
                 }
                 try scan()
-                guard lib.unavailableCount == missing.count else { throw Failure("Offline copies") }
+                guard lib.unavailableCount.files == missing.count else { throw Failure("Offline copies") }
                 try fm.moveItem(at: offline, to: drive)
                 try scan()
-                guard lib.unavailableCount == 0 else { throw Failure("Drive did not return") }
+                guard lib.unavailableCount.files == 0 else { throw Failure("Drive did not return") }
             case .reopen:
                 try verify()
                 undo.removeAllActions()

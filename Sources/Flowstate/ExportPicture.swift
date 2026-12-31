@@ -6,6 +6,7 @@ struct ExportPicture: View {
     @Environment(\.workspaceAppearance) private var appearance
     let lib: Library
     let photos: [Photo]
+    let selection: ImportedPhotos.Listing
     @Binding var current: Photo.ID?
     let options: ExportOptions
     var paired = [Photo.ID: Photo]()
@@ -21,6 +22,10 @@ struct ExportPicture: View {
             return nil
         }
         return outcomes[photo.id] ?? (finished ? .cancelled : .waiting)
+    }
+
+    private func output(_ source: String, _ name: String) -> some View {
+        Text(source + " → " + name).lineLimit(1).truncationMode(.middle).help(source + " → " + name)
     }
 
     private struct Request: Equatable {
@@ -40,8 +45,8 @@ struct ExportPicture: View {
                                   space: options.format == .tiff ? options.space : .sRGB, edge: options.longEdge)
             VStack(spacing: 0) {
                 HStack {
-                    Text(photoCountLabel(photos.count)).fontWeight(.medium)
-                    if photos.contains(where: { lib.hidden(behind: $0.id) > 0 }) {
+                    Text(PhotoCount(files: photos.count, pairs: selection.jpeg.count).label).fontWeight(.medium)
+                    if photos.contains(where: { !lib.hidden(behind: $0.id).isEmpty }) {
                         Text("Top photo only for closed stacks").captionInk()
                     }
                     Text(photo.name).lineLimit(1).truncationMode(.middle).captionInk()
@@ -66,8 +71,18 @@ struct ExportPicture: View {
                     } catch { if !Task.isCancelled { problem = error.localizedDescription } }
                 }
                 HStack {
-                    if let name = names[photo.id], name != photo.name {
-                        Text(name).lineLimit(1).truncationMode(.middle)
+                    if let name = names[photo.id], options.format.includesJPEG, let partner = selection.partner(of: photo), let other = names[partner] {
+                        // Different capture details keep both edits. Otherwise one JPEG comes
+                        // from the camera JPEG, or from the RAW if only it has edits.
+                        if name == other {
+                            let bothEdited = photo.hasEdits && photos.first { $0.id == partner }?.hasEdits == true
+                            output(bothEdited ? "JPEG (RAW edits skipped)" : source.isRaw ? "RAW" : "JPEG", name)
+                        } else {
+                            output("RAW", photo.isRaw ? name : other)
+                            output("JPEG", photo.isRaw ? other : name)
+                        }
+                    } else if let name = names[photo.id] {
+                        Text(name).lineLimit(1).truncationMode(.middle).help(name)
                     }
                     if original { Text("Original RAW · Copies keep the original pixels") }
                     else if let image {

@@ -150,7 +150,9 @@ struct MaskStrip: View {
         .menuStyle(.button).menuIndicator(.hidden)
         .buttonStyle(MaskKeyStyle(on: session.newBrush || session.pending.map { $0.part == nil } == true)).fixedSize()
         .help("New mask")
-        .accessibilityRepresentation { Menu("New mask") { MaskShapes(session: session, combine: nil) } }
+        .accessibilityRepresentation {
+            Menu { MaskShapes(session: session, combine: nil) } label: { Text("New mask").accessibilityIdentifier("maskMenuTitle") }
+        }
     }
 
     private func menu(_ item: MaskItem, _ index: Int) -> some View {
@@ -159,7 +161,9 @@ struct MaskStrip: View {
         }
             .menuStyle(.button).menuIndicator(.hidden).buttonStyle(MaskKeyStyle()).fixedSize()
             .help("More for \(item.name)")
-            .accessibilityRepresentation { Menu("More for \(item.name)") { actions(item, index) } }
+            .accessibilityRepresentation {
+                Menu { actions(item, index) } label: { Text("More for \(item.name)").accessibilityIdentifier("maskMenuTitle") }
+            }
     }
 
     @ViewBuilder private func actions(_ item: MaskItem, _ index: Int) -> some View {

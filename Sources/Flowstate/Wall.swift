@@ -345,7 +345,7 @@ struct ProjectWords: Equatable {
         opened = current ? "Current" : record.opened.map { Self.opened($0, now) } ?? ""
         var counts = ""
         if let summary = record.summary, summary.photos > 0 {
-            short = summary.photos == 1 ? "1 photo" : "\(summary.photos.formatted()) photos"
+            short = PhotoCount(files: summary.photos, pairs: 0).short
             counts = short! + (summary.picks > 0 ? ", \(summary.picks.formatted()) picked" : "")
             let drives = summary.drives.filter { !mounted.contains($0) }
             last = Self.taken(summary.first, summary.last)
