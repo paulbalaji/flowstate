@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="After five attempts at X-Trans reconstruction we measured the blue shift before it ran.">
+  <meta name="description" content="After five attempts at X-Trans reconstruction we measured the blue shift before the reconstruction ran.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-31T06:52:00Z">
   <meta property="article:modified_time" content="2026-12-31T14:13:00Z">
@@ -11,15 +11,15 @@
   <meta property="article:tag" content="0.13.0">
   <meta property="og:url" content="https://flowstate.rocks/blog/it-was-the-lens/">
   <meta property="og:title" content="The blue fringe was already in the Fujifilm RAW · flowstate">
-  <meta property="og:description" content="After five attempts at X-Trans reconstruction we measured the blue shift before it ran.">
+  <meta property="og:description" content="After five attempts at X-Trans reconstruction we measured the blue shift before the reconstruction ran.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/it-was-the-lens/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="The blue fringe was already in the Fujifilm RAW, Colour. After five attempts at X-Trans reconstruction we measured the blue shift before it ran. White strokes with one colour plane shifted to the side">
+  <meta property="og:image:alt" content="The blue fringe was already in the Fujifilm RAW, Colour. After five attempts at X-Trans reconstruction we measured the blue shift before the reconstruction ran. White strokes with one colour plane shifted to the side">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="After five attempts at X-Trans reconstruction we measured the blue shift before it ran.">
+  <meta name="twitter:description" content="After five attempts at X-Trans reconstruction we measured the blue shift before the reconstruction ran.">
   <meta name="theme-color" content="#0e0e0e">
   <title>The blue fringe was already in the Fujifilm RAW · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/it-was-the-lens/">
@@ -57,7 +57,7 @@
       <article class="story">
       <div class="topic">
         <h1>The blue fringe was already in the Fujifilm RAW</h1>
-        <p class="line">After five attempts at X-Trans reconstruction we measured the blue shift before it ran.</p>
+        <p class="line">After five attempts at X-Trans reconstruction we measured the blue shift before the reconstruction ran.</p>
       </div>
       <!-- story -->
 <p>We spent a day changing our colour reconstruction before we tried measuring the shift in blue without running it. On a sign in a Fujifilm X-T3 RAW, the blue samples were already 1.81 px to one side of the green ones.</p>
@@ -74,13 +74,13 @@
 <p>And each time we tried something we had a number to show it worked. Look at the last row. Even the change we threw out improved the score on the pictures we’d made for the test.</p>
 <figure class="table words">
   <table>
-    <thead><tr><th>Attempt</th><th>What changed</th><th>Its number</th></tr></thead>
+    <thead><tr><th>What changed</th><th>What it scored</th></tr></thead>
     <tbody>
-      <tr><th>1</th><td>Three reconstructions compared, one kept</td><td>Colour error on 40 crops 1.37, against 1.88 and 2.17</td></tr>
-      <tr><th>2</th><td>False colour limited in fine detail</td><td>Fine colour variation on one crop 3.565 to 1.806</td></tr>
-      <tr><th>3</th><td>Two more passes over the green estimate</td><td>The same, down to 1.084</td></tr>
-      <tr><th>4</th><td>Green follows the direction of an edge</td><td>Error on known pictures put through the pattern 2.390 to 1.978</td></tr>
-      <tr><th>5</th><td>Two published methods and a mix of them, none kept</td><td>The mix 1.978 to 1.909, each alone 2.066 and 2.385</td></tr>
+      <tr><th>1. Three reconstructions compared, one kept</th><td>Colour error on 40 crops 1.37, against 1.88 and 2.17</td></tr>
+      <tr><th>2. False colour limited in fine detail</th><td>Fine colour variation on one crop 3.565 to 1.806</td></tr>
+      <tr><th>3. Two more passes over the green estimate</th><td>The same, down to 1.084</td></tr>
+      <tr><th>4. Green follows the direction of an edge</th><td>Error on known pictures put through the pattern 2.390 to 1.978</td></tr>
+      <tr><th>5. Two published methods and a mix of them, none kept</th><td>The mix 1.978 to 1.909, each alone 2.066 and 2.385</td></tr>
     </tbody>
   </table>
   <figcaption>All on 29 December. Colour error is mean ΔE00. Attempts 1 to 4 are in the repository, the fifth was thrown away: the mix put more colour noise behind the letters.</figcaption>
@@ -106,10 +106,10 @@
     <fieldset aria-label="Before the colours are worked out"><p class="lens-name">Red and blue pixels</p><p class="lens-pick"><label><input type="radio" name="lens-early" value="0" checked>As recorded</label><label><input type="radio" name="lens-early" value="1">Moved back first</label></p></fieldset>
   </div>
   <div class="lens-pics">
-    <div><p class="lens-label">As recorded, blue moved 2.43 px. Measured on this picture: blue lies 2.49 px to the side of green, red −2.05 px.</p><img src="/blog/it-was-the-lens/planes-recorded.png" width="576" height="360" alt="Drawn white strokes with an orange rim on the left and a blue rim on the right"></div>
-    <div class="lens-second"><p>Moved back first. Measured on this picture: blue lies 0.07 px to the side of green, red 0.08 px.</p><img src="/blog/it-was-the-lens/planes-aligned.png" width="576" height="360" alt="The same strokes in white"></div>
+    <div><p class="lens-label">As recorded, blue moved 2.43 px. Measured on this picture, to about 0.1 px: blue lies 2.49 px to the side of green, red −2.05 px.</p><img src="/blog/it-was-the-lens/planes-recorded.png" width="576" height="360" alt="Drawn white strokes with an orange rim on the left and a blue rim on the right"></div>
+    <div class="lens-second"><p>Moved back first. Measured on this picture, to about 0.1 px: blue lies 0.07 px to the side of green, red 0.08 px.</p><img src="/blog/it-was-the-lens/planes-aligned.png" width="576" height="360" alt="The same strokes in white"></div>
   </div>
-  <p class="lens-say" data-longest="Measured on this picture: blue lies 2.49 px to the side of green, red −2.05 px." hidden></p>
+  <p class="lens-say" data-longest="Measured on this picture, to about 0.1 px: blue lies 2.49 px to the side of green, red −2.05 px." hidden></p>
   <figcaption>Drawn strokes, not a photo, seen through a six by six filter pattern and shown with each colour smoothed over its own pixels: no reconstruction. Red is moved the other way in the proportion we measured. “Moved back first” runs the alignment from our code on the red and blue pixels. The page measures its own picture, and at a shift of zero that ruler still reads about 0.1 px.</figcaption>
   <script>
   {
@@ -171,7 +171,7 @@
     const run = (blue, early) => { const shift = lens(blue), raw = mosaic(shift), p = planes(early ? align(raw, shift) : raw)
       const r = offset(p[0], p[1]), b = offset(p[2], p[1])
       return { p, red: r[0], blue: b[0], want: shift[1][0],
-        say: `Measured on this picture: blue lies ${fixed(b[0])} px to the side of green, red ${fixed(r[0])} px.` } }
+        say: `Measured on this picture, to about 0.1 px: blue lies ${fixed(b[0])} px to the side of green, red ${fixed(r[0])} px.` } }
     const level = v => Math.round(255 * Math.pow(Math.max(0, Math.min(1, v)), 1 / 2.2))
     const figure = document.getElementById('lens')
     figure.querySelector('.lens-second').remove()

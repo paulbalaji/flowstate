@@ -63,12 +63,12 @@
   <p>We managed to fit nine photos into the first project tile in the drawing. We used the same flowers more than once. An early build of flowstate got it down to six photos and still managed to show the flowers twice.</p>
   <p>We used to give you a list of recent projects by name. To show you the shoots as well we drew three layouts, one project at a time, wide strips and a wall of tiles. We shipped the wall in 0.7.0. Compare the drawing with the early build below, particularly Night Sky. Three photos have become one.</p>
   <figure>
-    <img src="/blog/a-project-is-a-picture-not-a-name/drawing.jpg" width="1344" height="840" alt="A drawn project screen with eight tiles. The first is a mosaic of nine photos in which the same flowers and the same sunset appear several times. Night Sky has three photos, two of them almost the same">
-    <figcaption>The drawing. Count the flowers in the first tile. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain. Mirrored, cropped or turned black and white. Projects and numbers are made up</cite></figcaption>
+    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/drawing-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/drawing.jpg" width="1344" height="840" alt="A drawn project screen with eight tiles. The first is a mosaic of nine photos in which the same flowers and the same sunset appear several times. Night Sky has three photos, two of them almost the same"></picture>
+    <figcaption>The drawing. Count the flowers in the first tile. Projects and numbers are made up. A narrow screen shows the first tile and Night Sky, and <a href="/blog/a-project-is-a-picture-not-a-name/drawing.jpg">the whole drawing</a> is one tap away. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain. Mirrored, cropped or turned black and white</cite></figcaption>
   </figure>
   <figure>
-    <img src="/blog/a-project-is-a-picture-not-a-name/app.jpg" width="1344" height="840" alt="The same screen drawn by the app. The first tile has six larger photos, Night Sky is one photo, one mosaic has a cell of bare brown rock, and the last tile says No photos yet" data-card="6% 20% 1.7">
-    <figcaption>The app, with made-up projects of the same names. Six photos in the first tile, one where the drawing had three, a cell of bare rock in the second tile, and it still shows the flowers twice. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain</cite></figcaption>
+    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/app-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/app.jpg" width="1344" height="840" alt="The same screen drawn by the app. The first tile has six larger photos, Night Sky is one photo, one mosaic has a cell of bare brown rock, and the last tile says No photos yet" data-card="6% 20% 1.7"></picture>
+    <figcaption>The app, with made-up projects of the same names. Six photos in the first tile, one in Night Sky where the drawing had three, a cell of bare rock in the second tile, and it still shows the flowers twice. Default catalogue, the third tile, is what older installations had. A new one starts without it. A narrow screen shows two of the tiles, <a href="/blog/a-project-is-a-picture-not-a-name/app.jpg">the whole screen</a> has all eight. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain</cite></figcaption>
   </figure>
 
   <h2 id="which-nine-photos-would-you-pick">Which nine photos would you pick?</h2>
@@ -128,16 +128,22 @@
       #mosaic :is(th, td) { padding: .5rem .75rem .5rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); font-weight: 400 }
       #mosaic thead th { border-top: 0; color: var(--bright); font-weight: 600 }
       #mosaic [hidden] { display: none }
+      @media (min-width: 85rem) {
+        #mosaic .mosaic-pair { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter); align-items: start }
+        #mosaic dl { grid-template-columns: minmax(0, 6rem) minmax(0, 1fr); margin-top: calc(var(--step) + (1cap - 1lh) / 2); padding-top: 0; border-top: 0 }
+      }
     </style>
     <div hidden>
       <label>Different photos to choose from: <span data-out="count"></span><input type="range" name="count" min="1" max="9" step="1" value="9"></label>
       <label>Upright ones among them: <span data-out="tall"></span><input type="range" name="tall" min="0" max="9" step="1" value="0"></label>
+      <div class="mosaic-pair">
       <svg viewBox="0 0 338 334" role="img" aria-label="The arrangement the app’s rule picks for these photos"></svg>
       <dl role="status">
         <dt>Shown</dt><dd data-out="shown"></dd>
         <dt>Arranged</dt><dd data-out="lines"></dd>
         <dt>Cropped</dt><dd data-out="crop"></dd>
       </dl>
+      </div>
     </div>
     <table>
       <thead><tr><th>Photos</th><th>Shown</th><th>Arranged</th><th>Cropped</th></tr></thead>

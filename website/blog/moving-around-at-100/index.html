@@ -108,9 +108,9 @@
 </span><span class="l" style="--in:8"><span class="in">        </span>.height = h,
 </span><span class="l" style="--in:4"><span class="in">    </span>};
 </span><span class="l">}</span></code></pre>
-<figcaption><code class="option">-|</code> is Zig's saturating subtraction: at the left or top edge the result stops at zero, and the <code>@min</code> does the same on the other side.</figcaption>
+<figcaption><code class="option">-|</code> is Zig’s saturating subtraction: at the left or top edge the result stops at zero, and the <code>@min</code> does the same on the other side.</figcaption>
 </figure>
-<p>For a 1,920 × 1,280 view on the Q3's 9,520 × 6,336 it returns 4,760 × 3,168, half the width and half the height, centred on the view: 1,420 pixels to spare on the left and right and 944 above and below. Near an edge the area slides back into the photo instead of shrinking.</p>
+<p>For a 1,920 × 1,280 view on the Q3’s 9,520 × 6,336 it returns 4,760 × 3,168, half the width and half the height, centred on the view: 1,420 pixels to spare on the left and right and 944 above and below. Near an edge the area slides back into the photo instead of shrinking.</p>
 <figure class="own" id="ring">
 <style>
 #ring svg { display: block; width: 100%; height: auto }
@@ -159,9 +159,9 @@
 <p>A quarter is a trade. From the starting point a third move to the right falls off the kept area and pays the full price once, after which the area is centred again.</p>
 
 <h2 id="why-we-reverted-it">Why we reverted it</h2>
-<p>The first version did all of the above. We timed it off screen on an M5 Pro with 48 GiB. On the Q3 at ISO 100 a second move took 17.30 ms instead of 635.74, on the 32.7 MP Sony α7 IV at ISO 100 it took 15.10 instead of 351.44. Processor time for that Q3 move fell from 3.4 s to 0.02 s. The worst peak increase was 183 MB and made the very first move at worst 2.5% slower.</p>
+<p>The first version did all of the above. We timed it off screen on an M5 Pro with 48 GB. On the Q3 at ISO 100 a second move took 17.30 ms instead of 635.74, on the 32.7 MP Sony α7 IV at ISO 100 it took 15.10 instead of 351.44. Processor time for that Q3 move fell from 3.4 s to 0.02 s. The worst peak increase was 183 MB and made the very first move at worst 2.5% slower.</p>
 <p>We also time slider drags and allow at most a 5% rise in the 95th percentile. On the Q3 at ISO 12,500, Sharpening went from 8.25 to 9.24 ms, up 12% across both run orders. That ruled this version out.</p>
-<p>Two variants went the same way. Keeping the whole developed photo instead of a quarter added 725 MB. Cutting the quarter out on one thread instead of several slowed the Sony's first move by 3.65%.</p>
+<p>Two variants went the same way. Keeping the whole developed photo instead of a quarter added 725 MB. Cutting the quarter out on one thread instead of several slowed the Sony’s first move by 3.65%.</p>
 
 <h2 id="was-sharpening-rebuilding-the-cache">Was Sharpening rebuilding the cache?</h2>
 <p>Every step changes the edits, so the pixels we’ve kept are out of date. We expected to see repeated fills during the drag. There weren’t any in the Sharpening log.</p>
@@ -184,14 +184,14 @@
 <tr><th>α7 IV ISO 12,800, move right after Sharpening</th><td>394.58</td><td>387.67</td></tr>
 </tbody>
 </table>
-<figcaption>The second version against the build before it. M5 Pro with 48 GiB, drawn off screen at 1,920 × 1,280 and timed until Metal had finished, without putting it in a window. Medians of five alternating pairs, ten at ISO 100. Pairs disturbed by other work were run again.</figcaption>
+<figcaption>The second version against the build before it. M5 Pro with 48 GB, drawn off screen at 1,920 × 1,280 and timed until Metal had finished, without putting it in a window. Medians of five alternating pairs, ten at ISO 100. Pairs disturbed by other work were run again.</figcaption>
 </figure>
 <p>We traced the ISO 12,500 Q3 file to <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a> and the ISO 12,800 Sony file to <a href="https://www.dkamera.de/testbericht/sony-alpha-7-iv/beispielaufnahmen.html">dkamera.de</a>. We can’t link the two ISO 100 files or confirm the macOS version for these runs.</p>
 <p>The bottom two rows show what we gave up. Move straight after an edit and we’re back to developing the whole photo. All 15 slider cases passed, with a worst increase of 0.82 ms at the 95th percentile. The first move was at worst 2.66% slower. Across seven cameras the pixels matched in 132 sections and 33 exported TIFFs.</p>
 
 <h2 id="when-would-we-keep-the-whole-photo">When would we keep the whole photo?</h2>
-<p>The largest peak increase was 182 MB on the test Mac. With 8 GB nothing is kept and a move costs what it always did. We simulated that limit on the 48 GB Mac and didn't run a real one. From 16 GB the quarter is kept, for photos up to 65 megapixels, which caps it at 195 MB.</p>
-<p>By the release, one more case had come back in. With 24 GB or more, when developing needed every pixel anyway, flowstate keeps that whole picture instead of cutting a quarter out of it, up to 780 MB. That's the variant we'd rejected for its 725 MB, now only where the memory is there, and it's what lets moves work across the whole photo and with a Brush or Subject mask. It's all dropped when macOS reports memory pressure.</p>
+<p>The largest peak increase was 182 MB on the test Mac. With 8 GB nothing is kept and a move costs what it always did. We simulated that limit on the 48 GB Mac and didn’t run a real one. From 16 GB the quarter is kept, for photos up to 65 megapixels, which caps it at 195 MB.</p>
+<p>By the release, one more case had come back in. With 24 GB or more, when developing needed every pixel anyway, flowstate keeps that whole picture instead of cutting a quarter out of it, up to 780 MB. That’s the variant we’d rejected for its 725 MB, now only where the memory is there, and it’s what lets moves work across the whole photo and with a Brush or Subject mask. It’s all dropped when macOS reports memory pressure.</p>
 <p>Those measurements were off screen. In one separate pair in a real window, from the request to presentation for a 640 px move on the Q3, 0.7.0 took 611.5 ms and a build on the way to 0.8.0 took 41.1 ms. We haven’t broken down the extra time it takes to get the picture on screen.</p>
       <!-- /story -->
       </article>

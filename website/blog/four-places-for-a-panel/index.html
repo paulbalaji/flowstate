@@ -46,10 +46,10 @@
         <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-30T22:00:00Z">30 December 2026</time>, after <a href="/blog/0-12-0/">0.12.0</a></span></p>
         <nav aria-label="On this page">
           <ol>
-            <li><a href="#what-else-did-we-cover">What else did we cover?</a></li>
+            <li><a href="#what-did-each-layout-cover">What did each layout cover?</a></li>
             <li><a href="#what-happens-when-you-add-a-seventh-mask">What happens when you add a seventh mask?</a></li>
             <li><a href="#where-did-we-save-a-click">Where did we save a click?</a></li>
-            <li><a href="#where-did-we-add-one">Where did we add one?</a></li>
+            <li><a href="#where-did-we-add-a-click">Where did we add a click?</a></li>
             <li><a href="#what-if-you-know-the-mask-by-name">What if you know the mask by name?</a></li>
           </ol>
         </nav>
@@ -63,12 +63,12 @@
   <p>With six masks in a small window our floating list left 74% of the photo clear. Move the list above the sliders and you get the whole photo back. By the second mask you’re already pushing Exposure to the bottom of the window.</p>
   <p>In 0.12.0 we turned the list sideways. Two masks or twenty, the row takes 44 points and leaves 100% of the photo clear. You can’t read all the names at once and it now takes an extra click to switch off another visible mask.</p>
 
-  <h2 id="what-else-did-we-cover">What else did we cover?</h2>
+  <h2 id="what-did-each-layout-cover">What did each layout cover?</h2>
   <figure class="toggle">
-    <div><p>List above sliders</p><img src="/blog/four-places-for-a-panel/two-list.jpg" width="1040" height="662" alt="Develop with two gradient masks. A list of the masks above the sliders pushes Exposure to the bottom of the window"></div>
+    <div><p>List</p><img src="/blog/four-places-for-a-panel/two-list.jpg" width="1040" height="662" alt="Develop with two gradient masks. A list of the masks above the sliders pushes Exposure to the bottom of the window"></div>
     <div><p>Floating title</p><img src="/blog/four-places-for-a-panel/two-title.jpg" width="1040" height="662" alt="The same window with a small floating title and a plus above the photo"></div>
     <div><p>Floating list</p><img src="/blog/four-places-for-a-panel/two-floating.jpg" width="1040" height="662" alt="The same window with a floating list over the top right of the photo"></div>
-    <div><p>Row above sliders</p><img src="/blog/four-places-for-a-panel/two-row.jpg" width="1040" height="662" alt="The same window with a row of two thumbnails above the sliders and nothing over the photo"></div>
+    <div><p>Row</p><img src="/blog/four-places-for-a-panel/two-row.jpg" width="1040" height="662" alt="The same window with a row of two thumbnails above the sliders and nothing over the photo"></div>
     <figcaption>The same photo and the same two gradients in four prototypes: the list above the sliders, a floating title that opens the list, the floating list of 0.11, and the row. <cite>Photos: National Park Service, including Jacob W. Frank and Sophia Britto, public domain</cite></figcaption>
   </figure>
   <p>We put all four layouts in one build. In each we opened Masks, drew a gradient down over the sky, lowered Exposure and drew a second gradient up from the ground. How much of the photo could you still see? We took its rectangle at Fit and subtracted the part inside the box around the mask controls.</p>
@@ -105,7 +105,7 @@
   </figure>
   <p>We stop at six thumbnails across. To show the seventh we move the row along by one. That’s what <code>start</code> works out. Pick any of the masks you can see and the others stay put. The row only moves when the selection would fall off the end.</p>
   <p>Scroll down to the last slider and you can still see the masks. The row sits outside the inspector’s scroll view.</p>
-  <p>Six thumbnails and the + fitted in all 24 layouts we checked across four appearances, from 820 to 1,900 points wide. Exposure was visible without scrolling in all 16 windows 700 points high. With twenty masks we found it at y = 358 points, with a brush at 389.</p>
+  <p>Six thumbnails and the + fitted in all 24 layouts we checked across four appearances, from 820 to 1,900 points wide. Exposure was visible without scrolling in all 16 windows 700 points high. With twenty masks we found Exposure at y = 358 points, and at 389 with a brush.</p>
   <figure class="compare">
     <div><p>Floating list</p><img src="/blog/four-places-for-a-panel/list.jpg" width="1344" height="854" alt="Develop with six masks in a floating list that covers the top right quarter of the photo, including most of the sky"></div>
     <div><p>Row</p><img src="/blog/four-places-for-a-panel/row.jpg" width="1344" height="854" alt="The same photo with six small thumbnails in a row above the sliders and nothing on the photo but the masks’ pins" data-card="100% 30% 2"></div>
@@ -136,17 +136,17 @@
       <thead><tr><th>Task</th><th>Floating list</th><th>Row</th></tr></thead>
       <tbody>
         <tr><th>Open Masks, draw a gradient, lower Exposure, draw a second gradient</th><td>7</td><td>6</td></tr>
-        <tr><th>See a mask’s name and the area it covers</th><td>1</td><td>0, point at it</td></tr>
+        <tr><th>See a mask’s name and the area it covers</th><td>1</td><td>0</td></tr>
         <tr><th>Switch the current mask off</th><td>1</td><td>1</td></tr>
         <tr><th>Switch another visible mask off</th><td>1</td><td>2</td></tr>
       </tbody>
     </table>
-    <figcaption>Four of nineteen tasks we counted. Only three changed, the first, second and fourth here. The rest came out the same, among them a first brush or radial gradient at 3 and rename, duplicate and delete at 2.</figcaption>
+    <figcaption>Four of nineteen tasks we counted. Only three changed, the first, second and fourth here. In the row you point at a mask to see its name, which we counted as 0. The rest came out the same, among them a first brush or radial gradient at 3 and rename, duplicate and delete at 2.</figcaption>
   </figure>
   <p>Why make you choose Linear Gradient before you’ve drawn anything? Open Masks on a photo at Fit with no masks and you can draw the first gradient straight on the photo. Zoom in and that first drag still pans, so you save nothing there.</p>
   <p>Our prototype saved the same click with a second button next to +. That gave you two buttons for making a mask, one just for gradients. We took it out and kept the menu on +.</p>
 
-  <h2 id="where-did-we-add-one">Where did we add one?</h2>
+  <h2 id="where-did-we-add-a-click">Where did we add a click?</h2>
   <p>In the list you could click the eye beside any mask to switch it off. Our first attempt at the row had no visible way to do that. Where would you put an eye on a thumbnail 28 points high?</p>
   <figure class="code" data-file="Sources/Flowstate/MaskStrip.swift" data-lines="135-142" data-commit="b4b3a54558e35800eb3a211ceb3d09e3ebf9506c">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b4b3a54558e35800eb3a211ceb3d09e3ebf9506c/Sources/Flowstate/MaskStrip.swift#L135-L142">Sources/Flowstate/MaskStrip.swift</a> <span>Lines 135 to 142</span></p><!-- /drawn -->

@@ -60,13 +60,13 @@
         <p class="line">The right tile of a Canon C-RAW needed 224 values per row. We read 223 and lost our place.</p>
       </div>
       <!-- story -->
-<p>Add accepted all four Canon EOS 90D C-RAWs we tried. Develop warned they might be damaged. We’d worked out the row width on the right half of the photo and come up one short in two bands. We read 223 detail values where we needed 224.</p>
+<p>The Add command accepted all four Canon EOS 90D C-RAWs we tried. Develop warned they might be damaged. We’d worked out the row width on the right half of the photo and come up one short in two bands. We read 223 detail values where we needed 224.</p>
 <p>The files were <a href="https://github.com/lclevy/canon_cr3#c-raw-lossy">C-RAWs</a>, Canon’s lossy RAW format in a CR3 container. The sensor records one colour per site in a repeating 2 × 2 pattern of red, green, green and blue. That’s a Bayer mosaic. Our decoder reconstructs four planes, one for each position in the pattern, using a three-level wavelet transform.</p>
 <h2 id="where-the-odd-sample-goes">Where the odd sample goes</h2>
 <p>One level of the wavelet turns a row of n samples into two shorter rows. The low half is a smoothed copy at half the width, the high half is the detail that the smoothing lost. With an odd n the samples at even positions outnumber the odd ones by one, so the low half gets ⌈n/2⌉ values and the high half ⌊n/2⌋. Then the low half is split again, and once more. The same happens to the columns, which gives ten bands per plane: one small picture and three sets of detail at each of three sizes.</p>
 <p>In these files the 7,128 × 4,732 mosaic spans two tiles side by side. Halve the width for the plane and halve it again for the tile and we’ve got 1,782 samples to rebuild per row.</p>
 <figure class="diagram">
-  <svg data-card height="236" role="img" aria-label="A row of 1,782 samples splits into 891 low and 891 high. The 891 low split into 446 low and 445 high. The 446 low split into 223 low and 223 high. Dividing 1,782 by 8 directly gives 222.">
+  <svg data-card height="210" role="img" aria-label="A row of 1,782 samples splits into 891 low and 891 high. The 891 low split into 446 low and 445 high. The 446 low split into 223 low and 223 high. Dividing 1,782 by 8 directly gives 222.">
     <text class="head" x="0" y="12">One row of the right tile</text>
     <rect class="box" x="0" y="22" width="100%" height="30"/>
     <text x="50%" y="42" text-anchor="middle">1,782 samples</text>
@@ -85,9 +85,8 @@
     <line class="wire" x1="25%" y1="52" x2="25%" y2="72"/><line class="wire" x1="12.647%" y1="102" x2="12.647%" y2="122"/><line class="wire" x1="6.471%" y1="152" x2="6.471%" y2="172"/>
     <text x="25.294%" y="184" dx="10">223 high, from 446 ÷ 2.</text>
     <text x="25.294%" y="202" dx="10">We took floor(1,782 ÷ 8) = 222.</text>
-    <text class="dim" x="0" y="228">Outlined: low. Grey: high. Red: misread.</text>
   </svg>
-  <figcaption>The three splits of a 1,782-sample row. 891 is odd, so the second split rounds up to 446, and 446 ÷ 2 gives 223. Dividing 1,782 by eight and rounding down gives 222.</figcaption>
+  <figcaption>The three splits of a 1,782-sample row. Outlined boxes are the low half, grey ones the high half, and the red one is the one we misread. 891 is odd, so the second split rounds up to 446, and 446 ÷ 2 gives 223. Dividing 1,782 by eight and rounding down gives 222.</figcaption>
 </figure>
 <h2 id="why-the-right-tile-stores-one-extra-column">Why the right tile stores one extra column</h2>
 <p>To undo one level we interleave the low and high values. The integer 5/3 filter reconstructs an even sample by subtracting a quarter of the sum of the two adjacent high values, rounded with the <code>+ 2</code> below. An odd sample gets its high value plus the average of the two adjacent even samples, rounded down.</p>
@@ -122,7 +121,9 @@
 </span><span class="l">};</span></code></pre>
 <figcaption>Before. <code>n</code> rounds up, which is right for a low band. The marked line rounds the high band down from the full width.</figcaption>
 </figure>
-<p>For the low band we round up at every split. We can do that in one go, so <code>n</code> works. For the high band we round up to get the parent width, then halve it and round down. That gives ⌊⌈width ÷ (scale/2)⌉ ÷ 2⌋, or <code>(width + scale / 2 - 1) / scale</code> in integer arithmetic. We’d written exactly that two lines up for a picture in one piece. For the right tile we’d just used <code>width / scale</code> and added the neighbour.</p>
+<p>For the low band we round up at every split. We can do that in one go, so <code>n</code> works. For the high band we round up to get the parent width, then halve it and round down.</p>
+<p class="formula">⌊⌈width ÷ (scale ÷ 2)⌉ ÷ 2⌋</p>
+<p>In integer arithmetic that’s <code>(width + scale / 2 - 1) / scale</code>. We’d written exactly that two lines up for a picture in one piece. For the right tile we’d just used <code>width / scale</code> and added the neighbour.</p>
 <figure class="code" data-file="Zig/r6_craw.zig" data-lines="145-151" data-commit="4ec69d1809b481b12d9e13b5e10691df2b3b0378">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4ec69d1809b481b12d9e13b5e10691df2b3b0378/Zig/r6_craw.zig#L145-L151">Zig/r6_craw.zig</a> <span>Lines 145 to 151</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">const</span> n = <b>(width + scale - <span class="n">1</span>)</b> / scale;
@@ -139,6 +140,7 @@
   #halve label { display: block; color: var(--bright); font-weight: 600 }
   #halve input { width: 9rem; margin-top: var(--half) }
   #halve .halve-set { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: var(--half) }
+  @media (max-width: 40rem) { #halve .halve-set { display: grid; grid-template-columns: 1fr 1fr } }
   #halve table { width: 100%; margin-top: var(--step); border-collapse: collapse; font-variant-numeric: tabular-nums }
   #halve th, #halve td { padding: .5rem .5rem .5rem 0; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top }
   #halve th:first-child, #halve td:first-child { text-align: left }
@@ -198,7 +200,7 @@
   </script>
 </figure>
 <h2 id="why-22-other-files-passed">Why 22 other files passed</h2>
-<p>The two expressions differ at the third split when the width leaves 5, 6 or 7 after dividing by 8, and at the second when it leaves 3 after dividing by 4. The first split can't go wrong, because nothing has been rounded before it. We had 26 C-RAWs with two tiles to test with.</p>
+<p>The two expressions differ at the third split when the width leaves 5, 6 or 7 after dividing by 8, and at the second when it leaves 3 after dividing by 4. The first split can’t go wrong, because nothing has been rounded before it. We had 26 C-RAWs with two tiles to test with.</p>
 <figure class="table">
   <table>
     <thead><tr><th>Mosaic width</th><th>Files</th><th>Tile row</th><th>Left over ÷ 8</th></tr></thead>
@@ -222,7 +224,7 @@
 <p>We added a test for every width from 8 to 24 at all three levels. A high band gets half its parent rounded down plus one, a low band half rounded up. That covers every remainder without opening a file.</p>
 <p>We could still have misunderstood the format. So we unpacked the files with an independent open source decoder, LibRaw 0.22.1 via the rawpy 0.27.1 binary, and compared the mosaics value by value before processing colour. Our four C-RAWs came from the <a href="https://rawdb.dnglab.org/sets/Canon/EOS%2090D">EOS 90D set on RawDB</a> (CC0), at ISO 800 to 12,800.</p>
 <p class="formula">4 × 7,128 × 4,732 = 134,918,784 values, 0 different</p>
-<p>We counted the 64 columns around the seam separately, since a wrong neighbour would show there first: 0 as well. All 22 other two-tile files also matched LibRaw. Those samples came from <a href="https://rawdb.dnglab.org/">RawDB</a>, <a href="https://discuss.pixls.us/">PIXLS.US</a> and <a href="https://www.dkamera.de/">dkamera</a>.</p>
+<p>We counted the 64 columns around the seam separately, since a wrong neighbour would show there first: 0 as well. All 22 other two-tile files also matched LibRaw. Those samples came from <a href="https://rawdb.dnglab.org/">RawDB</a>, <a href="https://discuss.pixls.us/">discuss.pixls.us</a> and <a href="https://www.dkamera.de/">dkamera.de</a>.</p>
 <p>C-RAW is lossy. We’ve checked we reconstruct the same values as LibRaw. We haven’t compared with Canon’s software. None of the 26 files leaves a remainder of 3 when we divide the tile row width by 4, so only the test covers that case at the second split. All our EOS M6 Mark II and 250D samples were lossless RAW. Their C-RAWs remain unchecked.</p>
       <!-- /story -->
       </article>

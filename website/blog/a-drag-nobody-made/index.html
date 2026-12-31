@@ -82,19 +82,28 @@
 
 <h2 id="where-the-time-went">Where the time went</h2>
 <figure class="diagram">
-<svg data-card height="132" role="img" aria-label="Two time lines from Return to the file. Before: the redraw of Grid until 246 milliseconds, an empty wait until 446, then the export until 592. After: the export runs from 53 to 223 milliseconds while Grid redraws beside it.">
-<text class="head" x="0" y="12" dx="10">Before</text>
-<rect class="fill" x="9.618%" y="20" width="30.676%" height="16"/>
-<rect class="box" x="40.294%" y="20" width="30.353%" height="16"/>
-<rect class="box on" x="70.647%" y="20" width="22.147%" height="16"/>
-<text x="24.941%" y="50" text-anchor="middle">Grid redraws</text>
-<text x="55.471%" y="50" text-anchor="middle">199 ms, nothing</text>
-<text x="81.735%" y="50" text-anchor="middle">export</text>
-<text class="head" x="0" y="78" dx="10">After</text>
-<rect class="box on" x="11%" y="86" width="25.794%" height="16"/>
-<rect class="fill" x="14.941%" y="104" width="16.529%" height="16"/>
-<text x="36.794%" y="98" dx="8.8">export, file after 223 ms</text>
-<text x="36.794%" y="116" dx="8.8">Grid redraws</text>
+<svg data-card height="212" role="img" aria-label="Two time lines from Return to the file. Before: the redraw of Grid until 246 milliseconds, an empty wait until 446, then the export until 592. After: the export runs from 53 to 223 milliseconds while Grid redraws beside it.">
+<text class="head" x="0" y="14">Before</text>
+<text x="0" y="37">Grid redraws</text>
+<rect class="fill" x="38.840%" y="24" width="22.220%" height="16"/>
+<text x="0" y="61">Nothing, 199 ms</text>
+<rect class="box" x="61.060%" y="48" width="22.000%" height="16"/>
+<text x="0" y="85">Export</text>
+<rect class="box on" x="83.060%" y="72" width="16.060%" height="16"/>
+<text class="head" x="0" y="118">After</text>
+<text x="0" y="141">Export</text>
+<rect class="box on" x="39.830%" y="128" width="18.700%" height="16"/>
+<text x="0" y="165">Grid redraws</text>
+<rect class="fill" x="42.690%" y="152" width="11.990%" height="16"/>
+<line class="wire" x1="34%" y1="180" x2="100%" y2="180"/>
+<line class="wire" x1="34.000%" y1="180" x2="34.000%" y2="186"/>
+<text class="dim" x="34.000%" y="204" text-anchor="start">0</text>
+<line class="wire" x1="56.000%" y1="180" x2="56.000%" y2="186"/>
+<text class="dim" x="56.000%" y="204" text-anchor="middle">200</text>
+<line class="wire" x1="78.000%" y1="180" x2="78.000%" y2="186"/>
+<text class="dim" x="78.000%" y="204" text-anchor="middle">400</text>
+<line class="wire" x1="100.000%" y1="180" x2="100.000%" y2="186"/>
+<text class="dim" x="100.000%" y="204" text-anchor="end">600 ms</text>
 </svg>
 <figcaption>Ricoh GR III, from Return to the file in the folder, one run of each build. Marks from the trace: 44, 246, 446 and 592 ms before, 53, 79, 188 and 223 ms after. The redraw in the lower row ends where its Fit was reduced. The trace has no later mark for it.</figcaption>
 </figure>
@@ -164,7 +173,7 @@
 </table>
 <figcaption>Shorter is better. From Return to the file in the folder, seen by the main loop after layout. One pair of runs per row, not a median. An earlier pair gave 575 to 198 ms and 699 to 351 ms. We ran off screen with the app’s memory limit set to that of an 8 GB Mac.</figcaption>
 </figure>
-<p>With one pair per case we’d put more weight on seeing the timer twice, at 199.5 and 199.3 ms, than on the exact saving from starting the export earlier.</p>
+<p>We saw the timer twice, at 199.5 and 199.3 ms, and we’d rely on that. The exact saving from starting the export earlier comes from one pair of runs per case, so we’d rely on it less.</p>
 <p>Peak memory rose from 961 to 1,035 MB on the GR III (8%) and from 1,010 to 1,161 MB on the Q3 (15%) going back to Grid. We think the export and redraw now hold their pixels at the same time.</p>
 <p>Leave the results open and the peak on the GR III went from 961 to 1,410 MB, up 46.7%. That was one run on one photo. We haven’t worked out why keeping the results open cost that much more.</p>
 <p>The GR III file is from <a href="https://discuss.pixls.us/t/51870">discuss.pixls.us</a> and the Q3 file from <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">fotopolis.pl</a>. A slow drive was simulated, not used, and we didn’t compare with Lightroom.</p>

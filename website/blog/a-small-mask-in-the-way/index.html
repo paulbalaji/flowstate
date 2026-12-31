@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone.">
+  <meta name="description" content="A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone.">
   <meta property="og:type" content="article">
   <meta property="article:published_time" content="2026-12-30T16:34:00Z">
   <meta property="article:modified_time" content="2026-12-31T13:35:00Z">
@@ -11,15 +11,15 @@
   <meta property="article:tag" content="0.11.2">
   <meta property="og:url" content="https://flowstate.rocks/blog/a-small-mask-in-the-way/">
   <meta property="og:title" content="A small mask stood in the way of every large photo · flowstate">
-  <meta property="og:description" content="A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone.">
+  <meta property="og:description" content="A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone.">
   <meta property="og:site_name" content="flowstate">
   <meta property="og:image" content="https://flowstate.rocks/blog/a-small-mask-in-the-way/preview.jpg">
   <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="A small mask stood in the way of every large photo, Speed. A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone. Large photos in a row, stopped by one small red mask on the ground in front of them">
+  <meta property="og:image:alt" content="A small mask stood in the way of every large photo, Speed. A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone. Large photos in a row, stopped by one small red mask on the ground in front of them">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:description" content="A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone.">
+  <meta name="twitter:description" content="A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone.">
   <meta name="theme-color" content="#0e0e0e">
   <title>A small mask stood in the way of every large photo · flowstate</title>
   <link rel="canonical" href="https://flowstate.rocks/blog/a-small-mask-in-the-way/">
@@ -57,7 +57,7 @@
       <article class="story">
       <div class="topic">
         <h1>A small mask stood in the way of every large photo</h1>
-        <p class="line">A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone.</p>
+        <p class="line">A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone.</p>
       </div>
       <!-- story -->
 <p>We could export a 60 megapixel photo on its own. Leave Masks open with a brightness limit set and the same export sat in the queue until we closed the panel. We could reproduce that wait with just 24 MB held by a mask and no worker busy.</p>
@@ -100,22 +100,6 @@
 <p>That also meant waiting for the mask to give back its memory. A job can finish by itself. The mask was waiting for us to close the panel.</p>
 <p class="formula">2,500 MB − 400 MB − 24 MB = 2,076 MB = 32,437,500 pixels × 64 bytes</p>
 <p>Up to and including that size an export fits beside the plane if the process footprint stays below 424 MB. Above it, it needs to be alone and can’t be.</p>
-<figure class="diagram">
-  <svg data-card height="136" role="img" aria-label="A bar for the 2,500 MB limit. 400 MB of headroom, a sliver of 24 MB kept by the mask, and a request of 2,112 MB that ends 36 MB past the limit.">
-    <text class="head" x="0" y="12">33 megapixels on the 8 GB limit</text>
-    <rect class="fill" x="0" y="34" width="14.706%" height="34"/>
-    <rect class="tip on" x="15.147%" y="34" width="3" height="34" transform="translate(-1.5)"/>
-    <rect class="box" x="15.735%" y="34.5" width="77.353%" height="33"/>
-    <line class="wire on" x1="91.912%" y1="24" x2="91.912%" y2="78"/>
-    <text x="0" y="56" dx="4">400</text>
-    <text x="54.412%" y="56" text-anchor="middle">Export, 2,112 MB</text>
-    <text x="91.765%" y="92" text-anchor="end">Limit, 2,500 MB</text>
-    <text x="14.706%" y="92">Mask, 24 MB</text>
-    <text class="dim" x="0" y="112">36 MB over the limit with the mask.</text>
-    <text class="dim" x="0" y="130">12 MB over without it, and then it starts alone.</text>
-  </svg>
-  <figcaption>To scale. The red sliver after the headroom is the mask’s plane.</figcaption>
-</figure>
 <figure class="own" id="budget">
   <style>
   #budget [hidden] { display: none !important }
@@ -269,7 +253,7 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>A kept plane, a request larger than the limit, nothing running. It has to start.</figcaption>
 </figure>
-<p>We also ran it once through the app itself, offscreen, on the 8 GB limit: three copies of the same 60 megapixel JPEG exported with Masks open and a brightness limit set. 0.11.1 wrote none of the three until Masks was closed with <strong>Edit</strong>. 0.11.2 wrote all three, and they matched the files from 0.11.1 with Masks closed byte for byte.</p>
+<p>We also ran it once through the app itself, off screen, on the 8 GB limit: three copies of the same 60 megapixel JPEG exported with Masks open and a brightness limit set. 0.11.1 wrote none of the three until Masks was closed with <strong>Edit</strong>. 0.11.2 wrote all three, and they matched the files from 0.11.1 with Masks closed byte for byte.</p>
 <h2 id="whats-open">What’s open</h2>
 <ul>
   <li>A real 8 GB Mac. Every number here comes from a 48 GB Mac with the smaller limit set. The queue behaves the same, the rest of the machine doesn’t.</li>
