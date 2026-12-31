@@ -444,8 +444,8 @@ private struct Thumbnail: View {
     private static let settleDelay = Duration.milliseconds(600)
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
     @ViewState private var draft: (request: Request, preview: Imaging.Preview)?
-    /// A revision covers the whole library. Retry a failed read only if this file changed.
-    @ViewState private var failure: (request: Request, reason: String, revision: Int, stamp: FileStamp?)?
+    /// Retry once on the next check for a transient error. Further attempts need a changed file.
+    @ViewState private var failure: (request: Request, reason: String, revision: Int, stamp: FileStamp?, retried: Bool)?
     @ViewState private var loading: Request?
 
     private struct Work: Equatable {
@@ -525,10 +525,11 @@ private struct Thumbnail: View {
             }
         }
         .task(id: task, priority: .medium) {
-            guard broken == nil, outdated || rendered?.request != request else { return }
-            if let failed {
-                guard returned, let stamp = try? await photo.askStamp(), stamp != failed.stamp, !Task.isCancelled else { return }
-            }
+            guard broken == nil, failed == nil || returned, outdated || rendered?.request != request else { return }
+            // Bytes can arrive between a failed read and its error handler.
+            let stamp = ready == nil ? try? await photo.askStamp() : nil
+            guard !Task.isCancelled else { return }
+            if let failed, failed.retried, stamp == nil || stamp == failed.stamp { return }
             loading = nil
             #if TIMING
             let requested = CACurrentMediaTime()
@@ -567,9 +568,8 @@ private struct Thumbnail: View {
                     }
                 }
             } catch {
-                let stamp = issue == nil ? try? await photo.askStamp() : nil
                 if !Task.isCancelled {
-                    failure = (request, error.localizedDescription, originalRevision, stamp)
+                    failure = (request, error.localizedDescription, originalRevision, stamp, failed != nil)
                     trial?.failed(photo.id, error.localizedDescription)
                 }
             }
