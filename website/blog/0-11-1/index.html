@@ -50,23 +50,24 @@
       </div>
     </section>
 
-    <section class="beside" aria-labelledby="light-title">
+    <section class="prose" aria-labelledby="light-title">
+      <h2 id="light-title">The light behind the panels</h2>
       <div>
-        <h2 id="light-title">The light behind the panels</h2>
         <p>Shell and Glow used an Apple library to blur the light from your photo. If macOS couldn’t prepare the graphics program in time, the library shut down the whole app.</p>
         <p>Our own code now blurs the light on the processor. The light looks the same. If the preview fails to load, the panels try again without waiting for you to switch photos.</p>
       </div>
-      <figure>
-        <a href="/photos/glow-zoom.avif" aria-label="Glow, full size">
-          <picture class="part" style="--zoom: 1.6">
-            <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/glow-zoom-tall.avif">
-            <source type="image/avif" srcset="/photos/glow-zoom-1320.avif 1320w, /photos/glow-zoom.avif 2640w" sizes="(min-width: 40rem) 70rem, 152vw">
-            <img src="/photos/glow-zoom.jpg" data-card="0% 0% 1.35" width="2640" height="1624" fetchpriority="high" alt="In Glow, blue from the sky and orange from the cliffs tint the panels beside the photo">
-          </picture>
-        </a>
-        <figcaption>Glow, with light from the photo on the panels beside it.</figcaption>
-      </figure>
     </section>
+
+    <figure>
+      <a href="/photos/glow-zoom.avif" aria-label="Glow, full size">
+        <picture class="part" style="--zoom: 1.6">
+          <source type="image/avif" media="(max-width: 40rem)" srcset="/photos/glow-zoom-tall.avif">
+          <source type="image/avif" srcset="/photos/glow-zoom-1320.avif 1320w, /photos/glow-zoom.avif 2640w" sizes="(min-width: 40rem) 70rem, 152vw">
+          <img src="/photos/glow-zoom.jpg" data-card="0% 0% 1.35" width="2640" height="1624" fetchpriority="high" alt="In Glow, blue from the sky and orange from the cliffs tint the panels beside the photo">
+        </picture>
+      </a>
+      <figcaption>Glow, with light from the photo on the panels beside it.</figcaption>
+    </figure>
 
     <section class="prose" id="update" aria-labelledby="update-title">
       <h2 id="update-title">Should you update?</h2>
