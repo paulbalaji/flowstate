@@ -59,7 +59,7 @@ Opening a file doesn’t mean we’ve checked every setting on that camera. Colo
 - **Canon CR2 and CR3.** More full-size RAW and C-RAW photos open, including stills from the R5, R5 C, R5 Mark II, R6 and R6 Mark II, and some reduced mRAW and sRAW CR2s. For Dual Pixel RAW, flowstate uses the main image. For a RAW burst, extract a single photo on the camera first. Check wide-angle framing and dark corners. [How Canon corrections work](docs/raw-formats.md).
 - **Fujifilm X-Trans RAF.** Check fine lines and high ISO shadows at 100%. Bayer RAF files don’t open. [RAF formats and limits](docs/raf.md).
 
-On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This step skips X-Trans, linear and reduced files. When you open an older project, flowstate saves one **before v9** backup. **After update** includes RAWs that could have changed, even when the original is offline.
+On Bayer RAWs, look for fewer coloured specks in fine patterns at 100%. This step skips X-Trans, linear and reduced files. When you open an older project, flowstate saves one **before v10** backup. **After update** includes RAWs that could have changed, even when the original is offline.
 
 ### Other RAW notes
 
@@ -312,7 +312,7 @@ If the move takes a moment, flowstate shows a message while it makes the backup.
 
 If the earlier file is read-only, flowstate leaves it in place. Work in **Photos.flowstate** from then on. If the move stops partway through, open flowstate again to finish it.
 
-Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v9 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
+Before updating an older project, flowstate saves a dated backup beside it, such as **Shoot before v10 …**. To go back to the version you used before, open a copy of that backup. It won’t include later edits. If a project needs a newer version, update flowstate to open it.
 
 0.13.0, 0.14.0 and 0.15.0 all use rendering version 9. 0.16.0 uses version 10, because clipped highlights get their colour back. Your saved adjustments stay the same. From 0.12.0, **After update** lists every RAW except RAF, including offline photos. Some won’t look different. The project can’t always tell which files have a Bayer pattern without opening the originals. Each virtual copy counts separately. [Changes in earlier versions](https://flowstate.rocks/blog/0-11-0/#different)
 
