@@ -479,7 +479,8 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   .releases > li { grid-template-rows: auto 1fr }
 }
 @media (max-width: 40rem) {
-  .app .bar { gap: 1.125rem }
+  .app .bar { flex-wrap: wrap; gap: 0 1.125rem }
+  .more { flex-wrap: wrap; row-gap: .5rem }
   /* The footer has this link too. */
   .hub { display: none }
   .slide img { aspect-ratio: 4 / 5; max-height: 62svh; object-position: 50% 50% }
