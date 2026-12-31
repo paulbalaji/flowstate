@@ -284,11 +284,16 @@ package final class EngineFrame: @unchecked Sendable {
 
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
     func image(_ edits: Edits, edge: Int, geometryOnly: Bool, prepared: MaskSet? = nil) throws -> CGImage {
+        let (pixels, w, h) = try codes(edits, edge: edge, geometryOnly: geometryOnly, prepared: prepared)
+        return try Imaging.wrapCameraRGB16(pixels, width: w, height: h, proPhoto: true)
+    }
+
+    func codes(_ edits: Edits, edge: Int, geometryOnly: Bool, prepared: MaskSet? = nil) throws -> (Data, Int, Int) {
         let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
         var settings = settings(edits)
         return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, raw: true, prepared: prepared) { develop in
             settings.develop = develop
-            return try Imaging.engineImage(width, height, develop) { output, w, h in
+            return try Imaging.engineCodes(width, height, develop) { output, w, h in
                 let status = sg_raw_profile(handle, Int32(profile), output.baseAddress, w, h, &settings)
                 if status == 4 { throw Failure("Could not read this camera’s colour information.") }
                 return status
@@ -948,6 +953,12 @@ extension Imaging {
     static func engineImage(_ width: Int, _ height: Int, _ develop: UnsafePointer<sg_develop_settings>,
                             alpha: Bool = false,
                             _ draw: (UnsafeMutableBufferPointer<UInt16>, Int, Int) throws -> Int32) throws -> CGImage {
+        let (pixels, w, h) = try engineCodes(width, height, develop, draw)
+        return try wrapCameraRGB16(pixels, width: w, height: h, proPhoto: true, alpha: alpha)
+    }
+
+    static func engineCodes(_ width: Int, _ height: Int, _ develop: UnsafePointer<sg_develop_settings>,
+                            _ draw: (UnsafeMutableBufferPointer<UInt16>, Int, Int) throws -> Int32) throws -> (Data, Int, Int) {
         var w = 0, h = 0
         guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
         // A full-size RGB16 output can leave hundreds of MB in the
@@ -957,7 +968,7 @@ extension Imaging {
         let status = try pixels.withUnsafeMutableBytes { try draw($0.bindMemory(to: UInt16.self), w, h) }
         if status == 9 { throw CancellationError() }
         guard status == 0 else { throw Failure("Could not apply these settings (\(status)).") }
-        return try wrapCameraRGB16(pixels, width: w, height: h, proPhoto: true, alpha: alpha)
+        return (pixels, w, h)
     }
 
     // Large pictures stop between steps. A preview takes milliseconds, and the
