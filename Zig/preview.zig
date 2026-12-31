@@ -943,7 +943,7 @@ const Colour = extern struct {
     sensor: [3]i32 = @splat(0),
 };
 
-const Source = extern struct {
+pub const Source = extern struct {
     frame: ?*const raw.Prepared = null,
     matrix: ?*const gamut.Matrix = null,
 };
@@ -1363,7 +1363,7 @@ pub const Preview = struct {
         if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, seconds, target)) return error.Metal;
     }
 
-    fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque, reuse: ?*Region) !void {
+    pub fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque, reuse: ?*Region) !void {
         if (!(@abs(options.exposure_ev) <= 5)) return error.InvalidAmount;
         var s = if (options.develop) |settings| settings.* else d.Settings{};
         if (options.monochrome) s.black_and_white = true;

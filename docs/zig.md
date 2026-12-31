@@ -149,6 +149,7 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as in the [build instruction
 | `Scripts/check-response.sh` | On an idle Mac: 50 ms limit for Replace, Paste on 200 RAWs and Stop |
 | `Scripts/zig.sh timing -- raw RAW1 RAW2` | On an idle Mac: input to displayed frame in the front window. `browse`, `edit` and `panels` take at least four photos |
 | `Scripts/zig.sh bench` | Kernel speed |
+| `FLOWSTATE_STALE=5000 Scripts/zig.sh test` | Before a release: many more random edits in the check for stale pixels below. `Scripts/zig.sh test-core -Dtest-filter="random edits"` runs the engine’s part alone |
 | `.build/AppChecks sequences 1000 1` | Before a release: 1000 generated runs of edits, crops, masks, stacks, Undo and refused writes, starting with seed 1. CI runs seeds 1 to 13, 40 and 60071 |
 | `.build/AppChecks orders 300 1` | Before a release: the same for Add, Copy, Export, previews and changes of project in every order. CI does 10. `REPLAY=file` repeats the steps that either prints |
 | `Scripts/real_files.py` | Before a release: one real photo per camera against [the last release](../Scripts/real_files.json) |
@@ -163,6 +164,26 @@ The window restoration check shares one identifier across its three starts so it
 - Pixels sampled off screen don't prove that a control is visible. Look at the window after changing one.
 - `real_files.py` prints `WORSE` if an export is further from Develop and `CHANGED` for a different colour, brightness or white balance. If you meant it, run it again with `--save` and the version, and commit the numbers with the reason.
 - On the iPhone control at (0.8, 0.8), the eyedropper rounds to tint 10 on a fresh frame and 11 after the saved 13-bit reduction. Either complete reading must match within the usual tolerances.
+
+#### Stale pixels
+
+The canvas keeps what an edit doesn't change: colour, masks, grain, filtered rows, maps and pans. A result kept too long shows the last edit's pixels. [stale.zig](../Zig/stale.zig) and [StaleChecks.swift](../Sources/Checks/StaleChecks.swift) make random edits and compare the kept picture after each one with a picture that has kept nothing.
+
+| Compared after every step | With | Allowed difference |
+|---|---|---|
+| Fit, and the patch after a brush stroke | A new preview | None |
+| A 100% section | The same section after it forgets every result | None |
+| | A new section | None at the same place in the photo, else 1 of 65,535 |
+| Pans and the maps for a drag | The whole photo, developed in one piece | None |
+| The same maps drawn on the graphics chip, and export strips | The same photo, developed on the processor | 128 of 65,535, half a step of 8 bits. The most seen was 93 |
+| The app at Fit and 100%, with three photos in turn | An app that has just started | None, or two steps of 255 during a drag at 100% |
+
+Running sums restart every eight pixels from the corner of a section or strip. In another section the same pixel adds up in another order, so the last digit can differ.
+
+- The quick form uses the same seeds every time. The long one prints how often each comparison ran and how far apart it came.
+- A failure prints the seed and the shortest list of edits that still shows it.
+- A new field in `develop.Settings` or `masks.Edits` takes part by itself. Give it limits in `range` if −100 to 100 doesn't suit it. A field of a new type doesn't compile until `vary` knows how an edit changes it. Add a new input outside those, such as another field in `raw.Settings`, to `State` and `Edits.apply`.
+- To let the canvas keep something new, make the check fail once by taking out the guard that drops it.
 
 ### CI
 

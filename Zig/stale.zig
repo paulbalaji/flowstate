@@ -1,0 +1,658 @@
+//! Stale pixels. A preview keeps work from one edit to the next, and can miss something that an edit has changed.
+//! After every random edit the preview that has been open all along is compared with one that has seen no other.
+//! A failure prints the seed and the shortest list of edits that still shows it.
+//! FLOWSTATE_STALE=5000 makes that many edits in each part, on other seeds. Every release needs it.
+const std = @import("std");
+const d = @import("develop.zig");
+const raw = @import("raw_develop.zig");
+const region = @import("region.zig");
+const preview = @import("preview.zig");
+const masks = @import("masks.zig");
+const brush = @import("brush.zig");
+const glow = @import("glow.zig");
+const geometry = @import("geometry.zig");
+const profiles = @import("camera_profiles.zig");
+const Point = @import("curve.zig").Point;
+const allocator = std.heap.page_allocator;
+const Pixel = [4]u16;
+const Preview = preview.Preview;
+
+// Everything an edit can change, as plain values, so that a step can be repeated without the ones before it.
+const State = struct {
+    s: d.Settings = .{},
+    knots: [4]f32 = @splat(0.5),
+    ev: f64 = 0,
+    white: ?[2]f64 = null,
+    masks: [3]?Mask = @splat(null),
+    strokes: u8 = 0,
+    view: [2]usize = .{ 40, 30 },
+    // The maps for the next drag are prepared while nothing moves.
+    idle: bool = false,
+};
+
+const Mask = struct {
+    at: [2]f32,
+    size: [2]f32,
+    linear: bool = false,
+    painted: bool = false,
+    // A second area, taken away from the first.
+    cut: ?[2]f32 = null,
+    invert: bool = false,
+    amount: f32 = 100,
+    edits: masks.Edits = .{},
+};
+
+const settings = @typeInfo(d.Settings).@"struct".field_names;
+const local = @typeInfo(masks.Edits).@"struct".field_names;
+
+fn named(comptime name: []const u8, comptime list: anytype) bool {
+    inline for (list) |other| if (std.mem.eql(u8, name, other)) return true;
+    return false;
+}
+
+fn between(rng: std.Random, low: f32, high: f32) f32 {
+    return low + (high - low) * rng.float(f32);
+}
+
+fn range(comptime name: []const u8) [2]f32 {
+    if (named(name, .{"radius"})) return .{ 0.5, 3 };
+    if (named(name, .{"scale"})) return .{ 80, 150 };
+    if (named(name, .{"crop_ratio"})) return .{ 0.8, 1.6 };
+    if (named(name, .{ "centre_x", "centre_y" })) return .{ 0.4, 0.6 };
+    if (named(name, .{ "rotation", "straighten" })) return .{ -6, 6 };
+    if (named(name, .{ "vertical", "horizontal", "aspect", "offset_x", "offset_y" })) return .{ -15, 15 };
+    if (named(name, .{
+        "sharpen", "detail", "masking",   "luminance", "luma_detail", "luma_contrast",       "chroma",        "chroma_detail", "smoothness",
+        "grain",   "size",   "roughness", "midpoint",  "feather",     "vignette_highlights", "lens_midpoint", "blending",
+    })) return .{ 0, 100 };
+    return .{ -100, 100 };
+}
+
+// A new setting takes part by itself. One of a new kind does not compile until it says here how an edit changes it.
+fn vary(rng: std.Random, s: *d.Settings, comptime name: []const u8) void {
+    const value = &@field(s, name);
+    value.* = @field(d.Settings{}, name);
+    if (rng.uintLessThan(u8, 3) == 0) return;
+    const low, const high = comptime range(name);
+    switch (@TypeOf(value.*)) {
+        bool => value.* = true,
+        f32, f64 => value.* = between(rng, low, high),
+        [4]f32, [8]f32 => value[rng.uintLessThan(usize, value.len)] = between(rng, low, high),
+        [3]f32 => value.* = .{ 20, between(rng, 40, 60), 80 },
+        [4]d.Control, [8]d.Control => value[rng.uintLessThan(usize, value.len)] = .{ .hue = between(rng, 0, 100), .saturation = between(rng, 0, 100), .luminance = between(rng, -60, 60) },
+        [4]d.Curve => value[rng.uintLessThan(usize, value.len)].count = 3,
+        // Crop and Upright.
+        [4]f64 => value.* = .{ between(rng, 0, 0.15), between(rng, 0, 0.15), between(rng, 0.85, 1), between(rng, 0.85, 1) },
+        [9]f64 => value.* = .{ 1, 0.03, 0, -0.02, 1, 0, 0.09, between(rng, 0, 0.14), 1 },
+        usize => value.* = 40 + rng.uintLessThan(usize, 60),
+        u32 => value.* = if (comptime named(name, .{"vignette_style"})) 1 + rng.uintLessThan(u32, 3) else rng.uintLessThan(u32, comptime if (named(name, .{"grain_type"}))
+            @import("grain.zig").texture_count
+        else if (named(name, .{"turns"}))
+            4
+        else if (named(name, .{"sensor_orientation"}))
+            9
+        else
+            @compileError("Which values can " ++ name ++ " have?")),
+        glow.List => for (value.entries[0 .. 1 + rng.uintLessThan(usize, 3)], 0..) |*entry, style| {
+            entry.* = .{ .style = @fromBackingInt(@as(u32, @intCast(style))), .amount = between(rng, 10, 90), .range = between(rng, 0, 100), .direction = 63 };
+            value.count += 1;
+        },
+        @TypeOf(s.calibration) => {
+            value.hue[rng.uintLessThan(usize, 3)] = between(rng, -90, 90);
+            value.shadow_tint = between(rng, -50, 50);
+        },
+        ?*masks.Set => value.* = null, // State.masks.
+        else => @compileError("How does an edit change " ++ name ++ "?"),
+    }
+    if (s.sensor_orientation != 0) s.straighten = 0;
+}
+
+fn varyMask(rng: std.Random, state: *State) void {
+    const slot = &state.masks[rng.uintLessThan(usize, state.masks.len)];
+    if (slot.*) |*mask| switch (rng.uintLessThan(u8, 8)) {
+        0, 1 => {
+            slot.* = null;
+            return;
+        },
+        2 => mask.at = .{ rng.float(f32), rng.float(f32) },
+        3 => mask.cut = if (mask.cut == null) .{ rng.float(f32), rng.float(f32) } else null,
+        4 => mask.invert = !mask.invert,
+        5 => mask.amount = @floatFromInt(rng.uintLessThan(u32, 3) * 60),
+        else => {},
+    } else slot.* = .{
+        .at = .{ rng.float(f32), rng.float(f32) },
+        .size = .{ between(rng, 0.1, 0.5), between(rng, 0.1, 0.5) },
+        .linear = rng.boolean(),
+        .painted = state.strokes != 0 and rng.boolean(),
+    };
+    const pick = rng.uintLessThan(usize, local.len);
+    inline for (local, 0..) |name, i| if (i == pick) {
+        const high: f32 = if (comptime named(name, .{"exposure"})) 2 else 90;
+        @field(slot.*.?.edits, name) = between(rng, if (comptime named(name, .{"sharpness"})) 0 else -high, high);
+    };
+}
+
+fn next(rng: std.Random, history: []const State) State {
+    var state = history[history.len - 1];
+    state.idle = false;
+    // A drag that can use the maps.
+    for (history[history.len -| 5..]) |old| if (old.idle and rng.boolean()) {
+        const drags = .{ "highlights", "shadows", "texture", "clarity", "dehaze", "luminance", "chroma", "sharpen", "lens_amount" };
+        const pick = rng.uintLessThan(usize, drags.len);
+        inline for (drags, 0..) |name, i| if (i == pick) vary(rng, &state.s, name);
+        return state;
+    };
+    const before = history[history.len - 1 - rng.uintLessThan(usize, @min(8, history.len))];
+    // One control as a rule. A preset or Sync moves several.
+    const count: usize = if (rng.uintLessThan(u8, 4) == 0) 2 else 1;
+    for (0..count) |_| switch (rng.uintLessThan(u8, 32)) {
+        0, 1 => state = before, // Undo.
+        2 => { // Paste some of another edit.
+            state.masks = before.masks;
+            state.ev = before.ev;
+            inline for (.{ "texture", "sharpen", "vibrance", "glow", "clarity", "curves" }) |name| @field(state.s, name) = @field(before.s, name);
+        },
+        3 => state = .{ .masks = state.masks, .strokes = state.strokes, .view = state.view },
+        4 => state.ev = if (rng.boolean()) 0 else between(rng, -2, 2),
+        5 => state.white = if (state.white == null) .{ between(rng, 3000, 9000), between(rng, -40, 40) } else null,
+        // Move a point of the curve. It stays at the same address.
+        6 => state.knots[rng.uintLessThan(usize, 4)] = between(rng, 0.3, 0.7),
+        7...11 => varyMask(rng, &state),
+        12, 13 => if (state.strokes < 6) {
+            state.strokes += 1;
+            if (state.masks[0]) |*mask| mask.painted = true;
+        },
+        14 => state.view = .{ rng.uintLessThan(usize, 110), rng.uintLessThan(usize, 110) },
+        15, 31 => state.idle = true,
+        // These share their scratch memory.
+        16...23 => {
+            const shared = .{ "texture", "texture", "sharpen", "clarity", "luminance", "chroma", "grain", "dehaze" };
+            const pick = rng.uintLessThan(usize, shared.len);
+            inline for (shared, 0..) |name, i| if (i == pick) vary(rng, &state.s, name);
+        },
+        else => {
+            const pick = rng.uintLessThan(usize, settings.len);
+            inline for (settings, 0..) |name, i| if (i == pick) vary(rng, &state.s, name);
+        },
+    };
+    return state;
+}
+
+// What the engine borrows for one render. As in the app, a selection keeps its revision until the masks change,
+// and curves come back at the same address with other points.
+const Edits = struct {
+    width: u32,
+    height: u32,
+    state: State = .{},
+    s: d.Settings = .{},
+    points: [4][3]Point = undefined,
+    list: [3]masks.Mask = undefined,
+    parts: [3][2]masks.Component = undefined,
+    set: ?masks.Set = null,
+    canvas: ?brush.Canvas = null,
+    painted: u8 = 0,
+    dirty: brush.Region = .{},
+
+    fn deinit(self: *Edits) void {
+        if (self.set) |*set| set.deinit();
+        if (self.canvas) |canvas| canvas.deinit();
+    }
+
+    // Only another stroke of the brush since the last picture.
+    fn strokeOnly(self: *const Edits, state: State) bool {
+        var same = state;
+        same.strokes -|= 1;
+        same.idle = self.state.idle;
+        return state.strokes != 0 and std.meta.eql(same, self.state);
+    }
+
+    fn apply(self: *Edits, state: State) !raw.Settings {
+        if (self.canvas == null or state.strokes < self.painted) {
+            if (self.canvas) |canvas| canvas.deinit();
+            self.canvas = try brush.Canvas.init(self.width, self.height, null);
+            self.canvas.?.dirty = &self.dirty;
+            self.painted = 0;
+        }
+        const canvas = &self.canvas.?;
+        const painting = self.painted != state.strokes or self.state.strokes != state.strokes;
+        while (self.painted < state.strokes) {
+            self.painted += 1;
+            const n: f32 = @floatFromInt(self.painted);
+            const points = [_]brush.Point{ .{ .x = 0.13 * n, .y = 0.5 + 0.06 * n, .pressure = 1 }, .{ .x = 0.13 * n + 0.1, .y = 0.7 - 0.06 * n, .pressure = 0.6 } };
+            try canvas.paint(self.painted, .{ .radius = 0.07, .feather = 0.5, .flow = if (self.painted % 3 == 0) -0.7 else 0.8 }, &points, true);
+        }
+        if (painting) try canvas.submit();
+        if (self.set == null or painting or !std.meta.eql(state.masks, self.state.masks)) {
+            if (self.set) |*set| set.deinit();
+            var count: usize = 0;
+            for (state.masks) |entry| if (entry) |mask| {
+                const parts = &self.parts[count];
+                parts[0] = .{ .shape = if (mask.painted)
+                    .{ .brush = &@as([64]u8, @splat('0')) }
+                else if (mask.linear)
+                    .{ .linear = .{ .start = mask.at, .end = .{ mask.at[0] + mask.size[0], mask.at[1] + mask.size[1] } } }
+                else
+                    .{ .radial = .{ .centre = mask.at, .radii = mask.size, .angle = 26 } } };
+                if (mask.cut) |at| parts[1] = .{ .combine = .subtract, .shape = .{ .radial = .{ .centre = at, .radii = .{ 0.2, 0.3 } } } };
+                self.list[count] = .{ .components = parts[0..if (mask.cut == null) 1 else 2], .invert = mask.invert, .amount = mask.amount, .edits = mask.edits };
+                count += 1;
+            };
+            self.set = try masks.Set.init(self.list[0..count]);
+            const set = &self.set.?;
+            try set.brushes.put(set.owner.allocator(), @import("brush_stroke.zig").pending, canvas);
+        }
+        self.state = state;
+        self.s = state.s;
+        self.s.masks = if (self.set.?.masks.len == 0) null else &self.set.?;
+        for (&self.s.curves, &self.points, state.knots) |*curve, *points, y| {
+            points.* = .{ .{ .x = 0, .y = 0 }, .{ .x = 0.5, .y = y }, .{ .x = 1, .y = 1 } };
+            curve.points = points;
+        }
+        var options = raw.Settings{ .develop = &self.s, .exposure_ev = state.ev };
+        if (state.white) |white| {
+            options.custom_white = true;
+            options.temperature, options.tint = white;
+        }
+        return options;
+    }
+};
+
+const Fault = struct { what: []const u8, worst: u16 = 65535 };
+
+// How often each comparison ran and how far apart it came. The long run prints both.
+const Tally = struct { times: usize = 0, furthest: u16 = 0 };
+var tally: struct { fit: Tally = .{}, section: Tally = .{}, other_section: Tally = .{}, strips: Tally = .{}, pan: Tally = .{}, maps: Tally = .{}, live: Tally = .{} } = .{};
+
+fn compare(comptime name: []const u8, a: []const Pixel, b: []const Pixel, limit: u16) ?Fault {
+    @field(tally, name).times += 1;
+    if (std.mem.eql(u8, std.mem.sliceAsBytes(a), std.mem.sliceAsBytes(b))) return null;
+    var worst: u16 = 0;
+    for (a, b) |p, q| for (p, q) |x, y| {
+        worst = @max(worst, @max(x, y) - @min(x, y));
+    };
+    if (worst > limit) return .{ .what = name, .worst = worst };
+    @field(tally, name).furthest = @max(@field(tally, name).furthest, worst);
+    return null;
+}
+
+// Noise on slopes, with a clipped corner and an edge, so that a filter that reads the wrong rows always shows.
+fn light(rng: std.Random, x: f32, y: f32) [3]f32 {
+    if (x > 0.8 and y > 0.7) return @splat(1);
+    const edge: f32 = if (x + 0.3 * y > 0.6) 0.25 else 0;
+    return .{ 0.05 + edge + 0.35 * x * y + 0.1 * rng.float(f32), 0.04 + edge + 0.4 * x + 0.1 * rng.float(f32), 0.03 + edge + 0.4 * y + 0.1 * rng.float(f32) };
+}
+
+const camera = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 3200, .model = .{ .a7iv = .compressed }, .camera_profile = profiles.a7iv, .width = 0, .height = 0, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+
+// The reduced RAW or the finished picture on screen at Fit.
+const Fit = struct {
+    const arms = .{"fit"};
+    const w = 93;
+    const h = 65;
+    const walk = 250;
+    const quick = 1000;
+    edits: Edits = .{ .width = w, .height = h },
+    samples: []([3]f32),
+    curve: @import("raw_preview.zig").Curve = .{},
+    frame: raw.Prepared = camera,
+    is_raw: bool,
+    kept: *Preview,
+
+    fn init(self: *Fit, seed: u64) !void {
+        var prng = std.Random.DefaultPrng.init(seed);
+        self.* = .{ .samples = try allocator.alloc([3]f32, w * h), .is_raw = seed % 2 == 0, .kept = undefined };
+        for (self.samples, 0..) |*pixel, i| {
+            const rgb = light(prng.random(), @as(f32, @floatFromInt(i % w)) / w, @as(f32, @floatFromInt(i / w)) / h);
+            for (pixel, rgb, self.frame.neutral) |*v, x, grey| v.* = if (self.is_raw) @floatCast(@round(60000 * x * grey)) else x;
+            self.curve.add(pixel.*, .{ 120000, 140000, 180000, 40000, 50000, 60000 });
+        }
+        self.frame.colour.averages = self.samples;
+        self.frame.width = w;
+        self.frame.height = h;
+        self.frame.reduced = true;
+        self.frame.noise_curve = &self.curve;
+        self.kept = try self.open();
+    }
+
+    fn deinit(self: *Fit) void {
+        preview.sg_preview_release(self.kept);
+        self.edits.deinit();
+        allocator.free(self.samples);
+    }
+
+    fn open(self: *Fit) !*Preview {
+        var input: [*]f32 = undefined;
+        const source = preview.Source{ .frame = &self.frame };
+        const p = preview.sg_preview_prepare(w, h, 415, if (self.is_raw) &source else null, &input) orelse return error.Metal;
+        if (!self.is_raw) @memcpy(input[0 .. w * h * 3], std.mem.bytesAsSlice(f32, std.mem.sliceAsBytes(self.samples)));
+        return p;
+    }
+
+    fn check(self: *Fit, state: State) !?Fault {
+        const stroke = self.edits.strokeOnly(state) and self.kept.previous != null;
+        const options = try self.edits.apply(state);
+        const size = geometry.dimensions(w, h, self.edits.s) catch return error.Refused;
+        const n = size[0] * size[1];
+        var patch: brush.Region = .{};
+        var seconds: f64 = 0;
+        const drawn = self.kept.render(options, &seconds, null, if (stroke) &patch else null);
+        const fresh = try self.open();
+        defer preview.sg_preview_release(fresh);
+        fresh.render(options, &seconds, null, null) catch return if (drawn) |_| .{ .what = "only a fresh preview refuses these edits" } else |_| error.Refused;
+        drawn catch return .{ .what = "only the open preview refuses these edits" };
+        return compare("fit", self.kept.output[0..n], fresh.output[0..n], 0);
+    }
+};
+
+// One RAW at full size, on its side in the camera.
+const Original = struct {
+    const w = 223;
+    const h = 351;
+    const view = region.Size{ 64, 48 };
+    frame: raw.Prepared,
+
+    fn init(seed: u64) !Original {
+        var prng = std.Random.DefaultPrng.init(seed);
+        var frame = camera;
+        frame.width = w;
+        frame.height = h;
+        frame.rotation = .right;
+        const samples = try allocator.alloc([3]u16, w * h);
+        for (0..h) |y| for (0..w) |x| {
+            const rgb = light(prng.random(), @as(f32, @floatFromInt(x)) / w, @as(f32, @floatFromInt(y)) / h);
+            for (&samples[frame.sensorIndex(x, y)], rgb, frame.neutral) |*v, value, grey| v.* = @round(@as(f32, @floatCast(65535 * value * grey)));
+        };
+        frame.colour.storage = samples;
+        return .{ .frame = frame };
+    }
+
+    fn deinit(self: Original) void {
+        allocator.free(self.frame.colour.storage);
+    }
+
+    fn rect(state: State) region.Rect {
+        return .{ .x = state.view[0], .y = state.view[1], .width = view[0], .height = view[1] };
+    }
+};
+
+// The part on screen at 100% while a slider moves, straight from the RAW.
+const Detail = struct {
+    const arms = .{ "section", "other_section" };
+    const walk = 250;
+    const quick = 1000;
+    // A new section can hold less of the photo. Running sums restart every eight pixels
+    // from its corner, so the same pixel adds in another order. Measured, see docs/zig.md.
+    const phase: u16 = 1;
+    original: Original,
+    edits: Edits = .{ .width = Original.w, .height = Original.h },
+    small: *raw.Prepared,
+    view: region.Rect,
+    kept: [2]*Preview, // The second one keeps its place in the photo and forgets every result.
+    light: *Preview,
+
+    fn init(self: *Detail, seed: u64) !void {
+        self.* = .{ .original = try .init(seed), .small = undefined, .view = Original.rect(.{}), .kept = undefined, .light = undefined };
+        var small: ?*raw.Prepared = null;
+        if (raw.sg_raw_reference_reduce(&self.original.frame, 74, 117, &small) != 0) return error.Reduce;
+        self.small = small.?;
+        self.light = try self.whole();
+        for (&self.kept) |*p| p.* = try self.open();
+    }
+
+    fn deinit(self: *Detail) void {
+        for (self.kept) |p| preview.sg_preview_release(p);
+        preview.sg_preview_release(self.light);
+        raw.sg_raw_release(self.small);
+        self.edits.deinit();
+        self.original.deinit();
+    }
+
+    fn whole(self: *Detail) !*Preview {
+        var input: [*]f32 = undefined;
+        return preview.sg_preview_prepare(74, 117, Original.h, &.{ .frame = self.small }, &input) orelse error.Metal;
+    }
+
+    fn open(self: *Detail) !*Preview {
+        return preview.sg_preview_region(&self.original.frame, self.view) orelse error.Metal;
+    }
+
+    fn check(self: *Detail, full: State) !?Fault {
+        var state = full;
+        state.s.edge = 0;
+        // Most controls that need the whole photo leave the section to other code. Try them now and then.
+        if (!state.idle) {
+            inline for (.{ "highlights", "shadows", "clarity", "dehaze", "luminance", "chroma" }) |name| @field(state.s, name) = 0;
+            for (&state.masks) |*slot| if (slot.*) |*mask| {
+                inline for (.{ "highlights", "shadows", "clarity", "dehaze", "noise" }) |name| @field(mask.edits, name) = 0;
+            };
+        }
+        // A pan opens another section.
+        if (!std.meta.eql(self.view, Original.rect(state))) {
+            self.view = Original.rect(state);
+            for (&self.kept) |*p| {
+                preview.sg_preview_release(p.*);
+                p.* = try self.open();
+            }
+        }
+        const options = try self.edits.apply(state);
+        const n = self.view.width * self.view.height;
+        var seconds: f64 = 0;
+        const fresh = try self.open();
+        defer preview.sg_preview_release(fresh);
+        const glowing = state.s.glow.on();
+        const other = if (glowing) try self.whole() else self.light;
+        defer if (glowing) preview.sg_preview_release(other);
+        self.kept[1].previous = null;
+        self.kept[1].grain_key = null;
+        const pictures = [3]*Preview{ self.kept[0], self.kept[1], fresh };
+        var drawn: usize = 0;
+        for (pictures, 0..) |p, i| {
+            p.fit = if (i == 0) self.light else other;
+            defer p.fit = null;
+            p.render(options, &seconds, null, null) catch continue;
+            drawn += 1;
+        }
+        if (drawn == 0) return error.Refused;
+        if (drawn != pictures.len) return .{ .what = "only some previews of the section refuse these edits" };
+        if (compare("section", self.kept[0].output[0..n], self.kept[1].output[0..n], 0)) |fault| return fault;
+        return compare("other_section", self.kept[0].output[0..n], fresh.output[0..n], if (std.meta.eql(self.kept[0].source, fresh.source)) 0 else phase);
+    }
+};
+
+// Export in strips, pans of the finished picture and the maps for a drag, each against the photo developed as a whole.
+const Whole = struct {
+    const arms = .{ "strips", "pan", "maps", "live" };
+    const walk = 20;
+    const quick = 80;
+    // The processor develops the whole photo, the pans and the maps. The graphics chip draws the strips and
+    // a drag, and rounds differently. Half a step of 8 bits, measured in docs/zig.md.
+    const rounding: u16 = 128;
+    original: Original,
+    edits: Edits = .{ .width = Original.w, .height = Original.h },
+    full: []Pixel,
+    strips: []Pixel,
+    offset: usize,
+    mapped: bool,
+    guides: @TypeOf(region.sg_guides_prepare(undefined, undefined, undefined, undefined)) = null,
+    prepared: ?State = null,
+
+    fn init(self: *Whole, seed: u64) !void {
+        // A strip can go straight to its place only if that starts on a page.
+        self.* = .{ .original = try .init(seed), .full = undefined, .strips = undefined, .offset = seed % 2, .mapped = seed / 2 % 2 == 0 };
+        self.full = try allocator.alloc(Pixel, 2 * Original.w * Original.h);
+        self.strips = try allocator.alloc(Pixel, 2 * Original.w * Original.h);
+    }
+
+    fn deinit(self: *Whole) void {
+        if (self.guides) |guides| region.sg_guides_release(guides);
+        allocator.free(self.full);
+        allocator.free(self.strips);
+        self.edits.deinit();
+        self.original.deinit();
+    }
+
+    fn crop(self: *const Whole, r: region.Rect, width: usize, out: *[Original.view[0] * Original.view[1]]Pixel) void {
+        for (0..r.height) |y| @memcpy(out[y * r.width ..][0..r.width], self.full[(r.y + y) * width + r.x ..][0..r.width]);
+    }
+
+    fn check(self: *Whole, full: State) !?Fault {
+        var state = full;
+        state.s.edge = 0;
+        // No maps for a photo with masks.
+        if (self.mapped) state.masks = @splat(null);
+        const options = try self.edits.apply(state);
+        const s = &self.edits.s;
+        const frame = &self.original.frame;
+        const w = Original.w;
+        const h = Original.h;
+        const size = geometry.dimensions(w, h, s.*) catch return error.Refused;
+        const n = size[0] * size[1];
+        if (n > self.full.len - 1) return error.Refused;
+        if (region.sg_native_region(frame, &options, null, null, w, h, .{ .width = size[0], .height = size[1] }, self.full.ptr, null, null) != 0) return error.Refused;
+        const strips = self.strips[self.offset..][0..n];
+        const selection: c_int = @backingInt(if (s.black_and_white) @import("profile_choice.zig").Selection.monochrome else .colour);
+        if (raw.sg_raw_profile(frame, selection, strips.ptr, size[0], size[1], &options) != 0) return .{ .what = "the export refuses these edits" };
+        if (compare("strips", self.full[0..n], strips, rounding)) |fault| return fault;
+
+        const r = Original.rect(state);
+        if (r.x + r.width > size[0] or r.y + r.height > size[1]) return null;
+        var expected: [Original.view[0] * Original.view[1]]Pixel = undefined;
+        var actual = expected;
+        self.crop(r, size[0], &expected);
+        if (state.idle) {
+            if (self.guides) |guides| region.sg_guides_release(guides);
+            self.guides = region.sg_guides_prepare(frame, &options, r, true);
+            if (self.guides) |guides| _ = region.sg_guides_complete(guides, &options);
+            self.prepared = state;
+        }
+        // The app keeps the maps for one place in the photo, and asks before each use.
+        if (self.guides) |guides| if (std.meta.eql(self.prepared.?.view, state.view)) {
+            if (region.sg_guides_render(guides, &options, &actual)) {
+                if (compare("maps", &expected, &actual, 0)) |fault| return fault;
+            }
+            if (!s.glow.on()) if (guides.drawLive(options, null, null)) |picture| {
+                if (compare("live", &expected, picture[0..actual.len], rounding)) |fault| return fault;
+            } else |_| {};
+        };
+        var scene = region.Scene{ .whole = self.offset == 0 };
+        defer region.sg_scene_release(&scene);
+        const maps = if (self.prepared != null and std.meta.eql(self.prepared.?.s, state.s) and self.prepared.?.ev == state.ev and
+            std.meta.eql(self.prepared.?.white, state.white) and std.meta.eql(self.prepared.?.knots, state.knots) and self.edits.s.masks == null) self.guides else null;
+        for ([_]region.Rect{ r, .{ .x = size[0] - r.width, .y = r.y / 2, .width = r.width, .height = r.height }, r }) |part| {
+            if (region.sg_native_region(frame, &options, null, null, w, h, part, &actual, &scene, maps) != 0) return .{ .what = "a pan refuses these edits" };
+            self.crop(part, size[0], &expected);
+            if (compare("pan", &expected, &actual, 0)) |fault| return fault;
+        }
+        return null;
+    }
+};
+
+// The first fault, and how many steps it took.
+fn replay(comptime Part: type, seed: u64, states: []const State, refused: *usize) !?struct { fault: Fault, steps: usize } {
+    const part = try allocator.create(Part);
+    defer allocator.destroy(part);
+    try part.init(seed);
+    defer part.deinit();
+    for (states, 1..) |state, steps| {
+        const fault = part.check(state) catch |err| {
+            if (err != error.Refused) return err;
+            refused.* += 1;
+            continue;
+        };
+        if (fault) |found| return .{ .fault = found, .steps = steps };
+    }
+    return null;
+}
+
+// Leave out every step, then every setting, that the fault does not need.
+fn shorten(comptime Part: type, seed: u64, states: *std.ArrayList(State)) !void {
+    var refused: usize = 0;
+    var chunk = states.items.len / 2;
+    while (chunk > 0) : (chunk /= 2) {
+        var start: usize = 0;
+        while (start + chunk < states.items.len) {
+            var fewer = try states.clone(allocator);
+            fewer.replaceRangeAssumeCapacity(start, chunk, &.{});
+            if (try replay(Part, seed, fewer.items, &refused)) |found| {
+                fewer.shrinkRetainingCapacity(found.steps);
+                states.deinit(allocator);
+                states.* = fewer;
+            } else {
+                fewer.deinit(allocator);
+                start += chunk;
+            }
+        }
+    }
+    inline for (settings) |name| try without(Part, seed, states, "s", name);
+    inline for (@typeInfo(State).@"struct".field_names) |name| if (comptime !named(name, .{ "s", "view" })) try without(Part, seed, states, "", name);
+}
+
+fn without(comptime Part: type, seed: u64, states: *std.ArrayList(State), comptime group: []const u8, comptime name: []const u8) !void {
+    const before = try allocator.dupe(State, states.items);
+    defer allocator.free(before);
+    for (states.items) |*state| {
+        if (comptime group.len != 0) @field(state.s, name) = @field(d.Settings{}, name) else @field(state, name) = @field(State{}, name);
+    }
+    var refused: usize = 0;
+    const found = try replay(Part, seed, states.items, &refused);
+    if (found == null or found.?.steps != states.items.len) @memcpy(states.items, before);
+}
+
+fn show(states: []const State) void {
+    var old = State{};
+    for (states, 1..) |state, step| {
+        std.debug.print("  {d}.", .{step});
+        inline for (settings) |name| if (!std.meta.eql(@field(old.s, name), @field(state.s, name))) std.debug.print(" {s}={any}", .{ name, @field(state.s, name) });
+        inline for (@typeInfo(State).@"struct".field_names) |name| if (comptime !std.mem.eql(u8, name, "s")) if (!std.meta.eql(@field(old, name), @field(state, name))) std.debug.print(" {s}={any}", .{ name, @field(state, name) });
+        std.debug.print("\n", .{});
+        old = state;
+    }
+}
+
+fn walk(comptime Part: type) !void {
+    if (!preview.sg_metal_available()) return error.SkipZigTest;
+    const wanted: usize = if (std.c.getenv("FLOWSTATE_STALE")) |text| try std.fmt.parseInt(usize, std.mem.span(text), 10) else 0;
+    // Developing the whole photo takes far longer than a preview.
+    const total = if (wanted == 0) Part.quick else if (Part == Whole) @max(20, wanted / 5) else wanted;
+    var seed: u64 = if (wanted == 0) 1 else 1000;
+    var made: usize = 0;
+    var refused: usize = 0;
+    var states: std.ArrayList(State) = .empty;
+    defer states.deinit(allocator);
+    while (made < total) : (seed += 1) {
+        var prng = std.Random.DefaultPrng.init(seed);
+        states.clearRetainingCapacity();
+        try states.append(allocator, .{});
+        for (1..@min(Part.walk, total - made)) |_| try states.append(allocator, next(prng.random(), states.items));
+        if (try replay(Part, seed, states.items, &refused)) |found| {
+            std.debug.print("\nStale pixels: {s}, up to {d} of 65535 apart. Seed {d}, step {d}. Shortest way there:\n", .{ found.fault.what, found.fault.worst, seed, found.steps });
+            states.shrinkRetainingCapacity(found.steps);
+            try shorten(Part, seed, &states);
+            show(states.items);
+            return error.StalePixels;
+        }
+        made += states.items.len;
+    }
+    if (wanted != 0) std.debug.print("\n{s}: {d} edits, {d} of them refused everywhere, no stale pixel.", .{ @typeName(Part), made, refused });
+    inline for (Part.arms) |name| {
+        const arm = @field(tally, name);
+        if (wanted != 0) std.debug.print(" {s} {d} times, at most {d} of 65535 apart.", .{ name, arm.times, arm.furthest });
+        // A comparison that every edit skips proves nothing.
+        try std.testing.expect(arm.times != 0);
+    }
+    if (wanted != 0) std.debug.print("\n", .{});
+    // A setting outside its limits would leave nothing to compare.
+    try std.testing.expect(refused * 2 < made);
+}
+
+test "Fit shows no stale pixel after random edits" {
+    try walk(Fit);
+}
+
+test "100% shows no stale pixel after random edits" {
+    try walk(Detail);
+}
+
+test "export in strips, pans and the maps for a drag match the photo developed as a whole after random edits" {
+    try walk(Whole);
+}
