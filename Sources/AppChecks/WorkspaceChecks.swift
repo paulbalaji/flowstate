@@ -4347,6 +4347,14 @@ private enum SecondDrive: String, CaseIterable {
     func note(_ work: () throws -> Void) { do { try work() } catch { wrong.append(error.localizedDescription) } }
     note { try expect(["a.jpg", "b.jpg", "c.jpg"], "All copied") }
     note { try expect([], "A second copy that nobody has checked", secondCopy: true) }
+    // The drive stays at home. The card still has yesterday's photos, and a second copy doesn't bring them back either.
+    let home = shoot.appending(path: "Home")
+    try manager.moveItem(at: out, to: home)
+    for second in [false, true] {
+        note { try CardImport.$testDrives.withValue([out]) { try expect(["a.jpg", "b.jpg", "c.jpg"], "The drive is away", secondCopy: second) } }
+    }
+    note { try expect([], "The folder is gone from a connected drive") }
+    try manager.moveItem(at: home, to: out)
 
     try manager.removeItem(at: out.appending(path: "a.xmp"))
     note { try expect(["b.jpg", "c.jpg"], "An XMP file is missing") }

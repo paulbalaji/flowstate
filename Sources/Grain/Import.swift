@@ -546,26 +546,21 @@ package actor ImportBatch {
         return nil
     }
 
-    // A backup may be selected as the first destination next time.
-    // Only a verified project original can claim a selected format.
-    private func hasOriginal(_ hash: String, source: FileStamp) async -> Bool {
-        for photo in originals[hash] ?? [] {
-            let url = photo.url
-            if held[url]?.hash == hash { return true }
-            guard let stamp = try? FileStamp(url), stamp.identity != source.identity,
-                  !stamp.placeholder, stamp.size == source.size,
-                  (try? await digest(url, stamp: stamp)) == hash else { continue }
-            held[url] = (stamp, hash)
-            return true
+    /// A copied file gets no entry of its own only if the project has the same contents in an original that can be read now.
+    /// Asks for its size, and for its checksum if Copy has read it anyway.
+    private func readable(_ hash: String, besides source: FileStamp) -> Bool {
+        (originals[hash] ?? []).contains { photo in
+            guard let stamp = try? FileStamp(photo.url), stamp.identity != source.identity, !stamp.placeholder, stamp.size == source.size,
+                  CardImport.removable(containing: photo.url) == nil else { return false }
+            return (hashes[stamp] ?? hash) == hash
         }
-        return false
     }
 
     // Stop can fall between the two project saves. Prefer the saved
     // partner’s folder if the other file can still join it there.
-    private func partialPair(_ files: [URL]) async throws -> (source: URL, original: URL)? {
+    private func partner(of files: [URL]) async throws -> URL? {
         guard !originals.isEmpty, let pair = ImportedPhotos.pair(files) else { return nil }
-        var found: (URL, URL)?
+        var found: URL?
         for file in [pair.raw, pair.jpeg] {
             guard let stamp = try await FileStamp.read(file) else { return nil }
             let hash = try await digest(file, stamp: stamp)
@@ -576,7 +571,7 @@ package actor ImportBatch {
                     && CardImport.removable(containing: $0.url) == nil
             }) else { continue }
             if found != nil { return nil }
-            found = (file, photo.url)
+            found = photo.url
         }
         return found
     }
@@ -720,10 +715,12 @@ package actor ImportBatch {
         fileprivate var earlier: ImportedPhotos.Copy?
         fileprivate var onSecond = false
         fileprivate enum Admission: Equatable {
-            case first, second, existing, verified(URL)
+            case first, second, verified(URL)
         }
         fileprivate var admission = Admission.first
         fileprivate var checked: String?
+        /// Somebody ticked a photo that the project has, to get it in this folder too.
+        fileprivate var wanted = false
         package var sidecar: Bool { url.pathExtension.lowercased() == "xmp" }
     }
 
@@ -996,19 +993,17 @@ package actor ImportBatch {
             }
             let photos = group.filter { $0.pathExtension.lowercased() != "xmp" }
             let formats = photos.map(\.pathExtension)
-            let partial = try await partialPair(photos)
-            var admission: File.Admission?
-            if let partial {
+            var admission = File.Admission.first
+            if let saved = try await partner(of: photos) {
                 // Flush every member, including XMP, on the drive that
                 // owns the pair. Never write to an unselected folder.
-                let stem = partial.original.deletingPathExtension()
+                let stem = saved.deletingPathExtension()
                 if firstFolder.appending(component: primary[index]) == stem {
                     earlier.first = nil
-                    admission = .first
                 } else if let other, let backup, other.appending(component: backup[index]) == stem {
                     earlier.second = false
                     admission = .second
-                } else if await complete(group, at: partial.original) {
+                } else if await complete(group, at: saved) {
                     admission = .verified(stem)
                 }
             }
@@ -1028,23 +1023,13 @@ package actor ImportBatch {
                                 companions: photo ? [] : formats, family: index)
                 item.earlier = earlier.first
                 item.onSecond = earlier.second
-                let checkProject = photo && (other != nil || inPlace || admission != nil) && !originals.isEmpty
-                if checkProject || earlier.first != nil || earlier.second, let stamp {
+                item.wanted = !inPlace && wanted.contains(file)
+                if photo { item.admission = admission }
+                if earlier.first != nil || earlier.second || item.admission != .first, let stamp {
                     let hash = try await digest(file, stamp: stamp)
                     item.checked = hash
-                    if checkProject, let partial, let admission {
-                        item.admission = file == partial.source ? .existing : admission
-                    } else if checkProject {
-                        // A backup stays a backup while the original is
-                        // offline or being restored on the other drive.
-                        if inPlace || restoreSecond[file] != nil {
-                            if originals[hash]?.contains(where: { $0.url != file }) == true { item.admission = .existing }
-                        } else if await hasOriginal(hash, source: stamp) {
-                            item.admission = .existing
-                        }
-                        // A checked RAW does not claim its unentered JPEG.
-                        if inPlace && item.admission == .first { item.earlier = nil }
-                    }
+                    // A checked RAW does not claim its unentered JPEG.
+                    if photo, inPlace, admission == .first, !readable(hash, besides: stamp) { item.earlier = nil }
                 }
                 if item.sidecar { sidecars[index, default: []].append(item) }
                 else { items[file] = item; waiting[index, default: 0] += 1 }
@@ -1110,6 +1095,8 @@ package actor ImportBatch {
                 guard let copy = held[url], copy.hash == digest else { throw Failure("The checked copy changed or disappeared.") }
                 primary = Original(source: file.url, url: url, digest: digest, stamp: copy.stamp)
             }
+            // After both copies, so that a lost original is back by now.
+            if !file.wanted, readable(digest, besides: stamp) { primary = nil }
             if let item = primary, !queued.insert(item.stamp.identity).inserted { primary = nil }
             return (primary, failures)
         }

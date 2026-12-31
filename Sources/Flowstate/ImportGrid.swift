@@ -21,14 +21,17 @@ final class ImportSelection {
         let partners = Set(shots.jpeg.values)
         tiles = partners.isEmpty ? files : files.filter { !partners.contains($0) }
         knownPhotos = shots.count(Set(known.keys))
+        knownOffline = tiles.count { shots.offline($0) }
     }
+    private(set) var knownOffline = 0
     private(set) var knownSelected = false
     private(set) var places = ""
     /// What else is in the folder, such as 12 videos and 1 other file.
     private(set) var others: String?
     /// Nothing says whether an earlier import made a second copy. With a tick, Import adds only the copies that are missing.
+    /// It can't tell for a photo whose drive is away, so that one waits for a click.
     var secondCopy = false {
-        didSet { if secondCopy != oldValue { selectKnown(secondCopy) } }
+        didSet { if secondCopy != oldValue { selectKnown(secondCopy, offline: false) } }
     }
 
     /// How far a scan is: the files it has found, then what it says about them.
@@ -127,11 +130,12 @@ final class ImportSelection {
         (exceptions, exceptionBytes, exceptionPairs) = (changed, bytes, pairs)
     }
 
-    func selectKnown(_ enabled: Bool) {
+    func selectKnown(_ enabled: Bool, offline: Bool = true) {
         interval = nil
-        if shots.jpeg.isEmpty { select(known.keys, enabled) }
-        else { select(tiles.filter { known[$0] != nil }, enabled) }
-        knownSelected = enabled
+        let all = tiles.filter { known[$0] != nil }, away = offline || knownOffline == 0 ? [] : all.filter(shots.offline)
+        select(all, enabled)
+        select(away, false)
+        knownSelected = enabled && away.count < all.count
     }
 
     func selectAll(_ enabled: Bool) {
@@ -202,7 +206,7 @@ final class ImportSelection {
                 self?.show(found, shots)
                 self?.others = Self.label(others)
                 self?.places = ImportedPhotos.places(shots.known.values)
-                if let self { selectKnown(secondCopy) }
+                if let self { selectKnown(secondCopy, offline: false) }
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.error = error.localizedDescription
@@ -268,9 +272,10 @@ struct ImportGrid: View {
                 .buttonStyle(StudioButtonStyle()).padding(.horizontal, Style.edge).frame(height: 36).modifier(PanelSurface(kind: .bar))
             }
             if !selection.known.isEmpty {
-                let known = selection.knownPhotos, selected = selection.knownSelected
+                let known = selection.knownPhotos, selected = selection.knownSelected, offline = selection.knownOffline
                 let text = known.short + (known.photos == 1 ? " is" : " are") + " already in " + selection.places
-                    + (selection.secondCopy ? ". Import only adds the copies that are missing." : "")
+                    + (offline == 0 ? "" : offline == known.photos ? " · Offline" : " · \(offline.formatted()) offline")
+                    + (selection.secondCopy && offline < known.photos ? ". Import only adds the copies that are missing." : "")
                 HStack(spacing: 6) {
                     Text(text).font(.figures(Style.body)).captionInk().lineLimit(1).help(text)
                     Spacer(minLength: 0)
@@ -466,7 +471,7 @@ private struct ImportPhotos: NSViewRepresentable {
             self.symbols = symbols
             self.url = url
             self.selection = selection
-            already = selection.known[url] == nil ? nil : "In " + project
+            already = selection.known[url] == nil ? nil : "In " + project + (selection.shots.offline(url) ? " · Offline" : "")
             super.init(frame: .zero)
             wantsLayer = true
             setAccessibilityElement(true)

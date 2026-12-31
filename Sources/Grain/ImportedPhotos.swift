@@ -67,6 +67,11 @@ package enum ImportedPhotos {
             PhotoCount(files: files.count, pairs: jpeg.count { files.contains($0.key) && files.contains($0.value) })
         }
 
+        /// The project has this photo, or the other half of its pair, on a drive that isn't connected.
+        package func offline(_ file: URL) -> Bool {
+            known[file]?.offline == true || jpeg[file].flatMap { known[$0] }?.offline == true
+        }
+
         package func partner(of photo: Photo) -> Photo.ID? {
             guard photo.virtualCopy == nil else { return nil }
             let other = photo.isRaw ? jpeg[photo.url] : jpeg.first { $0.value == photo.url }?.key
@@ -86,14 +91,18 @@ package enum ImportedPhotos {
         package let url: URL
         /// The folder as the photographer knows it, without the one that Import makes for each name. Nil for the file itself.
         package let folder: String?
+        /// Its drive isn't connected.
+        package let offline: Bool
 
         init(at url: URL) {
             self.url = url
             folder = url.deletingLastPathComponent().lastPathComponent
+            offline = false
         }
 
-        init(_ photo: Photo, of file: URL) {
+        init(_ photo: Photo, of file: URL, offline: Bool = false) {
             url = photo.url
+            self.offline = offline
             let place = photo.url.deletingLastPathComponent(), credit = photo.photographer.trimmingCharacters(in: .whitespacesAndNewlines)
             folder = url.path == file.path ? nil
                 : (!credit.isEmpty && place.lastPathComponent == credit ? place.deletingLastPathComponent() : place).lastPathComponent
@@ -121,7 +130,7 @@ package enum ImportedPhotos {
 
     /// The photos on a card that the project already has, together with everything that belongs to them, in whichever
     /// folder. Names, sizes and file headers tell which photo is which, and the audit whether the original is still the
-    /// file that was imported.
+    /// file that was imported. While its drive is away, name, second, camera and serial number have to do.
     @concurrent package static func find(_ files: [URL], in photos: [Photo], audit: OriginalAudit, estimate: ImportEstimate = ImportEstimate(),
                                          onCard: @Sendable (URL) -> Bool = { CardImport.removable(containing: $0) != nil },
                                          progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> Listing {
@@ -151,7 +160,7 @@ package enum ImportedPhotos {
             return family.photos.allSatisfy { !named($0).isEmpty }
         }
         guard failures.isEmpty, !families.isEmpty else { return listing }
-        let intact = await audit.intact(families.flatMap { $0.photos.flatMap(named) })
+        let intact = await audit.intact(families.flatMap { $0.photos.flatMap(named) }), absent = CardImport.Absent()
         var folders = [URL: Bool]()
         func leaves(_ file: URL) -> Bool {
             let folder = file.deletingLastPathComponent()
@@ -162,16 +171,18 @@ package enum ImportedPhotos {
         }
         /// An original that is still on a card is no copy.
         func original(of file: URL) async -> Photo? {
-            let candidates = named(file).filter { intact[$0.url] != nil && !leaves($0.url) }
+            let there = named(file)
+            let candidates = there.filter { intact[$0.url] != nil && !leaves($0.url) }
             if let same = candidates.first(where: { $0.url.path == file.path }) { return same }
             guard telling.contains(file.pathExtension.lowercased()), let stamp = try? FileStamp(file), !stamp.placeholder else { return nil }
             let same = candidates.filter { intact[$0.url]?.size == stamp.size }
             if ["jpg", "jpeg"].contains(file.pathExtension.lowercased()), same.contains(where: { $0.capture.isEmpty }),
                let hash = try? await stamp.originalDigest(file), let known = same.first(where: { $0.digest == hash }) { return known }
-            if same.contains(where: { !$0.capture.isEmpty }), let shot = await estimate.header(file) {
+            let dated = (same + there.filter { absent.contains($0.url) }).filter { !$0.capture.isEmpty }
+            if !dated.isEmpty, let shot = await estimate.header(file) {
                 let named = names[file.lastPathComponent.lowercased()] ?? []
-                if let known = same.first(where: {
-                    !$0.capture.isEmpty && $0.capture == shot.time && $0.camera == shot.camera && ($0.exif == nil || $0.exif?.serial == shot.serial)
+                if let known = dated.first(where: {
+                    $0.capture == shot.time && $0.camera == shot.camera && ($0.exif == nil || $0.exif?.serial == shot.serial)
                         && named.contains($0)
                 }) { return known }
             }
@@ -182,13 +193,14 @@ package enum ImportedPhotos {
             if i % 10 == 0 { await progress(i, families.count) }
             var originals = [URL: Copy]()
             for file in family.photos {
-                if let copy = await original(of: file) { originals[file] = Copy(copy, of: file) }
+                if let copy = await original(of: file) { originals[file] = Copy(copy, of: file, offline: intact[copy.url] == nil) }
             }
             if originals.count != family.photos.count {
                 if pair(family.photos) != nil { listing.partial.formUnion(originals.keys) }
                 continue
             }
-            guard sidecars(family.sidecars, beside: originals.values.map(\.url)) != nil else { continue }
+            // Nobody can look beside an original whose drive is away.
+            guard originals.values.contains(where: \.offline) || sidecars(family.sidecars, beside: originals.values.map(\.url)) != nil else { continue }
             listing.known.merge(originals) { first, _ in first }
         }
         return listing

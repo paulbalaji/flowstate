@@ -28,6 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - If you stop **Copy** or a drive disconnects, the report counts saved photos and lists checked copies still waiting to be added.
 - Retrying **Copy** with the drives swapped or just the backup keeps your edits. If you stopped halfway through adding a RAW and JPEG pair, flowstate keeps them together when the original folder and filename are available.
+- When yesterday’s photos are still on the card but their drive isn’t connected, **Import** marks them **Offline** and leaves them unticked. Before, copying the card again added them to the project a second time.
+- Copying a card again no longer adds a second entry for a RAW or JPEG that the project already has on a connected drive, even if the other file of the pair has changed or is missing there.
 - Import opens JPEGs that couldn’t produce a smaller preview.
 - **Try Again** in Export skips a different photo that has taken a removed photo’s place, even after **Locate Original**. **Show in Library** also skips a replacement for a RAW whose edits were left out.
 

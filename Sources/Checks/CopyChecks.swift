@@ -91,6 +91,9 @@ extension Checks {
                 for item in plan.items {
                     let result = try await first.copy(item, second: second)
                     guard result.failures.isEmpty else { throw Failure("Seed \(seed), trial \(trial): \(result.failures)") }
+                    if let digest = result.item?.digest, project.contains(where: { $0.digest == digest && (try? Imaging.digest($0.url)) == digest }) {
+                        failures["second entry"] = "trial \(trial)"
+                    }
                 }
                 for side in drives.indices {
                     let after = try contents(drives[side])
