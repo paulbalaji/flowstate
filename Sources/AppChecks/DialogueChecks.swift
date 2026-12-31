@@ -214,15 +214,13 @@ extension DialogueTour {
 }
 
 /// Little in a usual window shows space without a use. A lot in the smallest one shows what no longer fits.
-@MainActor func checkDialogueSizes(_ root: URL) throws -> Bool {
+@MainActor func checkDialogueSizes(_ root: URL, much: Bool) throws -> Bool {
     var faults = [String]()
-    for much in [false, true] {
-        let tour = try DialogueTour(root.appending(path: "Dialogue sizes"), much: much, count: 40)
-        defer { tour.close() }
-        tour.resize(much ? WorkspaceLayout.minimum : CGSize(width: 1100, height: 830))
-        for stop in tour.stops { try tour.visit(stop) { faults += try tour.faults(stop) } }
-        try tour.visitUpdate { faults += try tour.faults($0) }
-    }
+    let tour = try DialogueTour(root.appending(path: "Dialogue sizes"), much: much, count: 40)
+    defer { tour.close() }
+    tour.resize(much ? WorkspaceLayout.minimum : CGSize(width: 1100, height: 830))
+    for stop in tour.stops { try tour.visit(stop) { faults += try tour.faults(stop) } }
+    try tour.visitUpdate { faults += try tour.faults($0) }
     guard faults.isEmpty else { throw Failure(faults.joined(separator: "; ")) }
     return true
 }

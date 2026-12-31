@@ -373,7 +373,8 @@ private let longerChecks = [
         for appearance in WorkspaceAppearance.allCases {
             check("Labels fit the smallest window in " + appearance.rawValue) { try checkLabels(root, appearance: appearance) }
         }
-        check("Every dialogue is as large as what’s in it, with little and with a lot") { try checkDialogueSizes(root) }
+        check("Every dialogue with little in it is as large as that") { try checkDialogueSizes(root, much: false) }
+        check("Every dialogue with a lot in it fits the smallest window") { try checkDialogueSizes(root, much: true) }
         check("Nothing in an open dialogue moves away from the pointer") { try checkDialogueStays(root) }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
