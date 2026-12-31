@@ -671,7 +671,8 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .story pre mark { display: inline-block; width: calc(100% + 2.25rem); margin: 0 -1.125rem; padding: 0 1.125rem; background: #2c2c2c; box-shadow: inset 3px 0 var(--red); color: var(--marked) }
 /* The colours of code, from Scripts/code_colours.py. Each is 4.5:1 on a marked line and lighter or darker than the others.
    None is red, because red marks what the text is about. */
-.story pre { --plain: #cfcfcf; --marked: #e4e4e4; --gone: #8f8f8f; --keyword: #7ba7d3; --type: #85cfdc; --function: #f4e1b1; --number: #caaa68; --string: #a3c196; --comment: #949494 }
+.story pre { --plain: #e3d5ae; --marked: #f3e8c8; --gone: #8f8f8f; --keyword: #bd96de; --type: #d8bced; --function: #ffd891; --number: #e1a55d; --string: #a8c581; --comment: #9c958b }
+.story .code[data-language="text"] pre { --plain: #cfcfcf; --marked: #e4e4e4 }
 .story pre .k { color: var(--keyword) }
 .story pre .t { color: var(--type) }
 .story pre .f { color: var(--function) }
