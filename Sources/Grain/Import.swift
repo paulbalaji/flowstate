@@ -561,6 +561,26 @@ package actor ImportBatch {
         return false
     }
 
+    // Stop can fall between the two project saves, even after both drives
+    // were checked. The saved row owns the shot, including while offline.
+    private func partialPair(_ files: [URL]) async throws -> (source: URL, original: URL)? {
+        guard !originals.isEmpty, let pair = ImportedPhotos.pair(files) else { return nil }
+        var found: (URL, URL)?
+        for file in [pair.raw, pair.jpeg] {
+            guard let stamp = try await FileStamp.read(file) else { return nil }
+            let hash = try await digest(file, stamp: stamp)
+            let stem = ImportedPhotos.foldedStem(file.deletingPathExtension().lastPathComponent)
+            guard let photo = originals[hash]?.first(where: {
+                $0.url != file && $0.url.pathExtension.lowercased() == file.pathExtension.lowercased()
+                    && Imaging.unnumbered(ImportedPhotos.foldedStem($0.url.deletingPathExtension().lastPathComponent)).contains(stem)
+                    && CardImport.removable(containing: $0.url) == nil
+            }) else { continue }
+            if found != nil { return nil }
+            found = (file, photo.url)
+        }
+        return found
+    }
+
     private struct Earlier {
         var first: ImportedPhotos.Copy?
         var second = false
@@ -699,7 +719,10 @@ package actor ImportBatch {
         package let family: Int
         fileprivate var earlier: ImportedPhotos.Copy?
         fileprivate var onSecond = false
-        fileprivate var inProject = false
+        fileprivate enum Admission: Equatable {
+            case first, second, existing, verified(URL), waiting(URL)
+        }
+        fileprivate var admission = Admission.first
         fileprivate var checked: String?
         package var sidecar: Bool { url.pathExtension.lowercased() == "xmp" }
     }
@@ -971,7 +994,25 @@ package actor ImportBatch {
             if !earlier.second, !group.allSatisfy(there.contains), let second {
                 earlier.second = await second.unlisted(group) != nil
             }
-            let formats = group.map(\.pathExtension).filter { $0.lowercased() != "xmp" }
+            let photos = group.filter { $0.pathExtension.lowercased() != "xmp" }
+            let formats = photos.map(\.pathExtension)
+            let partial = try await partialPair(photos)
+            var admission = File.Admission.first
+            if let partial {
+                // Flush every member, including XMP, on the drive that
+                // owns the pair. Never write to an unselected folder.
+                let stem = partial.original.deletingPathExtension()
+                if firstFolder.appending(component: primary[index]) == stem {
+                    earlier.first = nil
+                } else if let other, let backup, other.appending(component: backup[index]) == stem {
+                    earlier.second = false
+                    admission = .second
+                } else if await complete(group, at: partial.original) {
+                    admission = .verified(stem)
+                } else {
+                    admission = .waiting(partial.original)
+                }
+            }
             for file in group {
                 let ext = "." + file.pathExtension
                 let photo = ext.lowercased() != ".xmp"
@@ -988,20 +1029,22 @@ package actor ImportBatch {
                                 companions: photo ? [] : formats, family: index)
                 item.earlier = earlier.first
                 item.onSecond = earlier.second
-                let checkProject = photo && (other != nil || inPlace) && !originals.isEmpty
+                let checkProject = photo && (other != nil || inPlace || partial != nil) && !originals.isEmpty
                 if checkProject || earlier.first != nil || earlier.second, let stamp {
                     let hash = try await digest(file, stamp: stamp)
                     item.checked = hash
-                    if checkProject {
+                    if checkProject, let partial {
+                        item.admission = file == partial.source ? .existing : admission
+                    } else if checkProject {
                         // A backup stays a backup while the original is
                         // offline or being restored on the other drive.
                         if inPlace || restoreSecond[file] != nil {
-                            item.inProject = originals[hash]?.contains { $0.url != file } == true
-                        } else {
-                            item.inProject = await hasOriginal(hash, source: stamp)
+                            if originals[hash]?.contains(where: { $0.url != file }) == true { item.admission = .existing }
+                        } else if await hasOriginal(hash, source: stamp) {
+                            item.admission = .existing
                         }
                         // A checked RAW does not claim its unentered JPEG.
-                        if inPlace && !item.inProject { item.earlier = nil }
+                        if inPlace && item.admission == .first { item.earlier = nil }
                     }
                 }
                 if item.sidecar { sidecars[index, default: []].append(item) }
@@ -1031,37 +1074,48 @@ package actor ImportBatch {
     }
 
     // Hash the card once for both destinations. A bad drive must not stop
-    // the other one, and a second copy never gets its own project entry.
+    // the other one. Only the planned copy can enter the project.
     package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String]) {
         guard let stamp = try await FileStamp.read(file.url) else { throw Failure("The original is unavailable.") }
         // Planning may have read this XMP before another editor saved it.
         // A card can give a same-size rewrite the same timestamps.
         let digest = try await file.sidecar ? stamp.originalDigest(file.url) : self.digest(file.url, stamp: stamp)
-        if file.earlier != nil || file.onSecond || file.inProject {
+        if file.earlier != nil || file.onSecond || file.admission != .first {
             guard file.checked == digest else { throw Failure("The original changed during import.") }
             if !file.sidecar { leftOut[file.url] = file.earlier }
         }
-        return try await withThrowingTaskGroup(of: String?.self) { group in
+        return try await withThrowingTaskGroup(of: (item: Original?, failure: String?).self) { group in
             var primary: Original?
             var failures = [String]()
             var backup = file.onSecond ? nil : second
             func startBackup() {
                 guard let drive = backup else { return }
                 backup = nil
-                group.addTask { try await drive.transferFile(file, stamp, digest, second: true).failure }
+                group.addTask { try await drive.transferFile(file, stamp, digest, second: true) }
             }
             if file.earlier == nil {
                 // One reader on the card. Start the second copy while the
                 // first drive flushes and reads back its own file.
                 let result = try await transferFile(file, stamp, digest, second: false, afterWrite: startBackup)
-                if !file.inProject, let item = result.item, queued.insert(item.stamp.identity).inserted { primary = item }
+                if file.admission == .first { primary = result.item }
                 if let failure = result.failure { failures.append(failure) }
             }
             // An existing first copy or an early failure skips the write.
             startBackup()
-            for try await failure in group {
-                if let failure { failures.append(failure) }
+            for try await result in group {
+                if file.admission == .second { primary = result.item }
+                if let failure = result.failure { failures.append(failure) }
             }
+            switch file.admission {
+            case .verified(let stem):
+                let url = stem.appendingPathExtension(file.url.pathExtension)
+                guard let copy = held[url], copy.hash == digest else { throw Failure("The checked copy changed or disappeared.") }
+                primary = Original(source: file.url, url: url, digest: digest, stamp: copy.stamp)
+            case .waiting(let original):
+                failures.append("\(file.url.path) · Choose the folder containing \(original.path) to finish this pair.")
+            case .first, .second, .existing: break
+            }
+            if let item = primary, !queued.insert(item.stamp.identity).inserted { primary = nil }
             return (primary, failures)
         }
     }
@@ -1278,7 +1332,8 @@ package actor ImportBatch {
         guard let current = try await item.stamp.recheckOriginal(item.url, digest: item.digest) else {
             throw Failure("The file changed during import.")
         }
-        if destination != nil { receipts[item.url] = (current, item.digest) }
+        // The other drive and verified earlier copies keep their own receipts.
+        if receipts[item.url] != nil { receipts[item.url] = (current, item.digest) }
         try Task.checkCancellation()
         let photo = opened.photo
         let added = try await publish(photo)

@@ -3013,7 +3013,11 @@ final class Library {
                 }
             }
             if !waiting.isEmpty {
-                status += " \(shots.count(Set(waiting.map(\.source))).label) copied but not added. Import again to add \(waiting.count == 1 ? "it" : "them")."
+                // The other half of a stopped pair is already counted above.
+                let pending = Set(waiting.map(\.source))
+                let partial = shots.jpeg.contains { pending.contains($0.key) != pending.contains($0.value) }
+                let label = partial ? PhotoCount.fileLabel(pending.count) : shots.count(pending).label
+                status += " \(label) copied but not added. Import again to add \(waiting.count == 1 ? "it" : "them")."
             }
             if !separate { status += " flowstate can’t tell whether the drives are separate." }
             if !missing.isEmpty || !waiting.isEmpty || !failures.isEmpty || error != nil {

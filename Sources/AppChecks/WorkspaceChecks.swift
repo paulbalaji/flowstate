@@ -3646,8 +3646,11 @@ private struct LateField: View {
             throw Failure("Copy disagrees with the saved photos at \(step): \(lib.error ?? lib.status)")
         }
         let pending = names.subtracting(saved.map { $0.url.lastPathComponent }).subtracting(["one.xmp"])
+        let half = pending.contains("one.dng") != pending.contains("one.jpg")
+        let count = PhotoCount(urls: order.filter { pending.contains($0.lastPathComponent) })
+        let label = half ? PhotoCount.fileLabel(pending.count) : count.label
         guard pending.allSatisfy({ report.contains("/" + $0) }),
-              pending.isEmpty || report.contains("\(PhotoCount(urls: order.filter { pending.contains($0.lastPathComponent) }).label) copied but not added") else {
+              pending.isEmpty || report.contains("\(label) copied but not added") else {
             throw Failure("Stop hid a checked copy at \(step): \(report)")
         }
         lib.error = nil

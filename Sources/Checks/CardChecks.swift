@@ -2,6 +2,66 @@ import Foundation
 import Grain
 
 extension Checks {
+    // Stop after saving just one member of a verified pair. A newly
+    // opened project must finish the shot in the same folder.
+    private static func stoppedPair(_ root: URL, engine: Imaging) async throws {
+        let manager = FileManager.default
+        let card = root.appending(path: "Card"), first = root.appending(path: "First"), second = root.appending(path: "Second")
+        for folder in [card, first, second] { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let raw = card.appending(path: "shot.dng"), jpeg = card.appending(path: "shot.jpg")
+        try syntheticDNG(model: "Synthetic", at: raw)
+        try fixture(at: jpeg, stripes: true)
+        try Data([1]).write(to: card.appending(path: "shot.xmp"))
+        func run(_ project: URL, _ a: URL, _ b: URL?, stop: Bool = false, waiting: Bool = false) async throws -> [URL] {
+            let db = try Project.fixture(at: project)
+            let saved = try db.load()
+            let batch = try await ImportBatch(engine: engine, destination: a, photographer: "", library: saved)
+            var backup: ImportBatch?
+            if let b { backup = try await ImportBatch(engine: engine, destination: b, photographer: "", library: saved) }
+            let plan = try await CardImport.$testDrives.withValue([card, first, second]) {
+                try await batch.plan([raw, jpeg], second: backup)
+            }
+            var progress = ImportBatch.Plan.Progress(plan), failures = plan.failures
+            for file in plan.items {
+                let result = try await batch.copy(file, second: backup)
+                failures += result.failures
+                progress.finish(file, original: result.item, failed: !result.failures.isEmpty)
+            }
+            guard waiting ? failures.count == 1 && progress.ready.isEmpty : failures.isEmpty else {
+                throw Failure("Unexpected pair report: " + failures.joined())
+            }
+            for item in progress.ready {
+                guard let photo = try await batch.open(item, publish: { _ in true }) else { throw Failure("Could not open the pair") }
+                try db.admit(photo)
+                if stop { break }
+            }
+            var changed = await batch.recheck()
+            if let backup { changed += await backup.recheck() }
+            guard changed.isEmpty else { throw Failure("The saved pair no longer matches its receipts") }
+            return try db.load().map(\.url)
+        }
+        let project = root.appending(path: "Stopped")
+        let original = first.appending(path: "shot.dng"), pair = [original, first.appending(path: "shot.jpg")]
+        try expect(try await run(project, first, second, stop: true) == [original], "Stop saved only the RAW")
+        for (a, b) in [(second, first), (first, second), (second, nil)] {
+            try expect(try await run(project, a, b) == pair, "retry in either order keeps the stopped pair together")
+        }
+        let retry = root.appending(path: "Offline"), away = root.appending(path: "Away")
+        _ = try await run(retry, first, second, stop: true)
+        try manager.moveItem(at: first, to: away)
+        try expect(try await run(retry, second, nil, waiting: true) == [original], "an offline pair waits for its folder")
+        try manager.moveItem(at: away, to: first)
+        try expect(try await run(retry, second, nil) == pair, "choosing the backup alone finishes the original pair")
+
+        let restore = root.appending(path: "Restore"), xmp = first.appending(path: "shot.xmp")
+        _ = try await run(restore, first, second, stop: true)
+        try manager.removeItem(at: xmp)
+        try expect(try await run(restore, second, nil, waiting: true) == [original], "the saved shot also waits for its XMP")
+        try manager.removeItem(at: pair[1])
+        try expect(try await run(restore, second, first) == pair && Data(contentsOf: xmp) == Data([1]),
+                   "the second destination can restore the missing JPEG and XMP beside the RAW")
+    }
+
     static func cardChecks() async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
@@ -43,6 +103,7 @@ extension Checks {
         let alex = try CardImport.prepare(in: shoot, photographer: "Alex", cards: [cardA])
         let sam = try CardImport.prepare(in: shoot, photographer: "Sam", cards: [cardB])
         let engine = Imaging(previews: try Project.fixture(at: root.appending(path: "Library")).previews)
+        try await stoppedPair(root.appending(path: "Pair"), engine: engine)
         try await copyChecks(root, engine: engine, jpeg: bytesA)
         let one = try await ImportBatch(engine: engine, destination: alex, photographer: "Alex", library: [])
         guard let photo = try await one.add(a) else { throw Failure("First card skipped.") }
