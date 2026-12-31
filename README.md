@@ -296,11 +296,11 @@ Press ⌘' to make a virtual copy. It shares the original file and has its own e
 
 ### Merge a panorama
 
-This isn’t in a release yet. Select 2 to 32 overlapping RAWs from one camera and choose **Photo → Merge to Panorama…**, or right-click the selection. The photos can be one row or several, in any order. A first look appears while flowstate reads the originals. Check the finished preview, then click **Merge**.
+This isn’t in a release yet. Select 2 to 32 overlapping RAWs from one camera and choose **Photo → Merge to Panorama…**, or right-click the selection. The photos can be one row or several, in any order. While flowstate reads the originals, it shows a first look if the previews it has saved are enough for one. Check the finished preview, then click **Merge**. Windows or tiles that all look the same can join in the wrong place.
 
-The panorama is one DNG next to the first photo, named after it with `-Panorama`, and joins the same project. White balance and highlights stay adjustable as in any RAW. It starts without the edits of its photos, but photos you turned by 90° say which way is up. It keeps the capture time of the first photo, and of the camera settings only those that all its photos share. The originals don’t change. Undo never deletes the file.
+The panorama is one DNG next to the first photo, named after it with `-Panorama`, and joins the same project. White balance and highlights stay adjustable as in any RAW. It starts without the edits of its photos, but photos you turned by 90° say which way is up. It keeps the capture time that Library shows for the first photo, and of the camera settings only those that all its photos share. The originals don’t change. Undo never deletes the file.
 
-If a photo doesn’t fit the others, or the result would be too large for this Mac, flowstate names the reason before it merges anything. Every photo needs something in its overlap to match, so a photo of nothing but clear sky can’t join. JPEGs and ProRAW photos can’t be joined, and panoramas in the selection stay out. Turn the camera without moving it: branches, railings and other things close by can break where two photos meet if you stepped to the side. Hold it level too, or a long horizon can bow.
+If a photo doesn’t fit the others, or the result would be too large for this Mac, flowstate names the reason before it merges anything. If you selected two panoramas at once, it says which photos belong together. Every photo needs something in its overlap to match, so a photo of nothing but clear sky can’t join. JPEGs and ProRAW photos can’t be joined, and panoramas in the selection stay out. Turn the camera without moving it: branches, railings and other things close by can break where two photos meet if you stepped to the side. Hold it level too, or a long horizon can bow.
 
 ### Find the edit behind an export
 
