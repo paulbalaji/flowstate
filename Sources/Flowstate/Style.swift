@@ -268,6 +268,8 @@ struct ToolButtonStyle: ButtonStyle {
 
 /// No look of its own, only focus and disabled states. For rows and values that draw themselves.
 struct BareButtonStyle: ButtonStyle {
+    /// Rows in a list that takes the keys itself have no focus of their own, but they'd inherit the list's ring.
+    var ring = true
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
 
@@ -275,7 +277,7 @@ struct BareButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(enabled ? Color.ink : .disabledInk)
             .opacity(configuration.isPressed ? 0.95 : 1)
-            .contentShape(Rectangle()).focusRing(focused && enabled)
+            .contentShape(Rectangle()).focusRing(ring && focused && enabled)
     }
 }
 

@@ -341,7 +341,7 @@ struct StudioPicker<T: Hashable>: View {
                             .frame(height: 23).padding(.horizontal, 7)
                             .chip(i == cursor ? .selected : .clear).padding(.horizontal, 4)
                             .contentShape(Rectangle())
-                        }.buttonStyle(BareButtonStyle()).focusable(false).id(i)
+                        }.buttonStyle(BareButtonStyle(ring: false)).focusable(false).id(i)
                         .onHover { inside in
                             if inside { cursor = i }
                             hover?(item, inside)
