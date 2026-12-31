@@ -815,7 +815,7 @@ pub fn mixCamera(mix: clean_mix.Mix, clean: *const raw.Prepared, frame: raw.Prep
     }
     const Parameters = extern struct { filter: chroma.Filter, upright: Upright };
     plan.add("mixCamera", flags, area.w, area.h, .{ 0, 1, cells, 0 }, Parameters{ .filter = filter, .upright = .of(frame.rotation, size, area.x, area.y, mix.amount) });
-    _ = try bufferPasses(&camera, &plan, std.mem.sliceAsBytes(clean.colour.storage), std.mem.sliceAsBytes(pixels), clips);
+    _ = try bufferPasses(&camera, &plan, std.mem.sliceAsBytes(clean.pixels(clean.colour)), std.mem.sliceAsBytes(pixels), clips);
     camera.?.release();
 }
 
@@ -1622,9 +1622,28 @@ pub const Preview = struct {
         }, self.height, @min(8, self.height), Rows.run);
     }
 
+    fn loadColour(self: *Preview, frame: *const raw.Prepared, source: region.Rect, whole: ?chroma.Filter, noise: clean_mix.Mix) !void {
+        const tile = try Tile.init(frame, source, whole, noise);
+        defer tile.deinit();
+        self.copyRows(frame, tile.pixels, tile.cols, tile.left, tile.top);
+    }
+};
+
+/// The sensor rows around a section, with Colour Noise and Noise.
+const Tile = struct {
+    pixels: []Camera,
+    left: usize,
+    top: usize,
+    cols: usize,
+    rows: usize,
+
+    fn deinit(self: Tile) void {
+        @import("pages.zig").discard(allocator, self.pixels);
+    }
+
     // Preserve the sensor's 8 x 8 grid even for rotated photos. Ratios
     // read up to five cells, detail one, wider filtering six, interpolation one.
-    fn loadColour(self: *Preview, frame: *const raw.Prepared, source: region.Rect, whole: ?chroma.Filter, noise: clean_mix.Mix) !void {
+    fn init(frame: *const raw.Prepared, source: region.Rect, whole: ?chroma.Filter, noise: ?clean_mix.Mix) !Tile {
         const size = frame.rotation.size(frame.width, frame.height);
         const inverse = frame.rotation.inverse();
         const ax, const ay = inverse.point(source.x, source.y, frame.width, frame.height);
@@ -1640,7 +1659,7 @@ pub const Preview = struct {
         const pages = @import("pages.zig");
         // Read the original at its own stride. Only the result needs a tile.
         const pixels = try pages.buffer(allocator, Camera, cols * rows);
-        defer pages.discard(allocator, pixels);
+        errdefer pages.discard(allocator, pixels);
         if (whole) |parameters| {
             var filter = parameters;
             filter.width = @intCast(cols);
@@ -1651,10 +1670,38 @@ pub const Preview = struct {
             try colourCamera(&buffer, frame.colour.storage, frame.colour.scale, pixels, filter, &frame.chroma_calibration.?);
             buffer.?.release();
         } else for (0..rows) |row| @memcpy(pixels[row * cols ..][0..cols], frame.colour.storage[(top + row) * size[0] + left ..][0..cols]);
-        try noise.into(allocator, frame.*, pixels, .{ .x = left, .y = top, .w = cols, .h = rows });
-        self.copyRows(frame, pixels, cols, left, top);
+        if (noise) |mix| try mix.into(allocator, frame.*, pixels, .{ .x = left, .y = top, .w = cols, .h = rows });
+        return .{ .pixels = pixels, .left = left, .top = top, .cols = cols, .rows = rows };
     }
 };
+
+/// Part of a photo as a small one of its own, at any setting of Noise.
+const Piece = struct {
+    frame: raw.Prepared,
+    /// Where the section starts in it.
+    origin: [2]usize,
+
+    pub fn deinit(self: *Piece) void {
+        @import("pages.zig").discard(allocator, self.frame.colour.storage);
+    }
+};
+
+pub fn piece(shown: *const raw.Prepared, noise: ?*const clean_mix.Mix, source: region.Rect) !Piece {
+    const frame = if (noise != null) shown.source orelse shown else shown;
+    // A map over the sensor only fits the whole photo.
+    if (frame.spread != null or tableBytes(frame) != @sizeOf(Tables)) return error.Invalidated;
+    const mix = if (noise) |value| value.* else null;
+    const tile = try Tile.init(frame, source, if (mix) |value| value.filter(frame) else null, mix);
+    var result = Piece{ .frame = frame.*, .origin = undefined };
+    result.frame.colour = .{ .storage = tile.pixels, .scale = frame.colour.scale };
+    result.frame.width, result.frame.height = frame.rotation.size(tile.cols, tile.rows);
+    // The tile's own corner in the upright photo.
+    const size = frame.rotation.size(frame.width, frame.height);
+    const a = frame.rotation.point(tile.left, tile.top, size[0], size[1]);
+    const b = frame.rotation.point(tile.left + tile.cols - 1, tile.top + tile.rows - 1, size[0], size[1]);
+    result.origin = .{ source.x - @min(a[0], b[0]), source.y - @min(a[1], b[1]) };
+    return result;
+}
 
 // A section can start from the camera's samples when no control needs the
 // whole photo. A scene key, pyramid, noise floor or surround must never be

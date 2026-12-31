@@ -48,7 +48,7 @@ extension Imaging {
     // Auto white balance reads the light across the whole photo. Auto tone and
     // the eyedropper need the framing on screen. Each starts from As Shot.
     package func meter(_ photo: Photo, point: CGPoint? = nil, whiteBalance: Bool = true) async throws -> MeterReading {
-        let engineFrame = engine.frame(photo)
+        let engineFrame = engine.frame(photo) ?? engine.ready(photo)
         let raw = photo.isRaw
         guard !raw || engineFrame != nil else {
             throw Failure(engine.failure(photo.digest) ?? "Wait until \(photo.edits.profile.title) has loaded, then try again.")

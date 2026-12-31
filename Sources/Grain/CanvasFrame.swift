@@ -201,24 +201,26 @@ final class PicturePreview {
     func section(_ edits: Edits, light: PicturePreview?, device: MTLDevice, prepared: MaskSet? = nil) throws -> CIImage? {
         guard let camera else { return nil }
         var settings = camera.settings(edits)
-        return try edits.withEngineSettings(edge: 0, raw: true, prepared: prepared) { develop in
+        let wanted = camera.wanted(edits)
+        return try edits.withEngineSettings(edge: 0, raw: true, mixed: wanted.mix != nil, prepared: prepared) { develop in
             // Saved brushes and Subject need coverage from the full image.
             if prepared == nil, develop.pointee.masks != nil, edits.masks?.needsPlane == true { return nil }
             guard sg_preview_local(develop) else { return nil }
             settings.develop = develop
             return try Self.image(device, width: width, height: height) { target in
-                let noise = edits.rawColour
-                if camera.colour == noise { return sg_preview_section(handle, &settings, light?.handle, nil, target) }
-                var mix = sg_noise()
-                (mix.colour, mix.detail, mix.smoothness) = (noise.amount, noise.detail, noise.smoothness)
-                return sg_preview_section(handle, &settings, light?.handle, &mix, target)
+                if camera.noise == wanted { return sg_preview_section(handle, &settings, light?.handle, nil, target) }
+                return camera.withCleaned { clean in
+                    guard wanted.mix == nil || clean != nil else { return false }
+                    var noise = sg_noise(edits, clean: wanted.mix == nil ? nil : clean, masks: wanted.mix?.masks ?? 0 == 0 ? nil : develop.pointee.masks)
+                    return sg_preview_section(handle, &settings, light?.handle, &noise, target)
+                }
             }
         }
     }
 
     func render(_ edits: Edits, edge: Int, device: MTLDevice, prepared: MaskSet? = nil,
                 reuse: UnsafeMutablePointer<sg_brush_region>? = nil) throws -> CIImage {
-        try edits.withEngineSettings(edge: edge, raw: camera != nil, prepared: prepared) { develop in
+        try edits.withEngineSettings(edge: edge, raw: camera != nil, mixed: camera?.noise.mix != nil, prepared: prepared) { develop in
             var w = 0, h = 0
             guard sg_develop_size(width, height, develop, &w, &h) == 0 else { throw Failure("Could not apply these settings.") }
             guard let image = try Self.image(device, width: w, height: h, target: reuse == nil ? nil : brushTarget, save: { if prepared != nil { self.brushTarget = $0 } }, draw: { texture in

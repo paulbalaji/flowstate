@@ -112,10 +112,16 @@ pub const Request = struct {
     iso: u32,
     /// What the file or the untouched frame says about its noise.
     noise: ?Model,
+    cancelled: ?*const fn () callconv(.c) bool = null,
     /// Stays false for a file without a Bayer mosaic.
     done: bool = false,
+    stopped: bool = false,
 
     pub fn run(self: *Request, gpa: std.mem.Allocator, m: Mosaic, samples: []u16) !void {
+        if (self.cancelled) |ask| if (ask()) {
+            self.stopped = true;
+            return error.Cancelled;
+        };
         const model = @import("raw_noise.zig").forCleaning(m, self.body, self.iso, self.noise);
         try mosaic(gpa, samples, m.width, m.height, m.black, m.white, model);
         self.done = true;

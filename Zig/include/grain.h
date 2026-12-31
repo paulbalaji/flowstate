@@ -78,8 +78,9 @@ uint16_t sg_dng_orientation(const sg_raw_frame *frame);
 const char *sg_raw_problem(int32_t status);
 // The same photo from its mosaic without the noise, only for sg_noise below.
 // Pass the bytes given to sg_raw_prepare. Keep source alive until
-// sg_raw_release(*out). *out stays NULL for a file without a Bayer mosaic.
-int32_t sg_raw_clean(const sg_raw_frame *source, const uint8_t *bytes, size_t len, sg_raw_frame **out);
+// sg_raw_release(*out). *out stays NULL for a file without a Bayer mosaic. Returns
+// 9 once cancelled says so, which it is asked before the samples are cleaned.
+int32_t sg_raw_clean(const sg_raw_frame *source, const uint8_t *bytes, size_t len, bool (*cancelled)(void), sg_raw_frame **out);
 bool sg_raw_cleans(const sg_raw_frame *frame);
 struct sg_masks;
 // Noise mixes the cleaned photo into the other one. Masks can add to amount or
@@ -300,7 +301,8 @@ sg_guides *sg_guides_prepare(const sg_raw_frame *frame, const sg_raw_settings *r
 // owner draws local edits. Keep the handle alive until both finish.
 bool sg_guides_complete(sg_guides *guides, const sg_raw_settings *raw);
 // fit is the whole photo, reduced. Glow needs it, everything else ignores it.
-bool sg_guides_texture(sg_guides *guides, const sg_raw_settings *raw, sg_preview *fit, void *target);
+// Pass noise as for sg_preview_section.
+bool sg_guides_texture(sg_guides *guides, const sg_raw_settings *raw, sg_preview *fit, const sg_noise *noise, void *target);
 bool sg_guides_render(sg_guides *guides, const sg_raw_settings *raw, uint16_t *output);
 void sg_guides_release(sg_guides *guides);
 // A live section borrows the original for the lifetime of the preview. rect is

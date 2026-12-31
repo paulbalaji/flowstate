@@ -43,10 +43,12 @@ struct DetailPanel: View {
             group("Noise Reduction", open: $noise) {
                 amount("Amount", \.luminance)
             } more: {
-                DevelopSlider("Detail", value: $value.lumaDetail, range: 0...100, neutral: 50)
-                    .available(when: value.luminance > 0)
-                DevelopSlider("Contrast", value: $value.lumaContrast, range: 0...100)
-                    .available(when: value.luminance > 0)
+                if filtered {
+                    DevelopSlider("Detail", value: $value.lumaDetail, range: 0...100, neutral: 50)
+                        .available(when: value.luminance > 0)
+                    DevelopSlider("Contrast", value: $value.lumaContrast, range: 0...100)
+                        .available(when: value.luminance > 0)
+                }
             }.adjustmentGroup("Luminance Noise Reduction")
             // On a RAW, zero is itself an edit. Keep the slider available to undo it.
             if noise || photo.isRaw || (lib.active?.edits.finishing?.chroma ?? 0) != 0 {
@@ -62,6 +64,10 @@ struct DetailPanel: View {
             }
         }
     }
+
+    /// Noise that is cleaned on the sensor's samples has one amount and nothing to tune.
+    /// A photo that is still opening shows only what every photo has.
+    private var filtered: Bool { !photo.isRaw || lib.engineFrame(photo)?.cleans == false }
 
     /// One amount in sight. The fine points open below it.
     private func group(_ title: String, open: Binding<Bool>, @ViewBuilder amount: () -> some View,

@@ -154,6 +154,7 @@ pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_h
     h.body = @backingInt(std.meta.activeTag(f.model));
     h.half_turn = @intFromBool(f.rotation == .half);
     h.iso = f.iso;
+    h.mosaic = @intFromBool(f.bayer());
     h.neutral = f.neutral;
     h.baseline = f.baseline;
     h.pivot = f.meter.pivot_ev;
@@ -161,7 +162,6 @@ pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_h
     h.dark = f.meter.dark;
     if (f.model == .iphone) {
         const v = f.model.iphone;
-        h.mosaic = @intFromBool(v.bayer);
         h.first = v.first;
         h.second = v.second;
         h.analog = v.analog;
@@ -234,6 +234,7 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
             .exposure_offset = if (body == .arw) h.headroom else 0,
         },
         .input = .{ .built_in = true },
+        .reduced_raw = body != .iphone and h.mosaic == 0,
         .width = h.width,
         .height = h.height,
         .neutral = h.neutral,

@@ -26,10 +26,39 @@ package struct RawColour: Equatable, Sendable {
     var smoothness: Float = 50
 }
 
+/// What the camera frame goes through before the profile.
+package struct CameraNoise: Equatable, Sendable {
+    var colour = RawColour()
+    /// How much of the photo's cleaned mosaic is in the frame. With none, the
+    /// noise filter after the profile still applies.
+    var mix: Mix?
+    package var mixed: Bool { mix != nil }
+
+    struct Mix: Equatable, Sendable {
+        let amount: Float
+        /// Stands for the masks that use Noise.
+        let masks: UInt64
+    }
+}
+
+extension sg_noise {
+    init(_ edits: Edits, clean: OpaquePointer?, masks: OpaquePointer? = nil) {
+        let colour = edits.rawColour
+        self.init(clean: clean, amount: Float(edits.finishing?.luminance ?? 0), masks: masks,
+                  colour: colour.amount, detail: colour.detail, smoothness: colour.smoothness)
+    }
+}
+
 extension Edits {
     package var rawColour: RawColour {
         guard let f = finishing, f.chroma != 0 else { return RawColour() }
         return RawColour(amount: Float(f.chroma), detail: Float(f.chromaDetail), smoothness: Float(f.smoothness))
+    }
+
+    /// For a Bayer mosaic. Ask `EngineFrame.wanted` about one photo.
+    package var cameraNoise: CameraNoise {
+        let amount = Float(finishing?.luminance ?? 0), local = masks?.noise ?? 0
+        return CameraNoise(colour: rawColour, mix: amount == 0 && local == 0 ? nil : .init(amount: amount, masks: local))
     }
 
     package var profile: Profile {
@@ -50,12 +79,21 @@ package final class EngineFrame: @unchecked Sendable {
     package let originalSize: CGSize
     var nativeEdge: Int { Int(max(originalSize.width, originalSize.height)) }
     private let asShot: sg_raw_settings
-    private(set) var colour: RawColour
+    private(set) var noise: CameraNoise
     let repairs: RepairRecord?
     // A filtered or repaired plane borrows its source's calibration.
     private let source: EngineFrame?
+    /// A reduced frame that can take any Noise without the original.
+    let staged: Bool
 
-    init?(restoring bytes: inout Data, size: Int, colour: RawColour) {
+    /// The photo from its cleaned mosaic. Only the frame that was decoded has one.
+    private enum Cleaned {
+        case unmade, impossible
+        case ready(OpaquePointer)
+    }
+    private let cleaned: OSAllocatedUnfairLock<Cleaned>
+
+    init?(restoring bytes: inout Data, size: Int, noise: CameraNoise) {
         var dimensions = [Int](repeating: 0, count: 4)
         guard let frame = bytes.withUnsafeMutableBytes({
             sg_raw_restore($0.bindMemory(to: UInt8.self).baseAddress, size, &dimensions)
@@ -66,8 +104,10 @@ package final class EngineFrame: @unchecked Sendable {
             return nil
         }
         source = nil
-        self.colour = colour
+        self.noise = noise
         repairs = nil
+        staged = false
+        cleaned = OSAllocatedUnfairLock(uncheckedState: sg_raw_cleans(frame) ? .unmade : .impossible)
         originalSize = CGSize(width: dimensions[2], height: dimensions[3])
         (handle, width, height, asShot) = (frame, dimensions[0], dimensions[1], settings)
     }
@@ -123,8 +163,10 @@ package final class EngineFrame: @unchecked Sendable {
             throw Failure("Could not read this photo’s white balance.")
         }
         source = nil
-        colour = RawColour()
+        noise = CameraNoise()
         repairs = nil
+        staged = false
+        cleaned = OSAllocatedUnfairLock(uncheckedState: sg_raw_cleans(frame) ? .unmade : .impossible)
         originalSize = CGSize(width: w, height: h)
         (handle, width, height, asShot) = (frame, w, h, settings)
     }
@@ -136,6 +178,12 @@ package final class EngineFrame: @unchecked Sendable {
         try Imaging.checkMemory(frame.width, frame.height, memory: imaging.memory)
         let masks = try prepared ?? imaging.brushMasks(edits, on: frame)
         try frame.filterInPlace(edits.rawColour)
+        // The cleaned samples come after the first ones have made room, and go before the full-size render.
+        if let clean = try frame.clean(for: edits, data: raw), let next = frame.wanted(edits).mix {
+            defer { frame.dropCleaned() }
+            try Self.mix(edits, clean, into: frame.handle, masks: next.masks == 0 ? nil : masks ?? edits.masks.map(MaskSet.init))
+            frame.noise.mix = next
+        }
         return (frame, masks)
     }
 
@@ -154,40 +202,166 @@ package final class EngineFrame: @unchecked Sendable {
         let result = sg_raw_export_colour(handle, next.amount, next.detail, next.smoothness)
         if result == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
         guard result == 0 else { throw Failure("Could not reduce colour noise in this RAW photo.") }
-        colour = next
+        noise.colour = next
     }
 
-    private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int, filtered: RawColour? = nil,
-                 repairs: RepairRecord? = nil, reducedColour: RawColour? = nil) {
-        self.source = filtered == nil && repairs == nil ? nil : source
-        colour = reducedColour ?? filtered ?? source.colour
+    // `borrowing` keeps the source, whose calibration or samples the new frame reads.
+    private init(_ source: EngineFrame, handle: OpaquePointer, width: Int, height: Int, noise: CameraNoise? = nil,
+                 repairs: RepairRecord? = nil, borrowing: Bool = false, staged: Bool = false) {
+        self.source = borrowing ? source : nil
+        self.noise = noise ?? source.noise
         self.repairs = repairs
+        self.staged = staged
+        cleaned = OSAllocatedUnfairLock(uncheckedState: source.cleans ? .unmade : .impossible)
         originalSize = source.originalSize
         (self.handle, self.width, self.height, asShot) = (handle, width, height, source.asShot)
     }
 
-    deinit { sg_raw_release(handle) }
+    deinit {
+        dropCleaned()
+        sg_raw_release(handle)
+    }
+
+    private var root: EngineFrame { source?.root ?? self }
+
+    /// Whether Noise works on this photo's mosaic. Other files keep the filter after the profile.
+    package var cleans: Bool {
+        if case .impossible = cleaned.withLockUnchecked({ $0 }) { return false }
+        return source?.cleans ?? true
+    }
+
+    /// Made once from the original's bytes. Nil if this photo has none to give.
+    private func clean(for edits: Edits, data: Data?) throws -> OpaquePointer? {
+        guard cleans, edits.cameraNoise.mix != nil else { return nil }
+        if let ready = cleanedHandle { return ready }
+        guard let data else { throw Failure.unreadableOriginal }
+        try Task.checkCancellation()
+        var frame: OpaquePointer?
+        let status = data.withUnsafeBytes {
+            sg_raw_clean(handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, { Task.isCancelled }, &frame)
+        }
+        if status == 9 { throw CancellationError() }
+        try Self.check(status, data)
+        return cleaned.withLockUnchecked { kept in
+            if case .ready(let earlier) = kept {
+                sg_raw_release(frame)
+                return earlier
+            }
+            kept = frame.map(Cleaned.ready) ?? .impossible
+            return frame
+        }
+    }
+
+    private var cleanedHandle: OpaquePointer? {
+        if case .ready(let frame) = root.cleaned.withLockUnchecked({ $0 }) { return frame }
+        return nil
+    }
+
+    func withCleaned<T>(_ body: (OpaquePointer?) throws -> T) rethrows -> T {
+        try withExtendedLifetime(self) { try body(cleanedHandle) }
+    }
+
+    /// Whether these edits need the original's bytes, even with this frame at hand.
+    func needsBytes(_ edits: Edits) -> Bool { !holds(edits) && wanted(edits).mix != nil && cleanedHandle == nil }
+
+    func prepareCleaned(_ edits: Edits, data: Data?) throws { _ = try root.clean(for: edits, data: data) }
+
+    /// Nothing may be mixing from it any more.
+    func dropCleaned() {
+        cleaned.withLockUnchecked { kept in
+            if case .ready(let frame) = kept {
+                sg_raw_release(frame)
+                kept = .unmade
+            }
+        }
+    }
+
+    private static func mix(_ edits: Edits, _ clean: OpaquePointer, into frame: OpaquePointer, masks: MaskSet?) throws {
+        var noise = sg_noise(edits, clean: clean, masks: masks?.handle)
+        let status = withExtendedLifetime(masks) { sg_raw_mix(frame, &noise) }
+        if status == SG_RAW_GRAPHICS_FAILURE { throw graphicsFailure() }
+        guard status == 0 else { throw Failure("Could not reduce noise in this RAW photo.") }
+    }
+
+    /// Noise as these edits want it in this photo's camera frame.
+    func wanted(_ edits: Edits) -> CameraNoise {
+        cleans ? edits.cameraNoise : CameraNoise(colour: edits.rawColour)
+    }
+
+    func holds(_ edits: Edits) -> Bool { noise == wanted(edits) }
+
+    /// The frame as decoded. Only export and import filter one in place, and never ask for another.
+    func untouched() throws -> EngineFrame {
+        let frame = root
+        guard frame.noise == CameraNoise() else { throw Failure.unreadableOriginal }
+        return frame
+    }
+
+    var colour: RawColour { noise.colour }
+
+    func suits(_ edits: Edits) -> Bool { repairs == edits.repairs && holds(edits) }
+
+    /// What a change to Noise can need besides the frame: the original's bytes
+    /// for the first one, and masks bound at full size if they are painted or limited.
+    struct Extra {
+        var data: Data?
+        var imaging: Imaging?
+        var masks: MaskSet?
+    }
 
     // Recalculate from the original on a change, never from an earlier pass.
     // Repairs come last, so moving one keeps the filtered plane.
-    func applying(_ edits: Edits) throws -> EngineFrame {
-        suits(edits) ? self : try whole.filtered(edits.rawColour).repaired(edits.repairs, previous: self)
+    func applying(_ edits: Edits, _ extra: Extra = Extra()) throws -> EngineFrame {
+        suits(edits) ? self : try whole.filtered(edits, extra).repaired(edits.repairs, previous: self)
     }
 
-    func suits(_ edits: Edits) -> Bool { colour == edits.rawColour && repairs == edits.repairs }
-
     // This frame before any repair.
-    private var whole: EngineFrame { repairs == nil ? self : source ?? self }
+    fileprivate var whole: EngineFrame { repairs == nil ? self : source ?? self }
 
     // Fit and thumbnails repair the reduced frame, so a marker can be dragged live.
-    func preview(_ edits: Edits, edge: Int = 2048) throws -> EngineFrame {
-        try whole.reduced(edge: edge, changing: edits.rawColour).repaired(edits.repairs)
+    func preview(_ edits: Edits, edge: Int = 2048, _ extra: Extra = Extra()) throws -> EngineFrame {
+        let frame = whole
+        try frame.prepareCleaned(edits, data: extra.data)
+        let next = frame.wanted(edits)
+        let source = next.mix == nil ? frame : try frame.filtered(edits, extra)
+        return try source.reduced(edge: edge, changing: next).repaired(edits.repairs)
+    }
+
+    /// Everything but Noise, which the filter after the profile stands in for
+    /// until this tile is drawn from its original.
+    func quickPreview(_ edits: Edits, edge: Int = 2048) throws -> EngineFrame {
+        try whole.reduced(edge: edge, changing: CameraNoise(colour: edits.rawColour)).repaired(edits.repairs)
     }
 
     // The frame for Loupe's file. Noisy photos are reduced after developing,
     // as Fit does in Develop once it settles.
-    func forLoupe(_ edits: Edits) throws -> EngineFrame {
-        needsFit ? try applying(edits) : try preview(edits)
+    func forLoupe(_ edits: Edits, _ extra: Extra = Extra()) throws -> EngineFrame {
+        needsFit ? try applying(edits, extra) : try preview(edits, extra)
+    }
+
+    /// Fit for a drag of Noise, which then no longer needs the original.
+    func staged(_ edits: Edits, edge: Int = 2048, data: Data?) throws -> EngineFrame {
+        let base = root
+        guard let clean = try base.clean(for: edits, data: data) else { return try quickPreview(edits, edge: edge) }
+        let (w, h) = base.size(edge: edge)
+        var noise = sg_noise(edits, clean: clean), frame: OpaquePointer?
+        let status = sg_raw_reduce_stages(base.handle, w, h, &noise, &frame)
+        if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
+        guard status == 0, let frame else { throw Failure("Could not prepare a preview of this RAW photo.") }
+        return EngineFrame(base, handle: frame, width: w, height: h, noise: CameraNoise(colour: edits.rawColour), staged: true)
+    }
+
+    func draws(_ edits: Edits) -> Bool { holds(edits) || staged && noise.colour == edits.rawColour }
+
+    /// A staged frame at one setting of Noise and its masks.
+    func stage(_ edits: Edits, masks: MaskSet?) throws -> EngineFrame {
+        if holds(edits) { return self }
+        var frame: OpaquePointer?
+        let next = wanted(edits)
+        let status = withExtendedLifetime(masks) { sg_raw_stage(handle, next.mix?.amount ?? 0, masks?.handle, &frame) }
+        if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
+        guard status == 0, let frame else { throw Failure("Could not prepare a preview of this RAW photo.") }
+        return EngineFrame(self, handle: frame, width: width, height: height, noise: next, borrowing: true)
     }
 
     func repaired(_ record: RepairRecord?, previous: EngineFrame? = nil) throws -> EngineFrame {
@@ -206,20 +380,29 @@ package final class EngineFrame: @unchecked Sendable {
             }
         }
         guard let frame else { throw Failure("Could not apply this repair.") }
-        return EngineFrame(self, handle: frame, width: width, height: height, repairs: record)
+        return EngineFrame(self, handle: frame, width: width, height: height, repairs: record, borrowing: true)
     }
 
-    private func filtered(_ next: RawColour) throws -> EngineFrame {
-        if colour == next { return self }
-        let base = source ?? self
-        if next.amount == 0 { return base }
-        var frame: OpaquePointer?
-        let status = sg_raw_colour(base.handle, next.amount, next.detail, next.smoothness, &frame)
+    private func filtered(_ edits: Edits, _ extra: Extra) throws -> EngineFrame {
+        if holds(edits) { return self }
+        let base = try untouched()
+        let clean = try base.clean(for: edits, data: extra.data), next = base.wanted(edits)
+        if next == CameraNoise() { return base }
+        // Masks can need the untouched frame, so bind them before the large copy.
+        var masks: MaskSet?
+        if let local = next.mix?.masks, local != 0, let record = edits.masks {
+            masks = try extra.masks ?? (record.needsPlane ? extra.imaging?.brushMasks(edits, on: base) : MaskSet(record))
+            guard masks != nil else { throw Failure("Could not draw the saved masks.") }
+        }
+        var handle: OpaquePointer?
+        let status = sg_raw_colour(base.handle, next.colour.amount, next.colour.detail, next.colour.smoothness, &handle)
         if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
-        guard status == 0, let frame else {
+        guard status == 0, let handle else {
             throw Failure("Could not reduce colour noise in this RAW photo.")
         }
-        return EngineFrame(base, handle: frame, width: width, height: height, filtered: next)
+        let frame = EngineFrame(base, handle: handle, width: width, height: height, noise: next, borrowing: true)
+        if let clean { try Self.mix(edits, clean, into: handle, masks: masks) }
+        return frame
     }
 
     package var isoWarning: String? { sg_raw_iso_warning(handle).map { String(cString: $0) } }
@@ -235,15 +418,15 @@ package final class EngineFrame: @unchecked Sendable {
     }
 
     // The copy owns its pixels and can outlive the full frame.
-    func reduced(edge: Int, changing next: RawColour? = nil) throws -> EngineFrame {
+    func reduced(edge: Int, changing next: CameraNoise? = nil) throws -> EngineFrame {
         // Fit consumes camera averages even when each covers just one sensor pixel.
-        let scale = min(1, Double(edge) / Double(max(width, height)))
-        if scale == 1 && next == nil { return self }
-        let w = Int((Double(width) * scale).rounded()), h = Int((Double(height) * scale).rounded())
+        if edge >= max(width, height) && next == nil { return self }
+        let (w, h) = size(edge: edge)
         var frame: OpaquePointer?
         let status: Int32
-        if let next, next != colour {
-            status = sg_raw_colour_reduce((source ?? self).handle, w, h, next.amount, next.detail, next.smoothness, &frame)
+        if let next, next != noise {
+            let colour = next.colour
+            status = sg_raw_colour_reduce((source ?? self).handle, w, h, colour.amount, colour.detail, colour.smoothness, &frame)
         } else {
             status = sg_raw_reduce(handle, w, h, &frame)
         }
@@ -252,7 +435,12 @@ package final class EngineFrame: @unchecked Sendable {
             Logger().error("RAW preview failed with status \(status)")
             throw Failure("Could not prepare a preview of this RAW photo.")
         }
-        return EngineFrame(self, handle: frame, width: w, height: h, reducedColour: next)
+        return EngineFrame(self, handle: frame, width: w, height: h, noise: next)
+    }
+
+    private func size(edge: Int) -> (Int, Int) {
+        let scale = min(1, Double(edge) / Double(max(width, height)))
+        return (Int((Double(width) * scale).rounded()), Int((Double(height) * scale).rounded()))
     }
 
     // Only the square under the eyedropper, from the picture with these edits.
@@ -280,13 +468,14 @@ package final class EngineFrame: @unchecked Sendable {
         return settings
     }
 
-    var needsFit: Bool { sg_raw_needs_fit(handle, 0) }
+    // A mask's edge can cross what one pixel averages at Fit.
+    var needsFit: Bool { sg_raw_needs_fit(handle, 0) || noise.mix.map { $0.masks != 0 } == true }
 
     // Returns 16-bit ProPhoto RGB with every edit, cropped and resized.
     func image(_ edits: Edits, edge: Int, geometryOnly: Bool, prepared: MaskSet? = nil) throws -> CGImage {
         let profile = edits.profile.isMonochrome ? SG_MONOCHROME : SG_COLOUR
         var settings = settings(edits)
-        return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, raw: true, prepared: prepared) { develop in
+        return try edits.withEngineSettings(edge: edge, geometryOnly: geometryOnly, raw: true, mixed: noise.mix != nil, prepared: prepared) { develop in
             settings.develop = develop
             return try Imaging.engineImage(width, height, develop) { output, w, h in
                 let status = sg_raw_profile(handle, Int32(profile), output.baseAddress, w, h, &settings)
@@ -316,7 +505,7 @@ private final class NativeGuides: @unchecked Sendable {
         guard !Task.isCancelled else { return nil }
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var settings = camera.settings(edits)
-        return try? edits.withEngineSettings(edge: 0, raw: true) { develop in
+        return try? edits.withEngineSettings(edge: 0, raw: true, mixed: camera.noise.mix != nil) { develop in
             settings.develop = develop
             guard let handle = sg_guides_prepare(camera.handle, &settings, box, scene) else { return nil }
             return NativeGuides(camera, rect, edits, handle)
@@ -326,7 +515,7 @@ private final class NativeGuides: @unchecked Sendable {
     @concurrent func complete() async {
         guard !Task.isCancelled else { return }
         var settings = camera.settings(edits)
-        try? edits.withEngineSettings(edge: 0, raw: true) { develop in
+        try? edits.withEngineSettings(edge: 0, raw: true, mixed: camera.noise.mix != nil) { develop in
             settings.develop = develop
             _ = sg_guides_complete(handle, &settings)
         }
@@ -334,10 +523,16 @@ private final class NativeGuides: @unchecked Sendable {
 
     func texture(_ edits: Edits, light: PicturePreview?, device: MTLDevice) throws -> CIImage? {
         var settings = camera.settings(edits)
-        return try edits.withEngineSettings(edge: 0, raw: true) { develop in
+        let wanted = camera.wanted(edits)
+        return try edits.withEngineSettings(edge: 0, raw: true, mixed: wanted.mix != nil) { develop in
             settings.develop = develop
-            return try PicturePreview.image(device, width: Int(rect.width), height: Int(rect.height)) {
-                sg_guides_texture(handle, &settings, light?.handle, $0)
+            return try PicturePreview.image(device, width: Int(rect.width), height: Int(rect.height)) { target in
+                if camera.noise == wanted { return sg_guides_texture(handle, &settings, light?.handle, nil, target) }
+                return camera.withCleaned { clean in
+                    guard wanted.mix == nil || clean != nil else { return false }
+                    var noise = sg_noise(edits, clean: wanted.mix == nil ? nil : clean, masks: nil)
+                    return sg_guides_texture(handle, &settings, light?.handle, &noise, target)
+                }
             }
         }
     }
@@ -346,7 +541,7 @@ private final class NativeGuides: @unchecked Sendable {
         let w = Int(rect.width), h = Int(rect.height)
         var pixels = Data(count: w * h * 8)
         var settings = camera.settings(edits)
-        let ok = try edits.withEngineSettings(edge: 0, raw: true) { develop in
+        let ok = try edits.withEngineSettings(edge: 0, raw: true, mixed: camera.noise.mix != nil) { develop in
             settings.develop = develop
             return pixels.withUnsafeMutableBytes { buffer in
                 sg_guides_render(handle, &settings, buffer.bindMemory(to: UInt16.self).baseAddress)
@@ -368,8 +563,8 @@ package actor EngineQueue {
     init(previews: URL) { reductions = RawPreviews(previews) }
 
     private struct Cache {
-        // The reduced frame as decoded, and its latest repairs.
-        var frames = [(digest: String, frame: EngineFrame, repaired: EngineFrame?)]()
+        // The reduced frame as decoded, and with its latest Noise and repairs.
+        var frames = [(digest: String, frame: EngineFrame, drawn: EngineFrame?)]()
         var failures = [String: String]()
         var unsupported = Set<String>()
     }
@@ -493,7 +688,7 @@ package actor EngineQueue {
 
     // The whole photo at Fit, whose light every glowing section shares.
     private func light(for photo: Photo) throws -> PicturePreview? {
-        guard photo.edits.glow?.active == true, let whole = frame(photo) else { return nil }
+        guard photo.edits.glow?.active == true, let whole = frame(photo) ?? ready(photo) else { return nil }
         if original?.light?.camera !== whole {
             original?.light = nil
             original?.light = try PicturePreview(whole)
@@ -504,12 +699,19 @@ package actor EngineQueue {
     // Navigator and histogram may still be rendering Fit on Imaging.
     // Draw the section on the original's serial queue, sharing the
     // thread-safe context and immutable pipelines of the visible frame.
-    package func dragDetail(_ photo: Photo, rect: CGRect, over base: CanvasFrame) throws -> CanvasFrame? {
+    package func dragDetail(_ photo: Photo, rect: CGRect, over base: CanvasFrame) async throws -> CanvasFrame? {
         guard let source = decoded(photo.digest), max(rect.width, rect.height) <= 4096 else { return nil }
-        let changingColour = source.colour != photo.edits.rawColour
-        if changingColour && (source.repairs != nil || photo.edits.repairs != nil || photo.edits.glow?.active == true) { return nil }
+        // The first step of Noise cleans the mosaic. The picture stays until then.
+        if source.needsBytes(photo.edits) {
+            guard try await Self.stamp(photo) != nil else { return nil }
+            let data = try await Self.read(photo)
+            guard decoded(photo.digest) === source else { return nil }
+            try source.prepareCleaned(photo.edits, data: data)
+        }
+        let changing = !source.holds(photo.edits)
+        if changing && (source.repairs != nil || photo.edits.repairs != nil || photo.edits.glow?.active == true) { return nil }
         // Moving a repair changes only the pixels under it.
-        let frame = changingColour || source.suits(photo.edits) ? source : try native(photo)
+        let frame = changing || source.suits(photo.edits) ? source : try native(photo)
         if original?.section?.rect != rect { original?.section = (rect, try PicturePreview(frame, region: rect)) }
         // A single task can draw many frames before it yields. Release
         // temporary images and textures after each one, as at Fit.
@@ -523,11 +725,13 @@ package actor EngineQueue {
             }
             if let live = try original?.section?.preview.section(photo.edits, light: glow, device: base.texture.device, prepared: prepared) {
                 image = live
-            } else if changingColour || prepared != nil {
+            } else if prepared != nil {
                 return nil
-            } else if let guides = original?.guides, guides.rect == rect,
+            } else if let guides = original?.guides, guides.rect == rect, guides.camera === frame,
                       let live = try guides.texture(photo.edits, light: glow, device: base.texture.device) {
                 image = live
+            } else if changing {
+                return nil
             } else if let tile = try guidedImage(photo, rect: rect) {
                 image = CIImage(cgImage: tile)
             } else { return nil }
@@ -540,7 +744,7 @@ package actor EngineQueue {
     func trimCaches(keeping photo: Photo?) {
         fits.removeAll { $0.source != photo?.renderID || $0.edits != photo?.edits }
         cache.withLock { cache in
-            cache.frames.removeAll { $0.digest != photo?.digest || $0.frame.colour != photo?.edits.rawColour }
+            cache.frames.removeAll { held in photo.map { held.digest != $0.digest || !held.frame.draws($0.edits) } ?? true }
         }
     }
 
@@ -552,9 +756,9 @@ package actor EngineQueue {
 
     // A slider change cancels the old tile, but still needs the same
     // original. Let the zoom own its read until the photo changes.
-    func prepareOriginal(_ photo: Photo) async throws {
+    func prepareOriginal(_ photo: Photo, imaging: Imaging) async throws {
         try Task.checkCancellation()
-        _ = try native(photo, data: try await unread(photo))
+        _ = try native(photo, .init(data: try await unread(photo), imaging: imaging))
     }
 
     /// Asks the drive apart from this actor, so that one that says nothing leaves it to the other photos.
@@ -563,8 +767,9 @@ package actor EngineQueue {
         return (stamp, read ? try await Self.read(photo) : nil)
     }
 
+    /// Nil if the original at hand is all that these edits need.
     private func unread(_ photo: Photo) async throws -> Data? {
-        photo.isRaw && decoded(photo.digest) == nil ? try await open(photo, read: true)?.data : nil
+        photo.isRaw && decoded(photo.digest)?.needsBytes(photo.edits) != false ? try await open(photo, read: true)?.data : nil
     }
 
     @concurrent package static func stamp(_ photo: Photo) async throws -> FileStamp? { try await photo.askStamp() }
@@ -573,17 +778,21 @@ package actor EngineQueue {
 
     // Lend a matching native frame to one Fit draw. Never replace the
     // current photo or retain a second original for the brush.
-    func paintedSource(_ photo: Photo) -> EngineFrame? {
-        guard let frame = decoded(photo.digest), frame.suits(photo.edits) else { return nil }
-        return frame
+    func paintedSource(_ photo: Photo, imaging: Imaging) throws -> EngineFrame? {
+        guard let frame = decoded(photo.digest) else { return nil }
+        if frame.suits(photo.edits) { return frame }
+        // Each step of Noise in a painted mask needs another frame, but not another decode.
+        guard let record = photo.edits.masks, record.noise != 0, !frame.needsBytes(photo.edits) else { return nil }
+        let masks = try maskGuide.flatMap { $0.matches(photo) ? try $0.prepared(record) : nil }
+        return try frame.applying(photo.edits, .init(imaging: imaging, masks: masks))
     }
 
     // A brush may outlive the view. Check the file even on a hit, and let
     // the session retain the frame without changing the current zoom or pan.
-    func brushSource(_ photo: Photo) async throws -> EngineFrame {
+    func brushSource(_ photo: Photo) async throws -> (frame: EngineFrame, data: Data) {
         let data = try await Self.read(photo)
-        if let original, original.digest == photo.digest { return original.frame }
-        return try EngineFrame(data)
+        if let original, original.digest == photo.digest { return (original.frame, data) }
+        return (try EngineFrame(data), data)
     }
 
     // A speculative decode must never hold this actor while the next photo
@@ -596,12 +805,17 @@ package actor EngineQueue {
         original = Original(digest: photo.digest, frame: frame)
     }
 
-    @concurrent private static func openOriginal(_ photo: Photo, data: Data, applyingEdits: Bool, behind first: EngineQueue? = nil) async throws -> EngineFrame {
+    /// Only a grid tile passes `imaging`. Nothing moves its sliders, so its cleaned mosaic can go at once.
+    @concurrent private static func openOriginal(_ photo: Photo, data: Data, applyingEdits: Bool, imaging: Imaging? = nil,
+                                                 behind first: EngineQueue? = nil) async throws -> EngineFrame {
         try Task.checkCancellation()
         let frame = try EngineFrame(data)
         try Task.checkCancellation()
         if let first, !PhotoBudget.idle { try await first.waitForSingleReader() }
-        return applyingEdits ? try frame.applying(photo.edits) : frame
+        guard applyingEdits else { return frame }
+        let edited = try frame.applying(photo.edits, .init(data: data, imaging: imaging))
+        if imaging != nil { frame.dropCleaned() }
+        return edited
     }
 
     private func decoded(_ digest: String) -> EngineFrame? {
@@ -609,7 +823,7 @@ package actor EngineQueue {
         return nil
     }
 
-    private func native(_ photo: Photo, keep: Bool = true, data: Data? = nil) throws -> EngineFrame {
+    private func native(_ photo: Photo, keep: Bool = true, _ extra: EngineFrame.Extra = .init()) throws -> EngineFrame {
         if keep { retainOnly(photo.digest) }
         let frame: EngineFrame
         if let source = decoded(photo.digest) {
@@ -618,10 +832,10 @@ package actor EngineQueue {
                 return source
             }
             if keep { endPan() }
-            frame = try source.applying(photo.edits)
+            frame = try source.applying(photo.edits, extra)
         } else {
-            guard let data else { throw Failure.unreadableOriginal }
-            frame = try EngineFrame(data).applying(photo.edits)
+            guard let data = extra.data else { throw Failure.unreadableOriginal }
+            frame = try EngineFrame(data).applying(photo.edits, extra)
         }
         try Task.checkCancellation()
         if keep, frame.width * frame.height <= 65_000_000 { original = Original(digest: photo.digest, frame: frame) }
@@ -640,14 +854,15 @@ package actor EngineQueue {
         if photo.isRaw {
             let frame: EngineFrame
             if grid {
+                let data = decoded(photo.digest)?.needsBytes(photo.edits) == true ? try await Self.read(photo) : nil
                 if let held = decoded(photo.digest) {
-                    frame = try held.applying(photo.edits)
+                    frame = try held.applying(photo.edits, .init(data: data, imaging: imaging))
                 } else {
                     frame = try await openForGrid(photo, imaging, refine: true)
                 }
             } else {
-                let data = decoded(photo.digest) == nil ? try await Self.read(photo) : nil
-                frame = try native(photo, keep: keep, data: data)
+                let data = decoded(photo.digest)?.needsBytes(photo.edits) != false ? try await Self.read(photo) : nil
+                frame = try native(photo, keep: keep, .init(data: data, imaging: imaging))
             }
             let result = grid ? try await gridFit(photo, frame, imaging) : try rawFit(photo, frame, imaging)
             guard let refined = result else { return nil }
@@ -675,7 +890,7 @@ package actor EngineQueue {
     // can finish while the queue prepares the next photo or answers a drag.
     @concurrent private nonisolated func gridFit(_ photo: Photo, _ frame: EngineFrame, _ imaging: Imaging) async throws -> CGImage? {
         try Task.checkCancellation()
-        guard frame.needsFit || photo.needsCropFit else { return nil }
+        guard frame.needsFit || frame.noise.mix != nil || photo.needsCropFit else { return nil }
         return try rawFit(photo, frame, imaging)
     }
 
@@ -687,51 +902,71 @@ package actor EngineQueue {
 
     package static let limit = 6
 
-    nonisolated func frame(_ photo: Photo) -> EngineFrame? {
-        guard let whole = frame(photo.digest, colour: photo.edits.rawColour), let repairs = photo.edits.repairs else {
-            return frame(photo.digest, colour: photo.edits.rawColour)
-        }
-        let ready = cache.withLock { $0.frames.last { $0.frame === whole }?.repaired }
-        if ready?.repairs == repairs { return ready }
-        guard let next = try? whole.repaired(repairs, previous: ready) else { return nil }
+    /// The reduced frame with exactly these edits, or nil until it is ready. A mask
+    /// limited to a range has its planes in `masks`, from the drag that moves it.
+    nonisolated func frame(_ photo: Photo, masks: MaskSet? = nil) -> EngineFrame? {
+        let edits = photo.edits
+        guard let held = held(photo.digest, where: { $0.draws(edits) }) else { return nil }
+        if held.frame.suits(edits) { return held.frame }
+        if let drawn = held.drawn, drawn.suits(edits) { return drawn }
+        guard let next = try? { () throws -> EngineFrame in
+            let base = if let drawn = held.drawn?.whole, drawn.holds(edits) { drawn } else {
+                try held.frame.stage(edits, masks: held.frame.holds(edits) ? nil : masks ?? Self.reducedMasks(edits, on: held.frame))
+            }
+            return try base.repaired(edits.repairs, previous: held.drawn)
+        }() else { return nil }
         cache.withLock { cache in
-            if let index = cache.frames.lastIndex(where: { $0.frame === whole }) { cache.frames[index].repaired = next }
+            if let index = cache.frames.lastIndex(where: { $0.frame === held.frame }) { cache.frames[index].drawn = next }
         }
         return next
     }
 
-    package nonisolated func frame(_ digest: String) -> EngineFrame? {
-        frame(digest, colour: nil)
+    /// Whether `frame(photo)` can answer, without drawing anything. Good for all but the photo's Noise.
+    nonisolated func ready(_ photo: Photo) -> EngineFrame? { held(photo.digest) { $0.draws(photo.edits) }?.frame }
+
+    /// What stays on show without the original that a first use of Noise needs. Everything else is as edited.
+    nonisolated func standIn(_ photo: Photo) throws -> EngineFrame? {
+        try held(photo.digest) { $0.colour == photo.edits.rawColour }?.frame.whole.repaired(photo.edits.repairs)
     }
 
-    private nonisolated func frame(_ digest: String, colour: RawColour?) -> EngineFrame? {
-        cache.withLock { cache in
-            guard let index = cache.frames.firstIndex(where: { $0.digest == digest && (colour == nil || $0.frame.colour == colour) }) else { return nil }
+    /// Paint follows Fit's own pixels during a drag, as in `Imaging.drawCanvas`.
+    private nonisolated static func reducedMasks(_ edits: Edits, on frame: EngineFrame) throws -> MaskSet? {
+        guard let record = edits.masks, record.noise != 0 else { return nil }
+        guard !record.limited else { throw Failure("Could not match the mask to the original photo.") }
+        return try BrushGuide(width: frame.width, height: frame.height, rgba: nil).prepared(record)
+    }
+
+    package nonisolated func frame(_ digest: String) -> EngineFrame? { held(digest) { _ in true }?.frame }
+
+    private nonisolated func held(_ digest: String, where fits: (EngineFrame) -> Bool) -> (frame: EngineFrame, drawn: EngineFrame?)? {
+        cache.withLockUnchecked { cache in
+            guard let index = cache.frames.lastIndex(where: { $0.digest == digest && fits($0.frame) }) else { return nil }
             let entry = cache.frames.remove(at: index)
             cache.frames.append(entry)
-            return entry.frame
+            return (entry.frame, entry.drawn)
         }
     }
 
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 
-    func prepare(_ photo: Photo, memory: UInt64) async throws -> EngineState {
+    /// While Noise is `moving`, Fit gets the stages for the next steps as well.
+    func prepare(_ photo: Photo, imaging: Imaging, moving: Bool = false) async throws -> EngineState {
         // The original audit needs only the as-shot balance. It must not
         // replace another photo's open detail when a drive reconnects.
         if photo.pendingBalance { return try await reduce(photo, retain: .none).state }
         // On smaller Macs keep the unfiltered source and reduce directly
         // into Fit. Only native detail needs a second full-size plane.
-        let keep = memory >= 16 << 30
+        let keep = imaging.memory >= 16 << 30
         if !keep { retainOnly(photo.digest) }
-        return try await reduce(photo, retain: keep ? .native : .fit).state
+        return try await reduce(photo, retain: keep ? .native : .fit, imaging: imaging, moving: moving).state
     }
 
     // Finish a tile that has already waited for stillness while we have
     // the original. Never hold it across the delay or evict Develop's.
     func prepareThumbnail(_ photo: Photo, imaging: Imaging, refine: Bool) async throws -> (EngineFrame?, CGImage?) {
         let result = try await reduce(photo, retain: .none, grid: imaging, refine: refine)
-        let prepared = frame(photo)
+        let prepared = frame(photo) ?? result.frame
         guard let original = result.original,
               photo.hasEdits, !photo.pendingBalance, photo.edits.masks?.needsPlane != true,
               let fit = try await gridFit(photo, original, imaging) else { return (prepared, nil) }
@@ -746,7 +981,7 @@ package actor EngineQueue {
         try Task.checkCancellation()
         var plain = photo.edits
         plain.repairs = nil
-        return try source.preview(plain)
+        return try source.quickPreview(plain)
     }
 
     // PhotoBudget bounds the whole Grid. Keep the first decodes serial
@@ -763,7 +998,7 @@ package actor EngineQueue {
         unpacking += 1
         defer { unpacking -= 1 }
         let first = pair && unpacking == 2 ? self : nil
-        return try await Self.openOriginal(photo, data: data, applyingEdits: refine, behind: first)
+        return try await Self.openOriginal(photo, data: data, applyingEdits: refine, imaging: imaging, behind: first)
     }
 
     // If a drag started during decode, finish one RAW before filtering the other.
@@ -784,54 +1019,72 @@ package actor EngineQueue {
     // keep the unfiltered frame for the first slider adjustment.
     private enum Retention { case none, fit, native }
 
-    private func reduce(_ photo: Photo, retain: Retention, grid: Imaging? = nil, refine: Bool = false) async throws -> (state: EngineState, original: EngineFrame?) {
+    // Without either, Noise can wait: `frame` in the result may hold everything
+    // but that. The canvas only ever gets what `frame(photo)` returns.
+    private func reduce(_ photo: Photo, retain: Retention, imaging: Imaging? = nil, grid: Imaging? = nil, refine: Bool = false, moving: Bool = false) async throws
+        -> (state: EngineState, original: EngineFrame?, frame: EngineFrame?) {
         try Task.checkCancellation()
-        if frame(photo) != nil { return (.ready, nil) }
-        if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil) }
-        guard let stamp = try await Self.stamp(photo) else { return (.offline, nil) }
+        let quick = retain == .none && !refine
+        func ready() -> EngineFrame? {
+            self.ready(photo) ?? (quick ? held(photo.digest) { $0.colour == photo.edits.rawColour }?.frame : nil)
+        }
+        if let frame = ready() { return (.ready, nil, frame) }
+        if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil, nil) }
+        guard let stamp = try await Self.stamp(photo) else { return (.offline, nil, nil) }
+        let moving = moving && photo.edits.cameraNoise.mix != nil
         do {
             let full: EngineFrame?
             let frame: EngineFrame
             // A held decode can reduce directly. Avoid reading and hashing
             // the last saved setting on every pointer sample.
-            let held = decoded(photo.digest)
-            if held == nil, let stored = reductions.read(photo, stamp: stamp) {
+            var held = decoded(photo.digest)
+            var data: Data?
+            if !quick, held?.needsBytes(photo.edits) == true {
+                data = try await Self.read(photo)
+                held = decoded(photo.digest)
+                if let frame = ready() { return (.ready, nil, frame) }
+            }
+            if held == nil, !moving, let stored = reductions.read(photo, stamp: stamp, quick: quick) {
                 full = nil
                 frame = stored
                 if retain == .native { retainOnly(photo.digest) }
             } else if retain == .none, !refine, held == nil, original != nil, !underPressure, unpacking == 0 {
                 full = nil
                 let data = try await Self.read(photo)
-                if self.frame(photo) != nil { return (.ready, nil) }
+                if let frame = ready() { return (.ready, nil, frame) }
                 unpacking += 1
                 defer { unpacking -= 1 }
                 frame = try await Self.tile(photo, data: data)
                 try Task.checkCancellation()
-                if self.frame(photo) != nil { return (.ready, nil) }
+                if let frame = ready() { return (.ready, nil, frame) }
                 reductions.save(frame, for: photo, stamp: stamp)
             } else {
                 var plain = photo.edits
                 plain.repairs = nil
                 let source: EngineFrame
                 if let held {
-                    source = refine ? try held.applying(photo.edits) : held
+                    source = refine ? try held.applying(photo.edits, .init(data: data, imaging: grid)) : held
                 } else if let grid {
                     source = try await openForGrid(photo, grid, refine: refine)
                     // The canvas may have prepared the same RAW during the read.
-                    if self.frame(photo.digest, colour: plain.rawColour) != nil { return (.ready, refine ? source : nil) }
+                    if let frame = ready() { return (.ready, refine ? source : nil, frame) }
                 } else if retain != .native {
-                    let data = try await Self.read(photo)
-                    if self.frame(photo) != nil { return (.ready, nil) }
-                    source = try EngineFrame(data)
+                    let bytes = try await Self.read(photo)
+                    if let frame = ready() { return (.ready, nil, frame) }
+                    data = bytes
+                    source = try EngineFrame(bytes)
                     if retain == .fit, !underPressure, source.width * source.height <= 65_000_000 {
                         try Task.checkCancellation()
                         original = Original(digest: photo.digest, frame: source, fitOnly: true)
                     }
                 } else {
-                    source = try native(photo, data: await Self.read(photo))
+                    data = try await Self.read(photo)
+                    source = try native(photo, .init(data: data, imaging: imaging))
                 }
                 full = refine ? source : nil
-                frame = try source.preview(plain)
+                if quick { frame = try source.quickPreview(plain) }
+                else if moving { frame = try source.staged(plain, data: data) }
+                else { frame = try source.preview(plain, .init(data: data, imaging: grid ?? imaging)) }
                 try Task.checkCancellation()
                 // Only a fresh decode verified the digest against this file.
                 if held == nil { reductions.save(frame, for: photo, stamp: stamp) }
@@ -840,10 +1093,12 @@ package actor EngineQueue {
             cache.withLock { cache in
                 // A failure stands until another attempt succeeds.
                 cache.failures[photo.digest] = nil
+                // Three stages are as large as three photos. Only the one on screen keeps them.
+                cache.frames.removeAll { $0.frame.staged || frame.staged && $0.digest == photo.digest && $0.frame.colour == frame.colour }
                 if cache.frames.count == Self.limit { cache.frames.removeFirst() }
                 cache.frames.append((photo.digest, frame, nil))
             }
-            return (.ready, full)
+            return (.ready, full, frame)
         } catch is CancellationError { throw CancellationError() }
         catch {
             try Task.checkCancellation()
@@ -851,7 +1106,7 @@ package actor EngineQueue {
                 $0.failures[photo.digest] = error.localizedDescription
                 if error is UnsupportedByEngine { $0.unsupported.insert(photo.digest) }
             }
-            return (.failed(error.localizedDescription), nil)
+            return (.failed(error.localizedDescription), nil, nil)
         }
     }
 }
@@ -928,11 +1183,11 @@ extension Imaging {
     package nonisolated func prepareEngine(_ photo: Photo) async throws -> EngineState {
         try await withPhoto(photo, .screen) {
             try Task.checkCancellation()
-            return try await engine.prepare(photo, memory: memory)
+            return try await engine.prepare(photo, imaging: self)
         }
     }
 
-    package nonisolated func hasEngineFrame(_ photo: Photo) -> Bool { engine.frame(photo) != nil }
+    package nonisolated func hasEngineFrame(_ photo: Photo) -> Bool { engine.ready(photo) != nil }
 
     // Why nothing can be drawn for this photo.
     package nonisolated func engineFailure(_ photo: Photo) -> String? {
@@ -984,7 +1239,8 @@ extension Imaging {
         // Sharpening after reduction misses edges that affect the average even at Fit.
         // Only the resting canvas and its histogram need the original for this.
         if canvas, max(photo.width, photo.height) > 2048, (photo.edits.finishing?.sharpen ?? 0) > 0 { return true }
-        return (prepared ?? engine.frame(photo))?.needsFit ?? sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0)
+        if let frame = prepared ?? engine.frame(photo) { return frame.needsFit || !frame.holds(photo.edits) }
+        return sg_raw_needs_fit(nil, photo.cameraSettings.iso ?? 0) || photo.format != "RAF" && photo.edits.cameraNoise.mix != nil
     }
 
     package func settledCanvas(_ photo: Photo, over base: CanvasFrame, main: Bool) async throws -> CanvasFrame? {
@@ -1101,7 +1357,9 @@ extension Imaging {
         var proxy = Self.read(loupe ? own : ready, edge: proxyEdge)
         if proxy != nil { show(loupe ? own : ready, for: photo) }
         if proxy == nil {
-            let frame: EngineFrame, prepared = reduction ?? engine.frame(photo)
+            // Masks come after the saved picture, also when they use Noise.
+            let neutral = Self.baked(edits)
+            let frame: EngineFrame, prepared = (reduction ?? engine.frame(photo)).flatMap { $0.noise.mix?.masks ?? 0 == 0 ? $0 : nil }
             if let prepared {
                 frame = prepared
             } else {
@@ -1110,10 +1368,9 @@ extension Imaging {
                 guard photo.rendering?.earlier != nil || needsWhite || edits.exposure != 0 || (edits.basic?.whites ?? 0) != 0 ||
                       (edits.finishing?.luminance ?? 0) != 0 || (edits.finishing?.chroma ?? 0) != 0 || edits.repairs != nil,
                       let stamp = try? await photo.askStamp(), !stamp.placeholder else { return nil }
-                let camera = try EngineFrame(await Self.verifiedOriginal(photo))
-                frame = try loupe ? camera.forLoupe(edits) : camera.preview(edits)
+                let data = try await Self.verifiedOriginal(photo), camera = try EngineFrame(data)
+                frame = try loupe ? camera.forLoupe(neutral, .init(data: data)) : camera.quickPreview(neutral)
             }
-            let neutral = Self.baked(edits)
             let rendered: CGImage
             // Use the same reduced RAW as Develop. Don't hold the first
             // visible tile behind shader compilation at launch.
@@ -1132,7 +1389,7 @@ extension Imaging {
             let data = try jpeg(rendered, quality: 0.94)
             // Reducing a noisy RAW first takes less than half the time and is good
             // enough for the grid. Loupe only borrows that picture while offline.
-            let exact = !frame.needsFit || (loupe && prepared == nil)
+            let exact = frame.holds(neutral) && (!frame.needsFit || (loupe && prepared == nil))
             if let file = exact ? own : photo.hasEdits ? quickProxy(photo) : nil,
                (try? self.saved.write(data, to: file)) != nil {
                 show(file, for: photo, new: true)
@@ -1211,7 +1468,7 @@ extension EngineQueue {
         let camera: EngineFrame?
         let size: CGSize
         if photo.isRaw {
-            let source = try native(photo, data: data)
+            let source = try native(photo, .init(data: data, imaging: imaging, masks: prepared))
             camera = source
             size = source.originalSize
         } else {
@@ -1251,7 +1508,7 @@ extension EngineQueue {
         }
         let box = sg_region(x: Int(rect.minX), y: Int(rect.minY), width: Int(rect.width), height: Int(rect.height))
         var pixels = Data(count: box.width * box.height * 8)
-        let result = try photo.edits.withEngineSettings(edge: 0, raw: camera != nil, prepared: prepared) { develop in
+        let result = try photo.edits.withEngineSettings(edge: 0, raw: camera != nil, mixed: camera?.noise.mix != nil, prepared: prepared) { develop in
             pixels.withUnsafeMutableBytes { buffer in
                 let target = buffer.bindMemory(to: UInt16.self).baseAddress
                 let samples = finished?.repaired?.samples ?? finished?.samples

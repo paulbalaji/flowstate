@@ -166,9 +166,12 @@ package actor Imaging {
         let native = masks?.needsOriginal == true && guide == nil
         // Coalesce cold requests with preparation for the inspector. The
         // actor stays available for thumbnails while the original loads.
+        var away = false
         if photo.isRaw, !hasEngineFrame(photo) {
-            if case .failed(let reason) = try await engine.prepare(photo, memory: memory), photo.rendering?.earlier == nil {
-                throw Failure(reason)
+            switch try await engine.prepare(photo, imaging: self, moving: scrubbing) {
+            case .failed(let reason) where photo.rendering?.earlier == nil: throw Failure(reason)
+            case .offline: away = true
+            default: break
             }
         }
         try Task.checkCancellation()
@@ -181,7 +184,7 @@ package actor Imaging {
             return lastCanvas.frame
         }
         if let frame = current() { return frame }
-        let painted = native && photo.isRaw ? await engine.paintedSource(photo) : nil
+        let painted = native && photo.isRaw ? try await engine.paintedSource(photo, imaging: self) : nil
         let source = native || photo.isRaw ? nil : try await picturePreview(photo)
         // Fit and Navigator can both be waiting for the same original.
         try Task.checkCancellation()
@@ -191,10 +194,12 @@ package actor Imaging {
         // A drag can run for many frames without yielding the thread.
         // Drain temporary textures before starting the next frame.
         let live = try autoreleasepool { () throws -> CanvasFrame? in
+            var limits: MaskSet?
             if native {
                 livePicture = nil
             } else if photo.isRaw {
-                if let camera = engine.frame(photo) {
+                if let guide, let masks { limits = try guide.prepared(masks) }
+                if let camera = try engine.frame(photo, masks: limits) ?? (away ? engine.standIn(photo) : nil) {
                     if livePicture?.camera !== camera {
                         livePicture = nil
                         livePicture = try PicturePreview(camera)
@@ -215,7 +220,7 @@ package actor Imaging {
             }
             if let livePicture, livePicture.opaque {
                 let prepared = try masks.flatMap { record -> MaskSet? in
-                    if let guide { return try guide.prepared(record) }
+                    if let guide { return try limits ?? guide.prepared(record) }
                     guard let book = record.book else { return nil }
                     let set = try MaskSet(record)
                     try BrushGuide(width: livePicture.width, height: livePicture.height, rgba: nil).bind(set.handle, book: book)
@@ -223,7 +228,7 @@ package actor Imaging {
                 }
                 let image = try livePicture.render(photo.edits, edge: 2048, device: renderer.queue.device, prepared: prepared)
                 unreadable.withLock { _ = $0.remove(photo.id) }
-                return try CanvasFrame(renderer: renderer, context: context, image: image, nativeSize: nativeSize(photo))
+                return try CanvasFrame(renderer: renderer, context: context, image: image, source: away ? .offline : .rendered, nativeSize: nativeSize(photo))
             }
             return nil
         }
@@ -409,7 +414,7 @@ package actor Imaging {
     private nonisolated func tileOriginal(_ photo: Photo) async throws -> EngineFrame {
         var plain = photo.edits
         plain.repairs = nil
-        return try EngineFrame(await Self.verifiedOriginal(photo)).preview(plain, edge: 1024)
+        return try EngineFrame(await Self.verifiedOriginal(photo)).quickPreview(plain, edge: 1024)
     }
 
     @concurrent package nonisolated func openTrial(_ photo: Photo) async throws -> TrialOriginal {
@@ -615,7 +620,8 @@ package actor Imaging {
         do {
             let image: CGImage
             if photo.isRaw {
-                let frame = try EngineFrame(await Self.verifiedOriginal(photo)).forLoupe(photo.edits)
+                let data = try await Self.verifiedOriginal(photo)
+                let frame = try EngineFrame(data).forLoupe(photo.edits, .init(data: data, imaging: self))
                 image = try develop(frame, edits: photo.edits, edge: 2048)
                 engine.reductions.write(frame, for: photo, stamp: stamp)
             } else {
@@ -1319,7 +1325,7 @@ package actor Imaging {
             if let frame = prepared ?? engine.frame(photo) {
                 photo.resolveBalance(frame.asShotWhite)
             } else if let stamp = try? await photo.askStamp(), !stamp.placeholder {
-                let frame = try EngineFrame(await Self.verifiedOriginal(photo)).preview(photo.edits)
+                let frame = try EngineFrame(await Self.verifiedOriginal(photo)).quickPreview(photo.edits)
                 photo.resolveBalance(frame.asShotWhite)
                 return Preview(try develop(frame, edits: photo.edits, edge: edge, geometryOnly: geometryOnly))
             }
@@ -1364,7 +1370,7 @@ package actor Imaging {
             }
             if photo.isRaw {
                 // Grid after Apply needs the same RAW adjustments as Try, even with a saved default.
-                if edge == 640, !geometryOnly, edits.masks?.changesExposure() == true {
+                if edge == 640, !geometryOnly, let masks = edits.masks, masks.changesExposure() || masks.noise != 0 {
                     if let frame = prepared ?? engine.frame(photo) { return try develop(frame, edits: edits, edge: edge) }
                     if let stamp = try? await photo.askStamp(), !stamp.placeholder {
                         return try develop(await tileOriginal(photo).repaired(edits.repairs), edits: edits, edge: edge)
@@ -1404,7 +1410,8 @@ package actor Imaging {
                     outdated = true
                     return try developUnedited(proxy, photo: photo, edge: edge, geometryOnly: geometryOnly)
                 }
-                let frame = try EngineFrame(await Self.verifiedOriginal(photo)).preview(photo.edits)
+                let data = try await Self.verifiedOriginal(photo)
+                let frame = try EngineFrame(data).preview(photo.edits, .init(data: data, imaging: self))
                 return try develop(frame, edits: edits, edge: edge, geometryOnly: geometryOnly)
             }
             if edge == 2048 || edge == 512 || (edge == 640 && photo.mayHaveAlpha && edits != Edits()) {
@@ -1581,7 +1588,7 @@ extension Imaging {
     // candidate may replace activePicture before the canvas sees the result.
     package func nativeSize(_ photo: Photo) -> CGSize? {
         if photo.isRaw {
-            guard let camera = engine.frame(photo) else { return nil }
+            guard let camera = engine.frame(photo.digest) else { return nil }
             return Self.outputSize(photo, native: camera.originalSize)
         }
         guard let activePicture, activePicture.digest == photo.digest else { return nil }
@@ -1610,11 +1617,11 @@ extension Imaging {
     }
 
     package func prepareOriginal(_ photo: Photo, rect: CGRect) async throws {
-        guard let size = engine.frame(photo)?.originalSize, size.width * size.height <= 65_000_000 else { return }
+        guard let size = engine.ready(photo)?.originalSize, size.width * size.height <= 65_000_000 else { return }
         try await withPhoto(photo, .screen) {
             try Task.checkCancellation()
             try checkDetailMemory(photo, rect: rect)
-            try await engine.prepareOriginal(photo)
+            try await engine.prepareOriginal(photo, imaging: self)
         }
     }
 

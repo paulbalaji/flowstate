@@ -1283,8 +1283,8 @@ actor ExportRender {
     }
 }
 
-// One decode for a run of copies. Colour noise is already applied to this
-// frame. Each copy still applies its own repairs, other edits and credit.
+// One decode for a run of copies. Noise and Colour Noise are already applied to
+// this frame. Each copy still applies its own repairs, other edits and credit.
 private actor ExportOriginal {
     private var frame: EngineFrame?
     private var saved: (stamp: FileStamp, data: Data)?
@@ -1347,7 +1347,7 @@ extension Imaging {
                 let i = order[slot]
                 let original: ExportOriginal?
                 if slot + 1 < batch.count, let photo = batch.plans[i].copySource, let next = batch.plans[order[slot + 1]].copySource,
-                   photo.url == next.url, photo.digest == next.digest, photo.edits.rawColour == next.edits.rawColour {
+                   photo.url == next.url, photo.digest == next.digest, photo.edits.cameraNoise == next.edits.cameraNoise {
                     if nextOriginal == nil { nextOriginal = ExportOriginal() }
                     original = nextOriginal
                 } else {

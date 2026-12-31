@@ -13,17 +13,17 @@ struct EngineNote: View {
                 .font(.system(size: Style.small)).foregroundStyle(Color.active)
                 .padding(.horizontal, 3).photoPlate().padding(8)
         } else if !lib.before, let photo = lib.active, let current = lib.engineState, current.request == lib.engineRequest {
-            let name = photo.edits.profile.title
+            let name = current.cleaning ? "Noise" : photo.edits.profile.title
             Group {
                 switch current.state {
                 case nil:
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.mini)
                         Text(name)
-                    }.help("Loading \(name). Colours will change when it is ready.")
+                    }.help(current.cleaning ? "Cleaning the original’s noise. The photo changes when it is ready." : "Loading \(name). Colours will change when it is ready.")
                 case .offline:
-                    Label(current.savedProfile ? "Original offline. Showing a saved preview" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
-                        .help("Reconnect the original to edit with \(name).")
+                    Label(current.savedProfile ? "Original offline. Showing a saved preview" : current.cleaning ? "Original offline. Noise is approximate" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
+                        .help("Reconnect the original to \(current.cleaning ? "see" : "edit with") \(name).")
                 case .failed(let reason):
                     if photo.rendering?.earlier == nil {
                         Label(reason, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)

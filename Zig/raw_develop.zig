@@ -162,7 +162,7 @@ pub const Prepared = struct {
     }
 
     // A landscape GR III crop occupies the prefix of the active allocation.
-    fn pixels(self: *const Prepared, plane: Plane) []Camera {
+    pub fn pixels(self: *const Prepared, plane: Plane) []Camera {
         return plane.storage[0 .. self.width * self.height];
     }
 
@@ -756,14 +756,15 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
 /// Decodes the file again and cleans its mosaic before the colours are
 /// interpolated. Everything a decoder finds out comes from `src`, which has
 /// to outlive the result. `out` stays null without a Bayer mosaic.
-pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize, out: *?*Prepared) c_int {
+pub export fn sg_raw_clean(src: *const Prepared, bytes: [*]const u8, len: usize, cancelled: ?*const fn () callconv(.c) bool, out: *?*Prepared) c_int {
     if (!sg_raw_cleans(src)) return 0;
     if (src.reduced or src.source != null) return 2;
-    var request = @import("clean.zig").Request{ .body = src.model, .iso = src.iso, .noise = src.noise };
+    var request = @import("clean.zig").Request{ .body = src.model, .iso = src.iso, .noise = src.noise, .cancelled = cancelled };
     var grid = signed.Grid{ .cleaning = &request };
     const twin = blank() catch return 5;
     defer sg_raw_release(twin);
     const status = decode(bytes[0..len], twin, src.input, &grid);
+    if (request.stopped) return 9;
     if (status != 0) return status;
     if (!request.done) return 0;
     if (twin.width != src.width or twin.height != src.height or !std.meta.eql(grid.scale, src.colour.scale)) return 5;

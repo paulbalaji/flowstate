@@ -24,7 +24,7 @@ fn prepare(data: []const u8) !*raw.Prepared {
 
 fn clean(frame: *const raw.Prepared, data: []const u8) !*raw.Prepared {
     var pair: ?*raw.Prepared = null;
-    try t.expectEqual(0, raw.sg_raw_clean(frame, data.ptr, data.len, &pair));
+    try t.expectEqual(0, raw.sg_raw_clean(frame, data.ptr, data.len, null, &pair));
     return pair.?;
 }
 
@@ -99,7 +99,7 @@ test "a guessed white keeps clipped sites but cleans the rest" {
 test "a photo without a Bayer mosaic has no second frame" {
     const frame = raw.Prepared{ .model = .raf, .width = 8, .height = 8, .neutral = @splat(1), .baseline = 0, .input = .{ .built_in = true } };
     var pair: ?*raw.Prepared = null;
-    try t.expectEqual(0, raw.sg_raw_clean(&frame, "", 0, &pair));
+    try t.expectEqual(0, raw.sg_raw_clean(&frame, "", 0, null, &pair));
     try t.expectEqual(null, pair);
 }
 
@@ -309,6 +309,49 @@ test "a section follows every step of Noise and its masks like a fresh draw" {
         try t.expectEqualSlices([4]u16, expected[0 .. 72 * 60], actual[0 .. 72 * 60]);
         if (before) |last| try t.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(&last), std.mem.sliceAsBytes(actual[0 .. 72 * 60])));
         before = actual[0 .. 72 * 60].*;
+    }
+}
+
+test "Noise moves under Texture, Highlights and Clarity at 100%, and comes back" {
+    if (metals().len < 2) return error.SkipZigTest;
+    const region = @import("region.zig");
+    const pair = try Pair.init(true, .right);
+    defer pair.deinit();
+    const rest = try pair.whole(.{ .clean = pair.quiet, .amount = 30, .colour = 25 });
+    defer raw.sg_raw_release(rest);
+    const rect = region.Rect{ .x = 40, .y = 52, .width = 72, .height = 60 };
+    // Texture reads near pixels only and is exact. Highlights and Clarity also
+    // read fields of the whole photo, which wait for the end of the drag.
+    for ([_]struct { edits: d.Settings, most: u16 }{
+        .{ .edits = .{ .texture = 50, .sharpen = 40, .noise_done = true }, .most = 0 },
+        .{ .edits = .{ .highlights = -60, .clarity = 40, .noise_done = true }, .most = 1600 },
+    }) |case| {
+        const options = raw.Settings{ .develop = &case.edits };
+        const guides = region.sg_guides_prepare(rest, &options, rect, true) orelse return error.NoGuides;
+        defer region.sg_guides_release(guides);
+        var start: [72 * 60][4]u16 = undefined;
+        @memcpy(&start, try guides.drawLive(options, null, null, null));
+        for ([_]f32{ 80, 0, 30 }) |amount| {
+            const mix = Mix{ .clean = pair.quiet, .amount = amount, .colour = 25 };
+            const settled = try pair.whole(mix);
+            defer raw.sg_raw_release(settled);
+            const fresh = region.sg_guides_prepare(settled, &options, rect, true) orelse return error.NoGuides;
+            defer region.sg_guides_release(fresh);
+            const expected = try fresh.drawLive(options, null, null, null);
+            const actual = try guides.drawLive(options, null, &mix, null);
+            var most: u16 = 0;
+            var moved: u16 = 0;
+            for (expected, actual, start) |a, b, c| for (0..3) |i| {
+                most = @max(most, @max(a[i], b[i]) - @min(a[i], b[i]));
+                moved = @max(moved, @max(c[i], b[i]) - @min(c[i], b[i]));
+            };
+            if (most > case.most) std.debug.print("Noise {d}: off by {d}, moved by {d}\n", .{ amount, most, moved });
+            try t.expect(most <= case.most);
+            if (amount != 30) try t.expect(moved > 3 * most and moved > 3000);
+        }
+        // At rest the guides belong to their own frame again.
+        const actual = try guides.drawLive(options, null, null, null);
+        for (start, actual) |a, b| for (0..3) |i| try t.expect(@max(a[i], b[i]) - @min(a[i], b[i]) <= 1);
     }
 }
 
