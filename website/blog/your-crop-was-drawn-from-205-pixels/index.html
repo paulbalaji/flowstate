@@ -150,7 +150,7 @@
 <figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="40-42" data-commit="21c8cd4bd5ee3491e7fe1202f0063abc381217ca" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/21c8cd4bd5ee3491e7fe1202f0063abc381217ca/Sources/Grain/Imaging.swift#L40-L42">Sources/Grain/Imaging.swift</a> <span>Lines 40 to 42</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">var</span> needsCropFit: <span class="t">Bool</span> {
-</span><span class="l" style="--in:4">    max(width, height) > <span class="n">2048</span> <b>&amp;&amp;</b> (edits.framing <b>!=</b> <span class="k">nil</span> <b>||</b> edits.crop <b>!=</b> .original)
+</span><span class="l" style="--in:4">    <b>max(width, height)</b> > <span class="n">2048</span> <b>&amp;&amp;</b> (edits.framing <b>!=</b> <span class="k">nil</span> <b>||</b> edits.crop <b>!=</b> .original)
 </span><span class="l">}</span></code></pre>
 <figcaption>Which photos take the second path: larger than the copy, and cropped or turned.</figcaption>
 </figure>
@@ -158,14 +158,14 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/21c8cd4bd5ee3491e7fe1202f0063abc381217ca/Sources/Grain/Engine.swift#L327-L338">Sources/Grain/Engine.swift</a> <span>Lines 327 to 338</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">let</span> image: <span class="t">CGImage</span>
 </span><span class="l"><span class="k">if</span> photo.isRaw {
-</span><span class="l" style="--in:4">    <span class="k">let</span> frame = <span class="k">try</span> native(photo, keep: keep)
-</span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> frame.needsFit <b>||</b> photo.needsCropFit <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }</mark>
+</span><span class="l" style="--in:4">    <span class="k">let</span> frame = <span class="k">try</span> <b>native(photo, keep: keep)</b>
+</span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> frame.needsFit <b>||</b> photo.needsCropFit <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></mark>
 </span><span class="l" style="--in:4">    <span class="k">try</span> <span class="t">Imaging</span>.checkMemory(frame.width, frame.height, memory: imaging.memory)
 </span><span class="l" style="--in:4">    image = <span class="k">try</span> frame.image(photo.edits, edge: <span class="n">2048</span>, geometryOnly: <span class="k">false</span>)
 </span><span class="l">} <span class="k">else</span> {
-</span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> photo.needsCropFit <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }</mark>
+</span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> photo.needsCropFit <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></mark>
 </span><span class="l" style="--in:4">    <span class="k">if</span> keep { retainOnly(photo.digest) }
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> space = <span class="t">Imaging</span>.proPhotoSpace() <span class="k">else</span> { <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Could not read the image."</span>) }
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> space = <span class="t">Imaging</span>.proPhotoSpace() <span class="k">else</span> { <span class="k">throw</span> <b class="w"><span class="t">Failure</span>(<span class="s">"Could not read the image."</span>)</b> }
 </span><span class="l" style="--in:4">    image = <span class="k">try</span> imaging.exportFrame(photo, edge: <span class="n">2048</span>, format: .<span class="t">RGBA16</span>, outputSpace: space)
 </span><span class="l">}</span></code></pre>
 <figcaption>Before this commit the function began with <code>frame.needsFit</code> alone, and the canvas only asked for a second pass on RAWs. A JPEG got none. Now it goes through <code>exportFrame</code>, the function Export uses.</figcaption>

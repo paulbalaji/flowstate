@@ -77,8 +77,8 @@
 </span><span class="l">…
 </span><span class="l">} onCancel: {
 </span><span class="l" style="--in:4"><mark>    shared.withLock { queue <span class="k">in</span></mark>
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> i = queue.waiting.firstIndex(where: { <b>$0.id</b> <b>==</b> id <b>})</b> <span class="k">else</span> { <span class="k">return</span> }
-</span><span class="l" style="--in:8">        queue.waiting.remove(at: i).turn.resume(returning: <span class="k">false</span>)
+</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> i = queue.waiting.firstIndex(where: <b>{ $0.id == id })</b> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:8"><b>        q</b>ueue.waiting.remove(at: <b class="w">i).turn.resume(returning: <span class="k">false</span>)</b>
 </span><span class="l" style="--in:8">        queue.admit()
 </span><span class="l" style="--in:4">    }
 </span><span class="l">}</span></code></pre>
@@ -265,7 +265,7 @@
 </span><span class="l">3   _os_unfair_lock_lock_slow
 </span><span class="l"><mark>4   closure <b>#3</b> in static Grain.PhotoBudget.start(_:bytes:memory:)</mark>
 </span><span class="l">5   function_ref&lt;…&gt;::callback_fn&lt;swift_task_cancelImpl(AsyncTask*)::$_0&gt;
-</span><span class="l"><mark>6   <b>withStatusRecordLock(AsyncTask*,</b> ActiveTaskStatus, <b>…)</b></mark>
+</span><span class="l"><mark>6   withStatusRecordLock(AsyncTask*, ActiveTaskStatus, <b>…)</b></mark>
 </span><span class="l">7   swift_task_cancelImpl(AsyncTask*)
 </span><span class="l">8   closure <b>#2</b> in SwiftUI._TaskValueModifier.InnerModifier.body(content:)
 </span><span class="l">…
@@ -278,18 +278,18 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d238e47531f0950a22b600bf0298358694385f6d/Sources/Grain/PhotoBudget.swift#L59-L117">Sources/Grain/PhotoBudget.swift</a> <span>Lines 59 to 117</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Cancellation takes the Swift task lock before ours. Resuming a task</i>
 </span><span class="l"><b><i>//</i></b><i> can take its lock, so always release ours before waking any waiter.</i>
-</span><span class="l"><span class="k">private</span> <span class="k">static</span> <span class="k">func</span> <span class="f">update</span>&lt;<span class="t">T</span>: <b><span class="t">Sendable</span>&gt;(_</b> change: <b><span class="k">@Sendable</span></b> (<span class="k">inout</span> <span class="t">PhotoBudget</span>) <b>-&gt;</b> <span class="t">T</span>) <b>-&gt;</b> <span class="t">T</span> {
-</span><span class="l" style="--in:4">    <span class="k">let</span> (result, ready) = shared.withLock { queue <span class="k">in</span>
+</span><span class="l"><span class="k">private</span> <span class="k">static</span> <span class="k">func</span> <span class="f">update</span>&lt;<span class="t">T</span>: <b><span class="t">Sendable</span>&gt;(_</b> change: <b><span class="k">@Sendable</span></b> <b>(<span class="k">inout</span> <span class="t">PhotoBudget</span>)</b> <b>-&gt;</b> <span class="t">T</span>) <b>-&gt;</b> <span class="t">T</span> {
+</span><span class="l" style="--in:4">    <span class="k">let</span> <b>(result, ready)</b> = shared.withLock { queue <span class="k">in</span>
 </span><span class="l" style="--in:8">        <span class="k">let</span> result = <b>change(&amp;queue)</b>
-</span><span class="l" style="--in:8">        <span class="k">return</span> (result, queue.admit())
+</span><span class="l" style="--in:8">        <span class="k">return</span> <b>(result, queue.admit())</b>
 </span><span class="l" style="--in:4">    }
-</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> request <span class="k">in</span> ready { request.turn.resume(returning: <span class="k">true</span>) }</mark>
+</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> request <span class="k">in</span> ready { <b class="w">request.turn.resume(returning: <span class="k">true</span>)</b> }</mark>
 </span><span class="l" style="--in:4">    <span class="k">return</span> result
 </span><span class="l">}
 </span><span class="l">…
 </span><span class="l">} onCancel: {
 </span><span class="l" style="--in:4">    <span class="k">let</span> cancelled = update { queue <b>-&gt;</b> <span class="t">Request</span>? <span class="k">in</span>
-</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> i = queue.waiting.firstIndex(where: { <b>$0.id</b> <b>==</b> id <b>})</b> <span class="k">else</span> { <span class="k">return</span> <span class="k">nil</span> }
+</span><span class="l" style="--in:8">        <span class="k">guard</span> <span class="k">let</span> i = queue.waiting.firstIndex(where: <b>{ $0.id == id })</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b>
 </span><span class="l" style="--in:8">        <span class="k">return</span> queue.waiting.remove(at: i)
 </span><span class="l" style="--in:4">    }
 </span><span class="l" style="--in:4"><mark><b>    c</b>ancelled?.turn.resume(returning: <span class="k">false</span>)</mark>
@@ -304,7 +304,7 @@
 <figure class="code" data-file="Sources/Checks/PhotoBudgetChecks.swift" data-lines="21-28" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Checks/PhotoBudgetChecks.swift#L21-L28">Sources/Checks/PhotoBudgetChecks.swift</a> <span>Lines 21 to 28</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">let</span> batch = <span class="t">Task</span> {
-</span><span class="l" style="--in:4">    <span class="k">let</span> release = <span class="k">await</span> viewer.startPhoto(photo, .batch)
+</span><span class="l" style="--in:4">    <span class="k">let</span> release = <span class="k">await</span> <b class="w">viewer.startPhoto(photo, .batch)</b>
 </span><span class="l" style="--in:4">    <span class="k">defer</span> { release() }
 </span><span class="l" style="--in:4">    started = !<span class="t">Task</span>.isCancelled
 </span><span class="l" style="--in:4">    returned = <span class="k">true</span>

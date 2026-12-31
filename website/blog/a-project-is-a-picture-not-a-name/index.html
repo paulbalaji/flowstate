@@ -77,7 +77,7 @@
   <figure class="code" data-file="Zig/projects.zig" data-lines="17-19" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/projects.zig#L17-L19">Zig/projects.zig</a> <span>Lines 17 to 19</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">fn</span> <span class="f">worth</span>(p: <span class="t">Photo</span>) <span class="t">i64</span> {
-</span><span class="l" style="--in:4">    <span class="k">return</span> <b><span class="f">@as</span>(<span class="t">i64</span>,</b> <b><span class="f">@intFromBool</span>(p.flag</b> <b>==</b> <span class="n">1</span>)) * <span class="n">100</span> + std.math.clamp(p.rating, <span class="n">0</span>, <span class="n">5</span>) * <span class="n">10</span> + <b><span class="f">@intFromBool</span>(p.edited);</b>
+</span><span class="l" style="--in:4">    <span class="k">return</span> <b class="w"><b><span class="f">@as</span>(<span class="t">i64</span>,</b> <b><span class="f">@intFromBool</span>(p.flag == <span class="n">1</span>))</b></b> * <span class="n">100</span> + <b class="w">std.math.clamp(p.rating, <span class="n">0</span>, <span class="n">5</span>)</b> * <span class="n">10</span> + <b><span class="f">@intFromBool</span>(p.edited);</b>
 </span><span class="l">}</span></code></pre>
 <figcaption>“Best” in one line: a pick beats any rating, a rating beats an edit, an edit breaks a tie.</figcaption>
   </figure>
@@ -239,8 +239,8 @@
   <p>You can see a project on the wall without opening it. While it’s open we make a single JPEG for it, 338 by 334 points at twice that in pixels. Older projects don’t have one, so while the wall is up we read those projects in the background, one at a time.</p>
   <figure class="code" data-file="Sources/Grain/ProjectPicture.swift" data-lines="186-189" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Grain/ProjectPicture.swift#L186-L189">Sources/Grain/ProjectPicture.swift</a> <span>Lines 186 to 189</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">let</span> thumbnails = best.0.map { <b>found[$0]!</b> }
-</span><span class="l"><span class="k">let</span> names = thumbnails.map(\.name).joined(separator: <b><span class="s">"\n"</span>)</b>
+<pre><code><span class="l"><span class="k">let</span> thumbnails = best.0.map <b>{ found[$0]! }</b>
+</span><span class="l"><span class="k">let</span> names = <b class="w">thumbnails.map(\.name).joined(separator: <b><span class="s">"\n"</span>)</b></b>
 </span><span class="l"><mark><span class="k">let</span> key = <span class="t">String</span>(<span class="t">PreviewKey</span>.hex(<span class="t">SHA256</span>.hash(data: <span class="t">Data</span>(names.utf8))).prefix(<span class="n">32</span>))</mark>
 </span><span class="l"><span class="k">return</span> <span class="k">try</span> <span class="t">ProjectPicture</span>(key: key, jpeg: key <b>==</b> known ? <span class="k">nil</span> : jpeg(<span class="t">ProjectPicture</span>.draw(thumbnails, best.1.frames), quality: <span class="n">0.88</span>))</span></code></pre>
 <figcaption>The picture’s key is a hash of the names of the thumbnail files it was drawn from.</figcaption>
@@ -255,9 +255,9 @@
 <pre><code><span class="l"><span class="t">ZStack</span> {
 </span><span class="l" style="--in:4">    <span class="t">Color</span>(white: <span class="n">30</span> / <span class="n">255</span>)
 </span><span class="l" style="--in:4">    <span class="k">if</span> <span class="k">let</span> picture { <span class="t">Image</span>(decorative: picture, scale: <span class="n">2</span>).resizable() }
-</span><span class="l" style="--in:4"><mark>    <span class="k">else</span> <span class="k">if</span> <b>record.summary?.photos</b> <b>==</b> <span class="n">0</span> { <span class="t">Text</span>(<span class="s">"No photos yet"</span>) }</mark>
+</span><span class="l" style="--in:4"><mark>    <span class="k">else</span> <span class="k">if</span> <b>record.summary?.photos</b> <b>==</b> <span class="n">0</span> <b>{ <span class="t">Text</span>(<span class="s">"No photos yet"</span>) }</b></mark>
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> Without a picture of a project that was read, there's nothing to show, as with only rejects.</i>
-</span><span class="l" style="--in:4"><mark>    <span class="k">else</span> <span class="k">if</span> record.summary <b>==</b> <span class="k">nil</span> { <span class="t">Text</span>(<span class="s">"Preview unavailable"</span>) }</mark>
+</span><span class="l" style="--in:4"><mark>    <span class="k">else</span> <span class="k">if</span> record.summary <b>==</b> <span class="k">nil</span> <b class="w">{ <b><span class="t">Text</span>(<span class="s">"Preview unavailable"</span>)</b> }</b></mark>
 </span><span class="l"><b>}.frame(width:</b> layout.picture_width, height: layout.picture_height)</span></code></pre>
 <figcaption>Three states without a picture, and only two of them have words.</figcaption>
   </figure>

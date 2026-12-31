@@ -144,17 +144,17 @@
 <p>The input was 24 JPEGs of 6,000 by 4,000 pixels, 210 MB in all, made from gradients, blocks and noise with a fixed seed at quality 0.8. Here’s a 3-second <code>sample</code> of the old call on six threads on macOS 27.3.1.</p>
 <figure class="code" data-language="text">
 <pre><code><span class="l"><mark>1674 Thread_&lt;multiple&gt;  DispatchQueue_39: CacheImmediatelyQueue  (serial)</mark>
-</span><span class="l" style="--in:2">  1674 CGImageSourceCreateImageAtIndexEx  (in ImageIO)
-</span><span class="l" style="--in:4">    1674 IIOImageSource::createImageAtIndex(…)  (in ImageIO)
-</span><span class="l" style="--in:6">      1674 IIOReadPlugin::cacheImmediately(…)  (in ImageIO)
-</span><span class="l" style="--in:8">        1638 _dispatch_sync_f_slow  (in libdispatch.dylib)
+</span><span class="l" style="--in:2">  1674 CGImageSourceCreateImageAtIndexEx  <b>(in ImageIO)</b>
+</span><span class="l" style="--in:4">    1674 IIOImageSource::createImageAtIndex(…)  <b>(in ImageIO)</b>
+</span><span class="l" style="--in:6">      1674 IIOReadPlugin::cacheImmediately(…)  <b>(in ImageIO)</b>
+</span><span class="l" style="--in:8">        1638 _dispatch_sync_f_slow  <b>(in libdispatch.dylib)</b>
 </span><span class="l" style="--in:10">          1637 invocation function for block in IIOReadPlugin::cacheImmediately
 </span><span class="l" style="--in:12">            1637 IIOImageProviderInfo::CopyImageBlockSetWithOptions(…)
 </span><span class="l">
 </span><span class="l">1477 Thread_70233604  DispatchQueue_13: <b>com.apple.root.default-qos</b>  (concurrent)
-</span><span class="l" style="--in:3">   603 IIOReadPlugin::cacheImmediately(…)  (in ImageIO)
-</span><span class="l" style="--in:5">     603 _dispatch_sync_f_slow  (in libdispatch.dylib)
-</span><span class="l" style="--in:7"><mark>       603 __DISPATCH_WAIT_FOR_QUEUE__  (in libdispatch.dylib)</mark></span></code></pre>
+</span><span class="l" style="--in:3">   603 IIOReadPlugin::cacheImmediately(…)  <b>(in ImageIO)</b>
+</span><span class="l" style="--in:5">     603 _dispatch_sync_f_slow  <b>(in libdispatch.dylib)</b>
+</span><span class="l" style="--in:7"><mark>       603 __DISPATCH_WAIT_FOR_QUEUE__  <b>(in libdispatch.dylib)</b></mark></span></code></pre>
 <figcaption>Two shortened stacks from <code>sample</code>, with our own frames, the dispatch plumbing and the addresses left out. Numbers are samples of about 1,843. Above: whichever thread owns the queue is decoding. Below: one of the others, waiting for it.</figcaption>
 </figure>
 <p>In this trace <code>IIOReadPlugin::cacheImmediately</code> uses <code>dispatch_sync</code> to run the decode on a serial queue. Each call had its own <code>CGImageSource</code> backed by its own data, yet we saw just one <code>CacheImmediatelyQueue</code>. It appears those sources shared the queue on this version of macOS. We don’t know why.</p>

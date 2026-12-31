@@ -98,8 +98,8 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dab811a082730cfedeb4d0acc2dcb71a0f207a43/Zig/iphone_jxl.zig#L42-L52">Zig/iphone_jxl.zig</a> <span>Lines 42 to 52</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Undo the </i><b><i>full-range</i></b><i> expansion before applying the DNG linearisation table.</i>
 </span><span class="l"><span class="k">for</span> (out, <span class="n">0</span>..) |*pixel, i| {
-</span><span class="l" style="--in:4">    <span class="k">const</span> p = raw + (i / side) * stride + (i % side) * <span class="n">8</span>;
-</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> (pixel, <span class="n">0</span>..) <b>|*v,</b> c| v.* = std.mem.readInt(<span class="t">u16</span>, p[<span class="n">2</span> * c ..][<span class="n">0</span>..<span class="n">2</span>], .little) <b>&gt;&gt;</b> <span class="n">6</span>;</mark>
+</span><span class="l" style="--in:4">    <span class="k">const</span> p = raw + <b>(i / side)</b> * stride + <b>(i % side)</b> * <span class="n">8</span>;
+</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> <b>(pixel, <span class="n">0</span>..)</b> <b>|*v,</b> c| v.* = std.mem.readInt(<span class="t">u16</span>, <b>p[<span class="n">2</span> * c ..][<span class="n">0</span>..<span class="n">2</span>],</b> .little) <b>&gt;&gt;</b> <span class="n">6</span>;</mark>
 </span><span class="l">…
 </span><span class="l"><span class="k">test</span> <span class="s">"ImageIO preserves RGB order and low bits of </span><b><span class="s">ten-bit</span></b><span class="s"> ProRAW codes"</span> {
 </span><span class="l">…
@@ -200,8 +200,8 @@
 <pre><code><span class="l"><b><i>//</i></b><i> The </i><b><i>16-bit</i></b><i> tile stores the DNG's </i><b><i>ten-bit</i></b><i> indices as integers.</i>
 </span><span class="l"><b><i>//</i></b><i> DNG 1.7.1 p. 99 maps an overshoot to the last table entry.</i>
 </span><span class="l"><span class="k">for</span> (out, <span class="n">0</span>..) |*pixel, i| {
-</span><span class="l" style="--in:4">    <span class="k">const</span> p = raw + (i / side) * stride + (i % side) * <span class="n">8</span>;
-</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> (pixel, <span class="n">0</span>..) <b>|*v,</b> c| v.* = <b><span class="f">@min</span>(std.mem.readInt(<span class="t">u16</span>,</b> p[<span class="n">2</span> * c ..][<span class="n">0</span>..<span class="n">2</span>], .little), <span class="n">1023</span>);</mark>
+</span><span class="l" style="--in:4">    <span class="k">const</span> p = raw + <b>(i / side)</b> * stride + <b>(i % side)</b> * <span class="n">8</span>;
+</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> <b>(pixel, <span class="n">0</span>..)</b> <b>|*v,</b> c| v.* = <b><span class="f">@min</span>(std.mem.readInt(<span class="t">u16</span>,</b> <b>p[<span class="n">2</span> * c ..][<span class="n">0</span>..<span class="n">2</span>],</b> .little), <span class="n">1023</span>);</mark>
 </span><span class="l">}</span></code></pre>
 <figcaption>After. No shift. A number past the end of the table takes the last entry, as the DNG specification says.</figcaption>
 </figure>

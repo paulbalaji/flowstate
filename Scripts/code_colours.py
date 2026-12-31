@@ -38,10 +38,11 @@ NUMBER = r"(?<![\w$])(?<!\w\.)(?:0[xX][\da-fA-F_]+(?:\.[\da-fA-F_]+)?(?:[pP][+-]
 PARTS = {language: re.compile(rf'(?P<comment>{COMMENT.get(language, LINE + "|" + BLOCK)})|(?P<plain>@"[^"\n]*")|(?P<string>{STRING.get(language, QUOTED)})'
                               rf"|(?P<number>{NUMBER})|(?P<word>[@#$]?[^\W\d]\w*)|(?P<bracket>[()])", re.S) for language in KEYWORDS}
 MARKS = {"keyword": "k", "type": "t", "function": "f", "number": "n", "string": "s"}
-LINES = re.compile(r'<span class="l(?: row)?"(?: style="--in:\d+")?>|</span>|</?b>')
+LINES = re.compile(r'<span class="l(?: row)?"(?: style="--in:\d+")?>|</span>|<b(?: class="w")?>|</b>')
 OURS = re.compile(rf'<i>|</i>|<span class="[ktfns]">|{LINES.pattern}')
-# This many characters fit beside each other on the narrowest phone, next to the start of a wrapped line.
-NARROWEST = 32
+# This many characters fit in a wrapped row on the narrowest phone, and in the narrowest box beside the text of a story.
+# Brackets with up to SHORT characters stay in one row.
+NARROWEST, BESIDE, SHORT = 31, 48, 32
 UNIT = re.compile(r"<[^>]+>|&#?\w+;|.", re.S)
 
 
@@ -144,40 +145,65 @@ def colour(code, language):
     return "".join(out)
 
 
+def brackets(text):
+    """Where each short (...), [...] and {...} with a space inside starts and ends, with the name in front of it, the shortest first."""
+    opened, found = [], []
+    for at, letter in enumerate(text):
+        if letter in "([{":
+            opened.append(at)
+        elif opened and text[opened[-1]] + letter in ("()", "[]", "{}"):
+            start = opened.pop()
+            if at < start + SHORT and " " in text[start:at]:
+                found.append((start, at + 1))
+    # A browser breaks a line at spaces, so what stands next to a bracket without one belongs to it.
+    whole = [(len(text[:start]) - len(re.search(r"\S*$", text[:start])[0]), end + len(re.match(r"\S*", text[end:])[0])) for start, end in found]
+    return sorted(set(whole), key=lambda span: span[1] - span[0])
+
+
+def join(spans, more, room):
+    """The spans with those of more that fit in a row, as one where they share a word."""
+    for start, end in more:
+        touched = [span for span in spans if span[0] < end and start < span[1]]
+        start, end = min([start, *(span[0] for span in touched)]), max([end, *(span[1] for span in touched)])
+        if end - start <= room:
+            spans = [span for span in spans if span not in touched] + [(start, end)]
+    return spans
+
+
 def held(line, text, indent):
-    """The line with <b> around what a browser would break although there is no space: after - ? ! } and \\ in the middle of
-    a word, and between the start of the line and a first word that is too long for one row."""
-    room, whole = NARROWEST - indent, {}
+    """The line with <b> around what stays in one row: short brackets, a word that a browser would break after - ? ! } or \\,
+    and the start of the line with a first word that is too long for one row. Brackets that fit in a row beside the text of a
+    story but not on every phone get <b class="w">."""
+    room, words = NARROWEST - indent, []
     for word in re.finditer(r"\S+", text):
         if len(word[0]) > room:
-            start, end = (0, indent + 1) if word.start() == indent else (0, 0)
-        else:
-            start, end = word.span() if re.search(r"[^\w.,:;()\[\]\"'<]\S", word[0]) else (0, 0)
-        whole.update(dict.fromkeys(range(start, end), start + 1))
-    if len(text) <= NARROWEST or not whole:
-        return line
-    out, at, kind, now = [], 0, "", (None, "")
+            words += [(0, indent + 1)] if word.start() == indent else []
+        elif re.search(r"[^\w.,:;()\[\]\"'<]\S", word[0]):
+            words.append(word.span())
+    short = brackets(text)
+    phone = join(words, short, room) if len(text) > NARROWEST else []
+    beside = join(phone, short, BESIDE - indent) if len(text) > BESIDE else []
+    levels = [('<b class="w">', [span for span in beside if span not in phone]), ("<b>", phone)]
+    out, at, kind, now = [], 0, "", []
 
     def turn(new):
         """Close what ends here and open what starts, the colour always inside."""
         nonlocal now
-        if new != now:
-            out.append(re.sub(r"<(\w+).*", r"</\1>", now[1]))
-            if new[0] != now[0]:
-                out.append(("</b>" if now[0] else "") + ("<b>" if new[0] else ""))
-            out.append(new[1])
-            now = new
+        same = next((depth for depth, pair in enumerate(zip(now, new)) if pair[0] != pair[1]), min(len(now), len(new)))
+        out.extend(re.sub(r"<(\w+).*", r"</\1>", tag) for tag, _ in reversed(now[same:]))
+        out.extend(tag for tag, _ in new[same:])
+        now = new
     for unit in UNIT.findall(line):
         if OURS.fullmatch(unit):
             kind = "" if unit[1] == "/" else unit
         elif len(unit) > 1 and unit[0] == "<":
-            turn((None, ""))
+            turn([])
             out.append(unit)
         else:
-            turn((whole.get(at), kind))
+            turn([(tag, span) for tag, spans in levels for span in spans if span[0] <= at < span[1]] + ([(kind, None)] if kind else []))
             out.append(unit)
             at += 1
-    turn((None, ""))
+    turn([])
     return "".join(out)
 
 

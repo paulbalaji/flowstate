@@ -68,15 +68,15 @@
 <p>To get the weight of one random number along one axis, we take the difference between the values of <code>integral</code> at the edges of the pixel and divide by its width. <code>x</code> is the position in cells.</p>
 <figure class="code" data-file="Zig/grain.zig" data-lines="59-68" data-commit="1aee054925560ebaf1afa1b4fb736b35f6fdcbbc">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/1aee054925560ebaf1afa1b4fb736b35f6fdcbbc/Zig/grain.zig#L59-L68">Zig/grain.zig</a> <span>Lines 59 to 68</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">fn</span> <span class="f">integral</span>(layer: <span class="t">Layer</span>, x: <span class="t">f64</span>) <span class="t">f64</span> {
-</span><span class="l" style="--in:4">    <span class="k">const</span> start = <b><span class="f">@max</span>(<span class="n">0</span>,</b> <span class="n">0.5</span> - <b><span class="f">@abs</span>(x));</b>
-</span><span class="l" style="--in:4">    <span class="k">const</span> end = <b><span class="f">@max</span>(<span class="n">0</span>,</b> <span class="n">0.5</span> - <b><span class="f">@abs</span>(x</b> - <span class="n">1</span>));
-</span><span class="l" style="--in:4">    <span class="k">return</span> std.math.clamp(x, <span class="n">0</span>, <span class="n">1</span>) + <span class="n">0.5</span> * layer.softness * (start * start - end * end) -
-</span><span class="l" style="--in:8"><mark>        layer.reject * (std.math.clamp(x + <span class="n">1</span>, <span class="n">0</span>, <span class="n">1</span>) + std.math.clamp(x - <span class="n">1</span>, <span class="n">0</span>, <span class="n">1</span>));</mark>
+<pre><code><span class="l"><span class="k">fn</span> <b><span class="f">integral</span>(layer: <span class="t">Layer</span>, x: <span class="t">f64</span>)</b> <span class="t">f64</span> {
+</span><span class="l" style="--in:4">    <span class="k">const</span> start = <b><span class="f">@max</span>(<span class="n">0</span>, <span class="n">0.5</span> - <span class="f">@abs</span>(x));</b>
+</span><span class="l" style="--in:4">    <span class="k">const</span> end = <b><span class="f">@max</span>(<span class="n">0</span>, <span class="n">0.5</span> - <span class="f">@abs</span>(x - <span class="n">1</span>));</b>
+</span><span class="l" style="--in:4">    <span class="k">return</span> <b>std.math.clamp(x, <span class="n">0</span>, <span class="n">1</span>)</b> + <span class="n">0.5</span> * layer.softness * <b>(start * start - end * end)</b> -
+</span><span class="l" style="--in:8"><mark>        layer.reject * <b class="w">(std.math.clamp(x + <span class="n">1</span>, <span class="n">0</span>, <span class="n">1</span>)</b> + <b class="w">std.math.clamp(x - <span class="n">1</span>, <span class="n">0</span>, <span class="n">1</span>));</b></mark>
 </span><span class="l">}
 </span><span class="l">
 </span><span class="l"><span class="k">fn</span> <span class="f">tap</span>(layer: <span class="t">Layer</span>, a: <span class="t">f64</span>, b: <span class="t">f64</span>, i: <span class="t">f64</span>) <span class="t">f32</span> {
-</span><span class="l" style="--in:4">    <span class="k">return</span> <b><span class="f">@floatCast</span>((layer.integral(b</b> - i) - layer.integral(a - i)) / (b - a));
+</span><span class="l" style="--in:4">    <span class="k">return</span> <b class="w"><span class="f">@floatCast</span>((layer.integral(b - i)</b> - <b>layer.integral(a - i))</b> / <b>(b - a));</b>
 </span><span class="l">}</span></code></pre>
 <figcaption>Before. A number counts +1 over its own cell and <code class="option">−reject</code> over the cell on either side. <code>a</code> and <code>b</code> are the edges of the pixel.</figcaption>
 </figure>
@@ -117,10 +117,10 @@
 <figure class="code" data-file="Zig/grain.zig" data-lines="72-78" data-commit="fbbac1e31466d567f855d2e786e9a22fa7c62ed8">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fbbac1e31466d567f855d2e786e9a22fa7c62ed8/Zig/grain.zig#L72-L78">Zig/grain.zig</a> <span>Lines 72 to 78</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">fn</span> <span class="f">tap</span>(layer: <span class="t">Layer</span>, a: <span class="t">f64</span>, b: <span class="t">f64</span>, i: <span class="t">f64</span>) <span class="t">Weight</span> {
-</span><span class="l" style="--in:4"><mark>    <span class="k">const</span> overlap = <b><span class="f">@max</span>(<span class="n">0</span>,</b> <b><span class="f">@min</span>(b,</b> i + <span class="n">2</span>) - <b><span class="f">@max</span>(a,</b> i - <span class="n">1</span>));</mark>
+</span><span class="l" style="--in:4"><mark>    <span class="k">const</span> overlap = <b><span class="f">@max</span>(<span class="n">0</span>,</b> <b><span class="f">@min</span>(b, i + <span class="n">2</span>)</b> - <b><span class="f">@max</span>(a, i - <span class="n">1</span>));</b></mark>
 </span><span class="l" style="--in:4">    <span class="k">return</span> .{
-</span><span class="l" style="--in:8"><b>        <span class="f">@</span></b><span class="f">floatCast</span>((layer.integral(b - i) - layer.integral(a - i)) / (b - a)),
-</span><span class="l" style="--in:8"><mark><b>        <span class="f">@</span></b><span class="f">floatCast</span>(layer.surround * overlap / (b - a)),</mark>
+</span><span class="l" style="--in:8"><b>        <span class="f">@</span></b><span class="f">floatCast</span>((layer.integral(b - i) - <b>layer.integral(a - i))</b> / <b>(b - a)),</b>
+</span><span class="l" style="--in:8"><mark><b>        <span class="f">@</span></b><span class="f">floatCast</span>(layer.surround * overlap / <b>(b - a)),</b></mark>
 </span><span class="l" style="--in:4">    };
 </span><span class="l">}</span></code></pre>
 <figcaption>After. <code>Weight</code> is a vector of two floats. The second weight is a flat box three cells wide.</figcaption>
@@ -388,8 +388,8 @@
 </span><span class="l" style="--in:4">    <span class="k">for</span> (<span class="t">uint</span> y = ys.first; y &lt;= ys.last; <b>++y)</b> {
 </span><span class="l" style="--in:8">        <span class="t">float2</span> row = <span class="n">0</span>;
 </span><span class="l" style="--in:8">        <span class="k">for</span> (<span class="t">uint</span> x = xs.first; x &lt;= xs.last; <b>++x)</b>
-</span><span class="l" style="--in:12">            row <b>+=</b> weight(xs, x, whole) * noise(x, y, seed);
-</span><span class="l" style="--in:8">        total <b>+=</b> row * weight(ys, y, whole);
+</span><span class="l" style="--in:12">            row <b>+=</b> <b class="w">weight(xs, x, whole)</b> * <b>noise(x, y, seed);</b>
+</span><span class="l" style="--in:8">        total <b>+=</b> row * <b>weight(ys, y, whole);</b>
 </span><span class="l" style="--in:4">    }
 </span><span class="l" style="--in:4"><mark>    <span class="k">return</span> total.x - total.y;</mark>
 </span><span class="l">}</span></code></pre>

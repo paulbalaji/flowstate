@@ -70,7 +70,7 @@
 </span><span class="l" style="--in:4">    <span class="k">let</span> same = lib.current <b>==</b> item.id
 </span><span class="l" style="--in:4"><mark>    lib.select(item, modifiers: <span class="t">NSEvent</span>.modifierFlags)</mark>
 </span><span class="l" style="--in:4">    <span class="k">if</span> same, <b>!lib.develop,</b> lib.current <b>==</b> item.id, <span class="k">let</span> event = <span class="t">NSApp</span>.currentEvent,
-</span><span class="l" style="--in:7">       event.type <b>==</b> .leftMouseUp, event.clickCount <b>==</b> <span class="n">2</span> { lib.send(.loupe) }</span></code></pre>
+</span><span class="l" style="--in:7">       event.type <b>==</b> .leftMouseUp, event.clickCount <b>==</b> <span class="n">2</span> <b>{ lib.send(.loupe) }</b></span></code></pre>
 <figcaption>Before. The comment shows we’d been here once: the double-click two lines down already takes its count from the event.</figcaption>
   </figure>
   <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="1071-1076" data-commit="efdc6be14ac55a4d538e9e41875fb7f28300d02e">
@@ -80,7 +80,7 @@
 </span><span class="l" style="--in:4">    <span class="k">let</span> same = lib.current <b>==</b> item.id, event = <span class="t">NSApp</span>.currentEvent
 </span><span class="l" style="--in:4"><mark>    lib.select(item, modifiers: <b>event?.modifierFlags</b> <b>??</b> [])</mark>
 </span><span class="l" style="--in:4">    <span class="k">if</span> same, <b>!lib.develop,</b> lib.current <b>==</b> item.id, <span class="k">let</span> event,
-</span><span class="l" style="--in:7">       event.type <b>==</b> .leftMouseUp, event.clickCount <b>==</b> <span class="n">2</span> { lib.send(.loupe) }</span></code></pre>
+</span><span class="l" style="--in:7">       event.type <b>==</b> .leftMouseUp, event.clickCount <b>==</b> <span class="n">2</span> <b>{ lib.send(.loupe) }</b></span></code></pre>
 <figcaption>After.</figcaption>
   </figure>
   <p>AppKit has two properties with the same name. The one on an event, <code>event.modifierFlags</code>, is a value stored in that event when it was made. The one on the class, <code>NSEvent.modifierFlags</code>, is what <a href="https://developer.apple.com/documentation/appkit/nsevent/modifierflags-swift.type.property">Apple’s documentation</a> calls “the currently pressed modifier keys”, read “at the moment, independent of which events have been delivered via the event stream”. That last clause is the whole problem. Events wait in a queue while the main thread is busy, and the class property doesn’t wait with them.</p>
@@ -106,10 +106,10 @@
   <p>Under load, a check covering the ways out of Export failed in 2 of 4 runs, at different clicks. Once a plain click left two photos selected. Once we ended up on the wrong photo. By the time we had six failures we wanted to know whether the tile was still moving when we clicked or SwiftUI had dropped the tap after a page change.</p>
   <p>Over 20 runs with a process spinning alongside, we traced 1,100 clicks. What was under the pointer? Did the tile move by the next layout? Did the window get both mouse-down and mouse-up, and did the tap run?</p>
   <figure class="code" data-language="text">
-<pre><code><span class="l">DOWN <b>#225</b> (326.5, 712.0) PlatformGroupContainer <b>AX=0.jpg</b> · 1 of 5 stars <b>frame=(230.0,</b> 631.0, 193.0, 162.0)
-</span><span class="l">LAYOUT <b>#225</b> (326.5, 712.0) PlatformGroupContainer <b>AX=0.jpg</b> · 1 of 5 stars <b>frame=(230.0,</b> 631.0, 193.0, 162.0)
-</span><span class="l">UP <b>#225</b> (326.5, 712.0) PlatformGroupContainer <b>AX=0.jpg</b> · 1 of 5 stars <b>frame=(230.0,</b> 631.0, 193.0, 162.0)
-</span><span class="l"><mark>TAP 0.jpg event=2 flags=0 live=0</mark>
+<pre><code><span class="l">DOWN <b>#225</b> <b>(326.5, 712.0)</b> PlatformGroupContainer <b>AX=0.jpg</b> · 1 of 5 stars <b class="w"><b>frame=(230.0,</b> 631.0, 193.0, 162.0)</b>
+</span><span class="l">LAYOUT <b>#225</b> <b>(326.5, 712.0)</b> PlatformGroupContainer <b>AX=0.jpg</b> · 1 of 5 stars <b class="w"><b>frame=(230.0,</b> 631.0, 193.0, 162.0)</b>
+</span><span class="l">UP <b>#225</b> <b>(326.5, 712.0)</b> PlatformGroupContainer <b>AX=0.jpg</b> · 1 of 5 stars <b class="w"><b>frame=(230.0,</b> 631.0, 193.0, 162.0)</b>
+</span><span class="l"><mark>TAP 0.jpg <b>event=2</b> <b>flags=0</b> <b>live=0</b></mark>
 </span><span class="l">AFTER 0.jpg selected=1</span></code></pre>
 <figcaption>One of the 1,100 clicks in the trace, on a generated test photo. <code>flags</code> is the event’s, <code>live</code> is the keyboard’s.</figcaption>
   </figure>
@@ -189,7 +189,7 @@
 <pre><code><span class="l"><span class="k">if</span> [[ <b>$action</b> <b>==</b> library <b>&amp;&amp;</b> <b>$3</b> <b>==</b> FlowstateMac ]]; <span class="k">then</span>
 </span><span class="l" style="--in:4">    <i># Only the crop cursor follows the live keyboard. A queued click carries its own modifiers.</i>
 </span><span class="l" style="--in:4">    awk <span class="s">'</span>
-</span><span class="l" style="--in:8"><span class="s">        FILENAME </span><b><span class="s">==</span></b><span class="s"> "Sources/Flowstate/CropCanvas.swift" { </span><b><span class="s">sub(/func</span></b><span class="s"> </span><b><span class="s">updateCursor\(command:</span></b><span class="s"> Bool = </span><b><span class="s">NSEvent\.modifierFlags/,</span></b><span class="s"> "") }</span>
+</span><span class="l" style="--in:8"><span class="s">        FILENAME </span><b><span class="s">==</span></b><span class="s"> "Sources/Flowstate/CropCanvas.swift" { </span><b><span class="s">sub(/func</span></b><span class="s"> </span><b><span class="s">updateCursor\(command:</span></b><span class="s"> Bool = NSEvent\.modifierFlags/, "") }</span>
 </span><span class="l" style="--in:8"><mark><b><span class="s">        /</span></b><span class="s">NSEvent[[:space:]]*\.[[:space:]]*modifierFlags/ {</span></mark>
 </span><span class="l" style="--in:12"><span class="s">            print FILENAME ":" FNR ": use the </span><b><span class="s">event’s</span></b><span class="s"> modifierFlags for this action"</span>
 </span><span class="l" style="--in:12"><span class="s">            exit 1</span>

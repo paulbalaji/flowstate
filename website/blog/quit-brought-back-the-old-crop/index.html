@@ -67,7 +67,7 @@
   <h2 id="wed-already-agreed-to-quit">We’d already agreed to quit</h2>
   <figure class="code" data-file="Sources/Flowstate/Projects.swift" data-lines="62-65" data-commit="037ce20bb234c1cc337fa7417d8dbdcc886977f5">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/037ce20bb234c1cc337fa7417d8dbdcc886977f5/Sources/Flowstate/Projects.swift#L62-L65">Sources/Flowstate/Projects.swift</a> <span>Lines 62 to 65</span></p><!-- /drawn -->
-<pre><code><span class="l"><b><span class="k">@objc</span></b> <span class="k">private</span> <span class="k">func</span> <span class="f">willTerminate</span>(_ notification: <span class="t">Notification</span>) {
+<pre><code><span class="l"><b><span class="k">@objc</span></b> <span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">willTerminate</span>(_ notification: <span class="t">Notification</span>)</b> {
 </span><span class="l" style="--in:4">    <b><i>//</i></b><i> A number typed without Return counts too, even if another app is in front.</i>
 </span><span class="l" style="--in:4">    <span class="k">if</span> <span class="k">let</span> entry = <b>library?.keyboard.entry</b> { entry.window?.makeFirstResponder(<span class="k">nil</span>) }
 </span><span class="l" style="--in:4"><mark>    _ = <b>library?.keepEverything()</b></mark></span></code></pre>
@@ -84,8 +84,8 @@
 </span><span class="l" style="--in:4"><mark>    <span class="k">return</span> save(library) ? .terminateNow : .terminateCancel</mark>
 </span><span class="l">}
 </span><span class="l">…
-</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">save</span>(_ library: <span class="t">Library</span>) <b>-&gt;</b> <span class="t">Bool</span> {
-</span><span class="l" style="--in:4">    <span class="k">if</span> library.keepEverything() { <span class="k">return</span> <span class="k">true</span> }</span></code></pre>
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b><span class="f">save</span>(_ library: <span class="t">Library</span>)</b> <b>-&gt;</b> <span class="t">Bool</span> {
+</span><span class="l" style="--in:4">    <span class="k">if</span> library.keepEverything() <b>{ <span class="k">return</span> <span class="k">true</span> }</b></span></code></pre>
 <figcaption>The save moves into <code>applicationShouldTerminate</code>, where a failure can still cancel.</figcaption>
   </figure>
 <p>If <code>keepEverything()</code> fails, flowstate now shows “Couldn’t save the project”. Return chooses Keep Open. The other button is Quit Without Saving.</p>
@@ -93,22 +93,22 @@
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="311-340" data-commit="dde29f7f4af68d251426e4e7e4ea2d052b80f70a">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dde29f7f4af68d251426e4e7e4ea2d052b80f70a/Sources/Flowstate/Library.swift#L311-L340">Sources/Flowstate/Library.swift</a> <span>Lines 311 to 340</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>///</i></b><i> Crops of photos that were left a moment ago.</i>
-</span><span class="l"><b><span class="k">@ObservationIgnored</span></b> <span class="k">private</span> <span class="k">var</span> leftCrops = [(edits: <span class="t">Edits</span>, photo: <span class="t">Photo</span>.<span class="t">ID</span>)]()
+</span><span class="l"><b><span class="k">@ObservationIgnored</span></b> <span class="k">private</span> <span class="k">var</span> leftCrops = <b class="w">[(edits: <span class="t">Edits</span>, photo: <span class="t">Photo</span>.<span class="t">ID</span>)]()</b>
 </span><span class="l">…
 </span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">saveLeftCrops</span>() <b>-&gt;</b> <span class="t">Bool</span> {
 </span><span class="l" style="--in:4">    <span class="k">while</span> !leftCrops.isEmpty {
 </span><span class="l" style="--in:8">        <span class="k">let</span> crop = leftCrops[<span class="n">0</span>]
-</span><span class="l" style="--in:8">        <span class="k">guard</span> save(crop.edits, to: crop.photo) <span class="k">else</span> { <span class="k">return</span> <span class="k">false</span> }
+</span><span class="l" style="--in:8">        <span class="k">guard</span> <b class="w">save(crop.edits, to: crop.photo)</b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">false</span> }</b>
 </span><span class="l" style="--in:8">        leftCrops.removeFirst()
 </span><span class="l" style="--in:4">    }
 </span><span class="l" style="--in:4">    <span class="k">return</span> <span class="k">true</span>
 </span><span class="l">}
 </span><span class="l">…
 </span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">save</span>(_ pending: <span class="t">Edits</span>, to id: <span class="t">Photo</span>.<span class="t">ID</span>) <b>-&gt;</b> <span class="t">Bool</span> {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> photo = photos.first(where: { <b>$0.id</b> <b>==</b> id <b>})</b> <span class="k">else</span> { <span class="k">return</span> <span class="k">true</span> }
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> photo = <b class="w">photos.first(where: <b>{ $0.id == id })</b></b> <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">true</span> }</b>
 </span><span class="l" style="--in:4"><mark>    <span class="k">var</span> updated = photo.edits</mark>
 </span><span class="l" style="--in:4"><mark>    updated.apply(pending, groups: [.crop])</mark>
-</span><span class="l" style="--in:4">    <span class="k">guard</span> updated <b>!=</b> photo.edits <span class="k">else</span> { <span class="k">return</span> <span class="k">true</span> }
+</span><span class="l" style="--in:4">    <span class="k">guard</span> updated <b>!=</b> photo.edits <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">true</span> }</b>
 </span><span class="l" style="--in:4">    commitGesture(photo, updated)
 </span><span class="l" style="--in:4">    <span class="k">return</span> error == <span class="k">nil</span>
 </span><span class="l">}</span></code></pre>
@@ -153,19 +153,19 @@
 <pre><code><span class="l"><b><i>//</i></b><i> Keep the actual edits for each photo, including Auto Sync recipients.</i>
 </span><span class="l"><b><i>//</i></b><i> A retry must not depend on the current collection, selection or tool.</i>
 </span><span class="l"><b><span class="k">@ObservationIgnored</span></b> <span class="k">private</span> <span class="k">var</span> savingGesture = <span class="k">false</span>
-</span><span class="l"><mark><span class="k">private</span> <span class="k">var</span> waitingEdits = [<span class="t">Photo</span>.<span class="t">ID</span>: <span class="t">Edits</span>]()</mark>
-</span><span class="l"><span class="k">var</span> canRetryGesture: <span class="t">Bool</span> { <b>!waitingEdits.isEmpty</b> }
+</span><span class="l"><mark><span class="k">private</span> <span class="k">var</span> waitingEdits = <b>[<span class="t">Photo</span>.<span class="t">ID</span>: <span class="t">Edits</span>]()</b></mark>
+</span><span class="l"><span class="k">var</span> canRetryGesture: <span class="t">Bool</span> <b>{ !waitingEdits.isEmpty }</b>
 </span><span class="l">
-</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">supersedeWaitingEdit</span>(on id: <span class="t">Photo</span>.<span class="t">ID</span>) {
-</span><span class="l" style="--in:4">    <span class="k">guard</span> <b>!waitingEdits.isEmpty,</b> waitingEdits.removeValue(forKey: id) <b>!=</b> <span class="k">nil</span> <span class="k">else</span> { <span class="k">return</span> }
-</span><span class="l" style="--in:4">    <span class="k">if</span> waitingEdits.isEmpty { error = <span class="k">nil</span> }
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">supersedeWaitingEdit</span>(on id: <span class="t">Photo</span>.<span class="t">ID</span>)</b> {
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <b>!waitingEdits.isEmpty,</b> <b class="w">waitingEdits.removeValue(forKey: id)</b> <b>!=</b> <span class="k">nil</span> <span class="k">else</span> <b>{ <span class="k">return</span> }</b>
+</span><span class="l" style="--in:4">    <span class="k">if</span> waitingEdits.isEmpty <b>{ error = <span class="k">nil</span> }</b>
 </span><span class="l">}</span></code></pre>
 <figcaption>Both retries replaced by one dictionary.</figcaption>
   </figure>
   <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1940-1966" data-commit="9d74e1b730f96bb566e2230c16032630c2327021">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/9d74e1b730f96bb566e2230c16032630c2327021/Sources/Flowstate/Library.swift#L1940-L1966">Sources/Flowstate/Library.swift</a> <span>Lines 1940 to 1966</span></p><!-- /drawn -->
 <pre><code><span class="l" style="--in:8">        <b><i>//</i></b><i> The new save wins, including Undo, even on a photo that is no longer visible.</i>
-</span><span class="l" style="--in:8"><mark>        <span class="k">if</span> photos[i].edits <b>!=</b> p.edits { supersedeWaitingEdit(on: p.id) }</mark>
+</span><span class="l" style="--in:8"><mark>        <span class="k">if</span> photos[i].edits <b>!=</b> p.edits { <b class="w">supersedeWaitingEdit(on: p.id)</b> }</mark>
 </span><span class="l">…
 </span><span class="l" style="--in:4">    <span class="k">if</span> savingGesture {
 </span><span class="l" style="--in:8">        <span class="k">for</span> photo <span class="k">in</span> changed { waitingEdits[photo.id] = photo.edits }
