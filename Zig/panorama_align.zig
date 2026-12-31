@@ -617,13 +617,25 @@ fn flattest(axes: []const Vec) Vec {
 /// An upright edge as two rays of one camera, already turned with it.
 pub const Edge = [2]Vec;
 
+/// Right and down as the photographer sees the photo, after `turns` quarter turns clockwise.
+fn upright(camera: Camera, turns: u2) [2]Vec {
+    const x = column(camera.turn, 0);
+    const y = column(camera.turn, 1);
+    return switch (turns) {
+        0 => .{ x, y },
+        1 => .{ -y, x },
+        2 => .{ -x, -y },
+        3 => .{ y, -x },
+    };
+}
+
 /// Turns the whole panorama so that its horizon lies level. A row of photos
 /// says where the horizon is. Long upright edges say it better.
-pub fn level(arena: Allocator, cameras: []Camera, edges: []Edge) !void {
+pub fn level(arena: Allocator, cameras: []Camera, turns: []const u2, edges: []Edge) !void {
     var down: Vec = @splat(0);
     var front: Vec = @splat(0);
-    for (cameras) |c| {
-        down += column(c.turn, 1);
+    for (cameras, turns) |c, n| {
+        down += upright(c, n)[1];
         front += column(c.turn, 2);
     }
     down = unit(down);
@@ -640,7 +652,7 @@ pub fn level(arena: Allocator, cameras: []Camera, edges: []Edge) !void {
     }
     if (high[0] - low[0] > high[1] - low[1]) {
         const axes = try arena.alloc(Vec, cameras.len);
-        for (axes, cameras) |*a, c| a.* = column(c.turn, 0);
+        for (axes, cameras, turns) |*a, c, n| a.* = upright(c, n)[0];
         var flat = flattest(axes);
         if (dot(flat, down) < 0) flat = -flat;
         if (dot(flat, down) > 0.7) {
@@ -736,4 +748,21 @@ test "photos of a turning camera find their turns and focal length" {
     }
     // The fifth photo shows none of these points.
     try t.expectEqual(@as(usize, 4), (try solve(a, &photos, null)).alone);
+}
+
+test "a row that the photographer turned is level the way it was turned" {
+    const t = std.testing;
+    var arena = std.heap.ArenaAllocator.init(t.allocator);
+    defer arena.deinit();
+    // Held on its side, so the picture's right points up. The last one was held upright.
+    const side = Matrix{ 0, 1, 0, -1, 0, 0, 0, 0, 1 };
+    var cameras: [3]Camera = undefined;
+    for (&cameras, 0..) |*c, i| {
+        const across = rotation(.{ 0, 0.4 * (@as(f64, @floatFromInt(i)) - 1), 0 });
+        c.* = .{ .focal = 1, .turn = product(rotation(.{ 0.1, 0.2, 0.05 }), if (i == 2) across else product(across, side)) };
+    }
+    try level(arena.allocator(), &cameras, &.{ 3, 3, 0 }, &.{});
+    for (cameras) |c| try t.expectApproxEqAbs(0, column(c.turn, 2)[1], 1e-6);
+    try t.expectApproxEqAbs(1, upright(cameras[0], 3)[1][1], 1e-6);
+    try t.expectApproxEqAbs(1, cameras[2].turn[4], 1e-6);
 }

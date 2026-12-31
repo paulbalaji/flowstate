@@ -20,7 +20,7 @@ struct Tables {
     float red[2];
     uint softenGreen, sonyHues, estimatedCr3;
     RGB nikonBlue;
-    float warmCast, dngShoulder, dngWeight, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
+    float capture, warmCast, dngShoulder, dngWeight, noiseScale, sigma[256], unfiltered[4097], sourceTone[4097], profileTone[4097];
     float contrast[4097], ends[4097], point[4][4097];
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
@@ -411,26 +411,26 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         float angle = (scene.g - scene.b) / (scene.r - min(scene.g, scene.b));
         float w = saturate(min(1 + 3 * angle, 2 - 5 * angle));
         float amount = (scene.r - scene.g) * w * w * (3 - 2 * w);
-        if (t.sonyHues) amount *= 0.5f + 0.5f * smoothstep(0.0625f, 0.125f, codes.r / (65535.f * t.neutral[0]));
+        if (t.sonyHues) amount *= 0.5f + 0.5f * smoothstep(0.0625f, 0.125f, codes.r * t.capture / (65535.f * t.neutral[0]));
         scene.gb += float2(t.red[0], t.red[1]) * amount;
     }
-    float3 src = codes / 65535.f;
+    float3 src = codes / 65535.f, seen = src * t.capture;
     float3 nikon = t.nikonBlue;
     if ((t.sonyHues || nikon.y > 0) && scene.b > max(scene.r, scene.g)) {
         float excess = scene.b - max(scene.r, scene.g);
-        float blue = src.b * nikon.y;
-        float strength = t.sonyHues ? smoothstep(0.f, 0.5f, src.b / t.neutral[2])
-            : smoothstep(nikon.z, nikon.z + 0.25f, blue) * smoothstep(0.f, 0.125f, blue - src.g * nikon.x);
+        float blue = seen.b * nikon.y;
+        float strength = t.sonyHues ? smoothstep(0.f, 0.5f, seen.b / t.neutral[2])
+            : smoothstep(nikon.z, nikon.z + 0.25f, blue) * smoothstep(0.f, 0.125f, blue - seen.g * nikon.x);
         scene.g += (3.f / 16) * excess * strength;
     }
     if (t.estimatedCr3) {
         float r = scene.r, g = scene.g, b = scene.b;
         float sky = max(0.f, min((b - g) / 8, g - r));
-        scene.r -= sky * smoothstep(0.f, 0.5f, src.g / t.neutral[1]);
-        float blue = max(0.f, b - 2 * max(r, g)) / 8 * smoothstep(0.f, 0.25f, src.b / t.neutral[2]);
+        scene.r -= sky * smoothstep(0.f, 0.5f, seen.g / t.neutral[1]);
+        float blue = max(0.f, b - 2 * max(r, g)) / 8 * smoothstep(0.f, 0.25f, seen.b / t.neutral[2]);
         scene.rg += float2(1.5f, 1.f) * blue;
         scene.b += max(0.f, min(r, g) - b - abs(r - g)) / 8;
-        float3 balanced = src / float3(t.neutral);
+        float3 balanced = seen / float3(t.neutral);
         float signal = balanced.r - 2 * max(balanced.g, balanced.b);
         float red = max(0.f, min(r - 2.5f * max(g, b), 1.5f * b)) / 4 * smoothstep(0.f, 1.f, 64 * signal - 2);
         scene.gb += float2(red, -red);

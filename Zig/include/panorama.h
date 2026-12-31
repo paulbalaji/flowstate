@@ -18,7 +18,8 @@ enum {
     SG_PANORAMA_ROUND = 4, // Too far around, or up to the zenith
     SG_PANORAMA_LIGHT = 6, // Exposures too far apart
     SG_PANORAMA_SIZE = 7,
-    SG_PANORAMA_DISK = 8,
+    SG_PANORAMA_DISK = 8, // See errno
+    SG_PANORAMA_PROCESSED = 9, // Linear ProRAW
 };
 
 // 2 to 32 photos of one camera.
@@ -27,13 +28,20 @@ void sg_panorama_release(sg_panorama *panorama);
 // Keeps a small copy, so the frame may be released afterwards. Safe to call for
 // different photos at the same time. `width` and `height` describe the upright
 // original, `exposure` is time * ISO / aperture^2 or 0, and `focal` the 35 mm
-// equivalent in millimetres or 0.
+// equivalent in millimetres or 0. `turns` are quarter turns clockwise that the
+// photographer gave the photo, to know which way is up.
 int32_t sg_panorama_add(sg_panorama *panorama, size_t photo, const sg_raw_frame *frame,
-                        size_t width, size_t height, double exposure, double focal);
+                        size_t width, size_t height, double exposure, double focal, int32_t turns);
 // Once all photos are in. Names the photo that doesn't fit.
 int32_t sg_panorama_solve(sg_panorama *panorama, bool (*cancelled)(void), size_t *photo);
 // Full size of the result, after a successful solve.
 void sg_panorama_size(const sg_panorama *panorama, size_t size[2]);
+// Starts a linear DNG in an empty file that is open for reading and writing.
+// `original` is the file and `frame` the full-size frame of the first photo.
+int32_t sg_panorama_begin(sg_panorama *panorama, const uint8_t *original, size_t length,
+                          const sg_raw_frame *frame, int fd);
+// Then once for each photo, at full size and in any order.
+int32_t sg_panorama_merge(sg_panorama *panorama, size_t photo, const sg_raw_frame *frame, bool (*cancelled)(void));
 // A small frame of the whole result for the normal profile and Develop path.
 sg_raw_frame *sg_panorama_preview(const sg_panorama *panorama, size_t edge, size_t size[2]);
 

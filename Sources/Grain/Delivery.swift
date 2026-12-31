@@ -885,7 +885,7 @@ package struct DeliveryBatch: Sendable {
     }
 }
 
-private func numbered(_ stem: String, _ number: Int) throws -> String {
+func numbered(_ stem: String, _ number: Int) throws -> String {
     var bytes = [UInt8](repeating: 0, count: stem.utf8.count + 21)
     let count = sg_delivery_number(stem, number, &bytes, bytes.count)
     guard count > 0 else { throw Failure("Could not number the exported files.") }

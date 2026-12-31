@@ -9,6 +9,7 @@ const perspective = @import("perspective.zig");
 const develop = @import("raw_develop.zig");
 const headroom = @import("profile_headroom.zig");
 const strips = @import("develop.zig").strips;
+const file = @import("panorama_file.zig");
 const Prepared = develop.Prepared;
 const Matrix = perspective.Matrix;
 const Vec = align_.Vec;
@@ -31,7 +32,10 @@ pub const Status = enum(c_int) {
     /// More light than one file can hold.
     light = 6,
     size = 7,
+    /// See errno.
     disk = 8,
+    /// The camera has already processed `photo`.
+    processed = 9,
 };
 
 fn number(n: anytype) f64 {
@@ -51,6 +55,8 @@ pub const Source = struct {
     /// Light the camera let in, from the exposure settings. 0 when unknown.
     exposure: f64 = 0,
     focal: ?f64 = null,
+    /// Quarter turns clockwise that the photographer gave it.
+    turns: u2 = 0,
     features: sift.Features = .{ .points = &.{}, .descriptors = &.{} },
     uprights: [][2][2]f64 = &.{},
     camera: align_.Camera = .{ .focal = 1 },
@@ -111,6 +117,7 @@ pub const Panorama = struct {
     /// Stops the values are held down so that the brightest photo keeps its highlights.
     headroom: f64 = 0,
     size: [2]usize = .{ 0, 0 },
+    output: ?Output = null,
 
     fn deinit(self: *Panorama) void {
         if (self.donor) |d| develop.sg_raw_release(d);
@@ -118,7 +125,7 @@ pub const Panorama = struct {
         std.heap.c_allocator.destroy(self);
     }
 
-    fn add(self: *Panorama, index: usize, frame: *const Prepared, full: [2]usize, exposure: f64, focal35: f64) !void {
+    fn add(self: *Panorama, index: usize, frame: *const Prepared, full: [2]usize, exposure: f64, focal35: f64, turns: u2) !void {
         const scale = @min(1, number(proof) / number(@max(frame.width, frame.height)));
         const w: usize = @round(number(frame.width) * scale);
         const h: usize = @round(number(frame.height) * scale);
@@ -141,7 +148,8 @@ pub const Panorama = struct {
         const white = @max(1e-4, sorted[sorted.len * 98 / 100]);
         for (grey) |*g| g.* = @min(255, @round(@sqrt(g.* / white) * 220));
         const found = try sift.detect(temporary, grey, w, h, 1400, 0.012);
-        const edges = try uprights(temporary, grey, w, h);
+        // The search only knows edges along the height of the picture.
+        const edges = if (turns % 2 == 0) try uprights(temporary, grey, w, h) else &.{};
         while (!self.lock.tryLock()) std.atomic.spinLoopHint();
         defer self.lock.unlock();
         const keep = self.arena.allocator();
@@ -152,6 +160,7 @@ pub const Panorama = struct {
             .full = full,
             .exposure = exposure,
             .focal = if (focal35 > 0) focal35 / @sqrt(24.0 * 24 + 36 * 36) * @sqrt(number(w * w + h * h)) else null,
+            .turns = turns,
             .features = .{ .points = try keep.dupe(sift.Feature, found.points), .descriptors = try keep.dupe(sift.Descriptor, found.descriptors) },
             .uprights = try keep.dupe([2][2]f64, edges),
         };
@@ -202,7 +211,9 @@ pub const Panorama = struct {
                 align_.times(c.turn, p.ray(line[1][0], line[1][1], c.focal)),
             });
         };
-        try align_.level(temporary, cameras, edges.items);
+        const turns = try temporary.alloc(u2, cameras.len);
+        for (turns, self.sources) |*n, s| n.* = s.turns;
+        try align_.level(temporary, cameras, turns, edges.items);
         for (self.sources, cameras) |*s, c| s.camera = c;
         if (cancelled) |f| if (f()) return .cancelled;
         self.canvas = layout(self.sources) orelse return .round;
@@ -214,13 +225,13 @@ pub const Panorama = struct {
         if (cancelled) |f| if (f()) return .cancelled;
         const owners = try seams.owners(temporary, layers, self.canvas, cancelled);
         const box = seams.rectangle(temporary, owners, self.canvas.width) catch return .alone;
-        // Room for the brightest place. Every channel stays below its white, so
-        // that Develop doesn't estimate cut off highlights a second time.
+        // Room for the brightest place. Every channel stays below 15/16 of its
+        // white, where Develop starts to take the colour out of highlights.
         var top: f32 = 1;
         for (layers) |layer| {
             for (layer.pixels) |p| top = @max(top, @reduce(.Max, p / self.neutral()));
         }
-        self.headroom = @log2(top * 1.05);
+        self.headroom = @log2(top * 16.0 / 15.0);
         const w = box[2] - box[0];
         const h = box[3] - box[1];
         self.owners = try keep.alloc(u8, w * h);
@@ -242,9 +253,8 @@ pub const Panorama = struct {
         return @floatCast(@as(Vec, self.donor.?.neutral));
     }
 
-    /// Adds one photo's share to a picture of the whole panorama or some rows of it.
-    pub fn compose(self: *const Panorama, comptime Pixel: type, photo: Picture(Pixel), index: usize, out: []RGB, width: usize, height: usize, first: usize, end: usize) void {
-        const job = Compose(Pixel){
+    fn composer(self: *const Panorama, comptime Pixel: type, photo: Picture(Pixel), index: usize, size: [2]usize) Compose(Pixel) {
+        return .{
             .panorama = self,
             .photo = photo,
             .index = index,
@@ -253,12 +263,8 @@ pub const Panorama = struct {
             .neutral = self.neutral(),
             .held = @exp2(-@as(f32, @floatCast(self.headroom))),
             .scale = if (Pixel == RGB) 1 else 1.0 / 65535.0,
-            .out = out,
-            .width = width,
-            .height = height,
-            .first = first,
+            .size = size,
         };
-        strips(job, end - first, @min(48, end - first), Compose(Pixel).rows);
     }
 
     fn preview(self: *const Panorama, edge: usize) !*Prepared {
@@ -269,11 +275,147 @@ pub const Panorama = struct {
         const out = try std.heap.page_allocator.alloc(RGB, w * h);
         defer std.heap.page_allocator.free(out);
         @memset(out, @splat(0));
-        for (self.sources, 0..) |s, i| self.compose(RGB, .{ .pixels = s.small, .width = s.width, .height = s.height, .right = 1, .down = @intCast(s.width) }, i, out, w, h, 0, h);
+        const across, const down = file.tiles(.{ w, h });
+        for (self.sources, 0..) |s, i| {
+            const photo = Picture(RGB){ .pixels = s.small, .width = s.width, .height = s.height, .right = 1, .down = @intCast(s.width) };
+            strips(Preview{ .composer = self.composer(RGB, photo, i, .{ w, h }), .out = out }, across * down, across * down, Preview.tiles);
+        }
         const frame = try develop.joined(self.donor.?, w, h, @max(self.size[0], self.size[1]), self.headroom);
         for (frame.colour.averages, out) |*v, p| v.* = p * @as(RGB, @splat(65535));
         return frame;
     }
+
+    /// Writes the start of the file, from the first photo's original.
+    fn begin(self: *Panorama, original: []const u8, frame: *const Prepared, fd: c_int) !Status {
+        if (self.owners.len == 0 or !std.meta.eql(self.sources[0].full, .{ frame.width, frame.height })) return .invalid;
+        if (@max(self.size[0], self.size[1]) > 65535 or self.size[0] * self.size[1] > 320_000_000) return .size;
+        var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer arena.deinit();
+        const bytes = try file.header(arena.allocator(), original, frame, self.size, self.headroom, self.sources[0].gain * @exp2(-self.headroom));
+        const across, const down = file.tiles(self.size);
+        const length = bytes.len + across * down * file.tile_bytes;
+        // Ask for the whole space now. Some drives can't promise it.
+        if (comptime @import("builtin").os.tag.isDarwin()) {
+            var space = Space{ .length = @intCast(length) };
+            if (std.c.fcntl(fd, Space.preallocate, &space) == -1 and std.c._errno().* == @backingInt(std.c.E.NOSPC)) return .disk;
+        }
+        if (std.c.ftruncate(fd, @intCast(length)) != 0) return .disk;
+        try transfer(std.c.pwrite, fd, bytes, 0);
+        self.output = .{ .fd = fd, .start = bytes.len };
+        return .ok;
+    }
+
+    /// Adds one photo at full size to the tiles it reaches.
+    fn merge(self: *Panorama, index: usize, frame: *const Prepared, cancelled: Cancelled) !Status {
+        const output = &(self.output orelse return .invalid);
+        if (index >= self.sources.len or output.merged & bit(index) != 0 or frame.colour.storage.len < frame.width * frame.height or
+            !std.meta.eql(self.sources[index].full, .{ frame.width, frame.height })) return .invalid;
+        const origin = frame.sensorIndex(0, 0);
+        const photo = Picture([3]u16){
+            .pixels = frame.colour.storage[0 .. frame.width * frame.height],
+            .width = frame.width,
+            .height = frame.height,
+            .origin = origin,
+            .right = @as(isize, @intCast(frame.sensorIndex(1, 0))) - @as(isize, @intCast(origin)),
+            .down = @as(isize, @intCast(frame.sensorIndex(0, 1))) - @as(isize, @intCast(origin)),
+        };
+        var job = Output.Job{ .output = output, .composer = self.composer([3]u16, photo, index, self.size) };
+        const across, const down = file.tiles(self.size);
+        // Only this thread knows whether the task was cancelled.
+        const batch = 64;
+        var first: usize = 0;
+        while (first < across * down) : (first += batch) {
+            if (cancelled) |f| if (f()) return .cancelled;
+            const count = @min(batch, across * down - first);
+            job.first = first;
+            strips(&job, count, count, Output.Job.tiles);
+            if (job.problem.load(.monotonic) != 0) {
+                std.c._errno().* = job.problem.load(.monotonic);
+                return .disk;
+            }
+        }
+        output.merged |= bit(index);
+        return .ok;
+    }
+};
+
+// fstore_t in sys/fcntl.h
+const Space = extern struct {
+    const preallocate = 42;
+    flags: c_uint = 4, // F_ALLOCATEALL
+    mode: c_int = 3, // F_PEOFPOSMODE
+    offset: i64 = 0,
+    length: i64,
+    allocated: i64 = 0,
+};
+
+fn bit(index: usize) u32 {
+    return @as(u32, 1) << @intCast(index);
+}
+
+fn transfer(comptime call: anytype, fd: c_int, bytes: anytype, offset: usize) !void {
+    var done: usize = 0;
+    while (done < bytes.len) {
+        const n = call(fd, bytes[done..].ptr, bytes.len - done, @intCast(offset + done));
+        if (n < 0 and std.c._errno().* == @backingInt(std.c.E.INTR)) continue;
+        if (n <= 0) return error.Disk;
+        done += @intCast(n);
+    }
+}
+
+const Preview = struct {
+    composer: Compose(RGB),
+    out: []RGB,
+
+    fn tiles(self: @This(), first: usize, end: usize) void {
+        for (first..end) |i| {
+            const box = self.composer.tile(i);
+            self.composer.add(box, self.out[box.top * self.composer.size[0] + box.left ..], self.composer.size[0]);
+        }
+    }
+};
+
+const Output = struct {
+    fd: c_int,
+    start: usize,
+    /// A bit for every photo in the file so far.
+    merged: u32 = 0,
+
+    const Job = struct {
+        output: *const Output,
+        composer: Compose([3]u16),
+        first: usize = 0,
+        problem: std.atomic.Value(c_int) = .init(0),
+
+        const Tile = struct {
+            light: [file.edge * file.edge]RGB,
+            codes: [file.edge * file.edge][3]u16,
+        };
+
+        fn tiles(self: *Job, first: usize, end: usize) void {
+            for (self.first + first..self.first + end) |i| self.write(i) catch |err| {
+                self.problem.store(if (err == error.OutOfMemory) @backingInt(std.c.E.NOMEM) else std.c._errno().*, .monotonic);
+            };
+        }
+
+        fn write(self: *const Job, i: usize) !void {
+            const box = self.composer.tile(i);
+            const photos = self.composer.reached(box);
+            if (photos & bit(self.composer.index) == 0) return;
+            const tile = try std.heap.c_allocator.create(Tile);
+            defer std.heap.c_allocator.destroy(tile);
+            const at = self.output.start + i * file.tile_bytes;
+            const bytes = std.mem.sliceAsBytes(&tile.codes);
+            if (photos & self.output.merged != 0) try transfer(std.c.pread, self.output.fd, bytes, at) else @memset(bytes, 0);
+            @memset(&tile.light, @splat(0));
+            self.composer.add(box, &tile.light, file.edge);
+            for (&tile.codes, &tile.light) |*code, light| {
+                const sum = @as(RGB, @floatFromInt(@as(@Vector(3, u16), code.*))) + light * @as(RGB, @splat(65535));
+                code.* = @as(@Vector(3, u16), @round(@min(sum, @as(RGB, @splat(65535)))));
+            }
+            try transfer(std.c.pwrite, self.output.fd, bytes, at);
+        }
+    };
 };
 
 // How sure it is that each channel is cut off, 0 to 1.
@@ -343,6 +485,9 @@ fn cubic(t: f32) [4]f32 {
     };
 }
 
+const Box = struct { left: usize, top: usize, width: usize, height: usize };
+
+// One photo's share of the panorama at a certain size.
 fn Compose(comptime Pixel: type) type {
     return struct {
         panorama: *const Panorama,
@@ -354,27 +499,56 @@ fn Compose(comptime Pixel: type) type {
         neutral: RGB,
         /// Makes room for highlights.
         held: f32,
-        out: []RGB,
-        width: usize,
-        height: usize,
-        first: usize,
+        size: [2]usize,
 
-        fn rows(self: @This(), first: usize, end: usize) void {
+        fn tile(self: *const @This(), i: usize) Box {
+            const across = file.tiles(self.size)[0];
+            const left = i % across * file.edge;
+            const top = i / across * file.edge;
+            return .{ .left = left, .top = top, .width = @min(file.edge, self.size[0] - left), .height = @min(file.edge, self.size[1] - top) };
+        }
+
+        // From a pixel of the result to the canvas.
+        fn place(self: *const @This(), axis: u1, v: usize) f64 {
+            const canvas = if (axis == 0) self.panorama.canvas.width else self.panorama.canvas.height;
+            return (number(v) + 0.5) * number(canvas) / number(self.size[axis]) - 0.5;
+        }
+
+        /// A bit for every photo that may show in this box.
+        fn reached(self: *const @This(), box: Box) u32 {
             const canvas = self.panorama.canvas;
-            const step = number(canvas.width) / number(self.width);
-            const lift = number(canvas.height) / number(self.height);
+            const left: usize = @intFromFloat(@max(0, @floor(self.place(0, box.left)) - 1));
+            const top: usize = @intFromFloat(@max(0, @floor(self.place(1, box.top)) - 1));
+            const right = @min(canvas.width, @as(usize, @intFromFloat(@max(0, self.place(0, box.left + box.width - 1)))) + 3);
+            const bottom = @min(canvas.height, @as(usize, @intFromFloat(@max(0, self.place(1, box.top + box.height - 1)))) + 3);
+            var photos: u32 = 0;
+            for (top..bottom) |y| {
+                for (self.panorama.owners[y * canvas.width + left .. y * canvas.width + right]) |owner| photos |= bit(owner);
+            }
+            return photos;
+        }
+
+        fn add(self: *const @This(), box: Box, out: []RGB, stride: usize) void {
+            const canvas = self.panorama.canvas;
             const cx = float(self.photo.width - 1) / 2;
             const cy = float(self.photo.height - 1) / 2;
             const corner = 1 / (cx * cx + cy * cy);
             const lights = &self.panorama.lights[self.index];
-            for (first..end) |row| {
-                const y = (number(self.first + row) + 0.5) * lift - 0.5;
-                const out = self.out[row * self.width ..][0..self.width];
-                for (out, 0..) |*o, column| {
-                    const x = (number(column) + 0.5) * step - 0.5;
+            var places: [file.edge]f64 = undefined;
+            var turns: [file.edge][2]f64 = undefined;
+            for (places[0..box.width], turns[0..box.width], box.left..) |*x, *turn, column| {
+                x.* = self.place(0, column);
+                const across = (canvas.left + x.*) / canvas.scale;
+                turn.* = .{ @sin(across), @cos(across) };
+            }
+            for (0..box.height) |row| {
+                const y = self.place(1, box.top + row);
+                const down = (canvas.top + y) / canvas.scale;
+                const up = [2]f64{ @sin(down), @cos(down) };
+                for (out[row * stride ..][0..box.width], places[0..box.width], turns[0..box.width]) |*o, x, turn| {
                     const share = seams.share(self.panorama.owners, canvas.width, canvas.height, x, y, @intCast(self.index));
                     if (share == 0) continue;
-                    const q = align_.times(self.view, canvas.ray(x, y));
+                    const q = align_.times(self.view, .{ turn[0] * up[1], up[0], turn[1] * up[1] });
                     if (q[2] <= 0) continue;
                     const u: f32 = @floatCast(q[0] / q[2]);
                     const v: f32 = @floatCast(q[1] / q[2]);
@@ -450,9 +624,10 @@ pub export fn sg_panorama_release(self: ?*Panorama) void {
     if (self) |p| p.deinit();
 }
 
-pub export fn sg_panorama_add(self: *Panorama, index: usize, frame: *const Prepared, width: usize, height: usize, exposure: f64, focal: f64) c_int {
+pub export fn sg_panorama_add(self: *Panorama, index: usize, frame: *const Prepared, width: usize, height: usize, exposure: f64, focal: f64, turns: c_int) c_int {
     if (index >= self.sources.len or @min(frame.width, frame.height) < 64) return @backingInt(Status.invalid);
-    self.add(index, frame, .{ width, height }, exposure, focal) catch return @backingInt(Status.memory);
+    if (frame.model == .iphone and !frame.model.iphone.bayer) return @backingInt(Status.processed);
+    self.add(index, frame, .{ width, height }, exposure, focal, @intCast(@mod(turns, 4))) catch return @backingInt(Status.memory);
     return 0;
 }
 
@@ -470,6 +645,15 @@ pub export fn sg_panorama_preview(self: *const Panorama, edge: usize, size: *[2]
     const frame = self.preview(edge) catch return null;
     size.* = .{ frame.width, frame.height };
     return frame;
+}
+
+/// `fd` is empty and open for reading and writing. The first photo's original supplies the shot data.
+pub export fn sg_panorama_begin(self: *Panorama, original: [*]const u8, len: usize, frame: *const Prepared, fd: c_int) c_int {
+    return @backingInt(self.begin(original[0..len], frame, fd) catch |err| if (err == error.Disk) Status.disk else if (err == error.OutOfMemory) Status.memory else Status.invalid);
+}
+
+pub export fn sg_panorama_merge(self: *Panorama, index: usize, frame: *const Prepared, cancelled: Cancelled) c_int {
+    return @backingInt(self.merge(index, frame, cancelled) catch Status.memory);
 }
 
 test "photos of different light join without a step, a blown out one included" {
@@ -512,7 +696,7 @@ test "photos of different light join without a step, a blown out one included" {
             const v = (Scene.light(across, down) + veil) * exposure;
             for (&pixels[y * w + x], frame.neutral) |*o, n| o.* = @floatCast(@min(1, v * n) * 65535);
         };
-        try t.expectEqual(0, sg_panorama_add(self, i, &frame, w * 4, h * 4, exposure, 0));
+        try t.expectEqual(0, sg_panorama_add(self, i, &frame, w * 4, h * 4, exposure, 0, 0));
     }
     var photo: usize = undefined;
     try t.expectEqual(0, sg_panorama_solve(self, null, &photo));
@@ -544,4 +728,93 @@ test "photos of different light join without a step, a blown out one included" {
     cast /= counts[0] + counts[1];
     try t.expect(@max(@abs(steps[0]), @abs(steps[1])) < 0.025);
     try t.expect(cast < 0.02);
+}
+
+test "the merged file shows what the preview showed, with a turned photo in it" {
+    const t = std.testing;
+    const w = 900;
+    const h = 600;
+    const focal = 860.0;
+    const Scene = struct {
+        // Smooth enough to look the same in the preview, with corners to match.
+        fn light(across: f64, down: f64) f64 {
+            var sum: f64 = 0;
+            for (0..90) |i| {
+                var random = std.Random.DefaultPrng.init(i);
+                const r = random.random();
+                const x = r.float(f64) * 2 - 0.75;
+                const y = r.float(f64) * 0.9 - 0.45;
+                const size = 0.012 + 0.03 * r.float(f64);
+                const d = ((across - x) * (across - x) + (down - y) * (down - y)) / (size * size);
+                sum += (0.3 + r.float(f64)) * @exp(-d);
+            }
+            return 0.08 + 0.25 * sum / (1 + sum);
+        }
+    };
+    const self = sg_panorama_create(2).?;
+    defer sg_panorama_release(self);
+    var frames: [2]Prepared = undefined;
+    var made: usize = 0;
+    defer for (frames[0..made]) |f| t.allocator.free(f.colour.storage);
+    const reduced = try t.allocator.alloc([3]f32, w * h);
+    defer t.allocator.free(reduced);
+    for (&frames, 0..) |*frame, i| {
+        const pixels = try t.allocator.alloc([3]u16, w * h);
+        frame.* = .{
+            .model = .{ .dng = .linear },
+            .camera_profile = @import("camera_profiles.zig").all_sensors,
+            .width = w,
+            .height = h,
+            .rotation = if (i == 1) .right else .none,
+            .neutral = .{ 0.5, 1, 0.65 },
+            .baseline = 0,
+            .colour = .{ .storage = pixels },
+        };
+        made += 1;
+        for (0..h) |y| for (0..w) |x| {
+            const dx = number(x) - number(w - 1) / 2.0;
+            const dy = number(y) - number(h - 1) / 2.0;
+            const v = Scene.light(std.math.atan2(dx, focal) + 0.45 * number(i), std.math.atan2(dy, std.math.hypot(dx, focal)));
+            const k = frame.sensorIndex(x, y);
+            for (&pixels[k], &reduced[k], frame.neutral) |*code, *mean, n| {
+                code.* = @round(v * n * 65535);
+                mean.* = @floatFromInt(code.*);
+            }
+        };
+        var small = frame.*;
+        small.colour = .{ .averages = reduced };
+        small.reduced = true;
+        try t.expectEqual(0, sg_panorama_add(self, i, &small, w, h, 1, 0, 0));
+    }
+    var photo: usize = undefined;
+    try t.expectEqual(0, sg_panorama_solve(self, null, &photo));
+    const stdio = struct {
+        extern fn tmpfile() ?*std.c.FILE;
+        extern fn fileno(file: *std.c.FILE) c_int;
+    };
+    const out = stdio.tmpfile() orelse return error.Disk;
+    defer _ = std.c.fclose(out);
+    const fd = stdio.fileno(out);
+    try t.expectEqual(0, sg_panorama_begin(self, "", 0, &frames[0], fd));
+    for ([_]usize{ 1, 0 }) |i| try t.expectEqual(0, sg_panorama_merge(self, i, &frames[i], null));
+    try t.expectEqual(1, sg_panorama_merge(self, 0, &frames[0], null));
+    const across, const down = file.tiles(self.size);
+    const data = try t.allocator.alloc(u8, self.output.?.start + across * down * file.tile_bytes);
+    defer t.allocator.free(data);
+    try transfer(std.c.pread, fd, data, 0);
+    var joined: ?*Prepared = null;
+    var size: [2]usize = undefined;
+    try t.expectEqual(0, develop.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &joined, &size[0], &size[1]));
+    defer develop.sg_raw_release(joined);
+    try t.expectEqual(self.size, size);
+    var shown: [2]usize = undefined;
+    const preview = sg_panorama_preview(self, @max(size[0], size[1]) / 2, &shown).?;
+    defer develop.sg_raw_release(preview);
+    var worst: f32 = 0;
+    for (8..shown[1] - 8) |y| for (8..shown[0] - 8) |x| {
+        const want = preview.colour.averages[y * shown[0] + x];
+        const got = joined.?.colour.storage[(y * size[1] / shown[1]) * size[0] + x * size[0] / shown[0]];
+        for (want, got, frames[0].neutral) |a, b, n| worst = @max(worst, @abs(a - float(b)) / 65535 / @as(f32, @floatCast(n)));
+    };
+    try t.expect(worst < 0.01);
 }

@@ -4,11 +4,19 @@ import Grain
 /// What quitting now would cut short.
 struct UnfinishedWork {
     var importing = false
+    var merging = false
     var left: Int
     let total: PhotoCount
 
     @MainActor var question: NSAlert {
         let alert = NSAlert()
+        if merging {
+            alert.messageText = "Quit while merging?"
+            alert.informativeText = "The panorama isn’t finished yet."
+            alert.addButton(withTitle: "Keep Merging")
+            alert.addButton(withTitle: "Quit")
+            return alert
+        }
         alert.messageText = importing ? "Quit while importing?" : "Quit while exporting?"
         // A job can stop between the RAW and its JPEG. Progress is per file then.
         let unit = total.pairs == 0 ? total.short : PhotoCount.fileLabel(total.files)

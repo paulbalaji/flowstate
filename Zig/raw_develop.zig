@@ -97,8 +97,9 @@ pub const Prepared = struct {
     sony_detail: bool = false,
     sony_mono: bool = true,
     full_long_edge: usize = 0,
-    // Stops that a panorama holds its values down to keep highlights.
-    headroom: f64 = 0,
+    // Only for a panorama: stops that its values are held down to keep highlights.
+    // The decoders finished its photos before they were joined.
+    headroom: ?f64 = null,
     noise: ?raw_noise.Model = null,
     chroma_calibration: ?chroma.Calibration = null,
     spread: ?*preview.Spread = null,
@@ -235,6 +236,14 @@ test "Add rejects a CR2 whose primary strip has markers but no JPEG header" {
 }
 
 fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*signed.Grid) c_int {
+    // Before the cameras, whose name a panorama keeps.
+    const panorama = @import("panorama_file.zig");
+    if (panorama.record(data)) |record| {
+        if (!options.built_in or options.imported or options.detail) return 8;
+        const frame = destination orelse return 0;
+        frame.* = panorama.read(data, record) catch |reason| return @import("raw_support.zig").dngStatus(reason);
+        return 0;
+    }
     if (std.mem.startsWith(u8, data, "FUJIFILMCCD-RAW ")) {
         if (!options.built_in or options.imported or options.detail) return 8;
         const raf = @import("raf.zig");
@@ -608,11 +617,11 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         sg_raw_release(frame);
         return status;
     }
-    if (sg_raw_estimated_white(frame)) {
+    if (sg_raw_estimated_white(frame) and frame.headroom == null) {
         frame.neutral = canon.estimateWhite(frame.pixels(frame.colour), frame.sensorWidth(), frame.neutral);
     }
     const calibration = measured.cameras.get(frame.model);
-    if (frame.noise == null) {
+    if (frame.noise == null and frame.headroom == null) {
         const calibrated = switch (frame.model) {
             .r6 => |v| v.cal.levels.black == 2048,
             .canon5d4 => |v| v.high_pedestal,
@@ -677,7 +686,7 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
             const width, const height = frame.rotation.size(frame.width, frame.height);
             // Finish the Bayer colour estimate once the lens has aligned
             // the channels. No profile, metering or colour edits yet.
-            const is_bayer = switch (frame.model) {
+            const is_bayer = frame.headroom == null and switch (frame.model) {
                 .raf => false,
                 .iphone => |phone| phone.bayer,
                 .dng => |layout| layout == .bayer,
@@ -713,6 +722,10 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
         sg_raw_release(frame);
         return cameraFailure(err, 6);
     };
+    if (frame.headroom) |ev| {
+        frame.meter.bright = @min(1, frame.meter.bright * @exp2(ev));
+        frame.meter.dark = @min(1, frame.meter.dark * @exp2(ev));
+    }
     w.* = frame.width;
     h.* = frame.height;
     out.* = frame;
@@ -1274,7 +1287,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
             } else .{ .soften_white = calibration.warm_cast },
         },
         .transform = try cameraTransform(frame, edits),
-        .ramp = @exp2(exposure + frame.headroom + edits.exposure_ev),
+        .ramp = @exp2(exposure + (frame.headroom orelse 0) + edits.exposure_ev),
+        .capture = @exp2(frame.headroom orelse 0),
         .treatment = .prophoto,
         .response = response,
         .soften_green = estimated,

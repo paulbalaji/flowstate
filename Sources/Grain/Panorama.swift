@@ -48,7 +48,11 @@ package final class Panorama: @unchecked Sendable {
             if photos.allSatisfy({ ($0.cameraSettings.aperture ?? 0) > 0 }) { exposure /= pow(settings.aperture ?? 1, 2) }
         }
         let size = frame.originalSize
-        let status = sg_panorama_add(handle, index, frame.handle, Int(size.width), Int(size.height), exposure, focal)
+        let status = sg_panorama_add(handle, index, frame.handle, Int(size.width), Int(size.height), exposure, focal,
+                                     Int32(photos[index].edits.turns))
+        if status == SG_PANORAMA_PROCESSED {
+            throw Failure("\(photos[index].name) is a ProRAW photo. The iPhone has already joined and brightened it area by area. Choose other RAW photos.")
+        }
         guard status == 0 else { throw Failure("Could not read \(photos[index].name).") }
     }
 
@@ -66,6 +70,31 @@ package final class Panorama: @unchecked Sendable {
         var pixels = [0, 0]
         sg_panorama_size(handle, &pixels)
         size = CGSize(width: pixels[0], height: pixels[1])
+    }
+
+    /// Opening the result takes more memory than joining the photos.
+    fileprivate func checkMemory(_ memory: UInt64) throws {
+        // Whole tiles of 256 pixels, at 6 bytes each
+        let file = (size.width / 256).rounded(.up) * (size.height / 256).rounded(.up) * 393_216 + 1e6
+        let largest = Double(PhotoBudget.limit(memory) / 6), pixels = size.width * size.height
+        let room = min(320e6, Double(memory) * 0.75 / Imaging.bytesPerPixel)
+        guard file > largest || pixels > room || max(size.width, size.height) > 65535 else { return }
+        throw Failure("This panorama would have \(Int((pixels / 1e6).rounded()).formatted()) megapixels. This Mac can open about \(Int(min(room, largest / 6) / 1e6).formatted()). Choose fewer photos.")
+    }
+
+    fileprivate func write(_ frame: EngineFrame, at index: Int, original: Data, to fd: Int32) throws {
+        func check(_ status: Int32) throws {
+            let code = errno
+            try Task.checkCancellation()
+            if status == SG_PANORAMA_DISK { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+            guard status == 0 else { throw Failure("Could not merge \(photos[index].name).") }
+        }
+        if index == 0 {
+            try check(original.withUnsafeBytes {
+                sg_panorama_begin(handle, $0.baseAddress?.assumingMemoryBound(to: UInt8.self), $0.count, frame.handle, fd)
+            })
+        }
+        try check(sg_panorama_merge(handle, index, frame.handle) { Task.isCancelled })
     }
 
     @concurrent package func picture(edge: Int) async throws -> CGImage {
@@ -96,7 +125,55 @@ extension Imaging {
             try await group.waitForAll()
         }
         try panorama.solve()
+        try panorama.checkMemory(memory)
         return panorama
+    }
+
+    /// Reads one original at a time and saves the panorama next to the first
+    /// photo. Nothing stays behind when it fails or stops.
+    @concurrent package nonisolated func merge(_ panorama: Panorama, avoiding taken: Set<PathKey>) async throws -> URL {
+        let first = panorama.photos[0].url, folder = first.deletingLastPathComponent()
+        let location = WriteLocation(folder)
+        for photo in panorama.photos where try await EngineQueue.stamp(photo) == nil {
+            throw Failure("\(photo.name) isn’t available. Reconnect its drive and try again.")
+        }
+        do {
+            let parent = try DestinationDirectory(folder), directory = parent.fileDescriptor
+            let temporary = ".flowstate-\(UUID().uuidString).partial"
+            let fd = openat(directory, temporary, O_CREAT | O_EXCL | O_RDWR | O_CLOEXEC, 0o666)
+            guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            var published = false
+            defer {
+                if !published { unlinkat(directory, temporary, 0) }
+                close(fd)
+            }
+            flock(fd, LOCK_EX | LOCK_NB)
+            for (index, photo) in panorama.photos.enumerated() {
+                try Task.checkCancellation()
+                try await withPhoto(photo, .importing) {
+                    let original = try await Self.verifiedOriginal(photo)
+                    try Task.checkCancellation()
+                    try panorama.write(EngineFrame(original), at: index, original: original, to: fd)
+                }
+            }
+            try Self.flush(fd)
+            try parent.checkDirectory(folder, during: "merge")
+            let stem = first.deletingPathExtension().lastPathComponent + "-Panorama"
+            var suffix = 1
+            while !published {
+                try Task.checkCancellation()
+                let url = folder.appending(path: (suffix == 1 ? stem : try numbered(stem, suffix)) + ".dng", directoryHint: .notDirectory)
+                suffix += 1
+                if taken.contains(PathKey(url.path)) { continue }
+                do { try Self.publishExclusive(temporary, to: url.lastPathComponent, in: directory) }
+                catch let error as POSIXError where error.code == .EEXIST { continue }
+                published = true
+                try? Self.flush(directory)
+                return url
+            }
+            throw CancellationError()
+        } catch is CancellationError { throw CancellationError() }
+        catch { throw Failure(location.panoramaFailure(error)) }
     }
 
     // The reduction that Develop saved, or the original.

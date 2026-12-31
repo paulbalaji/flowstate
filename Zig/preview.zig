@@ -829,6 +829,7 @@ const Tables = extern struct {
     sony_hues: u32,
     estimated_cr3: u32,
     nikon_blue: sdr.Linear,
+    capture: f32,
     warm_cast: f32,
     dng_shoulder: f32,
     dng_weight: f32,
@@ -950,6 +951,7 @@ pub const Preview = struct {
         t.estimated_cr3 = @intFromBool(job.estimated_cr3);
         const nikon = job.nikon_blue;
         t.nikon_blue = .{ @floatCast(nikon.green), @floatCast(nikon.blue), @floatCast(nikon.start) };
+        t.capture = @floatCast(job.capture);
         t.warm_cast = switch (job.sensor.matrix_only) {
             .soften_white => |cast| @floatCast(cast),
             else => -1,

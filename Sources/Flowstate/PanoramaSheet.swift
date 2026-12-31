@@ -22,6 +22,7 @@ struct PanoramaSheet: View {
         guard let panorama else { return PhotoCount(files: shots.count, pairs: 0).label }
         let width = Int(panorama.size.width), height = Int(panorama.size.height)
         return "\(PhotoCount(files: shots.count, pairs: 0).label) · \(width.formatted()) × \(height.formatted())"
+            + (shots.contains { $0.hasEdits } ? " · Starts without their edits" : "")
     }
 
     var body: some View {
@@ -40,9 +41,9 @@ struct PanoramaSheet: View {
                 Text(detail).font(.figures(Style.body)).foregroundStyle(appearance.caption)
                 Spacer()
                 Button("Cancel", action: lib.cancelPresentation).keyboardShortcut(.cancelAction)
-                Button("Merge") {}
+                Button("Merge") { if let panorama { lib.merge(panorama) } }
                     .buttonStyle(StudioButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
-                    .disabled(image == nil)
+                    .disabled(panorama == nil || lib.job != nil).help(lib.projectWait ?? "")
             }
         }
         .font(.system(size: Style.body)).buttonStyle(StudioButtonStyle())

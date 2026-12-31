@@ -40,10 +40,13 @@ struct WriteLocation: Codable, Sendable {
     func projectFailure(_ db: OpaquePointer?) -> Failure {
         let message = String(cString: sg_project_error(db))
         let code = sg_project_errno(db)
-        return Failure(reason(code, underlying: message, project: true) ?? message)
+        return Failure(reason(code, underlying: message, .project) ?? message)
     }
 
-    func exportFailure(_ error: Error) -> String {
+    func panoramaFailure(_ error: Error) -> String { failure(error, .panorama) }
+    func exportFailure(_ error: Error) -> String { failure(error, .export) }
+
+    private func failure(_ error: Error, _ work: Work) -> String {
         // A project failure already refers to its own volume.
         if error is Failure { return error.localizedDescription }
         let native = error as NSError
@@ -57,10 +60,13 @@ struct WriteLocation: Codable, Sendable {
             default: break
             }
         }
-        return reason(code, underlying: native.description, project: false) ?? error.localizedDescription
+        return reason(code, underlying: native.description, work) ?? error.localizedDescription
     }
 
-    private func reason(_ code: Int32, underlying: String, project: Bool) -> String? {
+    private enum Work { case project, export, panorama }
+
+    private func reason(_ code: Int32, underlying: String, _ work: Work) -> String? {
+        let project = work == .project
         let problem: String
         // SQLite may omit errno for a failed journal open.
         var space = statfs()
@@ -71,13 +77,13 @@ struct WriteLocation: Codable, Sendable {
             // A remount can change a FAT32 identifier or leave a stale
             // folder handle even when the drive has the same identifier.
             problem = !project && probe && mounted != nil
-                ? "“\(name)” was disconnected. Start the export again."
+                ? "“\(name)” was disconnected. " + (work == .export ? "Start the export again." : "Merge the photos again.")
                 : "“\(name)” is disconnected. Reconnect it and try again."
         } else if code == ENOSPC || code == EDQUOT || (probe && project && statfs(folder.path, &space) == 0 && space.f_bavail == 0) {
             problem = "“\(name)” is full. Free up space and try again."
         } else if code == EACCES || code == EPERM || code == EROFS {
-            problem = "Can’t write to “\(folder.lastPathComponent)” on “\(name)”. Check write permissions or choose another folder."
-        } else if code == ENAMETOOLONG, !project {
+            problem = "Can’t write to “\(folder.lastPathComponent)” on “\(name)”. Check write permissions" + (work == .panorama ? "." : " or choose another folder.")
+        } else if code == ENAMETOOLONG, work == .export {
             problem = "The file name is too long. Choose a short prefix for the exported files."
         } else {
             return nil
@@ -85,6 +91,6 @@ struct WriteLocation: Codable, Sendable {
         Logger(subsystem: "com.paulbalaji.flowstate", category: "Storage")
             .error("Write to \(folder.path) failed (errno \(code)): \(underlying)")
         return problem + (project ? " Your previous edits are safe. No partial changes were saved." :
-                                      " Originals are safe. No partial file was exported.")
+                                      " Originals are safe. No partial file was \(work == .export ? "exported" : "saved").")
     }
 }

@@ -77,15 +77,43 @@ func turningRAW(yaw: Double, pitch: Double = 0, scene: UInt64 = 1) throws -> Dat
         menu.performActionForItem(at: menu.index(of: item))
     }
     if lib.page != .library { try stage.click("Library") }
-    let first = lib.photos.map(\.name).min() ?? ""
-    try stage.click(first)
-    try stage.key(0, "a", .command)
-    menuStep("Merge \(lib.selected.count) photos")
-    let start = ContinuousClock.now
-    try merge()
-    try waitFor("No preview of the panorama: \(stage.spoken.labels)") { stage.spoken.contains("Preview of the panorama") }
-    menuStep("Preview after \(start.duration(to: .now))")
+    let shoot = files[0].deletingLastPathComponent(), first = files[0].lastPathComponent, stem = files[0].deletingPathExtension().lastPathComponent
+    let originals = try files.map { try Data(contentsOf: $0) }
+    func saved() throws -> [String] {
+        Set(try FileManager.default.contentsOfDirectory(atPath: shoot.path)).subtracting(files.map(\.lastPathComponent)).sorted()
+    }
+    func preview() throws {
+        try stage.click(first)
+        for file in files.dropFirst() { try stage.click(file.lastPathComponent, modifiers: .command) }
+        guard lib.selected.count == files.count else { throw Failure("Selected \(lib.selected.count) photos") }
+        let start = ContinuousClock.now
+        try merge()
+        try waitFor("No preview of the panorama: \(stage.spoken.labels)") { stage.spoken.contains("Preview of the panorama") }
+        menuStep("Preview after \(start.duration(to: .now))")
+    }
+    try preview()
     try picture("preview")
     try stage.key(53, "\u{1b}")
     try waitFor("Escape left the window open") { lib.sheet == nil }
+    guard try saved().isEmpty, lib.photos.count == files.count else { throw Failure("Cancel left \(try saved())") }
+
+    // The second one gets a number. Neither touches the originals.
+    for name in [stem + "-Panorama.dng", stem + "-Panorama-2.dng"] {
+        try preview()
+        let start = ContinuousClock.now
+        try stage.click("Merge")
+        try waitFor("The panorama was not saved: \(lib.status) \(lib.error ?? "")") { lib.job == nil }
+        menuStep("Merged after \(start.duration(to: .now))")
+        guard let panorama = lib.photos.first(where: { $0.name == name }) else { throw Failure("No \(name): \(lib.status) \(lib.error ?? "") \(try saved())") }
+        guard panorama.width > lib.photos[0].width, !panorama.hasEdits, panorama.digest.count == 64, lib.selected == [panorama.id],
+              panorama.camera == lib.photos[0].camera, panorama.capture == lib.photos[0].capture else {
+            throw Failure("\(name) has \(panorama.width) × \(panorama.height), edits \(panorama.hasEdits), camera “\(panorama.camera)” for “\(lib.photos[0].camera)”, time “\(panorama.capture)” for “\(lib.photos[0].capture)”, \(lib.selected.count) selected, digest \(panorama.digest)")
+        }
+    }
+    guard try saved() == [stem + "-Panorama-2.dng", stem + "-Panorama.dng"].sorted(), try files.map({ try Data(contentsOf: $0) }) == originals else {
+        throw Failure("The folder has \(try saved()), or an original changed")
+    }
+    try stage.click("Develop")
+    try waitFor("The panorama did not open in Develop: \(lib.error ?? "")") { lib.develop && stage.spoken.frame("Exposure").width > 0 }
+    try picture("develop")
 }

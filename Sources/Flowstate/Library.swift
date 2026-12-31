@@ -2740,6 +2740,29 @@ final class Library {
         }
     }
 
+    /// Saves the panorama next to its first photo and adds it to the project.
+    /// Stop leaves neither behind.
+    func merge(_ panorama: Panorama) {
+        guard job == nil else { return }
+        sheet = nil
+        let work = UnfinishedWork(merging: true, left: 1, total: PhotoCount(files: 1, pairs: 0))
+        run(wait: "Finish merging first", work: work) { [self] in
+            let generation = jobGeneration, revision = selectionRevision
+            incoming = ([], false)
+            defer { if generation == jobGeneration { incoming = nil } }
+            status = "Merging \(PhotoCount(files: panorama.photos.count, pairs: 0).label)…"
+            let file = try await viewer.merge(panorama, avoiding: Set(photos.map { PathKey($0.url.path) }))
+            defer { if model.find(PathKey(file.path)) == nil { try? FileManager.default.removeItem(at: file) } }
+            try Task.checkCancellation()
+            guard generation == jobGeneration else { return }
+            let batch = try await ImportBatch(engine: worker, destination: nil, photographer: panorama.photos[0].photographer, library: photos)
+            try await addReferences([file], batch: batch) { false }
+            guard generation == jobGeneration, let place = model.find(PathKey(file.path)) else { return }
+            if error == nil { status = "Saved \(file.lastPathComponent)" }
+            if revision == selectionRevision, model.find(photos[place].id, visible: true) != nil { select(photos[place]) }
+        }
+    }
+
     func ingest(_ files: [URL], destination: URL?, second: URL? = nil, subfolder: String? = nil, listed: [URL]? = nil, known: [URL: ImportedPhotos.Copy] = [:], others: String? = nil,
                 photographer: String, reviewing: Bool = false, saved: CardImport.Destination? = nil,
                 tracking: URL? = nil) {
