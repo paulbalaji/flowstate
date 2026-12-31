@@ -6,6 +6,7 @@ const raw = @import("raw_develop.zig");
 const measured = @import("camera_profiles.zig");
 const Curve = @import("raw_preview.zig").Curve;
 const Linear = @import("sdr_profile.zig").Linear;
+const Scale = @import("sample.zig").Scale;
 const phones = @import("dcp_neutral.zig").iphone_models;
 const allocator = std.heap.page_allocator;
 
@@ -62,6 +63,7 @@ const Header = extern struct {
     half_turn: u8,
     phone: u8,
     mosaic: u8,
+    knee: u64,
     neutral: [3]f64,
     baseline: f64,
     pivot: f64,
@@ -70,7 +72,7 @@ const Header = extern struct {
     first: [9]f64,
     second: [9]f64,
     analog: [3]f64, // iPhone AnalogBalance or the two ARW red coefficients.
-    headroom: f64, // R6 headroom or the ARW profile’s exposure offset.
+    headroom: f64, // R6 headroom, the ARW profile’s exposure offset or the 5D Mark IV’s clip_ev.
     // Projection into the profile response, including after a further reduction.
     counts: [256]f64,
     spread: [256][6]f64,
@@ -80,6 +82,7 @@ fn valid(h: *const Header) bool {
     if (h.width == 0 or h.height == 0 or @max(h.width, h.height) != 2048 or
         h.native_width <= h.width or h.native_height <= h.height or
         @max(h.native_width, h.native_height) > 65535 or h.phone >= phones.len) return false;
+    if (h.knee != (Scale{}).knee and h.knee != Scale.rebuilt.knee) return false;
     const x = @as(usize, h.width) * h.native_height;
     const y = @as(usize, h.height) * h.native_width;
     return @max(x, y) - @min(x, y) <= @max(h.native_width, h.native_height) / 2;
@@ -91,6 +94,7 @@ const Codec = struct {
     bytes: []u8,
 
     // Difference red and blue against green, then predict from the left.
+    // Rebuilt highlights reach twice the code of sensor white.
     // Separating the high bytes gives the compressor long runs of zeros.
     fn encode(s: *const Codec, start: usize, end: usize) void {
         for (start..end) |y| {
@@ -121,7 +125,7 @@ const Codec = struct {
                 }
                 inline for (0..3) |c| {
                     const code = if (c == 1) last[1] else last[c] +% last[1];
-                    const t: f32 = @as(f32, @floatFromInt(std.math.clamp(code, 0, 8191))) / 8191;
+                    const t: f32 = @as(f32, @floatFromInt(std.math.clamp(code, 0, 2 * 8191))) / 8191;
                     s.plane[i][c] = t * t * 65535;
                 }
             }
@@ -145,6 +149,7 @@ pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_h
     h.height = @intCast(f.height);
     h.native_width = @intCast(native_width);
     h.native_height = @intCast(native_height);
+    h.knee = f.colour.scale.knee;
     if (!valid(&h)) return 0;
     h.body = @backingInt(std.meta.activeTag(f.model));
     h.half_turn = @intFromBool(f.rotation == .half);
@@ -168,6 +173,8 @@ pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_h
         } else return 0;
     } else if (f.model == .r6) {
         h.headroom = f.model.r6.cal.levels.headroom_ev;
+    } else if (f.model == .canon5d4) {
+        h.headroom = f.clip_ev;
     } else if (measured.cameras.get(f.model).matrices == null) {
         const p = f.camera_profile orelse return 0;
         if (f.model == .arw) {
@@ -231,11 +238,13 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
         .height = h.height,
         .neutral = h.neutral,
         .baseline = h.baseline,
+        .clip_ev = if (body == .canon5d4) h.headroom else 0,
         .iso = h.iso,
         .rotation = if (h.half_turn != 0) .half else .none,
         .reduced = true,
         .meter = .{ .pivot_ev = h.pivot, .bright = h.bright, .dark = h.dark },
         .full_long_edge = @max(h.native_width, h.native_height),
+        .colour = .{ .scale = .{ .knee = @intCast(h.knee) } },
     };
     if (len > end) {
         if (body != .iphone or h.mosaic != 0) {
@@ -331,4 +340,32 @@ test "stored ProRAW reductions retain the map, curve and baked quarter turn" {
     const field = stored.model.iphone.embedded orelse return error.InvalidFrame;
     try t.expectEqual(profile.curve.eval(0.321), field.curve.eval(0.321));
     try t.expectEqualSlices(f32, profile.colour_grid, field.colour_grid);
+}
+
+test "a saved 5D Mark IV preview keeps the brightness of a photo with a lower white" {
+    const pixels = try std.testing.allocator.alloc(Linear, 2048 * 2);
+    defer std.testing.allocator.free(pixels);
+    @memset(pixels, .{ 20000, 30000, 25000 });
+    const full = raw.Prepared{
+        .model = .{ .canon5d4 = .{ .high_pedestal = true, .orientation = 1, .shadows = .{} } },
+        .camera_profile = measured.cameras.get(.canon5d4).matrices,
+        .input = .{ .built_in = true },
+        .width = 2048,
+        .height = 2,
+        .iso = 2500,
+        .neutral = .{ 0.5, 1, 0.75 },
+        .baseline = 0,
+        .clip_ev = @log2(13422.0 / 16383.0),
+        .reduced = true,
+        .colour = .{ .averages = pixels },
+    };
+    const len = sg_raw_store(&full, 4096, 4, null, 0);
+    try std.testing.expect(len > 0);
+    const bytes = try std.testing.allocator.alloc(u8, len);
+    defer std.testing.allocator.free(bytes);
+    try std.testing.expectEqual(len, sg_raw_store(&full, 4096, 4, bytes.ptr, len));
+    var dims: [4]usize = undefined;
+    const stored = sg_raw_restore(bytes.ptr, len, &dims) orelse return error.InvalidFrame;
+    defer raw.sg_raw_release(stored);
+    try std.testing.expectEqual(full.clip_ev, stored.clip_ev);
 }

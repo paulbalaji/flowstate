@@ -109,13 +109,24 @@ py=.build/matrices/bin/python
 4. **Curve.** `(1 + 0.074)·y / (0.074 + y)` with `y = x^1.75`. It moves the lightest and darkest channels and keeps the relative position of the middle one. The [fit](https://github.com/paulbalaji/flowstate/commit/591f6c36db1a0b7a08677560332d98a285d84e74) weighted three shoots equally. Extra curve terms barely changed the lightness error.
 5. **Shadow colour.** Where the curve would raise saturation, Colour goes halfway back to a plain gain at the same luminance.
 6. **Sky.** A narrow correction moves blue with nearly equal red and green slightly towards cyan at constant luminance. The iPhone skies leaned violet. It moves a chart's sky patch by less than 0.1°.
-7. **Highlights.** Files with a positive baseline lose weak casts near white. Saturated colours stay.
+7. **Highlights.** Where a mosaic clips, colour is [rebuilt before the demosaic](#clipped-highlights). In every other photo colour fades to grey over the last sixteenth below sensor white. Files with a positive baseline lose weak casts near white. Saturated colours stay.
 8. **Hue.** Saturated colours keep the hue of the same light at midtone. Otherwise one clipped channel turns the hue before the others reach white.
 9. **Working space.** The last 4% of chroma eases towards the edge of real colours in ProPhoto. There is no upper limit on exposure.
 
 Monochrome is the luminance of Colour. B&W Mix uses the original hues. It has no local contrast of its own.
 
 Edits run in linear ProPhoto. The [export preview and file](../Sources/Grain/Delivery.swift) use the same 16-bit ProPhoto image conversion. ProPhoto TIFF keeps those values. For JPEG (sRGB) and TIFF (sRGB or Display P3), [exportRGB](../Zig/preview.metal) converts to linear destination RGB and clips each channel to 0–1 before applying the transfer curve. This can flatten detail and shift the hue of strong colours. The Lab compression used to fit colours into ProPhoto does not run again at the sRGB or Display P3 boundary.
+
+### Clipped highlights
+
+A lamp or a bright sky can fill one or two colours of the sensor while the third still holds. [raw_rebuild.zig](../Zig/raw_rebuild.zig) estimates the full ones on the Bayer mosaic, before anything interpolates it, with the method darktable calls inpaint opposed. A clipped site, at 98.7% of white or above, takes the cube of the mean cube root of the two other colours around it, plus one offset per colour and photo. The offset is what that estimate misses at unclipped sites beside clipped areas. A measured sample that is higher stays.
+
+- **Where all three clip** nothing is known about the colour. All three meet at the level where the last of them would clip, so a core is white at As Shot and at least as bright as its surroundings. The way there starts where the last colour has three quarters of its white, and that colour says how bright it is, so a core has no edge. If a very warm light puts that level above four times sensor white, they all stop there together.
+- **Room above white.** In every calculation 65535 is sensor white. The frame keeps 16-bit codes, but on a photo with rebuilt light each code above 37,447 counts for eight, so it reaches four times white. The error is at most 4 of 65,535. [sample.zig](../Zig/sample.zig) gives stored samples a type of their own, so nothing can calculate with them unopened. All other photos keep their exact codes.
+- **Everywhere else** Auto, Whites and Blacks count rebuilt light as sensor white, and so does the noise measurement. White balance, Exposure, Highlights and masks work on the rebuilt light. A deliberately warmer or cooler white balance tints a white core like the area around it.
+- **Not rebuilt:** files without a Bayer mosaic (linear DNG, X-Trans, mRAW and sRAW, reduced ARW, ProRAW) and photos without a recorded white balance. They fade to grey near white as before.
+
+To compare it with the truth, we made the samples of nine photos two and four times brighter and cut them off at white. At Exposure −1 the mean difference from the same photo with all its light fell from ΔE00 0.70 to 0.20, the 99th percentile from 6.8 to 1.8. None of the 18 got worse.
 
 ### Rejected for Colour
 

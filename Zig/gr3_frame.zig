@@ -4,7 +4,9 @@ const dng = @import("gr3_dng.zig");
 const jpeg = @import("gr3_jpeg.zig");
 const bayer = @import("bayer.zig");
 const develop = @import("develop.zig");
-const Camera = [3]u16;
+const Camera = @import("sample.zig").Camera;
+const wrap = @import("sample.zig").wrap;
+const Mosaic = @import("mosaic.zig").Mosaic;
 pub const Interpolation = enum { directional, edge_green, profile };
 
 // On every core. The shadow cells were just read that way, after which
@@ -22,15 +24,17 @@ const Limit = struct {
     }
 };
 
-fn reconstruct(active: []u16, width: usize, height: usize, out: []Camera, neutral: [3]f64, black: u16, white: u16, interpolation: Interpolation) !void {
+fn reconstruct(allocator: std.mem.Allocator, active: []u16, width: usize, height: usize, out: []Camera, neutral: [3]f64, black: u16, white: u16, interpolation: Interpolation, found: ?*@import("raw_shadows.zig").Grid) !Mosaic {
     var limit = Limit{ .codes = active, .white = white };
     develop.strips(&limit, active.len, develop.stripCount(width, height), Limit.run);
     if (limit.beyond.load(.monotonic)) return error.InvalidSample;
+    const mosaic = try Mosaic.init(allocator, active, width, height, black, white, neutral, found);
     switch (interpolation) {
-        .directional => try bayer.rggb(active, width, height, out, neutral, black, white),
-        inline else => |mode| try bayer.gr3EdgeGreen(active, width, height, out, neutral, black, white, mode == .profile),
+        .directional => try bayer.rggb(mosaic, out),
+        inline else => |mode| try bayer.gr3EdgeGreen(mosaic, out, mode == .profile),
     }
-    bayer.restore(active, out, width, @splat(black), white, null);
+    bayer.restore(mosaic, out, @splat(black), null);
+    return mosaic;
 }
 
 // The right masked strip precedes digital gain. Its pedestal stops
@@ -67,8 +71,8 @@ fn activeFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation: In
     const camera = try allocator.alloc(Camera, n);
     errdefer allocator.free(camera);
     if (shadows) |grid| try grid.capture(allocator, raw[input.crop.y * dng.active_width + input.crop.x ..], dng.active_width, input.crop.w, input.crop.h, input.black, input.white, input.portrait());
-    try reconstruct(raw[0..n], dng.active_width, dng.active_height, camera, input.neutral, input.black, input.white, interpolation);
-    if (noise) |m| m.* = @import("raw_noise.zig").measure(raw[0..n], camera, dng.active_width, input.black, input.white);
+    const mosaic = try reconstruct(allocator, raw[0..n], dng.active_width, dng.active_height, camera, input.neutral, input.black, input.white, interpolation, shadows);
+    if (noise) |m| m.* = @import("raw_noise.zig").measure(mosaic, camera);
     return camera;
 }
 
@@ -100,23 +104,23 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation
 test "GR III preserves measured channels and uses clipped neighbours" {
     var raw = [_]u16{ 63, 64, 65, 255, 1000, 16314, 16383, 67 };
     const neutral = [3]f64{ 0.37, 1, 0.58 };
-    var rgb: [8]Camera = undefined;
-    try reconstruct(&raw, 4, 2, &rgb, neutral, 64, 16314, .directional);
-    var expected: [8]Camera = undefined;
-    try bayer.rggb(&.{ 63, 64, 65, 255, 1000, 16314, 16314, 67 }, 4, 2, &expected, neutral, 64, 16314);
+    var rgb: [8][3]u16 = undefined;
+    _ = try reconstruct(std.testing.allocator, &raw, 4, 2, wrap(&rgb), neutral, 64, 16314, .directional, null);
+    var expected: [8][3]u16 = undefined;
+    try bayer.rggb(.of(&.{ 63, 64, 65, 255, 1000, 16314, 16314, 67 }, 4, 2, 64, 16314, neutral), wrap(&expected));
     for (&expected, [_]u16{ 0, 0, 4, 770, 3774, 65535, 65535, 12 }, [_]usize{ 0, 1, 0, 1, 1, 2, 1, 2 }) |*pixel, code, c| pixel[c] = code;
     try std.testing.expectEqual(expected, rgb);
     raw[5] = 16384;
-    try std.testing.expectError(error.InvalidSample, reconstruct(&raw, 4, 2, &rgb, neutral, 64, 16314, .directional));
+    try std.testing.expectError(error.InvalidSample, reconstruct(std.testing.allocator, &raw, 4, 2, wrap(&rgb), neutral, 64, 16314, .directional, null));
 }
 
 test "GR III measured sites use the declared levels and truncate after scaling" {
     const neutral = [3]f64{ 0.37, 1, 0.58 };
-    var rgb: [4]Camera = undefined;
+    var rgb: [4][3]u16 = undefined;
     for ([_][2]u16{ .{ 64, 16314 }, .{ 128, 16253 }, .{ 512, 15351 }, .{ 1024, 14322 }, .{ 4032, 12065 } }) |pair| {
         const black, const white = pair;
         var raw = [_]u16{ black - 1, black + 1000, white - 1, 16383 };
-        try reconstruct(&raw, 2, 2, &rgb, neutral, black, white, .directional);
+        _ = try reconstruct(std.testing.allocator, &raw, 2, 2, wrap(&rgb), neutral, black, white, .directional, null);
         try std.testing.expectEqual(white, raw[3]);
         try std.testing.expectEqual(0, rgb[0][0]);
         try std.testing.expectEqual(65535000 / @as(u32, white - black), rgb[1][1]);
@@ -125,7 +129,7 @@ test "GR III measured sites use the declared levels and truncate after scaling" 
     }
     // Float32 scaling rounds up to 3866 before truncation. Integer division gives 3865.
     var raw = [_]u16{ 128, 1079, 128, 128 };
-    try reconstruct(&raw, 2, 2, &rgb, neutral, 128, 16249, .directional);
+    _ = try reconstruct(std.testing.allocator, &raw, 2, 2, wrap(&rgb), neutral, 128, 16249, .directional, null);
     try std.testing.expectEqual(3866, rgb[1][1]);
 }
 
@@ -139,21 +143,21 @@ test "GR III separates the optical pedestal from digital gain and ignores isolat
 }
 
 test "GR III crops in active coordinates before turning orientation 8 anticlockwise" {
-    var active: [16 * 14]Camera = undefined;
+    var active: [16 * 14][3]u16 = undefined;
     for (&active, 0..) |*pixel, i| pixel.* = .{ @intCast(i), 1, 2 };
-    var upright: [6]Camera = undefined;
-    crop(&active, 16, &upright, .{ .w = 3, .h = 2 }, true);
+    var upright: [6][3]u16 = undefined;
+    crop(wrap(&active), 16, wrap(&upright), .{ .w = 3, .h = 2 }, true);
     for (upright, [_]u16{ 204, 220, 203, 219, 202, 218 }) |pixel, i|
-        try std.testing.expectEqual(Camera{ i, 1, 2 }, pixel);
-    crop(&active, 16, &active, .{ .w = 3, .h = 2 }, false);
+        try std.testing.expectEqual([3]u16{ i, 1, 2 }, pixel);
+    crop(wrap(&active), 16, wrap(&active), .{ .w = 3, .h = 2 }, false);
     for (active[0..6], [_]u16{ 202, 203, 204, 218, 219, 220 }) |pixel, i|
-        try std.testing.expectEqual(Camera{ i, 1, 2 }, pixel);
+        try std.testing.expectEqual([3]u16{ i, 1, 2 }, pixel);
 }
 
 test "GR III below-black zeros in a blue row remain zero at the measured sites" {
     var raw = [_]u16{ 272, 252, 232, 213, 1702, 0, 2291, 0 };
-    var rgb: [8]Camera = undefined;
-    try reconstruct(&raw, 4, 2, &rgb, .{ 0.37, 1, 0.58 }, 128, 16249, .directional);
+    var rgb: [8][3]u16 = undefined;
+    _ = try reconstruct(std.testing.allocator, &raw, 4, 2, wrap(&rgb), .{ 0.37, 1, 0.58 }, 128, 16249, .directional, null);
     for ([_]usize{ 5, 7 }) |i| try std.testing.expectEqual(0, rgb[i][2]);
     try std.testing.expect(rgb[6][1] > 0);
 }
@@ -162,10 +166,10 @@ test "GR III edge interpolation blends missing green and retains measured sites"
     var raw: [64]u16 = @splat(4064);
     raw[36] = 6064;
     const neutral = [3]f64{ 0.5, 1, 0.625 };
-    var directional: [64]Camera = undefined;
-    var blended: [64]Camera = undefined;
-    try reconstruct(&raw, 8, 8, &directional, neutral, 64, 16314, .directional);
-    try reconstruct(&raw, 8, 8, &blended, neutral, 64, 16314, .edge_green);
+    var directional: [64][3]u16 = undefined;
+    var blended: [64][3]u16 = undefined;
+    _ = try reconstruct(std.testing.allocator, &raw, 8, 8, wrap(&directional), neutral, 64, 16314, .directional, null);
+    _ = try reconstruct(std.testing.allocator, &raw, 8, 8, wrap(&blended), neutral, 64, 16314, .edge_green, null);
     try std.testing.expectEqual(directional[36], blended[36]);
 
     // Both axes have identical curvature. Only the green gradient changes.
@@ -173,8 +177,8 @@ test "GR III edge interpolation blends missing green and retains measured sites"
     raw[35] = 3064;
     raw[37] = 5064;
     raw[44] = 5064;
-    try reconstruct(&raw, 8, 8, &directional, neutral, 64, 16314, .directional);
-    try reconstruct(&raw, 8, 8, &blended, neutral, 64, 16314, .edge_green);
+    _ = try reconstruct(std.testing.allocator, &raw, 8, 8, wrap(&directional), neutral, 64, 16314, .directional, null);
+    _ = try reconstruct(std.testing.allocator, &raw, 8, 8, wrap(&blended), neutral, 64, 16314, .edge_green, null);
     try std.testing.expectEqual(20165, directional[36][1]);
     try std.testing.expectEqual(17478, blended[36][1]);
     try std.testing.expectEqual(24197, blended[36][0]);
@@ -192,11 +196,11 @@ test "GR III edge interpolation keeps measured channels and directional green at
         for (&raw, 0..) |*sample, i| sample.* = black + @as(u16, @intCast((i * 359) % 8000));
         raw[22] = 16383;
         raw[77] = white;
-        var directional: [100]Camera = undefined;
-        var blended: [100]Camera = undefined;
+        var directional: [100][3]u16 = undefined;
+        var blended: [100][3]u16 = undefined;
         var original = raw;
-        try reconstruct(&raw, 10, 10, &directional, neutral, black, white, .directional);
-        try reconstruct(&original, 10, 10, &blended, neutral, black, white, .edge_green);
+        _ = try reconstruct(std.testing.allocator, &raw, 10, 10, wrap(&directional), neutral, black, white, .directional, null);
+        _ = try reconstruct(std.testing.allocator, &original, 10, 10, wrap(&blended), neutral, black, white, .edge_green, null);
         for (directional, blended, 0..) |a, b, i| {
             const channel = (i & 1) + ((i / 10) & 1);
             try std.testing.expectEqual(a[channel], b[channel]);
@@ -222,10 +226,10 @@ test "GR III profile adjusts flat red impulses with colour and shadow fades" {
         for (&raw, 0..) |*sample, i| sample.* = 64 + if ((i ^ (i / 8)) & 1 == 0) case.background else case.green;
         raw[36] = 64 + case.centre; // Red
         raw[27] = 64 + case.centre; // Blue
-        var edge: [64]Camera = undefined;
-        var profile: [64]Camera = undefined;
-        try reconstruct(&raw, 8, 8, &edge, neutral, 64, 16314, .edge_green);
-        try reconstruct(&raw, 8, 8, &profile, neutral, 64, 16314, .profile);
+        var edge: [64][3]u16 = undefined;
+        var profile: [64][3]u16 = undefined;
+        _ = try reconstruct(std.testing.allocator, &raw, 8, 8, wrap(&edge), neutral, 64, 16314, .edge_green, null);
+        _ = try reconstruct(std.testing.allocator, &raw, 8, 8, wrap(&profile), neutral, 64, 16314, .profile, null);
         const baseline = (@as(u32, case.edge) * 65535 + 8125) / 16250;
         try std.testing.expectEqual(baseline, edge[36][1]);
         try std.testing.expectEqual(baseline, profile[27][1]);

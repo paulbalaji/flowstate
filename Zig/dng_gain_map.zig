@@ -20,6 +20,9 @@ const Axis = struct {
 };
 
 const dng = @import("dng_warp.zig");
+const Sample = @import("sample.zig").Sample;
+const Scale = @import("sample.zig").Scale;
+const warp = @import("warp_probe.zig");
 
 pub const Map = struct {
     top: usize,
@@ -75,11 +78,11 @@ pub const Map = struct {
         return @bitCast(std.mem.readInt(u32, self.data[4 * i ..][0..4], order));
     }
 
-    pub fn apply(self: Map, pixels: [*]u16, w: usize, h: usize, comptime components: usize) void {
-        self.applyOrdered(.big, pixels, w, h, components);
+    pub fn apply(self: Map, scale: Scale, pixels: [*]Sample, w: usize, h: usize, comptime components: usize) void {
+        self.applyOrdered(.big, scale, pixels, w, h, components);
     }
 
-    fn applyOrdered(self: Map, comptime order: std.lang.Endian, pixels: [*]u16, w: usize, h: usize, comptime components: usize) void {
+    fn applyOrdered(self: Map, comptime order: std.lang.Endian, scale: Scale, pixels: [*]Sample, w: usize, h: usize, comptime components: usize) void {
         var y = self.top;
         while (y < self.bottom) : (y += self.dy) {
             const v = Axis.at(y, h, self.rows, self.sy, self.oy);
@@ -91,7 +94,7 @@ pub const Map = struct {
                     const left = v.mix(self.sample(order, v.lo, u.lo, channel), self.sample(order, v.hi, u.lo, channel));
                     const right = v.mix(self.sample(order, v.lo, u.hi, channel), self.sample(order, v.hi, u.hi, channel));
                     const pixel = &pixels[(y * w + x) * components + self.plane + c];
-                    pixel.* = @import("warp_probe.zig").quantize(@as(f64, @floatFromInt(pixel.*)) * u.mix(left, right));
+                    pixel.* = warp.store(scale, @as(f64, @floatFromInt(scale.open(pixel.*))) * u.mix(left, right));
                 }
             }
         }
@@ -118,7 +121,7 @@ pub export fn sg_dng_gain_map(
         for (gain) |v| if (!std.math.isFinite(v) or v <= 0) return 1;
     }
     const map = Map{ .top = 0, .left = 0, .bottom = height, .right = width, .plane = 0, .planes = 3, .dy = 1, .dx = 1, .rows = rows, .cols = cols, .channels = 3, .sy = spacing_y, .sx = spacing_x, .oy = origin_y, .ox = origin_x, .data = std.mem.sliceAsBytes(gains[0 .. rows * cols]) };
-    map.applyOrdered(@import("builtin").target.cpu.arch.endian(), @ptrCast(pixels), width, height, 3);
+    map.applyOrdered(@import("builtin").target.cpu.arch.endian(), .{}, @ptrCast(pixels), width, height, 3);
     return 0;
 }
 
@@ -139,7 +142,7 @@ test "pitched gain maps use image coordinates, clamp edges and repeat the last m
     bytes[75] = 1;
     for ([_]f32{ 1, 3, 5, 7 }, 0..) |v, i| std.mem.writeInt(u32, bytes[76 + i * 4 ..][0..4], @bitCast(v), .big);
     var raw: [49]u16 = @splat(100);
-    (try Map.read(&bytes, 7, 7, 1)).apply(&raw, 7, 7, 1);
+    (try Map.read(&bytes, 7, 7, 1)).apply(.{}, @import("sample.zig").wrap(&raw), 7, 7, 1);
     for (raw, 0..) |v, i| {
         const expected = [_]u16{ 100, 200, 300, 300, 400, 500, 500, 600, 700 };
         const x = i % 7;
@@ -150,7 +153,7 @@ test "pitched gain maps use image coordinates, clamp edges and repeat the last m
     bytes[23] = 2;
     try std.testing.expectError(error.InvalidOpcode, Map.read(&bytes, 7, 7, 1));
     var rgb: [49][3]u16 = @splat(.{ 100, 200, 15000 });
-    (try Map.read(&bytes, 7, 7, 3)).apply(@ptrCast(&rgb), 7, 7, 3);
+    (try Map.read(&bytes, 7, 7, 3)).apply(.{}, @ptrCast(&rgb), 7, 7, 3);
     try std.testing.expectEqual([3]u16{ 100, 800, 60000 }, rgb[24]);
     try std.testing.expectEqual([3]u16{ 100, 1400, 65535 }, rgb[40]);
     try std.testing.expectError(error.InvalidOpcode, Map.read(bytes[0 .. bytes.len - 1], 7, 7, 3));

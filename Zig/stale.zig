@@ -408,7 +408,7 @@ const Original = struct {
             const rgb = light(prng.random(), @as(f32, @floatFromInt(x)) / w, @as(f32, @floatFromInt(y)) / h);
             for (&samples[frame.sensorIndex(x, y)], rgb, frame.neutral) |*v, value, grey| v.* = @round(@as(f32, @floatCast(65535 * value * grey)));
         };
-        frame.colour.storage = samples;
+        frame.colour.storage = @import("sample.zig").wrap(samples);
         return .{ .frame = frame };
     }
 

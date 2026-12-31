@@ -3,17 +3,35 @@
 const std = @import("std");
 const RGBA = [4]f32;
 const RGB = [3]f32;
-const Camera = [3]u16;
+const Camera = @import("sample.zig").Camera;
+const Scale = @import("sample.zig").Scale;
+const Sample = @import("sample.zig").Sample;
+const wrap = @import("sample.zig").wrap;
 const Radial = [3][4]f64;
 
-// Saturate camera codes before rounding ties to even.
+/// Cut camera light off at both ends, then round ties to even. From 2^52
+/// on a float has no room for a fraction, so adding that much rounds and
+/// leaves the whole number in the low bits. What is not a number is 0.
+pub inline fn evenMany(comptime n: usize, light: @Vector(n, f64), limit: u32) @Vector(n, u32) {
+    const V = @Vector(n, f64);
+    const inside = @min(@max(light, @as(V, @splat(0))), @as(V, @splat(@floatFromInt(limit))));
+    return @truncate(@as(@Vector(n, u64), @bitCast(inside + @as(V, @splat(1 << 52)))));
+}
+
+pub fn even(light: f64, limit: u32) u32 {
+    return evenMany(1, @splat(light), limit)[0];
+}
+
 pub fn quantize(code: f64) u16 {
-    if (!(code > 0)) return 0;
-    if (code >= 65535) return 65535;
-    const lower = @floor(code);
-    const whole: u16 = @intFromFloat(lower);
-    const fraction = code - lower;
-    return whole + @as(u16, @intFromBool(fraction > 0.5 or (fraction == 0.5 and whole & 1 == 1)));
+    return @intCast(even(code, 65535));
+}
+
+pub inline fn storeMany(comptime n: usize, scale: Scale, light: @Vector(n, f64)) [n]Sample {
+    return @bitCast(scale.closeMany(n, evenMany(n, light, scale.limit())));
+}
+
+pub fn store(scale: Scale, light: f64) Sample {
+    return storeMany(1, scale, @splat(light))[0];
 }
 
 fn mix(a: f64, b: f64, t: f64) f64 {
@@ -42,12 +60,12 @@ const phases = blk: {
     break :blk weights;
 };
 
-pub fn sampleCubic(input: [*]const Camera, width: usize, height: usize, c: usize, i: usize, j: usize, u: f64, v: f64) ?f64 {
-    return sample4x4(input, width, height, c, i, j, cubic(u), cubic(v));
+pub fn sampleCubic(scale: Scale, input: [*]const Camera, width: usize, height: usize, c: usize, i: usize, j: usize, u: f64, v: f64) ?f64 {
+    return sample4x4(scale, input, width, height, c, i, j, cubic(u), cubic(v));
 }
 
-pub fn sample4x4(input: [*]const Camera, width: usize, height: usize, c: usize, i: usize, j: usize, wx: [4]f64, wy: [4]f64) ?f64 {
-    return sample4x4Strided(input, width, height, width, c, i, j, wx, wy);
+pub fn sample4x4(scale: Scale, input: [*]const Camera, width: usize, height: usize, c: usize, i: usize, j: usize, wx: [4]f64, wy: [4]f64) ?f64 {
+    return sample4x4Strided(scale, input, width, height, width, c, i, j, wx, wy);
 }
 
 const Pair = @Vector(2, f64);
@@ -56,7 +74,7 @@ fn pair(value: f64) Pair {
     return @splat(value);
 }
 
-inline fn sample4x4Strided(input: [*]const Camera, width: usize, height: usize, stride: usize, c: usize, i: usize, j: usize, wx: [4]f64, wy: [4]f64) ?f64 {
+inline fn sample4x4Strided(scale: Scale, input: [*]const Camera, width: usize, height: usize, stride: usize, c: usize, i: usize, j: usize, wx: [4]f64, wy: [4]f64) ?f64 {
     if (i == 0 or i + 2 >= width or j == 0 or j + 2 >= height) return null;
     // Each pair of RGB pixels contains the two wanted samples three
     // words apart. Load that span without reading beyond the last blue.
@@ -71,9 +89,9 @@ inline fn sample4x4Strided(input: [*]const Camera, width: usize, height: usize, 
             const start = x * 3;
             const top: @Vector(4, u16) = a[start..][0..4].*;
             const bottom: @Vector(4, u16) = b[start..][0..4].*;
-            const taps = @shuffle(u16, top, bottom, @Vector(4, i32){ 0, -1, 3, -4 });
+            const taps = scale.many(4, @shuffle(u16, top, bottom, @Vector(4, i32){ 0, -1, 3, -4 }));
             inline for (0..2) |k| {
-                const column: @Vector(2, u16) = .{ taps[2 * k], taps[2 * k + 1] };
+                const column: @Vector(2, u32) = .{ taps[2 * k], taps[2 * k + 1] };
                 sum += pair(wx[x + k]) * @as(Pair, @floatFromInt(column));
             }
         }
@@ -82,7 +100,7 @@ inline fn sample4x4Strided(input: [*]const Camera, width: usize, height: usize, 
     var value: f64 = 0;
     inline for (wy, 0..) |weight, y| value += lines[y] * weight;
     // Negative cubic lobes can overshoot either end at a hard edge.
-    return std.math.clamp(value, 0, 65535);
+    return std.math.clamp(value, 0, @as(f64, @floatFromInt(scale.limit())));
 }
 
 /// Inverse map upright destination pixel indices to the source. Input is a
@@ -104,13 +122,13 @@ pub export fn sg_warp_rectilinear(
     radius: f64,
     k: ?*const Radial,
 ) c_int {
-    return warp(RGBA, rgba, width, height, width, rgb_out, 0, top, width, rows, cx, cy, radius, k, false, false);
+    return warp(RGBA, .{}, rgba, width, height, width, rgb_out, 0, top, width, rows, cx, cy, radius, k, false, false);
 }
 
 /// Camera RGB16 includes active margins. Crop and centre use the same
 /// upright active coordinates. Return floating codes, saturated to the sensor range.
 pub export fn sg_warp_camera(
-    camera: ?[*]const Camera,
+    camera: ?[*]const [3]u16,
     width: usize,
     height: usize,
     rgb_out: ?[*]RGB,
@@ -125,17 +143,18 @@ pub export fn sg_warp_camera(
     bicubic: bool,
     rotated: bool,
 ) c_int {
-    return warp(Camera, camera, width, height, width, rgb_out, left, top, columns, rows, cx, cy, radius, k, bicubic, rotated);
+    return warp(Camera, .{}, wrap(camera orelse return 1), width, height, width, rgb_out, left, top, columns, rows, cx, cy, radius, k, bicubic, rotated);
 }
 
 // A camera correction reads the full source, including its bicubic
 // margins. Workers take the next strip as they finish, so one slow
 // worker cannot hold up an entire band of the destination.
-pub fn correct(allocator: std.mem.Allocator, pixels: []Camera, width: usize, context: anytype, comptime project: anytype, comptime code: anytype) !void {
+pub fn correct(allocator: std.mem.Allocator, pixels: []Camera, width: usize, context: anytype, comptime project: anytype, scale: Scale, comptime code: anytype) !void {
     const strip = 4;
     const Crop = struct {
         ctx: @TypeOf(context),
         dst: []Camera,
+        scale: Scale,
         pitch: usize,
         next: std.atomic.Value(usize) = .init(0),
 
@@ -146,18 +165,21 @@ pub fn correct(allocator: std.mem.Allocator, pixels: []Camera, width: usize, con
                 if (y >= height) return;
                 const n = @min(strip, height - y);
                 try project(self.ctx, scratch.ptr, y, n);
-                for (self.dst[y * self.pitch ..][0 .. n * self.pitch], scratch[0 .. n * self.pitch]) |*pixel, v| {
-                    inline for (0..3) |c| pixel[c] = code(v[c]);
-                }
+                const samples: []Sample = @ptrCast(self.dst[y * self.pitch ..][0 .. n * self.pitch]);
+                const light: []const f32 = @ptrCast(scratch[0 .. n * self.pitch]);
+                var i: usize = 0;
+                while (i + 8 <= samples.len) : (i += 8) samples[i..][0..8].* = code(8, self.scale, @as(@Vector(8, f32), light[i..][0..8].*));
+                while (i < samples.len) : (i += 1) samples[i..][0..1].* = code(1, self.scale, @as(@Vector(1, f32), light[i..][0..1].*));
             }
         }
     };
-    var crop = Crop{ .ctx = context, .dst = pixels, .pitch = width };
+    var crop = Crop{ .ctx = context, .dst = pixels, .scale = scale, .pitch = width };
     const count = (pixels.len / width + strip - 1) / strip;
     try @import("raw_blocks.zig").run(RGB, allocator, width * strip, count, &crop, Crop.rows);
 }
 
 pub const Projection = struct {
+    scale: Scale,
     width: usize,
     height: usize,
     stride: usize,
@@ -182,11 +204,12 @@ const Rectilinear = extern struct {
     cy: f32,
     inv_radius_sq: f32,
     rotated: u32,
+    knee: u32,
     coefficients: [3][4]f32,
     weights: [33][4]f32,
 };
 
-extern fn sg_metal_lens(source: [*]const Camera, bytes: usize, target: [*]Camera, columns: usize, rows: usize, map: *const Rectilinear, map_bytes: usize, valid: *bool) bool;
+extern fn sg_metal_lens(source: [*]const Camera, bytes: usize, target: [*]Camera, columns: usize, rows: usize, map: *const Rectilinear, map_bytes: usize, features: u32, valid: *bool) bool;
 
 fn metalCrop(source: []const Camera, target: []Camera, columns: usize, map: Projection) !void {
     if (source.len > std.math.maxInt(i32) / 3 or !(map.radius > 0) or !std.math.isFinite(map.radius)) return error.InvalidWarp;
@@ -201,6 +224,7 @@ fn metalCrop(source: []const Camera, target: []Camera, columns: usize, map: Proj
         .cy = @floatCast(map.cy),
         .inv_radius_sq = @floatCast(1 / (map.radius * map.radius)),
         .rotated = @intFromBool(map.rotated),
+        .knee = map.scale.knee,
         .coefficients = undefined,
         .weights = undefined,
     };
@@ -215,7 +239,7 @@ fn metalCrop(source: []const Camera, target: []Camera, columns: usize, map: Proj
         for (phase, dst) |w, *value| value.* = @floatCast(w);
     }
     var valid: bool = undefined;
-    if (!sg_metal_lens(source.ptr, std.mem.sliceAsBytes(source).len, target.ptr, columns, target.len / columns, &p, @sizeOf(Rectilinear), &valid)) return error.Metal;
+    if (!sg_metal_lens(source.ptr, std.mem.sliceAsBytes(source).len, target.ptr, columns, target.len / columns, &p, @sizeOf(Rectilinear), @import("preview.zig").unbent(p.knee), &valid)) return error.Metal;
     if (!valid) return error.InvalidWarp;
 }
 
@@ -234,21 +258,18 @@ pub fn cameraCrop(allocator: std.mem.Allocator, source: []const Camera, target: 
 
         fn rows(self: *const @This(), dst: [*]RGB, y: usize, n: usize) !void {
             const p = self.p;
-            if (warp(Camera, self.src, p.width, p.height, p.stride, dst, p.left, p.top + y, self.cols, n, p.cx, p.cy, p.radius, &p.planes, true, p.rotated) != 0)
+            if (warp(Camera, p.scale, self.src, p.width, p.height, p.stride, dst, p.left, p.top + y, self.cols, n, p.cx, p.cy, p.radius, &p.planes, true, p.rotated) != 0)
                 return error.InvalidWarp;
         }
     };
     const job = Job{ .src = source.ptr + map.first, .cols = columns, .p = map };
-    try correct(allocator, target, columns, &job, Job.rows, clipped);
-}
-
-pub fn clipped(value: f64) u16 {
-    return quantize(std.math.clamp(value, 0, 65535));
+    try correct(allocator, target, columns, &job, Job.rows, map.scale, storeMany);
 }
 
 /// Upright bicubic camera warp. The source starts at the active origin.
 /// Stride counts camera pixels, including columns outside the active area.
 pub fn warpCameraStrided(
+    scale: Scale,
     camera: [*]const Camera,
     width: usize,
     height: usize,
@@ -263,11 +284,12 @@ pub fn warpCameraStrided(
     radius: f64,
     k: *const Radial,
 ) c_int {
-    return warp(Camera, camera, width, height, stride, rgb_out, left, top, columns, rows, cx, cy, radius, k, true, false);
+    return warp(Camera, scale, camera, width, height, stride, rgb_out, left, top, columns, rows, cx, cy, radius, k, true, false);
 }
 
 fn warp(
     comptime Pixel: type,
+    codes: Scale,
     source: ?[*]const Pixel,
     width: usize,
     height: usize,
@@ -308,7 +330,7 @@ fn warp(
             // Only an identity plane skips the phase-zero neighbours.
             if (Pixel == Camera and bicubic and p[0] == 1 and p[1] == 0 and p[2] == 0 and p[3] == 0) {
                 const src = input + y * stride + left;
-                for (0..columns) |x| row[x][c] = @floatFromInt(src[x][c]);
+                for (0..columns) |x| row[x][c] = @floatFromInt(codes.open(src[x][c]));
                 continue;
             }
             var x: usize = 0;
@@ -336,7 +358,7 @@ fn warp(
                             const py: usize = @intFromFloat(v * 32);
                             // Orientation 8 rounds y up, including phase 32.
                             const ty = if (rotated) @as(usize, @intFromFloat(@ceil((v - @floor(v)) * 32))) else py & 31;
-                            dst.* = @floatCast(sample4x4Strided(input, width, height, stride, c, px >> 5, py >> 5, phases[px & 31], phases[ty]) orelse return 2);
+                            dst.* = @floatCast(sample4x4Strided(codes, input, width, height, stride, c, px >> 5, py >> 5, phases[px & 31], phases[ty]) orelse return 2);
                         } else {
                             const i: usize = @intFromFloat(u);
                             const j: usize = @intFromFloat(v);
@@ -352,7 +374,7 @@ fn warp(
                             const value = if (Pixel == RGBA)
                                 mix(mix(a[c], b[c], du), mix(d[c], e[c], du), dv)
                             else
-                                mix(mix(@floatFromInt(a[c]), @floatFromInt(b[c]), du), mix(@floatFromInt(d[c]), @floatFromInt(e[c]), du), dv);
+                                mix(mix(@floatFromInt(codes.open(a[c])), @floatFromInt(codes.open(b[c])), du), mix(@floatFromInt(codes.open(d[c])), @floatFromInt(codes.open(e[c])), du), dv);
                             if (!std.math.isFinite(value)) return 3;
                             dst.* = @floatCast(value);
                         }
@@ -377,15 +399,16 @@ test "camera phase table matches the cubic polynomial bit for bit" {
 test "Metal camera crop matches strided Zig sampling and rejects an out-of-bounds warp" {
     if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
     const allocator = std.heap.page_allocator;
-    const source = try allocator.alloc(Camera, 13 + 103 * 84);
+    const source = try allocator.alloc([3]u16, 13 + 103 * 84);
     defer allocator.free(source);
     for (source, 0..) |*pixel, i| pixel.* = .{ @truncate(1777 * i), @truncate(71 * i), @truncate(i * i) };
     const width = 65;
-    const expected = try allocator.alloc(Camera, width * 61);
+    const expected = try allocator.alloc([3]u16, width * 61);
     defer allocator.free(expected);
-    const actual = try allocator.alloc(Camera, expected.len);
+    const actual = try allocator.alloc([3]u16, expected.len);
     defer allocator.free(actual);
     var map = Projection{
+        .scale = .{},
         .width = 96,
         .height = 84,
         .stride = 103,
@@ -399,19 +422,19 @@ test "Metal camera crop matches strided Zig sampling and rejects an out-of-bound
     };
     for ([_]bool{ false, true }) |rotated| {
         map.rotated = rotated;
-        try cameraCrop(allocator, source, expected, width, map);
-        try metalCrop(source, actual, width, map);
+        try cameraCrop(allocator, wrap(source), wrap(expected), width, map);
+        try metalCrop(wrap(source), wrap(actual), width, map);
         for (expected, actual) |pixel, other| {
             for (pixel, other) |a, b| try std.testing.expect(@abs(@as(i32, a) - b) <= 1);
         }
     }
     map.planes[0][0] = 3;
-    try std.testing.expectError(error.InvalidWarp, cameraCrop(allocator, source, expected, width, map));
-    try std.testing.expectError(error.InvalidWarp, metalCrop(source, actual, width, map));
+    try std.testing.expectError(error.InvalidWarp, cameraCrop(allocator, wrap(source), wrap(expected), width, map));
+    try std.testing.expectError(error.InvalidWarp, metalCrop(wrap(source), wrap(actual), width, map));
 }
 
 test "upright and rotated camera phases match direct cubic samples" {
-    var input: [6 * 6]Camera = undefined;
+    var input: [6 * 6][3]u16 = undefined;
     for (&input, 0..) |*p, i| p.* = @splat(@intCast(i * i * 137 % 65536));
     const planes: Radial = .{ .{ 1.5, 0, 0, 0 }, identity[1], identity[2] };
     // Moving the centre by twice the requested fraction places (2,2)
@@ -425,7 +448,7 @@ test "upright and rotated camera phases match direct cubic samples" {
                 try testing.expectEqual(0, sg_warp_camera(&input, 6, 6, &out, 2, 2, 1, 1, 2 - 2 * u, 2 - 2 * v, 4, &planes, true, rotated));
                 const tx = @floor(u * 32) / 32;
                 const ty = (if (rotated) @ceil(v * 32) else @floor(v * 32)) / 32;
-                const expected: f32 = @floatCast(sampleCubic(&input, 6, 6, 0, 2, 2, tx, ty).?);
+                const expected: f32 = @floatCast(sampleCubic(.{}, wrap(&input), 6, 6, 0, 2, 2, tx, ty).?);
                 try testing.expectEqual(expected, out[0][0]);
             }
         }
@@ -433,7 +456,7 @@ test "upright and rotated camera phases match direct cubic samples" {
 }
 
 test "camera warp uses active margins and rejects unsupported footprints" {
-    var input: [8 * 6]Camera = undefined;
+    var input: [8 * 6][3]u16 = undefined;
     for (&input, 0..) |*pixel, i| pixel.* = @splat(@intCast(i));
     var out: [5]RGB = undefined;
     var k = identity;
@@ -452,8 +475,8 @@ test "camera warp uses active margins and rejects unsupported footprints" {
 }
 
 test "strided camera warp skips the four extra columns and excludes them from the footprint" {
-    var tight: [8 * 6]Camera = undefined;
-    var padded: [12 * 6]Camera = @splat(@splat(65535));
+    var tight: [8 * 6][3]u16 = undefined;
+    var padded: [12 * 6][3]u16 = @splat(@splat(65535));
     const active = padded[4..];
     for (&tight, 0..) |*pixel, i| {
         pixel.* = @splat(@intCast(i * i));
@@ -464,15 +487,15 @@ test "strided camera warp skips the four extra columns and excludes them from th
     var expected: [6]RGB = undefined;
     var actual: [6]RGB = undefined;
     try testing.expectEqual(0, sg_warp_camera(&tight, 8, 6, &expected, 2, 2, 3, 2, 3, 2.5, 5, &k, true, false));
-    try testing.expectEqual(0, warpCameraStrided(active, 8, 6, 12, &actual, 2, 2, 3, 2, 3, 2.5, 5, &k));
+    try testing.expectEqual(0, warpCameraStrided(.{}, wrap(active), 8, 6, 12, &actual, 2, 2, 3, 2, 3, 2.5, 5, &k));
     try testing.expectEqual(expected, actual);
-    try testing.expectEqual(2, warpCameraStrided(active, 8, 6, 12, &actual, 6, 2, 1, 1, 3, 2.5, 5, &k));
-    try testing.expectEqual(1, warpCameraStrided(active, 8, 6, 7, &actual, 2, 2, 1, 1, 3, 2.5, 5, &k));
+    try testing.expectEqual(2, warpCameraStrided(.{}, wrap(active), 8, 6, 12, &actual, 6, 2, 1, 1, 3, 2.5, 5, &k));
+    try testing.expectEqual(1, warpCameraStrided(.{}, wrap(active), 8, 6, 7, &actual, 2, 2, 1, 1, 3, 2.5, 5, &k));
 }
 
 test "camera cubic uses neighbours even at phase zero and clips undershoot" {
-    const row = [_]Camera{ .{ 0, 48, 0 }, .{ 48, 0, 15 }, .{ 48, 0, 0 }, .{ 0, 48, 0 } };
-    var input: [16]Camera = undefined;
+    const row = [_][3]u16{ .{ 0, 48, 0 }, .{ 48, 0, 15 }, .{ 48, 0, 0 }, .{ 0, 48, 0 } };
+    var input: [16][3]u16 = undefined;
     for (&input, 0..) |*pixel, i| pixel.* = row[i % 4];
     var out: [1]RGB = undefined;
     try testing.expectEqual(0, sg_warp_camera(&input, 4, 4, &out, 0, 1, 1, 1, 0, 1, 2, &identity, true, false));
@@ -553,7 +576,7 @@ test "reject malformed dimensions, radial parameters and samples without clampin
 }
 
 test "high contrast stripes saturate on both camera phase grids, strided and direct warps" {
-    var stripes: [16]Camera = undefined;
+    var stripes: [16][3]u16 = undefined;
     for (&stripes, 0..) |*pixel, i| pixel.* = if (i % 4 == 1 or i % 4 == 2) .{ 65535, 0, 1234 } else .{ 0, 65535, 1234 };
     const map: Radial = @splat(.{ 1.5, 0, 0, 0 });
     var out: [1]RGB = undefined;
@@ -561,12 +584,13 @@ test "high contrast stripes saturate on both camera phase grids, strided and dir
         try testing.expectEqual(0, sg_warp_camera(&stripes, 4, 4, &out, 1, 1, 1, 1, 0, 1, 2, &map, true, turned));
         try testing.expectEqual(RGB{ 65535, 0, 1234 }, out[0]);
     }
-    try testing.expectEqual(0, warpCameraStrided(&stripes, 4, 4, 4, &out, 1, 1, 1, 1, 0, 1, 2, &map));
+    try testing.expectEqual(0, warpCameraStrided(.{}, wrap(&stripes), 4, 4, 4, &out, 1, 1, 1, 1, 0, 1, 2, &map));
     try testing.expectEqual(RGB{ 65535, 0, 1234 }, out[0]);
-    try testing.expectEqual(0, sampleCubic(&stripes, 4, 4, 1, 1, 1, 0.5, 0).?);
-    try testing.expectEqual(65535, sample4x4(&stripes, 4, 4, 0, 1, 1, cubic(0.5), cubic(0)).?);
+    try testing.expectEqual(0, sampleCubic(.{}, wrap(&stripes), 4, 4, 1, 1, 1, 0.5, 0).?);
+    try testing.expectEqual(65535, sample4x4(.{}, wrap(&stripes), 4, 4, 0, 1, 1, cubic(0.5), cubic(0)).?);
     for ([_]f64{ -7573.218, std.math.nan(f64), -std.math.inf(f64), 0.5, 1.5, 65535.5, std.math.inf(f64) }, [_]u16{ 0, 0, 0, 0, 2, 65535, 65535 }) |v, expected|
         try testing.expectEqual(expected, quantize(v));
+    try testing.expectEqual([4]u32{ 0, 2, 2, 262135 }, @as([4]u32, evenMany(4, .{ std.math.nan(f64), 1.5, 2.5, 3e5 }, 262135)));
 }
 
 test "camera lens profiles preserve every float through odd crops, strips and rotations" {
@@ -583,7 +607,7 @@ test "camera lens profiles preserve every float through odd crops, strips and ro
     const w = 119;
     const h = 79;
     const Job = struct {
-        source: [*]const Camera,
+        source: [*]const [3]u16,
         stride: usize,
         output: [*]RGB,
         planes: *const Radial,
@@ -591,11 +615,11 @@ test "camera lens profiles preserve every float through odd crops, strips and ro
         failed: std.atomic.Value(bool) = .init(false),
 
         fn rows(self: *@This(), first: usize, end: usize) void {
-            const status = warp(Camera, self.source, w + 6, h + 6, self.stride, self.output + first * w, 3, first + 3, w, end - first, 62.5, 42.5, 76, self.planes, true, self.rotated);
+            const status = warp(Camera, .{}, wrap(self.source), w + 6, h + 6, self.stride, self.output + first * w, 3, first + 3, w, end - first, 62.5, 42.5, 76, self.planes, true, self.rotated);
             if (status != 0) self.failed.store(true, .monotonic);
         }
     };
-    var input: [(w + 10) * (h + 6)]Camera = undefined;
+    var input: [(w + 10) * (h + 6)][3]u16 = undefined;
     for (&input, 0..) |*p, i| p.* = .{ @truncate(1777 * i), @truncate(71 * i), @truncate(i * i) };
     var pixels: [w * h]RGB = undefined;
     var upright: [w * h]RGB = undefined;
