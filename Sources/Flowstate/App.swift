@@ -1013,7 +1013,8 @@ struct Workspace: View {
                             VStack(alignment: .leading) {
                                 Text(photo.name).font(.fileName(Style.heading, weight: .medium))
                                 Text(state.info == 1 ? photo.displayCapture : photo.displayCamera + "  " + photo.lens).font(.fileName(Style.heading))
-                                Text(state.info == 1 ? "\(photo.width) × \(photo.height)" : lib.shootingSettings(photo))
+                                let last = state.info == 1 ? "\(photo.width) × \(photo.height)" : lib.shootingSettings(photo)
+                                if !last.isEmpty { Text(last) }
                             }
                             .lineLimit(1).truncationMode(.middle)
                             .foregroundStyle(Color.active).photoPlate(6).padding(4).allowsHitTesting(false)
