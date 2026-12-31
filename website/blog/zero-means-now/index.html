@@ -59,7 +59,7 @@
         <p class="line">A DispatchTime of zero isn’t the distant past. Add 250 ms to it and you get a quarter of a second from now.</p>
       </div>
       <!-- story -->
-<p>We wanted a timestamp well in the past, so we used <code>DispatchTime(uptimeNanoseconds: 0)</code>. Add <code>.milliseconds(250)</code> and you get a quarter of a second from now.</p>
+<p>We wanted a timestamp well in the past, so we used <code>DispatchTime(uptime<wbr>Nanoseconds: 0)</code>. Add <code>.milliseconds(250)</code> and you get a quarter of a second from now.</p>
 <p>From 0.4.0 to 0.9.0 we’d put a 250&nbsp;ms delay on the one answer we wanted to send straight away. The fix changes one character.</p>
 
 <h2 id="when-did-we-last-send-an-answer">When did we last send an answer?</h2>
@@ -91,7 +91,7 @@
 </figure>
 
 <h2 id="why-zero-is-now">Why zero is now</h2>
-<p>A <code>DispatchTime</code> wraps a <code>dispatch_time_t</code>, a 64-bit value. For an ordinary uptime it counts ticks of the Mac’s uptime clock. Look up <code>DISPATCH_TIME_NOW</code> in <a href="https://github.com/swiftlang/swift-corelibs-libdispatch/blob/main/dispatch/time.h#L68-L84"><code>dispatch/time.h</code></a> and it’s <code>(0ull)</code>. Pass that to <code>dispatch_time(DISPATCH_TIME_NOW, delta)</code> and it reads the clock for you before adding <code>delta</code>. The <a href="https://github.com/swiftlang/swift-corelibs-libdispatch/blob/main/src/swift/Time.swift#L182-L185">open source Swift implementation of <code>+</code></a> passes the raw value straight to that call.</p>
+<p>A <code>DispatchTime</code> wraps a <code>dispatch_time_t</code>, a 64-bit value. For an ordinary uptime it counts ticks of the Mac’s uptime clock. Look up <code>DISPATCH_<wbr>TIME_<wbr>NOW</code> in <a href="https://github.com/swiftlang/swift-corelibs-libdispatch/blob/main/dispatch/time.h#L68-L84"><code>dispatch/time.h</code></a> and it’s <code>(0ull)</code>. Pass that to <code>dispatch_time(DISPATCH_<wbr>TIME_<wbr>NOW, delta)</code> and it reads the clock for you before adding <code>delta</code>. The <a href="https://github.com/swiftlang/swift-corelibs-libdispatch/blob/main/src/swift/Time.swift#L182-L185">open source Swift implementation of <code>+</code></a> passes the raw value straight to that call.</p>
 <p>What happens if you do the addition in Swift? We checked again on 31 December on an M5 Pro running macOS 27.3.1.</p>
 <figure class="table">
 <table>

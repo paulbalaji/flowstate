@@ -43,6 +43,8 @@ OURS = re.compile(rf'<i>|</i>|<span class="[ktfns]">|{LINES.pattern}')
 # This many characters fit in a wrapped row on the narrowest phone, and in the narrowest box beside the text of a story.
 # Brackets with up to SHORT characters stay in one row.
 NARROWEST, BESIDE, SHORT = 31, 48, 32
+# The longest name that fits at 320 pixels, and where a longer one may break.
+SMALL, HUMPS = 26, re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=_)(?=[A-Za-z])")
 UNIT = re.compile(r"<[^>]+>|&#?\w+;|.", re.S)
 # Where a long line may break without a space: before the dot of a name in a chain, after what opens a list or separates its parts.
 BREAKS = re.compile(r"(?<=[\w)\]])(?=\.[A-Za-z_])|(?<=[(\[])(?=[^\s()\[\]])|(?<=[,:/=])(?=[^\s,:/=)\]\"'])")
@@ -187,7 +189,11 @@ def held(line, text, indent):
     phone = join(words, short, room) if len(text) > NARROWEST else []
     beside = join(phone, short, BESIDE - indent) if len(text) > BESIDE else []
     levels = [('<b class="w">', [span for span in beside if span not in phone]), ("<b>", phone), ('<span class="in">', [(0, indent)] if indent else [])]
-    breaks = {found.start() for found in BREAKS.finditer(text) if found.start() > indent and not any(start < found.start() < end for start, end in phone)} if len(text) > NARROWEST else ()
+    breaks = {found.start() for found in BREAKS.finditer(text) if found.start() > indent and not any(start < found.start() < end for start, end in phone)} if len(text) > NARROWEST else set()
+    # A name that no phone can show in one row breaks where its words meet.
+    for word in re.finditer(r"\w+", text):
+        if len(word[0]) > min(room, SMALL):
+            breaks |= {word.start() + found.start() for found in HUMPS.finditer(word[0])}
     out, at, kind, now = [], 0, "", []
 
     def turn(new):

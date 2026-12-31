@@ -90,7 +90,7 @@
 </span><span class="l" style="--in:4"><span class="in">    </span>take(<wbr>next<wbr>.id, <span class="t">Place</span>(<wbr>work: next<wbr>.work, limit: next<wbr>.limit, cost: next<wbr>.bytes))
 </span><span class="l" style="--in:4"><span class="in">    </span>count += <span class="n">1</span>
 </span><span class="l" style="--in:4"><b><span class="in">    </span>r</b>eady<wbr>.append(<wbr>waiting<wbr>.remove(<wbr>at: index))</span></code></pre>
-<figcaption>0.11.1. <code>reserved</code> is the sum of the capped charges for admitted work and the memory still held. <code>ri_phys_footprint</code> is what macOS says the process really uses, from <code>proc_pid_rusage</code>. The larger of the two counts.</figcaption>
+<figcaption>0.11.1. <code>reserved</code> is the sum of the capped charges for admitted work and the memory still held. <code>ri_<wbr>phys_<wbr>footprint</code> is what macOS says the process really uses, from <code>proc_pid_rusage</code>. The larger of the two counts.</figcaption>
 </figure>
 <p>With the 8&nbsp;GB settings we allow 2.5&nbsp;GB. At 64 bytes per pixel a 60 megapixel export comes to about 3.9&nbsp;GB. If we made everything fit the sum, how would that photo ever get out? The <code>reserved &gt; 0 &amp;&amp;</code> lets it through when nothing else has memory reserved.</p>
 <h2 id="when-did-alone-change-meaning">When did “alone” change meaning?</h2>

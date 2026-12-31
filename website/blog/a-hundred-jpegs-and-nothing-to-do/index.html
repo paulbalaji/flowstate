@@ -67,9 +67,9 @@
 <pre><code><span class="l"><b><i>//</i></b><i> A separate embedded thumbnail can survive a truncated main scan.</i>
 </span><span class="l"><b><i>//</i></b><i> Validate that scan at one eighth size. Develop keeps full pixels.</i>
 </span><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">checkedJPEG</span>(<wbr>_ source: <span class="t">CGImageSource</span>, subsample: <span class="t">Int</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">CGImage</span> {
-</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> options = [<wbr>kCGImageSourceShouldCacheImmediately: <span class="k">true</span>, kCGImageSourceSubsampleFactor: subsample] <span class="k">as</span> <span class="t">CFDictionary</span></mark>
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> image = CGImageSourceCreateImageAtIndex(<wbr>source, <span class="n">0</span>, options),
-</span><span class="l" style="--in:10"><b><span class="in">          </span>C</b>GImageSourceGetStatusAtIndex(<wbr>source, <span class="n">0</span>) <b>==</b> .statusComplete <span class="k">else</span> {
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> options = [<wbr>k<wbr>CGImage<wbr>Source<wbr>Should<wbr>Cache<wbr>Immediately: <span class="k">true</span>, k<wbr>CGImage<wbr>Source<wbr>Subsample<wbr>Factor: subsample] <span class="k">as</span> <span class="t">CFDictionary</span></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> image = CGImage<wbr>Source<wbr>Create<wbr>Image<wbr>At<wbr>Index(<wbr>source, <span class="n">0</span>, options),
+</span><span class="l" style="--in:10"><b><span class="in">          </span>C</b>GImage<wbr>Source<wbr>Get<wbr>Status<wbr>At<wbr>Index(<wbr>source, <span class="n">0</span>) <b>==</b> .statusComplete <span class="k">else</span> {
 </span><span class="l" style="--in:8"><span class="in">        </span><span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"The JPEG is damaged or incomplete."</span>)
 </span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> image
@@ -96,11 +96,11 @@
 <pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">checkedJPEG</span>(<wbr>_ source: <span class="t">CGImageSource</span>, subsample: <span class="t">Int</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">CGImage</span> {
 </span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> Request the small scan lazily. Reading its pixels here lets</i>
 </span><span class="l" style="--in:4"><span class="in">    </span><b><i>//</i></b><i> several Grid readers decode at once. Check status only afterwards.</i>
-</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> options = [<wbr>kCGImageSourceShouldCacheImmediately: subsample <b>==</b> <span class="n">1</span>,</mark>
-</span><span class="l" style="--in:19"><b><span class="in">                   </span>k</b>CGImageSourceSubsampleFactor: subsample] <span class="k">as</span> <span class="t">CFDictionary</span>
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> image = CGImageSourceCreateImageAtIndex(<wbr>source, <span class="n">0</span>, options),
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> options = [<wbr>k<wbr>CGImage<wbr>Source<wbr>Should<wbr>Cache<wbr>Immediately: subsample <b>==</b> <span class="n">1</span>,</mark>
+</span><span class="l" style="--in:19"><b><span class="in">                   </span>k</b><wbr>CGImage<wbr>Source<wbr>Subsample<wbr>Factor: subsample] <span class="k">as</span> <span class="t">CFDictionary</span>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> image = CGImage<wbr>Source<wbr>Create<wbr>Image<wbr>At<wbr>Index(<wbr>source, <span class="n">0</span>, options),
 </span><span class="l" style="--in:10"><mark><span class="in">          </span>subsample <b>==</b> <span class="n">1</span> <b>||</b> image<wbr>.dataProvider?.data <b>!=</b> <span class="k">nil</span>,</mark>
-</span><span class="l" style="--in:10"><b><span class="in">          </span>C</b>GImageSourceGetStatusAtIndex(<wbr>source, <span class="n">0</span>) <b>==</b> .statusComplete <span class="k">else</span> {
+</span><span class="l" style="--in:10"><b><span class="in">          </span>C</b>GImage<wbr>Source<wbr>Get<wbr>Status<wbr>At<wbr>Index(<wbr>source, <span class="n">0</span>) <b>==</b> .statusComplete <span class="k">else</span> {
 </span><span class="l" style="--in:8"><span class="in">        </span><span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"The JPEG is damaged or incomplete."</span>)
 </span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> image
@@ -143,20 +143,20 @@
 <p>The input was 24 JPEGs of 6,000 by 4,000 pixels, 210&nbsp;MB in all, made from gradients, blocks and noise with a fixed seed at quality 0.8. Here’s a 3-second <code>sample</code> of the old call on six threads on macOS 27.3.1.</p>
 <figure class="code" data-language="text">
 <pre><code><span class="l"><mark>1674 Thread_&lt;multiple&gt;  DispatchQueue_39: CacheImmediatelyQueue  (<wbr>serial)</mark>
-</span><span class="l" style="--in:2"><span class="in">  </span>1674 CGImageSourceCreateImageAtIndexEx  <b>(in ImageIO)</b>
+</span><span class="l" style="--in:2"><span class="in">  </span>1674 CGImage<wbr>Source<wbr>Create<wbr>Image<wbr>At<wbr>Index<wbr>Ex  <b>(in ImageIO)</b>
 </span><span class="l" style="--in:4"><span class="in">    </span>1674 IIOImageSource::<wbr>createImageAtIndex(<wbr>…)  <b>(in ImageIO)</b>
 </span><span class="l" style="--in:6"><span class="in">      </span>1674 IIOReadPlugin::<wbr>cacheImmediately(<wbr>…)  <b>(in ImageIO)</b>
 </span><span class="l" style="--in:8"><span class="in">        </span>1638 _dispatch_sync_f_slow  <b>(in libdispatch.dylib)</b>
 </span><span class="l" style="--in:10"><span class="in">          </span>1637 invocation function for block in IIOReadPlugin::<wbr>cacheImmediately
-</span><span class="l" style="--in:12"><span class="in">            </span>1637 IIOImageProviderInfo::<wbr>CopyImageBlockSetWithOptions(<wbr>…)
+</span><span class="l" style="--in:12"><span class="in">            </span>1637 IIOImage<wbr>Provider<wbr>Info::<wbr>Copy<wbr>Image<wbr>Block<wbr>Set<wbr>With<wbr>Options(<wbr>…)
 </span><span class="l">
 </span><span class="l">1477 Thread_70233604  DispatchQueue_13: <b>com.apple.root.default-qos</b>  (<wbr>concurrent)
 </span><span class="l" style="--in:3"><span class="in">   </span>603 IIOReadPlugin::<wbr>cacheImmediately(<wbr>…)  <b>(in ImageIO)</b>
 </span><span class="l" style="--in:5"><span class="in">     </span>603 _dispatch_sync_f_slow  <b>(in libdispatch.dylib)</b>
-</span><span class="l" style="--in:7"><mark><span class="in">       </span>603 __DISPATCH_WAIT_FOR_QUEUE__  <b>(in libdispatch.dylib)</b></mark></span></code></pre>
+</span><span class="l" style="--in:7"><mark><span class="in">       </span>603 __<wbr>DISPATCH_<wbr>WAIT_<wbr>FOR_<wbr>QUEUE__  <b>(in libdispatch.dylib)</b></mark></span></code></pre>
 <figcaption>Two shortened stacks from <code>sample</code>, with our own frames, the dispatch plumbing and the addresses left out. Numbers are samples of about 1,843. Above: whichever thread owns the queue is decoding. Below: one of the others, waiting for it.</figcaption>
 </figure>
-<p>In this trace <code>IIOReadPlugin::cacheImmediately</code> uses <code>dispatch_sync</code> to run the decode on a serial queue. Each call had its own <code>CGImageSource</code> backed by its own data, yet we saw just one <code>Cache<wbr>Immediately<wbr>Queue</code>. It appears those sources shared the queue on this version of macOS. We don’t know why.</p>
+<p>In this trace <code>IIOReadPlugin::cache<wbr>Immediately</code> uses <code>dispatch_sync</code> to run the decode on a serial queue. Each call had its own <code>CGImageSource</code> backed by its own data, yet we saw just one <code>Cache<wbr>Immediately<wbr>Queue</code>. It appears those sources shared the queue on this version of macOS. We don’t know why.</p>
 <p>Could we keep the check?</p>
 <figure class="table">
   <table>

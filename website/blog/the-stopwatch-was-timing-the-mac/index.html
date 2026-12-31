@@ -107,7 +107,7 @@
 </span><span class="l"><b><i>//</i></b><i> macOS can treat a path used as a bundle identifier as managed preferences.</i>
 </span><span class="l"><b><i>//</i></b><i> Give every test process its own ordinary domain, before anything reads a setting.</i>
 </span><span class="l"><b><span class="k">@MainActor</span></b> <span class="k">func</span> <b><span class="f">keepSettings</span>(<span class="k">in</span> folder: <span class="t">URL</span>)</b> <b>-&gt;</b> <span class="t">Bool</span> {
-</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span>? <span class="t">FileManager</span><wbr>.default<wbr>.createDirectory(<wbr>at: folder, withIntermediateDirectories: <span class="k">true</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">try</span>? <span class="t">FileManager</span><wbr>.default<wbr>.createDirectory(<wbr>at: folder, with<wbr>Intermediate<wbr>Directories: <span class="k">true</span>)
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">let</span> bundle = CFBundleGetMainBundle(), name = checkIdentifier(<wbr>getpid())
 </span><span class="l" style="--in:4"><b><span class="in">    </span>(</b><wbr>CFBundleGetInfoDictionary(<wbr>bundle) <span class="k">as</span> <span class="t">NSDictionary</span> <span class="k">as</span>? <span class="t">NSMutableDictionary</span>)?[<span class="s"><wbr>"CFBundleIdentifier"</span>] = name</span></code></pre>
 <figcaption>Every test process calls itself something new, so that its settings can’t touch yours.</figcaption>

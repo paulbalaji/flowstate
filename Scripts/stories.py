@@ -116,8 +116,9 @@ def marks(longest, unit, width):
         labels = [short(tick) for tick in ticks[:-1]] + [with_unit(short(ticks[-1]), unit)]
         middles = [width * tick / longest for tick in ticks]
         if all(right - left > 4 * (len(one) + len(other)) + 10 for left, right, one, other in zip(middles, middles[1:], labels, labels[1:])):
-            break
-    return list(zip(ticks, labels))
+            return list(zip(ticks, labels))
+    # The bars have the unit too, so the last number can do without where it would run into the zero.
+    return list(zip(ticks, map(short, ticks)))
 
 
 def bars(tag, body):
@@ -279,7 +280,7 @@ def breakable(code):
     """A long name in the text may break where its words meet, on a phone it has to."""
     def humps(name):
         return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=_)(?=\w)", "<wbr>", name[0])
-    return re.sub(r"(?<![&\w])\w{18,}", humps, code.replace("<wbr>", ""))
+    return re.sub(r"(?<![&\w])\w{16,}", humps, code.replace("<wbr>", ""))
 
 
 def held_text(text):

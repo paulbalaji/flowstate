@@ -75,7 +75,7 @@
 </span><span class="l" style="--in:16"><span class="in">                </span>…</span></code></pre>
 <figcaption>The grid at the commit we measured. A lazy stack of rows, each row an <code>HStack</code> of tiles, identified by row and column number and not by photo.</figcaption>
 </figure>
-<p>We compute the columns ourselves and give SwiftUI rows. Rows and cells are identified by position, so a filter that changes which photo sits at position 40 reuses the cell, and finding a distant row doesn’t mean asking every photo before it who it is. An arrow key changes the current photo. SwiftUI then updates its view graph, lays out, and a <code>ScrollViewReader</code> scrolls the new row into view.</p>
+<p>We compute the columns ourselves and give SwiftUI rows. Rows and cells are identified by position, so a filter that changes which photo sits at position 40 reuses the cell, and finding a distant row doesn’t mean asking every photo before it who it is. An arrow key changes the current photo. SwiftUI then updates its view graph, lays out, and a <code>Scroll<wbr>View<wbr>Reader</code> scrolls the new row into view.</p>
 <h2 id="what-if-we-remove-grid-altogether">What if we remove Grid altogether?</h2>
 <p>All of this is measured without a person or a screen. A test program opens the real workspace in an offscreen window of 1,320 by 830 points on a synthetic project of 50,000 references to one JPEG, and sends <code>keyDown</code> events through <code>NSApp.sendEvent</code>: one press and 39 repeats. After each it forces layout, display and a Core Animation flush, then checks that the right photo is current. We didn’t wait for presentation. One Mac, an M5 Pro with 48&nbsp;GB. The log doesn’t give the macOS version.</p>
 <figure class="table">

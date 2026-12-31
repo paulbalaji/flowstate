@@ -283,7 +283,7 @@
 
 <p>We also tried <code class="option">-overwrite_<wbr>original</code>. ExifTool renamed a new file into place. Our second write went to the unlinked file. The visible file kept the old capture time.</p>
 
-<p>We ran the race separately under <a href="https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/flock.2.html"><code>flock</code></a>, <code>fcntl</code> with <code>F_SETLK</code> and <code>NSFileCoordinator</code>. Each covered the check and the write.</p>
+<p>We ran the race separately under <a href="https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/flock.2.html"><code>flock</code></a>, <code>fcntl</code> with <code>F_SETLK</code> and <code>NSFile<wbr>Coordinator</code>. Each covered the check and the write.</p>
 
 <figure class="table words">
   <table>
