@@ -1,8 +1,9 @@
 """Draw the measured times of a release into its post, for Scripts/website.py.
 
 docs/release-times/VERSION.json holds every time in milliseconds and every size in MB, a release beside the version before
-it. The post has a pair of comments for each part: boasts, each chart by its name, frames, each measure in "work" by its name
-and table. For new numbers, change the file and run Scripts/website.py. To replace the frames, paste the times of one run. In
+it. A chart comparing another pair names its own versions. The post has a pair of comments for each part: boasts, each chart by
+its name, frames, each measure in "work" by its name and table.
+For new numbers, change the file and run Scripts/website.py. To replace the frames, paste the times of one run. In
 "work", a row can leave out a measure, and has to say why a job needs more memory than before. Boasts name a row by its id, or
 one of its measures in "work" as id.measure. "settings" lists numbers in the post that nobody measured, such as a quality.
 
@@ -78,12 +79,13 @@ def bar(version, name, ms, longest, unit, inside=""):
 
 def bars(data, chart, rows, amount=False):
     unit = chart["unit"]
+    versions = chart.get("versions", data["versions"])
     longest = max(max(row["ms"]) for row in rows)
     drawn, said = [], []
     for row in rows:
         why = f'<span>{escape(row["why"])}</span>' if "why" in row else ""
         drawn.append(f'            <p>{escape(row["name"])} <strong>{change(*row["ms"], amount)}</strong>{why}</p>')
-        drawn += [bar(version, name, ms, longest, unit) for version, ms, name in zip(data["versions"], row["ms"], ("old", "new"))]
+        drawn += [bar(version, name, ms, longest, unit) for version, ms, name in zip(versions, row["ms"], ("old", "new"))]
         said.append(f'{row["name"]}, {show(row["ms"][0], unit)} before and {show(row["ms"][1], unit)} now.' + (f' {row["why"]}.' if why else ""))
     return figure("bars", " ".join(said), drawn + [axis(longest, chart["step"], unit)], " ".join(["Shorter is better.", chart["how"], *dict.fromkeys(row["includes"] for row in rows if row.get("includes"))]))
 
@@ -195,7 +197,8 @@ def parts(data):
             found[measure] = table(data, data["table"], rows, measure)
     for name, row in rows.items():
         if "sentence" in row:
-            found[name] = "        <p>" + escape(row["sentence"].format(*table_times(row))) + "</p>\n"
+            sentence = row["sentence"].format(*table_times(row), seconds=[ms / 1000 for ms in row["ms"]])
+            found[name] = "        <p>" + escape(sentence) + "</p>\n"
     if not found.get("table"):
         found.pop("table", None)  # The charts already show every row.
     return found | {name: bars(data, chart, rows, amount) for name, chart, rows, amount in charts(data)}

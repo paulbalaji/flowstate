@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-31
+
+[See what changed in 0.14.0](https://flowstate.rocks/blog/0-14-0/)
+
 ### Added
 
 - In Compare and Develop, the first zoom to **100%** can start at the focus area recorded in a Canon EOS CR2 or CR3. Click the photo to choose your own spot.
@@ -28,7 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - If you stop **Copy** or a drive disconnects, the report counts saved photos and lists checked copies still waiting to be added.
 - Retrying **Copy** with the drives swapped or just the backup keeps your edits. If you stopped halfway through adding a RAW and JPEG pair, flowstate keeps them together when the original folder and filename are available.
-- Import opens JPEGs that couldn’t produce a smaller preview.
+- Import opens JPEGs with lossless coding, including files without a smaller preview.
 - **Try Again** in Export keeps a DNG after **Check Originals** accepts a change to its metadata.
 - **Try Again** and **Show in Library** skip a different photo that has taken a removed photo’s place, even after **Locate Original**.
 
@@ -702,7 +706,8 @@ First release, for Apple Silicon Macs with macOS 14 or later.
 - Match Lightroom JPEGs and unedited 16-bit TIFFs that come close to Lightroom's starting point, for [certain files](https://github.com/paulbalaji/flowstate/blob/v0.1.0/README.md#required-raw-cameras) from seven cameras. Most need Lightroom Classic installed.
 - Separate projects, and backup and restore of the catalogue.
 
-[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...HEAD
+[unreleased]: https://github.com/paulbalaji/flowstate/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/paulbalaji/flowstate/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/paulbalaji/flowstate/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/paulbalaji/flowstate/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/paulbalaji/flowstate/compare/v0.11.1...v0.11.2
