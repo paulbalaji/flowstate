@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Save RAW previews faster when the preview cache is full.
 - Export JPEGs faster below 100% quality, especially with a file size limit.
 - Pan faster at **100%** after straightening a photo.
 - Full-size RAW exports start writing sooner and Develop maps colours faster.
