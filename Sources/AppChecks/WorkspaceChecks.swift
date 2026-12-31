@@ -67,6 +67,7 @@ private let longerChecks = [
     "more photos take turns under the pointer, never a rejected one, and nothing moves or goes on when it shouldn’t": "Each hover must reach the next photo and stop at the right time.",
     "Bursts from Add, Copy, a later import and one after Stop become a stack only on request": "Each import must see the stacks left by the last one.",
     "One click or key says who took the photos, and nobody is chosen without one": "The next import must retain only a confirmed credit.",
+    "Cancel and Stop end a panorama at any moment, and other apps don’t": "Each read of a preview and of a merge is a moment of its own, and the next one follows at once.",
 ]
 
 // Exercise the app and its native bridges without opening

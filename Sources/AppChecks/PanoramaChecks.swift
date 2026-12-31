@@ -444,6 +444,13 @@ enum PanoramaRun: String {
     guard first.shutter == 1 / 200, all.shutter == nil, all.iso == 200, all.aperture == 8, joined.capture == "2026:05:01 10:00:00" else {
         throw Failure("The panorama says \(joined.capture), \(all.display) for \(first.display)")
     }
+    // Library shows what is left and no empty or made-up value for the rest.
+    lib.ingest([files[0]], destination: nil, photographer: "")
+    try waitFor("The panorama was not added") { lib.job == nil && lib.photos.count == shots.count + 1 }
+    try shoot.click(files[0].lastPathComponent)
+    func said() -> [String] { shoot.stage.spoken.labels.filter { $0.hasPrefix("Histogram, ") } }
+    try waitFor("Library says \(said()) for \(all.display)") { said() == ["Histogram, " + all.display] }
+    menuStep("\(said()[0]), of a photo \(first.display)")
 }
 
 @MainActor private func editAndExport(_ shoot: PanoramaShoot) throws {
