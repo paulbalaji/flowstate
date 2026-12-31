@@ -141,6 +141,15 @@ extension Photo {
         var history = rendering?.history
         if let last = rendering?.earlier { history = (history ?? []) + [last] }
         rendering = Rendering(version: version, earlier: earlier, history: history)
+        // From v4 Add set Colour Noise to 25. Through v8, turning it off
+        // could omit finishing entirely. Older imports started without it.
+        if version >= 9, earlier.version < 9, isRaw, rendering?.previous.allSatisfy({ $0.version >= 4 }) == true {
+            if edits.finishing == nil { edits.finishing = FinishingEdits() }
+            if var saved = snapshots {
+                for i in saved.indices where saved[i].edits.finishing == nil { saved[i].edits.finishing = FinishingEdits() }
+                snapshots = saved
+            }
+        }
         guard previousProfile != nil else { return }
         if isRaw {
             // A relative adjustment stays pending until this original is available.
