@@ -22,8 +22,11 @@ struct EngineNote: View {
                         Text(name)
                     }.help(current.cleaning ? "Cleaning the original’s noise. The photo changes when it is ready." : "Loading \(name). Colours will change when it is ready.")
                 case .offline:
-                    Label(current.savedProfile ? "Original offline. Showing a saved preview" : current.cleaning ? "Original offline. Noise is approximate" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
-                        .help("Reconnect the original to \(current.cleaning ? "see" : "edit with") \(name).")
+                    // The photo itself says how far off Noise is.
+                    if !current.cleaning {
+                        Label(current.savedProfile ? "Original offline. Showing a saved preview" : "Original offline. \(name) isn’t shown", systemImage: "exclamationmark.triangle")
+                            .help("Reconnect the original to edit with \(name).")
+                    }
                 case .failed(let reason):
                     if photo.rendering?.earlier == nil {
                         Label(reason, systemImage: "exclamationmark.triangle").fixedSize(horizontal: false, vertical: true)
@@ -297,6 +300,10 @@ private struct DevelopPhoto: View {
                     .font(.system(size: Style.small)).photoPlate()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(4)
                     .allowsHitTesting(false)
+            } else if shown && (source == .approximateNoise || source == .earlierNoise) {
+                Label(source == .approximateNoise ? "Offline · Noise is approximate" : "Offline · Showing the earlier Noise", systemImage: "externaldrive.badge.xmark")
+                    .font(.system(size: Style.small)).photoPlate().help("Reconnect the original to see Noise.")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(4)
             } else if shown && source == .outdated {
                 let reason = engine.engineFailure(photo)
                 Label(reason.map { "Preview out of date. " + $0 } ?? "Preview out of date", systemImage: "clock.arrow.circlepath")
@@ -402,6 +409,7 @@ private struct DevelopPhoto: View {
             if size != preview { size = preview }
             if native != full { native = full }
             display.frame = (frame, photo.edits)
+            if main, frame.source == .earlierNoise { openingIn?.losesOriginal(photo) }
             if failure != nil { failure = nil }
         }) { result in
             switch result {

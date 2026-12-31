@@ -197,15 +197,28 @@ extension Checks {
         try files.setAttributes([.posixPermissions: 0o644], ofItemAtPath: source.path)
 
         // The first step needs the original. Without it nothing may pass for the edit.
-        let ready = try start(), cold = try start()
+        let ready = try start(), cold = try start(), open = try start(), closed = try start()
         for viewer in [ready, cold] { _ = try await viewer.canvas(set(0), revision: 0) }
         _ = try await ready.canvas(set(30), revision: 0, scrubbing: true)
+        // Opened with Noise. One still has the original in memory, the other only the reduced picture.
+        let fifty = try await pixels(open.canvas(set(50), revision: 0))
+        try expect(try await fifty == pixels(closed.canvas(set(50), revision: 0)), "the same photo opens the same")
+        await closed.engine.retainOnly(nil)
+        var online = [Double: [UInt8]]()
+        for noise in [1.0, 100, 0] { online[noise] = try await pixels(start().canvas(set(noise), revision: 0)) }
         let away = folder.appending(path: "away.dng")
         try files.moveItem(at: source, to: away)
         let offline = try await ready.canvas(set(50), revision: 0, scrubbing: true)
         try expect(offline.source == .rendered && !cold.hasEngineFrame(set(50)), "Noise keeps moving after the drive is gone once it has started")
-        let missing = try await cold.canvas(set(50), revision: 0)
-        try expect(missing.source == .offline && missing.nativeSize != nil, "without its original the photo stays, but never as finished")
+        for noise in [1.0, 100, 0] {
+            let shown = try await open.canvas(set(noise), revision: 0), drawn = try await pixels(shown)
+            try expect(shown.source == .rendered && drawn == online[noise], "an open photo shows Noise \(Int(noise)) after the drive is gone")
+            let kept = try await closed.canvas(set(noise), revision: 0), stays = try await pixels(kept)
+            try expect(kept.source == .earlierNoise && stays == fifty, "nothing in memory without Noise, so the photo stays at 50 and says so")
+        }
+        let missing = try await cold.canvas(set(50), revision: 0), other100 = try await cold.canvas(set(100), revision: 0)
+        try expect(missing.source == .approximateNoise && missing.nativeSize != nil, "without its original the photo stays, but never as finished")
+        try expect(try await pixels(missing) != pixels(other100), "an approximate Noise still moves with its slider")
         try expect(try await cold.engine.dragDetail(set(50), rect: rect, over: missing) == nil, "100% waits for the original too")
         guard case .offline = try await cold.prepareEngine(set(50)) else { throw Failure("A missing original isn't reported") }
         try files.moveItem(at: away, to: source)

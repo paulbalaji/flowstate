@@ -932,9 +932,13 @@ package actor EngineQueue {
     /// Whether `frame(photo)` can answer, without drawing anything. Good for all but the photo's Noise.
     nonisolated func ready(_ photo: Photo) -> EngineFrame? { held(photo.digest) { $0.draws(photo.edits) }?.frame }
 
-    /// What stays on show without the original that a first use of Noise needs. Everything else is as edited.
-    nonisolated func standIn(_ photo: Photo) throws -> EngineFrame? {
-        try held(photo.digest) { $0.colour == photo.edits.rawColour }?.frame.whole.repaired(photo.edits.repairs)
+    /// What stays on show without the original that Noise needs. Everything else is as edited.
+    /// The filter after the profile comes close on a frame without Noise. One that holds some can't change it any more.
+    nonisolated func standIn(_ photo: Photo) throws -> (frame: EngineFrame, source: Imaging.Preview.Source)? {
+        let colour = photo.edits.rawColour
+        let plain = held(photo.digest) { $0.colour == colour && $0.noise.mix == nil }
+        guard let frame = (plain ?? held(photo.digest) { $0.colour == colour })?.frame else { return nil }
+        return (try frame.whole.repaired(photo.edits.repairs), plain == nil ? .earlierNoise : .approximateNoise)
     }
 
     /// Paint follows Fit's own pixels during a drag, as in `Imaging.drawCanvas`.
@@ -1038,7 +1042,11 @@ package actor EngineQueue {
         }
         if let frame = ready() { return (.ready, nil, frame) }
         if unsupported(photo.digest), let reason = failure(photo.digest) { return (.failed(reason), nil, nil) }
-        guard let stamp = try await Self.stamp(photo) else { return (.offline, nil, nil) }
+        let stamp = try await Self.stamp(photo)
+        // Without its drive, a photo that is open can still show everything but a first use of Noise.
+        guard stamp != nil || decoded(photo.digest) != nil else { return (.offline, nil, nil) }
+        let lacking = decoded(photo.digest)?.needsBytes(photo.edits) == true, away = stamp == nil && lacking
+        if away, let plain = held(photo.digest, where: { $0.colour == photo.edits.rawColour && $0.noise.mix == nil }) { return (.offline, nil, plain.frame) }
         let moving = moving && photo.edits.cameraNoise.mix != nil
         do {
             let full: EngineFrame?
@@ -1047,12 +1055,13 @@ package actor EngineQueue {
             // the last saved setting on every pointer sample.
             var held = decoded(photo.digest)
             var data: Data?
-            if !quick, held?.needsBytes(photo.edits) == true {
+            let quick = quick || away
+            if !quick, lacking {
                 data = try await Self.read(photo)
                 held = decoded(photo.digest)
                 if let frame = ready() { return (.ready, nil, frame) }
             }
-            if held == nil, !moving, let stored = reductions.read(photo, stamp: stamp, quick: quick) {
+            if held == nil, !moving, let stamp, let stored = reductions.read(photo, stamp: stamp, quick: quick) {
                 full = nil
                 frame = stored
                 if retain == .native { retainOnly(photo.digest) }
@@ -1065,13 +1074,13 @@ package actor EngineQueue {
                 frame = try await Self.tile(photo, data: data)
                 try Task.checkCancellation()
                 if let frame = ready() { return (.ready, nil, frame) }
-                reductions.save(frame, for: photo, stamp: stamp)
+                if let stamp { reductions.save(frame, for: photo, stamp: stamp) }
             } else {
                 var plain = photo.edits
                 plain.repairs = nil
                 let source: EngineFrame
                 if let held {
-                    source = refine ? try held.applying(photo.edits, .init(data: data, imaging: grid)) : held
+                    source = refine && !quick ? try held.applying(photo.edits, .init(data: data, imaging: grid)) : held
                 } else if let grid {
                     source = try await openForGrid(photo, grid, refine: refine)
                     // The canvas may have prepared the same RAW during the read.
@@ -1089,13 +1098,13 @@ package actor EngineQueue {
                     data = try await Self.read(photo)
                     source = try native(photo, .init(data: data, imaging: imaging))
                 }
-                full = refine ? source : nil
+                full = refine && !quick ? source : nil
                 if quick { frame = try source.quickPreview(plain) }
                 else if moving { frame = try source.staged(plain, data: data) }
                 else { frame = try source.preview(plain, .init(data: data, imaging: grid ?? imaging)) }
                 try Task.checkCancellation()
                 // Only a fresh decode verified the digest against this file.
-                if held == nil { reductions.save(frame, for: photo, stamp: stamp) }
+                if held == nil, let stamp { reductions.save(frame, for: photo, stamp: stamp) }
             }
             try Task.checkCancellation()
             cache.withLock { cache in
@@ -1106,7 +1115,7 @@ package actor EngineQueue {
                 if cache.frames.count == Self.limit { cache.frames.removeFirst() }
                 cache.frames.append((photo.digest, frame, nil))
             }
-            return (.ready, full, frame)
+            return (away ? .offline : .ready, full, frame)
         } catch is CancellationError { throw CancellationError() }
         catch let error as Unfinished { return (.failed(error.localizedDescription), nil, nil) }
         catch {

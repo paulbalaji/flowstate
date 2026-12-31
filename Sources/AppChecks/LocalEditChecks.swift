@@ -681,12 +681,17 @@ private let drawingSize = CGSize(width: 480, height: 320)
 @MainActor func checkNoise(_ root: URL) throws -> Bool {
     let folder = root.appending(path: "Noise")
     let project = try Project.fixture(at: folder)
-    let names = ["first.dng", "away.dng", "print.jpg"]
+    let names = ["first.dng", "away.dng", "print.jpg", "gone.dng", "noisy.dng"]
     let photos = try names.map { name in
         let url = folder.appending(path: name)
-        let bytes = try name.hasSuffix("jpg") ? plainPicture(768, 512, white: 0.5) : greyDNG(name == "away.dng" ? 5000 : 4000)
+        let bytes = try name.hasSuffix("jpg") ? plainPicture(768, 512, white: 0.5) : greyDNG(["first.dng": 4000, "away.dng": 5000, "gone.dng": 6000][name] ?? 7000)
         try bytes.write(to: url)
-        return try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
+        var photo = try workspacePhoto(url, bytes: bytes, width: 768, height: 512)
+        if name == "noisy.dng" {
+            photo.edits.finishing = photo.edits.finishing ?? FinishingEdits()
+            photo.edits.finishing?.luminance = 50
+        }
+        return photo
     }
     try project.save(photos)
     let lib = try Library(project: project)
@@ -741,6 +746,22 @@ private let drawingSize = CGSize(width: 480, height: 320)
     try drag(by: 20) {}
     try waitFor("Nothing says that Noise is approximate") { lib.engineState?.state == .offline && lib.engineState?.cleaning == true || lib.originalOffline }
     guard lib.active?.edits.cameraNoise.mixed == true, try shown() != nil else { throw Failure("Noise without an original lost the edit or the picture") }
+
+    // Opened with Noise, and nothing without it is in memory. The slider can't change the photo, so it stops.
+    lib.select(photos[4])
+    try waitFor("No RAW with Noise") { lib.viewer.hasEngineFrame(photos[4]) }
+    try FileManager.default.removeItem(at: photos[4].url)
+    try result("Closing the original") {
+        await lib.viewer.trimCaches(keeping: photos[4])
+        await lib.viewer.engine.retainOnly(nil)
+    }
+    try drag(by: 20) { try waitFor("A slider that can't change the photo goes on: \(String(describing: lib.engineState))") { lib.originalOffline } }
+
+    // Not opened yet and its drive is away: it could be a file that still uses both.
+    try FileManager.default.removeItem(at: photos[3].url)
+    lib.showOriginalIssues([photos[3].url: .offline])
+    lib.select(photos[3])
+    try waitFor("A RAW without its original hides Detail and Contrast") { lib.originalOffline && tuning.allSatisfy { stage.spoken.frame($0).width > 0 } }
 
     lib.select(photos[2])
     try waitFor("Noise on a JPEG lost Detail and Contrast") { tuning.allSatisfy { stage.spoken.frame($0).width > 0 } }

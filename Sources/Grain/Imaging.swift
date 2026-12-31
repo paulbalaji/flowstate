@@ -195,11 +195,14 @@ package actor Imaging {
         // Drain temporary textures before starting the next frame.
         let live = try autoreleasepool { () throws -> CanvasFrame? in
             var limits: MaskSet?
+            var shown = Preview.Source.rendered
             if native {
                 livePicture = nil
             } else if photo.isRaw {
                 if let guide, let masks { limits = try guide.prepared(masks) }
-                if let camera = try engine.frame(photo, masks: limits) ?? (away ? engine.standIn(photo) : nil) {
+                var camera = engine.frame(photo, masks: limits)
+                if camera == nil, away, let standIn = try engine.standIn(photo) { (camera, shown) = (standIn.frame, standIn.source) }
+                if let camera {
                     if livePicture?.camera !== camera {
                         livePicture = nil
                         livePicture = try PicturePreview(camera)
@@ -228,7 +231,7 @@ package actor Imaging {
                 }
                 let image = try livePicture.render(photo.edits, edge: 2048, device: renderer.queue.device, prepared: prepared)
                 unreadable.withLock { _ = $0.remove(photo.id) }
-                return try CanvasFrame(renderer: renderer, context: context, image: image, source: away ? .offline : .rendered, nativeSize: nativeSize(photo))
+                return try CanvasFrame(renderer: renderer, context: context, image: image, source: shown, nativeSize: nativeSize(photo))
             }
             return nil
         }
@@ -1124,7 +1127,7 @@ package actor Imaging {
     }
 
     package struct Preview: Sendable {
-        package enum Source: Sendable { case rendered, camera, outdated, offline }
+        package enum Source: Sendable { case rendered, camera, outdated, offline, approximateNoise, earlierNoise }
         package let image: CGImage
         package let source: Source
         package fileprivate(set) var settled = false

@@ -1099,6 +1099,12 @@ final class Library {
         if scope == .unavailable { refresh() }
     }
 
+    /// A drag of Noise that can't change the photo without its drive. The monitor only looks after a drag.
+    func losesOriginal(_ photo: Photo) {
+        guard draftMixed, draft?.id == photo.id, !originalOffline else { return }
+        showOriginalIssues(originalIssues.merging([photo.url: .offline]) { $1 }, complete: false)
+    }
+
     private func indexAvailability() {
         let issues = originalIssues
         let missing = photos.indices.filter { issues[photos[$0].url] != nil }

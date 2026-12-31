@@ -66,8 +66,12 @@ struct DetailPanel: View {
     }
 
     /// Noise that is cleaned on the sensor's samples has one amount and nothing to tune.
-    /// A photo that is still opening shows only what every photo has.
-    private var filtered: Bool { !photo.isRaw || lib.engineFrame(photo)?.cleans == false }
+    /// A photo that is still opening shows only what every photo has. Without its original
+    /// nobody knows, and a RAF or ProRAW would lose two values it uses.
+    private var filtered: Bool {
+        guard photo.isRaw, photo.format != "RAF" else { return true }
+        return lib.engineFrame(photo).map { !$0.cleans } ?? lib.originalOffline
+    }
 
     /// One amount in sight. The fine points open below it.
     private func group(_ title: String, open: Binding<Bool>, @ViewBuilder amount: () -> some View,
