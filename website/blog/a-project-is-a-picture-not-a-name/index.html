@@ -119,7 +119,7 @@
     <style>
       #mosaic label { display: block; margin-top: var(--half) }
       #mosaic label span { color: var(--bright); font-variant-numeric: tabular-nums }
-      #mosaic svg { display: block; width: 100%; max-width: 21rem; height: auto; margin: var(--step) 0; background: #1e1e1e }
+      #mosaic svg { --most: 21rem; --units: 338px; display: block; width: 100%; max-width: var(--most); height: auto; margin: var(--step) 0; background: #1e1e1e }
       #mosaic .wide { fill: #5a5a5a } #mosaic .tall { fill: #8a8a8a }
       #mosaic text { fill: var(--bright); text-anchor: middle; dominant-baseline: central } #mosaic .tall + text { fill: #0d0d0d }
       #mosaic dl { display: grid; grid-template-columns: minmax(0, 8rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line); align-content: start }
