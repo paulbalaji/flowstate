@@ -14,6 +14,14 @@ extension Photo {
     // An import must also protect dormant controls, just as Reset must clear them.
     var hasSavedSettings: Bool { edits != initialEdits }
 
+    var effectiveSettings: Edits {
+        var value = edits.effective(raw: isRaw)
+        if value.cropped && value.cropFrame(photo: uprightSize) == CropFrame(photo: uprightSize) {
+            (value.crop, value.framing, value.centerX, value.centerY) = (.original, nil, 0.5, 0.5)
+        }
+        return value
+    }
+
     var effectiveEdits: EffectiveEdits { EffectiveEdits(self) }
     package var hasEdits: Bool { effectiveEdits.changed }
     package var developed: Bool { effectiveEdits.developed }
@@ -32,9 +40,9 @@ struct EffectiveEdits {
             changed = false
             return
         }
-        var edit = photo.edits.effective(raw: photo.isRaw)
+        var edit = photo.effectiveSettings
         let turned = edit.turns % 4 != 0
-        let cropped = edit.cropped && edit.cropFrame(photo: photo.uprightSize) != CropFrame(photo: photo.uprightSize)
+        let cropped = edit.cropped
         (edit.crop, edit.framing, edit.centerX, edit.centerY, edit.turns) = (.original, nil, 0.5, 0.5, 0)
         developed = edit != start
         changed = developed || turned || cropped

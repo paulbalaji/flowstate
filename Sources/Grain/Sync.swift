@@ -50,12 +50,9 @@ extension Photo {
     package var copyGroups: Set<EditGroup> { modifiedGroups.subtracting([.crop, .heal, .masks]) }
 
     package var modifiedGroups: Set<EditGroup> {
-        var groups = edits.modifiedGroups
-        if isRaw {
-            if edits.finishing == nil || edits.rawColour == Edits.rawDefaults.rawColour { groups.remove(.colorNoise) }
-            else { groups.insert(.colorNoise) }
-        }
-        return groups
+        var defaults = Edits.neutralGroups
+        if isRaw { defaults.finishing = initialEdits.finishing }
+        return effectiveSettings.modifiedGroups(from: defaults)
     }
 
     // Photo-specific groups such as gradients belong here only by explicit
@@ -124,13 +121,17 @@ extension Edits {
     }
 
     package var modifiedGroups: Set<EditGroup> {
-        let request = Request(targets: [], source: withoutExplicitZeros, previous: nil, selected: [], modified: true)
+        withoutExplicitZeros.modifiedGroups(from: .neutralGroups)
+    }
+
+    fileprivate func modifiedGroups(from defaults: Edits) -> Set<EditGroup> {
+        let request = Request(defaults: defaults, targets: [], source: self, previous: nil, selected: [], modified: true)
         let names: [String] = (try? request.run()) ?? []
         return Set(names.compactMap(EditGroup.init(rawValue:)))
     }
 
     private struct Request: Encodable {
-        let defaults = Edits.neutralGroups
+        var defaults = Edits.neutralGroups
         let channel = ColourControl()
         let targets: [Edits]
         let source: Edits
@@ -279,7 +280,13 @@ extension Edits {
     }
 
     mutating func apply(_ source: Edits, groups: Set<EditGroup>) {
-        if let updated = try? source.applying(to: [self], groups: groups).edits.first { self = updated }
+        guard var updated = try? source.applying(to: [self], groups: groups).edits.first else { return }
+        // A panel reset can leave just Colour Noise at zero. Preserve the
+        // explicit setting when the last other adjustment goes away.
+        if !groups.contains(.colorNoise), finishing?.chroma == 0, updated.finishing == nil {
+            updated.finishing = FinishingEdits()
+        }
+        self = updated
     }
 
     mutating func sync(from previous: Edits, to current: Edits) {

@@ -198,6 +198,20 @@ extension Checks {
         raw.edits = Edits()
         let old = try ExportOptions().plan([raw, jpeg])
         if raw.developed || raw.hasEdits || old.first?.photoIDs != [jpeg.id] { failures.append("missing finishing") }
+        raw.edits = raw.initialEdits
+        raw.edits.finishing?.chroma = 0
+        let saved = try JSONEncoder().encode(raw.edits)
+        raw.edits = try JSONDecoder().decode(Edits.self, from: saved)
+        for group in EditGroup.allCases where group != .colorNoise {
+            var changed = raw
+            changed.edits.apply(try editFixture([group]), groups: [group])
+            changed.edits.reset([group])
+            let plan = try ExportOptions().plan([changed, jpeg])
+            if !changed.hasEdits || !changed.developed || changed.copyGroups != [.colorNoise] ||
+                changed.presetGroups != [.colorNoise] || plan.first?.photoIDs != [raw.id] {
+                failures.append("Colour Noise off after resetting " + group.rawValue)
+            }
+        }
         try expect(failures.isEmpty, "neutral settings preserve the picture, mark and source in \(neutral.count) cases \(failures)")
     }
 
