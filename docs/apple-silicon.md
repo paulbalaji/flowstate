@@ -542,6 +542,10 @@ When a batch has two workers, take turns rendering independent RAWs so both full
 Metal writes ProPhoto16 directly into page-aligned output. Keep bands to 512 rows to limit uninterrupted work between cancellation checks.
 Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.
 
+For a limited JPEG, count the bits for all Huffman symbols and their values before writing the scan.
+Include the headers, metadata, restarts and end marker. Padding and stuffed bytes can only add space.
+Skip a quality only if this minimum already exceeds the limit. Check the actual length before keeping it.
+
 Metal reads Develop’s ProPhoto16 pages directly. JPEG uses sRGB on white at every quality. TIFF keeps transparency and 16 bits in sRGB and Display P3. ProPhoto RGB goes straight to the writer. Find Original reads the same pixels as the encoder. ImageIO writes TIFF directly into the buffer used to save the file. A data consumer made it hold another whole TIFF.
 Check both conversions against the D50 profile matrices and transfer curves in double precision before encoding. Include translucent pixels and colours outside the destination gamut.
 

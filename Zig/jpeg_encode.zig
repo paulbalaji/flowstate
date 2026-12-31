@@ -286,7 +286,7 @@ const Writer = struct {
     }
 };
 
-fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables: [3]Table, app: []const u8) ![]u8 {
+fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables: [3]Table, app: []const u8, limit: usize) ![]u8 {
     const cols = (width + 7) / 8;
     const rows = (height + 7) / 8;
     // Two MCU rows per restart. Keep the histogram overhead bounded
@@ -321,15 +321,6 @@ fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables:
         for (&hist, s.counts) |*w, c| w.* += c;
         total += s.used;
     }
-    // At most 16 code bits plus 11 magnitude bits, even if every
-    // byte needs stuffing. Allow a final partial byte per segment.
-    const buffer = try pages.buffer(std.heap.page_allocator, u8, total * 7 + count * 2);
-    defer pages.discard(std.heap.page_allocator, buffer);
-    var offset: usize = 0;
-    for (segments) |*s| {
-        s.bytes = buffer[offset..][0 .. s.used * 7 + 2];
-        offset += s.bytes.len;
-    }
     var h = Header{};
 
     h.marker(0xdb, 197);
@@ -355,9 +346,29 @@ fn encode(rgba: [*]const u8, width: usize, height: usize, stride: usize, tables:
     }
     h.marker(0xda, 12);
     for ([_]u8{ 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0 }) |b| h.byte(b);
+    // Code lengths include the magnitude bits. Each segment ends with
+    // a restart or EOI. Padding each segment and stuffing FF can only
+    // increase the length, so this can never reject a fitting JPEG.
+    const fixed = 2 + app.len + h.used + 2 * count;
+    var bits: u64 = 0;
+    for (hist, &writer.codes) |n, *code| {
+        if (n != 0) bits += n * code.length;
+    }
+    if (fixed + (bits + 7) / 8 > limit) return error.ExceedsLimit;
+
+    // At most 16 code bits plus 11 magnitude bits, even if every
+    // byte needs stuffing. Allow a final partial byte per segment.
+    const buffer = try pages.buffer(std.heap.page_allocator, u8, total * 7 + count * 2);
+    defer pages.discard(std.heap.page_allocator, buffer);
+    var offset: usize = 0;
+    for (segments) |*s| {
+        s.bytes = buffer[offset..][0 .. s.used * 7 + 2];
+        offset += s.bytes.len;
+    }
     develop.strips(&writer, count, tasks, Writer.emit);
-    var length = 2 + app.len + h.used;
-    for (segments) |s| length += s.bytes.len + 2;
+    var length = fixed;
+    for (segments) |s| length += s.bytes.len;
+    if (length > limit) return error.ExceedsLimit;
     const out = try alloc.alloc(u8, length);
     @memcpy(out[0..2], "\xff\xd8");
     @memcpy(out[2..][0..app.len], app);
@@ -536,14 +547,17 @@ fn metadata(sample: []const u8, width: usize, height: usize) ![]u8 {
     return error.InvalidHeader;
 }
 
-pub export fn sg_jpeg_encode(pixels: [*]const u8, width: usize, height: usize, stride: usize, quality: f64, sample: [*]const u8, size: usize, length: *usize) ?[*]u8 {
+pub export fn sg_jpeg_encode(pixels: [*]const u8, width: usize, height: usize, stride: usize, quality: f64, sample: [*]const u8, size: usize, limit: usize, length: *usize) ?[*]u8 {
     length.* = 0;
     if (!(quality >= 0.1 and quality < 1)) return null;
     if (width == 0 or height == 0 or width > 65500 or height > 65500) return null;
     if (stride < 4 * width or stride > std.math.maxInt(usize) / height) return null;
     const app = metadata(sample[0..size], width, height) catch return null;
     defer alloc.free(app);
-    const result = encode(pixels, width, height, stride, quantisation(quality), app) catch return null;
+    const result = encode(pixels, width, height, stride, quantisation(quality), app, limit) catch |err| {
+        if (err == error.ExceedsLimit) length.* = limit + 1;
+        return null;
+    };
     length.* = result.len;
     return result.ptr;
 }
@@ -590,8 +604,18 @@ test "odd sizes give whole files with honest segments and restarts in order" {
         // Noise, so that the scan has FF bytes to stuff.
         for (pixels, 0..) |*v, i| v.* = @truncate((i *% 0x9e3779b97f4a7c15) >> 40);
         var length: usize = 0;
-        const file = (sg_jpeg_encode(pixels.ptr, width, height, width * 4, 0.92, sample, sample.len, &length) orelse return error.NoFile)[0..length];
+        const file = (sg_jpeg_encode(pixels.ptr, width, height, width * 4, 0.92, sample, sample.len, std.math.maxInt(usize), &length) orelse return error.NoFile)[0..length];
         defer alloc.free(file);
+
+        // A file at the exact limit must survive the estimate, including
+        // the application marker, restart markers, padding and stuffed bytes.
+        var actual: usize = 0;
+        const exact = sg_jpeg_encode(pixels.ptr, width, height, width * 4, 0.92, sample, sample.len, length, &actual) orelse return error.FalseRejection;
+        defer alloc.free(exact[0..actual]);
+        try std.testing.expectEqualSlices(u8, file, exact[0..actual]);
+        const tiny = sg_jpeg_encode(pixels.ptr, width, height, width * 4, 0.92, sample, sample.len, length - 1, &actual);
+        defer if (tiny) |bytes| alloc.free(bytes[0..actual]);
+        try std.testing.expect(tiny == null and actual >= length);
 
         try std.testing.expectEqualStrings("\xff\xd8", file[0..2]);
         var pos: usize = 2;
