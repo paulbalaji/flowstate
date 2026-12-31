@@ -356,23 +356,8 @@ p + .times, .times + p, .times + table, table + .fine { margin-top: var(--step) 
 /* The way of a RAW through the Mac. Each chip is a frame, and the memory they share lies in between.
    Red marks what changed, light grey what macOS did. */
 .drag-map { padding: 0 }
-/* How a RAW opens. The drawing keeps its text readable at the width of a phone. */
-.raw-map { padding: 0; width: min(100%, 34rem) }
 .prose div > figure { padding: 0 }
-p + :is(.raw-map, .drag-map), .prose p + figure { margin-top: var(--block) }
-.raw-map svg { display: block; width: 100%; height: auto }
-.raw-map text { font-size: 16px; fill: var(--text) }
-.raw-map .head { font-size: 17.5px; font-weight: 600; fill: var(--bright) }
-.raw-map .mid { text-anchor: middle }
-.raw-map .on { fill: #000 }
-.raw-map .card { fill: #1c1c1c; stroke: #4a4a4a }
-.raw-map .new { fill: var(--red) }
-.raw-map .old { fill: #a3a3a3 }
-.raw-map .near { fill: #5c2a28 }
-.raw-map .frame { fill: none; stroke: #888; stroke-width: 3 }
-.raw-map .wire { fill: none; stroke: #8a8a8a; stroke-width: 2 }
-.raw-map .red { stroke: var(--red) }
-.raw-map .tip { fill: #a3a3a3 }
+p + .drag-map, .prose p + figure { margin-top: var(--block) }
 .path { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: var(--block) var(--gutter); padding: 0; font-size: .875rem; line-height: 1.25 }
 .path p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1.25rem; margin: 0 0 var(--half); color: var(--bright); font-size: 1rem; font-weight: 600 }
 .path p span { color: var(--text); font-size: .875rem; font-weight: 400 }
@@ -571,7 +556,7 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .tops div { grid-template-columns: minmax(0, 1fr); gap: var(--half) }
   /* Photographs and drawings go to the edges of a phone. */
   .release main > .photo { padding: 0 }
-  .drag-map img, .raw-map svg { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)) }
+  .drag-map img { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)) }
 }
 @media (min-width: 40.01rem) and (max-width: 62.5rem) {
   .release .photo { padding-left: var(--side) }
