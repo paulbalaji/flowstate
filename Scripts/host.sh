@@ -112,6 +112,7 @@ case "$action" in
     screenshots)
         compile Screenshots
         cp Resources/wordmark.svg "$bin/"
+cp -R Zig/films "$app/Contents/Resources/"
         "$bin/Screenshots" "$@"
         exit ;;
     render) tool RenderPairs "$@"; exit ;;

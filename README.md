@@ -469,5 +469,6 @@ flowstate includes work by others:
 - Quantisation tables for JPEG export from [jpegli](https://github.com/google/jpegli), under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
 - Matching, camera fit and seams for panoramas from [OpenCV](https://github.com/opencv/opencv), under the [Apache License 2.0](docs/opencv-LICENSE.txt). [What was adapted](docs/ported.md)
 - Camera colour from [rawtoaces-data](https://github.com/AcademySoftwareFoundation/rawtoaces-data), under the [Apache License 2.0](docs/rawtoaces-LICENSE.txt), and colour-matching functions from the CIE, under CC BY 4.0. [Sources](docs/camera-profiles.md#sources-and-licences)
+- Colour film data adapted from Andrea Volpato’s [spektrafilm](https://github.com/andreavolpato/spektrafilm), under [CC BY-SA 4.0](Zig/films/SPEKTRAFILM_LICENSE.txt). [Sources](Zig/films/CREDITS.txt) and [changes](Zig/films/CHANGELOG.txt)
 
 [Issues](https://github.com/paulbalaji/flowstate/issues)

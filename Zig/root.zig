@@ -31,6 +31,7 @@ comptime {
 }
 
 test {
+    _ = @import("film.zig");
     _ = @import("panorama_seams.zig");
     _ = @import("panorama_align.zig");
     _ = @import("sift.zig");

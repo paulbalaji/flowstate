@@ -1,0 +1,7 @@
+# Film profile data
+
+The colour profiles use [spektrafilm](https://github.com/andreavolpato/spektrafilm/tree/3bb2c2d2801ff68b92019cf1dbcbb133d60832bc/src/spektrafilm/data) by Andrea Volpato. The [credits](../Zig/films/CREDITS.txt), [changes](../Zig/films/CHANGELOG.txt) and [licence](../Zig/films/SPEKTRAFILM_LICENSE.txt) travel with the data. Keep those files together when sharing a table.
+
+Each file in `Zig/films` holds the inputs for one film, in little-endian order. The layout follows the external structs in `Zig/film.zig`. A colour negative has a Stock and a Paper, a slide just a Stock. The three faces describe smooth spectra at a fixed brightness. At high saturation a matrix takes over. Push steepens the response of each layer around middle grey. For colour this is an estimate from one negative. The balance is interpolated between whole stops.
+
+A black and white film has a Print followed by its development curves in order of increasing Push. The paper response includes the tint. Classic has two curves, Silver and Frost three, Fast just one. The test samples in `checks.dat` follow the key order, then Push 0, 1 and 2, then the six coordinates in the test. Each is three 32-bit floats.
