@@ -67,8 +67,8 @@
 <p>We made a RAW file with a grey ramp along the top and six patches in a row at 0%, 1%, 5%, 18%, 50% and 100% of full brightness. We made half the background black and half white. Then we swapped the two halves under the same patches.</p>
 <p>That puts the 5% patch on black in one chart and white in the other. Count how often each value occurs and the two charts are identical. So even if we picked a different curve for each histogram we’d still have to give that patch the same answer twice.</p>
 <figure>
-<img data-card="42% 60% 1.6" src="/blog/shadows-slider-looks-at-the-whole-photo/chart-dark-left.png" width="1536" height="1024" alt="A test chart with a grey ramp along the top and six grey patches in a row, the three darkest on a black field, the three brightest on a white field">
-<figcaption>One of the two charts, shown without the border of black tiles around it. This is flowstate 0.15.0’s render of the RAW file, and a few thousand pixels along its edges came out coloured. The other one has the black and the white field swapped under the same patches. The 5% patch is the brightest one on the black field. The 0% patch can’t be told from the black around it, nor the 100% one from the white, so you see four of the six.</figcaption>
+<img data-card="42% 60% 1.6" src="/blog/shadows-slider-looks-at-the-whole-photo/chart-dark-left.png" width="1532" height="1020" alt="A test chart with a grey ramp along the top and six grey patches in a row, the three darkest on a black field, the three brightest on a white field">
+<figcaption>One of the two charts, shown without the border of black tiles around it. It is a render of the RAW file, so some of its hard edges carry a thin coloured fringe. The other one has the black and the white field swapped under the same patches. The 5% patch is the brightest one on the black field. The 0% patch can’t be told from the black around it, nor the 100% one from the white, so you see four of the six.</figcaption>
 </figure>
 <figure class="code" data-language="shell">
 <pre><code><span class="l">python <b>Scripts/synthetic_dng.py</b> Left<wbr>.dng <b>--surround</b> <b>left-dark</b>
