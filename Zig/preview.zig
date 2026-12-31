@@ -542,6 +542,11 @@ const Plan = struct {
                 src = next(src);
             }
         }
+        return self.sharpen(src, w, h, scale, s);
+    }
+
+    fn sharpen(self: *Plan, src: u32, w: usize, h: usize, scale: f32, s: d.Settings) !u32 {
+        const active = self.masks.active;
         if (s.sharpen != 0 or active.sharpness != 0) {
             var base = s;
             if (active.sharpness != 0) base.sharpen = 50;
@@ -561,7 +566,7 @@ const Plan = struct {
             if (self.dirty) |r| self.passes[self.count - 1].limit(r.grow(radius), 1, 1);
             self.add("sharpenColumns", 0, w, h, .{ src, 6, next(src), 0 }, data);
             self.limit();
-            src = next(src);
+            return next(src);
         }
         return src;
     }
@@ -1355,6 +1360,8 @@ pub const Preview = struct {
         var filters = s;
         if (active.texture != 0) filters.texture = 1;
         if (active.sharpness != 0) filters.sharpen = 1;
+        // Keep the colour cache valid as Radius grows during a drag.
+        filters.radius = 3;
         const need = (if (moved) target_rect.reach(g, canvas) else target_rect).expanded(canvas, region.support(filters));
         // Leave room for the next steps of a slider that moves the photo.
         const loaded = self.source.holds(need);
@@ -1508,7 +1515,7 @@ pub export fn sg_preview_local(s: *const d.Settings) bool {
 // The caller owns the upright output pages. A RAW section still reads
 // the original sensor plane. RGB starts in decoded working light.
 // Keep the original intact for a second submission if the first fails.
-pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
+pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !restart.Stage {
     const w = pic.width;
     const h = pic.height;
     const frame = if (source) |src| src.frame else null;
@@ -1539,10 +1546,16 @@ pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !void {
         }
         plan.count = 0;
     }
-    _ = try plan.spatial(w, h, @max(w, h), s);
-    if (plan.count == 0) return;
-    if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
-    try picture.submit(&plan, &seconds, null);
+    const src = try plan.spatial(w, h, @max(w, h), s);
+    // Only a local section already has its final margin. Whole scenes
+    // can still be cropped, cached or denoised before sharpening.
+    const sharpen = pic.canvas != null and s.sharpen != 0 and s.masks == null and sg_preview_local(&s);
+    if (sharpen) _ = try plan.sharpen(src, w, h, 1, s);
+    if (plan.count != 0) {
+        if (pic.cancelled) |ask| if (ask()) return error.Cancelled;
+        try picture.submit(&plan, &seconds, null);
+    }
+    return if (sharpen) .distortion else .luminance;
 }
 
 pub fn nativeMetal() bool {
@@ -2660,6 +2673,39 @@ test "live brush matches a full redraw after every random stroke across tile sea
     }
 }
 
+test "native sharpening matches the full RAW across a section boundary" {
+    if (!sg_metal_available()) return error.SkipZigTest;
+    const w = 173;
+    const h = 89;
+    const samples = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(samples);
+    for (samples, 0..) |*pixel, i| {
+        const v: u16 = @intCast(3000 + i * 59 % 22000);
+        pixel.* = .{ v / 2, v, v / 2 };
+    }
+    const frame = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .model = .{ .a7iv = .compressed }, .camera_profile = @import("camera_profiles.zig").a7iv, .colour = .{ .storage = samples }, .width = w, .height = h, .rotation = .right, .neutral = .{ 0.5, 1, 0.625 }, .baseline = 0 };
+    var full = d.Picture{ .width = w, .height = h, .full_long_edge = w, .pixels = try allocator.alloc(f32, w * h * 3) };
+    defer allocator.free(full.pixels);
+    for ([_]f32{ 0.5, 3 }) |radius| {
+        const s = d.Settings{ .sharpen = 85, .radius = radius };
+        const options = raw.Settings{ .develop = &s };
+        try profileNative(&frame, options, full.rows(0, h));
+        try d.apply(&full, s, allocator);
+        for ([_]usize{ 0, 43, w - 43 }) |x| {
+            const rect = region.Rect{ .x = x, .y = 17, .width = 43, .height = 53 };
+            const r = rect.expanded(.{ w, h }, region.support(s));
+            var pic = d.Picture{ .width = r.width, .height = r.height, .full_long_edge = w, .canvas = .{ w, h }, .origin = .{ r.x, r.y }, .pixels = try allocator.alloc(f32, r.width * r.height * 3) };
+            defer allocator.free(pic.pixels);
+            _ = try nativeScene(&pic, s, .{ .frame = &frame, .settings = options });
+            for (rect.y..rect.y + rect.height) |y| {
+                const actual = pic.rows(y - r.y, y - r.y + 1)[x - r.x ..][0..rect.width];
+                for (actual, full.rows(y, y + 1)[x..][0..rect.width]) |a, b|
+                    for (a, b) |u, v| try std.testing.expectApproxEqAbs(v, u, 0.0001);
+            }
+        }
+    }
+}
+
 test "native Texture preserves the overlap through a wrap and a short last band" {
     if (!sg_metal_available()) return error.SkipZigTest;
     const w = 73;
@@ -2685,7 +2731,7 @@ test "native Texture preserves the overlap through a wrap and a short last band"
         }
         @memcpy(expected, plane);
         try d.apply(&reference, s, allocator);
-        try nativeScene(&pic, s, null);
+        _ = try nativeScene(&pic, s, null);
         const tolerance: f32 = if (s.masks == null) 0.00001 else 0.00015;
         for (plane, expected) |x, y| try std.testing.expectApproxEqAbs(y, x, tolerance);
     }

@@ -298,7 +298,7 @@ pub const Original = union(enum) {
             // RAW always reads immutable samples. RGB starts in the
             // working plane, which a failed command may have changed.
             if (self == .picture) try self.read(pic, false);
-            if (preview.nativeScene(pic, s, source)) |_| return .luminance else |err| {
+            if (preview.nativeScene(pic, s, source)) |first| return first else |err| {
                 if (err != error.Metal) return err;
             }
         }
@@ -369,7 +369,7 @@ pub const Original = union(enum) {
         } else {
             const first = try self.startScene(src, s);
             if (denoise) src.noise_floor = try self.floor(size, s);
-            if (first != .luminance) try d.applyRange(src, s, allocator, null, first, .calibration, .dehaze);
+            return d.applyRange(src, s, allocator, null, first, .calibration, .distortion);
         }
         try d.applyRange(src, s, allocator, null, .luminance, .calibration, .distortion);
     }
@@ -461,7 +461,7 @@ fn extract(whole: d.Picture, src: *d.Picture) void {
 // Maximum native filter supports, in application order.
 pub fn support(s: d.Settings) usize {
     return @as(usize, if (s.texture != 0) @import("texture.zig").radius else 0) + @as(usize, if (s.chroma != 0) 43 else 0) +
-        @as(usize, if (s.luminance != 0) 6 else 0) + @as(usize, if (s.sharpen != 0) 6 else 0);
+        @as(usize, if (s.luminance != 0) 6 else 0) + (if (s.sharpen != 0) @import("sharpen.zig").support(s.radius) else 0);
 }
 
 pub const Section = struct {
