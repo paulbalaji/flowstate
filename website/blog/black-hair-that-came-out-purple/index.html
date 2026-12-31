@@ -78,10 +78,10 @@
 <p>Here’s what we did with them during interpolation. Anything below black became black.</p>
 <figure class="code" data-file="Zig/preview.metal" data-lines="1983-1985" data-commit="605b8e06fc766ce16f16f2b8503199bdb90450a0">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/605b8e06fc766ce16f16f2b8503199bdb90450a0/Zig/preview.metal#L1983-L1985">Zig/preview.metal</a> <span>Lines 1983 to 1985</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">inline</span> <span class="t">int</span> <b class="w"><span class="f">scaled</span>(<span class="t">int</span> value, <span class="k">constant</span> <span class="t">Sensor</span> <b>&amp;s)</b></b> {
-</span><span class="l" style="--in:4">    <span class="t">int</span> span = <span class="n">16</span> * <b>(s.white - s.black);</b>
-</span><span class="l" style="--in:4"><mark>    <span class="t">int</span> a = <b class="w">clamp(value - <span class="n">16</span> * s.black, <span class="n">0</span>, span);</b></mark>
-</span><span class="l" style="--in:4">    …</span></code></pre>
+<pre><code><span class="l"><span class="k">inline</span> <span class="t">int</span> <b class="w"><span class="f">scaled</span>(<span class="t"><wbr>int</span> value, <span class="k">constant</span> <span class="t">Sensor</span> <b>&amp;s)</b></b> {
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="t">int</span> span = <span class="n">16</span> * <b>(s.white - s.black);</b>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="t">int</span> a = <b class="w">clamp(<wbr>value - <span class="n">16</span> * s<wbr>.black, <span class="n">0</span>, span);</b></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span>…</span></code></pre>
 <figcaption>Correct for one pixel: a picture can’t hold less than no light. The trouble starts when the next step averages many of them. The line is still there after the fix.</figcaption>
 </figure>
 <p>Now average the lot. We’ve kept every step above black and replaced every step below it with zero. For the bell-shaped noise in the example below, that puts the average about 0.4 standard deviations above black.</p><p>Why purple? Start with the same noise in each channel. White balance turns up red and blue more than green. It turns up the bit we’ve left over as well.</p>
@@ -174,8 +174,8 @@
 <pre><code><span class="l"><span class="k">var</span> sum: <b><span class="f">@Vector</span>(<span class="n">4</span>, <span class="t">u32</span>)</b> = <b><span class="f">@splat</span>(<span class="n">0</span>);</b>
 </span><span class="l"><span class="k">var</span> below: <b><span class="f">@Vector</span>(<span class="n">4</span>, <span class="t">u32</span>)</b> = <b><span class="f">@splat</span>(<span class="n">0</span>);</b>
 </span><span class="l">…
-</span><span class="l" style="--in:8">        sum += p;
-</span><span class="l" style="--in:8">        below <b>+=</b> <b><span class="f">@intFromBool</span>(p</b> &lt; <b><span class="f">@as</span>(<span class="f">@Vector</span>(<span class="n">4</span>, <span class="t">u16</span>),</b> <b><span class="f">@splat</span>(s.black)));</b>
+</span><span class="l" style="--in:8"><span class="in">        </span>sum += p;
+</span><span class="l" style="--in:8"><span class="in">        </span>below <b>+=</b> <b><span class="f">@intFromBool</span>(p</b> &lt; <b><span class="f">@as</span>(<span class="f">@Vector</span>(<span class="n">4</span>, <span class="t">u16</span>),</b> <b><span class="f">@splat</span>(s.black)));</b>
 </span><span class="l">…
 </span><span class="l"><b><i>//</i></b><i> Require actual losses as well as modelled uncertainty. Stop</i>
 </span><span class="l"><b><i>//</i></b><i> once any channel clears two standard deviations.</i>
@@ -205,7 +205,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>

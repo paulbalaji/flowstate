@@ -131,13 +131,13 @@
 <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="142-156" data-commit="89451e2192760c61a4e0473c8bd3f304b4892067" data-before="ff996748a69d2a4664426d20dd9d379b940ee659">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/89451e2192760c61a4e0473c8bd3f304b4892067/Sources/Flowstate/FrameView.swift#L142-L156">Sources/Flowstate/FrameView.swift</a> <span>Lines 142 to 156</span></p><!-- /drawn -->
 <pre><code><span class="l"><del><b><span class="k">@ViewState</span></b> <span class="k">private</span> <span class="k">var</span> opening: <b>(image: <span class="t">CGImage</span>, size: <span class="t">CGSize</span>)?</b></del>
-</span><span class="l"><ins><b><span class="k">@ViewState</span></b> <span class="k">private</span> <span class="k">var</span> savedOpening: (edits: <span class="t">Edits</span>, preview: <b class="w">(image: <span class="t">CGImage</span>, size: <span class="t">CGSize</span>))?</b></ins>
+</span><span class="l"><ins><b><span class="k">@ViewState</span></b> <span class="k">private</span> <span class="k">var</span> savedOpening: (<wbr>edits: <span class="t">Edits</span>, preview: <b class="w">(<wbr>image: <span class="t">CGImage</span>, size: <span class="t">CGSize</span>))?</b></ins>
 </span><span class="l">…
 </span><span class="l"><ins><b><i>//</i></b><i> Only a preview of this photo's current edits may cover its canvas.</i></ins>
 </span><span class="l"><ins><b><i>//</i></b><i> A hidden window can finish rendering without ever presenting a drawable.</i></ins>
 </span><span class="l"><ins><span class="k">private</span> <span class="k">var</span> opening: <b>(image: <span class="t">CGImage</span>, size: <span class="t">CGSize</span>)?</b> {</ins>
-</span><span class="l" style="--in:4"><ins>    <span class="k">guard</span> <span class="k">let</span> savedOpening, savedOpening.edits <b>==</b> photo.edits <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></ins>
-</span><span class="l" style="--in:4"><ins>    <span class="k">return</span> savedOpening.preview</ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">guard</span> <span class="k">let</span> savedOpening, savedOpening<wbr>.edits <b>==</b> photo<wbr>.edits <span class="k">else</span> <b>{ <span class="k">return</span> <span class="k">nil</span> }</b></ins>
+</span><span class="l" style="--in:4"><ins><span class="in">    </span><span class="k">return</span> savedOpening.preview</ins>
 </span><span class="l"><ins>}</ins></span></code></pre>
 <figcaption>The fix in 0.13.0. The saved picture now remembers which edits it shows, and covers the canvas only while those are the current ones.</figcaption>
 </figure>
@@ -161,7 +161,7 @@
   </main>
 
   <footer>
-    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md#photo-credits">Photo credits</a></p>
     <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
   </footer>
 </body>
