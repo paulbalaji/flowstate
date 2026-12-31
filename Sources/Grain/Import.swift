@@ -1083,6 +1083,15 @@ package actor ImportBatch {
         fileprivate var prepared: Result<Imaging.Opened, Error>?
     }
 
+    // Only warm the same stamp-keyed digest that planning can supply.
+    // Copy still opens the source again, checks its bytes on each drive
+    // and rechecks the original before publication. Never cache an XMP.
+    package func readAhead(_ file: File?) async {
+        guard let file, !file.sidecar, !Task.isCancelled,
+              let stamp = try? await FileStamp.read(file.url), !stamp.placeholder else { return }
+        _ = try? await digest(file.url, stamp: stamp)
+    }
+
     // Hash the card once for both destinations. A bad drive must not stop
     // the other one. Only the planned copy can enter the project.
     package func copy(_ file: File, second: ImportBatch?) async throws -> (item: Original?, failures: [String]) {

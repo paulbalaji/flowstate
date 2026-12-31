@@ -2867,12 +2867,15 @@ final class Library {
             // transfer owns progress and disconnection until the last copy.
             let transfer: @MainActor @Sendable () async -> Void = { [self] in
                 defer { arrivals.finish() }
-                for planned in plan.items {
+                for (slot, planned) in plan.items.enumerated() {
                     if Task.isCancelled { break }
                     let file = planned.url
                     workingFile = file.lastPathComponent
                     let verb = folder == nil ? "Checking" : "Copying"
                     status = "\(verb) \((progress.completed + 1).formatted()) of \(plan.items.count.formatted())  ·  \(file.lastPathComponent)"
+                    if folder != nil, slot == 0 { await batch.readAhead(planned) }
+                    let next = folder != nil && slot + 1 < plan.items.count ? plan.items[slot + 1] : nil
+                    async let reading: Void = batch.readAhead(next)
                     let before = progress.ready.count
                     do {
                         try Task.checkCancellation()
@@ -2892,6 +2895,8 @@ final class Library {
                         failures.append("\(file.path) · \(error.localizedDescription)")
                     }
                     if !reviewing, progress.ready.count > before { arrivals.yield() }
+                    // A slow next read cannot hold back a checked shot.
+                    await reading
                 }
                 missing = progress.missing
                 if folder != nil, generation == jobGeneration, missing.count < plan.items.count || failures.isEmpty && !Task.isCancelled {
