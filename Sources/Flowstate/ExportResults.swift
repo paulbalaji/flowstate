@@ -49,6 +49,8 @@ struct ExportResults: View {
     let summary: Library.ExportSummary
 
     var body: some View {
+        let canRetry = lib.canRetry(summary)
+        let canShow = canRetry || !lib.remainingSkippedRaw(in: summary).isEmpty
         VStack(alignment: .leading, spacing: Style.groupGap) {
             Text(summary.title).font(.system(size: Style.title, weight: .medium))
             Text(summary.counts).font(.figures(Style.body))
@@ -90,16 +92,19 @@ struct ExportResults: View {
                 Hairline()
             }
             Spacer(minLength: 0)
-            if summary.retry != nil || !summary.skippedRaw.isEmpty {
+            if summary.retry != nil && !canRetry {
+                Text("No photos left to retry in this project.")
+            }
+            if canShow {
                 HStack {
                     Button("Show in Finder") { Finder.show(summary.folder) }
                     Button("Show in Library", action: lib.showMissingExports)
                 }
             }
             HStack {
-                if summary.retry == nil && summary.skippedRaw.isEmpty { Button("Show in Finder") { Finder.show(summary.folder) } }
+                if !canShow { Button("Show in Finder") { Finder.show(summary.folder) } }
                 Spacer()
-                if summary.retry != nil {
+                if canRetry {
                     Button("Try Again", action: lib.retryExport).disabled(lib.job != nil)
                 }
                 Button("Done") { lib.sheet = nil }.keyboardShortcut(.defaultAction)

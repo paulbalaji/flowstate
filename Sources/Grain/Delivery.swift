@@ -44,6 +44,12 @@ package struct Delivery: Sendable {
         var skippedRaw: Photo.ID?
         var partner: Photo?
 
+        mutating func relink(_ moved: [Photo.ID: Photo]) {
+            if let found = moved[source.id] { source = found.restoringChanges(from: source) }
+            if let partner, let found = moved[partner.id] { self.partner = found.restoringChanges(from: partner) }
+            if let skippedRaw, let found = moved[skippedRaw] { self.skippedRaw = found.id }
+        }
+
         // A failed JPEG can be retried after either half was edited.
         mutating func pair(with other: Photo) {
             let (raw, jpeg) = source.isRaw ? (source, other) : (other, source)
@@ -432,11 +438,14 @@ package struct DeliveryReport: Sendable {
     }
 
     package struct Missing: Sendable {
-        fileprivate let output: Delivery.Output
+        fileprivate var output: Delivery.Output
         package let reason: String? // nil when the batch stopped before publication
         package var kind: Delivery.Kind { output.kind }
         package var source: Photo { output.source }
+        package var partner: Photo? { output.partner }
         package var filename: String { output.name }
+
+        package mutating func relink(_ moved: [Photo.ID: Photo]) { output.relink(moved) }
     }
 
     package fileprivate(set) var missing = [Missing]()
@@ -671,7 +680,10 @@ extension ExportOptions {
                 item.outputs.append(jpeg)
             }
             if format == .tiff {
-                item.outputs.append(.init(source: raw ?? source, name: plan.name + ".tif", kind: .tiff))
+                // TIFF prefers the RAW, unless only the JPEG remains on retry.
+                var tiff = Delivery.Output(source: raw ?? source, name: plan.name + ".tif", kind: .tiff)
+                if let slot = plan.jpeg, raw != nil, slot != plan.raw { tiff.partner = selection[slot] }
+                item.outputs.append(tiff)
             }
             if format.includesOriginal {
                 if let raw {
@@ -764,17 +776,34 @@ package struct DeliveryBatch: Sendable {
         return remaining.isEmpty ? nil : DeliveryBatch(plans: remaining, location: location, parent: parent, originals: originals, options: options)
     }
 
-    /// The same files, drawn with the edits their photos have now.
-    package func updating(_ current: (Photo) -> Photo) -> DeliveryBatch {
-        var batch = self
-        for plan in batch.plans.indices {
-            batch.plans[plan].missingRaw = plans[plan].missingRaw.map(current)
-            for output in batch.plans[plan].outputs.indices {
-                var updated = plans[plan].outputs[output]
-                updated.source = current(updated.source)
-                if let partner = updated.partner { updated.pair(with: current(partner)) }
-                batch.plans[plan].outputs[output] = updated
+    // A report still shows the edits used at export, even after Locate Original.
+    package mutating func relink(_ moved: [Photo.ID: Photo]) {
+        for i in plans.indices {
+            plans[i].members = plans[i].members.map { moved[$0]?.id ?? $0 }
+            if let photo = plans[i].missingRaw, let found = moved[photo.id] {
+                plans[i].missingRaw = found.restoringChanges(from: photo)
             }
+            for j in plans[i].outputs.indices { plans[i].outputs[j].relink(moved) }
+        }
+    }
+
+    /// Keep the checked filenames, but choose from the photos still in the project.
+    package func updating(_ current: (Photo) -> Photo?) -> DeliveryBatch {
+        var batch = self
+        batch.plans = plans.compactMap { plan in
+            var updated = plan
+            updated.missingRaw = plan.missingRaw.flatMap(current)
+            updated.outputs = plan.outputs.compactMap { output in
+                let source = current(output.source), partner = output.partner.flatMap(current)
+                guard let remaining = source ?? partner else { return nil }
+                var file = output
+                file.source = remaining
+                file.partner = source == nil ? nil : partner
+                file.skippedRaw = nil
+                if file.kind == .jpeg, let partner = file.partner { file.pair(with: partner) }
+                return file
+            }
+            return updated.proof == nil ? nil : updated
         }
         return batch
     }
