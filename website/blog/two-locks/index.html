@@ -63,7 +63,7 @@
 <p>We’d checked whether flowstate gave back every slot it took to open a photo. We hadn’t asked which locks it took to give one back. In 0.8.0, finishing one photo while cancelling another could freeze the window.</p>
 <p>Thumbnails, exports and previews all ask the same queue for a slot. How many we allow depends on processor cores, memory, heat and Low Power Mode. If we can’t open a photo yet, we park the request as a <code>CheckedContinuation</code>, a handle that lets us resume a suspended <code>async</code> function. One <code>OSAllocatedUnfairLock</code> protects that list. We’ll call it the budget lock.</p>
 <h2 id="wheres-the-second-lock">Where’s the second lock?</h2>
-<p>It isn’t in our code. Swift’s runtime keeps a lock on every task and holds it while it runs that task’s cancellation handler. We’ll call it the task’s lock. Keep it in mind when you read <code>admit()</code> and <code>onCancel</code> below.</p>
+<p>The second lock isn’t in our code. Swift’s runtime keeps a lock on every task and holds it while it runs that task’s cancellation handler. We’ll call it the task’s lock. Keep it in mind when you read <code>admit()</code> and <code>onCancel</code> below.</p>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="65-109" data-commit="f4242ef0c6b6a5eaf282dfc772365fa853079088">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/f4242ef0c6b6a5eaf282dfc772365fa853079088/Sources/Grain/PhotoBudget.swift#L65-L109">Sources/Grain/PhotoBudget.swift</a> <span>Lines 65 to 109</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">private</span> <span class="k">mutating</span> <span class="k">func</span> <span class="f">admit</span>() {
@@ -310,7 +310,7 @@
 </span><span class="l">batch.cancel()</span></code></pre>
 <figcaption>The cancellation check in 0.8.0: one task, cancelled after a 30&nbsp;ms sleep with the screen slot held. Nothing gives a slot back while it runs.</figcaption>
 </figure>
-<p>It checks that a cancelled request leaves the queue. The review of <code>PhotoBudget.swift</code> checked whether we gave the slot back. Both can be true right up to the point where we call <code>resume</code>.</p>
+<p>That check confirms that a cancelled request leaves the queue. The review of <code>PhotoBudget.swift</code> checked whether we gave the slot back. Both can be true right up to the point where we call <code>resume</code>.</p>
 <p>In 0.8.1 we race the two operations 600 times. One screen request holds up 16 thumbnails. After 150 microseconds one task cancels all 16 while we release the screen slot. If that freezes, who fails the test? A separate thread sleeps for a second at a time and counts wake-ups without a completed round. After 20 it prints the failure and calls <code>_exit(1)</code>.</p>
 <h2 id="what-we-dont-know">What we don’t know</h2>
 <ul>
