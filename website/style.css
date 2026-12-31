@@ -242,6 +242,11 @@ input:nth-of-type(1):checked ~ .view .two, input:not(:nth-of-type(3)):checked ~ 
 .releases ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--step) var(--gutter); align-content: start }
 .releases ul strong { display: block }
 .releases picture + ul { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+/* The newest one shows its picture across two columns. */
+@media (min-width: 60.01rem) {
+  .released:has(> picture) { grid-template-columns: calc(var(--col) - var(--gutter)) calc(2 * var(--col) - var(--gutter)) minmax(0, 1fr) }
+  .released picture + ul { grid-template-columns: minmax(0, 1fr) }
+}
 .releases .plans ul { grid-template-columns: minmax(0, 1fr) }
 .plans { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--block) var(--gutter) }
 .releases .plans h3 { margin-bottom: var(--step); font-size: 1.25rem; line-height: 1.3; letter-spacing: -.01em }
@@ -332,8 +337,9 @@ p + .times, .times + p, .times + table, table + .fine { margin-top: var(--step) 
 .tops picture + p { margin-top: var(--step) }
 /* The way of a RAW through the Mac. Each chip is a frame, and the memory they share lies in between.
    It runs across the page, or down it where there is less room. Red marks what changed, light grey what macOS did. */
-.whole { grid-template-columns: minmax(0, 1fr); container-type: inline-size }
+.whole:not(:has(> .drag-map)) { grid-template-columns: minmax(0, 1fr); container-type: inline-size }
 .drag-map { padding: 0; width: min(100%, 46rem) }
+@media (min-width: 60.01rem) { .drag-map { width: calc(2 * var(--col) - var(--gutter)) } }
 /* How a RAW opens. The drawing keeps its text readable at the width of a phone. */
 .raw-map { padding: 0; width: min(100%, 34rem) }
 p + .raw-map { margin-top: var(--block) }
@@ -440,7 +446,7 @@ p + .raw-map { margin-top: var(--block) }
 .strip p { max-width: 40rem; margin: var(--step) 0 }
 .strip span { display: block; margin-top: var(--half); font-size: .9375rem }
 .shortcuts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--half) var(--gutter) }
-.shortcuts div { display: grid; grid-template-columns: minmax(6rem, max-content) 1fr; column-gap: .75rem; align-items: baseline }
+.shortcuts div { display: grid; grid-template-columns: 8.125rem minmax(0, 1fr); column-gap: .75rem; align-items: baseline }
 .shortcuts dt { white-space: nowrap }
 .shortcuts kbd { display: inline-block; min-width: 1.75rem; padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); text-align: center }
 
