@@ -139,8 +139,8 @@ private final class TestDrive: Sendable {
         try waitFor("No drive named during Export") { lib.progressMessage == "Waiting for this Mac" }
         lib.stopJob()
         try waitFor("Stop waited for the drive") { lib.job == nil }
-        guard !lib.progressMessage.hasPrefix("Waiting for "), try FileManager.default.contentsOfDirectory(atPath: out.path).isEmpty else {
-            throw Failure("Cancelled export left a file or message")
+        guard lib.progressMessage == "Cancelled  ·  0 photos exported  ·  1 unfinished", try FileManager.default.contentsOfDirectory(atPath: out.path).isEmpty else {
+            throw Failure("Cancelled export left a file or says \(lib.progressMessage)")
         }
         print("PASS Export names the drive and Stop leaves while it is still asleep")
     }

@@ -14,6 +14,13 @@
     <summary>Rate photos while Copy runs. Zoom to the focus area on Canon EOS photos.</summary>
   </entry>
   <entry>
+    <title>0.15.0 Release Notes</title>
+    <link href="https://flowstate.rocks/blog/0-15-0/"/>
+    <id>https://flowstate.rocks/blog/0-15-0/</id>
+    <updated>2026-12-31T06:26:30Z</updated>
+    <summary>RAW exports finish sooner and use less memory, especially with masks and effects.</summary>
+  </entry>
+  <entry>
     <title>0.13.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-13-0/"/>
     <id>https://flowstate.rocks/blog/0-13-0/</id>

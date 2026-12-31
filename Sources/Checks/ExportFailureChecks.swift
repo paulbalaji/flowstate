@@ -175,8 +175,7 @@ extension Checks {
 
     // A small uncompressed Bayer gradient with one matrix.
     static func syntheticDNG(model: String, at url: URL, omitting: UInt16? = nil, orientation: UInt16 = 1,
-                             pattern: [UInt8] = [0, 1, 1, 2], xmp: String? = nil) throws {
-        let width = 768, height = 512
+                             pattern: [UInt8] = [0, 1, 1, 2], xmp: String? = nil, width: Int = 768, height: Int = 512) throws {
         func le<T: FixedWidthInteger>(_ values: [T]) -> Data { values.reduce(into: Data()) { data, value in
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
         } }
@@ -209,7 +208,7 @@ extension Checks {
             }
         }
         file += Data(count: 4) + extra
-        file += le((0..<width * height).map { UInt16(512 + ($0 % width) * 12) })
+        file += le((0..<width * height).map { UInt16(512 + ($0 % width % 768) * 12) })
         try file.write(to: url)
     }
 }
