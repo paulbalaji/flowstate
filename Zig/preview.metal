@@ -1125,7 +1125,7 @@ template <class Field, class T> struct FieldSum {
 };
 
 constant bool encodeWindow = (features & 16) != 0;
-constant bool textureWindow = features == 0 || features == 8;
+constant bool textureWindow = features == 0 || features == 8 || features == 16;
 uint windowRow(uint y) { return features == 8 ? y & 255u : y; }
 
 template <class Field, class S>
@@ -1205,9 +1205,8 @@ kernel void applyWindow(device const RGB *src [[buffer(0)]], device const float 
 // A noise sample can describe many bands. The working dimensions
 // belong to this pass, including the shorter band at the bottom.
 Window windowParameters(device const Window *noise, constant Window &fixed) {
-    if (features == 1) return noise[0];
-    if ((features & 4) == 0) return fixed;
-    Window p = noise[1];
+    if (features != 1 && (features & 4) == 0) return fixed;
+    Window p = noise[features == 1 ? 0 : 1];
     p.width = fixed.width;
     p.height = fixed.height;
     return p;
@@ -1312,9 +1311,21 @@ struct Map {
     float amount;
     uint x, y;
 };
+// Collect only the diagonal pairs which lie in this band. Texture
+// and the surrounds have already run, including their margins.
+kernel void collectNoise(device const RGB *src [[buffer(0)]], device RGB *grid [[buffer(1)]],
+                         constant uint *p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    uint2 last = uint2(p[0], p[1]) - 1;
+    uint2 q = min(last, noiseSample(pos, last));
+    if (q.y >= p[3] && q.y < p[4])
+        grid[pos.y * 64 + pos.x] = src[(q.y - p[2]) * p[0] + q.x];
+}
+
 kernel void measureMap(device const RGB *src [[buffer(0)]], device float3 *dst [[buffer(1)]],
                        constant Map &p [[buffer(5)]], uint2 pos [[thread_position_in_grid]]) {
+    pos += uint2(0, p.y / p.step);
     uint2 origin = pos * p.step, size = min(uint2(p.step), uint2(p.width, p.height) - origin);
+    origin.y -= p.x;
     uint step = features == 1 ? max(1u, (size.x + 2) / 4) : p.step;
     float dark = 1, total = 0;
     for (uint y = 0; y < size.y; y += step)

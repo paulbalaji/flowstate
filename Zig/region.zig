@@ -820,10 +820,9 @@ test "native export delivers rotated bands up to Stop and keeps the final short 
         .baseline = 0,
     };
     const Stop = struct {
-        var polls: usize = 0;
+        var first: *Pixel = undefined;
         fn ask() callconv(.c) bool {
-            polls += 1;
-            return polls == 2;
+            return first[3] != 0;
         }
     };
     const full = try allocator.alloc(Pixel, w * h);
@@ -832,15 +831,19 @@ test "native export delivers rotated bands up to Stop and keeps the final short 
         .{ .contrast = 45 },
         .{ .contrast = 45, .sharpen = 90, .radius = 0.5 },
         .{ .contrast = 45, .sharpen = 90, .radius = 3 },
+        .{ .contrast = 45, .texture = 65 },
+        .{ .contrast = 45, .texture = -90, .sharpen = 90, .radius = 3 },
+        .{ .contrast = 45, .texture = 55, .clarity = 60, .dehaze = 40, .luminance = 75 },
+        .{ .contrast = 45, .texture = -55, .clarity = -60, .dehaze = -40, .luminance = 75 },
         .{ .contrast = 45, .luminance = 75 },
         .{ .contrast = 45, .luminance = 75, .sharpen = 90, .radius = 0.5 },
         .{ .contrast = 45, .luminance = 75, .sharpen = 90, .radius = 3 },
     }) |edits| {
-        Stop.polls = 0;
+        Stop.first = &full[0];
         @memset(full, @splat(0));
         var options = raw.Settings{ .develop = &edits, .exposure_ev = 0.75, .cancelled = Stop.ask };
         try std.testing.expectEqual(9, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
-        const rows: usize = if (edits.luminance == 0) 256 else 64;
+        const rows: usize = if (edits.texture != 0) 128 else if (edits.luminance != 0) 64 else 256;
         try std.testing.expectEqual(65535, full[rows * w - 1][3]);
         try std.testing.expectEqual(0, full[rows * w][3]);
         options.cancelled = null;
