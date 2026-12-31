@@ -30,6 +30,7 @@ comptime {
     _ = @import("double.zig");
     _ = @import("double_sheet.zig");
     _ = @import("panorama.zig");
+    _ = @import("picture_light.zig");
 }
 
 test {
