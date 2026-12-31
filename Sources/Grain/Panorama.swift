@@ -17,13 +17,13 @@ package final class Panorama: @unchecked Sendable {
 
     deinit { sg_panorama_release(handle) }
 
-    /// One photo per shot, the earliest first. A virtual copy shares its
-    /// original, and a RAW stands for the JPEG taken with it.
+    /// One photo per shot, the earliest first. Virtual copies and copies of the
+    /// file count once, and a RAW stands for the JPEG taken with it.
     package static func shots(_ selection: [Photo]) -> [Photo] {
         func shot(_ photo: Photo) -> PathKey { PathKey(photo.url.deletingPathExtension().path) }
         func order(_ photo: Photo) -> String { photo.displayCapture + " " + (photo.exif?.subsecond ?? "") + " " + photo.name }
-        var files = Set<PathKey>()
-        let originals = selection.filter { files.insert(PathKey($0.url.path)).inserted }
+        var files = Set<String>()
+        let originals = selection.filter { files.insert($0.digest).inserted }
         let raws = Set(originals.filter { $0.isRaw }.map(shot))
         return originals.filter { $0.isRaw || !raws.contains(shot($0)) }.sorted { order($0) < order($1) }
     }
@@ -33,7 +33,8 @@ package final class Panorama: @unchecked Sendable {
         if shots.count < 2 { return "Choose at least two different photos." }
         if shots.count > 32 { return "Choose up to 32 photos." }
         if let other = shots.first(where: { !$0.isRaw }) { return "\(other.name) isn’t a RAW photo. A panorama needs RAW photos." }
-        if let other = shots.first(where: { $0.camera != shots[0].camera }) {
+        let cameras = Dictionary(grouping: shots, by: \.camera).mapValues(\.count)
+        if cameras.count > 1, let other = shots.reversed().min(by: { cameras[$0.camera, default: 0] < cameras[$1.camera, default: 0] }) {
             return "\(other.name) is from another camera. Choose photos from one camera."
         }
         return nil

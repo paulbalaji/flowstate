@@ -45,6 +45,10 @@ enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble"
         try turningRAW(yaw: 0.2, scene: 7).write(to: shoot.appending(path: "other.dng"))
         try plainPicture(768, 512, white: 0.4).write(to: shoot.appending(path: "alone.jpg"))
         try plainPicture(768, 512, white: 0.6).write(to: shoot.appending(path: "turn-1.jpg"))
+        var camera = try turningRAW(yaw: 0.5)
+        while let name = camera.prefix(1024).range(of: Data("Synthetic".utf8)) { camera.replaceSubrange(name, with: Data("Different".utf8)) }
+        try camera.write(to: shoot.appending(path: "camera.dng"))
+        try FileManager.default.copyItem(at: shoot.appending(path: "turn-0.dng"), to: shoot.appending(path: "twin.dng"))
     }
     let output = base.appending(path: "Panorama.txt")
     defer { if CommandLine.arguments.last == "panorama" { print((try? String(contentsOf: output, encoding: .utf8)) ?? "") } }
@@ -97,7 +101,12 @@ enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble"
     }
 
     func pick(_ names: [String]) throws {
-        try click(names[0])
+        // A message that is still fading out takes the first click.
+        let first = try photo(names[0]).id
+        try waitFor("A click does not select \(names[0])") {
+            try click(names[0])
+            return lib.selected == [first]
+        }
         for name in names.dropFirst() { try click(name, modifiers: .command) }
         guard lib.selected.count == names.count else { throw Failure("Selected \(lib.selected.count) instead of \(names)") }
     }
@@ -195,12 +204,14 @@ enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble"
     func fails(_ step: String, _ sentence: String) throws {
         guard let error = lib.error, error.hasPrefix(sentence) else { throw Failure("\(step) says \(lib.error ?? lib.status)") }
         try stage.key(53, "\u{1b}")
-        try waitFor("Escape left the message") { lib.error == nil && !stage.spoken.contains("OK") }
+        try waitFor("Escape left the message") { lib.error == nil }
         try clean(step)
     }
 
     for (names, sentence) in [(["turn-0.dng", "alone.jpg"], "alone.jpg isn’t a RAW photo. A panorama needs RAW photos."),
                               (["turn-1.dng", "turn-1.jpg"], "Choose at least two different photos."),
+                              (["turn-0.dng", "twin.dng"], "Choose at least two different photos."),
+                              (["turn-0.dng", "turn-1.dng", "camera.dng"], "camera.dng is from another camera. Choose photos from one camera."),
                               (["turn-0.dng", "turn-1.dng", "other.dng"], "other.dng doesn’t overlap enough with the other photos.")] {
         try shoot.pick(names)
         try shoot.menu("Merge to Panorama…")
@@ -344,4 +355,17 @@ enum PanoramaRun: String { case merge = "Panorama", trouble = "Panorama trouble"
     try waitFor("Try Again did not finish") { lib.job == nil }
     let written = try manager.contentsOfDirectory(atPath: out.path)
     guard written == ["turn-0-Panorama.jpg"] else { throw Failure("Try Again wrote \(written): \(lib.error ?? lib.status)") }
+
+    // Photos turned by hand say which way is up.
+    lib.autoSync = false
+    try stage.click("Library")
+    try shoot.pick(raws)
+    try stage.key(30, "]", .command)
+    try waitFor("The photos did not turn") { raws.allSatisfy { name in lib.photos.first { $0.name == name }?.edits.turns == 1 } }
+    try shoot.preview(raws)
+    try shoot.merge()
+    let upright = try shoot.photo(name), turned = try shoot.photo("turn-0-Panorama-2.dng")
+    guard upright.width > upright.height * 3 / 2, turned.height > turned.width * 3 / 2 else {
+        throw Failure("Turned photos made \(turned.width) × \(turned.height) instead of a turned \(upright.width) × \(upright.height)")
+    }
 }

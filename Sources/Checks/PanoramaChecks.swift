@@ -4,18 +4,18 @@ import Foundation
 extension Checks {
     /// Which photos of a selection make a panorama, and what stops one before it starts.
     static func panoramaChecks(_ root: URL) throws {
-        func photo(_ name: String, _ time: String, _ camera: String = "ILCE-7M4") -> Photo {
-            Photo(url: URL(filePath: "/Shoot/" + name), digest: name, width: 6000, height: 4000, camera: camera, lens: "",
+        func photo(_ name: String, _ time: String, _ camera: String = "ILCE-7M4", digest: String? = nil) -> Photo {
+            Photo(url: URL(filePath: "/Shoot/" + name), digest: digest ?? name, width: 6000, height: 4000, camera: camera, lens: "",
                   capture: "2026:05:0" + time, settings: "", correctable: false)
         }
         let first = photo("b.ARW", "1 10:00:00"), second = photo("a.ARW", "1 10:00:02"), jpeg = photo("a.JPG", "1 10:00:02")
-        let shots = Panorama.shots([second, jpeg, first.copyVersion(), first])
+        let shots = Panorama.shots([second, jpeg, first.copyVersion(), first, photo("b 2.ARW", "1 10:00:00", digest: "b.ARW")])
         try expect(shots.map(\.name) == ["b.ARW", "a.ARW"], "a panorama takes each shot once, in the order it was taken")
         try expect(Panorama.refusal(shots) == nil, "two RAWs of one camera can make a panorama")
         try expect(Panorama.refusal(Panorama.shots([first, first.copyVersion()])) == "Choose at least two different photos.",
                    "a photo and its copy are no panorama")
         try expect(Panorama.refusal([first, jpeg]) == "a.JPG isn’t a RAW photo. A panorama needs RAW photos.", "a JPEG is refused by its name")
-        try expect(Panorama.refusal([first, photo("c.NEF", "1 10:00:03", "NIKON ZR")]) == "c.NEF is from another camera. Choose photos from one camera.",
+        try expect(Panorama.refusal([photo("c.NEF", "1 09:00:00", "NIKON ZR"), first, second]) == "c.NEF is from another camera. Choose photos from one camera.",
                    "another camera is refused by its photo")
         try expect(Panorama.refusal((0..<33).map { photo("\($0).ARW", "1 10:00:00") }) == "Choose up to 32 photos.", "33 photos are too many")
 
