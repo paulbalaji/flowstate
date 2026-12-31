@@ -1,0 +1,203 @@
+import SwiftUI
+import Grain
+
+private extension Profile {
+    var tile: Profile {
+        if let film { return .film(Film(film.key)) }
+        return isMonochrome ? .mono : .colour
+    }
+
+    var summary: String {
+        switch film?.key {
+        case .n1: "Colour negative · Golden greens, warm skin"
+        case .n6: "Colour negative · Warm skin, greens stay green"
+        case .n8: "Colour negative · Strongest colour, black shadows"
+        case .n9: "Colour negative · Full greens, deep shadows"
+        case .c3: "Cinema film · Dimmer whites, quieter reds"
+        case .s1: "Slide · Closest to your photo"
+        case .s2: "Slide · Bright, full greens, deep shadows"
+        case .s4: "Slide · Creamy whites, calmer reds"
+        case .b1: "Black and white · Even greys, open shadows"
+        case .b3: "Black and white · Bright whites, coarse grain"
+        case .b2: "Black and white · Slightly blue, fine grain"
+        case .b4: "Black and white · Cold blue, pale shadows"
+        case nil: isMonochrome ? "Black and white without film (V)" : "Your photo without film"
+        }
+    }
+}
+
+struct FilmPanel: View {
+    let lib: Library
+    let photo: Photo
+    @Binding var profile: Profile
+    @Binding var draft: Profile
+    @ViewState private var showing = false
+    @ViewState private var width: CGFloat = 300
+    @ViewState private var cursor = 0
+    @ViewState private var pointed: Profile?
+    @ViewState private var previewing = false
+    @ViewState private var images = [Profile: CGImage]()
+    @FocusState private var navigating: Bool
+
+    private var expanded: Bool { lib.panels.open["Profiles"] ?? true }
+    private var selected: Profile { photo.edits.profile.tile }
+    private var tileWidth: CGFloat { max(1, floor((width - 24) / 5)) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 7) {
+                Text("Profile").accessibilityHidden(true)
+                    .foregroundStyle(selected == .colour ? Color.restInk : .active)
+                    .frame(width: Style.axis - 7, alignment: .trailing)
+                if expanded {
+                    Text(profile.title).frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel("Profile, " + profile.title)
+                } else {
+                    Button { open() } label: {
+                        HStack {
+                            Text(profile.title)
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+                        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(BareButtonStyle())
+                    .accessibilityLabel("Profile").accessibilityValue(profile.title)
+                    .onKeyPress(keys: [.upArrow, .downArrow]) { _ in open(); return .handled }
+                    .popover(isPresented: $showing, arrowEdge: .bottom) {
+                        StudioPresentation { _ in
+                            tiles.frame(width: width).padding(8).modifier(PanelSurface(kind: .floating))
+                                .focusable().focusEffectDisabled().focused($navigating)
+                                .onAppear { navigating = true }
+                                .onKeyPress { key in move(key.key) }
+                        }
+                    }
+                    Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
+                        .buttonStyle(ToolButtonStyle(active: profile.isMonochrome, word: true, width: nil, height: 20))
+                        .help("Black and white (V)").accessibilityLabel("Black and white")
+                }
+                Button { lib.panels.open["Profiles"] = !expanded } label: {
+                    Image(systemName: expanded ? "chevron.down" : "chevron.left")
+                        .font(.system(size: 10, weight: .semibold)).frame(width: 30, height: 24).contentShape(Rectangle())
+                }.buttonStyle(BareButtonStyle()).accessibilityLabel(expanded ? "Hide the profiles" : "Show the profiles")
+                    .help(expanded ? "Hide the profiles" : "Show the profiles")
+            }.frame(height: 24)
+            if expanded { tiles }
+            if let film = draft.film {
+                VStack(spacing: 0) {
+                    DevelopSlider("Strength", value: slider(\.strength, film), range: 0...100, neutral: 100)
+                    if film.key != .b3 { DevelopSlider("Push", value: slider(\.push, film), range: 0...2, digits: 1) }
+                    DevelopSlider("Film Grain", value: slider(\.grain, film), range: 0...100, neutral: 25)
+                }.padding(.top, expanded ? 5 : 0)
+            }
+        }
+        .padding(.bottom, expanded || draft.film != nil ? 7 : 0)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onChange(of: photo.id) { showing = false; pointed = nil; endPreview() }
+    }
+
+    private func slider(_ key: WritableKeyPath<Film, Double>, _ start: Film) -> Binding<Double> {
+        Binding(get: { (draft.film ?? start)[keyPath: key] }, set: { value in
+            guard var film = draft.film, film.key == start.key else { return }
+            film[keyPath: key] = value
+            draft = .film(film)
+        })
+    }
+
+    private func open() {
+        cursor = Profile.allCases.firstIndex(of: selected) ?? 0
+        showing = true
+    }
+
+    private func move(_ key: KeyEquivalent) -> KeyPress.Result {
+        switch key {
+        case .upArrow: cursor -= 5
+        case .downArrow: cursor += 5
+        case .leftArrow: cursor -= 1
+        case .rightArrow: cursor += 1
+        case .return, .space: choose(Profile.allCases[cursor]); return .handled
+        case .escape: showing = false; return .handled
+        default: return .ignored
+        }
+        cursor = min(Profile.allCases.count - 1, max(0, cursor))
+        preview(Profile.allCases[cursor])
+        return .handled
+    }
+
+    private func choose(_ option: Profile) {
+        endPreview()
+        if option != selected { profile = option }
+        showing = false
+    }
+
+    private func preview(_ option: Profile) {
+        lib.preview(.profile(option == selected ? photo.edits.profile : option))
+        previewing = true
+    }
+
+    private func endPreview() {
+        guard previewing else { return }
+        previewing = false
+        lib.endPreview()
+    }
+
+    private var tiles: some View {
+        let column = GridItem(.fixed(tileWidth + 6), spacing: 0)
+        return LazyVGrid(columns: Array(repeating: column, count: 5), alignment: .leading, spacing: 1) {
+            ForEach(Profile.allCases.indices, id: \.self) { index in
+                tile(Profile.allCases[index], index)
+            }
+        }
+        .padding(.horizontal, -3)
+        .onDisappear { pointed = nil; images = [:]; endPreview() }
+        .task(id: pointed) {
+            guard let pointed else { endPreview(); return }
+            if !previewing {
+                do { try await Task.sleep(for: .milliseconds(120)) } catch { return }
+            }
+            if !Task.isCancelled { preview(pointed) }
+        }
+        .task(id: photo) {
+            images = [:]
+            guard !lib.originalOffline else { return }
+            for option in Profile.allCases {
+                guard !Task.isCancelled else { return }
+                var candidate = photo
+                candidate.edits.profile = option
+                let picture = try? await lib.viewer.preview(candidate, edge: 160)
+                guard !Task.isCancelled else { return }
+                images[option] = picture
+            }
+        }
+    }
+
+    private func tile(_ option: Profile, _ index: Int) -> some View {
+        let chosen = selected == option
+        let hover = pointed == option || showing && cursor == index
+        let width = tileWidth, height = floor(width / 1.5)
+        let help = option.summary + (lib.autoSync && lib.selectionCount.photos > 1 ? "\nChanges all \(lib.selectionCount.photos) selected photos" : "")
+        return Button { choose(option) } label: {
+            VStack(spacing: 0) {
+                Color.well.frame(width: width, height: height)
+                    .overlay {
+                        if let image = images[option] {
+                            Image(decorative: image, scale: 1).resizable().scaledToFill()
+                        }
+                    }.clipped().clipShape(RoundedRectangle(cornerRadius: Style.radius))
+                Text(option == .mono ? "Mono" : option.title)
+                    .font(.system(size: width < 50 ? 10 : 11)).tracking(width < 50 ? -0.15 : 0)
+                    .foregroundStyle(chosen || hover ? Color.active : .ink)
+                    .lineLimit(1).frame(width: width, height: 18, alignment: .leading)
+            }
+            .padding([.leading, .top, .trailing], 3)
+            .background(chosen ? Color.mount : hover ? Color.controlHover : .clear, in: RoundedRectangle(cornerRadius: Style.radius + 1))
+            .overlay { if chosen { RoundedRectangle(cornerRadius: Style.radius + 1).strokeBorder(Color.activeFill, lineWidth: 1.5) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(BareButtonStyle())
+        .accessibilityLabel(option.title).accessibilityHint(help)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .help(help)
+        .onHover { inside in
+            if inside { pointed = option; cursor = index }
+            else if pointed == option { pointed = nil }
+        }
+    }
+}
