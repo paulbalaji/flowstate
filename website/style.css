@@ -594,7 +594,8 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .release .topic > div { display: contents }
 .release .topic > div + div > :first-child { margin-top: var(--step) }
 .release .panel .bar { flex-wrap: wrap; gap: 0 1.25rem }
-.release .panel .bar + p { margin-top: 0 }
+/* In one column the credit stands between the two. */
+@media (min-width: 62.51rem) { .release .panel .bar + p { margin-top: 0 } }
 .release .app > p:not([class]) { margin-bottom: var(--step) }
 .release .facts ul { grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)) }
 /* The part of a window that a release changed. The whole window would be too small to read. --zoom enlarges it. It shows
