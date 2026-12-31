@@ -99,7 +99,7 @@ pub fn develop(raw: []u16, stride: usize, left: usize, rgb: []Camera, neutral: [
     const levels = try compact(raw, stride, left);
     const width = stride - left;
     const height = raw.len / stride;
-    _ = try interpolate(raw[0 .. width * height], width, height, rgb, neutral, levels, relative, null);
+    _ = try interpolate(std.heap.page_allocator, raw[0 .. width * height], width, height, rgb, neutral, levels, relative, null);
     return levels;
 }
 
@@ -128,10 +128,10 @@ pub fn compact(raw: []u16, stride: usize, left: usize) !Levels {
 
 /// The primary mosaic is already compacted and aligned to a common pedestal.
 /// A second reconstruction can reuse those samples without decoding again.
-pub fn interpolate(active: []u16, width: usize, height: usize, rgb: []Camera, neutral: [3]f64, levels: Levels, relative: bool, found: ?*Grid) !Mosaic {
+pub fn interpolate(allocator: std.mem.Allocator, active: []u16, width: usize, height: usize, rgb: []Camera, neutral: [3]f64, levels: Levels, relative: bool, found: ?*Grid) !Mosaic {
     const black = levels.black;
     const common = try noise.commonBlack(black);
-    const mosaic = Mosaic.init(active, width, height, common, levels.white, neutral, found);
+    const mosaic = try Mosaic.init(allocator, active, width, height, common, levels.white, neutral, found);
     try bayer.canon5d4(mosaic, rgb, relative);
     bayer.restore(mosaic, rgb, .{ black[0], black[1], black[3], black[2] }, null);
     return mosaic;

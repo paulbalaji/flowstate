@@ -1,5 +1,6 @@
 //! A decoded Bayer mosaic. Reconstruction accepts nothing else, so a new
 //! step before it reaches every camera.
+const std = @import("std");
 const Scale = @import("sample.zig").Scale;
 const Grid = @import("raw_shadows.zig").Grid;
 
@@ -15,11 +16,15 @@ pub const Mosaic = struct {
     /// The codes of these samples and of the frame made from them.
     scale: Scale = .{},
 
-    /// What every decoder calls on the way to its frame. `found` tells the
-    /// rest of the app about the samples. Reference renders pass none.
-    pub fn init(samples: []u16, width: usize, height: usize, black: u16, white: u16, neutral: [3]f64, found: ?*Grid) Mosaic {
-        const mosaic = of(samples, width, height, black, white, neutral);
-        if (found) |grid| grid.scale = mosaic.scale;
+    /// What every decoder calls on the way to its frame. Rebuilds clipped
+    /// colours in place and tells the rest of the app through `found`.
+    /// Reference renders pass none, and so do photos without As Shot. A
+    /// core levelled for a guessed white would take on a tint.
+    pub fn init(allocator: std.mem.Allocator, samples: []u16, width: usize, height: usize, black: u16, white: u16, neutral: [3]f64, found: ?*Grid) !Mosaic {
+        var mosaic = of(samples, width, height, black, white, neutral);
+        const grid = found orelse return mosaic;
+        mosaic.scale = try @import("raw_rebuild.zig").rebuild(allocator, mosaic, samples);
+        grid.scale = mosaic.scale;
         return mosaic;
     }
 

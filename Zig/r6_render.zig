@@ -70,7 +70,7 @@ fn reconstruct(allocator: std.mem.Allocator, raw: []u16, cal: *mosaic.Calibratio
     const rgb = try allocator.alloc(Pixel, active.len);
     errdefer allocator.free(rgb);
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
-    const sensor = Mosaic.init(active, w, h, levels.black, levels.white, cal.neutral, shadows);
+    const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, cal.neutral, shadows);
     try @import("bayer.zig").r6(sensor, rgb);
     const noise = @import("raw_noise.zig");
     if (cal.noise == null and levels.iso >= noise.minimum_measured_iso) cal.noise = noise.measure(sensor, rgb);
@@ -154,7 +154,7 @@ fn prepareGeneral(allocator: std.mem.Allocator, file: *Source, area: @import("r6
     if (shadows) |grid| try grid.capture(allocator, active, w, w, h, levels.black, levels.white, false);
     const rgb = if (g.corrected) try allocator.alloc(Pixel, active.len) else pixels;
     defer if (g.corrected) allocator.free(rgb);
-    const sensor = Mosaic.init(active, w, h, levels.black, levels.white, file.cal.neutral, shadows);
+    const sensor = try Mosaic.init(allocator, active, w, h, levels.black, levels.white, file.cal.neutral, if (file.cal.estimated_white) null else shadows);
     try @import("bayer.zig").rggb(sensor, rgb);
     const noise = @import("raw_noise.zig");
     if (levels.iso >= noise.minimum_measured_iso) file.cal.noise = noise.measure(sensor, rgb);
@@ -228,6 +228,54 @@ test "a CR3 that stops below the last code is white there and keeps its brightne
     try std.testing.expectEqual(@as([3]u16, @splat(65535)), pixels[10 * 64 + 10]);
     const plain = @as(f64, 5000 - 2048) / (16383 - 2048);
     try std.testing.expectApproxEqAbs(plain, @as(f64, @floatFromInt(pixels[50 * 64 + 10][1])) / 65535 * @exp2(source.cal.clip_ev), 1e-4);
+}
+
+test "paper with only green blown stays neutral when it is darkened" {
+    // A photo at a scaled ISO. Its blown green stops at 13416, not at 16383.
+    var source = Source{
+        .cal = .{ .levels = .{ .iso = 640, .black = 2048, .white = 16383 }, .neutral = .{ 0.5, 1, 0.75 }, .diagonal = @splat(1), .baseline = 0, .signature = "" },
+        .geometry = geometry.uncorrected,
+        .planes = null,
+    };
+    const side = 96;
+    const allocator = std.testing.allocator;
+    var raw: [side * side]u16 = undefined;
+    for (&raw, 0..) |*v, i| {
+        const x = i % side;
+        const y = i / side;
+        // From half to 1.3 times what green can hold. Blue still holds.
+        const light = 11368 * (0.5 + 0.8 * @as(f64, @floatFromInt(x)) / side) * source.cal.neutral[x % 2 + y % 2];
+        v.* = @intFromFloat(@round(2048 + @min(11368, light)));
+    }
+    const pixels = try allocator.alloc(Pixel, raw.len);
+    defer allocator.free(pixels);
+    const area: @import("r6_container.zig").Layout = .{ .masked = 0, .sensor_width = side, .sensor_height = side, .left = 0, .top = 0, .width = side, .height = side };
+    var grid = @import("raw_shadows.zig").Grid{};
+    defer allocator.free(grid.cells);
+    try prepareGeneral(allocator, &source, area, &raw, pixels, &grid);
+    try std.testing.expectEqual(4, grid.scale.headroom());
+    const app = @import("raw_develop.zig");
+    const frame = app.Prepared{
+        .model = .{ .cr3 = .{ .headroom_ev = 0 } },
+        .camera_profile = @import("camera_profiles.zig").cr3,
+        .colour = .{ .storage = pixels, .scale = grid.scale },
+        .clip_ev = source.cal.clip_ev,
+        .input = .{ .built_in = true },
+        .width = side,
+        .height = side,
+        .neutral = source.cal.neutral,
+        .baseline = 0,
+        .iso = 640,
+    };
+    const picture = try allocator.alloc([3]f32, raw.len);
+    defer allocator.free(picture);
+    try std.testing.expectEqual(0, app.sg_raw_profile_linear(&frame, 1, picture.ptr, 3 * raw.len, &.{ .exposure_ev = -1 }));
+    for (picture, 0..) |p, i| {
+        const x = i % side;
+        if (x < 4 or x >= side - 4) continue;
+        const high = @max(p[0], p[1], p[2]);
+        try std.testing.expect(high - @min(p[0], p[1], p[2]) < 0.02 * high);
+    }
 }
 
 /// Fill in the noise model of a file that has none.

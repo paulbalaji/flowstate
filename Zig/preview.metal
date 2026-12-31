@@ -451,7 +451,8 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
     }
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
     float level = mix(middle, high(src), t.dngWeight);
-    if (level > 15.f / 16) {
+    // Rebuilt highlights have the colour that clipping took.
+    if (level > 15.f / 16 && t.knee == 65535) {
         float weight = saturate(16 * level - 15) * saturate(2 * low(src / float3(t.neutral)) - 1);
         scene += weight * (grey(scene) - scene);
     }

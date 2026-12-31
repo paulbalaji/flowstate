@@ -1138,7 +1138,7 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64, found: ?*Grid
         }
         try mosaicCorrections(raw, 51009, g, red, active);
         reflect(u16, active, g.w, red);
-        try @import("bayer.zig").rggb(.init(active, g.w, g.h, 0, 65535, neutral, found), camera);
+        try @import("bayer.zig").rggb(try .init(allocator, active, g.w, g.h, 0, 65535, neutral, found), camera);
     }
     reflect(Camera, camera, g.w, red);
     return crop(raw, g, camera, if (found) |grid| grid.scale else .{});

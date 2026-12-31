@@ -83,7 +83,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         const primary_mosaic = if (mode == .mono_detail)
             Mosaic.of(samples, cr2.active_width, cr2.active_height, pedestal, levels.white, input.neutral)
         else
-            try frame.interpolate(samples, cr2.active_width, cr2.active_height, active, input.neutral, levels, false, guide);
+            try frame.interpolate(allocator, samples, cr2.active_width, cr2.active_height, active, input.neutral, levels, false, guide);
         if (input.iso >= raw_noise.minimum_measured_iso) noise = raw_noise.measure(primary_mosaic, active);
         if (mode == .color_detail and !high_pedestal) return error.ExpectedHighPedestal;
         if (shadows) |pair| {
@@ -92,7 +92,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
             crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
             pair.weight = shadow.strength(bare(upright), cr2.width, input.neutral);
             if (pair.weight > 0) {
-                _ = try frame.interpolate(samples, cr2.active_width, cr2.active_height, active, input.neutral, levels, true, null);
+                _ = try frame.interpolate(allocator, samples, cr2.active_width, cr2.active_height, active, input.neutral, levels, true, null);
                 // Compact the upright crop forward. Each source lies after its
                 // destination, so the active buffer can hold the second frame.
                 for (0..cr2.height) |y| {
@@ -203,7 +203,7 @@ pub fn general(allocator: std.mem.Allocator, input: cr2.General, neutral: [3]f64
     };
     const rgb = if (pixels.len == active.len) pixels else try allocator.alloc(Camera, active.len);
     defer if (rgb.ptr != pixels.ptr) allocator.free(rgb);
-    const sensor = Mosaic.init(active, w, h, black, white, neutral, found);
+    const sensor = try Mosaic.init(allocator, active, w, h, black, white, neutral, if (input.neutral == null) null else found);
     try @import("bayer.zig").rggb(sensor, rgb);
     if (rgb.ptr != pixels.ptr) {
         for (0..input.h) |y| @memcpy(pixels[y * input.w ..][0..input.w], rgb[(dy + y) * w + dx ..][0..input.w]);

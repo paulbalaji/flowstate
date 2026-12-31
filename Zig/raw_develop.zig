@@ -597,7 +597,9 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
     frame.chroma_calibration = null;
     var grid = signed.Grid{};
     defer allocator.free(grid.cells);
-    const use_grid = input.built_in and !input.imported and !input.lens and !input.srgb;
+    // Reference reconstructions read the mosaic their own way. They get
+    // neither shadow corrections nor rebuilt highlights.
+    const use_grid = input.built_in and !(input.imported or input.lens or input.srgb or input.detail or input.signed_noise);
     var status = decode(bytes.?[0..len], frame, input, if (use_grid) &grid else null);
     // Only diagnose a refused layout. Successful DNG decodes have
     // already validated their strips or tiles before reading pixels.

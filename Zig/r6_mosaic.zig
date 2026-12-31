@@ -249,7 +249,7 @@ pub const Five = struct {
         defer allocator.free(rgb);
         const bayer = @import("bayer.zig");
         if (shadows) |grid| try grid.capture(allocator, raw[cr2.crop_y * cr2.active_width + cr2.crop_x ..], cr2.active_width, cr2.width, cr2.height, self.black, self.white, self.rotation.sideways());
-        const mosaic = @import("mosaic.zig").Mosaic.init(raw[0..rgb.len], cr2.active_width, cr2.active_height, self.black, self.white, self.neutral, shadows);
+        const mosaic = try @import("mosaic.zig").Mosaic.init(allocator, raw[0..rgb.len], cr2.active_width, cr2.active_height, self.black, self.white, self.neutral, shadows);
         try bayer.rggb(mosaic, rgb);
         bayer.restore(mosaic, rgb, @splat(self.black), null);
         if (self.noise == null and self.iso >= raw_noise.minimum_measured_iso) self.noise = raw_noise.measure(mosaic, rgb);
