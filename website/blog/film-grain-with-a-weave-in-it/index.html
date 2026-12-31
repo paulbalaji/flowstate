@@ -62,7 +62,7 @@
       </div>
       <!-- story -->
 <p>At 100% on <a href="https://commons.wikimedia.org/wiki/File:Nighttime_Traffic_(Unsplash).jpg">Nighttime Traffic</a> (CC0) our Standard grain looked like cloth. We could change the weights as much as we liked and still never get a negative diagonal correlation in the model.</p>
-<p>We applied the same filter across and down each grid of white noise. For each grid that makes the correlation three steps across and three down the square of the correlation three steps across. A square can’t be negative.</p>
+<p>We applied the same filter across and down each grid of white noise. For each grid, the correlation three steps across and three down is then the square of the correlation three steps across. A square can’t be negative.</p>
 <p>We use two independent grids, one fine and one coarse. Each pixel averages the cells it covers so a reduced preview shows the same grain as a reduced export. Averaging alone leaves blotches in small exports. We tried subtracting a little of each cell’s surroundings and ended up adding the corners.</p>
 <h2 id="how-did-the-corners-end-up-positive">How did the corners end up positive?</h2>
 <p>To get the weight of one random number along one axis, we take the difference between the values of <code>integral</code> at the edges of the pixel and divide by its width. <code>x</code> is the position in cells.</p>
@@ -84,7 +84,10 @@
 <h2 id="why-the-weave-survived-tuning">Why the weave survived tuning</h2>
 <p>Three steps apart on a flat patch we got −0.229 along a row and +0.055 along a diagonal. A diagonal step moves one pixel across and one down. The autocorrelation measures how alike two pixels are at an offset d. For white noise we can calculate it from the kernel k alone.</p>
 <p class="formula">r(d) = Σ k(p) · k(p + d) ÷ Σ k(p)²</p>
-<p>If k(x, y) = a(x) · a(y), the sums split, and r(dx, dy) = c(dx) · c(dy), where c is the same formula for a alone. Three pixels along a row is c(3) · c(0) = c(3). Three along a diagonal is c(3)². With two independent fields the result is a weighted mean of two such products, and still not negative on the diagonal.</p>
+<p>Our kernel is one filter across times the same filter down, and then the sums split:</p>
+<p class="formula">k(x, y) = a(x) · a(y)</p>
+<p class="formula">r(dx, dy) = c(dx) · c(dy)</p>
+<p>Here c is the same formula for a alone. Three pixels along a row is c(3) · c(0) = c(3). Three along a diagonal is c(3)². With two independent fields the result is a weighted mean of two such products, and still not negative on the diagonal.</p>
 <p>Grain without a direction needs r to depend on the distance and nothing else. If a single product did that, c(d) along a row would have to equal c(d/√2)² along the diagonal at the same distance. A square can’t be negative. So if we want a negative lobe in that model, we’re stuck with a difference between directions.</p>
 <figure class="diagram">
   <svg data-card viewBox="0 0 340 250" role="img" aria-label="Correlation at one to eight steps apart. Along a row before the fix: +0.464, −0.180, −0.229, −0.052, +0.002, +0.011, +0.004, +0.001. Along a diagonal before: +0.236, +0.099, +0.055, +0.010, −0.001, −0.001, −0.003, −0.001. Along a row after: +0.484, +0.011, −0.020, +0.002, +0.002, −0.002, −0.001, +0.004.">

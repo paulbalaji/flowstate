@@ -84,7 +84,7 @@
     <id>https://flowstate.rocks/blog/it-was-the-lens/</id>
     <published>2026-12-31T06:52:00Z</published>
     <updated>2026-12-31T14:13:00Z</updated>
-    <summary>After five attempts at X-Trans reconstruction we measured the blue shift before it ran.</summary>
+    <summary>After five attempts at X-Trans reconstruction we measured the blue shift before the reconstruction ran.</summary>
   </entry>
   <entry>
     <title>A damaged photo that opens is worse than one that doesn’t</title>
@@ -156,7 +156,7 @@
     <id>https://flowstate.rocks/blog/a-small-mask-in-the-way/</id>
     <published>2026-12-30T16:34:00Z</published>
     <updated>2026-12-31T13:35:00Z</updated>
-    <summary>A photo too big for the memory limit may run alone. A cached 24 MB plane meant it was never alone.</summary>
+    <summary>A photo too big for the memory limit may run alone. A cached 24 MB mask meant it was never alone.</summary>
   </entry>
   <entry>
     <title>0.11.2 Release Notes</title>
@@ -428,7 +428,7 @@
     <id>https://flowstate.rocks/blog/128-checks-passed-then-we-clicked/</id>
     <published>2026-12-28T08:16:00Z</published>
     <updated>2026-12-31T13:35:00Z</updated>
-    <summary>Our checks read what was rendered. A covered window never presents it, and the photo went blank.</summary>
+    <summary>Our checks read the frame we rendered. A covered test window never put it on screen, and the photo went blank.</summary>
   </entry>
   <entry>
     <title>0.7.0 Release Notes</title>
@@ -572,7 +572,7 @@
     <id>https://flowstate.rocks/blog/80000-random-edits/</id>
     <published>2026-12-27T09:20:00Z</published>
     <updated>2026-12-31T14:13:00Z</updated>
-    <summary>2,000 random runs against the catalogue. Five failed at first, none was the app. A review found the bug.</summary>
+    <summary>2,000 random runs against a project. Five failed at first, none was the app. A review found the bug.</summary>
   </entry>
   <entry>
     <title>Your memory card can’t tell the time</title>

@@ -65,7 +65,7 @@
 
 <h2 id="how-much-of-a-second-do-we-get">How much of a second do we get?</h2>
 <p><a href="https://www.cipa.jp/std/documents/e/CIPA_DC-X008-Translation-2016-E.pdf#page=55">Exif</a> stores the whole seconds in <code>DateTimeOriginal</code> (tag <code>0x9003</code>). The 19 characters, for example <code>2026:01:01 12:00:00</code>, leave no room for a fraction or time zone. A separate tag, <code>SubSecTimeOriginal</code> (<code>0x9291</code>), holds the digits after the decimal point. A value of <code>14</code> means 0.14 s.</p>
-<p>The Canon and Nikon files in our sample had two digits of precision, or 10 ms. The one iPhone file had three. The parser gives each digit its place value, so <code>5</code>, <code>50</code> and <code>500</code> all mean half a second. After the sixth digit <code>place</code> is zero. We still check the remaining characters but they add nothing to the time.</p>
+<p>The Canon and Nikon files in our sample had two digits of precision, or 10 ms. The one iPhone file had three. The parser gives each digit its place value, so <code>5</code>, <code>50</code> and <code>500</code> all mean half a second. From the seventh digit on, <code>place</code> is zero. We still check those characters but they add nothing to the time.</p>
 <figure class="code" data-file="Zig/bursts.zig" data-lines="36-46" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Zig/bursts.zig#L36-L46">Zig/bursts.zig</a> <span>Lines 36 to 46</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">fn</span> <span class="f">timestamp</span>(date: []<span class="k">const</span> <span class="t">u8</span>, fraction: []<span class="k">const</span> <span class="t">u8</span>) <span class="t">i64</span> {
@@ -126,10 +126,10 @@
 <label for="gap-in">Longest gap inside a burst: <output id="gap-out" for="gap-in">350 ms</output></label>
 <input id="gap-in" type="range" min="0" max="1000" step="10" value="350" hidden>
 <table>
-<thead><tr><td></td><th>Stacks</th><th>Frames in them</th></tr></thead>
+<thead><tr><td></td><th>Stacks</th><th>Frames</th></tr></thead>
 <tbody>
 <tr><th>Diving, 750 frames</th><td id="gap-ds">63</td><td id="gap-df">347</td></tr>
-<tr><th>Racing, 385 usable frames</th><td id="gap-rs">2</td><td id="gap-rf">7</td></tr>
+<tr><th>Racing, 385 usable</th><td id="gap-rs">2</td><td id="gap-rf">7</td></tr>
 </tbody>
 </table>
 <p class="gap-note" id="gap-note" role="status">At 350 ms no racing stack mixes racers by title.</p>

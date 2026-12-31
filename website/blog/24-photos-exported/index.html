@@ -89,13 +89,13 @@
 </span><span class="l" style="--in:4">    exportDraft = <span class="k">nil</span></span></code></pre>
 <figcaption>Export Again in the same build.</figcaption>
   </figure>
-  <p>Export Again, ⌥⇧⌘E, sends your selection to the last folder with the last settings, without opening the page. We’d added a check for a result you hadn’t dealt with yet. If the last export had failed, we wanted you to see that before starting another.</p>
+  <p>Export Again, <kbd>⌥⇧⌘E</kbd>, sends your selection to the last folder with the last settings, without opening the page. We’d added a check for a result you hadn’t dealt with yet. If the last export had failed, we wanted you to see that before starting another.</p>
   <p>The check just asked whether a result existed. A successful export you’d left with Escape qualified too. Here’s how we got there.</p>
   <ol>
     <li>Export 24 photos and open Export while it runs. It ends with “Exported, 24 photos exported”.</li>
     <li>Leave with Escape or by clicking Library. Not with Done.</li>
     <li>Change Exposure on all 24.</li>
-    <li>Press ⌥⇧⌘E.</li>
+    <li>Press <kbd>⌥⇧⌘E</kbd>.</li>
   </ol>
   <p>“Exported, 24 photos exported” looked like the answer to step 4. We’d written it at step 1.</p>
   <figure class="diagram">
@@ -244,7 +244,7 @@
 </span><span class="l" style="--in:4"><mark>    <span class="k">guard</span> <span class="k">try</span> <span class="t">Data</span>(contentsOf: <b class="w">folder.appending(path: all[<span class="n">0</span>]))</b> <b>!=</b> <span class="t">Data</span>(contentsOf: <b class="w">folder.appending(path: written[<span class="n">0</span>]))</b> <span class="k">else</span> {</mark>
 </span><span class="l" style="--in:8">        <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Export Again wrote the old edit"</span>)
 </span><span class="l" style="--in:4">    }</span></code></pre>
-<figcaption>The check that came with the fix. <code>again()</code> sends ⌥⇧⌘E through the app’s real menu.</figcaption>
+<figcaption>The check that came with the fix. <code>again()</code> sends <kbd>⌥⇧⌘E</kbd> through the app’s real menu.</figcaption>
   </figure>
   <p>The check exports three photos, leaves the page, changes the photos and presses Export Again. Listing the folder should give us the first three names plus three numbered ones. That still leaves a way to pass with the wrong edits. So we also check the bytes of <code>0.jpg</code> and <code>0-2.jpg</code> differ. The test covers all six ways of leaving the page.</p>
   <p>We didn’t test real cards, real drives or a drive that stops answering.</p>

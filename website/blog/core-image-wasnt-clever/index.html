@@ -60,7 +60,7 @@
         <p class="line">We matched Core Image on one conversion and still lost time drawing the photo.</p>
       </div>
       <!-- story -->
-<p>We’d given up twice on replacing Core Image for the last colour conversion before we draw a photo. On a 60 megapixel texture two calls to <code>pow</code> accounted for 10.6 ms of the 12.2 ms gap.</p>
+<p>We’d given up twice on replacing Core Image for the last colour conversion before we draw a photo. On a 60 megapixel texture two calls to <code>pow</code> accounted for 10.6 ms of the 12.2&nbsp;ms gap.</p>
 <p>We got our conversion down to 1.41 ms of graphics time against 1.70 for Core Image. We kept Core Image in Develop. The change went into JPEG export.</p>
 <h2 id="why-did-we-try-a-third-time">Why did we try a third time?</h2>
 <p>We edit in 16-bit ProPhoto RGB and need 8-bit sRGB for the screen. To get there we undo a power curve to get linear light, apply a 3 × 3 matrix and put the result through the sRGB curve.</p>
@@ -171,7 +171,7 @@
       return 255 * (g > 0.0031308 ? 1.055 * Math.pow(g, 1 / 2.4) - 0.055 : 12.92 * g)
     }
     const say = {
-      1: 'Three lines, and you see one. Both versions follow double precision to within 0.000054 of a step.',
+      1: 'Three lines, and you see one. The worst error of either version is 0.000053 of a step.',
       1000: 'Still one line. A thousand times larger, the worst error is about a twentieth of a step.',
       1000000: 'A million times larger the errors show, up to 53 steps high on this chart. The fast curves are further off in the darker half. Towards white the two agree.'
     }

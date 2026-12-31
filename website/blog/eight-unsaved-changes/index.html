@@ -62,7 +62,7 @@
       <!-- story -->
   <p>We limited the queue to eight unsaved changes and lost 500 ratings with one keypress. In our second attempt at background saves we held up a commit, rated the whole selection and killed the app. At 204 ms, just before the kill, the notice hadn’t appeared yet.</p>
   <p>A change carries a submission time, a name and a closure, <code>write: @Sendable (Project) throws -&gt; Void</code>. Nothing in that type limits the number of rows we can write.</p>
-  <p>In an earlier synchronous build, rating 500 photos at once took a median of 3.56 ms because we waited for SQLite to save before returning. With the first limit on the background queue we returned in 0.20 ms. Those are medians of 42 and 28 changes respectively on a quiet Mac with a generated project of 320 by 200 pixel JPEGs. The timing notes don’t give the Mac model or macOS version. If the drive stalls you can keep working, but you can now see edits that aren’t on disk.</p>
+  <p>In an earlier synchronous build, rating 500 photos at once took a median of 3.56 ms because we waited for SQLite to save before returning. With the first limit on the background queue we returned in 0.20 ms. Both are medians, of 42 changes the first way and 28 the second, on a quiet Mac. The project was generated, with JPEGs of 320 by 200 pixels. The timing notes don’t give the Mac model or macOS version. If the drive stalls you can keep working, but you can now see edits that aren’t on disk.</p>
 
   <h2 id="what-if-the-drive-never-answers">What if the drive never answers?</h2>
   <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-31" data-commit="783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275">
@@ -99,12 +99,12 @@
     <table>
       <thead><tr><td></td><th>Changes waiting</th><th>Ratings lost</th><th>Notice shown</th></tr></thead>
       <tbody>
-        <tr><th>7 rating keys, 1 photo each</th><td>7</td><td>7</td><td>no</td></tr>
-        <tr><th>50 rating keys, 1 photo each</th><td>8</td><td>8</td><td>yes</td></tr>
+        <tr><th>7 keys, 1 photo each</th><td>7</td><td>7</td><td>no</td></tr>
+        <tr><th>50 keys, 1 photo each</th><td>8</td><td>8</td><td>yes</td></tr>
         <tr><th>1 key, 500 photos</th><td>1</td><td>500</td><td>no</td></tr>
       </tbody>
     </table>
-    <figcaption>The first limit with the commit held. We checked the notice within a third of a second, then killed the app. 1,000 generated photos, events sent to the real window. On restart none of the ratings were in the project.</figcaption>
+    <figcaption>Rating keys pressed, with the first limit and the commit held. We checked the notice within a third of a second, then killed the app. 1,000 generated photos, events sent to the real window. On restart none of the ratings were in the project.</figcaption>
   </figure>
 
   <h2 id="should-we-count-each-photo-separately">Should we count each photo separately?</h2>
@@ -252,7 +252,7 @@
   </figure>
 
   <h2 id="how-much-can-we-still-lose">How much can we still lose?</h2>
-  <p>Quit, closing the window and switching projects all waited when we held a save for 0.8 s. If the save fails, Quit asks before giving up. A crash, a force quit or a power cut can skip that wait.</p>
+  <p>Quit, closing the window and switching projects all waited when we held a save for 0.8&nbsp;s. If the save fails, Quit asks before giving up. A crash, a force quit or a power cut can skip that wait.</p>
   <p>You can lose everything accepted since the last commit. That’s up to eight changes plus the release of a held control, each of any size. Below eight changes there’s no saving notice for the first half second. Even on a healthy drive, killing the build with the first limit just after it accepted its 50th rating left 49 in the project. SQLite’s <code>integrity_check</code> passed after that kill and the stalled one.</p>
   <p>Waiting the extra 3.4 ms for a rating across 500 photos used to mean we only accepted edits we’d saved. To keep the window responsive we gave that up. We limit how long you can keep editing and how many changes can wait. There’s still no limit in photos. We simulated every stall. We haven’t pulled a drive mid-commit or tested logging out beyond reading the code.</p>
       <!-- /story -->
