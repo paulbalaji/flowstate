@@ -32,7 +32,7 @@ const HINTS = [
   'Raise From to leave out the dark rock. The sunlit rock is nearly as bright as the sky, so some of it still gets darker.',
   'Click or drag on the photo to add a colour. Click a sample to remove it.',
 ]
-const REST = 'At Exposure 0 the photo stays as it is. Lower Exposure, or tick Show overlay to see the mask.'
+const REST = 'At Exposure 0 the photo stays as it is. Lower Exposure to darken it.'
 
 async function start(demo) {
   const [reply, photo] = await Promise.all([fetch('/demo/limit-to.wasm'), load('/photos/limit-demo-original.jpg')])
