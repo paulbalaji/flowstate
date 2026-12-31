@@ -3496,7 +3496,8 @@ private struct LateField: View {
     let lib = stage.lib
     defer { stage.close() }
     lib.ingest([card.appending(path: "DCIM/1.jpg")], destination: start, photographer: "")
-    try waitFor("The first copy did not finish") { lib.job == nil }
+    // The next listing uses the completed audit to recognise the first copy.
+    try waitFor("The first copy did not finish") { lib.job == nil && !lib.checkingOriginals }
 
     // Correcting the name keeps the folder and the subfolder choice.
     try stage.open(card, "Import 2 photos")
