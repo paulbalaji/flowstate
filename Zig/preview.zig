@@ -190,20 +190,33 @@ const Plan = struct {
 
     // Keep the pyramid packed into one temporary allocation. Offset zero
     // belongs to the first half-resolution plane.
-    fn scene(self: *Plan, w: usize, h: usize, camera: bool, compact: bool) void {
+    fn scene(self: *Plan, w: usize, h: usize, meter: ?tone.Meter, compact: bool) void {
         const step = if (compact) 1 else sceneStep(w, h);
         const rows = sceneCount(h, step);
         const samples = [4]u32{ @intCast(w), @intCast(h), @intCast(step), @intCast(rows) };
         const slot: u32 = if (self.banded) 16 else 8;
         self.sizes[slot] = (rows + 1) * 16;
         self.add("sceneRows", 0, rows, 1, .{ if (compact) 7 else self.light(), slot, 0, 0 }, samples);
-        self.add("sceneKey", @intFromBool(camera), 1, 1, .{ slot, 0, 0, 0 }, samples);
+        const Reading = extern struct { rows: u32, reach: f32 };
+        self.add("sceneKey", @intFromBool(meter != null), 1, 1, .{ slot, 0, 0, 0 }, Reading{
+            .rows = @intCast(rows),
+            .reach = if (meter) |m| local_tone.shadowReach(m) else 0,
+        });
     }
 
     fn local(self: *Plan, w: usize, h: usize, s: d.Settings, meter: ?tone.Meter, strip: ?Strip) !void {
         const gain = try local_tone.strengths(s, meter);
         const Level = extern struct { width: u32, height: u32, offset: u32 };
-        const Pair = extern struct { fine: Level, coarse: Level, highlights: f32, shadows: f32, x: u32 = 0, y: u32 = 0, mean: f32 = 0, shadow: f32 = 0, floor: f32 = 0, factors: local_tone.Factors = .{} };
+        const Pair = extern struct {
+            fine: Level,
+            coarse: Level,
+            highlights: f32,
+            shadows: f32,
+            x: u32 = 0,
+            y: u32 = 0,
+            key: local_tone.Scene = std.mem.zeroes(local_tone.Scene),
+            factors: local_tone.Factors = .{},
+        };
         var levels: [24]Level = undefined;
         levels[0] = .{ .width = @intCast(w), .height = @intCast(h), .offset = 0 };
         if (self.section) |tile| {
@@ -216,9 +229,7 @@ const Plan = struct {
                 .factors = local_tone.factors(meter),
                 .x = @intCast(tile.source.x),
                 .y = @intCast(tile.source.y),
-                .mean = g.scene.mean,
-                .shadow = g.scene.shadow,
-                .floor = g.scene.floor,
+                .key = g.scene,
             });
             self.bind(g.tone.values);
             return;
@@ -1164,6 +1175,7 @@ pub const Preview = struct {
         }
         const local = Stages.init(s, &plan.masks, false, 0).has(.tone);
         if (local or s.glow.on()) {
+            const meter = if (self.frame) |frame| frame.meter else null;
             // Camera, RGB lighting and profiles, masks, Calibration, Contrast and endpoints.
             const early = 2 | 4 | 8 | 16 | in_place | packed_sensor | (1 << 26) | (1 << 17) | (3 << 29);
             if (!plan.native) plan.sizes[3] = self.width * self.height * 12;
@@ -1179,13 +1191,13 @@ pub const Preview = struct {
                 const compact = flags & in_place != 0;
                 if (compact) plan.sizes[7] = cols * rows * 12;
                 plan.add("colour", (flags & early & ~masked) | (1 << 19), cols, rows, .{ src, if (compact) 7 else plan.light(), 0, 0 }, data);
-                plan.scene(if (compact) cols else self.width, if (compact) rows else self.height, self.frame != null, compact);
+                plan.scene(if (compact) cols else self.width, if (compact) rows else self.height, meter, compact);
             }
             plan.add("colour", flags & early, self.width, self.height, .{ src, plan.light(), 0, 0 }, data);
             plan.limit();
-            if (local and !plan.banded and masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, self.frame != null, false);
+            if (local and !plan.banded and masked == 0 and !cached and plan.dirty == null) plan.scene(self.width, self.height, meter, false);
             if (local and !plan.banded) {
-                try plan.local(self.width, self.height, s, if (self.frame) |frame| frame.meter else null, null);
+                try plan.local(self.width, self.height, s, meter, null);
                 plan.limit();
             }
             if (s.glow.on() and !plan.banded) {
@@ -1792,7 +1804,7 @@ const Bands = struct {
                 plan.passes[0] = sample;
                 plan.count = 1;
                 plan.sizes[7] = cols * rows * 12;
-                plan.scene(cols, rows, true, true);
+                plan.scene(cols, rows, b.picture.frame.?.meter, true);
             }
             if (row.measure and (key == .chroma or key == .luminance) and !spatial) {
                 plan.passes[0] = b.profile;

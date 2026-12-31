@@ -839,9 +839,13 @@ kernel void sceneRows(device const RGB *src [[buffer(0)]], device float4 *rows [
     }
     rows[i + 1] = total;
 }
-kernel void sceneKey(device float4 *rows [[buffer(0)]], constant uint4 &p [[buffer(5)]]) {
+struct Reading {
+    uint rows;
+    float reach;
+};
+kernel void sceneKey(device float4 *rows [[buffer(0)]], constant Reading &p [[buffer(5)]]) {
     float4 total = 0, correction = 0;
-    for (uint i = 1; i <= p.w; ++i) {
+    for (uint i = 1; i <= p.rows; ++i) {
         float4 add = rows[i] - correction;
         float4 next = total + add;
         correction = (next - total) - add;
@@ -853,6 +857,10 @@ kernel void sceneKey(device float4 *rows [[buffer(0)]], constant uint4 &p [[buff
                        : clamp(mean + .7f * bright - 4 * dark * dark, .18f, .58f);
     float k = s / .42f;
     rows[0] = float4(h, s, features ? .035f + .02f * k * k : .04f * k * k, 0);
+    // Reuse a finished row for positive Shadows, including inside masks.
+    float lift = max(s, min(sqrt(.18f), s + p.reach));
+    float t = lift / .42f;
+    rows[1] = features ? float4(h, lift, .035f + .02f * t * t, 0) : rows[0];
 }
 struct Level {
     uint width, height, offset;
@@ -861,7 +869,7 @@ struct Pair {
     Level fine, coarse;
     float highlights, shadows;
     uint x, y;
-    float mean, shadow, floor;
+    float mean, shadow, floor, lift, liftFloor;
     float highlightGain, shadowGain, easing;
 };
 float binomial(device const float *src, uint x, uint last) {
@@ -917,9 +925,6 @@ kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[bu
     }
     float weight = min(.85f, min(2 * y, max(0.f, 3 - 4 * y)));
     float guide = y + weight * (remap - y);
-    float3 key;
-    if (features == 2) key = float3(p.mean, p.shadow, p.floor);
-    else key = scene[0].xyz;
     float highlights = p.highlights, shadows = p.shadows;
     if (varies(masks, Highlights) || varies(masks, Shadows)) {
         Changes edits = localChanges(masks, pos - uint2(p.x, p.y), 1u << Highlights | 1u << Shadows);
@@ -930,6 +935,10 @@ kernel void expandGuide(device RGB *src [[buffer(0)]], device float *levels [[bu
         highlights = p.highlightGain * h * (h > 0 ? .0105f : .0095f);
         shadows = p.shadowGain * (s - p.easing * extra * extra / (50 + extra)) * (s > 0 ? .0106f : .0093f);
     }
+    bool raising = shadows > 0;
+    float3 key;
+    if (features == 2) key = float3(p.mean, raising ? p.lift : p.shadow, raising ? p.liftFloor : p.floor);
+    else key = scene[raising ? 1 : 0].xyz;
     float highlight = highlights * (.012f + .077f * y + 1.14f * max(0.f, guide - key.x - .06f));
     float shadow = shadows * (key.z + 1.08f * max(0.f, key.y - guide));
     // Keep the same local contrast correction as develop_local.zig.
