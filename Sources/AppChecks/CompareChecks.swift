@@ -470,6 +470,14 @@ extension Stage {
             throw Failure("\(name) is in no closed stack: \(String(describing: lib.stack(try id(name)))), presenting \(lib.presenting), develop \(lib.develop), job \(lib.job != nil)")
         }
     }
+    func unstack(_ name: String) throws {
+        _ = try lib.project.afterSaves()
+        try close(name)
+        let top = try id(name)
+        lib.select([top])
+        try stage.key(5, "G", [.command, .shift])
+        guard lib.stack(top) == nil else { throw Failure("Unstack \(name): \(lib.error ?? stage.state)") }
+    }
     /// Presses X. It must reach just these photos, and the grid must show each of them.
     func reaches(_ names: Set<String>, _ step: String) throws {
         let chosen = Set(lib.photos.filter { lib.selected.contains($0.id) }.map(\.name))
@@ -546,9 +554,7 @@ extension Stage {
         attempt { try reaches(["20-02.jpg"], "Remove Virtual Copy") }
 
         // D in Compare keeps its photo on screen. Undo then hides that photo in a stack again.
-        try close("20-01.jpg")
-        try lib.select([id("20-01.jpg")])
-        try stage.key(5, "G", [.command, .shift])
+        try unstack("20-01.jpg")
         lib.selected = try [id("20-02.jpg"), id("20-03.jpg")]
         lib.current = try id("20-02.jpg")
         try stage.key(8, "c")
@@ -560,11 +566,13 @@ extension Stage {
         lib.send(.grid)
 
         // Two bursts end up in one stack. Each shot keeps a number of its own.
-        for name in ["10-01.jpg", "20-01.jpg"] {
-            try close(name)
-            try lib.select([id(name)])
-            try stage.key(5, "G", [.command, .shift])
-        }
+        try unstack("10-01.jpg")
+        // A slow drive can fill the save queue between the two keys.
+        let gate = DispatchSemaphore(value: 0)
+        defer { gate.signal() }
+        try pauseEditing(lib.project, until: gate)
+        DispatchQueue.main.async { gate.signal() }
+        try unstack("20-01.jpg")
         lib.selected = try [id("10-01.jpg"), id("20-01.jpg")]
         try stage.key(5, "g", .command)
         lib.selectAll()

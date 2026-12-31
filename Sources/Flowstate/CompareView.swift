@@ -25,6 +25,9 @@ struct CompareView: View {
                         VStack(spacing: 0) {
                             let area = CGSize(width: max(0, width - 12), height: max(0, height - 36))
                             frame(photo, pane: pane, slot: slot)
+                                .task(id: slot == nil ? nil : photo.focusFrame) {
+                                    if slot != nil { await session.prepareArea(photo) }
+                                }
                                 .frame(width: area.width, height: area.height)
                                 .overlay {
                                     // The caption says it to VoiceOver.
@@ -77,7 +80,7 @@ struct CompareView: View {
                          toggleZoom: {
                              guard let slot, session.pane(slot).index == pane.index else { return }
                              session.focus(slot, in: lib)
-                             session.state.zoom.toggle()
+                             session.zoom(!session.state.zoom, in: lib)
                          })
     }
 
@@ -138,7 +141,7 @@ struct CompareView: View {
             .accessibilityLabel("Lock position")
             Button("Fit") { session.state.zoom = false }
                 .buttonStyle(ToolButtonStyle(active: !session.state.zoom, word: true))
-            Button("100%") { session.state.zoom = true }
+            Button("100%") { session.zoom(true, in: lib) }
                 .buttonStyle(ToolButtonStyle(active: session.state.zoom, word: true, width: 45))
                 .help("Actual pixels (Z or Space)")
         }

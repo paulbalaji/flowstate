@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- In Compare and Develop, the first zoom to **100%** can start at the focus area recorded in a Canon EOS CR2 or CR3. Click the photo to choose your own spot.
 - Import, edit and export Fujifilm X-Trans RAF photos.
 - Open more Nikon NEFs and Canon CR2s and CR3s, including some smaller mRAW and sRAW photos and EOS 90D C-RAWs.
 - Check **Profile** in Develop to see when flowstate estimated white balance or skipped a lens correction.
