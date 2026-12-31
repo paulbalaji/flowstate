@@ -3096,11 +3096,16 @@ final class Library {
     }
 
     private func startExport(_ batch: DeliveryBatch) {
-        if sheet == .export, viewedExport == nil { exportDraft = nil }
-        sheet = nil
+        let dismiss = sheet == .export
         // Export can have asked about existing files in the meantime.
         let batch = batch.updating { latest($0) }
         run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: batch.count)) { [self] in
+            // Start delivery in the same turn that restores the workspace.
+            // Otherwise its previews get the screen queue before the job starts.
+            if dismiss, sheet == .export {
+                if viewedExport == nil { exportDraft = nil }
+                sheet = nil
+            }
             try await deliver(batch)
         }
     }
