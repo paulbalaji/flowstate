@@ -8,6 +8,7 @@ const panorama = @import("panorama.zig");
 const seams = @import("panorama_seams.zig");
 const file = @import("merged_file.zig");
 const curves = @import("dcp_curve.zig");
+const Colour = @import("picture_light.zig").Colour;
 const strips = @import("develop.zig").strips;
 const Prepared = develop.Prepared;
 const Status = panorama.Status;
@@ -104,71 +105,42 @@ const Blend = struct {
     }
 };
 
-/// Our own Colour, as a double exposure goes through it, and the way back.
-const Colour = struct {
-    tables: *develop.ProfileTables,
-    job: sdr.Render,
-
-    fn init(arena: std.mem.Allocator, frame: *const Prepared) !Colour {
-        const tables = try arena.create(develop.ProfileTables);
-        return .{ .tables = tables, .job = try develop.profileJob(frame, .{}, tables, &.{}, null) };
-    }
-
-    fn at(self: *const Colour, light: [3]f64) [3]f64 {
-        return self.job.colour(light, 1);
-    }
-
-    fn response(self: *const Colour, x: f64) f64 {
-        return @import("profile_render.zig").lookup(&self.tables.tone, x);
-    }
-
-    fn unresponse(self: *const Colour, y: f64) f64 {
-        const samples = &self.tables.tone;
-        const i = std.sort.upperBound(f64, samples[1..4096], y, compare);
-        return (number(i) + (y - samples[i]) / (samples[i + 1] - samples[i])) / 4096;
-    }
-
-    fn compare(y: f64, sample: f64) std.math.Order {
-        return std.math.order(y, sample);
-    }
-
-    /// Light close to `start` that shows as `aim`. The tone curve gets most of the
-    /// way, a few rounds the rest, and none may lead further off. Light above white
-    /// stays, as white doesn't tell how bright it was.
-    fn back(self: *const Colour, start: [3]f64, aim: [3]f64) [3]f64 {
-        var best = start;
-        var shown = self.at(best);
-        var error_ = distance(shown, aim);
-        var step: f64 = 1;
-        for (0..10) |_| {
-            if (error_ < 0.001) break;
-            var clipped: [3]f64 = undefined;
-            for (&clipped, best) |*v, x| v.* = std.math.clamp(x, 0, 1);
-            var toned = curves.applyTone(clipped, self, response);
-            for (&toned, shown, aim) |*v, is, should| v.* = std.math.clamp(v.* + step * (should - is), 0, 0.9995);
-            var next = curves.applyTone(toned, self, unresponse);
-            for (&next, start) |*v, x| if (x >= 1) {
-                v.* = x;
-            };
-            const seen = self.at(next);
-            const left = distance(seen, aim);
-            if (left >= error_) {
-                step /= 4;
-                continue;
-            }
-            best = next;
-            shown = seen;
-            error_ = left;
+/// Light close to `start` that Colour shows as `aim`. The tone curve gets most of the
+/// way, a few rounds the rest, and none may lead further off. Light above white
+/// stays, as white doesn't tell how bright it was.
+fn lightFor(colour: *const Colour, start: [3]f64, aim: [3]f64) [3]f64 {
+    var best = start;
+    var shown = colour.at(best);
+    var error_ = distance(shown, aim);
+    var step: f64 = 1;
+    for (0..10) |_| {
+        if (error_ < 0.001) break;
+        var clipped: [3]f64 = undefined;
+        for (&clipped, best) |*v, x| v.* = std.math.clamp(x, 0, 1);
+        var toned = curves.applyTone(clipped, colour, Colour.response);
+        for (&toned, shown, aim) |*v, is, should| v.* = std.math.clamp(v.* + step * (should - is), 0, 0.9995);
+        var next = curves.applyTone(toned, colour, Colour.unresponse);
+        for (&next, start) |*v, x| if (x >= 1) {
+            v.* = x;
+        };
+        const seen = colour.at(next);
+        const left = distance(seen, aim);
+        if (left >= error_) {
+            step /= 4;
+            continue;
         }
-        return best;
+        best = next;
+        shown = seen;
+        error_ = left;
     }
+    return best;
+}
 
-    fn distance(a: [3]f64, b: [3]f64) f64 {
-        var far: f64 = 0;
-        for (a, b) |x, y| far = @max(far, @abs(std.math.cbrt(x) - std.math.cbrt(y)));
-        return far;
-    }
-};
+fn distance(a: [3]f64, b: [3]f64) f64 {
+    var far: f64 = 0;
+    for (a, b) |x, y| far = @max(far, @abs(std.math.cbrt(x) - std.math.cbrt(y)));
+    return far;
+}
 
 /// Turns a photo's camera values into light on one scale for all photos: linear
 /// ProPhoto, white balanced as shot and exposed as Colour exposes that camera,
@@ -217,7 +189,7 @@ const Light = struct {
         out = @max(out, @as(Vec, @splat(0)));
         // Colour treats some cameras a little differently after the curve too. The
         // result has no camera, so its light brings that along.
-        if (!self.exact) out = self.plain.back(out, self.camera.at(light));
+        if (!self.exact) out = lightFor(&self.plain, out, self.camera.at(light));
         const cut = @reduce(.Min, seams.cutBy(code));
         if (cut > 0) out += (@as(Vec, @splat(@max(burnt, high))) - out) * @as(Vec, @splat(cut));
         return @floatCast(out);

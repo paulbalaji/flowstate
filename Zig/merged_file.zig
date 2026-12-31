@@ -169,20 +169,11 @@ pub fn read(data: []const u8, json: []const u8) !Prepared {
     return frame;
 }
 
-/// The camera of a double exposure: linear ProPhoto with its white at 1, 1, 1
-/// and no exposure or tone of its own.
-pub const neutral = Prepared{
-    .model = .{ .dng = .linear },
-    .camera_profile = .{
-        .matrix1 = @import("dcp_matrix.zig").prophoto,
-        .illuminant1 = 23, // D50
-        .model = "Double exposure",
-    },
-    .input = .{ .built_in = true },
-    .width = 0,
-    .height = 0,
-    .neutral = @splat(1),
-    .baseline = 0,
+/// The camera of a double exposure.
+pub const neutral = blk: {
+    var frame = @import("picture_light.zig").neutral;
+    frame.camera_profile.?.model = "Double exposure";
+    break :blk frame;
 };
 
 const Row = struct {
