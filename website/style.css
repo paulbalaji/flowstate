@@ -538,6 +538,7 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .story > :is(ul, ol) > li + li { margin-top: .5rem }
 .story li::marker { color: var(--text) }
 .story code { font: .875em/1.5 ui-monospace, Menlo, monospace; color: var(--bright); overflow-wrap: anywhere }
+.story .option { white-space: nowrap }
 .story kbd { padding: .1rem .45rem; border-radius: 4px; background: #262626; color: var(--bright); font-size: .9375em }
 .formula { font: 1rem/1.6 ui-monospace, Menlo, monospace; color: var(--bright) }
 .story > .formula { margin-block: 1.75rem; padding-left: 1.25rem; border-left: 1px solid #4a4a4a }
