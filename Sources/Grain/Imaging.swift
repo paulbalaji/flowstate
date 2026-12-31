@@ -600,6 +600,9 @@ package actor Imaging {
         _ = try saveThumbnail(image, for: photo)
     }
 
+    /// The RAW’s own pixels are in a saved preview, not only the camera’s picture.
+    nonisolated func hasOpened(_ photo: Photo) -> Bool { Self.exists(file(try? Self.engineKey(photo))) }
+
     // A camera thumbnail proves nothing about the compressed pixels.
     // Check even when another copy has already saved a preview.
     @concurrent package nonisolated func checkCopiedRAW(_ photo: Photo) async throws {

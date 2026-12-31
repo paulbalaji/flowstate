@@ -565,8 +565,8 @@ package actor ImportBatch {
 
     /// A copied file gets no entry of its own only if the project has the same contents in an original that can be read now.
     /// Asks for its size, and for its checksum if Copy has read it anyway.
-    private func readable(_ hash: String, besides source: FileStamp) -> Bool {
-        (originals[hash] ?? []).contains { photo in
+    private func readable(_ hash: String, besides source: FileStamp) -> Photo? {
+        originals[hash]?.first { photo in
             guard let stamp = try? FileStamp(photo.url), stamp.identity != source.identity, !stamp.placeholder, stamp.size == source.size,
                   CardImport.removable(containing: photo.url) == nil else { return false }
             return (hashes[stamp] ?? hash) == hash
@@ -1050,7 +1050,7 @@ package actor ImportBatch {
                     let hash = try await digest(file, stamp: stamp)
                     item.checked = hash
                     // A checked RAW does not claim its unentered JPEG.
-                    if photo, inPlace, admission == .first, !readable(hash, besides: stamp) { item.earlier = nil }
+                    if photo, inPlace, admission == .first, readable(hash, besides: stamp) == nil { item.earlier = nil }
                 }
                 if item.sidecar { sidecars[index, default: []].append(item) }
                 else { items[file] = item; waiting[index, default: 0] += 1 }
@@ -1126,8 +1126,12 @@ package actor ImportBatch {
                 primary = Original(source: file.url, url: url, digest: digest, stamp: copy.stamp)
             }
             // After both copies, so that a lost original is back by now.
-            if !file.wanted, readable(digest, besides: stamp) { primary = nil }
+            let photo = readable(digest, besides: stamp)
+            if !file.wanted, photo != nil { primary = nil }
             if let item = primary, !queued.insert(item.stamp.identity).inserted { primary = nil }
+            // Without a new row nobody opens this RAW again. If its pixels
+            // have never opened, this report must say so as well.
+            if primary == nil, let photo, photo.isRaw, let checkRAW, !engine.hasOpened(photo) { await checkRAW(photo) }
             return (primary, failures)
         }
     }

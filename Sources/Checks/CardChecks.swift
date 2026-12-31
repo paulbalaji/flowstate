@@ -130,6 +130,46 @@ extension Checks {
         print("PASS the same card again, \(trials) ways: ticks, rows and files")
     }
 
+    /// A RAW can have a good camera picture and damaged pixels, so it’s in the project like any other. Copying its card
+    /// again adds nothing. It still has to name that RAW, without opening the ones that have opened before.
+    private static func damagedAgain(_ root: URL, engine: Imaging) async throws {
+        let manager = FileManager.default, base = root.appending(path: "Damaged")
+        defer { try? manager.removeItem(at: base) }
+        let folders = ["Card", "F", "S", "T"].map { base.appending(path: $0) }, names = ["cut.dng", "good.dng"]
+        for folder in folders { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+        for name in names { try syntheticDNG(model: "Synthetic", at: folders[0].appending(path: name)) }
+        let cut = folders[0].appending(path: names[0])
+        try Data(contentsOf: cut).dropLast().write(to: cut)
+        let project = try names.map { name in
+            for folder in folders[1...2] { try manager.copyItem(at: folders[0].appending(path: name), to: folder.appending(path: name)) }
+            let file = folders[1].appending(path: name)
+            return Photo(url: file, digest: try Imaging.digest(file), width: 768, height: 512, camera: "Synthetic",
+                         lens: "", capture: "2026:04:20 05:12:09", settings: "", correctable: false)
+        }
+        @MainActor final class Queue { var photos = [Photo]() }
+        for (round, folder) in [folders[1], folders[3], folders[3]].enumerated() {
+            let queue = await Queue()
+            let batch = try await ImportBatch(engine: engine, destination: folder, photographer: "", library: project) { queue.photos.append($0) }
+            let second = try await ImportBatch(engine: engine, destination: folders[2], photographer: "", library: project)
+            let plan = try await batch.plan(names.map { folders[0].appending(path: $0) }, second: second, wanted: [])
+            var rows = 0, unread = [String]()
+            for file in plan.items {
+                let result = try await batch.copy(file, second: second)
+                guard result.failures.isEmpty else { throw Failure("Copy failed: \(result.failures)") }
+                if result.item != nil { rows += 1 }
+            }
+            let asked = await queue.photos
+            for photo in asked {
+                do { try await engine.checkCopiedRAW(photo) } catch { unread.append("\(photo.url.lastPathComponent) \(error.localizedDescription)") }
+            }
+            let expected = round == 0 ? project : [project[0]]
+            guard rows == 0, unread.count == 1, unread[0].hasPrefix("cut.dng"), asked.map(\.url) == expected.map(\.url) else {
+                throw Failure("FAIL a damaged RAW copied again, round \(round + 1): \(rows) rows, opened \(asked.map(\.url.lastPathComponent)), named \(unread)")
+            }
+        }
+        print("PASS copying a damaged RAW again names it again")
+    }
+
     static func cardChecks() async throws {
         let manager = FileManager.default
         let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
@@ -172,6 +212,7 @@ extension Checks {
         let sam = try CardImport.prepare(in: shoot, photographer: "Sam", cards: [cardB])
         let engine = Imaging(previews: try Project.fixture(at: root.appending(path: "Library")).previews)
         try await cardAgain(root, engine: engine, jpeg: bytesA)
+        try await damagedAgain(root, engine: engine)
         try await copyChecks(root, engine: engine, jpeg: bytesA)
         let one = try await ImportBatch(engine: engine, destination: alex, photographer: "Alex", library: [])
         guard let photo = try await one.add(a) else { throw Failure("First card skipped.") }

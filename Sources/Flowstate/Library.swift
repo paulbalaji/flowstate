@@ -2801,6 +2801,8 @@ final class Library {
             let report = UUID()
             let enqueue: @MainActor @Sendable (Photo) -> Void = { [self] photo in
                 guard generation == jobGeneration else { return }
+                // Copying a card again can meet a RAW that still waits from last time.
+                if let i = pendingRAW.firstIndex(where: { $0.photo.id == photo.id }) { return pendingRAW[i].report = report }
                 pendingRAW.append((photo, report))
                 checkingRAW += 1
             }
