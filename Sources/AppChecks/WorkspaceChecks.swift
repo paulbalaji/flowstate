@@ -3359,7 +3359,7 @@ private struct LateField: View {
         throw Failure("Escape changed the unknown RAW")
     }
     try send("Export 1 photo")
-    guard lib.exportSummary?.details == ["Unrecognised RAW left in place. Choose Number to keep both.\nraw.CR3"],
+    guard lib.exportSummary?.details == [.init(names: ["raw.CR3"], reason: "Unrecognised RAW left in place. Choose Number to keep both.")],
           try names() == ["raw.CR3"], try Data(contentsOf: unknown) == Data([2]) else {
         throw Failure("Replace did not protect and explain the unknown RAW: \(lib.exportSummary?.details ?? [])")
     }
@@ -3388,7 +3388,7 @@ private struct LateField: View {
     if let ready = try batch?.get() { lib.export(ready) }
     try press("Replace")
     try waitFor("The plain RAW did not finish") { lib.job == nil && lib.replacement == nil }
-    guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == ["Replaced · raw.CR3 · Previous file kept as raw-2.CR3."],
+    guard lib.exportSummary?.title == "Exported", lib.exportSummary?.details == [.init(names: ["raw.CR3"], reason: "Replaced. Previous file kept as raw-2.CR3.")],
           try manager.contentsOfDirectory(atPath: plain.path).sorted() == ["raw-2.CR3", "raw.CR3"] else {
         throw Failure("A plain RAW reads \(lib.exportSummary?.title ?? "no summary") \(lib.exportSummary?.details ?? [])")
     }
@@ -7167,7 +7167,7 @@ private func checkImportSafety() throws -> Bool {
         try waitFor("Replacement did not end") { lib.job == nil }
         let retained = folder.appending(path: "Retained-2.jpg")
         guard try Data(contentsOf: retained) == Data([42]),
-              lib.exportSummary?.details.contains(where: { $0.contains(retained.lastPathComponent) }) == true else {
+              lib.exportSummary?.details.contains(where: { $0.reason.contains(retained.lastPathComponent) }) == true else {
             throw Failure("Missing retained filename")
         }
     } else {
@@ -7850,7 +7850,7 @@ private func checkImportSafety() throws -> Bool {
     reopened.select(photos[0])
     reopened.exportAgain()
     try waitFor("Export Again did not end") { reopened.job == nil }
-    guard reopened.exportSummary?.details == ["Original photo protected.\none.tif"],
+    guard reopened.exportSummary?.details == [.init(names: ["one.tif"], reason: "Original photo protected.")],
           try Data(contentsOf: first) == Data([42]) else { throw Failure("Export Again targeted a catalogue original") }
 
     repeatOptions.conflict = .skip

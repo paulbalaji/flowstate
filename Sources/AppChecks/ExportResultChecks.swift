@@ -118,6 +118,8 @@ enum ExportResultRun: String { case formats, conflicts, stops }
         if summary?.title != title || summary?.counts != counts || !stage.spoken.texts.contains(title) || !stage.spoken.texts.contains(counts) {
             problems.append("\(row): the summary says \(summary?.title ?? "nothing"), \(summary?.counts ?? "") instead of \(title), \(counts)")
         }
+        let numbers = (written.isEmpty ? [] : [written.count]) + (skipped > 0 ? [skipped] : []), heavy = lib.heavyNumbers.map { lib.status[$0] }
+        if heavy != numbers.map { "\($0)" } { problems.append("\(row): \(heavy) carry the weight in \(lib.status)") }
         lib.cancelPresentation()
     }
     func folder(_ name: String) throws -> URL {

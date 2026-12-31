@@ -53,8 +53,24 @@ struct ExportResults: View {
         let canRetry = lib.canRetry(summary)
         let canShow = canRetry || !lib.remainingSkippedRaw(in: summary).isEmpty
         VStack(alignment: .leading, spacing: Style.groupGap) {
-            Text(summary.title).font(.system(size: Style.title, weight: .medium))
-            Text(summary.counts).font(.figures(Style.body))
+            HStack(alignment: .firstTextBaseline) {
+                Text(summary.title).font(.system(size: Style.title, weight: .medium))
+                Spacer(minLength: 0)
+                // The numbers below can count files, or share the photos between them.
+                if summary.tally.count > 1 || summary.batch.options.format == .both {
+                    Text(PhotoCount(files: summary.batch.pictures.count, pairs: 0).short).font(.figures(Style.body)).foregroundStyle(appearance.caption)
+                }
+            }
+            VStack(alignment: .leading, spacing: Style.groupGap) {
+                ViewThatFits(in: .horizontal) {
+                    // No more than 18 fit, so don't measure thousands.
+                    if summary.batch.pictures.count <= 18, summary.countsPhotos { numbers(cells: true) }
+                    numbers()
+                    VStack(alignment: .leading, spacing: 2) { ForEach(summary.tally, id: \.label) { Figures($0.label, size: 22) } }
+                }
+                ForEach(summary.remarks, id: \.self) { Text($0).font(.figures(Style.body)) }
+            }
+            .accessibilityRepresentation { Text(summary.counts) }
             Text(summary.folder.folderLabel).font(.fileName(Style.body)).lineLimit(1).truncationMode(.head)
                 .foregroundStyle(appearance.caption).help(summary.folder.path)
             if !summary.groups.isEmpty || !summary.details.isEmpty {
@@ -70,23 +86,24 @@ struct ExportResults: View {
                 StudioForm {
                     VStack(alignment: .leading, spacing: Style.margin) {
                         ForEach(summary.groups, id: \.reason) { group in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(group.items.count == 1 ? group.reason : "\(PhotoCount.fileLabel(group.items.count))  ·  \(group.reason)")
-                                    .fontWeight(.medium).foregroundStyle(Color.active)
+                            let several = "\(PhotoCount.fileLabel(group.items.count))  ·  \(group.reason)"
+                            entry(group.items.count, group.items.count == 1 ? group.reason : several) {
                                 ForEach(group.items.indices, id: \.self) { i in
                                     let item = group.items[i]
                                     HStack(alignment: .firstTextBaseline) {
                                         Text(item.source.name).help(item.source.url.path)
                                         Spacer(minLength: 0)
                                         if item.filename != item.source.name {
-                                            Text(item.filename).foregroundStyle(appearance.caption).help(item.filename)
+                                            Text(item.filename).fontWeight(.regular).foregroundStyle(appearance.caption).help(item.filename)
                                         }
                                     }
-                                    .font(.fileName(Style.body)).fixedSize(horizontal: false, vertical: true)
                                 }
                             }
                         }
-                        ForEach(summary.details.indices, id: \.self) { Text(summary.details[$0]) }
+                        ForEach(summary.details.indices, id: \.self) { i in
+                            let note = summary.details[i]
+                            entry(note.names.count, note.reason) { ForEach(note.names.indices, id: \.self) { Text(note.names[$0]) } }
+                        }
                     }
                     .textSelection(.enabled)
                 }
@@ -114,5 +131,31 @@ struct ExportResults: View {
         }
         .font(.system(size: Style.body)).foregroundStyle(Color.ink)
         .buttonStyle(StudioButtonStyle()).padding(Style.margin).frame(width: 336).frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private func numbers(cells: Bool = false) -> some View {
+        HStack(alignment: .top, spacing: Style.margin) {
+            ForEach(summary.tally, id: \.label) { tally in
+                VStack(alignment: .leading, spacing: 4) {
+                    Figures(tally.label, size: 22)
+                    if cells {
+                        HStack(spacing: 3) {
+                            ForEach(0..<tally.number, id: \.self) { _ in PhotoCell(kind: tally.cell).frame(width: 14, height: 6) }
+                        }
+                    }
+                }
+            }
+        }.fixedSize()
+    }
+
+    /// The names lead, as they say what needs another try. A long list would push its reason out of sight, so there it comes first.
+    private func entry<Names: View>(_ count: Int, _ reason: String, @ViewBuilder names: () -> Names) -> some View {
+        let long = count > 6
+        return VStack(alignment: .leading, spacing: 4) {
+            if long { Text(reason).fontWeight(.medium).foregroundStyle(Color.active) }
+            names().font(.fileName(Style.body, weight: long ? .regular : .medium)).foregroundStyle(long ? Color.ink : .active)
+                .fixedSize(horizontal: false, vertical: true)
+            if !long { Text(reason) }
+        }
     }
 }

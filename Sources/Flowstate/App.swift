@@ -827,7 +827,9 @@ struct Workspace: View {
                 Text(notice).fixedSize()
             } else if lib.exportProgress == nil, lib.waitingForDrive == nil {
                 let message = lib.progressMessage
-                if message != "Ready" { Text(message).lineLimit(1).help(message).layoutPriority(1) }
+                if message != "Ready" {
+                    Figures(message, heavy: message == lib.status ? lib.heavyNumbers : []).lineLimit(1).help(message).layoutPriority(1)
+                }
             }
             if let warning = lib.active?.edits.masks?.maskWarning, warning != lib.status {
                 Text(warning).help(warning)
