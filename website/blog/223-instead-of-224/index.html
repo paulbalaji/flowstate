@@ -151,7 +151,7 @@
   </style>
   <label for="halve-width">Width of the tile in samples</label>
   <input id="halve-width" type="number" inputmode="numeric" min="8" max="6144" step="1" value="1782" disabled>
-  <p class="halve-set" hidden><button type="button" data-w="1782">1,782, EOS 90D</button><button type="button" data-w="1572">1,572</button><button type="button" data-w="1722">1,722</button><button type="button" data-w="1783">1,783</button></p>
+  <p class="halve-set" hidden><button type="button" data-w="1782" aria-pressed="true">1,782, EOS 90D</button><button type="button" data-w="1572" aria-pressed="false">1,572</button><button type="button" data-w="1722" aria-pressed="false">1,722</button><button type="button" data-w="1783" aria-pressed="false">1,783</button></p>
   <table>
     <thead><tr><th scope="col">Split</th><th scope="col">Low + high</th><th scope="col">High + 1</th><th scope="col">Old line</th></tr></thead>
     <tbody>
@@ -172,6 +172,7 @@
     const div = (a, b) => Math.floor(a / b)
     const run = () => {
       const width = Number(input.value)
+      figure.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.w) === width)))
       if (!Number.isInteger(width) || width < 8 || width > 6144) { say.textContent = 'Enter a whole number from 8 to 6,144. The table shows the last valid width.'; return }
       const wrong = []
       ;[2, 4, 8].forEach((scale, i) => {
