@@ -310,6 +310,18 @@ extension Checks {
         add(6, both, "Follow Edges with Heal", true) { $0.repairs = repair; $0.masks = guided }
         add(8, raw, "Bayer detail with Colour Noise off", true, finish([\.chroma: 0]))
         add(8, jpeg, "no edits", false)
+        add(9, both, "no sharpening", false)
+        add(9, both, "Edge mask alone", false, finish([\.masking: 50]))
+        add(9, both, "positive sharpening", true, finish([\.sharpen: 1]))
+        add(9, both, "local sharpening", true, mask(#""sharpness":25"#))
+        add(9, both, "lower sharpness from zero", false, mask(#""sharpness":-25"#))
+        var snapshot = finished
+        snapshot.rendering = Rendering(version: 9)
+        var printEdits = Edits()
+        finish([\.sharpen: 25])(&printEdits)
+        snapshot.snapshots = [.init(name: "Print", edits: printEdits)]
+        let listed = try Rendering.changes(snapshot, profile: nil, record: Data(), to: Rendering.current)
+        try expect(listed, "After update includes sharpening saved only in a snapshot")
         for version in 1..<Rendering.current {
             for kind in both where !examples.contains(where: { $0.version == version && $0.raw == kind }) {
                 throw Failure("Decide which \(kind ? "RAW photos" : "JPEGs") version \(version + 1) changes. Add them to Rendering.updates and an example here.")
