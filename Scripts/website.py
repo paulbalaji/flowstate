@@ -291,6 +291,9 @@ def problems(pages):
     parsed = {page.path: Links(page.shared()) for page in pages}
     linked = {"/"}
     blog, releases = (next(page for page in pages if page.path == path) for path in ("/blog/", "/releases/"))
+    wanted = [page.path for page in stories.listed([page for page in pages if page.is_story], [page for page in pages if page.version])]
+    if re.findall(r'<h3><a href="([^"]+)">', blog.main) != wanted:
+        yield f"/blog/ should list these once each, newest first: {', '.join(wanted)}"
     minutes = {}
     for page in pages:
         if page.published:
@@ -338,8 +341,6 @@ def problems(pages):
                 yield f"/releases/ should list {page.path} with its version"
         if page.is_story:
             yield from stories.problems(page, [release for release in pages if release.version])
-            if (count := blog.main.count(f'<h3><a href="{page.path}">')) != 1:
-                yield f"/blog/ lists {page.path} {count} times"
             if jpeg(page.small)[1] != page.card.digest:
                 yield f"The small picture of {page.path} is missing or out of date. Run Scripts/link_previews.py"
         for outside in OUTSIDE.findall(re.sub(r"<code>.*?</code>", "", page.main, flags=re.S)):
@@ -455,13 +456,16 @@ def project_words():
 def read():
     pages = sorted(map(Page, ROOT.rglob("index.html")), key=lambda page: page.path)
     told = sorted((page for page in pages if page.is_story), key=lambda page: page.published)
+    for story in told:
+        if not stories.TIME.fullmatch(story.published):
+            sys.exit(f"{story.path} needs article:published_time such as 2026-12-27T06:05:00Z, or it has no place in the list")
     versions = {page.version: page for page in pages if page.version}
     for older, story, newer in zip([None, *told], told, [*told[1:], None]):
         story.older, story.newer, story.release_page = older, newer, versions.get(story.release)
         story.main = stories.main(story)
     for page in pages:
         if page.path == "/blog/":
-            page.main = re.sub(r"(<!-- stories -->\n).*?([ ]*<!-- /stories -->)", lambda part: part[1] + stories.listing(told) + part[2], page.main, flags=re.S)
+            page.main = re.sub(r"(<!-- stories -->\n).*?([ ]*<!-- /stories -->)", lambda part: part[1] + stories.listing(told, list(versions.values())) + part[2], page.main, flags=re.S)
     return pages
 
 

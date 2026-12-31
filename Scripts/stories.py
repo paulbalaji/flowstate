@@ -14,6 +14,8 @@ import release_times
 
 HUB = "https://github.com/paulbalaji/flowstate"
 TOPICS = {"Speed": "speed", "Colour and detail": "colour", "Files and safety": "files", "Interface": "interface", "How we test": "tests"}
+# With fewer stories than this, the list shows the release notes between them.
+ENOUGH = 10
 LONGEST_TITLE, LONGEST_LINE, LONGEST_LABEL = 70, 110, 20
 SCRIPT = "/blog/story.js"
 # These blocks can be played with. Without the script they are pictures, lists and tables.
@@ -21,7 +23,8 @@ PLAYS = ("compare", "walk", "toggle", "bytes")
 BLOCKS = {*PLAYS, "bars", "lines", "diagram", "code", "table", "own", "wide", "pixels", "words"}
 DRAWN = re.compile(r"\s*<!-- drawn -->.*?<!-- /drawn -->", re.S)
 FIGURE = re.compile(r'(<figure(?: class="([^"]*)")?(?: [^>]*)?>)(.*?)(</figure>)', re.S)
-CODE_LINK = re.compile(re.escape(HUB) + r"/blob/[0-9a-f]{40}/[\w./+-]+#L\d+(-L\d+)?")
+CODE_LINK = re.compile(re.escape(HUB) + r"/(blob/[0-9a-f]{40}/[\w./+-]+#L\d+(-L\d+)?|commit/[0-9a-f]{40})")
+TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 NUMBER = re.compile(r"\d{1,3}(,\d{3})+(\.\d+)?|\d+(\.\d+)?")
 REQUEST = re.compile(r"\b(fetch|importScripts|import)\s*\(|\b(XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage|indexedDB)\b|document\.cookie")
 VOID = {"img", "br", "hr", "input", "source", "meta", "link"}
@@ -120,8 +123,6 @@ def value(text):
 
 def steps(longest, most=4):
     """Round numbers from zero, never more than fit on a phone."""
-    if longest <= 0:
-        return [0]
     size = 10 ** floor(log10(longest))
     step = next(step for step in (size / 10, size / 5, size / 2, size, 2 * size, 5 * size) if longest / step < most)
     return [round(tick * step, 10) for tick in range(floor(longest / step + 1e-9) + 1)]
@@ -133,6 +134,17 @@ def short(number):
 
 def with_unit(text, unit):
     return text + (unit if unit == "%" else f"\N{NO-BREAK SPACE}{unit}" if unit else "")
+
+
+def marks(longest, unit, width):
+    """The round numbers below a chart with their labels, as many as fit side by side on the narrowest phone."""
+    for most in (4, 3, 2):
+        ticks = steps(longest, most)
+        labels = [short(tick) for tick in ticks[:-1]] + [with_unit(short(ticks[-1]), unit)]
+        middles = [width * tick / longest for tick in ticks]
+        if all(right - left > 4 * (len(one) + len(other)) + 10 for left, right, one, other in zip(middles, middles[1:], labels, labels[1:])):
+            break
+    return list(zip(ticks, labels))
 
 
 def bars(tag, body):
@@ -154,15 +166,14 @@ def bars(tag, body):
             red = place == len(names) - 1 if len(names) > 1 or not any(marked) else on
             label = f"<span>{escape(name)}</span>" if name else ""
             drawn.append(f'          <div>{label}<svg class="{"new" if red else "old"}" width="{100 * value(cell) / longest:.3f}%"><rect width="100%" height="100%"/></svg><span>{escape(with_unit(cell, unit))}</span></div>')
-    ticks = steps(longest)
+    left = max(map(len, names)) * .5 + .75 if len(names) > 1 else 0
+    room = max(map(len, numbers)) * .5 + 1
     lines = []
-    for tick in ticks:
+    for tick, label in marks(longest, unit, 324 - 16 * (left + room)):
         place = f"{100 * tick / longest:.3f}%"
-        lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{with_unit(short(tick), unit) if tick == ticks[-1] else short(tick)}</text>')
+        lines.append(f'<line x1="{place}" x2="{place}" y2="100%"/><text x="{place}" y="100%" dy="1.4em">{label}</text>')
     drawn.append(f'          <svg class="axis">{"".join(lines)}</svg>')
-    left = f"{max(map(len, names)) * .5 + .75:g}rem" if len(names) > 1 else "0rem"
-    room = f"{max(map(len, numbers)) * .5 + 1:g}rem"
-    return f'<div class="times" style="--version: {left}; --label: {room}" aria-hidden="true">\n        <div>\n' + "\n".join(drawn) + "\n        </div>\n      </div>"
+    return f'<div class="times" style="--version: {left:g}rem; --label: {room:g}rem" aria-hidden="true">\n        <div>\n' + "\n".join(drawn) + "\n        </div>\n      </div>"
 
 
 def lines(tag, body):
@@ -177,19 +188,19 @@ def lines(tag, body):
     if None in places:
         places = [100 * at / (len(rows) - 1) for at in range(len(rows))]
         every = -(-len(rows) // 6)
-        marks = [(place, row[0]) for at, (place, row) in enumerate(zip(places, rows)) if at % every == 0]
+        names = [(place, row[0]) for at, (place, row) in enumerate(zip(places, rows)) if at % every == 0]
     else:
         low, high = min(places), max(places)
-        marks = [(100 * (tick - low) / (high - low), short(tick)) for tick in steps(high, 5) if tick >= low]
-        if low and marks[0][0] > 12:
-            marks.insert(0, (0, rows[places.index(low)][0]))
+        names = [(100 * (tick - low) / (high - low), short(tick)) for tick in steps(high, 5) if tick >= low]
+        if low and names[0][0] > 12:
+            names.insert(0, (0, rows[places.index(low)][0]))
         places = [100 * (place - low) / (high - low) for place in places]
     colours = ["mid", "old", "new"][-len(head):] if len(head) > 1 else ["new"]
     drawn = []
     for tick in ticks:
         y = f"{100 - 100 * tick / top:.3f}%"
         drawn.append(f'<line x2="100%" y1="{y}" y2="{y}"/><text class="y" x="0" y="{y}" dx="-.6em" dy=".35em">{with_unit(short(tick), unit) if tick == ticks[-1] else short(tick)}</text>')
-    drawn += [f'<text x="{place:.3f}%" y="100%" dy="1.6em">{escape(name)}</text>' for place, name in marks]
+    drawn += [f'<text x="{place:.3f}%" y="100%" dy="1.6em">{escape(name)}</text>' for place, name in names]
     for column, colour in enumerate(colours, 1):
         points = [(place, 100 - 100 * value(row[column]) / top) if row[column] else None for place, row in zip(places, rows)]
         path, pen = "", "M"
@@ -238,55 +249,58 @@ def fill(body):
     """The text of a story with everything that follows from its numbers."""
     def draw(figure):
         tag, names, inside, end = figure.groups("")
+        if any(broken(tag, names, inside)):
+            return figure[0]
         part = next((DRAW[name](tag, inside) for name in names.split() if name in DRAW), "")
         if part:
             inside = f"\n      <!-- drawn -->{part}<!-- /drawn -->{inside}"
         if "lines" in names.split():
             inside = re.sub(r"<table>.*?</table>", lambda table: f"<!-- drawn --><details><summary>The numbers</summary><!-- /drawn -->{table[0]}<!-- drawn --></details><!-- /drawn -->", inside, count=1, flags=re.S)
         return tag + inside + end
-    return FIGURE.sub(draw, DRAWN.sub("", body)) if not list(broken(body)) else body
+    return FIGURE.sub(draw, DRAWN.sub("", body))
 
 
-def broken(body):
+def broken(tag, names, inside):
     """What keeps a figure from being drawn."""
-    for tag, names, inside, _ in FIGURE.findall(DRAWN.sub("", body)):
-        kind = next((name for name in names.split() if name in DRAW), "")
-        table = Table(inside)
-        if kind in ("bars", "lines"):
-            if len(table.rows) < 2 or len({len(row) for row in table.rows}) != 1 or not 2 <= len(table.rows[0]) <= (5 if kind == "bars" else 4):
-                yield f"A figure “{kind}” needs a table with a heading and {'one to four' if kind == 'bars' else 'one to three'} columns of numbers, each row equally long"
+    kind = next((name for name in names.split() if name in DRAW), "")
+    table = Table(inside)
+    if kind in ("bars", "lines"):
+        if len(table.rows) < 2 or len({len(row) for row in table.rows}) != 1 or not 2 <= len(table.rows[0]) <= (5 if kind == "bars" else 4):
+            yield f"A figure “{kind}” needs a table with a heading and {'one to four' if kind == 'bars' else 'one to three'} columns of numbers, each row equally long"
+            return
+        for row in table.rows[1:]:
+            for cell in row[1:]:
+                if value(cell) is None and not (kind == "lines" and not cell):
+                    yield f"A figure “{kind}” has “{cell}” where a number belongs"
+        if any(len(name) > LONGEST_LABEL for name in table.rows[0][1:]):
+            yield f"A figure “{kind}” has a column with more than {LONGEST_LABEL} characters in its name"
+        if " data-unit=" not in tag:
+            yield f"A figure “{kind}” needs data-unit. Leave it empty if there is none"
+        if not any(value(cell) for row in table.rows[1:] for cell in row[1:]):
+            yield f"A figure “{kind}” has no number above zero"
+    if kind == "lines":
+        if len(table.rows) < 3:
+            yield "A figure “lines” needs two points"
+        if not attribute(tag, "data-x"):
+            yield "A figure “lines” needs data-x with what runs along the bottom"
+    if kind == "bytes":
+        total, ends = 0, 0
+        if len(table.rows) < 2:
+            yield "A figure “bytes” needs a row for each field"
+        for row in table.rows[1:]:
+            if len(row) != 3 or not re.fullmatch(r"0[xX][0-9A-Fa-f]+|0|[1-9]\d*", row[0]) or not re.fullmatch(r"[0-9A-Fa-f]{2}( [0-9A-Fa-f]{2})*", row[1]):
+                yield f"A figure “bytes” needs an offset such as 0x1A4, bytes such as “32 30” and a meaning in each row, not {row}"
                 continue
-            for row in table.rows[1:]:
-                for cell in row[1:]:
-                    if value(cell) is None and not (kind == "lines" and not cell):
-                        yield f"A figure “{kind}” has “{cell}” where a number belongs"
-            if any(len(name) > LONGEST_LABEL for name in table.rows[0][1:]):
-                yield f"A figure “{kind}” has a column with more than {LONGEST_LABEL} characters in its name"
-            if not attribute(tag, "data-unit"):
-                yield f"A figure “{kind}” needs data-unit"
-            if not any(value(cell) for row in table.rows[1:] for cell in row[1:]):
-                yield f"A figure “{kind}” has no number above zero"
-        if kind == "lines":
-            if len(table.rows) < 3:
-                yield "A figure “lines” needs two points"
-            if not attribute(tag, "data-x"):
-                yield "A figure “lines” needs data-x with what runs along the bottom"
-        if kind == "bytes":
-            total, ends = 0, 0
-            if len(table.rows) < 2:
-                yield "A figure “bytes” needs a row for each field"
-            for row in table.rows[1:]:
-                if len(row) != 3 or not re.fullmatch(r"0[xX][0-9A-Fa-f]+|0|[1-9]\d*", row[0]) or not re.fullmatch(r"[0-9A-Fa-f]{2}( [0-9A-Fa-f]{2})*", row[1]):
-                    yield f"A figure “bytes” needs an offset such as 0x1A4, bytes such as “32 30” and a meaning in each row, not {row}"
-                    continue
-                if int(row[0], 0) < ends:
-                    yield f"The offset {row[0]} in a figure “bytes” lies inside the field before it"
-                total, ends = total + len(row[1].split()), int(row[0], 0) + len(row[1].split())
-            if total > 128:
-                yield f"A figure “bytes” shows {total} bytes. Use at most 128"
-        if kind == "code" and re.search(r"\sdata-(file|lines|commit)=", tag):
-            if not attribute(tag, "data-file") or not re.fullmatch(r"\d+(-\d+)?", attribute(tag, "data-lines")) or not re.fullmatch("[0-9a-f]{40}", attribute(tag, "data-commit")):
-                yield "A figure “code” from our code needs data-file, data-lines such as 98-106 and data-commit with the full hash"
+            if int(row[0], 0) < ends:
+                yield f"The offset {row[0]} in a figure “bytes” lies inside the field before it"
+            total, ends = total + len(row[1].split()), int(row[0], 0) + len(row[1].split())
+        if total > 128:
+            yield f"A figure “bytes” shows {total} bytes. Use at most 128"
+    if kind == "code" and ("<del>" in inside) != bool(attribute(tag, "data-before")):
+        yield "A figure “code” with <del> needs data-before with the commit where those lines stood, and the other way round"
+    if kind == "code" and re.search(r"\sdata-(file|lines|commit)=", tag):
+        if not attribute(tag, "data-file") or not re.fullmatch(r"\d+(-\d+)?", attribute(tag, "data-lines")) or not re.fullmatch("[0-9a-f]{40}", attribute(tag, "data-commit")):
+            yield "A figure “code” from our code needs data-file, data-lines such as 98-106 and data-commit with the full hash"
 
 
 def picture(body):
@@ -332,31 +346,43 @@ def own(main):
     return found[1] if found else ""
 
 
-def listing(stories):
-    """Every story once, newest first, by day. A topic in the address leaves only its stories, without a script."""
-    if not stories:
-        return ""
-    stories = sorted(stories, key=lambda story: story.published, reverse=True)
-    used = [(name, short, sum(story.topic == name for story in stories)) for name, short in TOPICS.items()]
+def listed(stories, releases):
+    """What the list shows, newest first: only stories once there are ENOUGH, release notes between them until then."""
+    return sorted([*stories, *(releases if len(stories) < ENOUGH else [])], key=lambda post: post.published, reverse=True)
+
+
+def listing(stories, releases):
+    """The list by day. A topic in the address leaves only its posts, without a script."""
+    posts = listed(stories, releases)
+    kinds = {post.path: ("notes", "Release notes") if post.version else (TOPICS.get(post.topic, ""), post.topic) for post in posts}
+    used = [(short, name, sum(kind[0] == short for kind in kinds.values())) for name, short in [*TOPICS.items(), ("Release notes", "notes")]]
     used = [entry for entry in used if entry[2]]
-    rules = " ".join(f".stories:has(#{short}:target) :is(li:not(.{short}), .day:not(:has(.{short}))) {{ display: none }}" for _, short, _ in used)
-    links = "\n".join(f'        <a href="#{short}"><span id="{short}">{name}</span> <small>{count}</small></a>' for name, short, count in used)
+    rules = " ".join(f".stories:has(#{short}:target) :is(li:not(.{short}), .day:not(:has(.{short}))) {{ display: none }}" for short, _, _ in used)
+    links = "\n".join(f'        <a href="#{short}"><span id="{short}">{name}</span> <small>{count}</small></a>' for short, name, count in used)
     days = {}
-    for story in stories:
-        days.setdefault(day(moment(story.published)), []).append(story)
-    parts, first = [], True
-    for name, posts in days.items():
+    for post in posts:
+        days.setdefault(day(moment(post.published)), []).append(post)
+    parts = []
+    for name, entries in days.items():
         rows = []
-        for story in posts:
-            rows.append(f"""          <li class="{TOPICS.get(story.topic, "")}">
-            <img src="{story.path}small.jpg" {'fetchpriority="high"' if first else 'loading="lazy"'} width="480" height="320" alt="">
+        for post in entries:
+            short, kind = kinds[post.path]
+            if post.version:
+                rows.append(f"""          <li class="notes">
             <div>
-              <h3><a href="{story.path}">{story.name}</a></h3>
-              <p>{story.description}</p>
-              <p class="kind">{escape(story.topic)}</p>
+              <h3><a href="{post.path}">{post.headline}</a></h3>
+              <p>{post.line}</p>
             </div>
           </li>""")
-            first = False
+                continue
+            rows.append(f"""          <li class="{short}">
+            <img src="{post.path}small.jpg" {'fetchpriority="high"' if post is posts[0] else 'loading="lazy"'} width="480" height="320" alt="">
+            <div>
+              <h3><a href="{post.path}">{post.name}</a></h3>
+              <p>{post.description}</p>
+              <p class="kind">{escape(kind)}</p>
+            </div>
+          </li>""")
         parts.append(f"""      <div class="day">
         <h2>{name}</h2>
         <ol>
@@ -365,7 +391,7 @@ def listing(stories):
       </div>""")
     return f"""      <style>{rules}</style>
       <nav class="topics" aria-label="Topics">
-        <a href="#all"><span id="all">All</span> <small>{len(stories)}</small></a>
+        <a href="#all"><span id="all">All</span> <small>{len(posts)}</small></a>
 {links}
       </nav>
 """ + "\n".join(parts) + "\n"
@@ -383,10 +409,8 @@ def problems(story, releases):
         yield f"The line of {place} has {len(unescape(story.description))} characters. Use at most {LONGEST_LINE}"
     if story.topic and story.topic not in TOPICS:
         yield f"{place} has the topic “{story.topic}”. Use one of {', '.join(TOPICS)}"
-    for name, given in (("published_time", story.published), ("modified_time, when it went online,", story.updated)):
-        if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", given):
-            yield f"{place} needs article:{name} such as 2026-12-27T06:05:00Z"
-            return
+    if not TIME.fullmatch(story.updated):
+        yield f"{place} needs article:modified_time, when it went online, such as 2026-12-31T18:00:00Z"
     known = {release.version: release for release in releases}
     if story.release not in known:
         yield f"{place} belongs to {story.release or 'no release'}, which has no release notes"
@@ -402,9 +426,9 @@ def problems(story, releases):
         yield f"{place} needs at least one figure"
     if body.count("<figure") != len(figures):
         yield f"{place} has a figure inside another one, or its class isn’t the first thing in the tag"
-    for problem in broken(body):
-        yield f"{place}: {problem}"
     for tag, names, inside, _ in figures:
+        for problem in broken(tag, names, inside):
+            yield f"{place}: {problem}"
         for name in set(names.split()) - BLOCKS:
             yield f"{place} has a figure “{name}”, which isn’t a building block. Use “own” for something of your own"
         if "<figcaption>" not in inside:
@@ -435,7 +459,7 @@ def problems(story, releases):
         if "viewBox=" not in svg:
             yield f"{place} needs a viewBox on {svg}"
     for note in re.findall(r"<aside\b.*?</aside>", body, re.S):
-        if not words(note).startswith("Since then") or not re.search(r"\d+\.\d+\.\d+|\d{1,2} [A-Z][a-z]+ \d{4}", note):
+        if not words(note).startswith("Since then") or not re.search(r"\d+\.\d+\.\d+|\d{1,2} [A-Z][a-z]+", note):
             yield f"{place} has an aside that doesn’t start with “Since then” or names no version or date"
     ids = re.findall(r'<figure[^>]* id="([\w-]+)"', body)
     for style in re.findall(r"<style>(.*?)</style>", body, re.S):

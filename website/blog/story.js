@@ -26,16 +26,27 @@ for (const figure of document.querySelectorAll('.compare')) {
     const box = both.getBoundingClientRect()
     show(Math.min(100, Math.max(0, 100 * (event.clientX - box.left) / box.width)))
   }
+  let start, sideways
   slider.addEventListener('input', () => show(+slider.value))
   both.addEventListener('pointerdown', event => {
     if (event.button) return
     both.setPointerCapture(event.pointerId)
+    start = event
     // A finger may be about to scroll. It moves the line once it goes sideways.
-    if (event.pointerType !== 'touch') follow(event)
-    slider.focus({ preventScroll: true, focusVisible: false })
+    sideways = event.pointerType !== 'touch'
+    if (sideways) follow(event)
   })
-  both.addEventListener('pointermove', event => both.hasPointerCapture(event.pointerId) && follow(event))
-  both.addEventListener('click', follow)
+  both.addEventListener('pointermove', event => {
+    if (!both.hasPointerCapture(event.pointerId)) return
+    const across = Math.abs(event.clientX - start.clientX)
+    sideways ||= across > 6 && across > Math.abs(event.clientY - start.clientY)
+    if (sideways) follow(event)
+  })
+  // Focus in pointerdown would be lost again, because the picture itself can't have it.
+  both.addEventListener('click', event => {
+    follow(event)
+    slider.focus({ preventScroll: true })
+  })
   both.addEventListener('dragstart', event => event.preventDefault())
   show(50)
 }
@@ -62,8 +73,9 @@ for (const figure of document.querySelectorAll('.walk')) {
     back.setAttribute('aria-disabled', at === 0)
     next.setAttribute('aria-disabled', at === steps.length - 1)
   }
-  back.addEventListener('click', () => go(at - 1))
-  next.addEventListener('click', () => go(at + 1))
+  // Safari doesn't focus a button that was clicked, and then the arrow keys would do nothing.
+  back.addEventListener('click', () => { go(at - 1); back.focus({ preventScroll: true }) })
+  next.addEventListener('click', () => { go(at + 1); next.focus({ preventScroll: true }) })
   moves.addEventListener('keydown', event => {
     const to = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: steps.length - 1 }[event.key]
     if (to === undefined) return
@@ -84,7 +96,7 @@ document.querySelectorAll('.toggle').forEach((figure, number) => {
   const bar = make('fieldset', { className: 'bar' }, make('legend', { textContent: 'Show' }))
   parts.forEach((part, at) => {
     const input = make('input', { type: 'radio', name: `toggle-${number}`, checked: !at })
-    input.addEventListener('change', () => show(at))
+    input.addEventListener('change', () => { show(at); input.focus({ preventScroll: true }) })
     bar.append(make('label', {}, input, labelOf(part)))
   })
   holder.before(make('div', { className: 'controls' }, bar))

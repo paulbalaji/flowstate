@@ -545,6 +545,8 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .story figure + figure { margin-top: 2rem }
 .story figcaption { color: var(--text); margin-top: 1rem }
 .story cite { font-style: normal; display: block }
+/* What to do with a figure that can be played with. */
+@media (scripting: none) { .story .play { display: none } }
 .story aside { margin-top: 2.5rem; padding: 1.25rem 0; border-block: 1px solid var(--line); font-size: 1rem; line-height: 1.5 }
 .story aside p + p { margin-top: .75rem }
 .story aside strong:first-child { display: block }
@@ -564,9 +566,8 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .compare .both:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 3px }
 
 /* Charts. Scripts/stories.py draws them from the table, which stays for screen readers. */
-.story .bars table { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.story .times + table { position: absolute; width: 1px; height: 1px; overflow: hidden; margin: 0; clip-path: inset(50%) }
 .story .bars { position: relative }
-.story .times + table { margin: 0 }
 .story .times p { padding-bottom: .25rem }
 .story .times p strong { margin-left: .5rem; color: var(--text); font-weight: 400 }
 .story .times div > span:first-child:not(:last-child) { line-height: 1.5rem }
@@ -627,19 +628,25 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .story figure button:is([aria-disabled=true], :disabled) { background: none; color: #767676; cursor: default }
 .own input[type=range] { accent-color: #b8b8b8; min-height: 2.75rem }
 
-/* Code. A long line scrolls inside its box. */
-.story pre { display: block; margin: 0; padding: 1rem 1.125rem; overflow-x: auto; background: #181818; font-size: .8125rem; line-height: 1.65; white-space: pre; overflow-wrap: normal; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
+/* Code. A long line scrolls inside its box. The lighter edge with the arrow says so and goes once the end is reached:
+   its cover, the first layer, moves along with the text. */
+.story pre { display: block; margin: 0; padding: 1rem 1.125rem; overflow-x: auto; background: linear-gradient(#181818 0 0) 100% 0 / 1.75rem 100% no-repeat local, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16' fill='none' stroke='%23cfcfcf' stroke-width='2'%3E%3Cpath d='m12 3 5 5-5 5'/%3E%3C/svg%3E") 100% 100% / 1.75rem 1rem no-repeat scroll, linear-gradient(#333 0 0) 100% 0 / 1.75rem 100% no-repeat scroll, #181818; font-size: .8125rem; line-height: 1.65; white-space: pre; overflow-wrap: normal; scrollbar-width: thin; scrollbar-color: #4a4a4a transparent }
 .story pre code { display: inline-block; min-width: 100%; font: inherit; overflow-wrap: normal }
 .story pre mark { display: inline-block; width: calc(100% + 2.25rem); margin: 0 -1.125rem; padding: 0 1.125rem; background: #2c2c2c; box-shadow: inset 3px 0 var(--red); color: #e4e4e4 }
 .story pre i { font-style: normal; color: #8f8f8f }
+/* Lines that went and lines that came, with their sign in the margin. */
+.story pre :is(del, ins) { position: relative; color: #8f8f8f; text-decoration: none }
+.story pre ins { color: #e4e4e4 }
+.story pre del::before, .story pre ins::before { content: "\2212"; position: absolute; left: -.75rem }
+.story pre ins::before { content: "+"; color: var(--red) }
 .from { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; margin-bottom: .5rem; font-size: .875rem }
 
 /* Bytes, each above its character. Neighbouring fields differ in their grey. */
-.dump { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.375rem, 1fr)); gap: 2px 0; margin-bottom: 1rem; font: .875rem/1.4 ui-monospace, Menlo, monospace; text-align: center }
+.dump { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 2px 0; margin-bottom: 1rem; font: .875rem/1.4 ui-monospace, Menlo, monospace; text-align: center }
 .dump span { padding: .375rem 0; background: #1c1c1c; color: var(--bright) }
 .dump .even { background: #2c2c2c }
 .dump .gap { background: none; color: var(--text) }
-.dump i { display: block; color: #8f8f8f; font-style: normal; font-size: .75rem }
+.dump i { display: block; color: #9a9a9a; font-style: normal; font-size: .75rem }
 .dump .on { background: var(--red); color: #000 }
 .dump .on i { color: #000 }
 .live .dump span:not(.gap) { cursor: pointer }
@@ -654,6 +661,7 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .story .table thead th { color: var(--text) }
 .story .table th { color: var(--bright) }
 .story .words :is(th, td) { padding: .5rem 1rem .5rem 0; text-align: left; vertical-align: top }
+.story .words td { color: var(--text) }
 
 .onward { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem var(--gutter); width: min(42rem, 100% - 2 * var(--gutter)); margin: var(--gap) auto 0; padding-top: 1.5rem; border-top: 1px solid var(--line) }
 .onward a { padding: 0; text-decoration: none }
@@ -678,17 +686,26 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .day li:hover h3 a { text-decoration: underline 1px; text-underline-offset: .22em }
 .day li p { max-width: 38rem; margin-top: .25rem }
 .day .kind { font-size: .875rem; color: #8f8f8f }
+/* Release notes between the first stories, without a picture and a size smaller. */
+.day .notes > div { grid-column: 2 }
+.day .notes h3 { font-size: 1rem }
+.day .notes :is(h3 a, p) { color: #8f8f8f }
+.day .notes h3 { font-weight: 400 }
+.day .notes h3 a { color: var(--text) }
 
 @media (max-width: 60rem) {
   .day { grid-template-columns: minmax(0, 1fr); gap: 1.25rem }
   .day h2 { position: static; font-size: 1rem; font-weight: 400; color: var(--text) }
 }
+/* A few pixels more on either side would only look like a mistake. */
+@media (max-width: 56rem) { .story > .wide { grid-column: text } }
 @media (max-width: 40rem) {
   .story { font-size: 1.0625rem }
-  .story .wide.compare, .story .wide:has(> :is(img, picture)) { grid-column: page }
-  .story .wide:is(.compare, :has(> :is(img, picture))) figcaption { padding: 0 var(--gutter) }
+  .story > .wide.compare, .story > .wide:has(> :is(img, picture)) { grid-column: page }
+  .story .wide:is(.compare, :has(> :is(img, picture))) figcaption, .story .wide.compare > div:not(.both) > p { padding: 0 var(--gutter) }
   .story pre { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }
   .story pre mark { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }
+  .dump { grid-template-columns: repeat(8, minmax(0, 1fr)) }
   .day li { grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0 1rem }
   .day h3 { font-size: 1.0625rem }
   .day li p { font-size: .9375rem; line-height: 1.4 }
