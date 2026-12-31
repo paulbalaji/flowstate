@@ -69,10 +69,10 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Sources/Flowstate/FilmstripCell.swift#L125-L131">Sources/Flowstate/FilmstripCell.swift</a> <span>Lines 125 to 131</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>//</i></b><i> Flag, rating and edits say more than the number, so in a tiny frame that goes first.</i>
 </span><span class="l"><mark><span class="t">ViewThatFits</span>(in: .horizontal) {</mark>
-</span><span class="l" style="--in:4">    caption(mark, number: <span class="k">true</span>, rating: rating, cropped: cropped, adjusted: adjusted)
-</span><span class="l" style="--in:4">    caption(mark, number: <span class="k">true</span>, rating: rating, cropped: cropped, adjusted: adjusted, gap: <span class="n">1</span>)
-</span><span class="l" style="--in:4">    caption(mark, number: <span class="k">false</span>, rating: rating, cropped: cropped, adjusted: adjusted)
-</span><span class="l" style="--in:4">    caption(mark, number: <span class="k">false</span>, rating: rating, cropped: <span class="k">false</span>, adjusted: <span class="k">false</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span>caption(<wbr>mark, number: <span class="k">true</span>, rating: rating, cropped: cropped, adjusted: adjusted)
+</span><span class="l" style="--in:4"><span class="in">    </span>caption(<wbr>mark, number: <span class="k">true</span>, rating: rating, cropped: cropped, adjusted: adjusted, gap: <span class="n">1</span>)
+</span><span class="l" style="--in:4"><span class="in">    </span>caption(<wbr>mark, number: <span class="k">false</span>, rating: rating, cropped: cropped, adjusted: adjusted)
+</span><span class="l" style="--in:4"><span class="in">    </span>caption(<wbr>mark, number: <span class="k">false</span>, rating: rating, cropped: <span class="k">false</span>, adjusted: <span class="k">false</span>)
 </span><span class="l">}</span></code></pre>
 <figcaption>0.6.0. Four versions of the caption, and SwiftUI takes the first that fits.</figcaption>
   </figure>
@@ -88,23 +88,23 @@
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/FilmstripCell.swift#L70-L138">Sources/Flowstate/FilmstripCell.swift</a> <span>Lines 70 to 138</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">inset</span>(_ side: <span class="t">CGFloat</span>)</b> <b>-&gt;</b> <span class="t">CGFloat</span> { <b>max(<span class="n">3</span>, (side * <span class="n">0.06</span>).rounded())</b> }
 </span><span class="l"><b><i>///</i></b><i> The space below the frame, for the stars.</i>
-</span><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">margin</span>(_ side: <span class="t">CGFloat</span>)</b> <b>-&gt;</b> <span class="t">CGFloat</span> { min(<span class="n">18</span>, <b class="w">max(<span class="n">14</span>, <b>(side * <span class="n">0.21</span>).rounded()))</b></b> }
+</span><span class="l"><span class="k">static</span> <span class="k">func</span> <b><span class="f">margin</span>(_ side: <span class="t">CGFloat</span>)</b> <b>-&gt;</b> <span class="t">CGFloat</span> { min(<span class="n"><wbr>18</span>, <b class="w">max(<span class="n"><wbr>14</span>, <b>(side * <span class="n">0.21</span>).rounded()))</b></b> }
 </span><span class="l">…
 </span><span class="l"><b><i>///</i></b><i> Stars from the left edge, and at the right a quiet mark for an edited photo. The smallest frames only fit five stars.</i>
-</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">caption</span>(width: <span class="t">CGFloat</span>, size: <span class="t">CGFloat</span>)</b> <b>-&gt;</b> <span class="k">some</span> <span class="t">View</span> {
-</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> edited = width - size - <span class="n">4</span>, both = <b class="w"><span class="t">Stars</span>.size(fitting: edited, upTo: size)</b> <b>&gt;=</b> <span class="n">8</span></mark>
-</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="t">HStack</span>(spacing: <span class="n">0</span>) {
-</span><span class="l" style="--in:8">        <span class="t">Stars</span>(count: photo.rating, size: <span class="t">Stars</span>.size(fitting: both ? edited : width, upTo: size))
-</span><span class="l" style="--in:8">        <span class="t">Spacer</span>(minLength: <span class="n">0</span>)
-</span><span class="l" style="--in:8">        <span class="k">if</span> both, photo.developed { <span class="t">Glyph</span>(.adjust, size: size).foregroundStyle(current ? <span class="t">Color</span>.ink : .quietInk) }
-</span><span class="l" style="--in:4">    }
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <b class="w"><span class="f">caption</span>(<wbr>width: <span class="t">CGFloat</span>, size: <span class="t">CGFloat</span>)</b> <b>-&gt;</b> <span class="k">some</span> <span class="t">View</span> {
+</span><span class="l" style="--in:4"><mark><span class="in">    </span><span class="k">let</span> edited = width - size - <span class="n">4</span>, both = <b class="w"><span class="t">Stars</span><wbr>.size(<wbr>fitting: edited, upTo: size)</b> <b>&gt;=</b> <span class="n">8</span></mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span> <span class="t">HStack</span>(spacing: <span class="n">0</span>) {
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="t">Stars</span>(<wbr>count: photo<wbr>.rating, size: <span class="t">Stars</span><wbr>.size(<wbr>fitting: both ? edited : width, upTo: size))
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="t">Spacer</span>(minLength: <span class="n">0</span>)
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">if</span> both, photo<wbr>.developed { <span class="t">Glyph</span>(<wbr>.adjust, size: size)<wbr>.foregroundStyle(<wbr>current ? <span class="t">Color</span><wbr>.ink : .quietInk) }
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>0.7.0. One caption, and one question asked of the width.</figcaption>
   </figure>
   <figure class="code" data-file="Sources/Flowstate/PhotoMarks.swift" data-lines="142-143" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Sources/Flowstate/PhotoMarks.swift#L142-L143">Sources/Flowstate/PhotoMarks.swift</a> <span>Lines 142 to 143</span></p><!-- /drawn -->
 <pre><code><span class="l"><b><i>///</i></b><i> The largest stars of which five fit, so that every photo in a row has the same ones.</i>
-</span><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">size</span>(fitting width: <span class="t">CGFloat</span>, upTo largest: <span class="t">CGFloat</span>) <b>-&gt;</b> <span class="t">CGFloat</span> { min(largest, <b class="w"><b>((width + <span class="n">1</span>)</b> / <span class="n">5</span> - <span class="n">1</span>).rounded(.down))</b> }</span></code></pre>
+</span><span class="l"><span class="k">static</span> <span class="k">func</span> <span class="f">size</span>(<wbr>fitting width: <span class="t">CGFloat</span>, upTo largest: <span class="t">CGFloat</span>) <b>-&gt;</b> <span class="t">CGFloat</span> { min(<wbr>largest, <b class="w"><b>((width + <span class="n">1</span>)</b> / <span class="n">5</span> - <span class="n">1</span>)<wbr>.rounded(<wbr>.down))</b> }</span></code></pre>
 <figcaption>The star size comes from the width and never from the rating, so two stars are as large as five.</figcaption>
   </figure>
   <p>The height of the window sets the side of each square cell, from 50 to 110 points. At 50 we take 3 off each side, leaving 44 points under the photo. The line is 14 points high and a star is 8 points across. Leave a point between stars and five fit exactly.</p>
@@ -115,10 +115,9 @@
     <style>
       #strip label { display: block }
       #strip label span { color: var(--bright); font-variant-numeric: tabular-nums }
-      #strip input[type=range] { display: block; width: 100%; margin: 0 }
       #strip label.tick { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer }
-      #strip input[type=checkbox] { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #b8b8b8 }
-      #strip svg { display: block; width: 100%; max-width: 22rem; height: auto; margin: var(--step) 0 }
+      #strip svg { display: block; width: 100%; max-width: 16rem; height: auto; margin: var(--step) 0 }
+      #strip .most { fill: none; stroke: var(--line) }
       #strip .cell { fill: #1c1c1c } #strip .photo { fill: #3a3a3a } #strip .mark { fill: var(--bright) } #strip .lost { fill: var(--red) }
       #strip dl { display: grid; grid-template-columns: minmax(0, 9rem) minmax(0, 1fr); gap: .5rem 1rem; margin: 0; padding-top: 1.25rem; border-top: 1px solid var(--line) }
       #strip dt { color: var(--bright) }
@@ -135,7 +134,7 @@
       <svg viewBox="0 0 110 110" role="img" aria-label="A drawn thumbnail with its marks at the chosen width"></svg>
       <dl role="status">
         <dt>Photo’s frame</dt><dd data-out="frame"></dd>
-        <dt>Five stars</dt><dd data-out="stars"></dd>
+        <dt>Five stars</dt><dd data-longest="5 pt each, 29 of 32 pt beside the flag, under the 8 pt the code allows" data-out="stars"></dd>
         <dt>Edit mark</dt><dd data-out="edit"></dd>
       </dl>
     </div>
@@ -147,7 +146,7 @@
         <tr><td>110 pt</td><td>96 pt</td><td>11 pt each</td><td>fits</td><td>stars at 11 pt, edit mark fits too</td></tr>
       </tbody>
     </table>
-    <figcaption>The three functions above, in JavaScript, with a drawn thumbnail. The released app never puts a flag on the line: the tick asks the released functions what it would cost. A star under 8 points turns red.</figcaption>
+    <figcaption>The three functions above, in JavaScript, with a drawn thumbnail. The outline is the widest one, 110 points. The released app never puts a flag on the line: the tick asks the released functions what it would cost. A star under 8 points turns red.</figcaption>
     <script>
       {
         const figure = document.getElementById('strip'), live = figure.querySelector('div'), svg = live.querySelector('svg')
@@ -170,14 +169,12 @@
           const line = onLine ? width - symbol - 4 : width          // a flag takes what the edit mark takes
           const edited = line - symbol - 4, both = size(edited, symbol) >= 8
           const stars = size(both ? edited : line, symbol), used = 5 * (stars + 1) - 1, small = stars < 8
-          let drawn = '<rect class="cell" width="' + side + '" height="' + side + '"/><rect class="photo" x="' + edge + '" y="' + edge + '" width="' + width + '" height="' + height + '"/>'
+          let drawn = '<rect class="most" x=".5" y=".5" width="109" height="109"/><rect class="cell" width="' + side + '" height="' + side + '"/><rect class="photo" x="' + edge + '" y="' + edge + '" width="' + width + '" height="' + height + '"/>'
           const top = edge + height + (below - stars) / 2, start = edge + (onLine ? symbol + 4 : 0)
           for (let i = 0; i < 5; i++) drawn += '<polygon class="' + (small ? 'lost' : 'mark') + '" points="' + star(start + i * (stars + 1), top, stars) + '"/>'
           const flag = (x, y) => '<path class="mark" d="M' + x + ' ' + y + 'h' + symbol + 'l' + -symbol * 0.3 + ' ' + symbol * 0.3 + 'l' + symbol * 0.3 + ' ' + symbol * 0.3 + 'h' + -symbol * 0.85 + 'v' + symbol * 0.4 + 'h' + -symbol * 0.15 + 'z"/>'
           drawn += onLine ? flag(edge, edge + height + (below - symbol) / 2) : flag(edge + 2, edge + 2)
           if (both) drawn += '<rect class="mark" x="' + (edge + width - symbol) + '" y="' + (edge + height + below / 2 - 1) + '" width="' + symbol + '" height="2"/>'
-          svg.setAttribute('viewBox', '0 0 ' + side + ' ' + side)
-          svg.style.maxWidth = side / 5 + 'rem'
           svg.innerHTML = drawn
           say('side').textContent = side + ' pt'
           say('frame').textContent = width + ' pt wide, ' + height + ' high'
@@ -213,16 +210,16 @@
   <p>There’s a dark rectangle behind the flag in A. We kept one behind the warning, but in 0.7.0 we draw the flag straight on the photo. It has to work against a white sky and a night sky and stay legible as you edit.</p>
   <figure class="code" data-file="Zig/flag_ink.zig" data-lines="52-66" data-commit="daed89743e1b485f72dd8fe8561f2199b5eb4020">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/daed89743e1b485f72dd8fe8561f2199b5eb4020/Zig/flag_ink.zig#L52-L66">Zig/flag_ink.zig</a> <span>Lines 52 to 66</span></p><!-- /drawn -->
-<pre><code><span class="l"><span class="k">const</span> samples, <span class="k">const</span> mean = under(pixels, width, height, flag, opacity, surface);
+<pre><code><span class="l"><span class="k">const</span> samples, <span class="k">const</span> mean = under(<wbr>pixels, width, height, flag, opacity, surface);
 </span><span class="l"><span class="k">var</span> bright = <b>contrast(inks.light, mean);</b>
 </span><span class="l"><span class="k">var</span> dark = <b>contrast(inks.dark, mean);</b>
 </span><span class="l">…
-</span><span class="l"><span class="k">const</span> ink: <span class="t">Ink</span> = <span class="k">if</span> (rejected <span class="k">and</span> <b>contrast(inks.red, mean)</b> <b>&gt;=</b> <b><span class="f">@as</span>(<span class="t">f64</span>,</b> <span class="k">if</span> <b>(last.ink == .red)</b> <span class="n">3</span> <span class="k">else</span> red_enough))
-</span><span class="l" style="--in:4">    .red
+</span><span class="l"><span class="k">const</span> ink: <span class="t">Ink</span> = <span class="k">if</span> (<wbr>rejected <span class="k">and</span> <b>contrast(inks.red, mean)</b> <b>&gt;=</b> <b><span class="f">@as</span>(<span class="t">f64</span>,</b> <span class="k">if</span> <b>(last.ink == .red)</b> <span class="n">3</span> <span class="k">else</span> red_enough))
+</span><span class="l" style="--in:4"><span class="in">    </span>.red
 </span><span class="l"><span class="k">else</span> <span class="k">switch</span> (last.ink) {
-</span><span class="l" style="--in:4"><mark>    .light <b>=&gt;</b> <span class="k">if</span> <b>(dark &gt; bright * lead)</b> .dark <span class="k">else</span> .light,</mark>
-</span><span class="l" style="--in:4"><mark>    .dark <b>=&gt;</b> <span class="k">if</span> <b>(bright &gt; dark * lead)</b> .light <span class="k">else</span> .dark,</mark>
-</span><span class="l" style="--in:4">    <span class="k">else</span> <b>=&gt;</b> <span class="k">if</span> <b>(bright &gt;= dark)</b> .light <span class="k">else</span> .dark,
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>.light <b>=&gt;</b> <span class="k">if</span> <b>(dark &gt; bright * lead)</b> .dark <span class="k">else</span> .light,</mark>
+</span><span class="l" style="--in:4"><mark><span class="in">    </span>.dark <b>=&gt;</b> <span class="k">if</span> <b>(bright &gt; dark * lead)</b> .light <span class="k">else</span> .dark,</mark>
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">else</span> <b>=&gt;</b> <span class="k">if</span> <b>(bright &gt;= dark)</b> .light <span class="k">else</span> .dark,
 </span><span class="l">};</span></code></pre>
 <figcaption>0.7.0. <code>lead</code> is 1.5 and <code>red_enough</code> is 3.3.</figcaption>
   </figure>

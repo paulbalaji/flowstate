@@ -72,8 +72,8 @@ class CodeColourTests(unittest.TestCase):
 
     def test_each_line_has_an_element(self):
         plain = "if (a) {\n\n    b\n<mark>  c &lt; 1\n    d</mark>\n<del>e</del>"
-        drawn = ('<span class="l">if (a) {\n</span><span class="l">\n</span><span class="l" style="--in:4">    b\n</span><span class="l" style="--in:2"><mark>  c &lt; 1</mark>\n</span>'
-                 '<span class="l" style="--in:4"><mark>    d</mark>\n</span><span class="l"><del>e</del></span>')
+        drawn = ('<span class="l">if (a) {\n</span><span class="l">\n</span><span class="l" style="--in:4"><span class="in">    </span>b\n</span><span class="l" style="--in:2"><mark><span class="in">  </span>c &lt; 1</mark>\n</span>'
+                 '<span class="l" style="--in:4"><mark><span class="in">    </span>d</mark>\n</span><span class="l"><del>e</del></span>')
         self.assertEqual(code_colours.lines(plain), drawn)
         self.assertEqual(code_colours.lines(code_colours.colour(drawn, "text")), drawn, "a second time changes nothing")
 
@@ -82,7 +82,16 @@ class CodeColourTests(unittest.TestCase):
         drawn = code_colours.lines(code_colours.colour(plain, "swift"))
         self.assertEqual([text for _, _, text in Code(f"<pre>{drawn}</pre>").held], ["f(a: Int)", "->", '{ "\\(a)-b" }'])
         self.assertEqual(code_colours.lines(code_colours.colour(drawn, "swift")), drawn, "a second time changes nothing")
-        self.assertIn('<b>  C</b>GImage', code_colours.lines("  " + "CGImageSourceCreateWithData" * 2))
+        self.assertIn('<b><span class="in">  </span>C</b>GImage', code_colours.lines("  " + "CGImageSourceCreateWithData" * 2))
+
+    def test_a_long_line_breaks_between_names(self):
+        def broken(line):
+            drawn = code_colours.lines(line)
+            self.assertEqual(code_colours.lines(code_colours.colour(drawn, "text")), drawn, "a second time changes nothing")
+            return re.sub("<(?!wbr)[^>]*>", "", drawn).replace("<wbr>", "|")
+        self.assertEqual(broken("    waiting.removeFirst().turn.resume(returning: true)"), "    waiting|.removeFirst()|.turn|.resume(|returning: true)")
+        self.assertEqual(broken("let size = image.size.width * 1.5 + scale(first,second)"), "let size = image|.size|.width * 1.5 + scale(|first,|second)")
+        self.assertEqual(broken("short.name(a)"), "short.name(a)", "a short line never breaks")
 
     def test_short_brackets_stay_together(self):
         def held(line):

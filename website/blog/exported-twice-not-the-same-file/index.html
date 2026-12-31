@@ -114,14 +114,14 @@
   <figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="671-682" data-commit="ad49fe043d1087bd3311c5f0c7e41ee46dbc40c6">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/ad49fe043d1087bd3311c5f0c7e41ee46dbc40c6/Sources/Grain/Engine.swift#L671-L682">Sources/Grain/Engine.swift</a> <span>Lines 671 to 682</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">extension</span> <span class="t">CIContext</span> {
-</span><span class="l" style="--in:4">    <span class="k">func</span> <span class="f">convert</span>(_ picture: <span class="t">CGImage</span>, format: <span class="t">CIFormat</span>, space: <span class="t">CGColorSpace</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">CGImage</span> {
-</span><span class="l" style="--in:8">        …
-</span><span class="l" style="--in:8">        <span class="k">let</span> image = <span class="t">CIImage</span>(cgImage: picture)
-</span><span class="l" style="--in:8"><mark>        <span class="k">guard</span> <span class="k">let</span> result = createCGImage(image, from: image.extent, format: format, colorSpace: space) <span class="k">else</span> {</mark>
-</span><span class="l" style="--in:12">            <span class="k">throw</span> <span class="t">Failure</span>(<span class="s">"Could not create the image."</span>)
-</span><span class="l" style="--in:8">        }
-</span><span class="l" style="--in:8">        <span class="k">return</span> result
-</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4"><span class="in">    </span><span class="k">func</span> <span class="f">convert</span>(<wbr>_ picture: <span class="t">CGImage</span>, format: <span class="t">CIFormat</span>, space: <span class="t">CGColorSpace</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">CGImage</span> {
+</span><span class="l" style="--in:8"><span class="in">        </span>…
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">let</span> image = <span class="t">CIImage</span>(<wbr>cgImage: picture)
+</span><span class="l" style="--in:8"><mark><span class="in">        </span><span class="k">guard</span> <span class="k">let</span> result = createCGImage(<wbr>image, from: image<wbr>.extent, format: format, colorSpace: space) <span class="k">else</span> {</mark>
+</span><span class="l" style="--in:12"><span class="in">            </span><span class="k">throw</span> <span class="t">Failure</span>(<span class="s"><wbr>"Could not create the image."</span>)
+</span><span class="l" style="--in:8"><span class="in">        </span>}
+</span><span class="l" style="--in:8"><span class="in">        </span><span class="k">return</span> result
+</span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
 <figcaption>The conversion going into 0.4.0. The marked call has a longer form with one more argument, <code>deferred</code>.</figcaption>
   </figure>

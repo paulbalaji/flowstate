@@ -81,13 +81,13 @@
 <p>There are two places we could have lost blue as well. The first is <code>saturate</code> on the marked line below. Both blues fit, so it leaves them alone. It’s only after we apply the sRGB curve and round to an integer that they both come out at 79.</p>
 <figure class="code" data-file="Zig/preview.metal" data-lines="1674-1680" data-commit="09db80d874c51f0767d226b9710737e50922a621">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/09db80d874c51f0767d226b9710737e50922a621/Zig/preview.metal#L1674-L1680">Zig/preview.metal</a> <span>Lines 1674 to 1680</span></p><!-- /drawn -->
-<pre><code><span class="l" style="--in:4"><mark>    <span class="t">float3</span> rgb = saturate(displayP3</mark>
-</span><span class="l" style="--in:8">        ? <span class="t">float3</span>(dot(v, <span class="t">float3</span>(<span class="n">1.632446525f</span>, <b>-<span class="n">.379689747f</span>,</b> <b>-<span class="n">.252756778f</span>)),</b>
-</span><span class="l" style="--in:17">                 dot(v, <span class="t">float3</span>(-<span class="n">.153690285f</span>, <span class="n">1.166705034f</span>, -<span class="n">.013014749f</span>)),
-</span><span class="l" style="--in:17">                 dot(v, <span class="t">float3</span>(<span class="n">.010402231f</span>, <b>-<span class="n">.062835534f</span>,</b> <span class="n">1.052433303f</span>)))
-</span><span class="l" style="--in:8">        : <span class="t">float3</span>(dot(v, <span class="t">float3</span>(<span class="n">2.034108421f</span>, <b>-<span class="n">.727685457f</span>,</b> <b>-<span class="n">.306646278f</span>)),</b>
-</span><span class="l" style="--in:17">                 dot(v, <span class="t">float3</span>(-<span class="n">.228782271f</span>, <span class="n">1.231842840f</span>, -<span class="n">.002904299f</span>)),
-</span><span class="l" style="--in:17">                 dot(v, <span class="t">float3</span>(-<span class="n">.008538517f</span>, <b>-<span class="n">.153279664f</span>,</b> <span class="n">1.161544874f</span>))));</span></code></pre>
+<pre><code><span class="l" style="--in:4"><mark><span class="in">    </span><span class="t">float3</span> rgb = saturate(<wbr>displayP3</mark>
+</span><span class="l" style="--in:8"><span class="in">        </span>? <span class="t">float3</span>(<wbr>dot(<wbr>v, <span class="t">float3</span>(<span class="n"><wbr>1.632446525f</span>, <b>-<span class="n">.379689747f</span>,</b> <b>-<span class="n">.252756778f</span>)),</b>
+</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<wbr>-<span class="n">.153690285f</span>, <span class="n">1.166705034f</span>, -<span class="n">.013014749f</span>)),
+</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<span class="n"><wbr>.010402231f</span>, <b>-<span class="n">.062835534f</span>,</b> <span class="n">1.052433303f</span>)))
+</span><span class="l" style="--in:8"><span class="in">        </span>: <span class="t">float3</span>(<wbr>dot(<wbr>v, <span class="t">float3</span>(<span class="n"><wbr>2.034108421f</span>, <b>-<span class="n">.727685457f</span>,</b> <b>-<span class="n">.306646278f</span>)),</b>
+</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<wbr>-<span class="n">.228782271f</span>, <span class="n">1.231842840f</span>, -<span class="n">.002904299f</span>)),
+</span><span class="l" style="--in:17"><span class="in">                 </span>dot(<wbr>v, <span class="t">float3</span>(<wbr>-<span class="n">.008538517f</span>, <b>-<span class="n">.153279664f</span>,</b> <span class="n">1.161544874f</span>))));</span></code></pre>
 <figcaption>From the export shader. <code>saturate</code> is the clip: it cuts each channel of the converted colour to the range from 0 to 1 before the sRGB curve is applied in the lines that follow.</figcaption>
 </figure>
 
@@ -103,9 +103,8 @@
 #reds fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
 #reds label { display: grid; gap: .25rem; margin-top: .5rem; color: var(--bright) }
 #reds fieldset label { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin: 0 1.25rem 0 0 }
-#reds input[type=range] { width: 100%; min-height: 2.75rem; margin: 0; outline-offset: -2px }
-#reds button { min-height: 2.75rem; margin-top: .5rem }
-#reds p { font-variant-numeric: tabular-nums; min-height: 7.5em; margin-top: .75rem }
+#reds button { margin-top: .5rem }
+#reds p { font-variant-numeric: tabular-nums; margin-top: .75rem }
 #reds [hidden] { display: none !important }
 </style>
 <div class="pair" hidden><span id="reds-first" style="background: rgb(255 0 79)">First red</span><span id="reds-second" style="background: rgb(255 0 79)">Second red</span></div>
@@ -117,7 +116,7 @@
 <label hidden>Second red: green <input type="range" id="reds-g" min="0" max="65535" step="1" value="17209"></label>
 <label hidden>Second red: blue <input type="range" id="reds-b" min="0" max="65535" step="1" value="16671"></label>
 <button type="button" id="reds-back" hidden>Back to the two reds</button>
-<p id="reds-say" role="status">At 8 bits the two reds both come out at 255, 0, 79 in sRGB. In Display P3 at the same depth they are 255, 0, 84 and 255, 0, 86.</p>
+<p data-longest="Second red 57897, 32768, 16671 in the working space. Before the clip: 1.392, 0.170, 0.048, 1 of 3 channels out of range. At 8 bits: 255, 115, 62, the first red as 255, 0, 79. Different 8-bit values." id="reds-say" role="status">At 8 bits the two reds both come out at 255, 0, 79 in sRGB. In Display P3 at the same depth they are 255, 0, 84 and 255, 0, 86.</p>
 <figcaption>The shader’s maths, with both results rounded to 8 bits for comparison. We only export Display P3 as a 16-bit TIFF. <span class="play">Move the second red in the working space and see how far it can go before the 8-bit numbers change. Your display may not show every colour.</span></figcaption>
 <script>
 {
