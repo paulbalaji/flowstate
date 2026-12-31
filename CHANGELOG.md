@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The first window shows the flowstate mark and name above **New Project…**.
 - Under the histogram, focal length, aperture, shutter and ISO are easier to tell from their units.
 
+### Fixed
+
+- A long folder name no longer cuts off the number beside it in **Shooting Statistics** or before you replace existing files.
+
 ## [0.15.0] - 2026-12-31
 
 [See what changed in 0.15.0](https://flowstate.rocks/blog/0-15-0/)

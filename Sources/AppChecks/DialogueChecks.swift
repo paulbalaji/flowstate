@@ -1,6 +1,7 @@
 import AppKit
 @testable import Flowstate
 import Grain
+import os
 import SwiftUI
 
 /// Every dialogue over the real workspace, with little in it or with a lot. Popovers and macOS's own panels size themselves.
@@ -66,7 +67,7 @@ import SwiftUI
             sheet("New Collection", .album), sheet("New Smart Collection", .smart), sheet("New Snapshot", .snapshot), sheet("Remove Photo", .removePhoto),
             sheet("Credit and Keywords", .credit),
             sheet("Adjust Capture Time", .time),
-            sheet("Adjust Capture Time, Shared events", .time) { [stage] in for _ in 0..<2 { try stage.nudge("Change") } },
+            sheet("Adjust Capture Time, Shared events", .time) { [stage] in for _ in 0..<2 { try stage.spoken.nudge("Change") } },
             sheet("Copy Settings", .copySettings), sheet("Sync Settings", .syncSettings), sheet("Save Preset", .savePreset),
             sheet("Guides", .perspective, working: true),
             sheet("Lightroom import, reading", .classicImport),
@@ -161,14 +162,27 @@ import SwiftUI
     }
 }
 
-extension Stage {
+extension SpokenView {
     /// One step on or back, as VoiceOver does it.
     func nudge(_ name: String, back: Bool = false) throws {
         let action = Selector((back ? "accessibilityPerformDecrement" : "accessibilityPerformIncrement"))
-        guard let target = spoken.all().first(where: { spoken.label($0) == name && $0.responds(to: action) }), target.perform(action) != nil else {
+        guard let target = all().first(where: { label($0) == name && $0.responds(to: action) }), target.perform(action) != nil else {
             throw Failure("Cannot change \(name)")
         }
         try nextTurn("\(name) did not change")
+    }
+
+    /// Texts with a number of photos or files that have less room than they need. VoiceOver reads the whole text even where a part
+    /// is cut off, so this compares it with its place. Without a size it takes the smallest font, which never complains for nothing.
+    func cutCounts(size: CGFloat = Style.small) -> [String] {
+        let font = NSFont.figures(size)
+        return all().compactMap { item in
+            guard read(item, "accessibilityRole") as? String == "AXStaticText", let text = read(item, "accessibilityValue") as? String,
+                  text.contains(/\d (photos?|files?|in)\b/) else { return nil }
+            let place = frame(of: item), lines = max(1, (place.height / 15).rounded(.down))
+            let width = (text as NSString).size(withAttributes: [.font: font]).width
+            return place.width > 0 && place.width * lines + 1 < width ? "\(text) needs \(Int(width)) pt and has \(Int(place.width)) × \(Int(lines))" : nil
+        }
     }
 }
 
@@ -205,6 +219,7 @@ extension DialogueTour {
             let inside = CGRect(x: frame.minX, y: window.height - frame.maxY, width: frame.width, height: frame.height)
             if inside.isEmpty || !place.insetBy(dx: -1, dy: -1).contains(inside) { faults.append("\(name) cuts off \(title)") }
         }
+        faults += stage.spoken.cutCounts().map { "\(name) cuts off a count: \($0)" }
         if !stop.working {
             let empty = try draw().emptiest()
             if empty > Self.room { faults.append("\(name) is \(Int(place.height)) points high and \(Int(empty * 100))% of that is empty") }
@@ -257,14 +272,14 @@ extension DialogueTour {
     try tour.visit(stop("Shooting Statistics")) {
         // From sixty focal lengths to one unknown aperture and back.
         for back in [false, true] {
-            let heights = try watch("Shooting Statistics", "Group by", { try stage.nudge("Group by", back: back) }) {
+            let heights = try watch("Shooting Statistics", "Group by", { try stage.spoken.nudge("Group by", back: back) }) {
                 stage.spoken.texts.contains { $0.hasSuffix(" mm") } == back
             }
             guard heights.count <= 2 else { throw Failure("Shooting Statistics flickers through \(heights)") }
         }
     }
     try tour.visit(stop("Adjust Capture Time")) {
-        for _ in 0..<3 { _ = try watch("Adjust Capture Time", "Change", { try stage.nudge("Change") }) { true } }
+        for _ in 0..<3 { _ = try watch("Adjust Capture Time", "Change", { try stage.spoken.nudge("Change") }) { true } }
     }
     try tour.visit(stop("Sync Settings")) {
         let warning = "White Balance will skip 1 photo."
@@ -278,5 +293,60 @@ extension DialogueTour {
         let heights = try watch("Find Originals", nil, { try stage.click("Check again") }) { stage.spoken.contains("Check again") }
         guard heights.count == 1 else { throw Failure("Find Originals changes its height through \(heights) while it searches") }
     }
+    return true
+}
+
+/// However long the name of a folder is, the count beside it stays whole.
+@MainActor func checkLongNames(_ root: URL) throws -> Bool {
+    let base = root.resolvingSymlinksInPath().appending(path: "Long names"), name = String(repeating: "A week at the harbour ", count: 4).prefix(85) + "s"
+    let folder = base.appending(path: String(name), directoryHint: .isDirectory), project = try Project.fixture(at: base.appending(path: "Project"))
+    try project.save(["one.dng", "one.jpg"].map { try workspacePhoto(folder.appending(path: $0), bytes: Data($0.utf8)) })
+    let stage = try Stage(Library(project: project), whole: true), lib = stage.lib
+    defer { stage.close() }
+    lib.scope = .folder(folder.path)
+    try waitFor("The folder is empty") { lib.statisticsPhotos.count == 2 }
+    lib.sheet = .statistics
+    for size in [WorkspaceLayout.minimum, CGSize(width: 1100, height: 830), CGSize(width: 1500, height: 950)] {
+        stage.window.setContentSize(size)
+        try waitFor("No count at \(size)") { stage.spoken.texts.contains { $0.hasSuffix("1 photo, 2 files") } }
+        try nextTurn("No layout at \(size)")
+        let cut = stage.spoken.cutCounts()
+        guard cut.isEmpty else { throw Failure("At \(size) \(cut)") }
+        guard stage.spoken.texts.contains(where: { $0.hasPrefix(name) }) else { throw Failure("The folder has no name at \(size)") }
+    }
+    return true
+}
+
+/// Shooting Statistics never shows the rows of one choice below the name of another, and says that it's counting.
+@MainActor func checkStatisticsWait(_ root: URL) throws -> Bool {
+    let photos = try (0..<3).map { i in
+        var photo = try workspacePhoto(root.appending(path: "wait-\(i).jpg"), bytes: Data([UInt8(i)]))
+        photo.exif = try JSONDecoder().decode(CameraSettings.self, from: Data(#"{"focalLength":\#(35 + i)}"#.utf8))
+        return photo
+    }
+    let held = OSAllocatedUnfairLock(initialState: true)
+    func hold(_ on: Bool) { held.withLock { $0 = on } }
+    let sheet = StatisticsSheet(photos: photos, scope: "All photos", dismiss: {}, count: { photos, field in
+        while held.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
+        return ShootingStats(photos, by: field)
+    })
+    // It starts empty, and a window without a fixed size would shrink to that.
+    let view = try SpokenView(sheet.frame(width: 900, height: 700), size: CGSize(width: 900, height: 700))
+    defer { hold(false); view.close() }
+    var place: CGRect { view.all().first { view.read($0, "accessibilityIdentifier") as? String == "dialogue" }.map(view.frame(of:)) ?? .zero }
+    var lengths: [String] { view.texts.filter { $0.hasSuffix(" mm") } }
+    var turning: Bool { !view.views(NSProgressIndicator.self).isEmpty }
+
+    try waitFor("Nothing says that the photos are being counted: \(view.texts)") { view.texts.contains("Counting photos…") && view.contains("Done") && turning }
+    hold(false)
+    try waitFor("No numbers, only \(view.texts), spinner \(turning)") { lengths.count == 3 && !turning }
+    let open = place
+    hold(true)
+    try view.nudge("Group by")
+    guard lengths.isEmpty else { throw Failure("\(lengths) stand below Aperture") }
+    try waitFor("Nothing turns while the photos are counted again") { turning }
+    guard place == open, lengths.isEmpty else { throw Failure("The window went from \(open) to \(place) with \(lengths) while it waits") }
+    hold(false)
+    try waitFor("No rows for Aperture") { view.texts.contains("Not recorded") && !turning }
     return true
 }

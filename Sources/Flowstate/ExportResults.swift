@@ -53,13 +53,13 @@ struct ExportResults: View {
         let canRetry = lib.canRetry(summary)
         let canShow = canRetry || !lib.remainingSkippedRaw(in: summary).isEmpty
         VStack(alignment: .leading, spacing: Style.groupGap) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(summary.title).font(.system(size: Style.title, weight: .medium)).layoutPriority(1)
-                Spacer(minLength: 0)
-                // The numbers below can count files, or share the photos between them.
-                if summary.tally.count > 1 || !summary.countsPhotos {
-                    Text(summary.total.label).font(.figures(Style.body)).foregroundStyle(appearance.caption).lineLimit(1).help(summary.total.label)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    heading
+                    Spacer(minLength: 0)
+                    total
                 }
+                VStack(alignment: .leading, spacing: 2) { heading; total }
             }
             VStack(alignment: .leading, spacing: Style.groupGap) {
                 ViewThatFits(in: .horizontal) {
@@ -141,6 +141,15 @@ struct ExportResults: View {
         }
         .font(.system(size: Style.body)).foregroundStyle(Color.ink)
         .buttonStyle(StudioButtonStyle()).padding(Style.margin).frame(width: 336).frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var heading: some View { Text(summary.title).font(.system(size: Style.title, weight: .medium)).fixedSize() }
+
+    /// The numbers below can count files, or share the photos between them.
+    @ViewBuilder private var total: some View {
+        if summary.tally.count > 1 || !summary.countsPhotos {
+            Text(summary.total.label).font(.figures(Style.body)).foregroundStyle(appearance.caption).fixedSize()
+        }
     }
 
     private var numbers: some View { ForEach(summary.tally, id: \.label) { Figures($0.label, size: 22) } }

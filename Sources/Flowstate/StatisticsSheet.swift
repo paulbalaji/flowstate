@@ -5,31 +5,42 @@ struct StatisticsSheet: View {
     let photos: [Photo]
     let scope: String
     let dismiss: () -> Void
+    /// Replaced in checks that hold the answer back.
+    var count: @Sendable ([Photo], MetadataField) async -> ShootingStats = { ShootingStats($0, by: $1) }
     @ViewState private var field = MetadataField.focalLength
     @ViewState private var report: ShootingStats?
+    /// What has taken long enough to say so.
+    @ViewState private var slow: Request?
 
     var body: some View {
-        // Its height depends on the numbers, so it waits for them. After that the old ones stay until the new ones are there.
-        ZStack { if let report { statistics(report) } }
-        .task(id: Request(field: field, total: photos.count)) {
-            let selected = field
-            let result = await Task.detached(priority: .userInitiated) { [photos] in
-                ShootingStats(photos, by: selected)
-            }.value
+        let request = Request(field: field, total: photos.count)
+        // Its height depends on the numbers, so a small project opens with them and doesn't grow afterwards.
+        ZStack { if report != nil || slow == request { statistics(slow: slow == request) } }
+        .task(id: request) {
+            let result = await Task.detached(priority: .userInitiated) { [photos, count] in await count(photos, request.field) }.value
             if !Task.isCancelled { report = result }
+        }
+        .task(id: request) {
+            slow = nil
+            try? await Task.sleep(for: .seconds(0.3))
+            if !Task.isCancelled, report?.field != request.field { slow = request }
         }
     }
 
-    private func statistics(_ report: ShootingStats) -> some View {
+    private func statistics(slow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Shooting Statistics").font(.system(size: Style.title, weight: .medium))
-                Spacer()
-                Text(scope + "  ·  " + report.size.label).font(.figures(Style.body)).captionInk().lineLimit(1)
+                Text("Shooting Statistics").font(.system(size: Style.title, weight: .medium)).fixedSize()
+                Spacer(minLength: Style.margin)
+                // Only the name gives way, however long it is.
+                HStack(spacing: 6) {
+                    Text(scope).lineLimit(1).truncationMode(.middle).help(scope)
+                    if let report { Text("·  " + report.size.label).fixedSize() }
+                }.font(.figures(Style.body)).captionInk()
             }
             if photos.isEmpty {
                 EmptyMessage(title: "No photos in this view") {}
-            } else {
+            } else if let report {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     metric(percent(report.overall.keeperRate) + " keepers")
                     metric(report.overall.picks.formatted() + " picked")
@@ -46,7 +57,15 @@ struct StatisticsSheet: View {
                     columns("Photos", "Picked", "Keepers", key: true).captionInk()
                         .help("Keepers are picked photos out of all photos in the group, unflagged ones included.")
                 }
-                StudioForm { table(report) }
+                // Rows of the previous choice would be wrong below the new one. They only keep their place.
+                let current = report.field == field
+                StudioForm { table(report).opacity(current ? 1 : 0).accessibilityHidden(!current) }
+                    .overlay { if !current, slow { ProgressView().controlSize(.small) } }
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Counting photos…")
+                }.captionInk()
             }
             HStack {
                 Spacer()

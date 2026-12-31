@@ -3,6 +3,7 @@
 Keep the photo, the main action and the current choice in view on every page, down to 820 × 500 pt.
 Give up space between controls first, then secondary hints and shortcuts that have a menu command.
 Keep button labels whole. Let long names and paths shorten, with the full text in the tooltip.
+A number beside one is a text of its own and stays whole.
 Scroll lists and panels when they run out of height.
 
 Make a dialogue as high as what's in it, with `dialogue(_:)` and one of its four widths. Its top edge stays while it's open.

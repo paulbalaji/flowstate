@@ -376,6 +376,8 @@ private let longerChecks = [
         check("Every dialogue with little in it is as large as that") { try checkDialogueSizes(root, much: false) }
         check("Every dialogue with a lot in it fits the smallest window") { try checkDialogueSizes(root, much: true) }
         check("Nothing in an open dialogue moves away from the pointer") { try checkDialogueStays(root) }
+        check("A long folder name never cuts off the count beside it") { try checkLongNames(root) }
+        check("Shooting Statistics never shows old rows under a new choice") { try checkStatisticsWait(root) }
         check("One bar for the window’s buttons, the project and the four views, with clicks, drags, double-clicks and keys") { try checkTopBar(root) }
         check("nothing of a project runs or starts once another opens, Back Up holds the switch, and a rejected photo leaves the tile") {
             try checkSwitching(root)

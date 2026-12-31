@@ -184,6 +184,15 @@ enum ExportResultRun: String { case formats, conflicts, stops }
         guard missing == ["stem-2.jpg"], last?.counts == "1 file exported  ·  6 skipped", last?.total == PhotoCount(files: 7, pairs: 3), last?.countsPhotos == false else {
             throw Failure("Pairs again wrote \(missing), reported \(last?.counts ?? "nothing")")
         }
+        // A large export needs more room beside the longest title than the panel has.
+        if let last {
+            let large = Library.ExportSummary(title: "Exported with warnings", batch: last.batch, total: PhotoCount(files: 24_690, pairs: 12_345), counts: last.counts,
+                                              tally: last.tally, remarks: [], countsPhotos: false, groups: last.groups, details: last.details, outcomes: last.outcomes)
+            let panel = try SpokenView(ExportResults(lib: lib, summary: large).padding(Style.margin).frame(width: 336, height: 600), size: CGSize(width: 336, height: 600))
+            defer { panel.close() }
+            let cut = panel.cutCounts(size: Style.body)
+            guard panel.texts.contains(large.total.label), cut.isEmpty else { throw Failure("The report cuts off \(cut)") }
+        }
         return try result()
     }
 

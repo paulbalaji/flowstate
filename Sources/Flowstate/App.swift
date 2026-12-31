@@ -526,7 +526,10 @@ struct Workspace: View {
                                 Text("Both files have edits. Export each separately to keep both.")
                             }
                             if !names.isEmpty {
-                                Text("\(names.count.formatted()) in \(batch.folder.path)").lineLimit(1).truncationMode(.middle)
+                                HStack(spacing: 4) {
+                                    Text("\(names.count.formatted()) in").fixedSize()
+                                    Text(batch.folder.path).lineLimit(1).truncationMode(.middle).help(batch.folder.path)
+                                }
                                 ForEach(names.prefix(5), id: \.self) { name in
                                     Text(name).lineLimit(1).truncationMode(.middle)
                                 }
