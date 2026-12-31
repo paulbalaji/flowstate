@@ -26,8 +26,8 @@ const State = struct {
     masks: [3]?Mask = @splat(null),
     strokes: u8 = 0,
     view: [2]usize = .{ 40, 30 },
-    // The maps for the next drag are prepared while nothing moves.
-    idle: bool = false,
+    // The maps for the next drag are prepared while nothing moves. The number picks the drags to try.
+    idle: u32 = 0,
 };
 
 const Mask = struct {
@@ -82,7 +82,7 @@ fn vary(rng: std.Random, s: *d.Settings, comptime name: []const u8) void {
         [4]d.Control, [8]d.Control => value[rng.uintLessThan(usize, value.len)] = .{ .hue = between(rng, 0, 100), .saturation = between(rng, 0, 100), .luminance = between(rng, -60, 60) },
         [4]d.Curve => value[rng.uintLessThan(usize, value.len)].count = 3,
         // Crop and Upright.
-        [4]f64 => value.* = .{ between(rng, 0, 0.15), between(rng, 0, 0.15), between(rng, 0.85, 1), between(rng, 0.85, 1) },
+        [4]f64 => value.* = .{ between(rng, 0, 0.25), between(rng, 0, 0.25), between(rng, 0.75, 1), between(rng, 0.75, 1) },
         [9]f64 => value.* = .{ 1, 0.03, 0, -0.02, 1, 0, 0.09, between(rng, 0, 0.14), 1 },
         usize => value.* = 40 + rng.uintLessThan(usize, 60),
         u32 => value.* = if (comptime named(name, .{"vignette_style"})) 1 + rng.uintLessThan(u32, 3) else rng.uintLessThan(u32, comptime if (named(name, .{"grain_type"}))
@@ -134,9 +134,9 @@ fn varyMask(rng: std.Random, state: *State) void {
 
 fn next(rng: std.Random, history: []const State) State {
     var state = history[history.len - 1];
-    state.idle = false;
+    state.idle = 0;
     // A drag that can use the maps.
-    for (history[history.len -| 5..]) |old| if (old.idle and rng.boolean()) {
+    for (history[history.len -| 5..]) |old| if (old.idle != 0 and rng.boolean()) {
         const drags = .{ "highlights", "shadows", "texture", "clarity", "dehaze", "luminance", "chroma", "sharpen", "lens_amount" };
         const pick = rng.uintLessThan(usize, drags.len);
         inline for (drags, 0..) |name, i| if (i == pick) vary(rng, &state.s, name);
@@ -152,7 +152,7 @@ fn next(rng: std.Random, history: []const State) State {
             state.ev = before.ev;
             inline for (.{ "texture", "sharpen", "vibrance", "glow", "clarity", "curves" }) |name| @field(state.s, name) = @field(before.s, name);
         },
-        3 => state = .{ .masks = state.masks, .strokes = state.strokes, .view = state.view },
+        3 => state = .{ .s = .{ .edge = state.s.edge }, .masks = state.masks, .strokes = state.strokes, .view = state.view },
         4 => state.ev = if (rng.boolean()) 0 else between(rng, -2, 2),
         5 => state.white = if (state.white == null) .{ between(rng, 3000, 9000), between(rng, -40, 40) } else null,
         // Move a point of the curve. It stays at the same address.
@@ -163,10 +163,10 @@ fn next(rng: std.Random, history: []const State) State {
             if (state.masks[0]) |*mask| mask.painted = true;
         },
         14 => state.view = .{ rng.uintLessThan(usize, 110), rng.uintLessThan(usize, 110) },
-        15, 31 => state.idle = true,
+        15, 31 => state.idle = rng.int(u32) | 1,
         // These share their scratch memory.
         16...23 => {
-            const shared = .{ "texture", "texture", "sharpen", "clarity", "luminance", "chroma", "grain", "dehaze" };
+            const shared = .{ "texture", "texture", "sharpen", "clarity", "luminance", "chroma", "grain", "dehaze", "crop", "glow" };
             const pick = rng.uintLessThan(usize, shared.len);
             inline for (shared, 0..) |name, i| if (i == pick) vary(rng, &state.s, name);
         },
@@ -420,7 +420,7 @@ const Detail = struct {
         var state = full;
         state.s.edge = 0;
         // Most controls that need the whole photo leave the section to other code. Try them now and then.
-        if (!state.idle) {
+        if (state.idle == 0) {
             inline for (.{ "highlights", "shadows", "clarity", "dehaze", "luminance", "chroma" }) |name| @field(state.s, name) = 0;
             for (&state.masks) |*slot| if (slot.*) |*mask| {
                 inline for (.{ "highlights", "shadows", "clarity", "dehaze", "noise" }) |name| @field(mask.edits, name) = 0;
@@ -495,11 +495,35 @@ const Whole = struct {
         for (0..r.height) |y| @memcpy(out[y * r.width ..][0..r.width], self.full[(r.y + y) * width + r.x ..][0..r.width]);
     }
 
+    // The app keeps the maps for one place in the photo, and asks before each use.
+    fn maps(self: *Whole, state: State, developed: bool) !?Fault {
+        const guides = self.guides orelse return null;
+        if (!std.meta.eql(self.prepared.?.view, state.view)) return null;
+        const options = try self.edits.apply(state);
+        const s = &self.edits.s;
+        var expected: [Original.view[0] * Original.view[1]]Pixel = undefined;
+        var actual = expected;
+        const drawn = region.sg_guides_render(guides, &options, &actual);
+        const picture = if (s.glow.on()) null else guides.drawLive(options, null, null) catch null;
+        if (!drawn and picture == null) return null;
+        const size = geometry.dimensions(Original.w, Original.h, s.*) catch return .{ .what = "maps of no crop" };
+        const r = Original.rect(state);
+        if (r.x + r.width > size[0] or r.y + r.height > size[1] or size[0] * size[1] > self.full.len) return .{ .what = "maps of another crop" };
+        if (!developed and region.sg_native_region(&self.original.frame, &options, null, null, Original.w, Original.h, .{ .width = size[0], .height = size[1] }, self.full.ptr, null, null) != 0) return error.Refused;
+        self.crop(r, size[0], &expected);
+        if (drawn) if (compare("maps", &expected, &actual, 0)) |fault| return fault;
+        if (picture) |pixels| if (compare("live", &expected, pixels[0..actual.len], rounding)) |fault| return fault;
+        return null;
+    }
+
     fn check(self: *Whole, full: State) !?Fault {
         var state = full;
         state.s.edge = 0;
-        // No maps for a photo with masks.
-        if (self.mapped) state.masks = @splat(null);
+        // No maps for a photo with masks. A curve is there to be moved.
+        if (self.mapped) {
+            state.masks = @splat(null);
+            state.s.curves[0].count = 3;
+        }
         const options = try self.edits.apply(state);
         const s = &self.edits.s;
         const frame = &self.original.frame;
@@ -518,30 +542,41 @@ const Whole = struct {
         if (r.x + r.width > size[0] or r.y + r.height > size[1]) return null;
         var expected: [Original.view[0] * Original.view[1]]Pixel = undefined;
         var actual = expected;
-        self.crop(r, size[0], &expected);
-        if (state.idle) {
+        if (state.idle != 0) {
             if (self.guides) |guides| region.sg_guides_release(guides);
             self.guides = region.sg_guides_prepare(frame, &options, r, true);
             if (self.guides) |guides| _ = region.sg_guides_complete(guides, &options);
             self.prepared = state;
         }
-        // The app keeps the maps for one place in the photo, and asks before each use.
-        if (self.guides) |guides| if (std.meta.eql(self.prepared.?.view, state.view)) {
-            if (region.sg_guides_render(guides, &options, &actual)) {
-                if (compare("maps", &expected, &actual, 0)) |fault| return fault;
-            }
-            if (!s.glow.on()) if (guides.drawLive(options, null, null)) |picture| {
-                if (compare("live", &expected, picture[0..actual.len], rounding)) |fault| return fault;
-            } else |_| {};
-        };
+        if (try self.maps(state, true)) |fault| return fault;
         var scene = region.Scene{ .whole = self.offset == 0 };
         defer region.sg_scene_release(&scene);
-        const maps = if (self.prepared != null and std.meta.eql(self.prepared.?.s, state.s) and self.prepared.?.ev == state.ev and
+        const ready = if (self.prepared != null and std.meta.eql(self.prepared.?.s, state.s) and self.prepared.?.ev == state.ev and
             std.meta.eql(self.prepared.?.white, state.white) and std.meta.eql(self.prepared.?.knots, state.knots) and self.edits.s.masks == null) self.guides else null;
         for ([_]region.Rect{ r, .{ .x = size[0] - r.width, .y = r.y / 2, .width = r.width, .height = r.height }, r }) |part| {
-            if (region.sg_native_region(frame, &options, null, null, w, h, part, &actual, &scene, maps) != 0) return .{ .what = "a pan refuses these edits" };
+            if (region.sg_native_region(frame, &options, null, null, w, h, part, &actual, &scene, ready) != 0) return .{ .what = "a pan refuses these edits" };
             self.crop(part, size[0], &expected);
             if (compare("pan", &expected, &actual, 0)) |fault| return fault;
+        }
+        // Drag every control once. The maps answer or decline, but never with an old picture.
+        if (state.idle != 0 and self.mapped) {
+            var prng = std.Random.DefaultPrng.init(state.idle);
+            const rng = prng.random();
+            inline for (settings) |name| {
+                var moved = state;
+                vary(rng, &moved.s, name);
+                if (try self.maps(moved, false)) |fault| return .{ .what = "maps, then " ++ name, .worst = fault.worst };
+            }
+            inline for (.{ "ev", "white", "knots", "masks" }, 0..) |name, other| {
+                var moved = state;
+                switch (other) {
+                    0 => moved.ev += 0.7,
+                    1 => moved.white = .{ 4100, 12 },
+                    2 => moved.knots = @splat(0.62),
+                    else => moved.masks[0] = .{ .at = @splat(0.5), .size = @splat(0.5), .edits = .{ .exposure = 1 } },
+                }
+                if (try self.maps(moved, false)) |fault| return .{ .what = "maps, then " ++ name, .worst = fault.worst };
+            }
         }
         return null;
     }
@@ -622,7 +657,8 @@ fn walk(comptime Part: type) !void {
     while (made < total) : (seed += 1) {
         var prng = std.Random.DefaultPrng.init(seed);
         states.clearRetainingCapacity();
-        try states.append(allocator, .{});
+        // A small picture reads its crop again when grain comes on.
+        try states.append(allocator, .{ .s = .{ .edge = if (seed % 4 < 2) 0 else 80 } });
         for (1..@min(Part.walk, total - made)) |_| try states.append(allocator, next(prng.random(), states.items));
         if (try replay(Part, seed, states.items, &refused)) |found| {
             std.debug.print("\nStale pixels: {s}, up to {d} of 65535 apart. Seed {d}, step {d}. Shortest way there:\n", .{ found.fault.what, found.fault.worst, seed, found.steps });
