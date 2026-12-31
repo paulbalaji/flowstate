@@ -4,7 +4,7 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T15:11:00Z</updated>
+  <updated>2026-12-31T15:18:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
     <title>We thought we were missing five tests</title>
@@ -13,6 +13,22 @@
     <published>2026-12-31T14:50:00Z</published>
     <updated>2026-12-31T15:11:00Z</updated>
     <summary>Five changes went unnoticed. To make the test for faint edges fail we had to change a second line.</summary>
+  </entry>
+  <entry>
+    <title>I said one sentence. It was still working three days later</title>
+    <link href="https://flowstate.rocks/blog/one-sentence-three-days-later/"/>
+    <id>https://flowstate.rocks/blog/one-sentence-three-days-later/</id>
+    <published>2026-12-31T12:50:00Z</published>
+    <updated>2026-12-31T15:18:00Z</updated>
+    <summary>A remark about invisible differences became a limit, a refusal, a relapse and a tool. Two more did the same.</summary>
+  </entry>
+  <entry>
+    <title>The rules that stopped us were there to protect something</title>
+    <link href="https://flowstate.rocks/blog/the-rules-that-stopped-us/"/>
+    <id>https://flowstate.rocks/blog/the-rules-that-stopped-us/</id>
+    <published>2026-12-31T12:40:00Z</published>
+    <updated>2026-12-31T15:18:00Z</updated>
+    <summary>Five limits that held up good work, who made each one up, and four questions to put to any rule.</summary>
   </entry>
   <entry>
     <title>I couldn’t have made this without AI, and it couldn’t have made this without me</title>
