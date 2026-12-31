@@ -359,7 +359,7 @@ COVER = "cover.svg"
 
 
 def listing(stories):
-    """The list, newest first: the newest large, eight with large covers, the rest with small ones. A topic in the address
+    """The list, newest first: the newest large, the next few with large covers, the rest with small ones. A topic in the address
     leaves only its stories and keeps that shape, without a script: website/style.css counts within the topic."""
     used = [(short, name, count) for name, short in TOPICS.items() if (count := sum(story.topic == name for story in stories))]
     rules = " ".join(f".stories:has(#{short}:target) li:not(.{short}) {{ display: none }}" for short, _, _ in used)

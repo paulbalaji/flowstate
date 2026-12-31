@@ -744,9 +744,12 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .onward strong { display: block; margin-top: .25rem; text-wrap: balance }
 .onward a:hover strong { text-decoration: underline 1px; text-underline-offset: .22em }
 
-/* The list of stories, one order along the rows: the newest large, eight with large covers, everything older with small
-   ones, so sixty stories stay a page one can look over. With a topic chosen the same holds within that topic, which is
-   why the places are counted per topic here. A new topic in Scripts/stories.py needs its line in each of these lists. */
+/* The list of stories, one order along the rows: the newest large, then some with large covers, everything older with
+   small ones, so sixty stories stay a page one can look over. With a topic chosen the same holds within that topic, which is
+   why the places are counted per topic here. A new topic in Scripts/stories.py needs its line in each of these lists.
+   The newest has its words on the left and its cover on the right wherever there is room for both, and its cover is never
+   higher than two fifths of a laptop's window. After it: four to a row, then six; in a narrower window three, then four;
+   narrower still two, then four; on a phone rows of one size. */
 .stories { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--gutter) }
 .stories > .head { display: contents }
 .stories > .head > * { grid-column: 1 / -1 }
@@ -787,22 +790,101 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .stories li p { display: none; max-width: 42rem; margin-top: .375rem; font-size: .9375rem; line-height: 1.45; text-wrap: pretty }
 .stories li .about { display: flex; flex-wrap: wrap; gap: 0 .75rem; margin: 0 0 .25rem; color: #8f8f8f; font-size: .8125rem }
 .stories .about span::before { content: ""; display: inline-block; width: .625rem; height: 2px; margin-right: .5rem; vertical-align: .3em; background: #6b6b6b }
-:is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+9),
-  .stories:has(#speed:target) li:nth-child(-n+9 of .speed),
-  .stories:has(#colour:target) li:nth-child(-n+9 of .colour),
-  .stories:has(#files:target) li:nth-child(-n+9 of .files),
-  .stories:has(#interface:target) li:nth-child(-n+9 of .interface),
-  .stories:has(#tests:target) li:nth-child(-n+9 of .tests),
-  .stories:has(#made:target) li:nth-child(-n+9 of .made)) {
-  grid-column: span 3; padding-bottom: 2rem;
-  & img { margin-bottom: .875rem }
-  & h2 { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.015em }
-  & p { display: block }
-  & .about { display: flex; gap: 0 1rem; margin-bottom: .375rem; font-size: .875rem }
+/* Wide: the newest takes three quarters of the first row, the second story the rest, then two rows of four. The second
+   shows no line, so it ends about level with the newest's cover. */
+@media (min-width: 68.76rem) {
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+10),
+  .stories:has(#speed:target) li:nth-child(-n+10 of .speed),
+  .stories:has(#colour:target) li:nth-child(-n+10 of .colour),
+  .stories:has(#files:target) li:nth-child(-n+10 of .files),
+  .stories:has(#interface:target) li:nth-child(-n+10 of .interface),
+  .stories:has(#tests:target) li:nth-child(-n+10 of .tests),
+  .stories:has(#made:target) li:nth-child(-n+10 of .made)) {
+    grid-column: span 3; padding-bottom: 2rem;
+    & img { margin-bottom: .875rem }
+    & h2 { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.015em }
+    & p { display: block }
+    & .about { gap: 0 1rem; margin-bottom: .375rem; font-size: .875rem }
+  }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(2),
+  .stories:has(#speed:target) li:nth-child(2 of .speed),
+  .stories:has(#colour:target) li:nth-child(2 of .colour),
+  .stories:has(#files:target) li:nth-child(2 of .files),
+  .stories:has(#interface:target) li:nth-child(2 of .interface),
+  .stories:has(#tests:target) li:nth-child(2 of .tests),
+  .stories:has(#made:target) li:nth-child(2 of .made)) p:not(.about) { display: none }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made)) {
+    grid-column: span 9; display: grid; grid-template-columns: subgrid; align-items: start;
+    & img { grid-area: 1 / 6 / auto / span 4; margin: 0 }
+    /* The capitals of its first line stand level with the top of its cover. */
+    & div { grid-area: 1 / 1 / auto / span 5; margin-top: -.375rem }
+  }
 }
-/* The newest is as tall as the two rows beside it. Its words come first, so they are on the first screen, and its cover
-   keeps its shape at the bottom, level with the end of the row. The four beside it show no line, so both sides come out
-   about equally tall. The cover says nothing to a screen reader, so what it reads keeps its order. */
+/* In between: the newest across the row, half words and half cover, then two rows of three. */
+@media (min-width: 47.51rem) and (max-width: 68.75rem) {
+  .stories li { grid-column: span 3 }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+7),
+  .stories:has(#speed:target) li:nth-child(-n+7 of .speed),
+  .stories:has(#colour:target) li:nth-child(-n+7 of .colour),
+  .stories:has(#files:target) li:nth-child(-n+7 of .files),
+  .stories:has(#interface:target) li:nth-child(-n+7 of .interface),
+  .stories:has(#tests:target) li:nth-child(-n+7 of .tests),
+  .stories:has(#made:target) li:nth-child(-n+7 of .made)) {
+    grid-column: span 4; padding-bottom: 2rem;
+    & img { margin-bottom: .875rem }
+    & h2 { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.015em }
+    & p { display: block }
+    & .about { gap: 0 1rem; margin-bottom: .375rem; font-size: .875rem }
+  }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made)) {
+    grid-column: span 12; display: grid; grid-template-columns: subgrid; align-items: start;
+    & img { grid-area: 1 / 7 / auto / span 6; margin: 0 }
+    /* The capitals of its first line stand level with the top of its cover. */
+    & div { grid-area: 1 / 1 / auto / span 6; margin-top: -.375rem }
+  }
+}
+/* Narrower: the same, then two rows of two. */
+@media (min-width: 40.01rem) and (max-width: 47.5rem) {
+  .stories li { grid-column: span 3 }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+5),
+  .stories:has(#speed:target) li:nth-child(-n+5 of .speed),
+  .stories:has(#colour:target) li:nth-child(-n+5 of .colour),
+  .stories:has(#files:target) li:nth-child(-n+5 of .files),
+  .stories:has(#interface:target) li:nth-child(-n+5 of .interface),
+  .stories:has(#tests:target) li:nth-child(-n+5 of .tests),
+  .stories:has(#made:target) li:nth-child(-n+5 of .made)) {
+    grid-column: span 6; padding-bottom: 2rem;
+    & img { margin-bottom: .875rem }
+    & h2 { font-size: 1.25rem; line-height: 1.25; letter-spacing: -.015em }
+    & p { display: block }
+    & .about { gap: 0 1rem; margin-bottom: .375rem; font-size: .875rem }
+  }
+  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
+  .stories:has(#speed:target) li:nth-child(1 of .speed),
+  .stories:has(#colour:target) li:nth-child(1 of .colour),
+  .stories:has(#files:target) li:nth-child(1 of .files),
+  .stories:has(#interface:target) li:nth-child(1 of .interface),
+  .stories:has(#tests:target) li:nth-child(1 of .tests),
+  .stories:has(#made:target) li:nth-child(1 of .made)) {
+    grid-column: span 12; display: grid; grid-template-columns: subgrid; align-items: start;
+    & img { grid-area: 1 / 7 / auto / span 6; margin: 0 }
+    /* The capitals of its first line stand level with the top of its cover. */
+    & div { grid-area: 1 / 1 / auto / span 6; margin-top: -.375rem }
+  }
+}
+/* The newest at every width. */
 :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
   .stories:has(#speed:target) li:nth-child(1 of .speed),
   .stories:has(#colour:target) li:nth-child(1 of .colour),
@@ -810,129 +892,57 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
   .stories:has(#interface:target) li:nth-child(1 of .interface),
   .stories:has(#tests:target) li:nth-child(1 of .tests),
   .stories:has(#made:target) li:nth-child(1 of .made)) {
-  grid-area: 1 / 1 / span 2 / span 6; display: flex; flex-direction: column-reverse; justify-content: space-between;
-  & img { flex: none; margin: 1.25rem 0 0 }
-  /* The capitals of its first line stand level with the top of the covers beside it. */
-  & div { margin-top: -.375rem }
+  padding-bottom: 2.25rem;
   & h2 { font: var(--big); letter-spacing: -.026em }
-  & p:not(.about) { margin-top: .625rem; color: var(--bright); font-size: 1.25rem; line-height: 1.4 }
-  & .about { font-size: 1rem }
+  & p:not(.about) { display: block; margin-top: .625rem; color: var(--bright); font-size: 1.25rem; line-height: 1.4 }
+  & .about { gap: 0 1rem; margin-bottom: .375rem; font-size: 1rem }
   & .about time::before { content: "Newest"; margin-right: 1rem; padding-left: 2.125rem; color: var(--bright); background: linear-gradient(var(--red) 0 0) 0 55% / 1.5rem 4px no-repeat }
 }
-@media (min-width: 60.01rem) {
-  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+5),
-  .stories:has(#speed:target) li:nth-child(-n+5 of .speed),
-  .stories:has(#colour:target) li:nth-child(-n+5 of .colour),
-  .stories:has(#files:target) li:nth-child(-n+5 of .files),
-  .stories:has(#interface:target) li:nth-child(-n+5 of .interface),
-  .stories:has(#tests:target) li:nth-child(-n+5 of .tests),
-  .stories:has(#made:target) li:nth-child(-n+5 of .made)):not(:is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
-  .stories:has(#speed:target) li:nth-child(1 of .speed),
-  .stories:has(#colour:target) li:nth-child(1 of .colour),
-  .stories:has(#files:target) li:nth-child(1 of .files),
-  .stories:has(#interface:target) li:nth-child(1 of .interface),
-  .stories:has(#tests:target) li:nth-child(1 of .tests),
-  .stories:has(#made:target) li:nth-child(1 of .made))) p:not(.about) { display: none }
-}
 @media (max-width: 60rem) {
-  .stories li { grid-column: span 4 }
-  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+9),
-  .stories:has(#speed:target) li:nth-child(-n+9 of .speed),
-  .stories:has(#colour:target) li:nth-child(-n+9 of .colour),
-  .stories:has(#files:target) li:nth-child(-n+9 of .files),
-  .stories:has(#interface:target) li:nth-child(-n+9 of .interface),
-  .stories:has(#tests:target) li:nth-child(-n+9 of .tests),
-  .stories:has(#made:target) li:nth-child(-n+9 of .made)) { grid-column: span 6 }
   :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
   .stories:has(#speed:target) li:nth-child(1 of .speed),
   .stories:has(#colour:target) li:nth-child(1 of .colour),
   .stories:has(#files:target) li:nth-child(1 of .files),
   .stories:has(#interface:target) li:nth-child(1 of .interface),
   .stories:has(#tests:target) li:nth-child(1 of .tests),
-  .stories:has(#made:target) li:nth-child(1 of .made)) { grid-area: auto / 1 / auto / -1 }
+  .stories:has(#made:target) li:nth-child(1 of .made)) p:not(.about) { font-size: 1.0625rem }
 }
-/* A phone: the newest with its cover, every other one with a small cover beside its title. */
+/* A phone: the newest with its cover, then every story the same: a small cover, and its title on a line of the grid. */
 @media (max-width: 40rem) {
   .stories > .head > .more { display: none }
   .stories > .more.end { display: flex; grid-column: 1 / -1; margin-top: 1.5rem }
   .topics { grid-area: auto / 1 / auto / -1; gap: 0 1.375rem; margin: .75rem 0 1.25rem }
   .topics a { min-height: 2.75rem }
   .stories ol { grid-template-columns: minmax(0, 1fr) }
-  .stories ol li:nth-child(n) { grid-column: 1 / -1; display: grid; grid-template-columns: calc(var(--col) * 2 / 3 - .75rem) minmax(0, 1fr); gap: 0 .75rem; align-items: start; padding: .5rem 0 .5625rem; border-top: 1px solid var(--line) }
-  .stories ol li:nth-child(n) img { margin: .3125rem 0 0 }
-  .stories ol li:nth-child(n) p:not(.about) { display: none }
-  .stories ol li:nth-child(n) h2 { font-size: 1rem; line-height: 1.25 }
-  .stories ol li:nth-child(n) .about { gap: 0 .625rem; margin-bottom: .0625rem; font-size: .75rem; white-space: nowrap }
-  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+9),
-  .stories:has(#speed:target) li:nth-child(-n+9 of .speed),
-  .stories:has(#colour:target) li:nth-child(-n+9 of .colour),
-  .stories:has(#files:target) li:nth-child(-n+9 of .files),
-  .stories:has(#interface:target) li:nth-child(-n+9 of .interface),
-  .stories:has(#tests:target) li:nth-child(-n+9 of .tests),
-  .stories:has(#made:target) li:nth-child(-n+9 of .made)):nth-child(n):nth-child(n) { grid-column: 1 / -1; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter); padding: .75rem 0 }
-  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+9),
-  .stories:has(#speed:target) li:nth-child(-n+9 of .speed),
-  .stories:has(#colour:target) li:nth-child(-n+9 of .colour),
-  .stories:has(#files:target) li:nth-child(-n+9 of .files),
-  .stories:has(#interface:target) li:nth-child(-n+9 of .interface),
-  .stories:has(#tests:target) li:nth-child(-n+9 of .tests),
-  .stories:has(#made:target) li:nth-child(-n+9 of .made)):nth-child(n):nth-child(n) img { margin: .3125rem 0 0 }
-  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+9),
-  .stories:has(#speed:target) li:nth-child(-n+9 of .speed),
-  .stories:has(#colour:target) li:nth-child(-n+9 of .colour),
-  .stories:has(#files:target) li:nth-child(-n+9 of .files),
-  .stories:has(#interface:target) li:nth-child(-n+9 of .interface),
-  .stories:has(#tests:target) li:nth-child(-n+9 of .tests),
-  .stories:has(#made:target) li:nth-child(-n+9 of .made)):nth-child(n):nth-child(n) p:not(.about) { display: none }
-  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+9),
-  .stories:has(#speed:target) li:nth-child(-n+9 of .speed),
-  .stories:has(#colour:target) li:nth-child(-n+9 of .colour),
-  .stories:has(#files:target) li:nth-child(-n+9 of .files),
-  .stories:has(#interface:target) li:nth-child(-n+9 of .interface),
-  .stories:has(#tests:target) li:nth-child(-n+9 of .tests),
-  .stories:has(#made:target) li:nth-child(-n+9 of .made)):nth-child(n):nth-child(n) h2 { font-size: 1.0625rem; line-height: 1.3 }
-  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(-n+9),
-  .stories:has(#speed:target) li:nth-child(-n+9 of .speed),
-  .stories:has(#colour:target) li:nth-child(-n+9 of .colour),
-  .stories:has(#files:target) li:nth-child(-n+9 of .files),
-  .stories:has(#interface:target) li:nth-child(-n+9 of .interface),
-  .stories:has(#tests:target) li:nth-child(-n+9 of .tests),
-  .stories:has(#made:target) li:nth-child(-n+9 of .made)):nth-child(n):nth-child(n) .about { gap: 0 .625rem; margin-bottom: .25rem; font-size: .8125rem }
+  .stories ol li { grid-column: 1 / -1; display: grid; grid-template-columns: calc(var(--col) * 2 / 3 - .75rem) minmax(0, 1fr); gap: 0 .75rem; align-items: start; padding: .5625rem 0 .625rem; border-top: 1px solid var(--line) }
+  .stories ol li img { margin: .3125rem 0 0 }
+  .stories ol li h2 { font-size: 1rem; line-height: 1.3 }
+  .stories ol li .about { gap: 0 .625rem; white-space: nowrap }
   :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
   .stories:has(#speed:target) li:nth-child(1 of .speed),
   .stories:has(#colour:target) li:nth-child(1 of .colour),
   .stories:has(#files:target) li:nth-child(1 of .files),
   .stories:has(#interface:target) li:nth-child(1 of .interface),
   .stories:has(#tests:target) li:nth-child(1 of .tests),
-  .stories:has(#made:target) li:nth-child(1 of .made)):nth-child(n):nth-child(n):nth-child(n) { grid-area: auto / 1 / auto / -1; display: block; padding: 0 0 1.5rem; border-top: 0 }
+  .stories:has(#made:target) li:nth-child(1 of .made)) {
+    display: block; padding: 0 0 1.5rem; border-top: 0;
+    & .about { font-size: .875rem }
+    & img { margin: 0 0 .875rem }
+  }
+}
+/* A large phone or a narrow window: the newest's cover beside its words again, or it would fill the screen. */
+@media (min-width: 32.51rem) and (max-width: 40rem) {
   :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
   .stories:has(#speed:target) li:nth-child(1 of .speed),
   .stories:has(#colour:target) li:nth-child(1 of .colour),
   .stories:has(#files:target) li:nth-child(1 of .files),
   .stories:has(#interface:target) li:nth-child(1 of .interface),
   .stories:has(#tests:target) li:nth-child(1 of .tests),
-  .stories:has(#made:target) li:nth-child(1 of .made)):nth-child(n):nth-child(n):nth-child(n) img { aspect-ratio: 3 / 2; margin: 0 0 .875rem }
-  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
-  .stories:has(#speed:target) li:nth-child(1 of .speed),
-  .stories:has(#colour:target) li:nth-child(1 of .colour),
-  .stories:has(#files:target) li:nth-child(1 of .files),
-  .stories:has(#interface:target) li:nth-child(1 of .interface),
-  .stories:has(#tests:target) li:nth-child(1 of .tests),
-  .stories:has(#made:target) li:nth-child(1 of .made)):nth-child(n):nth-child(n):nth-child(n) div { margin-top: 0 }
-  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
-  .stories:has(#speed:target) li:nth-child(1 of .speed),
-  .stories:has(#colour:target) li:nth-child(1 of .colour),
-  .stories:has(#files:target) li:nth-child(1 of .files),
-  .stories:has(#interface:target) li:nth-child(1 of .interface),
-  .stories:has(#tests:target) li:nth-child(1 of .tests),
-  .stories:has(#made:target) li:nth-child(1 of .made)):nth-child(n):nth-child(n):nth-child(n) h2 { font: var(--big); letter-spacing: -.026em }
-  :is(.stories:not(:has(.topics span:not(#all):target)) li:nth-child(1),
-  .stories:has(#speed:target) li:nth-child(1 of .speed),
-  .stories:has(#colour:target) li:nth-child(1 of .colour),
-  .stories:has(#files:target) li:nth-child(1 of .files),
-  .stories:has(#interface:target) li:nth-child(1 of .interface),
-  .stories:has(#tests:target) li:nth-child(1 of .tests),
-  .stories:has(#made:target) li:nth-child(1 of .made)):nth-child(n):nth-child(n):nth-child(n) p:not(.about) { display: block }
+  .stories:has(#made:target) li:nth-child(1 of .made)) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--gutter);
+    & img { grid-area: 1 / 2; margin: 0 }
+    & div { grid-area: 1 / 1; margin-top: -.375rem }
+  }
 }
 
 /* A few pixels more would only look like a mistake. */
