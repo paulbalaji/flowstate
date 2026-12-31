@@ -18,6 +18,11 @@ import Grain
             throw Failure("The app has no \(name).\(kind)")
         }
     }
+    for name in ["LICENSE", "jpegli-LICENSE.txt", "rawtoaces-LICENSE.txt"] {
+        guard let file = bundle.url(forResource: name, withExtension: nil), try !Data(contentsOf: file).isEmpty else {
+            throw Failure("The app has no \(name)")
+        }
+    }
     let signature = Process()
     signature.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
     signature.arguments = ["--verify", "--strict", app.path]

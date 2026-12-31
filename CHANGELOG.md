@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- flowstate is now under the [GNU General Public License](LICENSE), version 3 or later, so it can build on other free photo software and stays free itself. Versions up to 0.12.0 keep the MIT licence.
+
 - At 100%, fine branches, wire mesh and woven cloth show fewer coloured specks in Bayer RAWs.
 - Bright blue skies look less violet in Nikon photos. More Canon photos use the lens corrections in the file, reducing red and cyan fringes near the edges of some CR3s.
 
@@ -31,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The line below the Export preview shows which file gets each name. Removing a file updates the count and names.
 - In a small window, the full Limit to menu in Masks and the note about what’s saved with each JPEG in Export stay in view.
 - In Detail, the Colour slider stays visible at zero when Noise Reduction is folded.
+
 
 ## [0.12.0] - 2026-12-30
 

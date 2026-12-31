@@ -444,6 +444,17 @@ There is no video support. The [Lightroom comparison](docs/lightroom-coverage.md
 
 [App structure, data and tests](docs/zig.md) · [Compare with Lightroom](docs/lightroom-rendering.md#compare-with-lightroom-locally) · [Reference tests](docs/reference-rendering.md) · [RAW processing](docs/raw-profiles.md) · [Apple silicon](docs/apple-silicon.md) · [Screenshots and website](docs/screenshots.md)
 
-JPEG export uses quantisation tables from [jpegli](https://github.com/google/jpegli) under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
+## Licence
 
-[Issues](https://github.com/paulbalaji/flowstate/issues) · [MIT licence](LICENSE)
+Copyright © 2026 Paul Balaji
+
+flowstate is free software. You can use, change and share it under the [GNU General Public License](LICENSE), version 3 or any later version. It comes without any warranty. Your photos, edits and exports stay yours.
+
+Versions up to 0.12.0 came out under the MIT licence and keep it.
+
+flowstate includes work by others:
+
+- Quantisation tables for JPEG export from [jpegli](https://github.com/google/jpegli), under the [BSD 3-Clause licence](docs/jpegli-LICENSE.txt).
+- Camera colour from [rawtoaces-data](https://github.com/AcademySoftwareFoundation/rawtoaces-data), under the [Apache License 2.0](docs/rawtoaces-LICENSE.txt), and colour-matching functions from the CIE, under CC BY 4.0. [Sources](docs/camera-profiles.md#sources-and-licences)
+
+[Issues](https://github.com/paulbalaji/flowstate/issues)
