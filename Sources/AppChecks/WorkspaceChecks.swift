@@ -1541,7 +1541,7 @@ private enum Interruption { case cancel, abandon, move }
     } else {
         rate([pending.id], 0)
         if interruption == .abandon {
-            // Exercise the 500 ms deadline without depending on JPEG speed.
+            // Give up on the drive without depending on JPEG speed.
             lib.abandonJob()
             guard lib.unfinished == nil, !lib.status.contains("drive") else {
                 throw Failure("Stopping Add blamed a healthy drive or left stale progress")
@@ -7400,8 +7400,8 @@ private func checkImportSafety() throws -> Bool {
     lib.cancelPresentation()
     let first = folder.appending(path: photos[0].name)
     try Data([1]).write(to: first)
-    let release = DispatchSemaphore(value: 0)
-    defer { release.signal() }
+    let release = DispatchSemaphore(value: 0), asleep = DispatchSemaphore(value: 0)
+    defer { release.signal(); asleep.signal() }
     let delay = OSAllocatedUnfairLock<Duration?>(initialState: nil)
     let expired = OSAllocatedUnfairLock(initialState: false)
     Task {
@@ -7411,7 +7411,15 @@ private func checkImportSafety() throws -> Bool {
             let batch = try await lib.worker.prepareExport(photos, project: photos, folder: folder, options: options) { previous in
                 let start = ContinuousClock.now
                 DispatchQueue.main.async { delay.withLock { $0 = start.duration(to: .now) } }
+                // The job also reads from this drive. Stop ends that read, but not the replacement.
+                let read = Task {
+                    try? await PhotoBudget.reading(previous) {
+                        Task { await PhotoBudget.simulateSilence(.seconds(4)) }
+                        _ = asleep.wait(timeout: .now() + 30)
+                    }
+                }
                 for _ in 0..<30 {
+                    if Task.isCancelled { read.cancel() }
                     if release.wait(timeout: .now() + 1) == .success {
                         return try FileManager.default.removeItem(at: previous)
                     }
@@ -7460,10 +7468,16 @@ private func checkImportSafety() throws -> Bool {
         throw Failure("Paste missed upgraded RAWs while the drive was blocked")
     }
     guard let job = lib.job else { throw Failure("Missing export job") }
+    try waitFor("Export does not name the drive") { lib.waitingForDrive == "Waiting for this Mac" }
     let start = ContinuousClock.now
     lib.stopJob()
     print("Response Stop \(start.duration(to: .now) / .milliseconds(1)) ms")
     guard job.isCancelled else { throw Failure("Stop did not cancel the stalled job") }
+    try waitFor("Stop waited for a drive that says nothing") { lib.job == nil }
+    guard lib.status == "The drive isn’t responding. The state of first.jpg is unknown. Check before trying again. 0 photos exported.",
+          lib.exporting == [photos[0].id: .unfinished, photos[1].id: .unfinished] else {
+        throw Failure("After Stop on a silent drive: \(lib.status), \(lib.exporting)")
+    }
     let previous = ProcessInfo.processInfo.environment["FLOWSTATE_HOME"]
     guard setenv("FLOWSTATE_HOME", root.appending(path: "BlockedSwitch").path, 1) == 0 else { throw Failure("Cannot isolate project") }
     defer {

@@ -913,7 +913,12 @@ final class Library {
     private(set) var burstOffer: (photos: [Photo.ID], earlier: [Photo.ID], label: String)?
     private var driveWait = DriveWait()
     var waitingForDrive: String? { job == nil ? nil : driveWait.message }
+    /// Stop was clicked and the job has yet to end. Its report follows, however long that takes.
+    private(set) var stopping = false
+    /// What the job has finished so far, in case its drive never lets it report.
+    @ObservationIgnored private var completed: (() -> (count: String, files: [String]))?
     var progressMessage: String {
+        if stopping { return "Stopping…" }
         if let waitingForDrive { return waitingForDrive }
         guard !reportedMissing.isEmpty, saveFailure == nil, !canRetryGesture else { return status }
         return status + (project.saves.hasPendingChanges ? " Saving…" : " Your edits are saved.")
@@ -1152,7 +1157,7 @@ final class Library {
         catch { self.error = error.localizedDescription }
     }
 
-    var job: Task<Void, Never>?
+    var job: Task<Void, Never>? { didSet { (stopping, completed) = (false, nil) } }
     @ObservationIgnored private var folders: FolderIndex
     var originalFolders: Set<URL> { folders.originalFolders(photos) }
     private(set) var folderRows = [FolderRow]()
@@ -2408,8 +2413,14 @@ final class Library {
     }
 
     func stopJob() {
-        guard let job else { return }
+        guard let job, !stopping else { return }
+        stopping = true
+        // Stop also ends the reads that wait for a drive, so look first.
+        let waiting = driveWait.message != nil
         job.cancel()
+        // Time says nothing about a drive. A large photo can take a while to
+        // open, and then the job still reports what it finished.
+        guard waiting else { return }
         // Allow cooperative cancellation to report known results. Never wait
         // for a blocked system call, or call an unverified file a failure.
         Task {
@@ -2434,7 +2445,7 @@ final class Library {
         guard let job else { return }
         job.cancel()
         jobGeneration += 1
-        let stoppedExport = exportProgress != nil
+        let stoppedExport = exportProgress != nil, known = completed?()
         if stoppedExport {
             exportBatch = nil
             if sheet == .export { sheet = nil }
@@ -2445,7 +2456,7 @@ final class Library {
         let adding = incoming?.copied == false
         project.saves.finishAdding()
         worker = Imaging(previews: project.previews, memory: viewer.memory)
-        exporting = [:]
+        exporting = exporting.mapValues { _ in .unfinished }
         exportOutcomes = [:]
         if incoming != nil {
             // Keep edited provisional rows for recovery, just as on a crash.
@@ -2464,6 +2475,10 @@ final class Library {
         status = "The drive isn’t responding. " + (names.isEmpty
             ? "Check the files before trying again."
             : "The state of \(names) is unknown. Check before trying again.")
+        if let known {
+            status += " " + known.count
+            if !known.files.isEmpty { error = ([error, status].compactMap { $0 } + known.files).joined(separator: "\n") }
+        }
         if stoppedExport, workspace.full { error = status }
     }
 
@@ -2834,6 +2849,11 @@ final class Library {
                 }
             }
             var reviewed = [Photo]()
+            if generation == jobGeneration { completed = {
+                let waiting = progress.waiting, checked = Set(waiting.map(\.source)).union(progress.imported(excluding: invalid))
+                return (shots.count(checked).label + " copied and checked.",
+                        (waiting.map(\.url) + reviewed.map(\.url)).map { "\($0.path) · Copied but not added." })
+            } }
             var missing = [ImportBatch.File]()
             var left = PhotoCount.zero
             var openingFailures = [String]()
@@ -3230,8 +3250,20 @@ final class Library {
         }
         status = "Exporting 0 of \(batch.count.formatted())"
         unfinished = UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))
-        let results = try await viewer.export(batch, journal: journal) { [self] finished, ids, report in
+        var results = [DeliveryReport]()
+        // JPEG + RAW can write two outputs from one source. In the other formats,
+        // count only the originals whose outputs are in this part of the receipt.
+        let paired = batch.options.format == .both
+        func resultCount(_ files: Int, where included: (DeliveryReport) -> Bool) -> String {
+            if paired { return PhotoCount.fileLabel(files) }
+            let ids = Set(results.compactMap { included($0) ? $0.photo : nil })
+            return count(ids).label
+        }
+        func exported() -> String { resultCount(results.reduce(0) { $0 + $1.written.count }) { !$0.written.isEmpty } + " exported" }
+        completed = { (exported() + ".", []) }
+        results = try await viewer.export(batch, journal: journal) { [self] finished, ids, report in
             guard generation == jobGeneration else { return }
+            results.append(report)
             // Each proof represents one plan, which can have both a JPEG and a RAW.
             if let proof = report.photo { exportOutcomes[proof] = ExportOutcome(report) }
             for id in ids { exporting[id] = report.missing.contains { $0.source.id == id } ? .unfinished : nil }
@@ -3267,15 +3299,7 @@ final class Library {
         }
         describe(warnings)
         describe(skipped.map { .init($0.filename, $0.reason) } + withoutRaw.map { .init($0.name, "No RAW selected.") })
-        // JPEG + RAW can write two outputs from one source. In the other formats,
-        // count only the originals whose outputs are in this part of the receipt.
-        let paired = batch.options.format == .both
-        func resultCount(_ files: Int, where included: (DeliveryReport) -> Bool) -> String {
-            if paired { return PhotoCount.fileLabel(files) }
-            let ids = Set(results.compactMap { included($0) ? $0.photo : nil })
-            return count(ids).label
-        }
-        var counts = resultCount(written) { !$0.written.isEmpty } + " exported"
+        var counts = exported()
         if !skipped.isEmpty { counts += "  ·  \(skipped.count.formatted()) skipped" }
         if missing.count > stopped { counts += "  ·  \((missing.count - stopped).formatted()) failed" }
         if stopped > 0 { counts += "  ·  \(stopped.formatted()) unfinished" }

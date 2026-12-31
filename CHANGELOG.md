@@ -17,6 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - After **Stop**, only photos an export didn’t finish say **Not exported**. Before, some finished ones did too.
 - **Stop** after the last file no longer says an export, **Copy** or **Add** was cancelled.
+- **Stop** says **Stopping…** until the job has ended, then reports what it finished. Before, it could blame a drive that was fine while a large photo was still opening, and leave out the report.
+- If a drive stops answering after **Stop**, the message says how many photos are done, **Copy** lists the ones it checked, and the rest of an export says **Not exported**.
 - A photo added at the path of one you removed no longer inherits its **Not exported** mark.
 - If you stop **Copy** to two drives between the two copies of a photo, the report says it’s only on one drive.
 - An export report shows its photo again after **Check Originals** accepts a DNG with a new rating.

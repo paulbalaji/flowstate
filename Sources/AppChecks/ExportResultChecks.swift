@@ -165,6 +165,8 @@ enum ExportResultRun: String { case formats, conflicts, stops }
                 try await lib.worker.prepareExport(photos, project: lib.photos, folder: out, options: settings, journal: Project.Journal(lib.project)) { previous in
                     if replaced.withLock({ $0 += 1; return $0 }) == stop {
                         for _ in 0..<30_000 where !Task.isCancelled { usleep(1000) }
+                        // Slow to stop, as while a large photo opens. No drive is waiting.
+                        if stop == 1 { usleep(2_000_000) }
                     }
                     try FileManager.default.removeItem(at: previous)
                 }
@@ -173,6 +175,10 @@ enum ExportResultRun: String { case formats, conflicts, stops }
             lib.confirmReplacement()
             try waitFor("The export did not reach file \(stop)") { replaced.withLock { $0 } == stop }
             try stage.click("Stop")
+            if stop == 1 {
+                try waitFor("Stop says \(lib.progressMessage)") { stage.spoken.contains("Stopping…") }
+                try stage.click("Stop")
+            }
             try waitFor("The export did not stop") { lib.job == nil }
             try nextTurn("The marks did not finish drawing")
             let after = try files(out), left = outputs.filter { before[$0.1] == after[$0.1] }
