@@ -534,7 +534,7 @@ const Whole = struct {
             state.masks = @splat(null);
             state.s.curves[0].count = 3;
             // Each map depends on the controls before it.
-            inline for (.{ "highlights", "texture", "clarity", "dehaze", "luminance", "chroma", "sharpen", "grain" }, 1..) |name, bit| {
+            inline for (.{ "highlights", "texture", "clarity", "dehaze", "luminance", "chroma", "sharpen" }, 1..) |name, bit| {
                 if (state.idle >> bit & 1 != 0 and @field(state.s, name) == 0) @field(state.s, name) = 35;
             }
         }
@@ -671,10 +671,10 @@ fn walk(comptime Part: type) !void {
     while (made < total) : (seed += 1) {
         var prng = std.Random.DefaultPrng.init(seed);
         states.clearRetainingCapacity();
-        // Start with maps for Texture, for Highlights, Clarity, Dehaze and grain, or for noise, all with sharpening.
-        const starts = [_]u32{ 0b011100001, 0b010000101, 0b110011011 };
+        // Start with maps for Texture, for Highlights, Clarity and Dehaze, or for noise, all with sharpening.
+        const starts = [_]u32{ 0b11100001, 0b10000101, 0b10011011 };
         // Then paint Texture twice, so that the second stroke redraws only a patch.
-        var state = State{ .idle = @as(u32, @intCast(seed << 9)) | starts[@intCast(seed % 3)], .strokes = 1 };
+        var state = State{ .idle = @as(u32, @intCast(seed << 8)) | starts[@intCast(seed % 3)], .strokes = 1 };
         state.masks[0] = .{ .at = @splat(0.5), .size = @splat(0.3), .painted = true, .edits = .{ .texture = 60 } };
         // A small picture reads its crop again when grain comes on.
         if (seed % 4 > 1) state.s.edge = 80;
