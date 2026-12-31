@@ -444,8 +444,8 @@ private struct Thumbnail: View {
     private static let settleDelay = Duration.milliseconds(600)
     @ViewState private var rendered: (request: Request, preview: Imaging.Preview, revision: Int)?
     @ViewState private var draft: (request: Request, preview: Imaging.Preview)?
-    /// With the revision it failed at if the original was away, so that it tries again.
-    @ViewState private var failure: (request: Request, reason: String, away: Int?)?
+    /// A file can be present but incomplete. Retry once when the original passes its next check.
+    @ViewState private var failure: (request: Request, reason: String, revision: Int)?
     @ViewState private var loading: Request?
 
     private struct Work: Equatable {
@@ -475,7 +475,7 @@ private struct Thumbnail: View {
         // In Try the last picture stays until the next preset is drawn.
         let current = ready ?? (rendered?.request.sameSource(as: request) == true || trial != nil && rendered?.request.path == photo.id
                                 ? rendered?.preview : tried?.picture(photo))
-        let returned = failure?.request == request && failure?.away.map { $0 != originalRevision } == true
+        let returned = failure?.request == request && failure?.revision != originalRevision
         let failed = failure?.request == request && !returned ? failure : nil
         // Let upgraded photos ask for their earlier preview even if the new
         // decoder has already refused the original. Keep the refusal visible.
@@ -564,9 +564,8 @@ private struct Thumbnail: View {
                     }
                 }
             } catch {
-                let away = await engine.originalIsAway(photo)
                 if !Task.isCancelled {
-                    failure = (request, error.localizedDescription, away ? originalRevision : nil)
+                    failure = (request, error.localizedDescription, originalRevision)
                     trial?.failed(photo.id, error.localizedDescription)
                 }
             }

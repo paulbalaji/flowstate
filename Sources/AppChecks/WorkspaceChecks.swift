@@ -338,6 +338,7 @@ private let longerChecks = [
         print("PASS folder tree, scope filters, selection, verified moves and project isolation")
         print(try checkPointer() ? "PASS drag pointers across sliders, release, sheets, focus loss and removal" : "SKIP drag pointers · no macOS GUI session")
         check("Stop and retry a stalled reopen in Develop") { try checkStalledReopen(root) }
+        check("Grid retries an incomplete JPEG when the original returns") { try checkRestoredTile(root) }
         check("Loupe and Grid draw a photo again when its drive is back, a virtual copy keeps a preview that only its tile shows, and Grid saves the tile an edit stops at") { try checkSavedPictures(root) }
         check("Compare import targets") { try checkCompareImport(root) }
         check("Undo after cancelled Add") { try checkInterruptedMarks(root, .cancel) }
@@ -7235,6 +7236,29 @@ private func checkImportSafety() throws -> Bool {
         throw Failure("Lost the earlier RAW preview after reopening")
     }
     print("PASS Develop reopens the offline RAW with its saved 0.3.0 preview")
+}
+
+@MainActor private func checkRestoredTile(_ root: URL) throws -> Bool {
+    guard hasSession else { return false }
+    let folder = root.appending(path: "Returned JPEG")
+    let project = try Project.fixture(at: folder)
+    let url = folder.appending(path: "Frame.jpg"), bytes = try workspaceJPEG()
+    var photo = try workspacePhoto(url, bytes: bytes, width: 24, height: 16)
+    photo.edits.exposure = 1
+    try project.save([photo])
+    try bytes.prefix(8).write(to: url)
+    let lib = try Library(project: project)
+    let stage = try Stage(lib)
+    defer { stage.close() }
+    try waitFor("Grid missed the incomplete original") {
+        lib.issue(for: photo) != nil && !lib.viewer.canEdit(photo, issue: nil)
+    }
+    try bytes.write(to: url, options: .atomic)
+    lib.monitor?.request()
+    try waitFor("Grid did not recover from one failed JPEG read") {
+        lib.issue(for: photo) == nil && lib.viewer.cachedThumbnail(photo) != nil && lib.viewer.canEdit(photo, issue: nil)
+    }
+    return true
 }
 
 /// Pictures that a RAW has only in memory or shares with a copy. The files here can't be developed.
