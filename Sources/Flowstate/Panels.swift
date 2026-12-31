@@ -291,7 +291,7 @@ struct Inspector: View {
         return VStack(alignment: .leading, spacing: 0) {
             let mono = values.wrappedValue.profile.isMonochrome
             named("Profile", edited: mono) {
-                StudioPicker("Profile", selection: setting(\.profile), options: Profile.allCases, photo: photo.id, inline: .leading, edited: mono,
+                StudioPicker("Profile", selection: setting(\.profile), options: [Profile.colour, .mono], photo: photo.id, inline: .leading, edited: mono,
                              hover: { lib.hover(.profile($0), inside: $1) }) { $0.title }
                 Button { lib.monochrome() } label: { Text("B&W").padding(.horizontal, 6) }
                     .buttonStyle(ToolButtonStyle(active: mono, word: true, width: nil, height: 20)).help("Black and white (V)").accessibilityLabel("Black and white")

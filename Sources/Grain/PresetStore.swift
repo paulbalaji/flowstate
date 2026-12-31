@@ -74,7 +74,10 @@ package struct PresetStore: Sendable {
 
     private func decode(_ file: URL, _ bytes: Data) throws -> Preset {
         let json = try Self.convert(Self.read.get(), bytes)
-        guard let value = try? JSONDecoder().decode(Contents.self, from: json) else { throw Error.damaged }
+        let value: Contents
+        do { value = try JSONDecoder().decode(Contents.self, from: json) }
+        catch let error as Failure { throw error }
+        catch { throw Error.damaged }
         var size: CGSize?
         if value.selected.contains(.crop), let sides = value.size, sides.count == 2, sides.allSatisfy({ $0 > 0 }) {
             size = CGSize(width: sides[0], height: sides[1])

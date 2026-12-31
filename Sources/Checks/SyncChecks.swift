@@ -370,7 +370,80 @@ extension Checks {
         }
     }
 
+    private static func filmChecks(_ photo: Photo) throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = PresetStore(root: folder)
+        var soft = Film(.n1)
+        soft.strength = 47
+        soft.push = 1.3
+        soft.grain = 68
+        var source = Edits()
+        source.profile = .film(soft)
+        let record = try JSONEncoder().encode(source)
+        let recovered = try JSONDecoder().decode(Edits.self, from: record)
+        try expect(recovered == source && recovered.profile.toggled.toggled == source.profile &&
+                   recovered.profile.toggled.isMonochrome, "V and reopening keep the film and its sliders")
+        let unknown = String(decoding: record, as: UTF8.self).replacingOccurrences(of: "\"n1\"", with: "\"missing\"")
+        do {
+            _ = try JSONDecoder().decode(Edits.self, from: Data(unknown.utf8))
+            throw Failure("An unknown film opened")
+        } catch let error as Failure where error.localizedDescription.contains("missing") {}
+
+        var target = Edits()
+        target.apply(source, groups: [.profile])
+        try expect(target == source, "Copy Profile includes the film settings")
+        var current = source
+        soft.strength = 76
+        current.profile = .film(soft)
+        var frost = Film(.b4)
+        frost.push = 0.6
+        target.profile = .film(frost)
+        target.sync(from: source, to: current)
+        frost.strength = 76
+        try expect(target.profile == .film(frost), "Auto Sync changes only the film slider that moved")
+        target.sync(from: Edits(), to: source)
+        try expect(target == source, "Auto Sync brings a selected film with its settings")
+
+        let profiles: [Profile] = [.colour, .mono, source.profile, .film(Film(.b1))]
+        for (index, profile) in profiles.enumerated() {
+            var saved = Edits()
+            saved.profile = profile
+            let preset = try store.save(name: "Profile \(index)", folder: "Films", edits: saved, raw: false, groups: [.profile])
+            for existing in profiles {
+                target.profile = existing
+                preset.apply(to: &target)
+                let expected = profile.film == nil && existing.isMonochrome == profile.isMonochrome ? existing : profile
+                try expect(target.profile == expected, "Saved \(profile.title) on \(existing.title)")
+            }
+        }
+        for amount in [0.0, 30.0] {
+            var panel = Edits()
+            panel.finishing = FinishingEdits()
+            panel.finishing?.grain = amount
+            let preset = try store.save(name: "Grain \(amount)", folder: "Films", edits: panel, raw: false, groups: [.grain])
+            target = source
+            preset.apply(to: &target)
+            try expect(target.profile == source.profile && (target.finishing?.grain ?? 0) == amount, "Grain leaves Film Grain alone")
+        }
+
+        var master = photo
+        master.edits = source
+        master.snapshots = [.init(name: "Film", edits: source)]
+        let copy = master.copyVersion()
+        let file = folder.appending(path: "Film.flowstate")
+        try Project.open(file, cache: folder, create: true).save([master, copy])
+        do {
+            _ = try Project.open(file, cache: folder, rendering: Rendering.current - 1).loadUpdated()
+            throw Failure("A build without film opened the film project")
+        } catch let error as Failure where error.localizedDescription == "Made with a newer version of flowstate. Update to open it." {}
+        let reopened = try Project.open(file, cache: folder).load()
+        try expect(reopened.count == 2 && reopened.allSatisfy { $0.edits.profile == source.profile } &&
+                   reopened.first?.snapshots?.first?.edits.profile == source.profile, "The project, snapshot and virtual copy keep film settings")
+    }
+
     static func syncChecks(_ photo: Photo) throws {
+        try filmChecks(photo)
         try limitSyncChecks(photo)
         try isolatedControls()
         try groupChecks(photo)

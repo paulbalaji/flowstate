@@ -50,7 +50,9 @@ package struct Rendering: Codable, Hashable, Sendable {
         },
         // 9, in 0.13.0. Fine Bayer detail can change even with Colour Noise off.
         // A project cannot distinguish a linear or reduced RAW from a mosaic offline.
-        { photo, _ in photo.isRaw && photo.format != "RAF" }
+        { photo, _ in photo.isRaw && photo.format != "RAF" },
+        // 10. Older builds cannot render a film. No existing photo has one.
+        { _, _ in false }
     ]
 
     /// Whether to list the photo in After update.

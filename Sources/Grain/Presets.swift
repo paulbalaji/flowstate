@@ -482,7 +482,11 @@ package struct Preset: Identifiable, Sendable {
             // Don't fit either the incoming crop or the one already there.
             var groups = saved.applicable(raw: raw)
             if omitCrop { groups.remove(.crop) }
-            edits.apply(saved.edits, groups: groups.subtracting([.masks]))
+            var incoming = saved.edits
+            if groups.contains(.profile), incoming.profile.film == nil {
+                incoming.profile = edits.profile.treatment(monochrome: incoming.profile.isMonochrome)
+            }
+            edits.apply(incoming, groups: groups.subtracting([.masks]))
             if groups.contains(.masks), let masks = saved.edits.masks {
                 edits.masks = MaskSet.add(masks, to: edits.masks) ?? edits.masks
             }

@@ -1809,7 +1809,7 @@ final class Library {
         guard draft == nil, let active else { return }
         var edits = active.edits
         var basic = edits.basic ?? BasicEdits()
-        basic.profile = basic.profile.treatment(monochrome: !basic.profile.isMonochrome)
+        basic.profile = basic.profile.toggled
         edits.basic = basic == BasicEdits() ? nil : basic
         commit(active, edits)
     }
