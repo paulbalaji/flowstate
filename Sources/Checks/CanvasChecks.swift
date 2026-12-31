@@ -76,6 +76,17 @@ extension Checks {
         CGImageDestinationAddImage(output, chart, nil)
         guard CGImageDestinationFinalize(output) else { throw Failure("Cannot create the stripe chart.") }
         var striped = try await viewer.ingest(url)
+        var sharp = striped
+        var finishing = FinishingEdits()
+        finishing.sharpen = 50
+        sharp.edits.finishing = finishing
+        let quick = try await viewer.canvas(sharp, revision: 0)
+        guard viewer.needsFit(sharp, canvas: true), !viewer.needsFit(sharp),
+              let settled = try await viewer.settledCanvas(sharp, over: quick, main: true) else {
+            throw Failure("Missing full-resolution sharpening at Fit on a finished picture")
+        }
+        let reduced = try await viewer.exportFrame(sharp, edge: 2048, format: .RGBA8)
+        try await compareCanvas([(settled, reduced.image)], clipping: false)
         for fraction in [0.5, 0.125] {
             striped.edits.framing = CropFraming(rect: [0, 0, fraction, fraction], angle: 0)
             let first = try await viewer.canvas(striped, revision: 0)

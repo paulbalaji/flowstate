@@ -2,6 +2,14 @@ import CryptoKit
 import Foundation
 import GrainZig
 
+extension Edits {
+    var sharpens: Bool {
+        if (finishing?.sharpen ?? 0) > 0 { return true }
+        guard let masks, let set = try? MaskSet(masks) else { return false }
+        return withExtendedLifetime(set) { sg_masks_sharpen(set.handle) }
+    }
+}
+
 // Which renderer a photo's edits were made with. Version numbers are saved in
 // projects, so never reuse one.
 package struct Rendering: Codable, Hashable, Sendable {
@@ -52,17 +60,8 @@ package struct Rendering: Codable, Hashable, Sendable {
         // A project cannot distinguish a linear or reduced RAW from a mosaic offline.
         { photo, _ in photo.isRaw && photo.format != "RAF" },
         // 10, in 0.17.0. Sharpening leaves more of the noise alone.
-        { photo, _ in sharpens(photo) }
+        { photo, _ in photo.edits.sharpens || photo.snapshots?.contains { $0.edits.sharpens } == true }
     ]
-
-    private static func sharpens(_ photo: Photo) -> Bool {
-        func active(_ edits: Edits) -> Bool {
-            if (edits.finishing?.sharpen ?? 0) > 0 { return true }
-            guard let record = edits.masks, let set = try? MaskSet(record) else { return false }
-            return withExtendedLifetime(set) { sg_masks_sharpen(set.handle) }
-        }
-        return active(photo.edits) || photo.snapshots?.contains { active($0.edits) } == true
-    }
 
     /// Whether to list the photo in After update.
     static func changes(_ photo: Photo, profile: String?, record: Data, to version: Int) throws -> Bool {
