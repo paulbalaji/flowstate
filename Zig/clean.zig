@@ -15,7 +15,7 @@
 //! This is the reference. The app runs the same steps on the GPU.
 const std = @import("std");
 const strips = @import("develop.zig").strips;
-const Model = @import("raw_noise.zig").Model;
+pub const Model = @import("raw_noise.zig").Model;
 
 /// Red, green beside red, green beside blue, blue. Black is zero, white one.
 const Block = @Vector(4, f32);
@@ -77,6 +77,17 @@ const Noise = struct {
     a: Block,
     b: Block,
 
+    fn of(model: Model, black: u16, white: u16) Noise {
+        const span: f64 = @floatFromInt(white - black);
+        var a: [4]f32 = undefined;
+        var b: [4]f32 = undefined;
+        for (&a, &b, [4]usize{ 0, 1, 1, 2 }) |*shot, *read, c| {
+            shot.* = @floatCast(@max(model.a[c], 1e-7));
+            read.* = @floatCast(model.b[c] + 1 / (12 * span * span)); // Whole codes add their own.
+        }
+        return .{ .a = a, .b = b };
+    }
+
     fn sigma(self: Noise, light: Block) Block {
         return @sqrt(self.a * @max(light, @as(Block, @splat(0))) + self.b);
     }
@@ -87,6 +98,32 @@ const Noise = struct {
 pub fn mosaic(gpa: std.mem.Allocator, samples: []u16, width: usize, height: usize, black: u16, white: u16, model: Model) !void {
     std.debug.assert(samples.len == width * height and black < white);
     if (@min(width, height) < least) return;
+    if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
+        return onMetal(samples, width, height, black, white, model, 768);
+    return reference(gpa, samples, width, height, black, white, model);
+}
+
+const Strip = extern struct {
+    width: u32,
+    height: u32,
+    black: i32,
+    white: i32,
+    a: [4]f32,
+    b: [4]f32,
+    /// Filled in for each strip.
+    rest: [8]u32 = @splat(0),
+};
+
+extern fn sg_metal_clean(raw: [*]u16, mosaic: *const Strip, rows: u32) bool;
+
+/// The samples have to be pages of their own.
+fn onMetal(samples: []u16, width: usize, height: usize, black: u16, white: u16, model: Model, rows: u32) !void {
+    const noise = Noise.of(model, black, white);
+    const strip = Strip{ .width = @intCast(width), .height = @intCast(height), .black = black, .white = white, .a = noise.a, .b = noise.b };
+    if (!sg_metal_clean(samples.ptr, &strip, rows)) return error.Metal;
+}
+
+fn reference(gpa: std.mem.Allocator, samples: []u16, width: usize, height: usize, black: u16, white: u16, model: Model) !void {
     const span: f32 = @floatFromInt(white - black);
     const size = Size{
         .w = width / 2,
@@ -94,13 +131,7 @@ pub fn mosaic(gpa: std.mem.Allocator, samples: []u16, width: usize, height: usiz
         .wide = std.mem.alignForward(usize, width / 2 + 2 * margin, 4),
         .high = std.mem.alignForward(usize, height / 2 + 2 * margin, 4),
     };
-    var shot: [4]f32 = undefined;
-    var read: [4]f32 = undefined;
-    for (&shot, &read, [4]usize{ 0, 1, 1, 2 }) |*a, *b, c| {
-        a.* = @floatCast(@max(model.a[c], 1e-7));
-        b.* = @floatCast(model.b[c] + 1 / (12 * @as(f64, span) * span)); // Whole codes add their own.
-    }
-    const noise = Noise{ .a = shot, .b = read };
+    const noise = Noise.of(model, black, white);
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     const memory = arena.allocator();
@@ -525,4 +556,45 @@ test "a picture too small for the search stays as it is" {
     const untouched = samples;
     try mosaic(testing.allocator, &samples, least, least - 1, 512, 16383, Scene.model);
     try testing.expectEqualSlices(u16, &untouched, &samples);
+}
+
+test "Metal cleans like the reference, in one strip and in several" {
+    if (comptime @import("builtin").os.tag != .macos) return error.SkipZigTest;
+    try testing.expect(@import("preview.zig").sg_metal_available());
+    // The scene twice as high and moved on, with a lamp on the seam between two strips.
+    const w = Scene.w - 1;
+    const h = 2 * Scene.h - 21;
+    const pages = std.heap.page_allocator;
+    const gpa = testing.allocator;
+    const scene = try gpa.create(Scene);
+    defer gpa.destroy(scene);
+    scene.* = Scene.make(5, 0.004);
+    const raw = try gpa.alloc(u16, w * h);
+    defer gpa.free(raw);
+    for (0..h) |y| @memcpy(raw[y * w ..][0..w], scene.samples[(y + y / Scene.h * 26) % Scene.h * Scene.w ..][0..w]);
+    for (150..190) |y| for (60..75) |x| {
+        raw[y * w + x] = Scene.white;
+    };
+    raw[31 * w + 8] = 0;
+    const expected = try gpa.dupe(u16, raw);
+    defer gpa.free(expected);
+    try reference(gpa, expected, w, h, Scene.black, Scene.white, Scene.model);
+    const whole = try pages.dupe(u16, raw);
+    defer pages.free(whole);
+    try onMetal(whole, w, h, Scene.black, Scene.white, Scene.model, 768);
+    const parts = try pages.dupe(u16, raw);
+    defer pages.free(parts);
+    try onMetal(parts, w, h, Scene.black, Scene.white, Scene.model, 70);
+
+    try testing.expectEqualSlices(u16, whole, parts);
+
+    var worst: f64 = 0;
+    for (expected, whole, raw, 0..) |a, b, before, i| {
+        const channel = i % w % 2 + i / w % 2;
+        const sigma = @sqrt(Scene.model.a[channel] * @max(0, Scene.at(a)) + Scene.model.b[channel]);
+        worst = @max(worst, @abs(Scene.at(a) - Scene.at(b)) / sigma);
+        if (before == 0 or before == Scene.white) try testing.expectEqual(before, b);
+    }
+    errdefer std.debug.print("{d:.4} sigma from the reference\n", .{worst});
+    try testing.expect(worst < 0.08);
 }
