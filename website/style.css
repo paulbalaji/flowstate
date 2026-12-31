@@ -279,6 +279,10 @@ kbd { font: inherit }
 /* Four are two and two, not three and one. */
 .releases ul:has(> li:nth-child(4):last-child) > li:nth-child(odd) { grid-column: 1 }
 .releases ul strong { display: block }
+/* Two versions side by side in one picture, each with its number. */
+.releases picture[data-left] { position: relative }
+.releases picture[data-left]::before, .releases picture[data-right]::after { content: attr(data-left); position: absolute; top: .5rem; left: .5rem; padding: 0 .375rem; background: #0e0e0ecc; color: var(--bright); font-size: .8125rem }
+.releases picture[data-right]::after { content: attr(data-right); left: calc(50% + .5rem) }
 /* The newest one shows its picture across two columns. */
 @media (min-width: 62.51rem) {
   .released:has(> picture) { grid-template-columns: calc(var(--col) - var(--gutter)) calc(2 * var(--col) - var(--gutter)) minmax(0, 1fr) }
