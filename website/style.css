@@ -63,7 +63,11 @@ section, .app { padding: var(--gap) var(--side) 0 }
 /* Radio buttons choose which picture shows. They stay in the keyboard order. */
 legend, .pick input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .pick { min-width: 0; position: relative }
-/* The label with the ring stands below them, under a line or two of text. */
+/* They stand where their labels are. Otherwise a click on a label at the top of the window makes Chromium scroll up to them. */
+.pick { anchor-scope: --switches }
+.pick .bar { anchor-name: --switches }
+@supports (top: anchor(--switches center)) { .pick > input { top: anchor(--switches center) } }
+/* Without that, the label with the ring stands below them, under a line or two of text. */
 .pick input:focus-visible { scroll-margin-block: 6rem 16rem }
 .bar { display: flex; gap: 1.75rem }
 .bar label { position: relative; padding: .625rem 0; cursor: pointer }
