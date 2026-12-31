@@ -179,6 +179,19 @@ extension Checks {
             try expect(try await pixels(shown) == pixels(fresh), "a painted mask follows its Noise to \(Int(noise))")
         }
 
+        // A step that fails says nothing about the original. Undo and the slider go on.
+        let failing = try start(), barred = try start()
+        for viewer in [failing, barred] { _ = try await viewer.canvas(set(0), revision: 0) }
+        guard let json = brushed.edits.masks?.json else { throw Failure("No painted mask") }
+        var lost = brushed
+        lost.edits.masks = MaskRecord(json: json)
+        guard case .failed = try await failing.prepareEngine(lost), (try? await failing.canvas(lost, revision: 0)) == nil else { throw Failure("Noise in a mask without its paint succeeds") }
+        try expect(failing.canEdit(lost, issue: nil) && failing.canEdit(set(0), issue: nil), "a failed step of Noise never locks the photo")
+        try files.setAttributes([.posixPermissions: 0], ofItemAtPath: source.path)
+        guard case .failed = try await barred.prepareEngine(set(50)), (try? await barred.canvas(set(50), revision: 0)) == nil else { throw Failure("An original nobody may read can be cleaned") }
+        try expect(barred.canEdit(set(0), issue: nil), "Undo unlocks a photo whose original could not be read")
+        try files.setAttributes([.posixPermissions: 0o644], ofItemAtPath: source.path)
+
         // The first step needs the original. Without it nothing may pass for the edit.
         let ready = try start(), cold = try start()
         for viewer in [ready, cold] { _ = try await viewer.canvas(set(0), revision: 0) }

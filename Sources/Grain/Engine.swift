@@ -114,9 +114,9 @@ package final class EngineFrame: @unchecked Sendable {
         (handle, width, height, asShot) = (frame, dimensions[0], dimensions[1], settings)
     }
 
-    private static func graphicsFailure() -> Failure {
+    private static func graphicsFailure() -> Unfinished {
         Logger().error("Metal could not finish RAW processing")
-        return Failure("Couldn’t finish this photo. Try again.")
+        return Unfinished("Couldn’t finish this photo. Try again.")
     }
 
     static func checkDamage(_ raw: Data, status: Int32 = 0) throws {
@@ -203,7 +203,7 @@ package final class EngineFrame: @unchecked Sendable {
         try Task.checkCancellation()
         let result = sg_raw_export_colour(handle, next.amount, next.detail, next.smoothness)
         if result == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
-        guard result == 0 else { throw Failure("Could not reduce colour noise in this RAW photo.") }
+        guard result == 0 else { throw Unfinished("Could not reduce colour noise in this RAW photo.") }
         noise.colour = next
     }
 
@@ -243,7 +243,9 @@ package final class EngineFrame: @unchecked Sendable {
             sg_raw_clean(handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, { Task.isCancelled }, &frame)
         }
         if status == 9 { throw CancellationError() }
-        try Self.check(status, data)
+        if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
+        // The same bytes opened before.
+        guard status == 0 else { throw Unfinished("Could not reduce noise in this RAW photo.") }
         return cleaned.withLockUnchecked { kept in
             if case .ready(let earlier) = kept {
                 sg_raw_release(frame)
@@ -282,7 +284,7 @@ package final class EngineFrame: @unchecked Sendable {
         var noise = sg_noise(edits, clean: clean, masks: masks?.handle)
         let status = withExtendedLifetime(masks) { sg_raw_mix(frame, &noise) }
         if status == SG_RAW_GRAPHICS_FAILURE { throw graphicsFailure() }
-        guard status == 0 else { throw Failure("Could not reduce noise in this RAW photo.") }
+        guard status == 0 else { throw Unfinished("Could not reduce noise in this RAW photo.") }
     }
 
     /// Noise as these edits want it in this photo's camera frame.
@@ -349,7 +351,7 @@ package final class EngineFrame: @unchecked Sendable {
         var noise = sg_noise(edits, clean: clean), frame: OpaquePointer?
         let status = sg_raw_reduce_stages(base.handle, w, h, &noise, &frame)
         if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
-        guard status == 0, let frame else { throw Failure("Could not prepare a preview of this RAW photo.") }
+        guard status == 0, let frame else { throw Unfinished("Could not prepare a preview of this RAW photo.") }
         return EngineFrame(base, handle: frame, width: w, height: h, noise: CameraNoise(colour: edits.rawColour), staged: true)
     }
 
@@ -362,7 +364,7 @@ package final class EngineFrame: @unchecked Sendable {
         let next = wanted(edits)
         let status = withExtendedLifetime(masks) { sg_raw_stage(handle, next.mix?.amount ?? 0, masks?.handle, &frame) }
         if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
-        guard status == 0, let frame else { throw Failure("Could not prepare a preview of this RAW photo.") }
+        guard status == 0, let frame else { throw Unfinished("Could not prepare a preview of this RAW photo.") }
         return EngineFrame(self, handle: frame, width: width, height: height, noise: next, borrowing: true)
     }
 
@@ -393,14 +395,15 @@ package final class EngineFrame: @unchecked Sendable {
         // Masks can need the untouched frame, so bind them before the large copy.
         var masks: MaskSet?
         if let local = next.mix?.masks, local != 0, let record = edits.masks {
-            masks = try extra.masks ?? (record.needsPlane ? extra.imaging?.brushMasks(edits, on: base) : MaskSet(record))
-            guard masks != nil else { throw Failure("Could not draw the saved masks.") }
+            do { masks = try extra.masks ?? (record.needsPlane ? extra.imaging?.brushMasks(edits, on: base) : MaskSet(record)) }
+            catch let error as Failure { throw Unfinished(error.localizedDescription) }
+            guard masks != nil else { throw Unfinished("Could not draw the saved masks.") }
         }
         var handle: OpaquePointer?
         let status = sg_raw_colour(base.handle, next.colour.amount, next.colour.detail, next.colour.smoothness, &handle)
         if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
         guard status == 0, let handle else {
-            throw Failure("Could not reduce colour noise in this RAW photo.")
+            throw Unfinished("Could not reduce colour noise in this RAW photo.")
         }
         let frame = EngineFrame(base, handle: handle, width: width, height: height, noise: next, borrowing: true)
         if let clean { try Self.mix(edits, clean, into: handle, masks: masks) }
@@ -435,7 +438,7 @@ package final class EngineFrame: @unchecked Sendable {
         if status == SG_RAW_GRAPHICS_FAILURE { throw Self.graphicsFailure() }
         guard status == 0, let frame else {
             Logger().error("RAW preview failed with status \(status)")
-            throw Failure("Could not prepare a preview of this RAW photo.")
+            throw Unfinished("Could not prepare a preview of this RAW photo.")
         }
         return EngineFrame(self, handle: frame, width: w, height: h, noise: next)
     }
@@ -1102,6 +1105,7 @@ package actor EngineQueue {
             }
             return (.ready, full, frame)
         } catch is CancellationError { throw CancellationError() }
+        catch let error as Unfinished { return (.failed(error.localizedDescription), nil, nil) }
         catch {
             try Task.checkCancellation()
             cache.withLock {
@@ -1193,7 +1197,9 @@ extension Imaging {
 
     // Why nothing can be drawn for this photo.
     package nonisolated func engineFailure(_ photo: Photo) -> String? {
-        photo.isRaw ? engine.failure(photo.digest) : nil
+        // After Undo the frame from before may be there again.
+        guard photo.isRaw, let reason = engine.failure(photo.digest), !hasEngineFrame(photo) else { return nil }
+        return reason
     }
 
     package func showsProfile(_ photo: Photo) -> Bool {
