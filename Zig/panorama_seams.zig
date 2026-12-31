@@ -81,7 +81,7 @@ pub fn light(arena: Allocator, sources: []Source) !f64 {
     }
     for (seed, sources) |*v, s| v.* = if (known) @exp(total / number(n)) / s.exposure else 1;
 
-    const Sample = struct { i: usize, j: usize, spread: f64, target: f64 };
+    const Sample = struct { i: usize, j: usize, spread: f64, target: f64, light: f64 };
     var samples: std.ArrayList(Sample) = .empty;
     for (sources, 0..) |*a, i| for (sources[0..i], 0..) |*b, j| {
         const back = b.view(b.width, b.height);
@@ -95,7 +95,7 @@ pub fn light(arena: Allocator, sources: []Source) !f64 {
                 const p = a.small[y * a.width + x];
                 const o = bilinear(b.small, b.width, u, v);
                 if (@reduce(.Max, @max(p, o)) >= 0.96 or @min(mean(p), mean(o)) <= 0.004) continue;
-                try samples.append(arena, .{ .i = i, .j = j, .spread = radius(number(x), number(y), a) - radius(u, v, b), .target = @log(mean(o) * seed[j] / (mean(p) * seed[i])) });
+                try samples.append(arena, .{ .i = i, .j = j, .spread = radius(number(x), number(y), a) - radius(u, v, b), .target = @log(mean(o) * seed[j] / (mean(p) * seed[i])), .light = @min(mean(p), mean(o)) });
             }
         }
         if (samples.items.len - before < 24) samples.items.len = before;
@@ -111,7 +111,8 @@ pub fn light(arena: Allocator, sources: []Source) !f64 {
         for (0..m) |k| left[k * m + k] = 2;
         for (samples.items) |s| {
             const gap = fit[s.i] - fit[s.j] + fit[n] * s.spread - s.target;
-            const weight = 0.04 / @max(0.04, @abs(gap));
+            // Stray light adds the same everywhere, which changes dark places the most.
+            const weight = s.light * 0.04 / @max(0.04, @abs(gap));
             const row = [_]struct { usize, f64 }{ .{ s.i, 1 }, .{ s.j, -1 }, .{ n, s.spread } };
             for (row) |p| {
                 right[p[0]] += weight * p[1] * s.target;
@@ -137,6 +138,8 @@ pub const Layer = struct {
     cover: []u8,
     /// A channel is at the top of its range, so the light was at least this.
     blown: []bool,
+    /// Largest for the photo with the least exposure.
+    gain: f32 = 1,
 
     fn at(self: *const Layer, x: usize, y: usize) ?usize {
         if (x < self.left or y < self.top or x >= self.left + self.width or y >= self.top + self.height) return null;
@@ -194,7 +197,7 @@ pub fn roll(arena: Allocator, sources: []const Source, shade: f64, neutral: RGB,
             half[y * cols + x] = (s.small[k] + s.small[k + 1] + s.small[k + s.width] + s.small[k + s.width + 1]) * @as(RGB, @splat(0.25));
         };
         const box = canvas.bounds(s);
-        layer.* = .{ .left = box[0], .top = box[1], .width = box[2] - box[0], .height = box[3] - box[1], .pixels = undefined, .cover = undefined, .blown = undefined };
+        layer.* = .{ .left = box[0], .top = box[1], .width = box[2] - box[0], .height = box[3] - box[1], .pixels = undefined, .cover = undefined, .blown = undefined, .gain = s.gain };
         layer.pixels = try arena.alloc(RGB, layer.width * layer.height);
         layer.cover = try arena.alloc(u8, layer.width * layer.height);
         layer.blown = try arena.alloc(bool, layer.width * layer.height);
@@ -437,7 +440,8 @@ fn fill(arena: Allocator, layers: []const Layer, layer: *const Layer, index: usi
         for (layers, 0..) |*other, j| {
             if (j == index) continue;
             const m = other.at(layer.left + c, layer.top + y) orelse continue;
-            if (other.cover[m] < 2 or other.blown[m]) continue;
+            // The shorter exposure knows more about a place that both cut off.
+            if (other.cover[m] < 2 or (other.blown[m] and other.gain <= layer.gain * 1.1)) continue;
             sums[node][0] += other.pixels[m];
             sums[node][1] += layer.pixels[k];
             counts[node] += 1;
