@@ -63,11 +63,11 @@
   <p>Before we built the wall of projects we drew it, and we managed to fit nine photos into the first tile of that drawing. We used the same flowers more than once. An early build of flowstate got it down to six photos and still managed to show the flowers twice.</p>
   <p>We used to give you a list of recent projects by name. To show you the shoots as well we drew three layouts: one project at a time, wide strips, and a wall of tiles. We shipped the wall in 0.7.0. Compare the drawing with the early build below, particularly Night Sky. Three photos have become one.</p>
   <figure>
-    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/drawing-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/drawing.jpg" width="1344" height="840" alt="A drawn project screen with eight tiles. The first is a mosaic of nine photos in which the same flowers and the same sunset appear several times. Night Sky has three photos, two of them almost the same"></picture>
+    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/drawing-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/drawing.jpg" width="1344" height="840" alt="A drawn project screen. The first tile is a mosaic of nine photos in which the same flowers and the same sunset appear several times. Night Sky has three photos, two of them almost the same"></picture>
     <figcaption>The drawing. Count the flowers in the first tile. Projects and numbers are made up. A narrow screen shows the first tile and Night Sky, and <a href="/blog/a-project-is-a-picture-not-a-name/drawing.jpg">the whole drawing</a> is one tap away. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain. Mirrored, cropped or turned black and white</cite></figcaption>
   </figure>
   <figure>
-    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/app-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/app.jpg" width="1344" height="840" alt="The same screen drawn by the app. The first tile has six larger photos, Night Sky is one photo, one mosaic has a cell of bare brown rock, and the last tile says No photos yet" data-card="6% 20% 1.7"></picture>
+    <picture><source media="(max-width: 24.5rem)" srcset="/blog/a-project-is-a-picture-not-a-name/app-phone.jpg" width="392" height="800"><img src="/blog/a-project-is-a-picture-not-a-name/app.jpg" width="1344" height="840" alt="The same screen drawn by the app. The first tile has six larger photos, and Night Sky is one photo" data-card="6% 20% 1.7"></picture>
     <figcaption>The app, with made-up projects of the same names. Six photos in the first tile, one in Night Sky where the drawing had three, a cell of bare rock in the second tile, and it still shows the flowers twice. Default catalogue, the third tile, is what older installations had. A new one starts without it. A narrow screen shows two of the tiles, <a href="/blog/a-project-is-a-picture-not-a-name/app.jpg">the whole screen</a> has all eight. <cite>Photos: National Park Service, including work by Jacob W. Frank and Sophia Britto, public domain</cite></figcaption>
   </figure>
 
@@ -138,11 +138,11 @@
       <label>Different photos to choose from: <span data-out="count"></span><input type="range" name="count" min="1" max="9" step="1" value="9"></label>
       <label>Upright ones among them: <span data-out="tall"></span><input type="range" name="tall" min="0" max="9" step="1" value="0"></label>
       <div class="mosaic-pair">
-      <svg viewBox="0 0 338 334" role="img" aria-label="The arrangement the app’s rule picks for these photos"></svg>
-      <dl role="status">
+      <svg viewBox="0 0 338 334" role="img" aria-label="The arrangement the app’s rule picks for these photos" aria-describedby="mosaic-say"></svg>
+      <dl id="mosaic-say" role="status">
         <dt>Shown</dt><dd data-out="shown"></dd>
         <dt>Arranged</dt><dd data-out="lines"></dd>
-        <dt>Cropped</dt><dd data-out="crop"></dd>
+        <dt>Cropped</dt><dd data-longest="each photo loses 33% of its height" data-out="crop"></dd>
       </dl>
       </div>
     </div>

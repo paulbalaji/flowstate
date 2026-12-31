@@ -120,20 +120,22 @@
 <table>
 <thead><tr><td></td><th>After this sample</th></tr></thead>
 <tbody>
-<tr><th>Stop at the first value outside 12 bits</th><td id="sum-stop">Stopped at sample 1</td></tr>
-<tr><th>Report it, store it, go on</th><td id="sum-flag">1 error, stored the value 1</td></tr>
-<tr><th>Wrap and store the low 16 bits</th><td id="sum-wrap">Stored the value 1</td></tr>
+<tr><th>Stop at the first value outside 12 bits</th><td><span data-longest="Stopped at sample 100, no picture" id="sum-stop">Stopped at sample 1</span></td></tr>
+<tr><th>Report it, store it, go on</th><td><span data-longest="100 errors, stored the value 65,535" id="sum-flag">1 error, stored the value 1</span></td></tr>
+<tr><th>Wrap and store the low 16 bits</th><td><span data-longest="Stored the value 65,535" id="sum-wrap">Stored the value 1</span></td></tr>
 </tbody>
 </table>
 <figcaption>The three answers, as three lines of logic in the page. They are our model of the lines quoted above, not the decoders themselves. <span class="play">Step through the all-zero data, then through a made-up photo in which the fourth sample is damaged, and see what each answer leaves you with.</span> The made-up photo has twelve samples and then starts over. It is the kindest case: the damage shifts the sum and the bit stream stays in step.</figcaption>
 <script>
 {
-  const files = { zeros: () => -131071, flip: i => [812, 3, -2, 4096, 5, -1, 2, -4, 6, 1, -3, 2][i % 12] }
+  const photo = [812, 3, -2, 4096, 5, -1, 2, -4, 6, 1, -3, 2], files = { zeros: () => -131071, flip: i => photo[i] }
   const say = document.getElementById('sum-say'), cell = name => document.getElementById('sum-' + name)
   let count = 0, sum = 0, stopped = 0, errors = 0
   const number = value => (value < 0 ? '−' : '') + Math.abs(value).toLocaleString('en-GB')
   const step = () => {
-    const file = document.querySelector('[name=sum-file]:checked').value, diff = files[file](count)
+    const file = document.querySelector('[name=sum-file]:checked').value
+    if (file === 'flip' && count === photo.length) count = sum = stopped = errors = 0
+    const diff = files[file](count)
     count++; sum += diff
     const outside = sum < 0 || sum > 4095, stored = ((sum % 65536) + 65536) % 65536
     if (outside && !stopped) stopped = count
@@ -163,7 +165,7 @@
 <figcaption>A value outside 14 bits ends the decode, and the file doesn’t open.</figcaption>
 </figure>
 <p>We stop, as RawSpeed does in the Sony example.</p>
-<p>Try the second example above. We’ve made the fourth difference wrong by 4,096 and left the rest of the stream in step. Stop there and you get no photo. Carry on and you still have the first three samples. Until the example repeats, the sum from the fourth onwards is 4,096 too high.</p>
+<p>Try the second example above. We’ve made the fourth difference wrong by 4,096 and left the rest of the stream in step. Stop there and you get no photo. Carry on and you still have the first three samples. From the fourth to the twelfth the sum is 4,096 too high.</p>
 <p>Could we show you what we got and tell you where we stopped trusting it? We haven’t built that. We haven’t tried these three approaches on real damaged files either, so we don’t know how much of a photo we’d usually get back.</p>
       <!-- /story -->
       </article>

@@ -151,7 +151,7 @@ Install [Zig 0.17.1](https://ziglang.org/download/) as in the [build instruction
 | `Scripts/zig.sh bench` | Kernel speed |
 | `.build/AppChecks sequences 1000 1` | Before a release: 1000 generated runs of edits, crops, masks, stacks, Undo and refused writes, starting with seed 1. CI runs seeds 1 to 13, 40 and 60071 |
 | `.build/AppChecks orders 300 1` | Before a release: the same for Add, Copy, Export, previews and changes of project in every order. CI does 10. `REPLAY=file` repeats the steps that either prints |
-| `python3 Scripts/test_first_megabyte.py` | Before a new camera format: that no two photos in `.build/samples` share their first megabyte, which Import relies on |
+| `python3 Scripts/test_import_places.py` | Before a new camera format: that no two photos in `.build/samples` agree in the four places that Import compares |
 | `Scripts/real_files.py` | Before a release: one real photo per camera against [the last release](../Scripts/real_files.json) |
 
 Run AppChecks with `FLOWSTATE_BACKGROUND=1` and `FLOWSTATE_HOME` set to a temporary folder, and delete the folder afterwards. It needs somebody logged in on the screen.

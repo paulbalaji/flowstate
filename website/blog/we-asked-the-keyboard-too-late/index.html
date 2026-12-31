@@ -129,7 +129,7 @@
       #late fieldset { min-width: 0; margin: 0; padding: 0; border: 0 }
       #late legend { position: static; width: auto; height: auto; overflow: visible; clip-path: none; padding: 0; color: var(--bright); font-weight: 600 }
       #late label { display: block; margin-top: var(--half) }
-      #late label span { color: var(--bright); font-variant-numeric: tabular-nums }
+      #late label [data-out] { color: var(--bright); font-variant-numeric: tabular-nums }
       #late dl { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: .5rem 1rem; margin: var(--step) 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); align-content: start }
       #late dt { color: var(--bright) }
       #late dd { margin: 0 }
@@ -142,8 +142,8 @@
     <div hidden>
       <fieldset>
         <legend>One photo is selected. You ⌘-click a second one</legend>
-        <label>You let go of ⌘ <span data-out="release"></span> after the click<input type="range" name="release" min="10" max="300" step="10" value="80"></label>
-        <label>The app handles the tap <span data-out="delay"></span> after the click<input type="range" name="delay" min="0" max="300" step="10" value="150"></label>
+        <label><span data-longest="You let go of ⌘ 300&nbsp;ms after the click">You let go of ⌘ <span data-out="release"></span> after the click</span><input type="range" name="release" min="10" max="300" step="10" value="80"></label>
+        <label><span data-longest="The app handles the tap 300&nbsp;ms after the click">The app handles the tap <span data-out="delay"></span> after the click</span><input type="range" name="delay" min="0" max="300" step="10" value="150"></label>
       </fieldset>
       <dl role="status">
         <dt>The click’s own flags</dt><dd data-out="event"></dd>

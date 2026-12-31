@@ -658,7 +658,7 @@ pub export fn sg_project_pixels_read(self: *Project, digest: [*:0]const u8, reas
 }
 
 // New metadata in a DNG changes its contents but not its pixels. `moved` lists the old and the new contents, after the
-// last sg_project_update_dng and before the commit. Another photo can still have the old ones.
+// last sg_project_update_dng or sg_project_relink_photo and before the commit. Another photo can still have the old ones.
 pub export fn sg_project_move_unread(self: *Project, moved: [*:0]const u8) i32 {
     write(self,
         \\INSERT OR IGNORE INTO catalogue_metadata(key,record)

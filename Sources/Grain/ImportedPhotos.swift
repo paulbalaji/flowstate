@@ -128,28 +128,38 @@ package enum ImportedPhotos {
         return found
     }
 
-    /// Whether a card file with the name, size and second of an unchanged original is the same photo. Its first megabyte
-    /// has the camera’s notes and picture, or image data, which differ even within a burst. So it proves which photo this
-    /// is, without a wait for the whole card. It doesn’t prove that the rest of the card file is undamaged, but then the
-    /// good one is in the project. Scripts/test_first_megabyte.py checks this on real photos.
-    private static func sameStart(_ file: URL, _ original: URL) async -> Bool {
-        func start(_ url: URL) async -> Data? {
+    /// Whether a card file with the name, size and second of an unchanged original is the same photo, without a wait for
+    /// the whole card. Compare the first megabyte, 64 KB at the end and two places of 64 KB between. The first has the
+    /// camera’s notes and picture, or image data, which differ even within a burst. The others find a file that was cut
+    /// off or holds zeros. A smaller damage can go unnoticed, but then the good one is in the project.
+    /// Scripts/test_import_places.py checks this on real photos.
+    private static func samePlaces(_ file: URL, _ original: URL) async -> Bool {
+        func places(_ url: URL) async -> [Data]? {
             try? await PhotoBudget.reading(url) {
-                let file = try FileHandle(forReadingFrom: url)
+                let file = try FileHandle(forReadingFrom: url), start = 1 << 20, piece = 64 << 10
                 defer { try? file.close() }
-                return try file.read(upToCount: 1 << 20)
+                var found = [try file.read(upToCount: start) ?? Data()]
+                let size = Int(try file.seekToEnd())
+                for i in 1...3 where size > start {
+                    try file.seek(toOffset: UInt64(max(start, (size - piece) * i / 3)))
+                    found.append(try file.read(upToCount: piece) ?? Data())
+                }
+                return found
             }
         }
-        guard let a = await start(file), !a.isEmpty else { return false }
-        return await start(original) == a
+        // They are usually on two drives.
+        async let card = places(file), project = places(original)
+        guard let a = await card, !a[0].isEmpty else { return false }
+        return await project == a
     }
 
     /// The photos on a card that the project already has, together with everything that belongs to them, in whichever
     /// folder. The audit tells whether an original is still the file that was imported.
     ///
-    /// A photo that’s left out can go with the card, so “already in” needs evidence. Name, size, second, camera and serial
-    /// number are enough if the card and the project have every one of them. If anything is unknown on either side, the
-    /// contents have to match. Many cameras leave out the serial number, and two of them can count alike.
+    /// A photo that’s left out can go with the card, so “already in” needs evidence. Name, size, second with its fraction,
+    /// camera and serial number are enough if the card and the project have every one of them. No camera has to write a
+    /// fraction, but then neither side has one. If anything else is unknown, the contents have to match. Many cameras
+    /// leave out the serial number, and two of them can count alike.
     @concurrent package static func find(_ files: [URL], in photos: [Photo], audit: OriginalAudit, estimate: ImportEstimate = ImportEstimate(),
                                          onCard: @Sendable (URL) -> Bool = { CardImport.removable(containing: $0) != nil },
                                          progress: @MainActor @Sendable (Int, Int) -> Void) async throws -> Listing {
@@ -197,23 +207,24 @@ package enum ImportedPhotos {
             guard telling.contains(file.pathExtension.lowercased()), let stamp = try? FileStamp(file), !stamp.placeholder else { return nil }
             let away = there.filter { absent.contains($0.url) }, exact = names[file.lastPathComponent.lowercased()] ?? []
             let same = candidates.filter { intact[$0.url]?.size == stamp.size } + away.filter { (sizes[$0.digest] ?? stamp.size) == stamp.size }
-            var unsure = [Photo](), rewritten = candidates
+            var rewritten = candidates
             if !same.isEmpty || away.contains(where: \.canRecogniseRewrite) {
                 let shot = await estimate.header(file)
+                var unsure = [Photo]()
                 for photo in same where exact.contains(photo) {
-                    switch shot?.matches(photo) {
+                    switch shot?.matches(ImportEstimate.Header(photo)) {
                     case true? where intact[photo.url] != nil || sizes[photo.digest] != nil: return photo
                     case false?: break
                     default: unsure.append(photo)
                     }
                 }
-                rewritten += away.filter { shot?.matches($0) != false }
+                rewritten += away.filter { shot?.contradicts(ImportEstimate.Header($0)) != true }
+                // Without a second or a camera, four places can’t tell one photo from the next. Such files are rare.
+                let near = unsure.filter { intact[$0.url] != nil && shot?.identified == true && ImportEstimate.Header($0).identified }
+                for photo in near where await samePlaces(file, photo.url) { return photo }
+                if near.count < unsure.count, let hash = try? await estimate.contents(file, stamp),
+                   let known = unsure.first(where: { $0.digest == hash }) { return known }
             }
-            for photo in unsure where intact[photo.url] != nil {
-                if await sameStart(file, photo.url) { return photo }
-            }
-            if unsure.contains(where: { intact[$0.url] == nil }), let hash = try? await estimate.contents(file, stamp),
-               let known = unsure.first(where: { $0.digest == hash }) { return known }
             return try? stamp.matchingOriginal(file, among: rewritten.filter(\.canRecogniseRewrite))
         }
         for (i, family) in families.enumerated() {
@@ -227,8 +238,9 @@ package enum ImportedPhotos {
                 if pair(family.photos) != nil { listing.partial.formUnion(originals.keys) }
                 continue
             }
-            // Nobody can look beside an original whose drive is away.
-            guard originals.values.contains(where: \.offline) || sidecars(family.sidecars, beside: originals.values.map(\.url)) != nil else { continue }
+            // Nobody can look beside an original whose drive is away, so an XMP on the card may be new.
+            guard family.sidecars.isEmpty || !originals.values.contains(where: \.offline)
+                    && sidecars(family.sidecars, beside: originals.values.map(\.url)) != nil else { continue }
             listing.known.merge(originals) { first, _ in first }
         }
         return listing

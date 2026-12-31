@@ -4412,10 +4412,12 @@ private enum SecondDrive: String, CaseIterable {
     note { try expect(["a.jpg", "b.jpg", "c.jpg"], "All copied") }
     note { try expect([], "A second copy that nobody has checked", secondCopy: true) }
     // The drive stays at home. The card still has yesterday's photos, and a second copy doesn't bring them back either.
-    let home = shoot.appending(path: "Home")
+    // Only c still has an XMP file on the card, and nobody can look for that beside its original.
+    let home = shoot.appending(path: "Home"), sidecars = ["a.xmp", "b.xmp"].map { (card.appending(path: $0), base.appending(path: $0)) }
     try manager.moveItem(at: out, to: home)
+    for (file, aside) in sidecars { try manager.moveItem(at: file, to: aside) }
     for second in [false, true] {
-        note { try CardImport.$testDrives.withValue([out]) { try expect(["a.jpg", "b.jpg", "c.jpg"], "The drive is away", secondCopy: second) } }
+        note { try CardImport.$testDrives.withValue([out]) { try expect(["a.jpg", "b.jpg"], "The drive is away", secondCopy: second) } }
     }
     note {
         let names = try CardImport.$testDrives.withValue([out]) { try unticked { $0.selectKnown(true); $0.secondCopy = true } }
@@ -4423,6 +4425,7 @@ private enum SecondDrive: String, CaseIterable {
     }
     note { try expect([], "The folder is gone from a connected drive") }
     try manager.moveItem(at: home, to: out)
+    for (file, aside) in sidecars { try manager.moveItem(at: aside, to: file) }
     // Import trusts them again once the monitor has checked them.
     lib.monitor?.request()
     try waitFor("The originals were not checked") { !lib.checkingOriginals }

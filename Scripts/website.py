@@ -259,8 +259,20 @@ def number(version):
 
 # The first version that opens the projects of today. /install/ says so too, and problems() compares the two.
 OPENS = "0.13.0"
+# The first version called flowstate. It and all later ones refuse .silvergrain projects and start with a catalogue of their own.
+RENAMED = "0.2.0"
 # Until 0.9.0 the menu had this name, and people who update from there have to find it.
 FORMER = "Back Up Catalogue… in 0.8.1 and earlier"
+# As many as only a wide picture has room for.
+MANY = re.compile(r"(?<!of )\b(?:five|six|seven|eight|nine|ten|eleven|twelve)(?: small)? (?:photos|projects|thumbnails|tiles)\b|\bsame six\b", re.I)
+# The versions that update projects, each with the number it puts into the name of its backup. The app keeps this list.
+UPDATES = {version: int(at) for at, version in re.findall(r"// (\d+), in (\d+\.\d+\.\d+)\.", (ROOT.parent / "Sources" / "Grain" / "Rendering.swift").read_text())}
+
+
+def backup(version):
+    """The way back, the same words wherever it's told. It was wrong three times while every page had its own."""
+    name = max((at for update, at in UPDATES.items() if number(update) <= number(version)), default=0)
+    return f"Before {version} updates a project, it saves a dated backup beside it, with <strong>before v{name}</strong> in its name. To go back, open a copy of that backup in the version you used before. It won’t include later edits."
 
 
 def download(page, newest):
@@ -274,8 +286,10 @@ def download(page, newest):
         words = f'Free and open source. {update}See <a href="{changes}">every change in {page.version}</a>'
     else:
         words = f'The newest version. <a href="{file.format(HUB, page.version)}">Download {page.version}</a> or see <a href="{changes}">every change in it</a>'
-        if number(page.version) < number(OPENS):
-            words += f'. Once the newest version updates your project, versions before {OPENS} can’t open it. flowstate keeps a dated backup beside it. <a href="/install/#update">How to go&nbsp;back</a>'
+        if number(page.version) < number(RENAMED):
+            words += f'. {newest.version} can’t open a Silvergrain catalogue or project. Keep {page.version} for those.'
+        elif number(page.version) < number(OPENS):
+            words += f'. Once {newest.version} updates your project, versions before {OPENS} can’t open it. {newest.version} saves a dated backup first. <a href="/install/#update">How to go&nbsp;back</a>'
     return f'<p class="get"><a class="button" href="{file.format(HUB, newest.version)}">Download {newest.version}</a> <span>{words}</span></p>'
 
 
@@ -317,6 +331,8 @@ def feed(pages):
 
 
 def problems(pages):
+    if not UPDATES or sorted(UPDATES.values()) != list(range(2, len(UPDATES) + 2)):
+        yield "Scripts/website.py can't read the updates in Sources/Grain/Rendering.swift. Each needs a line like // 9, in 0.13.0."
     parsed = {page.path: Links(page.shared()) for page in pages}
     linked = {"/"}
     blog, releases = (next(page for page in pages if page.path == path) for path in ("/blog/", "/releases/"))
@@ -365,7 +381,18 @@ def problems(pages):
                 yield f"{page.path} has the same {name} as another page"
         if page.path == "/install/" and f"Versions before {OPENS} can’t open an updated project" not in page.main:
             yield f"/install/ and OPENS in Scripts/website.py name different versions that open today’s projects"
+        # A phone may get a crop of the picture, and hears the same description.
+        for picture in re.findall(r"<picture\b.*?</picture>", page.main, flags=re.S):
+            alt = re.search(r'\balt="([^"]*)"', picture)[1]
+            if "max-width" in picture and ("filmstrip" in alt or "on the left" in alt and "on the right" in alt or MANY.search(alt)):
+                yield f"{page.path}: “{alt}” describes the wide picture. Say only what the crop for phones shows as well"
+        ours = re.sub(r'<span class="backup">.*?</span>|<p class="get">.*?</p>', "", page.main, flags=re.S)
+        if named := re.search(r"before v\d+", ours):
+            yield f"{page.path} says “{named[0]}” by itself. Use <span class=\"backup\"></span>, Scripts/website.py fills it in"
         if page.version:
+            for sentence in re.split(r"(?<=[.?!…])\s|</?(?:p|li|strong|h[23])\b[^>]*>", ours):
+                if re.search(r"\bflowstate\b(?! \d)[^,]*\b(?:backup|backs? up|makes? one)\b", re.sub("<[^>]+>", "", sentence)):
+                    yield f"{page.path} says “{sentence.strip()}” The button on that page has the newest version, so say which one makes the backup"
             yield from release_times.problems(page.version, page.main)
             if page.main.count('<p class="get">') != 1:
                 yield f'{page.path} needs one <p class="get"></p> where the download goes. Scripts/website.py fills it in'
@@ -514,6 +541,7 @@ def read():
     for page in versions.values():
         page.main = re.sub(r'<p class="get">.*?</p>', lambda _: download(page, newest), page.main, flags=re.S)
     for page in pages:
+        page.main = re.sub(r'(<span class="backup">).*?(</span>)', lambda part: part[1] + backup(page.version or newest.version) + part[2], page.main, flags=re.S)
         if page.path == "/blog/":
             page.main = re.sub(r"(<!-- stories -->\n).*?([ ]*<!-- /stories -->)", lambda part: part[1] + stories.listing(told) + part[2], page.main, flags=re.S)
     return pages

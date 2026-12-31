@@ -1024,6 +1024,7 @@ package final class Project {
         let folders = records.folders
         try check(sg_project_begin_relink(db))
         defer { sg_project_rollback(db) }
+        var revised = [[String]]()
         for move in moves {
             let original = move.photo
             guard var family = families[original.url],
@@ -1049,8 +1050,10 @@ package final class Project {
                 }
                 try check(sg_project_relink_photo(db, oldID, family[i].projectKey, move.destination.absoluteString, completed))
             }
+            if family[0].digest != original.digest { revised.append([original.digest, family[0].digest]) }
             families[original.url] = family
         }
+        try moveUnread(revised)
         if relocation != nil {
             let json = String(decoding: try JSONEncoder().encode(folders), as: UTF8.self)
             try check(sg_project_relink_folders(db, json))
@@ -1291,6 +1294,12 @@ extension Project {
         }
     }
 
+    /// The old and the new contents of files with new metadata, before the commit.
+    private func moveUnread(_ moved: [[String]]) throws {
+        guard !moved.isEmpty else { return }
+        try check(sg_project_move_unread(db, String(decoding: JSONEncoder().encode(moved), as: UTF8.self)))
+    }
+
     package func acceptDNGUpdates(_ updates: [URL: OriginalAudit.Update], for family: [Photo]) throws -> [Photo] {
         let changes = try Self.updated(updates, family)
         try Self.checkFiles(updates)
@@ -1305,8 +1314,7 @@ extension Project {
             guard let update = updates[photo.url] else { throw Failure.changedOriginal }
             try check(sg_project_update_dng(db, photo.projectKey, update.old, update.new, update.picture))
         }
-        let moved = updates.values.filter { $0.old != $0.new }.map { [$0.old, $0.new] }
-        if !moved.isEmpty { try check(sg_project_move_unread(db, String(decoding: JSONEncoder().encode(moved), as: UTF8.self))) }
+        try moveUnread(updates.values.filter { $0.old != $0.new }.map { [$0.old, $0.new] })
         try check(sg_project_commit(db))
         for update in updates.values where update.old != update.new {
             NSLog("DNG metadata %@ %@ -> %@", Date().description, update.old, update.new)

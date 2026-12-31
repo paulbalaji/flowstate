@@ -1060,7 +1060,10 @@ final class Library {
         let changes = try project.saves.dng(updates, for: slots.map { photos[$0] })
         guard !changes.isEmpty else { return false }
         let changed = zip(slots, changes).contains { photos[$0].digest != $1.digest }
-        for (slot, photo) in zip(slots, changes) { photos[slot] = photo }
+        for (slot, photo) in zip(slots, changes) {
+            moveUnread(photos[slot], to: photo)
+            photos[slot] = photo
+        }
         if changed {
             pendingBalances = Dictionary(grouping: photos.indices.filter { photos[$0].pendingBalance }) { photos[$0].digest }
             index(changed: slots)
@@ -2549,6 +2552,7 @@ final class Library {
             if let mark = exporting.removeValue(forKey: old.id) { exporting[updated.id] = mark }
             relinked[old.id] = updated
             moved.append(i)
+            moveUnread(old, to: updated)
             photos[i] = updated
         }
         func snapshot(_ photo: Photo) -> Photo { relinked[photo.id]?.restoringChanges(from: photo) ?? photo }
@@ -3115,6 +3119,13 @@ final class Library {
         error = unreadableCopies.map(\.reason).joined(separator: "\n")
         openReports = Set(unreadableCopies.compactMap(\.report))
         unreadableCopies.removeAll()
+    }
+
+    /// New metadata changes a RAW’s contents but not its pixels.
+    private func moveUnread(_ old: Photo, to new: Photo) {
+        guard old.digest != new.digest, let reason = unreadRAW[old.digest] else { return }
+        unreadRAW[new.digest] = reason
+        if !reason.isEmpty { viewer.knownUnreadable(new, reason) }
     }
 
     private func queueRead(_ photo: Photo, report: UUID? = nil) {

@@ -85,10 +85,10 @@
       @media (max-width: 40rem) { #marks img { max-width: 312px } }
       #marks figcaption { margin-top: var(--step) }
     </style>
-    <div><p>Today</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-today-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-today.png" width="612" height="108" alt="Six small thumbnails with numbers, flags and ratings like 5★ on one line under the photos"></picture></div>
-    <div><p>A. Flag on the photo, stars below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-a-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-a.png" width="612" height="108" alt="The same six with a flag in the corner of each photo and a row of stars below" data-card="0% 50% 1"></picture></div>
-    <div><p>B. Flag left, stars right, both below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-b-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-b.png" width="612" height="108" alt="The same six with a flag and much smaller stars on one line below"></picture></div>
-    <div><p>C. Stars left, flag right, both below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-c-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-c.png" width="612" height="108" alt="The same six with much smaller stars and then a flag on one line below"></picture></div>
+    <div><p>Today</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-today-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-today.png" width="612" height="108" alt="Small thumbnails with numbers, flags and ratings like 5★ on one line under the photos"></picture></div>
+    <div><p>A. Flag on the photo, stars below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-a-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-a.png" width="612" height="108" alt="The same thumbnails with a flag in the corner of each photo and a row of stars below" data-card="0% 50% 1"></picture></div>
+    <div><p>B. Flag left, stars right, both below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-b-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-b.png" width="612" height="108" alt="The same thumbnails with a flag and much smaller stars on one line below"></picture></div>
+    <div><p>C. Stars left, flag right, both below</p><picture><source media="(max-width: 40rem)" srcset="/blog/five-stars-a-flag-and-a-number/strip-c-phone.png" width="312" height="108"><img src="/blog/five-stars-a-flag-and-a-number/strip-c.png" width="612" height="108" alt="The same thumbnails with much smaller stars and then a flag on one line below"></picture></div>
     <figcaption>The first six photos of the strip in the smallest window, drawn by the app in four layouts. A narrow screen shows the first three. “Today” is 0.6.0. A is what was built, here still with a plate behind the flag. In B and C the flag shares the stars’ line, and the stars pay for it. <cite>Photos: National Park Service, including Saint Mary and Many Glacier by Jacob W. Frank, public domain</cite></figcaption>
   </figure>
 
@@ -146,8 +146,8 @@
       <label>Thumbnail <span data-out="side"></span> wide<input type="range" name="side" min="50" max="110" step="1" value="50"></label>
       <label class="tick"><input type="checkbox" name="flag">Put the flag on the stars’ line</label>
       <div class="strip-pair">
-      <svg viewBox="0 0 110 110" role="img" aria-label="A drawn thumbnail with its marks at the chosen width"></svg>
-      <dl role="status">
+      <svg viewBox="0 0 110 110" role="img" aria-label="A drawn thumbnail with its marks at the chosen width" aria-describedby="strip-say"></svg>
+      <dl id="strip-say" role="status">
         <dt>Photo’s frame</dt><dd data-out="frame"></dd>
         <dt>Five stars</dt><dd data-longest="5&nbsp;pt each, 29 of 32&nbsp;pt beside the flag, under the 8&nbsp;pt the code allows" data-out="stars"></dd>
         <dt>Edit mark</dt><dd data-out="edit"></dd>

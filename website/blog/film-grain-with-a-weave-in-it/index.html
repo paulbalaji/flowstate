@@ -139,7 +139,7 @@
   #weave .weave-state + .weave-state { margin-top: var(--block) }
   #weave .weave-grid { display: grid; grid-template-columns: max(320px, var(--col) - var(--gutter)) minmax(0, 1fr); gap: 1.5rem var(--gutter); align-items: start; margin-top: var(--half) }
   #weave img, #weave canvas { display: block; width: 320px; max-width: 100%; height: auto; aspect-ratio: 1; image-rendering: pixelated }
-  #weave .weave-say { color: var(--bright) }
+  #weave .weave-say { color: var(--bright); font-variant-numeric: tabular-nums }
   #weave svg { --most: 30rem; display: block; width: 100%; max-width: var(--most); height: auto; margin-top: var(--half) }
   #weave svg .weave-row { fill: var(--bright) }
   #weave svg .dia { fill: #777 }
@@ -148,7 +148,7 @@
   #weave .weave-key { margin-top: .25rem; font-size: .875rem }
   #weave .weave-key b { display: inline-block; width: .75rem; height: .75rem; margin-right: .375rem; background: var(--bright) }
   #weave .weave-key b + span + b { margin-left: 1rem; background: #777 }
-  #weave .weave-cells { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1rem var(--gutter); font-size: .875rem }
+  #weave .weave-cells { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1rem var(--gutter); font-size: .875rem; font-variant-numeric: tabular-nums }
   #weave .weave-cells table { margin-top: .375rem; border-collapse: collapse; font: .75rem/1 ui-monospace, Menlo, monospace }
   #weave .weave-cells td { padding: .5rem .3125rem; border: 1px solid var(--line); text-align: right; color: var(--bright) }
   #weave .weave-cells td.minus { color: var(--red) }

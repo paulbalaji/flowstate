@@ -121,7 +121,7 @@
 <label><span>Blue <span data-value="reds-b">16671</span></span> <input type="range" id="reds-b" min="0" max="65535" step="1" value="16671"></label>
 </div>
 <button type="button" id="reds-back" hidden>Back to the two reds</button>
-<p data-longest="Second red 57897, 32768, 16671 in the working space. Before the clip: 1.392, 0.170, 0.048, 1 of 3 channels out of range. At 8 bits: 255, 115, 62, the first red as 255, 0, 79. Different 8-bit values." id="reds-say" role="status">At 8 bits the two reds both come out at 255, 0, 79 in sRGB. In Display P3 at the same depth they are 255, 0, 84 and 255, 0, 86.</p>
+<p data-longest="Second red 57897, 65535, 65535 in the working space. Before the clip: −1.392, −0.170, −0.048, 3 of 3 channels out of range. At 8 bits: 255, 255, 255, the first red as 255, 0, 79. Different 8-bit values." id="reds-say" role="status">At 8 bits the two reds both come out at 255, 0, 79 in sRGB. In Display P3 at the same depth they are 255, 0, 84 and 255, 0, 86.</p>
 <figcaption>The shader’s maths, with both results rounded to 8 bits for comparison. We only export Display P3 as a 16-bit TIFF. <span class="play">Move the second red in the working space and see how far it can go before the 8-bit numbers change. Your display may not show every colour.</span></figcaption>
 <script>
 {
@@ -138,7 +138,7 @@
     return { linear, out }
   }
   const first = [53759, 13739, 16119], start = [57897, 17209, 16671]
-  const sliders = ['r', 'g', 'b'].map(name => document.getElementById('reds-' + name)), say = document.getElementById('reds-say')
+  const sliders = ['r', 'g', 'b'].map(name => document.getElementById('reds-' + name)), say = document.getElementById('reds-say'), begin = say.textContent
   const css = (out, to) => to === 'p3' ? 'color(display-p3 ' + out.map(code => (code / 255).toFixed(4)).join(' ') + ')' : 'rgb(' + out.join(' ') + ')'
   const number = value => (value < 0 ? '−' : '') + Math.abs(value).toFixed(3)
   const show = () => {
@@ -147,7 +147,7 @@
     document.getElementById('reds-first').style.background = css(a.out, to)
     document.getElementById('reds-second').style.background = css(b.out, to)
     for (const slider of sliders) document.querySelector('[data-value=' + slider.id + ']').textContent = slider.value
-    say.textContent = 'Second red ' + second.join(', ') + ' in the working space. Before the clip: ' + b.linear.map(number).join(', ') + ', ' + (outside ? outside + ' of 3 channels out of range' : 'all in range') + '. At 8 bits: ' + b.out.join(', ') + ', the first red as ' + a.out.join(', ') + '. ' + (a.out.join() === b.out.join() ? 'The same 8-bit values.' : 'Different 8-bit values.')
+    say.textContent = to === 'srgb' && second.join() === start.join() ? begin : 'Second red ' + second.join(', ') + ' in the working space. Before the clip: ' + b.linear.map(number).join(', ') + ', ' + (outside ? outside + ' of 3 channels out of range' : 'all in range') + '. At 8 bits: ' + b.out.join(', ') + ', the first red as ' + a.out.join(', ') + '. ' + (a.out.join() === b.out.join() ? 'The same 8-bit values.' : 'Different 8-bit values.')
   }
   for (const slider of sliders) slider.addEventListener('input', show)
   for (const radio of document.querySelectorAll('[name=reds-to]')) radio.addEventListener('change', show)

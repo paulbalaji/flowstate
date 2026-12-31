@@ -134,7 +134,7 @@
 
 <ul>
   <li><strong>Processor time rose by 3.8%</strong>, from 9,167 to 9,519&nbsp;ms, and by 2.7% for the commit alone. We can’t say why. We think more stages now overlap. We haven’t measured that.</li>
-  <li><strong>Peak memory rose by 13%</strong>, from 193 to 219&nbsp;MB, possibly because more decoded pictures were alive at once.</li>
+  <li><strong>Peak memory rose by 14%</strong>, from 193 to 219&nbsp;MB, possibly because more decoded pictures were alive at once.</li>
   <li><strong>Some JPEGs have no lazy scan.</strong> A lossless JPEG can give back an image whose provider has no pixels, and the new check throws. Files that fail the reduced check now go through the full decoder, which can still reject them. We added that just over two hours after the change, before 0.14.0.</li>
   <li><strong>The check is no better than it was.</strong> On the original set cut at 99% with the end marker put back, both checks could still say complete. A status from ImageIO isn’t proof that a JPEG is whole.</li>
 </ul>

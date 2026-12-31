@@ -275,12 +275,15 @@ extension Checks {
         }
         let recovered = try await FolderRecovery.scan([family[0]], candidates: [target], project: db.load())
         try expect(recovered.first?.canReconnect == true, "Locate recognises a new time after a DNG metadata edit")
+        // Nobody has read this RAW’s pixels yet, and the new metadata doesn’t change that.
+        try db.save([family[0]], unread: family[0].digest)
         let rejoined = try await db.relink(family[0], to: target)
         let reopened = try db.load().filter { $0.url == target }
         let accepted = SHA256.hash(data: noon).map { String(format: "%02x", $0) }.joined()
         try expect(rejoined.count == 2 && reopened.count == 2 && (rejoined + reopened).allSatisfy {
             $0.digest == accepted && $0.capture == photo.capture
         }, "Locate accepts the verified DNG rewrite for both versions without changing Reset")
+        try expect(try db.unreadOriginals() == [accepted: ""], "a RAW that nobody has read yet stays unread after Locate")
         // Remove DateTimeOriginal from the fixture's four-entry EXIF directory.
         var undated = noon
         guard let tag = undated.range(of: Data([3, 0x90, 2, 0, 20, 0, 0, 0])) else { throw Failure("Missing EXIF date") }

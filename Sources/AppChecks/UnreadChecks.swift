@@ -73,6 +73,13 @@ enum UnreadCopies: String { case drive, project, quit }
     guard lib.unreadableCopies.isEmpty, lib.error == nil, broken(lib) == [damaged] else {
         throw Failure("After reopening: \(lib.unreadableCopies.count) named again, marked \(broken(lib))")
     }
+
+    // Locate can find it with new metadata. The pixels are still damaged.
+    guard var found = lib.photos.first(where: { $0.name == damaged }) else { throw Failure("No damaged RAW") }
+    let old = found.url
+    found.digest = String(found.digest.reversed())
+    lib.applyRelinks([old: [found]])
+    guard broken(lib) == [damaged] else { throw Failure("After Locate, the marked photos are \(broken(lib))") }
     return true
 }
 

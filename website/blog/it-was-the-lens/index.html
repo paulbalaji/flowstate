@@ -183,6 +183,8 @@
     canvas.width = W; canvas.height = H
     canvas.setAttribute('role', 'img')
     canvas.setAttribute('aria-label', 'Drawn strokes with the colours as chosen above')
+    say.id = 'lens-say'
+    canvas.setAttribute('aria-describedby', say.id)
     figure.querySelector('img').replaceWith(canvas)
     let waiting = 0
     const draw = () => {
@@ -248,9 +250,7 @@
 <p>On <a href="https://rawdb.dnglab.org/sets/Fujifilm/X-S20">an X-S20 photo</a> we still get a dotted wire against the sky where Lightroom draws a continuous line. At a red pixel on the wire our first estimate of green is already too bright. Refining it makes it brighter. We tried holding back the refinement two ways. Both made green worse on a drawn grey ring, taking the error from 0.27% of full scale to 0.78% and 4.16%. We kept neither.</p>
 <p>On <a href="https://discuss.pixls.us/t/63412">a flower at ISO 8000</a> our grain is coarser. After matching brightness the variation in lightness between a pixel and its neighbours was 3.313 in ours and 2.241 in Lightroom’s.</p>
 <p>One thing we haven’t tried on the wire is reconstructing all three colours together, allowing for how much the lens blurs each one.</p>
-<aside>
-  <p><strong>Since then, 31 December, 0.13.0.</strong> The alignment code has changed since this example. It moves each red or blue sample as a ratio to green, to keep fine lines sharp. The picture at the top is from 0.15.0.</p>
-</aside>
+<p>The code above is from 29 December. In 0.13.0 it moves each red or blue sample as a ratio to green, to keep fine lines sharp. The picture at the top is from 0.15.0.</p>
       <!-- /story -->
       </article>
     </div>
