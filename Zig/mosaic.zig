@@ -11,6 +11,9 @@ pub const Mosaic = struct {
     height: usize,
     black: u16,
     white: u16,
+    /// The code at which blown samples pile up. A few cameras stop below
+    /// white. Only the rebuilding asks, so all other light stays as it is.
+    stop: u16,
     /// As Shot, with green at one.
     neutral: [3]f64,
     /// The codes of these samples and of the frame made from them.
@@ -23,12 +26,16 @@ pub const Mosaic = struct {
     pub fn init(allocator: std.mem.Allocator, samples: []u16, width: usize, height: usize, black: u16, white: u16, neutral: [3]f64, found: ?*Grid) !Mosaic {
         var mosaic = of(samples, width, height, black, white, neutral);
         const grid = found orelse return mosaic;
-        mosaic.scale = try @import("raw_rebuild.zig").rebuild(allocator, mosaic, samples);
+        if (grid.stop) |code| {
+            mosaic.stop = code;
+            grid.most = (@as(u32, code - black) * 65535 + (white - black) / 2) / (white - black);
+        }
+        mosaic.scale = try @import("raw_rebuild.zig").rebuild(allocator, mosaic, samples, &grid.area);
         grid.scale = mosaic.scale;
         return mosaic;
     }
 
     pub fn of(samples: []const u16, width: usize, height: usize, black: u16, white: u16, neutral: [3]f64) Mosaic {
-        return .{ .samples = samples, .width = width, .height = height, .black = black, .white = white, .neutral = neutral };
+        return .{ .samples = samples, .width = width, .height = height, .black = black, .white = white, .stop = white, .neutral = neutral };
     }
 };

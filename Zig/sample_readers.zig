@@ -12,6 +12,7 @@ const raw = @import("raw_develop.zig");
 const bayer = @import("bayer.zig");
 const Mosaic = @import("mosaic.zig").Mosaic;
 const Grid = @import("raw_shadows.zig").Grid;
+const rebuilt = @import("rebuilt_area.zig");
 const measured = @import("camera_profiles.zig");
 const noise = @import("raw_noise.zig");
 const sdr = @import("sdr_profile.zig");
@@ -267,14 +268,14 @@ test "the meter counts rebuilt light as sensor white, green by green" {
         a[1] = .{ .stored = 65535 };
         b[1] = Scale.rebuilt.close(240000);
     };
-    const a = try tone.estimate(allocator, pair.plain, .{}, w);
-    const b = try tone.estimate(allocator, pair.bent, .rebuilt, w);
+    const a = try tone.estimate(allocator, pair.plain, .{}, w, 65535);
+    const b = try tone.estimate(allocator, pair.bent, .rebuilt, w, 65535);
     try t.expectApproxEqAbs(a.pivot_ev, b.pivot_ev, 1e-3);
     try t.expectApproxEqAbs(a.bright, b.bright, 1e-4);
     try t.expectApproxEqAbs(a.dark, b.dark, 1e-4);
     if (metal and gpu.sg_metal_available()) for ([_][]const Camera{ pair.plain, pair.bent }, [_]Scale{ .{}, .rebuilt }) |pixels, scale| {
         var buffer: ?*gpu.CameraBuffer = null;
-        const c = try gpu.meterCamera(&buffer, pixels, scale, w);
+        const c = try gpu.meterCamera(&buffer, pixels, scale, w, 65535);
         defer buffer.?.release();
         try t.expectApproxEqAbs(a.pivot_ev, c.pivot_ev, 1e-3);
         try t.expectApproxEqAbs(a.bright, c.bright, 1e-4);
@@ -324,7 +325,7 @@ test "Colour Noise reads and writes light, on the processor and in Metal" {
         frame.chroma_calibration = try raw.colourCalibration(&frame);
         if (i >= 2) {
             if (!metal or !gpu.sg_metal_available()) break;
-            frame.meter = try gpu.meterCamera(&frame.colour.buffer, frame.colour.storage, frame.colour.scale, w);
+            frame.meter = try gpu.meterCamera(&frame.colour.buffer, frame.colour.storage, frame.colour.scale, w, 65535);
         }
         defer if (frame.colour.buffer) |buffer| buffer.release();
         try t.expectEqual(0, raw.sg_raw_colour(&frame, 60, 50, 50, &results[i]));
@@ -353,7 +354,7 @@ test "Fit averages light and leaves the noise of rebuilt sites out" {
             defer for (small) |result| raw.sg_raw_release(result);
             for (&small, 0..) |*out, i| {
                 var frame = pair.frame(i == 1);
-                if (device == 1) frame.meter = try gpu.meterCamera(&frame.colour.buffer, frame.colour.storage, frame.colour.scale, w);
+                if (device == 1) frame.meter = try gpu.meterCamera(&frame.colour.buffer, frame.colour.storage, frame.colour.scale, w, 65535);
                 defer if (frame.colour.buffer) |buffer| buffer.release();
                 try t.expectEqual(0, raw.sg_raw_reduce(&frame, w / 3, h / 3, out));
                 try t.expectEqual(i == 1, out.*.?.colour.scale.headroom() == 4);
@@ -469,14 +470,19 @@ test "rebuilt highlights keep their colour where cut off ones fade to grey" {
     // A warm lamp at twice sensor white and white paper beside it.
     const lamp = @Vector(3, u32){ 78642, 131070, 57344 };
     const paper = @Vector(3, u32){ 52428, 104856, 65535 };
+    // Clipped warm light far from both, which interpolation lifted a little.
+    const warm = @Vector(3, u32){ 65535, 69000, 40960 };
+    var sites: rebuilt.Sites = undefined;
+    for (&sites, 0..) |*site, i| site.* = i % rebuilt.side < rebuilt.side / 2;
+    var faded: [2][3]f32 = undefined;
     for ([_]Scale{ .{}, .rebuilt }) |scale| {
         const samples = try allocator.alloc(Camera, w * h);
         defer allocator.free(samples);
-        for (samples, 0..) |*p, i| p.* = scale.closeRgb(@min(if (i % w < w / 2) lamp else paper, @as(@Vector(3, u32), @splat(scale.limit()))));
+        for (samples, 0..) |*p, i| p.* = scale.closeRgb(@min(if (i / w < 4 and i % w >= w - 4) warm else if (i % w < w / 2) lamp else paper, @as(@Vector(3, u32), @splat(scale.limit()))));
         const frame = raw.Prepared{
             .model = .{ .a7iv = .compressed },
             .camera_profile = measured.a7iv,
-            .colour = .{ .storage = samples, .scale = scale },
+            .colour = .{ .storage = samples, .scale = scale, .area = .around(&sites) },
             .width = w,
             .height = h,
             .neutral = neutral,
@@ -494,6 +500,9 @@ test "rebuilt highlights keep their colour where cut off ones fade to grey" {
             const b = picture[h / 2 * w + w - 8];
             const colour = 1 - @min(a[0], a[1], a[2]) / @max(a[0], a[1], a[2]);
             if (scale.headroom() == 1) try t.expect(colour < 0.01) else try t.expect(colour > 0.1);
+            // It looks as it does in a photo without the lamp.
+            const c = picture[2 * w + w - 2];
+            if (scale.headroom() == 1) faded[i] = c else for (c, faded[i]) |v, before| try t.expectApproxEqAbs(before, v, 1e-4);
             try t.expectApproxEqAbs(1, @min(b[0], b[1], b[2]) / @max(b[0], b[1], b[2]), 0.01);
         }
     }

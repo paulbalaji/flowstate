@@ -1,6 +1,7 @@
 //! Synchronous, single-owner Develop previews. Zig builds the same tables
 //! as the export path. The native boundary only dispatches Metal commands.
 const std = @import("std");
+const rebuilt = @import("rebuilt_area.zig");
 const d = @import("develop.zig");
 const rgb_source = @import("rgb_develop.zig");
 const raw = @import("raw_develop.zig");
@@ -724,7 +725,8 @@ pub fn bayerColour(pixels: []Camera, w: usize, sensor: @import("bayer_colour.zig
     _ = try bufferPasses(null, &plan, std.mem.sliceAsBytes(pixels), null, &.{});
 }
 
-pub fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale, width: usize) !tone.Meter {
+/// Read the light of a frame, green up to `most`.
+pub fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale, width: usize, most: u32) !tone.Meter {
     const cols = width / 8;
     const rows = source.len / width / 8;
     if (cols * rows == 0) return .{};
@@ -739,7 +741,7 @@ pub fn meterCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scale
     const lines = (source.len / width + 7) / 8;
     plan.sizes[7] = stride * lines * 12;
     plan.add("clearMeter", 0, bins, 1, .{ 3, 0, 0, 0 }, @as(u32, 0));
-    plan.add("cameraMeans", 1 | unbent(scale.knee), stride, lines, .{ 0, 7, 3, 0 }, CameraCells{ .width = @intCast(width), .height = @intCast(source.len / width), .stride = @intCast(width), .first = 0, .knee = scale.knee });
+    plan.add("cameraMeans", 1 | unbent(scale.knee), stride, lines, .{ 0, 7, 3, 0 }, CameraCells{ .width = @intCast(width), .height = @intCast(source.len / width), .stride = @intCast(width), .first = 0, .knee = scale.knee, .most = most });
     plan.add("sumMeter", 0, blocks, 1, .{ 3, 4, 0, 0 }, @as(u32, 0));
     plan.add("groupMeter", 0, groups, 1, .{ 4, 5, 0, 0 }, @as(u32, 0));
     plan.add("finishMeter", 0, 1, 1, .{ 3, 4, 5, 1 }, @as(u32, 0));
@@ -763,7 +765,7 @@ pub fn colourCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scal
     _ = try bufferPasses(camera, &plan, std.mem.sliceAsBytes(source), std.mem.sliceAsBytes(destination), cal.table(&table));
 }
 
-const CameraCells = extern struct { width: u32, height: u32, stride: u32, first: u32, knee: u32 };
+const CameraCells = extern struct { width: u32, height: u32, stride: u32, first: u32, knee: u32, most: u32 = 65535 };
 
 fn colourCells(plan: *Plan, camera: ?*CameraBuffer, settings: chroma.Filter, high: bool) u32 {
     const w = settings.width;
@@ -941,6 +943,7 @@ const Tables = extern struct {
     grade: grading.Table,
     density: [2049]f32,
     spans: [16384][2]Span,
+    rebuilt: [rebuilt.side * rebuilt.side]u8,
     map: GainMap,
 };
 
@@ -996,11 +999,17 @@ pub const Preview = struct {
         if (!options.valid()) return error.InvalidSettings;
         var response: raw.ProfileTables = undefined;
         const job = try raw.profileJob(frame, options, &response, &.{}, &t.camera_matrix);
+        const first, const dx, const dy = sensorSteps(frame);
         t.map.rows = 0;
+        t.map.stride = @intCast(job.width);
+        t.map.height = @intCast(frame.width * frame.height / job.width);
+        t.map.first = first;
+        t.map.dx = dx;
+        t.map.dy = dy;
+        if (job.codes.headroom() != 1) t.rebuilt = frame.colour.area.cells;
         if (job.start) |start| {
             const field = start.field;
             const p = start.placement;
-            const first, const dx, const dy = sensorSteps(frame);
             t.map = .{
                 .rows = @intCast(field.row_count),
                 .columns = @intCast(field.column_count),
@@ -1068,7 +1077,7 @@ pub const Preview = struct {
                 sensor = .{ .meter = frame.meter };
                 if (frame.reduced and frame.rotation == .half) flags |= 1 << 26;
                 try camera(t, frame, options);
-                if (t.map.rows != 0) t.map.first = @intCast(frame.sensorIndex(self.source.x, self.source.y));
+                t.map.first = @intCast(frame.sensorIndex(self.source.x, self.source.y));
             }
         } else if (options.custom_white) {
             const light = try rgb_source.lighting(.{ .temperature = options.temperature, .tint = options.tint });

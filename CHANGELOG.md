@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Lamps, sunsets and bright skies keep their colour in RAW photos where one or two of the sensor’s three colours were clipped. Before, those areas turned grey or pink, most visibly with a lower **Exposure** or **Highlights**. Where all three are clipped, the photo stays white.
+- Lamps, sunsets and bright skies keep their colour in RAW photos where one or two of the sensor’s three colours were clipped. Before, those areas turned grey or pink, most visibly with a lower **Exposure** or **Highlights**. Where all three are clipped, the photo stays white at **As Shot**. Another white balance tints it like the area around it.
 - Projects move to rendering version 10. **After update** lists every RAW except RAF, because a project can’t tell which photos have clipped highlights. Your adjustments stay the same.
 
 ### Fixed

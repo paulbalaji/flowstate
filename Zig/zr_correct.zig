@@ -513,6 +513,9 @@ pub fn generalFrame(allocator: std.mem.Allocator, input: Metadata, noise: *?@imp
     try @import("bayer.zig").rggb(mosaic, full);
     noise.* = if (iso >= n.minimum_measured_iso) n.measure(mosaic, full) else n.estimate(mosaic);
     if (reflect) for (0..area.h) |y| std.mem.reverse(Camera, full[y * area.w ..][0..area.w]);
+    if (found) |grid| if (reflect) {
+        grid.area = grid.area.turned(.mirror);
+    };
     if (bggr) for (full) |*pixel| {
         std.mem.swap(Sample, &pixel[0], &pixel[2]);
     };

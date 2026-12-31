@@ -45,6 +45,8 @@ const Plane = struct {
     // The reduced handle owns just one plane, including fractional samples.
     storage: []Camera = &.{},
     scale: Scale = .{},
+    // Where the storage holds rebuilt light.
+    area: Area = .{},
     // Owned with storage. Derived frames sharing the pages borrow both.
     buffer: ?*@import("preview.zig").CameraBuffer = null,
     averages: []Linear = &.{},
@@ -56,6 +58,7 @@ const signed = @import("raw_shadows.zig");
 const chroma = @import("raw_chroma.zig");
 const raw_noise = @import("raw_noise.zig");
 const pages = @import("pages.zig");
+const Area = @import("rebuilt_area.zig").Area;
 const measured = @import("camera_profiles.zig");
 const Model = union(measured.Body) {
     r6: struct { cal: @import("r6_mosaic.zig").Calibration, geometry: @import("r6_geometry.zig").Geometry },
@@ -93,8 +96,6 @@ pub const Prepared = struct {
     iso: u32 = 0,
     black: u16 = 0,
     white: u16 = 0,
-    /// See raw_clip.exposure.
-    clip_ev: f64 = 0,
     rotation: Rotation = .none,
     reduced: bool = false,
     source: ?*const Prepared = null,
@@ -296,7 +297,6 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
                     .rotation = (Rotation.fromTag(input.orientation) catch unreachable).afterPortrait(),
                     .iso = input.iso,
                     .noise = source.noise,
-                    .clip_ev = source.clip_ev,
                     .colour = .{ .storage = source.pixels },
                 };
                 // Lifted high-pedestal Monochrome also reads the masked sensor.
@@ -320,12 +320,10 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
                     .baseline = input.baseline,
                 };
                 frame.colour.storage = allocator.alloc(Camera, w * h) catch return 5;
-                const reading = canon.general(allocator, input, frame.neutral, frame.colour.storage, sensor) catch |err| {
+                frame.noise = canon.general(allocator, input, frame.neutral, frame.colour.storage, sensor) catch |err| {
                     if (err == error.UnsupportedJpeg and input.mosaic == null) return 16;
                     return cameraFailure(err, 5);
                 };
-                frame.noise = reading.noise;
-                frame.clip_ev = reading.clip_ev;
                 const valid = @import("canon_illumination.zig").correct(allocator, input.illumination, frame.colour.storage, input.w, sensor, .cr2) catch |err| return cameraFailure(err, 5);
                 if (!valid) frame.lens_warning = true;
                 return 0;
@@ -381,7 +379,6 @@ fn decode(data: []const u8, destination: ?*Prepared, options: Input, sensor: ?*s
             return if (err == error.UnsupportedLens) 1 else cameraFailure(err, 5);
         };
         frame.noise = file.cal.noise;
-        frame.clip_ev = file.cal.clip_ev;
         frame.lens_warning = file.cal.lens_warning;
         return 0;
     } else |cr3_err| if (cr3_err == error.BurstRoll) {
@@ -632,10 +629,7 @@ pub export fn sg_raw_prepare(bytes: ?[*]const u8, len: usize, options: ?*const I
         };
         if (frame.iso == 0 and calibration.noise_curve) {
             frame.noise = raw_noise.estimateCamera(frame.pixels(frame.colour), frame.sensorWidth(), frame.colour.scale);
-        } else if (calibrated) {
-            // The curves refer to the last code of the format.
-            if (raw_noise.measured(frame.model, frame.iso)) |curve| frame.noise = curve.scaled(@splat(@exp2(-frame.clip_ev)), 1);
-        }
+        } else if (calibrated) frame.noise = raw_noise.measured(frame.model, frame.iso);
     }
     if (calibration.matrices) |p| {
         frame.camera_profile = p;
@@ -676,14 +670,6 @@ pub fn colourCalibration(frame: *const Prepared) !?chroma.Calibration {
     var weights: [3]f32 = undefined;
     for (&weights, 0..) |*v, i| v.* = @floatCast(t.forward[3 + i] / t.neutral[i]);
     var cal = chroma.Calibration.init(model, weights, t.neutral, frame.iso) orelse return null;
-    if (frame.clip_ev != 0) {
-        // Whether noise shows depends on its size in the picture. A lower white
-        // makes every signal larger in units of white, but not in the picture.
-        const shown = model.scaled(@splat(@exp2(frame.clip_ev)), 1);
-        const same = chroma.Calibration.init(shown, weights, t.neutral, frame.iso) orelse return null;
-        cal.visible = same.visible;
-        cal.read_strength = same.read_strength;
-    }
     // Sparse red and blue sites leave colour speckles even when the
     // interpolated frame measures below the Bayer shot-noise threshold.
     if (frame.model == .raf) cal.visible = 1;
@@ -728,11 +714,12 @@ fn publish(frame: *Prepared, out: *?*Prepared, w: *usize, h: *usize, grid: signe
             };
         }
     }
+    frame.colour.area = grid.area;
     const pixels = frame.pixels(frame.colour);
     const reading = if (comptime @import("builtin").os.tag == .macos and !@import("builtin").is_test)
-        @import("preview.zig").meterCamera(&frame.colour.buffer, pixels, frame.colour.scale, frame.sensorWidth())
+        @import("preview.zig").meterCamera(&frame.colour.buffer, pixels, frame.colour.scale, frame.sensorWidth(), grid.most)
     else
-        tone.estimate(allocator, pixels, frame.colour.scale, frame.sensorWidth());
+        tone.estimate(allocator, pixels, frame.colour.scale, frame.sensorWidth(), grid.most);
     frame.meter = reading catch |err| {
         sg_raw_release(frame);
         return cameraFailure(err, 6);
@@ -1068,7 +1055,10 @@ fn reduce(source: ?*const Prepared, w: usize, h: usize, out: ?*?*Prepared, refer
     dst.chroma_calibration = null;
     dst.reduced = true;
     dst.source = null;
-    if (src.rotation != .half) dst.rotation = .none;
+    if (src.rotation != .half) {
+        dst.rotation = .none;
+        if (src.colour.scale.headroom() != 1) dst.colour.area = src.colour.area.turned(src.rotation);
+    }
     dst.spread = null;
     dst.noise_curve = null;
     dst.full_long_edge = @max(src.full_long_edge, src.width, src.height);
@@ -1265,7 +1255,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     // the existing response for other sensor ranges.
     const estimated_arw = estimated and frame.model == .arw and frame.model.arw.standard_black;
     const lift_shadows = estimated_arw or (frame.model == .nef and frame.model.nef.lift_shadows);
-    profileTone(calibration.exposure_ev + offset + frame.clip_ev, lift_shadows, response);
+    profileTone(calibration.exposure_ev + offset, lift_shadows, response);
     // Keep comparison profiles' exposure assumptions out of our calibration.
     // Highlight Tone Priority is a capture adjustment, like an exposure edit.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
@@ -1273,6 +1263,7 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     var job = sdr.Render{
         .camera = frame.colour.storage,
         .codes = frame.colour.scale,
+        .area = &frame.colour.area,
         .averages = frame.colour.averages,
         .rgba = &.{},
         .pixels = output,
@@ -2867,34 +2858,6 @@ test "profile tone deepens shadows and lifts midtones without clipping" {
     }
 }
 
-test "a lower white changes neither the tones nor the colour noise of a photo beside it" {
-    const share: f64 = 13422.0 / 16383.0;
-    var samples: [4][3]u16 = @splat(@splat(20000));
-    for ([_]Model{ .cr2, .{ .cr3 = .{ .headroom_ev = 0.4 } }, .{ .canon5d4 = .{ .high_pedestal = true, .orientation = 1, .shadows = .{} } } }) |model| {
-        var frame = testFrame(model, &samples, 2);
-        frame.camera_profile = measured.all_sensors;
-        frame.iso = 100;
-        frame.noise = .{ .a = @splat(2.2e-4), .b = @splat(1e-8) };
-        var plain: ProfileTables = undefined;
-        _ = try profileJob(&frame, .{}, &plain, &.{}, null);
-        const before = (try colourCalibration(&frame)).?;
-        frame.noise = frame.noise.?.scaled(@splat(1 / share), 1);
-        frame.clip_ev = @log2(share);
-        var lower: ProfileTables = undefined;
-        _ = try profileJob(&frame, .{}, &lower, &.{}, null);
-        const after = (try colourCalibration(&frame)).?;
-        for (0..1024) |i| {
-            const x: usize = @intFromFloat(@round(@as(f64, @floatFromInt(i)) / share));
-            try std.testing.expectApproxEqAbs(plain.tone[i], lower.tone[x], 0.03);
-        }
-        // Its blown areas are white, not grey.
-        try std.testing.expectEqual(1, lower.tone[4096]);
-        try std.testing.expect(before.visible > 0 and before.visible < 1);
-        try std.testing.expectApproxEqAbs(before.visible, after.visible, 1e-5);
-        try std.testing.expectApproxEqAbs(before.read_strength, after.read_strength, 1e-5);
-    }
-}
-
 test "R6 specular headroom lifts grey and keeps bright steps distinct" {
     var pixels = [_][3]u16{ @splat(12000), @splat(62000), @splat(65535) };
     var frame = testFrame(.{ .r6 = .{
@@ -3304,7 +3267,7 @@ test "Metal colour reduction preserves native area means and calibrated noise ac
         src.noise = raw_noise.measured(.q3, iso) orelse .{ .a = @splat(0.0004), .b = @splat(1e-7) };
         src.input.built_in = true;
         src.chroma_calibration = try colourCalibration(&src);
-        src.meter = try gpu.meterCamera(&src.colour.buffer, wrap(pixels), .{}, src.sensorWidth());
+        src.meter = try gpu.meterCamera(&src.colour.buffer, wrap(pixels), .{}, src.sensorWidth(), 65535);
         defer src.colour.buffer.?.release();
         for ([_]f32{ 0, 1, 12, 25, 50, 100 }) |amount| {
             var filtered: ?*Prepared = null;
@@ -3415,7 +3378,7 @@ test "changing RAW colour noise never accumulates and a reduced frame owns its r
     const gpu = @import("preview.zig");
     if (comptime @import("builtin").os.tag == .macos) {
         if (gpu.sg_metal_available()) {
-            owned.meter = try gpu.meterCamera(&owned.colour.buffer, owned.colour.storage, .{}, w);
+            owned.meter = try gpu.meterCamera(&owned.colour.buffer, owned.colour.storage, .{}, w, 65535);
         }
     }
     defer if (owned.colour.buffer) |buffer| buffer.release();

@@ -820,9 +820,9 @@ test "Metal meters the input before colour noise and lends the filtered plane" {
         // Exercise the luminance floor on a saturated blue lamp as well as grey.
         if (i % width < 32) p.* = .{ p[0] / 20, p[1] / 6, p[2] };
     }
-    const reference = try @import("develop_tone.zig").estimate(allocator, wrap(source), .{}, width);
+    const reference = try @import("develop_tone.zig").estimate(allocator, wrap(source), .{}, width, 65535);
     var original: ?*gpu.CameraBuffer = null;
-    const meter = try gpu.meterCamera(&original, wrap(source), .{}, width);
+    const meter = try gpu.meterCamera(&original, wrap(source), .{}, width, 65535);
     defer if (original) |buffer| buffer.release();
     try std.testing.expect(original != null);
     try std.testing.expectApproxEqAbs(reference.pivot_ev, meter.pivot_ev, 0.0001);

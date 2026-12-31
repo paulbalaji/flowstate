@@ -94,6 +94,7 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: dng.Input, interpolation
         defer allocator.free(camera);
         const upright = try allocator.alloc(Camera, input.crop.w * input.crop.h);
         crop(camera, dng.active_width, upright, input.crop, true);
+        if (shadows) |grid| grid.area = grid.area.turned(.left);
         return upright;
     }
     // Preserve the in-place crop. The caller frees the whole allocation.

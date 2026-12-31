@@ -16,10 +16,12 @@ const Scale = @import("sample.zig").Scale;
 const bare = @import("sample.zig").bare;
 const wrap = @import("sample.zig").wrap;
 const Grid = @import("raw_shadows.zig").Grid;
+const Rotation = @import("raw_rotation.zig").Rotation;
 const Mosaic = @import("mosaic.zig").Mosaic;
 const Profile = @import("dcp.zig").Profile;
 const wb = @import("dcp_neutral.zig");
-const Calibration = struct { Profile, [3]f64 };
+/// Profile, white, and whether the file records that white.
+const Calibration = struct { Profile, [3]f64, bool };
 const allocator = std.heap.page_allocator;
 
 // Only the file-driven DNG frame keeps the original rotation here.
@@ -287,10 +289,10 @@ fn calibration(root: Ifd, linear: bool, estimated: *bool) !Calibration {
             .matrix1 = dng.colourMatrix(root, tag) catch continue,
         };
         if (tag != 0) estimated.* = true;
-        if (asShot(root, p)) |white| return .{ p, white } else |_| {}
+        if (asShot(root, p)) |white| return .{ p, white, true } else |_| {}
         if (fallback == null) {
             const white = wb.neutralFromXY(p, daylight) catch continue;
-            fallback = .{ p, checkWhite(p, white) catch continue };
+            fallback = .{ p, checkWhite(p, white) catch continue, false };
         }
     }
     estimated.* = true;
@@ -301,7 +303,8 @@ fn calibration(root: Ifd, linear: bool, estimated: *bool) !Calibration {
         .model = "Linear RGB",
         .matrix1 = .{ 3.2404542, -1.5371385, -0.4985314, -0.9692660, 1.8760108, 0.0415560, 0.0556434, -0.2040259, 1.0572252 },
     } else @import("camera_profiles.zig").all_sensors;
-    return .{ p, asShot(root, p) catch try checkWhite(p, try wb.neutralFromXY(p, daylight)) };
+    if (asShot(root, p)) |white| return .{ p, white, true } else |_| {}
+    return .{ p, try checkWhite(p, try wb.neutralFromXY(p, daylight)), false };
 }
 
 fn exposure(root: Ifd, tag: u16) !f64 {
@@ -1141,6 +1144,10 @@ fn cameraFrame(raw: Ifd, g: Geometry, red: usize, neutral: [3]f64, found: ?*Grid
         try @import("bayer.zig").rggb(try .init(allocator, active, g.w, g.h, 0, 65535, neutral, found), camera);
     }
     reflect(Camera, camera, g.w, red);
+    if (found) |grid| {
+        const turned = grid.area.turned(([_]Rotation{ .none, .mirror, .flip, .half })[red]);
+        grid.area = turned.part(.{ g.w, g.h }, .{ g.x, g.y }, .{ g.cols, g.rows });
+    }
     return crop(raw, g, camera, if (found) |grid| grid.scale else .{});
 }
 
@@ -1232,7 +1239,6 @@ pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
     var warning = false;
     var g = try Geometry.read(raw, &estimated);
     g.lens_warning = &warning;
-    const Rotation = @import("raw_rotation.zig").Rotation;
     const rotation = Rotation.fromImage(root, raw) catch blk: {
         estimated = true;
         break :blk Rotation.none;
@@ -1240,7 +1246,7 @@ pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
     if (raw.offset != root.offset and raw.find(274) != null and
         (value(raw, 274, null) catch 0) != rotation.tag()) estimated = true;
     const width, const height = rotation.size(g.cols, g.rows);
-    const p, const neutral = try calibration(root, linear, &estimated);
+    const p, const neutral, const recorded = try calibration(root, linear, &estimated);
     // We use the camera profile in IFD 0. Its offset is relative to
     // the file baseline, including when the latter defaults to zero.
     var baseline: f64 = 0;
@@ -1251,7 +1257,7 @@ pub fn prepare(root: Ifd, found: ?*Grid) !develop.Prepared {
         };
         if (@abs(baseline + offset) <= 16) baseline += offset else estimated = true;
     }
-    const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral, found);
+    const pixels = if (linear) try rgbFrame(raw, g) else try cameraFrame(raw, g, red, neutral, if (recorded) found else null);
     const model = noiseModel(raw, pixels, if (found) |grid| grid.scale else .{}, g);
     return .{
         .model = .{ .dng = if (linear) .linear else .bayer },
@@ -1353,6 +1359,60 @@ test "Bayer DNG normalises per-site pedestals at the active origin before an odd
     std.mem.writeInt(u16, bytes[54..56], 32803, .little);
     bytes[10 + 7 * 12 + 8] = 6;
     try std.testing.expectError(error.ExpectedBayer2x2, prepare(try Ifd.root(&bytes), null));
+}
+
+test "a DNG rebuilds highlights only with the white balance it records" {
+    const w = 64;
+    var bytes: [640 + 2 * w * w]u8 = undefined;
+    @memcpy(bytes[0..640], bayerFixture()[0..640]);
+    for ([_][2]u32{ .{ 0, w }, .{ 1, w }, .{ 6, 2 * w * w }, .{ 13, 0 }, .{ 14, w << 16 | w } }) |f| std.mem.writeInt(u32, bytes[10 + 12 * f[0] + 8 ..][0..4], f[1], .little);
+    @memcpy(bytes[328..336], "\x00\x00\x00\x00\x40\x00\x40\x00");
+    // Full green beside bright red and blue, in light where green is strongest.
+    for ([_]usize{ 0, 2 }) |i| {
+        bytes[356 + 32 * i] = 2;
+        bytes[436 + 8 * i] = 2;
+    }
+    for (0..w * w) |i| std.mem.writeInt(u16, bytes[640 + 2 * i ..][0..2], if ((i % w + i / w) % 2 == 1) 4095 else 3700, .little);
+    for ([_]u16{ 50728, 65000 }) |tag| {
+        std.mem.writeInt(u16, bytes[10 + 17 * 12 ..][0..2], tag, .little);
+        var grid = Grid{};
+        const frame = try prepare(try Ifd.root(&bytes), &grid);
+        defer allocator.free(frame.colour.storage);
+        try std.testing.expectApproxEqAbs(0.5, frame.neutral[0], 0.05);
+        try std.testing.expectEqual(@as(u32, if (tag == 50728) 4 else 1), grid.scale.headroom());
+    }
+}
+
+test "a DNG knows where it holds rebuilt light, whatever its pattern and crop" {
+    const w = 64;
+    var bytes: [640 + 2 * w * w]u8 = undefined;
+    @memcpy(bytes[0..640], bayerFixture()[0..640]);
+    for ([_][2]u32{ .{ 0, w }, .{ 1, w }, .{ 6, 2 * w * w }, .{ 13, 8 << 16 | 4 }, .{ 14, 40 << 16 | 48 } }) |f| std.mem.writeInt(u32, bytes[10 + 12 * f[0] + 8 ..][0..4], f[1], .little);
+    @memcpy(bytes[328..336], "\x00\x00\x00\x00\x40\x00\x40\x00");
+    for ([_]usize{ 0, 2 }) |i| {
+        bytes[356 + 32 * i] = 2;
+        bytes[436 + 8 * i] = 2;
+    }
+    for ([_][4]u8{ .{ 0, 1, 1, 2 }, .{ 1, 0, 2, 1 }, .{ 1, 2, 0, 1 }, .{ 2, 1, 1, 0 } }) |pattern| {
+        @memcpy(bytes[10 + 8 * 12 + 8 ..][0..4], &pattern);
+        for (0..w * w) |i| {
+            const x = i % w;
+            const y = i / w;
+            const lamp = x >= 12 and x < 20 and y >= 14 and y < 22;
+            std.mem.writeInt(u16, bytes[640 + 2 * i ..][0..2], if (!lamp) 1000 else if (pattern[y % 2 * 2 + x % 2] == 1) 4095 else 3700, .little);
+        }
+        var grid = Grid{};
+        const frame = try prepare(try Ifd.root(&bytes), &grid);
+        defer allocator.free(frame.colour.storage);
+        try std.testing.expectEqual(48 * 40, frame.colour.storage.len);
+        for (0..40) |y| for (0..48) |x| {
+            const dx = @as(f64, @floatFromInt(x)) - 11.5;
+            const dy = @as(f64, @floatFromInt(y)) - 9.5;
+            const full = grid.area.at(y * 48 + x, 48, 40);
+            if (@max(@abs(dx), @abs(dy)) < 4) try std.testing.expect(full > 0.98);
+            if (@max(@abs(dx), @abs(dy)) > 12) try std.testing.expectEqual(0, full);
+        };
+    }
 }
 
 test "bad points and rectangles exclude masked borders and each other without discarding real zeros" {

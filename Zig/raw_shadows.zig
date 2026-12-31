@@ -32,6 +32,12 @@ pub const Grid = struct {
     cols: usize = 0,
     rotated: bool = false,
     map: ?Projection = null,
+    // Where this photo's blown samples pile up, if that is below white, and
+    // the same as light in the frame.
+    stop: ?u16 = null,
+    most: u32 = 65535,
+    // Where light was rebuilt, in the order of the frame.
+    area: @import("rebuilt_area.zig").Area = .{},
 
     pub fn capture(self: *Grid, allocator: std.mem.Allocator, raw: []const u16, stride: usize, w: usize, h: usize, black: u16, white: u16, rotate: bool) !void {
         // Even origins preserve RGGB. Repeat the last complete footprint

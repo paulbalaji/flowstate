@@ -7,7 +7,6 @@ const std = @import("std");
 pub const Area = struct {
     raw: []const u16,
     stride: usize,
-    first: usize = 0,
     width: usize,
     height: usize,
 };
@@ -28,7 +27,7 @@ const Tally = struct {
     fn rows(self: *const Tally, first: usize, end: usize) void {
         var local: Counts = @splat(@splat(0));
         for (first..end) |y| {
-            const row = self.area.raw[self.area.first + y * self.area.stride ..][0..self.area.width];
+            const row = self.area.raw[y * self.area.stride ..][0..self.area.width];
             for (row, 0..) |code, x| {
                 if (code >= self.low) local[(y & 1) * 2 + (x & 1)][@min(code, self.white) - self.low] += 1;
             }
@@ -41,8 +40,8 @@ const Tally = struct {
 
 /// The code at which blown samples of this photo pile up. Returns `white`, the last
 /// code of the format, unless the pile is certain: one code towers over those below
-/// it, and next to nothing lies above it in any colour. Too high a white leaves a
-/// cast in blown areas, too low a white would cut detail.
+/// it, and next to nothing lies above it in any colour. Too high a code leaves a
+/// cast in blown areas, too low a code would rebuild over detail.
 pub fn level(area: Area, black: u16, white: u16) u16 {
     if (white >= 16384 or black >= white or area.width == 0 or area.height == 0) return white;
     const span: f64 = @floatFromInt(white - black);
@@ -75,13 +74,6 @@ pub fn level(area: Area, black: u16, white: u16) u16 {
     const code = low + @as(u16, @intCast(top));
     // The last fiftieth makes no visible difference. Leave those photos alone.
     return if (@as(f64, @floatFromInt(code - black)) < 0.98 * span) code else white;
-}
-
-/// Keep the brightness when a lower code becomes white. The same code means the
-/// same light, whether or not something in the photo was blown.
-pub fn exposure(black: u16, code: u16, white: u16) f64 {
-    if (code == white) return 0;
-    return @log2(@as(f64, @floatFromInt(code - black)) / @as(f64, @floatFromInt(white - black)));
 }
 
 const side = 96;
@@ -143,9 +135,4 @@ test "a pile with detail above it isn't the white, nor is a small, low or nearly
         @memset(raw[0 .. side * side / 2], stop);
         try std.testing.expectEqual(16383, find(&raw));
     }
-}
-
-test "a brighter exposure of the same light keeps its codes" {
-    try std.testing.expectEqual(0, exposure(2048, 16383, 16383));
-    try std.testing.expectApproxEqAbs(-0.3338, exposure(2048, 13422, 16383), 1e-4);
 }

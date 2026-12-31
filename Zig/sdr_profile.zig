@@ -246,6 +246,7 @@ pub const Render = struct {
     pixels: []Linear = &.{},
     camera: []Stored,
     codes: Scale,
+    area: ?*const @import("rebuilt_area.zig").Area = null,
     averages: []const Linear = &.{},
     rgba: [][4]u16,
     width: usize,
@@ -299,10 +300,23 @@ pub const Render = struct {
     }
 
     fn cameraSample(self: *const Render, i: usize) RGB {
-        if (self.averages.len == 0) return unpack(self.codes, self.camera[i]);
         var rgb: RGB = undefined;
-        inline for (&rgb, self.averages[i]) |*v, mean| v.* = @as(f64, mean) / 65535;
+        if (self.averages.len == 0)
+            rgb = unpack(self.codes, self.camera[i])
+        else inline for (&rgb, self.averages[i]) |*v, mean| v.* = @as(f64, mean) / 65535;
+        // Elsewhere light ends at white, as in a photo without rebuilt light.
+        if (@max(rgb[0], rgb[1], rgb[2]) > 1) {
+            const most = 1 + 3 * self.rebuiltNear(i);
+            for (&rgb) |*v| v.* = @min(v.*, most);
+        }
         return rgb;
+    }
+
+    // How much of the light above white is real at one pixel, from 0 to 1.
+    fn rebuiltNear(self: *const Render, i: usize) f64 {
+        if (self.codes.headroom() == 1) return 0;
+        const area = self.area orelse return 1;
+        return area.at(i, self.width, @max(self.camera.len, self.averages.len) / self.width);
     }
 
     fn localGain(self: *const Render, i: usize) f64 {
@@ -365,10 +379,10 @@ pub const Render = struct {
                     rgb[2] -= red;
                 }
                 // Rebuilt highlights have the colour that clipping took.
-                if (self.codes.headroom() == 1) recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
+                recoverWhite(src, self.transform.neutral, &rgb, switch (self.sensor.matrix_only) {
                     .dng => |d| d.weight,
                     else => 0,
-                });
+                }, self.rebuiltNear(i));
                 break :blk gamut.sceneColour(rgb);
             },
             .gr3, .canon5d4 => blk: {
@@ -1886,7 +1900,7 @@ fn calibrateRed(rgb: *RGB, red: [2]f64, capture_red: f64) void {
 // Two saturated sites no longer determine a hue. When even the weakest
 // balanced channel is near white, fade their cast at constant luminance.
 // Use camera levels, independent of how far the exposure is pulled down.
-fn recoverWhite(src: RGB, white: RGB, light: *RGB, weight: f64) void {
+fn recoverWhite(src: RGB, white: RGB, light: *RGB, weight: f64, kept: f64) void {
     const r, const g, const b = src;
     const middle = @max(@min(r, g), @min(@max(r, g), b));
     // A shared tone gain also preserves a false colour when just one
@@ -1894,7 +1908,7 @@ fn recoverWhite(src: RGB, white: RGB, light: *RGB, weight: f64) void {
     const level = middle + weight * (@max(r, g, b) - middle);
     if (level <= 15.0 / 16.0) return;
     const low = @min(r / white[0], g / white[1], b / white[2]);
-    const mix = std.math.clamp(16 * level - 15, 0, 1) * std.math.clamp(2 * low - 1, 0, 1);
+    const mix = std.math.clamp(16 * level - 15, 0, 1) * std.math.clamp(2 * low - 1, 0, 1) * (1 - kept);
     const y = scene.luminance(light.*);
     for (light) |*c| c.* += mix * (y - c.*);
 }

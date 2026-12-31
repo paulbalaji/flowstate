@@ -47,6 +47,7 @@ struct Tables {
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
     Span spans[16384][2];
+    uchar rebuilt[128 * 128];
     GainMap map;
 };
 struct Colour {
@@ -418,7 +419,20 @@ float3 mappedColour(float3 rgb, device const Tables &t, float gain, uint index) 
 
 }
 
+// See rebuilt_area.zig.
+float rebuiltNear(device const Tables &t, uint index) {
+    float2 xy = float2(index % t.map.stride, index / t.map.stride) + .5f;
+    xy = clamp(xy * 128 / float2(t.map.stride, t.map.height) - .5f, 0.f, 127.f);
+    uint2 a = uint2(xy), b = min(a + 1, 127u);
+    float2 f = xy - float2(a);
+    float top = mix(float(t.rebuilt[a.y * 128 + a.x]), float(t.rebuilt[a.y * 128 + b.x]), f.x);
+    float bottom = mix(float(t.rebuilt[b.y * 128 + a.x]), float(t.rebuilt[b.y * 128 + b.x]), f.x);
+    return mix(top, bottom, f.y) / 255;
+}
+
 float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
+    // Elsewhere light ends at white, as in a photo without rebuilt light.
+    if (t.knee != 65535 && high(codes) > 65535) codes = min(codes, 65535 * (1 + 3 * rebuiltNear(t, index)));
     float3 capture = transform(t.cameraMatrix, codes);
     float3 scene = capture * gain;
     if (t.map.rows) {
@@ -460,8 +474,9 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
     float middle = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
     float level = mix(middle, high(src), t.dngWeight);
     // Rebuilt highlights have the colour that clipping took.
-    if (level > 15.f / 16 && t.knee == 65535) {
+    if (level > 15.f / 16) {
         float weight = saturate(16 * level - 15) * saturate(2 * low(src / float3(t.neutral)) - 1);
+        if (t.knee != 65535) weight *= 1 - rebuiltNear(t, index);
         scene += weight * (grey(scene) - scene);
     }
     scene = sceneColour(scene);
@@ -701,15 +716,16 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
     }
     uint i = pos.y * p.width + pos.x;
     float3 v;
+    uint index = 0;
     if (features & (1u << 25)) {
-        int index = p.first + int(pos.x) * p.dx + int(pos.y) * p.dy;
+        index = p.first + int(pos.x) * p.dx + int(pos.y) * p.dy;
         v = float3(open(((device const Stored *)src)[index], t.knee));
     } else v = src[(features & (1 << 26)) ? p.count - i - 1 : i];
     Changes edits = {};
     const uint sliders = (features & (1u << 17) ? (1u << Highlights) - 1 : 0) | (features & (1u << 18) ? 1u << Hue | 1u << Saturation : 0);
     if (sliders) edits = localChanges(masks, pos, sliders);
     if (features & 2) {
-        uint index = t.map.rows ? t.map.first + int(pos.x)*t.map.dx + int(pos.y)*t.map.dy : 0;
+        if (!(features & (1u << 25))) index = t.map.first + int(pos.x) * t.map.dx + int(pos.y) * t.map.dy;
         v = (features & (1u << 25)) ? nativeColour(v,t,localGain(edits),index) : camera(v,t,localGain(edits),index);
     }
     else {
@@ -2906,7 +2922,7 @@ inline float3 unclipped(float3 mean, device const float2 *table) {
 }
 }
 
-struct CameraCells { uint width, height, stride, first, knee; };
+struct CameraCells { uint width, height, stride, first, knee, most; };
 
 kernel void cameraMeans(device const Stored *source [[buffer(0)]], device RGB *cells [[buffer(1)]],
                         device atomic_uint *bins [[buffer(2)]],
@@ -2919,13 +2935,13 @@ kernel void cameraMeans(device const Stored *source [[buffer(0)]], device RGB *c
         for (uint x = p.x * 8; x < end.x; ++x) {
             uint3 light = uint3(open(source[sensor.first + y * sensor.stride + x], sensor.knee));
             sum += light;
-            above += max(light.y, 65535u) - 65535u;
+            above += max(light.y, sensor.most) - sensor.most;
         }
     }
     uint2 span = end - p * 8;
     cells[p.y * size.x + p.x] = float3(sum) / (span.x * span.y);
-    // Only complete cells enter the meter. Rebuilt light counts as sensor
-    // white, site by site, so it never moves the sliders.
+    // Only complete cells enter the meter. Rebuilt light counts as the code
+    // where the sensor stops, site by site, so it never moves the sliders.
     if (features && all(span == 8))
         atomic_fetch_add_explicit(bins + max(256u, sum.y - above), 1u, memory_order_relaxed);
 }
