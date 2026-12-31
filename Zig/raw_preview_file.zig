@@ -70,7 +70,7 @@ const Header = extern struct {
     first: [9]f64,
     second: [9]f64,
     analog: [3]f64, // iPhone AnalogBalance or the two ARW red coefficients.
-    headroom: f64, // R6 headroom or the ARW profile’s exposure offset.
+    headroom: f64, // R6 headroom, the ARW profile’s exposure offset or the 5D Mark IV’s clip_ev.
     // Projection into the profile response, including after a further reduction.
     counts: [256]f64,
     spread: [256][6]f64,
@@ -168,6 +168,8 @@ pub export fn sg_raw_store(f: *const raw.Prepared, native_width: usize, native_h
         } else return 0;
     } else if (f.model == .r6) {
         h.headroom = f.model.r6.cal.levels.headroom_ev;
+    } else if (f.model == .canon5d4) {
+        h.headroom = f.clip_ev;
     } else if (measured.cameras.get(f.model).matrices == null) {
         const p = f.camera_profile orelse return 0;
         if (f.model == .arw) {
@@ -231,6 +233,7 @@ pub export fn sg_raw_restore(ptr: [*]u8, len: usize, dims: *[4]usize) ?*raw.Prep
         .height = h.height,
         .neutral = h.neutral,
         .baseline = h.baseline,
+        .clip_ev = if (body == .canon5d4) h.headroom else 0,
         .iso = h.iso,
         .rotation = if (h.half_turn != 0) .half else .none,
         .reduced = true,
@@ -331,4 +334,32 @@ test "stored ProRAW reductions retain the map, curve and baked quarter turn" {
     const field = stored.model.iphone.embedded orelse return error.InvalidFrame;
     try t.expectEqual(profile.curve.eval(0.321), field.curve.eval(0.321));
     try t.expectEqualSlices(f32, profile.colour_grid, field.colour_grid);
+}
+
+test "a saved 5D Mark IV preview keeps the brightness of a photo with a lower white" {
+    const pixels = try std.testing.allocator.alloc(Linear, 2048 * 2);
+    defer std.testing.allocator.free(pixels);
+    @memset(pixels, .{ 20000, 30000, 25000 });
+    const full = raw.Prepared{
+        .model = .{ .canon5d4 = .{ .high_pedestal = true, .orientation = 1, .shadows = .{} } },
+        .camera_profile = measured.cameras.get(.canon5d4).matrices,
+        .input = .{ .built_in = true },
+        .width = 2048,
+        .height = 2,
+        .iso = 2500,
+        .neutral = .{ 0.5, 1, 0.75 },
+        .baseline = 0,
+        .clip_ev = @log2(13422.0 / 16383.0),
+        .reduced = true,
+        .colour = .{ .averages = pixels },
+    };
+    const len = sg_raw_store(&full, 4096, 4, null, 0);
+    try std.testing.expect(len > 0);
+    const bytes = try std.testing.allocator.alloc(u8, len);
+    defer std.testing.allocator.free(bytes);
+    try std.testing.expectEqual(len, sg_raw_store(&full, 4096, 4, bytes.ptr, len));
+    var dims: [4]usize = undefined;
+    const stored = sg_raw_restore(bytes.ptr, len, &dims) orelse return error.InvalidFrame;
+    defer raw.sg_raw_release(stored);
+    try std.testing.expectEqual(full.clip_ev, stored.clip_ev);
 }
