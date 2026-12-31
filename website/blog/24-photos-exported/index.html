@@ -41,9 +41,20 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#files">Files and safety</a> <span><time datetime="2026-12-29T05:40:00Z">29 December 2026</time>, after <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#which-export-did-we-count">Which export did we count?</a></li>
+            <li><a href="#what-if-you-left-with-escape">What if you left with Escape?</a></li>
+            <li><a href="#how-long-should-we-keep-a-result">How long should we keep a result?</a></li>
+            <li><a href="#why-the-test-opens-two-jpegs">Why the test opens two JPEGs</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>“24 photos exported”. It hadn’t written one</h1>
         <p class="line">A success message kept for later was shown as the answer to a new export. The folder said otherwise.</p>
       </div>
@@ -51,8 +62,8 @@
   <p>We changed Exposure, pressed Export Again and got “Exported, 24 photos exported”. There were 24 files in the folder, all with the old edits. We’d shown the result of the previous export without starting another one.</p>
   <p>We caught this by listing the folder on 28 December, before 0.9.0. That build never shipped.</p>
 
-  <h2>Which export did we count?</h2>
-  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2661-2700" data-commit="72936cc7202d8e88700df27e5fe446c81fce7b13">
+  <h2 id="which-export-did-we-count">Which export did we count?</h2>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2661-2700" data-commit="72936cc7202d8e88700df27e5fe446c81fce7b13" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/72936cc7202d8e88700df27e5fe446c81fce7b13/Sources/Flowstate/Library.swift#L2661-L2700">Sources/Flowstate/Library.swift</a> <span>Lines 2661 to 2700</span></p><!-- /drawn -->
 <pre tabindex="0"><code>let written = results.reduce(0) { $0 + $1.written.count }
 …
@@ -69,8 +80,8 @@ if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightr
   <p><code>written</code> adds up the files each worker says it wrote. We turn that into a sentence when the export ends. At that point the count was right.</p>
   <p>We’d just fixed a problem with watching an export finish. You could be looking straight at the Export page and have nothing there to tell you it was done. So we kept an <code>ExportSummary</code> on the page with the title, folder and message. Only <strong>Done</strong> cleared it.</p>
 
-  <h2>What if you left with Escape?</h2>
-  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2574-2577" data-commit="72936cc7202d8e88700df27e5fe446c81fce7b13">
+  <h2 id="what-if-you-left-with-escape">What if you left with Escape?</h2>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2574-2577" data-commit="72936cc7202d8e88700df27e5fe446c81fce7b13" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/72936cc7202d8e88700df27e5fe446c81fce7b13/Sources/Flowstate/Library.swift#L2574-L2577">Sources/Flowstate/Library.swift</a> <span>Lines 2574 to 2577</span></p><!-- /drawn -->
 <pre tabindex="0"><code>func exportAgain() {
     guard job == nil, !presenting, !selected.isEmpty, WorkspaceKeys.finishEntry(), keepTool(), draft == nil else { return }
@@ -197,8 +208,8 @@ if !Task.isCancelled, missing.isEmpty, skipped.isEmpty, warnings.isEmpty, lightr
     </script>
   </figure>
 
-  <h2>How long should we keep a result?</h2>
-  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2549-2552" data-commit="b7421a4ebd804ab1f14040c1996f5e5411b21d26">
+  <h2 id="how-long-should-we-keep-a-result">How long should we keep a result?</h2>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="2549-2552" data-commit="b7421a4ebd804ab1f14040c1996f5e5411b21d26" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b7421a4ebd804ab1f14040c1996f5e5411b21d26/Sources/Flowstate/Library.swift#L2549-L2552">Sources/Flowstate/Library.swift</a> <span>Lines 2549 to 2552</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Only the report button opens an unread result. A new delivery has its own photos and progress.</i>
 private var unreadExports = [ExportSummary]()
@@ -214,8 +225,8 @@ private var viewedExport: ExportSummary?
   <p>We removed the check from <code>exportAgain()</code>. A summary now identifies the batch as well as the folder.</p>
   <p>That does mean you can start a new export with a failure still unread. You can get back to it with the report button.</p>
 
-  <h2>Why the test opens two JPEGs</h2>
-  <figure class="code" data-file="Sources/AppChecks/ExportChecks.swift" data-lines="78-162" data-commit="b7421a4ebd804ab1f14040c1996f5e5411b21d26">
+  <h2 id="why-the-test-opens-two-jpegs">Why the test opens two JPEGs</h2>
+  <figure class="code" data-file="Sources/AppChecks/ExportChecks.swift" data-lines="78-162" data-commit="b7421a4ebd804ab1f14040c1996f5e5411b21d26" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b7421a4ebd804ab1f14040c1996f5e5411b21d26/Sources/AppChecks/ExportChecks.swift#L78-L162">Sources/AppChecks/ExportChecks.swift</a> <span>Lines 78 to 162</span></p><!-- /drawn -->
 <pre tabindex="0"><code>func files(_ expected: [String]) throws {
     try waitFor("Export did not finish") { lib.job == nil }
@@ -242,7 +253,8 @@ case .again:
     <p><strong>Since then</strong> Reviews before 0.11.0, on 30 December, found two more messages that disagreed with the disk. Import duplicated a photo on the second drive in three out of three runs. In both single-photo runs it estimated “Zero KB” for each drive, then wrote 11,076,102 bytes to the second. And a 91,083 byte JPEG was exported and labelled “Skipped”, because a missing RAW was recorded against the JPEG’s name. Both were fixed before 0.11.0. We haven’t checked whether 0.10.0 had them.</p>
   </aside>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/two-locks/" rel="prev"><span>Previous</span> <strong>We resumed a continuation while holding a lock</strong></a>
       <a class="next" href="/blog/we-asked-the-keyboard-too-late/" rel="next"><span>Next</span> <strong>We asked the keyboard too late</strong></a>

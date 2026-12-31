@@ -41,9 +41,21 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#files">Files and safety</a> <span><time datetime="2026-12-30T12:30:00Z">30 December 2026</time>, after <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-if-the-drive-never-answers">What if the drive never answers?</a></li>
+            <li><a href="#why-eight-changes-or-three-seconds">Why eight changes or three seconds?</a></li>
+            <li><a href="#should-we-count-each-photo-separately">Should we count each photo separately?</a></li>
+            <li><a href="#when-does-0-11-0-stop-accepting-edits">When does 0.11.0 stop accepting edits?</a></li>
+            <li><a href="#how-much-can-we-still-lose">How much can we still lose?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>We allowed eight unsaved changes. One of them was 500 photos</h1>
         <p class="line">Saving in the background means accepting edits the disk doesn’t have yet. How many, and counted in what?</p>
       </div>
@@ -52,8 +64,8 @@
   <p>A change carries a submission time, a name and a closure, <code>write: @Sendable (Project) throws -&gt; Void</code>. Nothing in that type limits the number of rows we can write.</p>
   <p>In an earlier synchronous build, rating 500 photos at once took a median of 3.56 ms because we waited for SQLite to save before returning. With the first limit on the background queue we returned in 0.20 ms. Those are medians of 42 and 28 changes respectively on a quiet Mac with a generated project of 320 by 200 pixel JPEGs. The timing notes don’t give the Mac model or macOS version. If the drive stalls you can keep working, but you can now see edits that aren’t on disk.</p>
 
-  <h2>What if the drive never answers?</h2>
-  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-31" data-commit="783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275">
+  <h2 id="what-if-the-drive-never-answers">What if the drive never answers?</h2>
+  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-31" data-commit="783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/783f7b9f2ae7c5548f251c9a3b0a37b5bcd0f275/Sources/Grain/ProjectSaves.swift#L26-L31">Sources/Grain/ProjectSaves.swift</a> <span>Lines 26 to 31</span></p><!-- /drawn -->
 <pre tabindex="0"><code>package func submit(_ name: String, _ write: @escaping @Sendable (Catalogue) throws -&gt; Void) throws {
     guard !sealed else { throw Failure("The project is closing.") }
@@ -67,8 +79,8 @@
   <p>We’d tested a full disk, a disconnected drive, a 900 ms commit and 20 kills. What we’d missed was a drive that neither fails nor answers. A hook held up SQLite’s first commit for up to ten seconds while we rated 1,000 photos one at a time. The model accepted all 1,000 ratings. After <code>SIGKILL</code> at 250 ms the database was intact and held none of the 1,000 ratings. The synchronous build was still waiting for the first commit. It hadn’t accepted a single rating.</p>
   <p>The stall and the kill were both forced.</p>
 
-  <h2>Why eight changes or three seconds?</h2>
-  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="30-59" data-commit="5f0f90a6fcc318aec790392d219781c40a325c2f">
+  <h2 id="why-eight-changes-or-three-seconds">Why eight changes or three seconds?</h2>
+  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="30-59" data-commit="5f0f90a6fcc318aec790392d219781c40a325c2f" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/5f0f90a6fcc318aec790392d219781c40a325c2f/Sources/Grain/ProjectSaves.swift#L30-L59">Sources/Grain/ProjectSaves.swift</a> <span>Lines 30 to 59</span></p><!-- /drawn -->
 <pre tabindex="0"><code>let age = first.submitted.duration(to: .now)
 <mark>paused = changes.count &gt;= 8 || age &gt;= .seconds(3)</mark>
@@ -95,8 +107,8 @@ guard !paused else { throw Failure("Wait for the project to finish saving.") }</
     <figcaption>The first limit with the commit held. We checked the notice within a third of a second, then killed the app. 1,000 generated photos, events sent to the real window. On restart none of the ratings were in the project.</figcaption>
   </figure>
 
-  <h2>Should we count each photo separately?</h2>
-  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1837-1842" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+  <h2 id="should-we-count-each-photo-separately">Should we count each photo separately?</h2>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1837-1842" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/Library.swift#L1837-L1842">Sources/Flowstate/Library.swift</a> <span>Lines 1837 to 1842</span></p><!-- /drawn -->
 <pre tabindex="0"><code>private func saveMarks(_ marks: [Photo.Mark], at slots: [Int]) {
     guard let (slots, marks) = changes(at: slots, marks, same: { $0.mark == $1 }) else { return }
@@ -109,8 +121,8 @@ guard !paused else { throw Failure("Wait for the project to finish saving.") }</
   <p>Undo needs to reverse one keypress. If the save fails we name the first photo and retry the lot together. All 500 rows go into one transaction. Count the keypress as 500 changes and the first eight photos fill the queue. What do we do with the other 492?</p>
   <p>We’d sized the queue around how many changes we saw waiting on a healthy drive. We hadn’t asked how big one change could be.</p>
 
-  <h2>When does 0.11.0 stop accepting edits?</h2>
-  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-68" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+  <h2 id="when-does-0-11-0-stop-accepting-edits">When does 0.11.0 stop accepting edits?</h2>
+  <figure class="code" data-file="Sources/Grain/ProjectSaves.swift" data-lines="26-68" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Grain/ProjectSaves.swift#L26-L68">Sources/Grain/ProjectSaves.swift</a> <span>Lines 26 to 68</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Date both deadlines from the oldest change, even when it arrived</i>
 <i>// during a read. Further edits must not restart the clock.</i>
@@ -239,12 +251,13 @@ private func updateProgress() {
     </script>
   </figure>
 
-  <h2>How much can we still lose?</h2>
+  <h2 id="how-much-can-we-still-lose">How much can we still lose?</h2>
   <p>Quit, closing the window and switching projects all waited when we held a save for 0.8 s. If the save fails, Quit asks before giving up. A crash, a force quit or a power cut can skip that wait.</p>
   <p>You can lose everything accepted since the last commit. That’s up to eight changes plus the release of a held control, each of any size. Below eight changes there’s no saving notice for the first half second. Even on a healthy drive, killing the build with the first limit just after it accepted its 50th rating left 49 in the project. SQLite’s <code>integrity_check</code> passed after that kill and the stalled one.</p>
   <p>Waiting the extra 3.4 ms for a rating across 500 photos used to mean we only accepted edits we’d saved. To keep the window responsive we gave that up. We limit how long you can keep editing and how many changes can wait. There’s still no limit in photos. We simulated every stall. We haven’t pulled a drive mid-commit or tested logging out beyond reading the code.</p>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/the-camera-clock-we-refused-to-correct/" rel="prev"><span>Previous</span> <strong>The camera clock we refused to correct</strong></a>
       <a class="next" href="/blog/a-small-mask-in-the-way/" rel="next"><span>Next</span> <strong>A small mask stood in the way of every large photo</strong></a>

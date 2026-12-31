@@ -1,7 +1,8 @@
 /* Neutral greys only, nothing near white. Colour comes from the photographs.
    Red marks the one that is current: the chosen picture and the released version. */
-/* The grid. Every page starts at --side, on the line of the name in the header. A story keeps to that one line: what needs
-   more room than the text grows to the right, up to --wide and never past the margin.
+/* The grid. Every page has four columns between its margins, --col from the start of one to the next. The first starts at
+   --side, on the line of the name in the header. A story has its facts and its parts in the first, and everything else starts
+   on the line of the second: the text takes two columns, and what needs more room grows to the right into the fourth.
    Down the page: --half between a name and what it names, --step between paragraphs, --block around a figure and --part
    before a heading. .build/lanes/tools/edges.mjs --check finds what starts anywhere else. */
 :root {
@@ -14,6 +15,7 @@
   --gutter: clamp(1.125rem, 2.5vw, 2.25rem);
   --side: max(var(--gutter), (100vw - 96rem) / 2);
   --gap: clamp(3.5rem, 8.5vw, 8.5rem);
+  --col: calc((100vw - 2 * var(--side) + var(--gutter)) / 4);
   --half: .625rem;
   --step: 1.25rem;
   --block: 2.5rem;
@@ -530,19 +532,38 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
   header nav { gap: clamp(.5rem, 5.5vw - .7rem, 1.25rem); font-size: clamp(.8125rem, 3.9vw, .9375rem) }
 }
 
-/* Stories. One calm column for the text, and everything starts on its line. Wide figures reach further to the right. */
-.story { --column: 42rem; --wide: 64rem; display: grid; grid-template-columns: [page-start] var(--side) [text-start] min(var(--column), 100% - 2 * var(--side)) [text-end] minmax(0, calc(var(--wide) - var(--column))) [wide-end] minmax(var(--side), 1fr) [page-end]; padding-top: clamp(2.5rem, 6vw, 5.5rem); color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
+/* Stories. What belongs beside one stands in the first column and stays in view. On anything smaller than a laptop its facts
+   stand above the title in one line, and the list of its parts goes. */
+.post { padding: clamp(2.5rem, 6vw, 5.5rem) var(--side) 0 }
+.margin .when { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin: 0 0 var(--step) }
+.margin .when a { display: inline; margin: 0 }
+.margin .when time { white-space: nowrap }
+.margin nav { display: none }
+/* One calm column for the text, and everything starts on its line. Wide figures and long code reach further to the right. */
+.story { --column: min(42rem, 100%); display: grid; grid-template-columns: [text-start] var(--column) [text-end] minmax(0, 1fr) [wide-end]; color: #b4b4b4; font-size: 1.125rem; line-height: 1.6 }
 .story > * { grid-column: text; min-width: 0 }
-.story > .wide { grid-column: text-start / wide-end }
-.story > .topic { grid-column: text-start / wide-end; display: block }
+.story > :is(p, ul, ol) { max-width: 40rem }
+.story > :is(.topic, .wide, [data-long]) { grid-column: text-start / wide-end }
+.story > .topic { display: block }
 .story h1 { font-size: clamp(2.125rem, 4.4vw, 3.5rem); line-height: 1.05; max-width: 15em }
-.story .when { display: flex; flex-wrap: wrap; gap: 0 1.25rem; font-size: 1rem }
-.story .when a { margin: 0 }
-.story .when time { white-space: nowrap }
 .story .topic .line { margin-top: var(--step); max-width: 36rem }
+@media (min-width: 62.5rem) {
+  .post { display: grid; grid-template-columns: calc(var(--col) - var(--gutter)) minmax(0, 1fr); gap: 0 var(--gutter) }
+  .story { --column: calc(2 * var(--col) - var(--gutter)) }
+  .margin { position: sticky; top: var(--block); align-self: start; max-height: calc(100svh - 2 * var(--block)); overflow-y: auto; scrollbar-width: none }
+  .margin .when { display: block; margin: 0 }
+  .margin .when > * { display: block; width: fit-content; text-wrap: balance }
+  .margin nav { display: block; margin-top: var(--block); font-size: .9375rem; line-height: 1.4 }
+  .margin li + li { margin-top: var(--half) }
+  .margin nav a { display: block; padding: 0; text-wrap: balance }
+  .margin ol { scroll-target-group: auto }
+  .margin nav a:target-current { color: var(--bright) }
+  /* The facts and the title start at the same height. */
+  .margin .when, .story h1 { margin-top: calc((1cap - 1lh) / 2) }
+}
 .story > :is(p, ul, ol) { margin-top: var(--step) }
 .story > :is(.topic, figure, aside) + :is(p, ul, ol) { margin-top: var(--block) }
-.story > h2 { margin-top: var(--part); font-size: 1.625rem; line-height: 1.2; letter-spacing: -.02em }
+.story > h2 { margin-top: var(--part); scroll-margin-top: var(--block); font-size: 1.625rem; line-height: 1.2; letter-spacing: -.02em }
 .story > h2 + :is(p, ul, ol) { margin-top: var(--half) }
 .story > ul { list-style: disc; padding-left: 1.25rem }
 .story > ol { list-style: decimal; padding-left: 1.5rem }
@@ -555,7 +576,7 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .story > .formula { padding-left: var(--step); border-left: 1px solid #4a4a4a }
 .story figure { margin-top: var(--block); padding: 0; font-size: 1rem; line-height: 1.5 }
 .story > h2 + figure { margin-top: var(--step) }
-.story figcaption { color: var(--text); max-width: var(--column); margin-top: var(--step) }
+.story figcaption { color: var(--text); max-width: 40rem; margin-top: var(--step) }
 .story cite { font-style: normal; display: block }
 /* What to do with a figure that can be played with. */
 @media (scripting: none) { .story .play { display: none } }
@@ -678,9 +699,13 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .story .words :is(th, td) { padding: .5rem 1rem .5rem 0; text-align: left; vertical-align: top }
 .story .words td { color: var(--text) }
 
-.onward { display: grid; grid-template-columns: 1fr 1fr; gap: var(--step) var(--gutter); width: min(42rem, 100% - 2 * var(--side)); margin: var(--gap) var(--side) 0; padding-top: var(--step); border-top: 1px solid var(--line) }
+.onward { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--step) var(--gutter); width: min(42rem, 100% - 2 * var(--side)); margin: var(--gap) var(--side) 0; padding-top: var(--step); border-top: 1px solid var(--line) }
 .onward a { padding: 0; text-decoration: none }
 .onward .next { grid-column: 2; text-align: right }
+@media (min-width: 62.5rem) {
+  .onward { width: calc(2 * var(--col) - var(--gutter)); margin-left: calc(var(--side) + var(--col)) }
+  .onward .next { text-align: left }
+}
 .onward span { display: block; font-size: .875rem }
 .onward strong { display: block; margin-top: .25rem; text-wrap: balance }
 .onward a:hover strong { text-decoration: underline 1px; text-underline-offset: .22em }
@@ -700,11 +725,11 @@ footer { flex-wrap: wrap; padding-block: 1.25rem 2rem; font-size: .875rem }
 .stories li .about { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-top: .75rem; color: #8f8f8f; font-size: .9375rem }
 
 
-/* A few pixels more on either side would only look like a mistake. */
+/* A few pixels more would only look like a mistake. */
 @media (max-width: 56rem) { .story > .wide { grid-column: text } }
 @media (max-width: 40rem) {
   .story { font-size: 1.0625rem }
-  .story > .wide.compare, .story > .wide:has(> :is(img, picture)) { grid-column: page }
+  .story > .wide.compare, .story > .wide:has(> :is(img, picture)) { margin-inline: calc(-1 * var(--gutter)) }
   .story .wide:is(.compare, :has(> :is(img, picture))) figcaption, .story .wide.compare > div:not(.both) > p { padding: 0 var(--gutter) }
   .story pre { margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }
   .story pre mark { width: calc(100% + 2 * var(--gutter)); margin-inline: calc(-1 * var(--gutter)); padding-inline: var(--gutter) }

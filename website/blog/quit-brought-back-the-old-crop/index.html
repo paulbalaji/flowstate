@@ -41,9 +41,21 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#files">Files and safety</a> <span><time datetime="2026-12-29T06:22:00Z">29 December 2026</time>, after <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#wed-already-agreed-to-quit">We’d already agreed to quit</a></li>
+            <li><a href="#whats-left-to-save-if-you-keep-the-app-open">What’s left to save if you keep the app open?</a></li>
+            <li><a href="#two-successful-saves-in-the-wrong-order">Two successful saves in the wrong order</a></li>
+            <li><a href="#which-photo-was-the-edit-for">Which photo was the edit for?</a></li>
+            <li><a href="#what-survives-reopening-the-project">What survives reopening the project</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>Quit brought back the old crop</h1>
         <p class="line">A retry queue that keeps the edit but not what happened since will write an old value over a new one.</p>
       </div>
@@ -52,8 +64,8 @@
 <p>We caught this in testing. Both fixes went into 0.9.0, so the version that brought back the old crop never shipped.</p>
 <p>flowstate stores edits in a SQLite database in the project folder. While Crop is open, we keep the angle and frame as a pending edit. Closing the tool or leaving the photo triggers a save.</p>
 
-  <h2>We’d already agreed to quit</h2>
-  <figure class="code" data-file="Sources/Flowstate/Projects.swift" data-lines="62-65" data-commit="037ce20bb234c1cc337fa7417d8dbdcc886977f5">
+  <h2 id="wed-already-agreed-to-quit">We’d already agreed to quit</h2>
+  <figure class="code" data-file="Sources/Flowstate/Projects.swift" data-lines="62-65" data-commit="037ce20bb234c1cc337fa7417d8dbdcc886977f5" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/037ce20bb234c1cc337fa7417d8dbdcc886977f5/Sources/Flowstate/Projects.swift#L62-L65">Sources/Flowstate/Projects.swift</a> <span>Lines 62 to 65</span></p><!-- /drawn -->
 <pre tabindex="0"><code>@objc private func willTerminate(_ notification: Notification) {
     <i>// A number typed without Return counts too, even if another app is in front.</i>
@@ -64,8 +76,8 @@
 <p>AppKit <a href="https://developer.apple.com/library/archive/documentation/Cocoa/Conceptual/AppArchitecture/Tasks/GracefulAppTermination.html">asks the delegate</a> whether to quit in <code>applicationShouldTerminate(_:)</code>. We can cancel there or ask for more time. We were saving later, in the handler for <code>NSApplication.willTerminateNotification</code>. By then the app had already agreed to quit, and we discarded the return value of <code>keepEverything()</code>.</p>
 <p>We made a test project unwritable three ways. We set its folder to read-only with <code>chmod</code>, moved the folder away or started a <a href="https://www.sqlite.org/lang_transaction.html">write transaction</a> on a second SQLite connection with <code>BEGIN IMMEDIATE</code>. For each fault we tried quitting with a pending crop, a slider still held down, a brush stroke on a mask and a number typed without pressing Return. The app allowed Quit in all 12 cases.</p>
 
-  <h2>What’s left to save if you keep the app open?</h2>
-  <figure class="code" data-file="Sources/Flowstate/Quitting.swift" data-lines="65-82" data-commit="cc51600f86ba62b792cce804dbbefe881efa8979">
+  <h2 id="whats-left-to-save-if-you-keep-the-app-open">What’s left to save if you keep the app open?</h2>
+  <figure class="code" data-file="Sources/Flowstate/Quitting.swift" data-lines="65-82" data-commit="cc51600f86ba62b792cce804dbbefe881efa8979" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/cc51600f86ba62b792cce804dbbefe881efa8979/Sources/Flowstate/Quitting.swift#L65-L82">Sources/Flowstate/Quitting.swift</a> <span>Lines 65 to 82</span></p><!-- /drawn -->
 <pre tabindex="0"><code>guard let job = library.job, let work = library.unfinished, work.left &gt; 0 else {
     defer { pending = nil }
@@ -78,7 +90,7 @@ private func save(_ library: Library) -&gt; Bool {
   </figure>
 <p>If <code>keepEverything()</code> fails, flowstate now shows “Couldn’t save the project”. Return chooses Keep Open. The other button is Quit Without Saving.</p>
 <p>For Keep Open to help, we need to hang on to the edit. We already queued pending crops when you left a photo, but <code>leftCrops.removeFirst()</code> took the crop out before we knew whether we’d saved it. A failed save lost the entry.</p>
-  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="311-340" data-commit="dde29f7f4af68d251426e4e7e4ea2d052b80f70a">
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="311-340" data-commit="dde29f7f4af68d251426e4e7e4ea2d052b80f70a" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dde29f7f4af68d251426e4e7e4ea2d052b80f70a/Sources/Flowstate/Library.swift#L311-L340">Sources/Flowstate/Library.swift</a> <span>Lines 311 to 340</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>/// Crops of photos that were left a moment ago.</i>
 @ObservationIgnored private var leftCrops = [(edits: Edits, photo: Photo.ID)]()
@@ -104,7 +116,7 @@ private func save(_ pending: Edits, to id: Photo.ID) -&gt; Bool {
   </figure>
 <p>All 12 tests passed. We also tried switching collections with the project unwritable, then restoring write access and quitting. When we read the project back the crop was there.</p>
 
-  <h2>Two successful saves in the wrong order</h2>
+  <h2 id="two-successful-saves-in-the-wrong-order">Two successful saves in the wrong order</h2>
 <p>What if you go back to the same photo and crop it again before quitting?</p>
   <figure class="walk">
     <ol>
@@ -135,8 +147,8 @@ private func save(_ pending: Edits, to id: Photo.ID) -&gt; Bool {
 
 <p>We’d gone too far the other way with failed slider drags, typed numbers and brush strokes. Try Again required the same active photo, edits, selection and Auto Sync setting. We typed 2 into Exposure and switched collections with the folder read-only. Even after we restored write access, the change of selection alone ruled out a retry.</p>
 
-  <h2>Which photo was the edit for?</h2>
-  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="348-357" data-commit="9d74e1b730f96bb566e2230c16032630c2327021">
+  <h2 id="which-photo-was-the-edit-for">Which photo was the edit for?</h2>
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="348-357" data-commit="9d74e1b730f96bb566e2230c16032630c2327021" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/9d74e1b730f96bb566e2230c16032630c2327021/Sources/Flowstate/Library.swift#L348-L357">Sources/Flowstate/Library.swift</a> <span>Lines 348 to 357</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Keep the actual edits for each photo, including Auto Sync recipients.</i>
 <i>// A retry must not depend on the current collection, selection or tool.</i>
@@ -150,7 +162,7 @@ private func supersedeWaitingEdit(on id: Photo.ID) {
 }</code></pre>
 <figcaption>Both retries replaced by one dictionary.</figcaption>
   </figure>
-  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1940-1966" data-commit="9d74e1b730f96bb566e2230c16032630c2327021">
+  <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="1940-1966" data-commit="9d74e1b730f96bb566e2230c16032630c2327021" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/9d74e1b730f96bb566e2230c16032630c2327021/Sources/Flowstate/Library.swift#L1940-L1966">Sources/Flowstate/Library.swift</a> <span>Lines 1940 to 1966</span></p><!-- /drawn -->
 <pre tabindex="0"><code>        <i>// The new save wins, including Undo, even on a photo that is no longer visible.</i>
 <mark>        if photos[i].edits != p.edits { supersedeWaitingEdit(on: p.id) }</mark>
@@ -255,11 +267,12 @@ private func supersedeWaitingEdit(on id: Photo.ID) {
     </script>
   </figure>
 
-  <h2>What survives reopening the project</h2>
+  <h2 id="what-survives-reopening-the-project">What survives reopening the project</h2>
 <p>The collection switch test now reloads the project after each of three endings. Quit immediately and we expect 4°. Save a new angle and we expect 9°. Undo that save before quitting and we expect the original uncropped photo. The 12 failure cases still pass. Quitting with a writable project must leave the dialogue closed.</p>
 <p>We simulated storage failures on one Mac. We didn’t pull a drive, log out or shut down. Waiting edits are still in memory, so we expect to lose them if the process dies while the project is unwritable.</p>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/we-asked-the-keyboard-too-late/" rel="prev"><span>Previous</span> <strong>We asked the keyboard too late</strong></a>
       <a class="next" href="/blog/we-forgot-their-speed/" rel="next"><span>Next</span> <strong>We checked the memory of small Macs and forgot their speed</strong></a>

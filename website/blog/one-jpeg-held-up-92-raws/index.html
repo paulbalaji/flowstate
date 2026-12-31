@@ -41,9 +41,21 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-30T22:14:00Z">30 December 2026</time>, after <a href="/blog/0-12-0/">0.12.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#why-the-second-photo-waits">Why the second photo waits</a></li>
+            <li><a href="#why-did-a-jpeg-get-a-say-in-how-we-read-raws">Why did a JPEG get a say in how we read RAWs?</a></li>
+            <li><a href="#let-jpegs-in-and-check-their-dimensions">Let JPEGs in and check their dimensions</a></li>
+            <li><a href="#where-the-time-went">Where the time went</a></li>
+            <li><a href="#how-many-reads-fit-in-memory">How many reads fit in memory?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>One JPEG held up 92 RAWs</h1>
         <p class="line">One allSatisfy decided whether Copy could read ahead. A JPEG after the first file made it false.</p>
       </div>
@@ -51,7 +63,7 @@
 <p>The JPEG didn’t have to be slow. Just being there after the first RAW made <code>allSatisfy</code> return false, so we opened the whole batch one file at a time. With 92 RAWs and one JPEG on our internal SSD, the median from starting Copy to drawing the last photo went from 28.469 s in 0.11.2 to 14.908 s in 0.12.0.</p>
 <p>Copy imports photos from a card into one or two folders and verifies them before opening them for Grid. From 0.10.0 we could read two RAWs at once on eligible Macs. We raised that to four while working on 0.12.0. Shoot RAW + JPEG and you could miss out on both.</p>
 
-<h2>Why the second photo waits</h2>
+<h2 id="why-the-second-photo-waits">Why the second photo waits</h2>
 <p><code>ImportBatch.forOpening</code> hands each verified copy to a <code>visit</code> closure on the main actor. We open the first photo on its own so you can edit it. We read the second alone too, so only one read competes with your first slider drag. From the third onwards a task group can read ahead.</p>
 <p>If file six finishes before five, we keep it in a dictionary keyed by position so Grid gets the photos in order. We only give that reader more work once we’ve published six. Even if five stalls, we can’t build up more than four unpublished reads.</p>
 <figure class="own" id="queue">
@@ -117,9 +129,9 @@
 </script>
 </figure>
 
-<h2>Why did a JPEG get a say in how we read RAWs?</h2>
+<h2 id="why-did-a-jpeg-get-a-say-in-how-we-read-raws">Why did a JPEG get a say in how we read RAWs?</h2>
 <p>We made the decision just after opening the first file. Here’s the four-reader build before the fix.</p>
-<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1089" data-commit="7b957a2c63fd73aaf849211962d2b28c1fcd8d3c">
+<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1089" data-commit="7b957a2c63fd73aaf849211962d2b28c1fcd8d3c" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7b957a2c63fd73aaf849211962d2b28c1fcd8d3c/Sources/Grain/Import.swift#L1080-L1089">Sources/Grain/Import.swift</a> <span>Lines 1080 to 1089</span></p><!-- /drawn -->
 <pre tabindex="0"><code>guard destination != nil, engine.memory &gt;= 24 &lt;&lt; 30, items.count &gt; 2,
       items.dropFirst().allSatisfy({
@@ -136,8 +148,8 @@
 <p>Why not just drop the RAW check? Copy reserved 32 bytes per pixel for 64 million pixels, plus the file size. That allows 2.048 GB for pixels. A 200 megapixel JPEG panorama, for example, would need a reservation of 6.4 GB for those alone.</p>
 <p>We’d been timing this on a set made up entirely of RAWs. When we spotted the problem in <code>allSatisfy</code>, we added the fourth RAW’s matching JPEG straight after it.</p>
 
-<h2>Let JPEGs in and check their dimensions</h2>
-<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1087" data-commit="040f260cdc351e73f8138cc6996858289abaf761">
+<h2 id="let-jpegs-in-and-check-their-dimensions">Let JPEGs in and check their dimensions</h2>
+<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1080-1087" data-commit="040f260cdc351e73f8138cc6996858289abaf761" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/040f260cdc351e73f8138cc6996858289abaf761/Sources/Grain/Import.swift#L1080-L1087">Sources/Grain/Import.swift</a> <span>Lines 1080 to 1087</span></p><!-- /drawn -->
 <pre tabindex="0"><code>let remaining = items.dropFirst()
 guard destination != nil, engine.memory &gt;= 24 &lt;&lt; 30, items.count &gt; 2,
@@ -150,7 +162,7 @@ guard destination != nil, engine.memory &gt;= 24 &lt;&lt; 30, items.count &gt; 2
 <figcaption>After the first file, we need at least one RAW and every other file must be a RAW or JPEG. A TIFF later in the batch still sends the remainder through the serial loop.</figcaption>
 </figure>
 <p>Add already reads the header to import a file in place. Copy now reuses that read to get a JPEG’s dimensions before queuing it.</p>
-<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1119-1123" data-commit="040f260cdc351e73f8138cc6996858289abaf761">
+<figure class="code" data-file="Sources/Grain/Import.swift" data-lines="1119-1123" data-commit="040f260cdc351e73f8138cc6996858289abaf761" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/040f260cdc351e73f8138cc6996858289abaf761/Sources/Grain/Import.swift#L1119-L1123">Sources/Grain/Import.swift</a> <span>Lines 1119 to 1123</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// A JPEG beside a RAW can be larger than the 64 MP RAW allowance.</i>
 let raw = Imaging.raw.contains(item.url.pathExtension.lowercased())
@@ -160,7 +172,7 @@ let release = await PhotoBudget.start(.importing, bytes: bytes, memory: engine.m
 <figcaption>RAWs skip the header read. A missing JPEG size leaves the 64 megapixel estimate in place. The reservation, including file size, is capped at 12 GB.</figcaption>
 </figure>
 
-<h2>Where the time went</h2>
+<h2 id="where-the-time-went">Where the time went</h2>
 <figure class="table">
 <table>
 <thead><tr><td></td><th>To last photo, s</th><th>Processor, s</th><th>Peak, MB</th></tr></thead>
@@ -196,7 +208,7 @@ let release = await PhotoBudget.start(.importing, bytes: bytes, memory: engine.m
 <figcaption>Median time from starting Copy through the first and last draws. Same M5 Pro and two destinations on the internal SSD. The test machine ran macOS 27.3.1. The timing logs didn’t record the OS build for each run.</figcaption>
 </figure>
 
-<h2>How many reads fit in memory?</h2>
+<h2 id="how-many-reads-fit-in-memory">How many reads fit in memory?</h2>
 <figure class="bars" data-unit="MB">
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 5rem" aria-hidden="true">
         <div>
@@ -224,7 +236,8 @@ let release = await PhotoBudget.start(.importing, bytes: bytes, memory: engine.m
 <p><strong>Since then</strong> 0.14.0 lets Macs with 16 GB of memory read ahead too.</p>
 </aside>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/a-small-mask-in-the-way/" rel="prev"><span>Previous</span> <strong>A small mask stood in the way of every large photo</strong></a>
       <a class="next" href="/blog/223-instead-of-224/" rel="next"><span>Next</span> <strong>223 instead of 224</strong></a>

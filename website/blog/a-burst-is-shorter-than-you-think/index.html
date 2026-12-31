@@ -41,9 +41,21 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-28T03:45:00Z">28 December 2026</time>, after <a href="/blog/0-6-0/">0.6.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#how-much-of-a-second-do-we-get">How much of a second do we get?</a></li>
+            <li><a href="#which-shots-belong-together">Which shots belong together?</a></li>
+            <li><a href="#why-350-ms">Why 350 ms?</a></li>
+            <li><a href="#how-close-we-came-to-joining-two-racers">How close we came to joining two racers</a></li>
+            <li><a href="#could-we-learn-the-gap-from-the-camera">Could we learn the gap from the camera?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>A burst is shorter than you think</h1>
         <p class="line">Exif stores capture time in two tags. We replayed 1,143 public timestamps to find the gap that ends a burst.</p>
       </div>
@@ -51,7 +63,7 @@
 <p>We settled on a gap of 350 ms between photos in a burst. That gave us two stacks of racing photos, seven frames in all. Another 10 ms and the second stack picked up two photos of a different racer.</p>
 <p>The awkward bit is that a burst can last as long as you hold the shutter down, and we can’t tell from these files when you let go. So in flowstate 0.6.0 we suggest stacks based on the gaps between exposures. Accept after import and Grid shows one thumbnail per stack. One Undo puts the frames back.</p>
 
-<h2>How much of a second do we get?</h2>
+<h2 id="how-much-of-a-second-do-we-get">How much of a second do we get?</h2>
 <p><a href="https://www.cipa.jp/std/documents/e/CIPA_DC-X008-Translation-2016-E.pdf#page=55">Exif</a> stores the whole seconds in <code>DateTimeOriginal</code> (tag <code>0x9003</code>). The 19 characters, for example <code>2026:01:01 12:00:00</code>, leave no room for a fraction or time zone. A separate tag, <code>SubSecTimeOriginal</code> (<code>0x9291</code>), holds the digits after the decimal point. A value of <code>14</code> means 0.14 s.</p>
 <p>The Canon and Nikon files in our sample had two digits of precision, or 10 ms. The one iPhone file had three. The parser gives each digit its place value, so <code>5</code>, <code>50</code> and <code>500</code> all mean half a second. After the sixth digit <code>place</code> is zero. We still check the remaining characters but they add nothing to the time.</p>
 <figure class="code" data-file="Zig/bursts.zig" data-lines="36-46" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
@@ -71,9 +83,9 @@
 </figure>
 
 
-<h2>Which shots belong together?</h2>
+<h2 id="which-shots-belong-together">Which shots belong together?</h2>
 <p>We sort by source, then capture time, then filename without its extension. A source normally includes the folder, camera make and model, and body serial number. If two cameras of the same make and model both omit the serial number, we can’t tell them apart in one folder. When an import finds shots from the same card already in another folder, it can group those with the new shots.</p>
-<figure class="code" data-file="Zig/bursts.zig" data-lines="105-112" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f">
+<figure class="code" data-file="Zig/bursts.zig" data-lines="105-112" data-commit="d58fcaa78027b7fcc5d917880881cb23368bd38f" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d58fcaa78027b7fcc5d917880881cb23368bd38f/Zig/bursts.zig#L105-L112">Zig/bursts.zig</a> <span>Lines 105 to 112</span></p><!-- /drawn -->
 <pre tabindex="0"><code>const valid = first.source.length != 0 and first.time &gt;= 0 and first.fraction.length &gt; 0 and (end == i + 1 or pair);
 if (!valid or (shots &gt; 0 and (!std.mem.eql(u8, first.source.read(bytes), frames[i - 1].source.read(bytes)) or
@@ -90,7 +102,7 @@ if (!valid or (shots &gt; 0 and (!std.mem.eql(u8, first.source.read(bytes), fram
 
 <p>Would whole seconds do? Of 750 diving photos, 501 shared their second with another frame, sometimes six in a second. Take the fractions out and <code>fraction.length &gt; 0</code> rules them all out. Editing can change the file’s modification time, so we don’t use it either. You can still select frames and press <kbd>⌘G</kbd>.</p>
 
-<h2>Why 350 ms?</h2>
+<h2 id="why-350-ms">Why 350 ms?</h2>
 <p>We replayed 1,143 metadata records from the Wikimedia Commons API. We treated each of nine categories as a folder and grouped by camera model and serial number where available. For <a href="https://commons.wikimedia.org/wiki/Category:Diving_at_the_2018_Summer_Youth_Olympics_-_Mixed">diving at the 2018 Youth Olympics</a> we took the first 250 records from each of three rounds. All listed a Canon EOS 5D Mark IV.</p>
 <p>The six racing categories covered the <a href="https://commons.wikimedia.org/wiki/Category:Wheelchair_racing_at_the_2023_London_Marathon">London Marathon</a> in 2023 and 2024 and the 2024 British Grand Prix. Of 393 records, eight lacked fractions. Two of those also lacked a camera model. The 385 usable records came from five models.</p>
 <figure class="own" id="gap">
@@ -173,17 +185,18 @@ if (!valid or (shots &gt; 0 and (!std.mem.eql(u8, first.source.read(bytes), fram
 <figcaption>Stacks / frames in them. Mixed: racing stacks whose frames carry the names of different racers in their titles on Commons.</figcaption>
 </figure>
 
-<h2>How close we came to joining two racers</h2>
+<h2 id="how-close-we-came-to-joining-two-racers">How close we came to joining two racers</h2>
 <p>We compared 200, 350 and 500 ms and ruled out 500 ms because it grouped different racers together. How much room did we have? Replaying those same gaps in 10 ms steps for this post, we got to 360 ms before the second stack picked up two frames of the previous racer. By 390 ms it included one of the next racer too.</p>
 <p>Both racing stacks contain a gap of exactly 350 ms. The test breaks a run on <code>&gt; 350000</code> microseconds. Change that to <code>&gt;=</code> and the three-shot stack disappears. The four-shot stack loses its first frame. Try 340 ms to see the result.</p>
 <p>Even a correctly identified burst can include several racers if you hold the shutter down as a pack passes. The titles can show a change of subject. They can’t tell us how many times you pressed the shutter. And at a steady cadence, 350 ms works out to about 2.9 frames a second. Slower bursts can fall apart.</p>
 
-<h2>Could we learn the gap from the camera?</h2>
+<h2 id="could-we-learn-the-gap-from-the-camera">Could we learn the gap from the camera?</h2>
 <p>One alternative would be to take the most common gap for each camera and allow one and a half times that. At 20 frames a second, for example, we’d allow 75 ms. We haven’t tried it.</p>
 <p>On a small import we might be learning the gap between single shots. Add a long burst and we’d risk changing the rule for photos already in the folder. With a <a href="/features/stacks/">fixed limit</a> we can decide from the two neighbouring shots alone.</p>
 <p>We haven’t checked the limit against a complete sequence straight from a memory card.</p>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/film-grain-with-a-weave-in-it/" rel="prev"><span>Previous</span> <strong>Film grain with a weave in it</strong></a>
       <a class="next" href="/blog/128-checks-passed-then-we-clicked/" rel="next"><span>Next</span> <strong>128 checks passed. Then we clicked for real</strong></a>

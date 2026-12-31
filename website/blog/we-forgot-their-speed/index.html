@@ -41,9 +41,22 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#speed">Speed</a> <span><time datetime="2026-12-29T06:36:00Z">29 December 2026</time>, after <a href="/blog/0-9-0/">0.9.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#why-let-go-of-the-raw">Why let go of the RAW?</a></li>
+            <li><a href="#which-sliders-need-the-original-at-fit">Which sliders need the original at Fit?</a></li>
+            <li><a href="#what-can-we-simulate-with-8-gb-limits">What can we simulate with 8 GB limits?</a></li>
+            <li><a href="#timing-both-settings-on-the-same-mac">Timing both settings on the same Mac</a></li>
+            <li><a href="#how-long-do-we-need-the-raw">How long do we need the RAW?</a></li>
+            <li><a href="#how-much-slower-counts">How much slower counts?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>We checked the memory of small Macs and forgot their speed</h1>
         <p class="line">A Colour Noise step took three times as long when we applied the limits for 8 GB.</p>
       </div>
@@ -51,9 +64,9 @@
 <p>We timed Colour Noise on our 48 GB Mac and it got faster in 0.8.0. On the same Mac with the limits for 8 GB, a step of the same drag went from 132 to 395 ms. We’d checked how much memory those limits saved and never timed a slider with them.</p>
 <p>We think the difference came down to <code>let keep = memory &gt;= 16 &lt;&lt; 30</code>. Below 16 GB we let go of the decoded RAW after making the frame for Fit.</p>
 
-<h2>Why let go of the RAW?</h2>
+<h2 id="why-let-go-of-the-raw">Why let go of the RAW?</h2>
 <p>flowstate reads how much memory the Mac has and sets a budget for the process: 2.5 GB below 16 GB of memory, 5 GB from 16, 8 GB from 24 and 12 GB from 36. Below 16 GB a few more rules apply. A rendered export releases cached samples from the original. And since 0.8.0 this one:</p>
-<figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="517-523" data-commit="d1b51b709479e6b8ddee2cb296283de993ec444c">
+<figure class="code" data-file="Sources/Grain/Engine.swift" data-lines="517-523" data-commit="d1b51b709479e6b8ddee2cb296283de993ec444c" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/d1b51b709479e6b8ddee2cb296283de993ec444c/Sources/Grain/Engine.swift#L517-L523">Sources/Grain/Engine.swift</a> <span>Lines 517 to 523</span></p><!-- /drawn -->
 <pre tabindex="0"><code>func prepare(_ photo: Photo, memory: UInt64) throws -> EngineState {
     <i>// Fit only needs the reduced frame. On smaller Macs leave room for</i>
@@ -66,14 +79,14 @@
 </figure>
 <p>A decoded 60 megapixel RAW takes hundreds of megabytes. At Fit we’ve already got what we need to draw the photo, and a concurrent export could use the space. We’d even written down a cost at the time. Zooming to 100% might mean decoding the RAW again.</p>
 
-<h2>Which sliders need the original at Fit?</h2>
+<h2 id="which-sliders-need-the-original-at-fit">Which sliders need the original at Fit?</h2>
 <p>Exposure, the tone curve and the colour mixer can work from the reduced frame and redraw in 3 to 6 ms. That covers how almost every slider in Develop works.</p>
 <p>Colour noise reduction removes coloured speckle from the sensor samples before we apply the camera profile. By the time we make the reduced frame we’ve already filtered those samples. Change Amount, Detail or Smoothness and we need to go back to the original we’ve just thrown away.</p>
 <p>We think that meant opening and decoding the file on every step of a drag.</p>
 
-<h2>What can we simulate with 8 GB limits?</h2>
+<h2 id="what-can-we-simulate-with-8-gb-limits">What can we simulate with 8 GB limits?</h2>
 <p>We don't have a Mac with 8 GB. The limits all hang on one number, and that number is a parameter:</p>
-<figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="229-229" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2">
+<figure class="code" data-file="Sources/Grain/Imaging.swift" data-lines="229-229" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Grain/Imaging.swift#L229-L229">Sources/Grain/Imaging.swift</a> <span>Lines 229 to 229</span></p><!-- /drawn -->
 <pre tabindex="0"><code>package init(previews: URL, memory: UInt64 = ProcessInfo.processInfo.physicalMemory,</code></pre>
 <figcaption>A test passes <code>8 &lt;&lt; 30</code> here and selects the rules that depend on this memory value.</figcaption>
@@ -81,7 +94,7 @@
 <p>We get the rules for 8 GB with the processor, graphics chip, drive and 48 GB of an M5 Pro. That tells us which code ran and what it cost here. It can’t tell us how long the drag would take on a slower chip or with macOS compressing memory or swapping under pressure.</p>
 <p>We already used the parameter for the tests that watch peak memory during export, import and opening. Our earlier slider timings missed the 8 GB case.</p>
 
-<h2>Timing both settings on the same Mac</h2>
+<h2 id="timing-both-settings-on-the-same-mac">Timing both settings on the same Mac</h2>
 <p>For the release we compared 145 Develop sliders, old build against new, on two noisy RAWs, a Leica Q3 at ISO 100,000 and a Canon EOS R6 Mark III at ISO 12,800. We ran it twice, once with the limits for 8 GB and once for 48. Each slider gets one first change and then 20 more. Where a slider changes the picture we counted from the change to the finished 1,920 × 1,280 draw. Brush Size, Feather and Flow only affect future strokes.</p>
 <figure class="bars" data-unit="ms" data-card>
       <!-- drawn --><div class="times" style="--version: 3.25rem; --label: 5rem" aria-hidden="true">
@@ -112,9 +125,9 @@
 <p>The Q3 file came from <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">Fotopolis</a> and the R6 III file from <a href="https://github.com/ddddavid-he/lightcraft-r6iii-cc0-samples">a CC0 collection on GitHub</a>.</p>
 <p>The same run flagged four more sliders on the R6 III, up by 1 to 2 ms from about 3 to 4 ms. With one run of each build we couldn't tell whether those were real.</p>
 
-<h2>How long do we need the RAW?</h2>
+<h2 id="how-long-do-we-need-the-raw">How long do we need the RAW?</h2>
 <p>Keeping it whenever you’re at Fit would cost us the memory we’d just saved. In 0.9.0 we keep it for the duration of a Colour Noise drag.</p>
-<figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="562-567" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2">
+<figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="562-567" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Flowstate/Library.swift#L562-L567">Sources/Flowstate/Library.swift</a> <span>Lines 562 to 567</span></p><!-- /drawn -->
 <pre tabindex="0"><code>if viewer.memory &lt; 16 &lt;&lt; 30, oldValue?.digest != draft?.digest {
     <i>// Only a live change to RAW colour noise needs another reduction from the original.</i>
@@ -152,14 +165,15 @@
 </figure>
 <p>So with the limits for 8 GB, the first step of a Colour Noise drag takes 332 ms in 0.9.0. In 0.7.0 it took 127. That part isn't fixed, and the release notes say so. On the R6 III it's 218 ms against 82.</p>
 
-<h2>How much slower counts?</h2>
+<h2 id="how-much-slower-counts">How much slower counts?</h2>
 <p>We now compare both sets of limits before each release and run the old build against itself too. To hold a slider, the 95th percentile has to rise by more than 5% and more than 1 ms both overall and in most rounds. The overall rise also has to beat the difference between the two old runs. We check both when screening and after any extra rounds. That last check is for cases like those four small changes on the R6 III. None of the 580 comparisons for 0.9.0 triggered a hold.</p>
 <p>We still haven’t timed a real 8 GB Mac.</p>
 <aside>
 <p><strong>Since then</strong> In 0.10.0 the first change to Colour Noise can reuse the RAW you just opened. In a separate test of Amount with the limits for 8 GB the median first step on the Q3 went from 398 ms in 0.8.1 to 23.5 ms, and on the R6 III from 275 to 18.6 ms. Timing the two halves on the Q3 showed how lopsided the trade had been: letting go of the RAW took 0.39 ms, getting it back 330 ms.</p>
 </aside>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/quit-brought-back-the-old-crop/" rel="prev"><span>Previous</span> <strong>Quit brought back the old crop</strong></a>
       <a class="next" href="/blog/the-camera-clock-we-refused-to-correct/" rel="next"><span>Next</span> <strong>The camera clock we refused to correct</strong></a>

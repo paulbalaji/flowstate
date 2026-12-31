@@ -41,9 +41,21 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#files">Files and safety</a> <span><time datetime="2026-12-30T11:40:00Z">30 December 2026</time>, after <a href="/blog/0-11-0/">0.11.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#finding-the-19-bytes">Finding the 19 bytes</a></li>
+            <li><a href="#swapping-files-with-one-still-open">Swapping files with one still open</a></li>
+            <li><a href="#writing-in-place">Writing in place</a></li>
+            <li><a href="#how-five-stars-moved-the-date">How five stars moved the date</a></li>
+            <li><a href="#why-we-correct-the-export-copy">Why we correct the export copy</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>The camera clock we refused to correct</h1>
         <p class="line">We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.</p>
       </div>
@@ -52,7 +64,7 @@
 
 <p><a href="/features/import/#time">Adjust Capture Time…</a> fixes the time in your flowstate project. To let other programs see it too, we tried writing it back to a Sony RAW. We checked the date, let ExifTool save the rating and wrote 19 bytes where we’d found the date. By then that was Sony’s maker note, where the camera stores its settings.</p>
 
-<h2>Finding the 19 bytes</h2>
+<h2 id="finding-the-19-bytes">Finding the 19 bytes</h2>
 
 <figure class="own" id="clock-bytes">
 <style>
@@ -82,7 +94,7 @@
 
 <p>The three dates we changed start at 358, 5,242 and 5,262. Each correction fits over the old date, so we can leave all 33,003,520 bytes of image data alone. We just need those offsets to stay put.</p>
 
-<h2>Swapping files with one still open</h2>
+<h2 id="swapping-files-with-one-still-open">Swapping files with one still open</h2>
 
 <p>We cloned the RAW with <code>fclonefileat</code>, corrected the clone, flushed it with <code>F_FULLFSYNC</code> and exchanged the two names with <code>RENAME_SWAP</code>. We sent the writer SIGKILL at 14 points, 50 times each. In all 700 runs the original name led to a complete file. We got the old one 500 times and the new one 200 times.</p>
 
@@ -90,7 +102,7 @@
 
 <p>We tried unlinking the displaced file first. The write still succeeded, and when we closed the descriptor the edit was gone.</p>
 
-<h2>Writing in place</h2>
+<h2 id="writing-in-place">Writing in place</h2>
 
 <p>A <code>pwrite</code> keeps the inode and changes bytes at a given offset. Can we undo a partial write? We killed a single writer at 15 points, 50 times each. To simulate a short write at each date we wrote just nine bytes before killing it.</p>
 
@@ -98,11 +110,11 @@
 
 <p>Would the 19-byte overwrite survive a power cut? We only killed the process. Apple’s <a href="https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html">APFS guide</a> covers crash protection for filesystem metadata. We couldn’t find that guarantee for the bytes we wrote. With <code>F_LOG2PHYS_EXT</code> we could see the device offsets of the first three 4 KiB blocks. All three stayed put on an unshared file and changed on a clone. Neither result answers the question.</p>
 
-<h2>How five stars moved the date</h2>
+<h2 id="how-five-stars-moved-the-date">How five stars moved the date</h2>
 
 <p>What if we’re sharing that inode? A separate test program compared the whole file with the original. Before writing each date it checked the inode at the path, the length and the 19 bytes plus 64 either side.</p>
 
-<figure class="code">
+<figure class="code" data-long>
 <pre tabindex="0"><code>CHECK(pread(base,a,147,here-64)==147);
 …
 CHECK(!fstat(f,&amp;x) &amp;&amp; !stat(path,&amp;y) &amp;&amp; x.st_ino==y.st_ino &amp;&amp; x.st_size==at);
@@ -292,11 +304,11 @@ CHECK(pwrite(f,new,19,here)==19);</code></pre>
 
 <p>ExifTool finished its in-place save under all three guards. Both locks are advisory and file coordination only serialised writers that asked for it. We could check again, but what stops a save between that check and the write?</p>
 
-<h2>Why we correct the export copy</h2>
+<h2 id="why-we-correct-the-export-copy">Why we correct the export copy</h2>
 
 <p>Another program can already have your RAW open when we check it. With <code>O_CREAT | O_EXCL</code> we get a new temporary file that nobody had open, though another program could still find it in the folder. Since 0.11.0 we correct that copy when you export <strong>Original RAW</strong> or <strong>JPEG + RAW</strong>.</p>
 
-<figure class="code" data-file="Sources/Grain/CaptureTime.swift" data-lines="200-215" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+<figure class="code" data-file="Sources/Grain/CaptureTime.swift" data-lines="200-215" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Grain/CaptureTime.swift#L200-L215">Sources/Grain/CaptureTime.swift</a> <span>Lines 200 to 215</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Only called on the exclusive temporary file, never on a source URL.</i>
 <i>// Keep the verified original in memory until the copy passes readback.</i>
@@ -319,7 +331,7 @@ func writeCorrectedRAW(in file: FileHandle, original: Data) throws -> Data? {
 
 <p>We read it back and check the dates and every byte between them.</p>
 
-<figure class="code" data-file="Zig/capture.zig" data-lines="174-183" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b">
+<figure class="code" data-file="Zig/capture.zig" data-lines="174-183" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Zig/capture.zig#L174-L183">Zig/capture.zig</a> <span>Lines 174 to 183</span></p><!-- /drawn -->
 <pre tabindex="0"><code>var start: usize = 0;
 for ((fields orelse return false)[0..count]) |field| {
@@ -340,7 +352,8 @@ if (!std.mem.eql(u8, original[start..], result[start..])) return false;</code></
 
 <p>We forced the race on one file on macOS 27.3.1, on internal APFS with FileVault on. We don’t know how often it happens in practice. We didn’t test exFAT, HFS+ or SMB. To edit an original we’d need the write itself to fail if the file had changed since the check.</p>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/we-forgot-their-speed/" rel="prev"><span>Previous</span> <strong>We checked the memory of small Macs and forgot their speed</strong></a>
       <a class="next" href="/blog/eight-unsaved-changes/" rel="next"><span>Next</span> <strong>We allowed eight unsaved changes. One of them was 500 photos</strong></a>

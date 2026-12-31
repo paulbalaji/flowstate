@@ -41,9 +41,20 @@
   </header>
 
   <main>
-    <article class="story">
-      <div class="topic">
+    <div class="post">
+      <div class="margin">
         <p class="when"><a href="/blog/#tests">How we test</a> <span><time datetime="2026-12-28T08:16:00Z">28 December 2026</time>, after <a href="/blog/0-7-0/">0.7.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#what-counts-as-showing-a-photo">What counts as showing a photo?</a></li>
+            <li><a href="#what-did-the-128-checks-actually-see">What did the 128 checks actually see?</a></li>
+            <li><a href="#two-ways-to-lose-the-picture">Two ways to lose the picture</a></li>
+            <li><a href="#why-add-a-timer-when-we-have-a-callback">Why add a timer when we have a callback?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
         <h1>128 checks passed. Then we clicked for real</h1>
         <p class="line">Our checks read what was rendered. A covered window never presents it, and the photo went blank.</p>
       </div>
@@ -51,9 +62,9 @@
   <p>Dragging Exposure left us with a working histogram and a blank photo for more than 20 seconds. How did we get through 128 workspace checks and 229 drag endings on 123 controls? We could read the right pixels while the window showed a spinner.</p>
   <p>We caught it in the 0.7.0 candidate and fixed it before release. The same code was in 0.6.0 when we checked the source. Three days later the same gap in what we tested caught us out the other way round.</p>
 
-  <h2>What counts as showing a photo?</h2>
+  <h2 id="what-counts-as-showing-a-photo">What counts as showing a photo?</h2>
   <p>Move a slider in Develop and we render the edit into a texture. We draw that into a drawable, a buffer the system can put on screen, then ask Metal to present it. At which point can we take the previous picture down?</p>
-  <figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="394-408" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14">
+  <figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="394-408" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/PhotoCanvas.swift#L394-L408">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 394 to 408</span></p><!-- /drawn -->
 <pre tabindex="0"><code>let shown: @MainActor @Sendable (Bool) -&gt; Void = { [weak self] visible in
     guard let self, generation.withLock({ $0 == batch }), presented &lt; draw else { return }
@@ -71,7 +82,7 @@ drawable.addPresentedHandler { @Sendable result in
   </figure>
   <p><code>addPresentedHandler</code> tells us when a drawable was displayed. Apple documents <a href="https://developer.apple.com/documentation/metal/mtldrawable/presentedtime"><code>presentedTime</code></a> as “0.0 if the drawable hasn’t been presented or if its associated frame was dropped”. We wait for a time above zero. Otherwise we could fade out the placeholder over nothing.</p>
   <p>Until then Develop tries to keep a saved 640 pixel preview above the canvas.</p>
-  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="172-180" data-commit="c86e614d4b4bbb1a0d579dc07f8d850bf384843b">
+  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="172-180" data-commit="c86e614d4b4bbb1a0d579dc07f8d850bf384843b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c86e614d4b4bbb1a0d579dc07f8d850bf384843b/Sources/Flowstate/FrameView.swift#L172-L180">Sources/Flowstate/FrameView.swift</a> <span>Lines 172 to 180</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Hold the saved picture above the canvas until the exact Fit is visible.</i>
 if broken == nil, failure == nil, !shown, zoom == 0, whole == nil, quick == nil {
@@ -102,13 +113,13 @@ if broken == nil, failure == nil, !shown, zoom == 0, whole == nil, quick == nil 
     <figcaption>The state the candidate could sit in. A drawing of the layers, not a capture.</figcaption>
   </figure>
 
-  <h2>What did the 128 checks actually see?</h2>
+  <h2 id="what-did-the-128-checks-actually-see">What did the 128 checks actually see?</h2>
   <p>The clicks and keypresses go into a real window. We keep it off screen or behind everything else so you can still use the Mac. To check the picture we read the app’s state and the texture the canvas has prepared. A texture check could pass without presentation. We still couldn’t tell whether the window had displayed it.</p>
   <p>We caught the blank canvas on a slower pass through the packaged candidate in a background window. After exporting 16 photos we dragged Exposure on a sky gradient from 0 to +1.14 EV. Once in three attempts both the canvas and Navigator showed spinners for over 20 seconds while the histogram kept updating. Return brought both pictures back. The edit survived quitting. We don’t know whether the window was fully covered on that first run.</p>
 
-  <h2>Two ways to lose the picture</h2>
+  <h2 id="two-ways-to-lose-the-picture">Two ways to lose the picture</h2>
   <p>Reproducing it turned up two faults. The first is the one above: both spinners came up on 3 of 24 drags in a covered window. The second didn’t need a drag. When flowstate finishes checking an original on disk, the photo’s revision changes, and the view was keyed on that revision, so SwiftUI replaced the canvas and the Navigator with new, empty ones. Forcing that refresh lost both pictures 24 of 24 times.</p>
-  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="174-188" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14">
+  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="174-188" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/FrameView.swift#L174-L188">Sources/Flowstate/FrameView.swift</a> <span>Lines 174 to 188</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// The next slider sample has no matching thumbnail. A covered window</i>
 <i>// can wait indefinitely for Metal to present its first drawable.</i>
@@ -213,9 +224,9 @@ if broken == nil, failure == nil, !shown, zoom == 0, whole == nil, quick == nil 
     </script>
   </figure>
 
-  <h2>Why add a timer when we have a callback?</h2>
+  <h2 id="why-add-a-timer-when-we-have-a-callback">Why add a timer when we have a callback?</h2>
   <p>In an intermediate build we had a frame ready in a visible window for 30 seconds without presenting it. A dropped drawable normally reports a time of zero and we draw again. This time the handler never ran. If that’s the last frame of a drag, there might be nothing coming after it.</p>
-  <figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="425-432" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14">
+  <figure class="code" data-file="Sources/Flowstate/PhotoCanvas.swift" data-lines="425-432" data-commit="fc0c0728622a1d975b303c043eb6d550ce3e1d14" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fc0c0728622a1d975b303c043eb6d550ce3e1d14/Sources/Flowstate/PhotoCanvas.swift#L425-L432">Sources/Flowstate/PhotoCanvas.swift</a> <span>Lines 425 to 432</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// A dropped drawable normally reports a zero time. If Metal never calls</i>
 <i>// back, the last slider sample has no later draw to take its place.</i>
@@ -234,7 +245,7 @@ DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
     <p><strong>Since then</strong> While testing for 0.13.0 on 31 December we compared the composited window with the saved edit. We got grey 128 where we expected 255 in 10 of 10 tries. This time we’d kept a picture up for too long. An older saved preview sat over the finished texture waiting for presentation in a hidden window. Visible windows were right in 20 of 20 tries. Uncovering the window we could see the old picture for one sample. By the next sample half a second later it had cleared on its own. We never saw it stick.</p>
     <p>We now only let a preview cover the canvas if it matches the current edits. The check passed 40 of 40 times. We didn’t test Spaces, display sleep or closing the lid.</p>
   </aside>
-  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="151-156" data-commit="89451e2192760c61a4e0473c8bd3f304b4892067">
+  <figure class="code" data-file="Sources/Flowstate/FrameView.swift" data-lines="151-156" data-commit="89451e2192760c61a4e0473c8bd3f304b4892067" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/89451e2192760c61a4e0473c8bd3f304b4892067/Sources/Flowstate/FrameView.swift#L151-L156">Sources/Flowstate/FrameView.swift</a> <span>Lines 151 to 156</span></p><!-- /drawn -->
 <pre tabindex="0"><code><i>// Only a preview of this photo's current edits may cover its canvas.</i>
 <i>// A hidden window can finish rendering without ever presenting a drawable.</i>
@@ -245,7 +256,8 @@ private var opening: (image: CGImage, size: CGSize)? {
 <figcaption>0.13.0. The first fix said when a picture may leave. This one says which picture may stay.</figcaption>
   </figure>
       <!-- /story -->
-    </article>
+      </article>
+    </div>
     <nav class="onward" aria-label="More stories">
       <a class="previous" href="/blog/a-burst-is-shorter-than-you-think/" rel="prev"><span>Previous</span> <strong>A burst is shorter than you think</strong></a>
       <a class="next" href="/blog/we-built-the-grid-again/" rel="next"><span>Next</span> <strong>We built the grid again, and threw it away</strong></a>
