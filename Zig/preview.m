@@ -7,7 +7,7 @@
 // dimensions and byte counts are for tightly packed buffers.
 typedef struct {
     const char *name;
-    uint32_t features, width, height, slots[4], guideOffset;
+    uint32_t features, width, height, slots[4], secondOffset;
     uint32_t parameters[64], origin[2], extent[2];
 } Pass;
 
@@ -407,7 +407,7 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             if (texture && i == count - 1) [encoder setTexture:texture atIndex:0];
             [encoder setComputePipelineState:state];
             for (unsigned j = 0; j < 4; ++j)
-                [encoder setBuffer:picture->buffers[pass->slots[j]] offset:(j == 1 ? pass->guideOffset : 0) atIndex:j];
+                [encoder setBuffer:picture->buffers[pass->slots[j]] offset:(j == 1 ? pass->secondOffset : 0) atIndex:j];
             [encoder setBytes:pass->parameters length:sizeof(pass->parameters) atIndex:5];
             [encoder setBytes:pass->origin length:sizeof(pass->origin) atIndex:7];
             [encoder dispatchThreads:MTLSizeMake(pass->extent[0], pass->extent[1], 1)

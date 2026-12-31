@@ -539,9 +539,9 @@ Glow keeps its CPU stages. Retry a failed command once from the original input a
 
 When a batch has two workers, take turns rendering independent RAWs so both full-size working buffers need not be live together. Decoding, colour conversion and encoding can still overlap. A prepared brush mask stays with its worker. Runs of virtual copies share their original as before. Three-worker batches keep independent renderers to maintain throughput.
 
-On large RAW exports with colour edits alone, the colour shader encodes ProPhoto16 directly into page-aligned output in 256-row bands.
-Absolute rows keep the sensor orientation and gain map in step with delivery. No full linear picture is needed.
-Masks, local tone, spatial edits and geometry still use the working plane. Its separate delivery pass checks for cancellation every 512 rows.
+Large RAW exports with colour edits alone encode ProPhoto16 directly into page-aligned output in 256-row bands.
+Sharpening adds two to five rows on either side, clipped to the photo. Start the sensor and gain map at the first padded row and deliver only the centre rows to the output. No full linear picture is needed.
+Masks, local tone, other spatial edits and geometry still use the working plane. Its separate delivery pass checks for cancellation every 512 rows.
 Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.
 
 Metal reads Develop’s ProPhoto16 pages directly. JPEG uses sRGB on white at every quality. TIFF keeps transparency and 16 bits in sRGB and Display P3. ProPhoto RGB goes straight to the writer. Find Original reads the same pixels as the encoder. ImageIO writes TIFF directly into the buffer used to save the file. A data consumer made it hold another whole TIFF.

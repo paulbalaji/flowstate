@@ -78,7 +78,7 @@ const Pass = extern struct {
     width: u32,
     height: u32,
     slots: [4]u32,
-    guide_offset: u32 = 0,
+    second_offset: u32 = 0,
     parameters: [64]u32 = @splat(0),
     origin: [2]u32 = .{ 0, 0 },
     extent: [2]u32,
@@ -128,7 +128,7 @@ const Plan = struct {
     // immutable for the duration of the command buffer.
     fn bind(self: *Plan, field: anytype) void {
         const pass = &self.passes[self.count - 1];
-        pass.guide_offset = @intCast(@intFromPtr(field.ptr) - @intFromPtr(self.section.?.guides.storage.buffer.ptr));
+        pass.second_offset = @intCast(@intFromPtr(field.ptr) - @intFromPtr(self.section.?.guides.storage.buffer.ptr));
     }
 
     fn limit(self: *Plan) void {
@@ -553,20 +553,21 @@ const Plan = struct {
             const Parameters = @import("sharpen.zig").Parameters;
             const Sharpen = extern struct { width: u32, height: u32, parameters: Parameters };
             const data = Sharpen{ .width = @intCast(w), .height = @intCast(h), .parameters = try Parameters.init(base, scale) };
-            self.sizes[next(src)] = w * h * 12;
+            const dst = if (self.native) src else next(src);
+            self.sizes[dst] = @max(self.sizes[dst], w * h * 12);
             if (self.section) |tile| if (tile.guides.reuse.sharpen) {
-                self.add("sharpenColumns", 1, w, h, .{ src, 0, next(src), 0 }, data);
+                self.add("sharpenColumns", 1, w, h, .{ src, 0, dst, 0 }, data);
                 self.bind(tile.guides.sharpen);
-                return next(src);
+                return dst;
             };
             self.sizes[6] = @max(self.sizes[6], w * h * 12);
             const radius: u32 = @intFromFloat(@ceil(2 * data.parameters.spacing));
             if (self.dirty) |r| self.dirty = r.grow(radius);
             self.add("sharpenRows", 0, w, h, .{ src, 6, 0, 0 }, data);
             if (self.dirty) |r| self.passes[self.count - 1].limit(r.grow(radius), 1, 1);
-            self.add("sharpenColumns", 0, w, h, .{ src, 6, next(src), 0 }, data);
+            self.add("sharpenColumns", 0, w, h, .{ src, 6, dst, 0 }, data);
             self.limit();
-            return next(src);
+            return dst;
         }
         return src;
     }
@@ -1521,34 +1522,59 @@ fn nativePicture(frame: ?*const raw.Prepared, rect: region.Rect, edge: usize, de
     return .{ .metal = metal, .tables = tables, .output = pixels, .width = rect.width, .height = rect.height, .edge = edge, .frame = frame, .linear = false, .source = rect };
 }
 
-// The pass uses absolute upright rows for both the sensor and the
-// destination. Give a waiting screen draw a turn between bands.
-fn colourBands(picture: *Preview, plan: *Plan, cancelled: @FieldType(raw.Settings, "cancelled")) !void {
+// Give a waiting screen draw a turn between bands. A spatial export
+// keeps just the padded rows of linear light until delivery.
+fn colourBands(picture: *Preview, plan: *Plan, cancelled: @FieldType(raw.Settings, "cancelled"), detail: ?*const d.Settings) !void {
     if (plan.count != 1) return error.InvalidPicture;
     const pass = &plan.passes[0];
+    const w = picture.width;
+    const h = picture.height;
+    const margin = if (detail) |s| region.support(s.*) else 0;
     var y: usize = 0;
-    while (y < picture.height) : (y += 256) {
+    while (y < h) : (y += 256) {
         if (cancelled) |ask| if (ask()) return error.Cancelled;
-        pass.origin[1] = @intCast(y);
-        pass.extent[1] = @intCast(@min(picture.height - y, 256));
+        const rows = @min(h - y, 256);
+        if (detail) |s| {
+            const top = y -| margin;
+            const height = @min(h, y + rows + margin) - top;
+            // Rebase both the sensor and its gain map. The colour pass
+            // writes row zero of scratch, even for a rotated original.
+            const colour: *Colour = @ptrCast(&pass.parameters);
+            colour.sensor[0] = @intCast(picture.frame.?.sensorIndex(0, top));
+            picture.tables.map.first = colour.sensor[0];
+            pass.extent[1] = @intCast(height);
+            plan.count = 1;
+            const src = try plan.sharpen(4, w, height, 1, s.*);
+            plan.add("deliver", 0, w, rows, .{ src, 1, 0, 0 }, Effects{
+                .width = @intCast(w),
+                .height = @intCast(rows),
+                .start = @intCast((y - top) * w),
+                .stride = @intCast(w),
+            });
+            plan.passes[plan.count - 1].second_offset = @intCast(y * w * @sizeOf(Pixel));
+        } else {
+            pass.origin[1] = @intCast(y);
+            pass.extent[1] = @intCast(rows);
+        }
         var seconds: f64 = 0;
         try picture.submit(plan, &seconds, null);
     }
 }
 
-// No later stage reads linear light. Use colour's existing ProPhoto
-// output directly, keeping the immutable samples for a retry.
 pub fn exportColour(source: raw.Source, s: d.Settings, output: [*]Pixel) !bool {
     const frame = source.frame;
     const w = frame.width;
     const h = frame.height;
-    if (!sg_preview_local(&s) or !colourOnly(w, h, s) or @intFromPtr(output) % std.heap.pageSize() != 0) return false;
+    var colour = s;
+    colour.sharpen = 0;
+    if (!sg_preview_local(&colour) or !colourOnly(w, h, colour) or @intFromPtr(output) % std.heap.pageSize() != 0) return false;
     var picture = try nativePicture(frame, .{ .width = w, .height = h }, @max(w, h), std.mem.sliceAsBytes(output[0 .. w * h]));
     defer sg_metal_release(picture.metal);
     picture.tables.delivery = delivery_codes;
     var plan = Plan{ .native = true };
-    try picture.colour(&plan, source.settings, s, 1, true);
-    try colourBands(&picture, &plan, source.settings.cancelled);
+    const direct = s.sharpen == 0;
+    try picture.colour(&plan, source.settings, colour, if (direct) 1 else 4, direct);
+    try colourBands(&picture, &plan, source.settings.cancelled, if (direct) null else &s);
     return true;
 }
 
@@ -1569,7 +1595,7 @@ pub fn nativeScene(pic: *d.Picture, s: d.Settings, source: ?raw.Source) !restart
     try picture.colour(&plan, if (source) |src| src.settings else .{}, s, 1, false);
     var seconds: f64 = 0;
     if (frame != null and plan.count == 1) {
-        try colourBands(&picture, &plan, pic.cancelled);
+        try colourBands(&picture, &plan, pic.cancelled, null);
         plan.count = 0;
     }
     const src = try plan.spatial(w, h, @max(w, h), s);

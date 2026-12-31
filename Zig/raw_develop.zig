@@ -1146,8 +1146,10 @@ fn renderProfile(frame: *const Prepared, selection: c_int, supplied: ?[]Linear, 
     const output = supplied orelse pages.buffer(allocator, Linear, frame.width * frame.height) catch return 5;
     defer if (supplied == null) pages.discard(allocator, output);
     if (!target.native) {
-        var response: ProfileTables = undefined;
-        var job = profileJob(frame, edits, &response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
+        // Keep these tables off the native export worker's stack.
+        const response = allocator.create(ProfileTables) catch return 5;
+        defer allocator.destroy(response);
+        var job = profileJob(frame, edits, response, output, null) catch |err| return if (err == error.InvalidAmount) 8 else 4;
         if (output.len == 0) {
             job.rgba = @as([*]Pixel, @ptrCast(target.data.?))[0 .. frame.width * frame.height];
         }

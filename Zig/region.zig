@@ -201,8 +201,11 @@ pub const Original = union(enum) {
             .camera => |src| {
                 const frame = src.frame;
                 if (preview.nativeAvailable(frame)) return preview.profileSection(frame, src.settings, pic, grid);
-                var response: raw.ProfileTables = undefined;
-                var job = try raw.profileJob(frame, src.settings, &response, pic.rows(0, pic.height), null);
+                // A masked export can arrive on a small worker stack.
+                // Reserve the CPU tables only when we actually use them.
+                const response = try allocator.create(raw.ProfileTables);
+                defer allocator.destroy(response);
+                var job = try raw.profileJob(frame, src.settings, response, pic.rows(0, pic.height), null);
                 // A spatial response needs the sensor index, even for a
                 // narrow section or the sparse noise grid. Repacking the
                 // samples first would restart the map at every section.
@@ -807,18 +810,25 @@ test "native export delivers rotated bands up to Stop and keeps the final short 
     };
     const full = try allocator.alloc(Pixel, w * h);
     defer allocator.free(full);
-    @memset(full, @splat(0));
-    var options = raw.Settings{ .develop = &.{ .contrast = 45 }, .exposure_ev = 0.75, .cancelled = Stop.ask };
-    try std.testing.expectEqual(9, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
-    try std.testing.expectEqual(65535, full[256 * w - 1][3]);
-    try std.testing.expectEqual(0, full[256 * w][3]);
-    options.cancelled = null;
-    try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
-    for ([_]usize{ 255, 511, 767, 1023 }) |y| {
-        var tile: [2 * 31]Pixel = undefined;
-        const rect = Rect{ .x = w - 31, .y = y, .width = 31, .height = 2 };
-        try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, &tile, null, null));
-        for (0..2) |j| try std.testing.expectEqualSlices(Pixel, tile[j * 31 ..][0..31], full[(y + j) * w + rect.x ..][0..31]);
+    for ([_]d.Settings{
+        .{ .contrast = 45 },
+        .{ .contrast = 45, .sharpen = 90, .radius = 0.5 },
+        .{ .contrast = 45, .sharpen = 90, .radius = 3 },
+    }) |edits| {
+        Stop.polls = 0;
+        @memset(full, @splat(0));
+        var options = raw.Settings{ .develop = &edits, .exposure_ev = 0.75, .cancelled = Stop.ask };
+        try std.testing.expectEqual(9, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
+        try std.testing.expectEqual(65535, full[256 * w - 1][3]);
+        try std.testing.expectEqual(0, full[256 * w][3]);
+        options.cancelled = null;
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, full.ptr, w, h, &options));
+        for ([_]usize{ 255, 511, 767, 1023 }) |y| {
+            var tile: [2 * 31]Pixel = undefined;
+            const rect = Rect{ .x = w - 31, .y = y, .width = 31, .height = 2 };
+            try std.testing.expectEqual(0, sg_native_region(&frame, &options, null, null, w, h, rect, &tile, null, null));
+            for (0..2) |j| try std.testing.expectEqualSlices(Pixel, tile[j * 31 ..][0..31], full[(y + j) * w + rect.x ..][0..31]);
+        }
     }
 }
 
