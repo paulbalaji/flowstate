@@ -103,7 +103,7 @@
             <div><span>0.14.0</span><svg class="new" width="19.875%"><rect width="100%" height="100%"/></svg><span>1.42 s</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="27.928%" x2="27.928%" y2="100%"/><text x="27.928%" y="100%" dy="1.4em">2</text><line x1="55.855%" x2="55.855%" y2="100%"/><text x="55.855%" y="100%" dy="1.4em">4</text><line x1="83.783%" x2="83.783%" y2="100%"/><text x="83.783%" y="100%" dy="1.4em">6 s</text></svg>
           </div>
-          <figcaption>Shorter is better. Time to see the last picture. From a list of 100 files to 100 thumbnails at 640 pixels. We used 46 photos more than once. Both versions used full-size previews on 15 of 16 steps.</figcaption>
+          <figcaption>Shorter is better. Time to see the last picture. From a list of 100 files to 100 thumbnails at 640 pixels. We made the files from 46 photos by giving each JPEG a different comment. Both versions showed full detail on 15 of the 16 steps. On the third, both showed Fit.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -224,7 +224,7 @@
             <div><span>0.14.0</span><svg class="new" width="4.551%"><rect width="100%" height="100%"/></svg><span>219 MB</span></div>
             <svg class="axis" aria-hidden="true"><line x1="0.000%" x2="0.000%" y2="100%"/><text x="0.000%" y="100%" dy="1.4em">0</text><line x1="20.797%" x2="20.797%" y2="100%"/><text class="between" x="20.797%" y="100%" dy="1.4em">1,000</text><line x1="41.594%" x2="41.594%" y2="100%"/><text class="between" x="41.594%" y="100%" dy="1.4em">2,000</text><line x1="62.392%" x2="62.392%" y2="100%"/><text class="between" x="62.392%" y="100%" dy="1.4em">3,000</text><line x1="83.189%" x2="83.189%" y2="100%"/><text x="83.189%" y="100%" dy="1.4em">4,000 MB</text></svg>
           </div>
-          <figcaption>Shorter is better. Highest memory use across three runs, including setup. In a separate export test with one worker and the memory limits for a 16&nbsp;GB Mac, peak memory rose by 14 to 19%. We measured 2,512 to 2,622&nbsp;MB in 0.13.0 and 2,990&nbsp;MB in 0.14.0.</figcaption>
+          <figcaption>Shorter is better. Peak physical footprint of the app across three runs, including setup. In a separate export test with one worker and the memory limits for a 16&nbsp;GB Mac, peak memory rose by 14 to 19%. We measured 2,512 to 2,622&nbsp;MB in 0.13.0 and 2,990&nbsp;MB in 0.14.0.</figcaption>
         </figure>
         <!-- /times -->
       </div>
@@ -251,13 +251,13 @@
           <thead><tr><td></td><th scope="col">0.13.0</th><th scope="col">0.14.0</th><th scope="col">Change</th></tr></thead>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to one folder</th></tr>
-            <tr><th scope="row">First photo on screen, one folder<span>From starting Copy until the photo was drawn at Fit. It had accepted the rating a moment before.</span></th><td>6.14 s</td><td>0.54 s</td><td>11x faster</td></tr>
+            <tr><th scope="row">First photo drawn at Fit, one folder<span>From starting Copy until the draw was complete, off screen at 1,920&nbsp;×&nbsp;1,280 pixels. The rating went through just before.</span></th><td>6.14 s</td><td>0.54 s</td><td>11x faster</td></tr>
             <tr><th scope="row">Second photo in Grid, one folder<span>From starting Copy until Grid had a thumbnail for the second photo.</span></th><td>8.71 s</td><td>1.55 s</td><td>5.6x faster</td></tr>
             <tr><th scope="row">Copy 100 RAWs without rating, one folder<span>Includes the first draw at Fit, checking the files and saving all 100 photos in the project.</span></th><td>16.4 s</td><td>11.0 s</td><td>1.4x faster</td></tr>
           </tbody>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to two folders</th></tr>
-            <tr><th scope="row">First photo on screen, two folders<span>From starting Copy until the photo was drawn at Fit. It had accepted the rating a moment before.</span></th><td>7.58 s</td><td>0.58 s</td><td>13x faster</td></tr>
+            <tr><th scope="row">First photo drawn at Fit, two folders<span>From starting Copy until the draw was complete, off screen at 1,920&nbsp;×&nbsp;1,280 pixels. The rating went through just before.</span></th><td>7.58 s</td><td>0.58 s</td><td>13x faster</td></tr>
           </tbody>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Grid and Develop</th></tr>
@@ -283,7 +283,7 @@
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to one folder</th></tr>
             <tr><th scope="row">First rating, one folder</th><td>5.36 s</td><td>1.17 s</td><td>78% less</td></tr>
-            <tr><th scope="row">First photo on screen, one folder</th><td>5.40 s</td><td>1.18 s</td><td>78% less</td></tr>
+            <tr><th scope="row">First photo drawn at Fit, one folder</th><td>5.40 s</td><td>1.18 s</td><td>78% less</td></tr>
             <tr><th scope="row">Second photo in Grid, one folder</th><td>27.4 s</td><td>6.59 s</td><td>75% less</td></tr>
             <tr><th scope="row">Copy 100 RAWs and rate the first, one folder</th><td>80.8 s</td><td>83.3 s</td><td>level</td></tr>
             <tr><th scope="row">Copy 100 RAWs without rating, one folder</th><td>82.4 s</td><td>84.8 s</td><td>level</td></tr>
@@ -291,7 +291,7 @@
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to two folders</th></tr>
             <tr><th scope="row">First rating, two folders</th><td>7.76 s</td><td>1.32 s</td><td>82% less</td></tr>
-            <tr><th scope="row">First photo on screen, two folders</th><td>7.78 s</td><td>1.34 s</td><td>82% less</td></tr>
+            <tr><th scope="row">First photo drawn at Fit, two folders</th><td>7.78 s</td><td>1.34 s</td><td>82% less</td></tr>
             <tr><th scope="row">Second photo in Grid, two folders</th><td>30.7 s</td><td>6.70 s</td><td>78% less</td></tr>
             <tr><th scope="row">Copy 100 RAWs and rate the first, two folders</th><td>85.1 s</td><td>87.8 s</td><td>level</td></tr>
             <tr><th scope="row">Copy 100 RAWs without rating, two folders</th><td>84.5 s</td><td>87.3 s</td><td>level</td></tr>
@@ -316,14 +316,14 @@
         </details>
         <details>
           <summary>Peak memory for each job</summary>
-          <p>The most memory the app used in any of the three runs, including setup.</p>
+          <p>The app’s highest physical footprint over three runs, including setup.</p>
         <!-- times: peakMB -->
         <table>
           <thead><tr><td></td><th scope="col">0.13.0</th><th scope="col">0.14.0</th><th scope="col">Change</th></tr></thead>
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to one folder</th></tr>
             <tr><th scope="row">First rating, one folder</th><td>776 MB</td><td>802 MB</td><td>level</td></tr>
-            <tr><th scope="row">First photo on screen, one folder</th><td>811 MB</td><td>802 MB</td><td>level</td></tr>
+            <tr><th scope="row">First photo drawn at Fit, one folder</th><td>811 MB</td><td>802 MB</td><td>level</td></tr>
             <tr><th scope="row">Second photo in Grid, one folder</th><td>2,206 MB</td><td>1,845 MB</td><td>16% less</td></tr>
             <tr><th scope="row">Copy 100 RAWs and rate the first, one folder</th><td>2,536 MB</td><td>2,647 MB</td><td>level</td></tr>
             <tr><th scope="row">Copy 100 RAWs without rating, one folder</th><td>2,562 MB</td><td>2,696 MB</td><td>6% more</td></tr>
@@ -331,7 +331,7 @@
           <tbody>
             <tr><th scope="rowgroup" colspan="4">Copy to two folders</th></tr>
             <tr><th scope="row">First rating, two folders</th><td>807 MB</td><td>814 MB</td><td>level</td></tr>
-            <tr><th scope="row">First photo on screen, two folders</th><td>835 MB</td><td>814 MB</td><td>level</td></tr>
+            <tr><th scope="row">First photo drawn at Fit, two folders</th><td>835 MB</td><td>814 MB</td><td>level</td></tr>
             <tr><th scope="row">Second photo in Grid, two folders</th><td>2,274 MB</td><td>1,858 MB</td><td>18% less</td></tr>
             <tr><th scope="row">Copy 100 RAWs and rate the first, two folders</th><td>2,560 MB</td><td>2,661 MB</td><td>level</td></tr>
             <tr><th scope="row">Copy 100 RAWs without rating, two folders</th><td>2,553 MB</td><td>2,595 MB</td><td>level</td></tr>

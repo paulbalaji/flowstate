@@ -9,7 +9,7 @@
     "noise-0.7.0": "An earlier run of 0.7.0 against 0.8.0 with the limits for 8 GB, 20 steps of Colour. Leica Q3 128 ms and 394 ms, R6 Mark III 82 ms and 283 ms. First step 124 ms and 384 ms, 80 ms and 270 ms"
   },
   "boasts": {
-    "noise-q3-8": "Colour Noise after the first step on a Leica Q3 RAW, with the limits for 8 GB",
+    "noise-q3-8": "Dragging Colour under Noise Reduction after the first step on a Leica Q3 RAW, with the limits for 8 GB",
     "tiff.left": "Memory still in use after 20 TIFFs",
     "tiff8.memory": "Peak memory for 20 TIFFs, with the limits for 8 GB",
     "jpeg.size": "Size of 20 JPEGs at 80% instead of 92%"
@@ -59,7 +59,7 @@
   },
   "table": [
     {
-      "name": "Colour Noise, each step",
+      "name": "Colour under Noise Reduction, each step",
       "rows": [
         {"id": "noise-q3-8", "name": "Leica Q3, limits for 8 GB", "ms": [396.604, 15.35], "includes": ""},
         {"id": "noise-r6-8", "name": "Canon EOS R6 Mark III, limits for 8 GB", "ms": [251.506, 11.679], "includes": ""},

@@ -124,6 +124,7 @@
   },
   "settings": [
     "5%",
+    "16 times",
     "100%",
     "200%"
   ],
@@ -185,7 +186,7 @@
       ],
       "unit": "ms",
       "step": 10,
-      "how": "Slowest 5% left out. 19 RAWs export in the background."
+      "how": "19 RAWs export in the background."
     },
     "shoot": {
       "rows": [
@@ -285,7 +286,7 @@
     "memory": {
       "unit": "MB",
       "step": 2000,
-      "how": "Highest memory use across the runs, including setup."
+      "how": "Peak physical footprint of the app across the runs, including setup."
     }
   },
   "table": [
@@ -908,7 +909,7 @@
             16.202
           ],
           "statistic": "p95",
-          "includes": "From moving the slider to a finished picture."
+          "includes": "We timed each step from moving the slider to the finished draw. Across all runs, 95% of the steps took this long or less."
         },
         {
           "id": "colourDrag48",
@@ -918,7 +919,7 @@
             38.39
           ],
           "statistic": "p95",
-          "includes": "From moving the slider to a finished picture."
+          "includes": "We timed each step from moving the slider to the finished draw. Across all runs, 95% of the steps took this long or less."
         },
         {
           "id": "stop48",
@@ -1002,7 +1003,7 @@
             15.866
           ],
           "statistic": "p95",
-          "includes": "From moving the slider to a finished picture."
+          "includes": "We timed each step from moving the slider to the finished draw. Across all runs, 95% of the steps took this long or less."
         },
         {
           "id": "colourDrag8",
@@ -1012,7 +1013,7 @@
             37.277
           ],
           "statistic": "p95",
-          "includes": "From moving the slider to a finished picture."
+          "includes": "We timed each step from moving the slider to the finished draw. Across all runs, 95% of the steps took this long or less."
         },
         {
           "id": "stop8",

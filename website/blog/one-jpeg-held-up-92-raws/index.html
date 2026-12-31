@@ -141,7 +141,7 @@
 </span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l" style="--in:4"><span class="in">    </span><span class="k">return</span>
 </span><span class="l">}</span></code></pre>
-<figcaption>Copy needs at least three files and 24&nbsp;GB of memory. The first copy must be on an internal drive. Every subsequent file must be a RAW of at most 128&nbsp;MiB on that same device. The first file skips the type and size checks.</figcaption>
+<figcaption>This build of Copy only opens files in parallel if you have at least three files and 24&nbsp;GiB of memory. The first copy must be on an internal drive. Every subsequent file must be a RAW of at most 128&nbsp;MiB on that same device. The first file skips the type and size checks.</figcaption>
 </figure>
 <p>Why not just drop the RAW check? Copy reserved 32 bytes per pixel for 64 million pixels, plus the file size. That allows 2.048&nbsp;GB for pixels. A 200 megapixel JPEG panorama, for example, would need a reservation of 6.4&nbsp;GB for those alone.</p>
 <p>We’d been timing this on a set made up entirely of RAWs. When we spotted the problem in <code>allSatisfy</code>, we added the fourth RAW’s matching JPEG straight after it.</p>
