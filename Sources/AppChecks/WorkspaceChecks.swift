@@ -1585,6 +1585,13 @@ private enum Interruption { case cancel, abandon, move }
     guard lib.sheet == .export, lib.photos.count == 2 else { throw Failure("Missed Export during Copy") }
     try waitFor("Copy did not finish in Export") { lib.job == nil }
     guard lib.photos.count == 3, lib.selection.map(\.url) == [file] else { throw Failure("Copy replaced the photo in Export: \(stage.state)") }
+    // Export holds the background audit. A fresh listing can use Copy's own check.
+    let listing = ImportSelection()
+    listing.scan([incoming], folderCount: 1, in: lib)
+    try waitFor("No listing after Copy") { !listing.scanning }
+    guard listing.known.values.first?.url == lib.photos.last?.url, listing.selectedFiles.isEmpty else {
+        throw Failure("Import ticked the photo Copy just checked")
+    }
     try stage.key(36, "\r")
     try waitFor("Return did not export") { lib.sheet == nil && lib.job == nil }
     guard try FileManager.default.contentsOfDirectory(atPath: delivery.path) == [file.lastPathComponent] else {
