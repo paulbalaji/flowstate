@@ -1,0 +1,70 @@
+import Foundation
+import GrainZig
+@testable import Grain
+import os
+
+extension Checks {
+    // Lifetime peak cannot be reset. Give each route a fresh process and
+    // the admitted photo, so creating and importing the fixture don't count.
+    static func exportMemoryChecks() async throws {
+        guard sg_metal_warm() else { print("SKIP Export memory without Metal"); return }
+        for ext in ["ORF", "RW2", "unknown"] {
+            let unmeasured = Photo(url: URL(filePath: "/example." + ext), digest: "", width: 6000, height: 4000,
+                                   camera: "", lens: "", capture: "", settings: "", correctable: false)
+            try expect(Delivery.Kind.jpeg.reservation(for: unmeasured) >= 64 * 6000 * 4000,
+                       "unmeasured \(ext) keeps the full export allowance")
+        }
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let raw = folder.appending(path: "sample.dng"), picture = folder.appending(path: "finished.jpg")
+        try syntheticDNG(model: "Test", at: raw, width: 3072, height: 2048)
+        try fixture(at: picture, stripes: true, width: 3072, height: 2048)
+        let engine = Imaging(previews: folder)
+        for url in [raw, picture] {
+            let photo = try await engine.ingest(url)
+            let record = folder.appending(path: "photo.json")
+            try JSONEncoder().encode(photo).write(to: record)
+            for format in [ExportFormat.jpeg, .tiff, .raw] where photo.isRaw || format != .raw {
+                let child = Process()
+                child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+                child.arguments = ["--export-memory", record.path, format.rawValue]
+                try child.run()
+                child.waitUntilExit()
+                try expect(child.terminationStatus == 0, "\(photo.format) to \(format.rawValue) fits its reservation")
+            }
+        }
+    }
+
+    static func exportMemory() async throws {
+        let record = URL(fileURLWithPath: CommandLine.arguments[2])
+        guard let format = ExportFormat(rawValue: CommandLine.arguments[3]), sg_metal_warm() else { throw Failure("Export setup") }
+        let folder = record.deletingLastPathComponent()
+        var photo = try JSONDecoder().decode(Photo.self, from: Data(contentsOf: record))
+        photo.edits.exposure = 0.35
+        if format == .tiff { photo.edits.masks = try paintedMask(photo, follow: true) }
+        var options = ExportOptions()
+        options.prefix = photo.format
+        options.format = format
+        let engine = Imaging(previews: folder)
+        let batch = try await engine.prepareExport([photo], project: [photo], folder: folder, options: options)
+        let charge = OSAllocatedUnfairLock(initialState: UInt64(0))
+        PhotoBudget.transferred = { _ in charge.withLock { $0 = max($0, PhotoBudget.counts.reserved) } }
+        defer { PhotoBudget.transferred = nil }
+        let idle = try footprint().ri_phys_footprint
+        let reports = try await engine.export(batch)
+        let peak = try footprint().ri_lifetime_max_phys_footprint
+        let bytes = charge.withLock { $0 }
+        try expect(reports.flatMap(\.written).count == 1 && PhotoBudget.counts.reserved == 0 && peak <= idle + bytes,
+                   "Export used \(peak - idle) bytes above idle, reserved \(bytes)")
+    }
+
+    private static func footprint() throws -> rusage_info_v4 {
+        var info = rusage_info_v4()
+        let status = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0) }
+        }
+        guard status == 0 else { throw Failure("Cannot measure memory use") }
+        return info
+    }
+}

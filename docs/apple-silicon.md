@@ -409,7 +409,9 @@ On release, an unmasked render with the same edits already has the final pixels 
 Develop starts immediately. Grid and Try take the next places, then Add and export, then background previews.
 The process budget is 2.5 GB below 16 GiB of RAM, 5 GB from 16 GiB, 8 GB from 24 GiB and 12 GB from 36 GiB.
 Memory pressure, serious heat or Low Power Mode restrict queued work to one photo at a time.
-Export allows up to three originals at 64 bytes per pixel before resizing. Replacements stay serial. The worker gives back its memory allowance once it has flushed and verified the temporary file, before moving the previous file to the Trash.
+Export sizes its pool for up to three consecutive deliveries that fit before resizing. Each output still takes its own place in the shared queue.
+RAW exports in Metal bands need less space than finished pictures with a whole RGB work plane. Allow extra space for mask planes. Count a shared RAW between virtual copies until the last copy lets go.
+The export checks measure peak physical footprint above idle in a fresh process for each output. Replacements stay serial. The worker gives back its memory allowance once it has flushed and verified the temporary file, before moving the previous file to the Trash.
 When the destination can hold the original RGB picture, use the same ProPhoto16 pages for both. The last stage writes only after all source reads, including alpha and any Metal retry. Check full size, rotation and transparency against separate buffers.
 Release RGB scratch before converting the finished picture. TIFF and Find Original share the conversion.
 Each queue groups URLs by their first three path components and runs up to ten reads, one per URL. A rename or a symbolic link can put the same volume in more than one queue. Requests for the same stamp or bytes can share a reply.
