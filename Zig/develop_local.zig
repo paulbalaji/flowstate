@@ -96,7 +96,7 @@ pub fn shadowReach(m: Meter) f32 {
     if (m.dark <= 0 or m.bright <= m.dark) return 0;
     const span = @log2(m.bright / @max(m.dark, 1.0 / 65535.0));
     const below = span * (tone.middle + 2 - m.pivot_ev) / 4;
-    const full = (1 - shadow_offset) / shadow_slope;
+    const full: f64 = (1 - shadow_offset) / shadow_slope;
     if (below <= full / 2) return 0;
     // Invert move's gain at black in square-root light.
     const gain = @exp2((below - full / 2) / 2);
