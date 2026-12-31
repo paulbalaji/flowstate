@@ -713,6 +713,10 @@ package actor EngineQueue {
         }
     }
 
+    nonisolated func recordFailure(_ reason: String?, for photo: Photo) {
+        cache.withLock { $0.failures[photo.digest] = reason }
+    }
+
     nonisolated func failure(_ digest: String) -> String? { cache.withLock { $0.failures[digest] } }
     nonisolated func unsupported(_ digest: String) -> Bool { cache.withLock { $0.unsupported.contains(digest) } }
 

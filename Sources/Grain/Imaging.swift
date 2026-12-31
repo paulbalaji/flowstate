@@ -598,6 +598,26 @@ package actor Imaging {
         _ = try saveThumbnail(image, for: photo)
     }
 
+    // A camera thumbnail proves nothing about the compressed pixels.
+    // Check even when another copy has already saved a preview.
+    package func checkCopiedRAW(_ photo: Photo) async throws {
+        let bytes = try await Self.verifiedOriginal(photo)
+        let frame: EngineFrame
+        do {
+            frame = try EngineFrame.forImport(bytes)
+            engine.recordFailure(nil, for: photo)
+        } catch is CancellationError { throw CancellationError() }
+        catch {
+            engine.recordFailure(error.localizedDescription, for: photo)
+            throw error
+        }
+        let loupe = try frame.forLoupe(photo.edits)
+        try Task.checkCancellation()
+        if let url = try file(Self.engineKey(photo)) {
+            try savePreview(develop(loupe, edits: photo.edits, edge: 2048), for: photo, to: url)
+        }
+    }
+
     // Add can publish the project and its thumbnails before making the
     // same profile previews as Copy. Never write edits under a neutral key.
     package func saveLoupe(_ photo: Photo) async throws {

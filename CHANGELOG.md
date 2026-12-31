@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Copy** shows camera previews sooner so you can rate more photos while it works. If a RAW has a good preview but damaged pixels, the report names the file and keeps your rating.
+
 ## [0.14.0] - 2026-12-31
 
 [See what changed in 0.14.0](https://flowstate.rocks/blog/0-14-0/)
