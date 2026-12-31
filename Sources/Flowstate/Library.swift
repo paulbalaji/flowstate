@@ -3096,14 +3096,15 @@ final class Library {
     }
 
     private func startExport(_ batch: DeliveryBatch) {
-        let dismiss = sheet == .export
+        // Close the old report now so Try Again can immediately reopen Export.
+        if viewedExport != nil { sheet = nil }
+        let dismissDraft = sheet == .export
         // Export can have asked about existing files in the meantime.
         let batch = batch.updating { latest($0) }
         run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: batch.count)) { [self] in
-            // Start delivery in the same turn that restores the workspace.
-            // Otherwise its previews get the screen queue before the job starts.
-            if dismiss, sheet == .export {
-                if viewedExport == nil { exportDraft = nil }
+            // Start delivery before the restored workspace can queue previews.
+            if dismissDraft, sheet == .export {
+                exportDraft = nil
                 sheet = nil
             }
             try await deliver(batch)
