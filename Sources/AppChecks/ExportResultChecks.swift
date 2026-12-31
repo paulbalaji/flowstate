@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import SwiftUI
 @testable import Flowstate
 @testable import Grain
 
@@ -193,6 +194,32 @@ enum ExportResultRun: String { case formats, conflicts }
     if try files(stopped).keys.sorted() != ["pair.jpg"] || outcome.description != "JPEG exported, RAW cancelled" {
         problems.append("Stop after \(try files(stopped).keys.sorted()): the mark says \(outcome.description)")
     }
+
+    // The JPEG is back on disk but no longer belongs to this project.
+    let retry = try folder("Removed JPEG"), fresh = try folder("RAW alone")
+    let away = base.appending(path: "away.jpg")
+    try manager.moveItem(at: jpeg.url, to: away)
+    _ = try export([items[1].1], .jpeg, to: retry)
+    try waitFor("No failed JPEG") { stage.spoken.contains("Show in Library") }
+    try stage.click("Show in Library")
+    try manager.moveItem(at: away, to: jpeg.url)
+    guard lib.active?.id == jpeg.id else { throw Failure("Expected the failed JPEG") }
+    let actions = try SpokenView(VStack { ProjectActions(projects: Projects(library: lib), library: lib) },
+                                 size: CGSize(width: 400, height: 700))
+    defer { actions.close() }
+    try actions.press("Remove Photo from Project…")
+    try waitFor("Remove did not ask") { stage.spoken.contains("Remove") }
+    try stage.click("Remove")
+    try waitFor("No report after removal") { stage.spoken.contains("Export incomplete") }
+    try stage.click("Export incomplete")
+    try waitFor("No retry for the remaining RAW") { stage.spoken.contains("Try Again") }
+    try stage.click("Try Again")
+    try waitFor("Retry did not finish") { lib.job == nil }
+    guard lib.error == nil, lib.exportSummary == nil else { throw Failure(lib.error ?? "Retry failed") }
+    _ = try export([([raw], "pair")], .jpeg, to: fresh)
+    guard try Data(contentsOf: retry.appending(path: "pair.jpg")) == Data(contentsOf: fresh.appending(path: "pair.jpg")) else {
+        throw Failure("Try Again used the removed JPEG instead of the remaining RAW")
+    }
     return try result()
 }
 
@@ -250,5 +277,17 @@ enum ExportResultRun: String { case formats, conflicts }
         return !frame.isEmpty && stage.window.frame.contains(frame) && (lib.gridPosition ?? 0) > 0.9
     }
     if !faults.isEmpty { throw Failure(faults.joined(separator: " | ")) }
+    let missing = photos[65], moved = base.appending(path: "Found.jpg")
+    try bytes.write(to: moved)
+    lib.applyRelinks([missing.url: try project.relinkForCheck(missing, to: moved)])
+    try stage.click("Export incomplete")
+    try waitFor("No retry for the reconnected photo") { stage.spoken.contains("Try Again") }
+    guard let summary = lib.exportSummary, summary.groups.first?.items.first?.source.url == moved,
+          summary.outcomes[PathKey(moved.path)] != nil else { throw Failure("The report lost the reconnected photo") }
+    try stage.click("Try Again")
+    try waitFor("Retry did not finish") { lib.job == nil }
+    guard lib.exportSummary == nil, FileManager.default.fileExists(atPath: out.appending(path: missing.name).path) else {
+        throw Failure("Try Again lost the recovered original or its export name")
+    }
     return true
 }

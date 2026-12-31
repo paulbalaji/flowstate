@@ -812,12 +812,12 @@ final class Library {
     /// The photos a dialogue was opened with. Subject can finish behind it, so their edits can be old.
     private var whenOpened = (photos: [Photo](), source: Photo?.none)
     /// What a dialogue acts on: those photos as they are now.
-    var sheetSelection: [Photo] { whenOpened.photos.map { latest($0) } }
-    var sheetSource: Photo? { whenOpened.source.map { latest($0) } }
+    var sheetSelection: [Photo] { whenOpened.photos.compactMap { latest($0) } }
+    var sheetSource: Photo? { whenOpened.source.flatMap { latest($0) } }
     /// Sync leaves these white balances alone, as the dialogue said when it opened.
     var sheetPendingBalance: Set<Photo.ID> { Set(whenOpened.photos.filter(\.pendingBalance).map(\.id)) }
 
-    private func latest(_ photo: Photo) -> Photo { model.find(photo.id).map { photos[$0] } ?? photo }
+    private func latest(_ photo: Photo) -> Photo? { model.find(photo.id).map { photos[$0] } }
     private var sheetRevision: Int?
 
     func confirmProjectChange() -> Bool {
@@ -2505,6 +2505,7 @@ final class Library {
             Dictionary(uniqueKeysWithValues: family.map { ($0.virtualCopy, $0) })
         }
         var moved = [Int]()
+        var relinked = [Photo.ID: Photo]()
         for i in photos.indices {
             let old = photos[i]
             guard var updated = replacements[old.url]?[old.virtualCopy] else { continue }
@@ -2518,9 +2519,18 @@ final class Library {
             if previousDevelopID == old.id { previousDevelopID = updated.id }
             if current == old.id { current = updated.id }
             if draft?.id == old.id { draft = nil }
+            if let mark = exporting.removeValue(forKey: old.id) { exporting[updated.id] = mark }
+            relinked[old.id] = updated
             moved.append(i)
             photos[i] = updated
         }
+        func snapshot(_ photo: Photo) -> Photo { relinked[photo.id]?.restoringChanges(from: photo) ?? photo }
+        whenOpened.photos = whenOpened.photos.map(snapshot)
+        whenOpened.source = whenOpened.source.map(snapshot)
+        removedFromExport = removedFromExport.map { relinked[$0]?.id ?? $0 }
+        replacement?.relink(relinked)
+        viewedExport?.relink(relinked)
+        for i in unreadExports.indices { unreadExports[i].relink(relinked) }
         index(moved: true, changed: moved)
         let remaining = originalIssues.filter { families[$0.key] == nil }
         if remaining.isEmpty && scope == .unavailable { scope = .all }
@@ -3038,14 +3048,26 @@ final class Library {
 
     struct ExportSummary {
         let title: String
-        let batch: DeliveryBatch
+        var batch: DeliveryBatch
         var folder: URL { batch.folder }
         let counts: String
         var skippedRaw = Set<Photo.ID>()
-        let groups: [(reason: String, items: [DeliveryReport.Missing])]
+        var groups: [(reason: String, items: [DeliveryReport.Missing])]
         let details: [String]
-        let retry: DeliveryBatch?
-        let outcomes: [Photo.ID: ExportOutcome]
+        var retry: DeliveryBatch?
+        var outcomes: [Photo.ID: ExportOutcome]
+
+        mutating func relink(_ moved: [Photo.ID: Photo]) {
+            batch.relink(moved)
+            retry?.relink(moved)
+            for i in groups.indices {
+                for j in groups[i].items.indices { groups[i].items[j].relink(moved) }
+            }
+            for (old, photo) in moved {
+                if skippedRaw.remove(old) != nil { skippedRaw.insert(photo.id) }
+                if let outcome = outcomes.removeValue(forKey: old) { outcomes[photo.id] = outcome }
+            }
+        }
     }
     var exportDraft: ExportDraft?
     var exportAsked = false
@@ -3121,15 +3143,28 @@ final class Library {
         startExport(batch)
     }
 
+    private func remaining(_ item: DeliveryReport.Missing) -> Photo.ID? {
+        latest(item.source)?.id ?? item.partner.flatMap { latest($0)?.id }
+    }
+
+    func remainingSkippedRaw(in summary: ExportSummary) -> Set<Photo.ID> {
+        summary.skippedRaw.filter { model.find($0) != nil }
+    }
+
+    func canRetry(_ summary: ExportSummary) -> Bool {
+        summary.retry != nil && summary.groups.contains { $0.items.contains { remaining($0) != nil } }
+    }
+
     func retryExport() {
-        guard job == nil, let summary = exportSummary, let retry = summary.retry else { return }
+        guard job == nil, let summary = exportSummary, let retry = summary.retry, canRetry(summary) else { return }
         // Refresh both siblings before deciding whether to warn.
         export(retry.updating { latest($0) })
     }
 
     func showMissingExports() {
         guard let summary = exportSummary else { return }
-        let ids = Set(summary.groups.flatMap { $0.items.map { $0.source.id } }).union(summary.skippedRaw)
+        let ids = Set(summary.groups.flatMap { $0.items.compactMap { remaining($0) } })
+            .union(remainingSkippedRaw(in: summary))
         if viewedExport != nil { unreadExports.append(summary) }
         sheet = nil
         if reveal(ids).count != ids.count { recall(SavedFilter(name: "")) }
@@ -3152,6 +3187,7 @@ final class Library {
         sheet = nil
         // Export can have asked about existing files in the meantime.
         let batch = batch.updating { latest($0) }
+        guard batch.count > 0 else { return }
         run(wait: Self.exportWait, work: UnfinishedWork(left: batch.count, total: PhotoCount(batch.pictures))) { [self] in
             try await deliver(batch)
         }
