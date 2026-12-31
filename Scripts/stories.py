@@ -193,7 +193,8 @@ def lines(tag, body):
             pen = "L" if point else "M"
         drawn.append(f'<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="{colour}" d="{path}"/></svg>')
         drawn += [f'<circle class="{colour}" cx="{point[0]:.3f}%" cy="{point[1]:.3f}%" r="3.5"/>' for point in points if point and len(rows) <= 25]
-    left = f"{max(len(with_unit(short(tick), unit) if tick == ticks[-1] else short(tick)) for tick in ticks) * .5 + .75:g}rem"
+    # A capital, as in MB, is wider than a digit.
+    left = f"{max(sum(.7 if letter.isupper() else .5 for letter in (with_unit(short(tick), unit) if tick == ticks[-1] else short(tick))) for tick in ticks) + .75:g}rem"
     # The name of the last place stands half beside the chart.
     right = f"{max(.3 * len(names[-1][1]), .5):g}rem"
     key = "".join(f'<span class="{colour}">{escape(name)}</span>' for colour, name in zip(colours, head)) if len(head) > 1 else ""

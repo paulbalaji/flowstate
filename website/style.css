@@ -477,6 +477,7 @@ pre { margin: var(--step) 0 0; font: .8125rem/1.7 ui-monospace, Menlo, monospace
 .release details { margin-top: var(--step) }
 main { flex: 1; padding-bottom: var(--gap) }
 footer a:not(:last-child) { margin-right: 1rem }
+footer p { text-wrap: balance }
 footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .875rem }
 
 /* The next version wipes across while the handles move to its values. */
@@ -713,8 +714,6 @@ footer { flex-wrap: wrap; padding-block: var(--step) var(--block); font-size: .8
 .compare .both input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none }
 .compare .both::before { content: ""; position: absolute; z-index: 2; inset-block: 0; left: var(--cut); width: 2px; translate: -50%; background: #fff; box-shadow: 0 0 0 1px #0008 }
 .compare .both::after { content: "‹ ›"; position: absolute; z-index: 2; top: 50%; left: var(--cut); translate: -50% -50%; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: #fff; color: #000; font-size: 1.375rem; line-height: 2.5rem; text-align: center; word-spacing: -.125em; box-shadow: 0 0 0 1px #0008 }
-/* Where the middle of the picture is what matters, data-handle="low" puts the handle at its lower edge. */
-.compare[data-handle=low] .both::after { top: auto; bottom: .5rem; translate: -50% }
 .compare .both:has(:focus-visible) { outline: 2px solid var(--bright); outline-offset: 3px }
 
 /* Charts. Scripts/stories.py draws them from the table, which stays for screen readers. */
