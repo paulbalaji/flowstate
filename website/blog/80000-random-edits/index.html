@@ -108,6 +108,7 @@
 <figure class="code" data-language="c">
 <pre><code><span class="l"><span class="k">if</span> (<wbr>sg_catalogue_open(<wbr>argv[<span class="n"><wbr>1</span>],<span class="k"><wbr>false</span>,<span class="k"><wbr>true</span>,<span class="n"><wbr>4</span>,<wbr>&amp;c)) <span class="k">return</span> <span class="n">3</span>;
 </span><span class="l"><span class="k">if</span> (<wbr>sg_catalogue_begin_relink(<wbr>c) <b>||</b> sg_catalogue_relink_photo(<wbr>c,<wbr>argv[<span class="n"><wbr>2</span>],<wbr>argv[<span class="n"><wbr>3</span>],<wbr>argv[<span class="n"><wbr>3</span>],<span class="s">""</span>)) <span class="k">return</span> <span class="n">4</span>;
+</span><span class="l">…
 </span><span class="l"><mark><span class="k">if</span> <b>(!db</b> <b>||</b> sqlite3_get_autocommit(<wbr>db) <b>||</b> sqlite3_db_cacheflush(<wbr>db)) <span class="k">return</span> <span class="n">6</span>;</mark>
 </span><span class="l"><span class="t">char</span> journal[<span class="n">4096</span>];
 </span><span class="l"><span class="k">struct</span> stat info;
@@ -188,7 +189,7 @@
     show(3)
   }
   </script>
-  <figcaption>Choose where the writer dies. Recorded from our own small probe, not from the app: one row moves from <code>20.jpg</code> to <code>20.jpg.moving</code>. The red line is a file that is wrong on disk.</figcaption>
+  <figcaption>Choose where the writer dies. Recorded from our own small probe, not from the app: one row moves from <code>20.jpg</code> to <code>20.jpg.moving</code>. The red text is a file that is wrong on disk.</figcaption>
 </figure>
 <p>What would we have missed? Killing a process leaves the Mac running. We didn’t pull a drive or cut the power. And the only thing we changed in that transaction was a path.</p>
 <p>That’s also the one thing the comparison straight after reopening didn’t check. It compared edits, ratings, flags, collections and snapshots. A path that had stuck would have failed the next check of the files, when each path had to lead to an original with the right hash. None did.</p>
@@ -246,7 +247,7 @@
 <p>A review of the Lightroom Classic catalogue import, which wasn’t released yet, found that we accepted a write-ahead log with a wrong checksum. The newest rating in that catalogue lived only in the log. We read the catalogue without it and imported the older rating, with no warning. The <a href="https://github.com/paulbalaji/flowstate/commit/834d5e7e8a31ce0d4586ec50285406c412c742a8">fix</a>, committed two hours after the last seed, checks the log’s checksums and refuses a catalogue whose log is damaged.</p>
 <p>How often would you have to run our generator to hit that? It starts from a project it wrote itself. No sequence of those actions will give it another program’s catalogue with a damaged log. The check we added flips one bit in a log and expects the import to fail.</p>
 <aside>
-<p><strong>Since then, 27 December, 0.4.0 and 0.5.0.</strong> The generator went into 0.4.0, where the workspace checks play two fixed seeds, 449 and 6. The kill stayed in the campaign. Lightroom catalogue import arrived in 0.5.0 with the checksum check in it. A later review ran its own generator against a newer build, 50 seeds of 200 actions, and all 10,000 steps matched.</p>
+<p><strong>Since then, later that day, 0.4.0 and 0.5.0.</strong> The generator went into 0.4.0, where the workspace checks play two fixed seeds, 449 and 6. The kill stayed in the campaign. Lightroom catalogue import arrived in 0.5.0 with the checksum check in it. A later review ran its own generator against a newer build, 50 seeds of 200 actions, and all 10,000 steps matched.</p>
 </aside>
       <!-- /story -->
       </article>
