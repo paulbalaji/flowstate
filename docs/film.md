@@ -9,3 +9,9 @@ A black and white film has a Print followed by its development curves in order o
 ## Saved edits
 
 A film profile saves its stable key, data version, Strength, Push and Film Grain together. The version covers the calculation as well as the data. A film can be suspended by V and restored with the same settings. A saved film replaces the current profile. A preset that asks only for colour or black and white keeps a compatible film. Grain in a preset changes the separate Grain panel.
+
+## RAW colour
+
+The print replaces the camera tone curve. The processor and Metal read the same page-aligned table. They estimate missing channels before the camera matrix and recover the exposure gain from the response, including any shadow lift. A camera with its own embedded starting profile cannot use this path.
+
+B&W Mix changes the light at the table points before the negative, preserving the paper tint. Strength blends the print with a plain response in signed 1/2.2 powers. At zero the app can skip the table and use its regular Colour or Monochrome profile.

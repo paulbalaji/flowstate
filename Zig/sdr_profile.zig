@@ -258,6 +258,7 @@ pub const Render = struct {
     nikon_blue: struct { green: f64 = 0, blue: f64 = 0, start: f64 = 0 } = .{},
     estimated_cr3: bool = false,
     response: *const profile.Response,
+    film: @import("film_profile.zig").Profile = .{},
 
     treatment: Treatment = .srgb,
     look: ?enhanced.Look = null,
@@ -313,8 +314,32 @@ pub const Render = struct {
         return self.lightAt(i, self.localGain(i));
     }
 
+    fn filmLight(self: *const Render, sample: RGB) RGB {
+        var src = sample;
+        // A full channel only says "at least this much". Daylight and lamps
+        // lie on a line where green is the middle of red and blue, so a full
+        // channel is taken from the other two. With two full channels the
+        // hue is a guess as well and all three go white together, over a
+        // wide step, because a film turns a narrow one into a hard edge.
+        const smooth = @import("colour.zig").smooth;
+        const white = self.transform.neutral;
+        var even: RGB = undefined;
+        for (&even, src, white) |*v, c, w| v.* = @max(c / w, 1e-6);
+        const r, const g, const b = even;
+        const peak = @max(r, g, b);
+        const line = RGB{ @min(peak, g * g / b), @sqrt(r * b), @min(peak, g * g / r) };
+        const second = @max(@min(src[0], src[1]), @min(@max(src[0], src[1]), src[2]));
+        const unknown = smooth((second - 0.5) / 0.49) * smooth((@max(src[0], src[1], src[2]) - 0.8) / 0.19);
+        for (&src, white, line) |*v, w, l| {
+            const full = smooth((v.* - 0.7) / 0.29);
+            v.* += (1 - unknown) * full * @max(0, l * w - v.*) + unknown * @max(0, peak * w - v.*);
+        }
+        return src;
+    }
+
     fn lightAt(self: *const Render, i: usize, gain: f64) !RGB {
         var src = self.cameraSample(i);
+        if (self.film.table != null) src = self.filmLight(src);
         if (self.pooled_black > 0) src = recoverShadows(self.camera, self.width, i, src, self.pooled_black / self.ramp);
         if (self.canon_bias > 0) src = canon_shadow.adjust(src, self.transform.neutral, self.canon_bias);
         var linear = switch (self.sensor) {
@@ -445,6 +470,13 @@ pub const Render = struct {
             }
             for (&linear) |*c| c.* = std.math.clamp(c.*, 0, 1);
         }
+        if (self.film.table != null) {
+            // Undo the shoulder in the exposure table, retaining its shadow lift.
+            const x = std.math.clamp(@max(linear[0], linear[1], linear[2]), 1.0 / 4096.0, 0.25);
+            const y = profile.lookup(self.response, x);
+            const exposed = @as(@Vector(3, f64), light) * @as(@Vector(3, f64), @splat(y * (1 - x) / (x * (1 - y))));
+            return @as(@Vector(3, f64), @floatCast(@as(@Vector(3, f32), self.film.apply(narrow(exposed)))));
+        }
         if (self.look) |look| {
             if (self.canon_mono_pass) return canon_mono.project(look, self.response, linear);
             return profile.applyLook(look, self.response, linear);
@@ -482,6 +514,7 @@ pub const Render = struct {
     // measured correction instead. Exposure is already in the scene gain.
     pub fn extended(self: *const Render, i: usize, value: RGB) !Linear {
         if (self.sensor == .matrix_only) {
+            if (self.film.table != null) return narrow(value);
             // Develop starts from the same colour as the unedited view.
             // Reinstating one scene channel at the white endpoint can
             // turn a white highlight blue in the mixer. Carry only the

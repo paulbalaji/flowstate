@@ -65,7 +65,7 @@ pub const CameraBuffer = opaque {
 };
 extern fn sg_metal_camera(*Metal, bool) *CameraBuffer;
 extern fn sg_metal_prepare(usize, usize, ?*anyopaque, usize, ?[*]sdr.Linear, *[*]f32, *[*]Pixel, **Tables, ?*CameraBuffer) ?*Metal;
-extern fn sg_metal_render(*Metal, *const [19]usize, [*]const Pass, usize, [*]const u8, usize, [*]const *anyopaque, usize, *f64, ?*anyopaque) bool;
+extern fn sg_metal_render(*Metal, *const [19]usize, [*]const Pass, usize, [*]const u8, usize, [*]const *anyopaque, usize, *f64, ?*anyopaque, ?*const Film, usize) bool;
 extern fn sg_metal_lend(*Metal, *const Metal) void;
 extern fn sg_metal_release(*Metal) void;
 comptime {
@@ -110,7 +110,9 @@ const Section = struct {
     floor: f32,
 };
 
+const Film = @import("film.zig").Table;
 const Plan = struct {
+    film: ?*const Film = null,
     section: ?Section = null,
     // A native scene has one linear plane (slot 1). Slider previews
     // keep the colour result separate for the next edit.
@@ -670,7 +672,7 @@ fn bufferPasses(camera: ?*?*CameraBuffer, plan: *Plan, src: []const u8, destinat
     // A failed command may already have replaced some strips.
     const attempts: usize = if (plan.overwrites_source) 1 else 2;
     for (0..attempts) |_| {
-        if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) {
+        if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null, null, @sizeOf(Film))) {
             if (camera) |c| c.* = sg_metal_camera(metal, destination != null);
             if (destination != null or plan.overwrites_source) return @splat(0);
             return @as(*const [3]f32, @ptrCast(@alignCast(output))).*;
@@ -844,7 +846,7 @@ pub fn reduceCamera(src: *const raw.Prepared, dst: *raw.Prepared, pixels: []cons
     var seconds: f64 = 0;
     for (0..2) |_| {
         if (clips.len != 0) @memcpy(@as([*]u8, @ptrCast(data))[0..clips.len], clips);
-        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) continue;
+        if (!sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null, null, @sizeOf(Film))) continue;
         if (model != null) {
             const curve = try allocator.create(Curve);
             const bins: *const [256]CameraSpread = @ptrCast(data);
@@ -926,6 +928,8 @@ const Tables = extern struct {
     grade: grading.Table,
     density: [2049]f32,
     spans: [16384][2]Span,
+    film_strength: f32,
+    film_mono: u32,
     map: GainMap,
 };
 
@@ -981,6 +985,8 @@ pub const Preview = struct {
         if (!options.valid()) return error.InvalidSettings;
         var response: raw.ProfileTables = undefined;
         const job = try raw.profileJob(frame, options, &response, &.{}, &t.camera_matrix);
+        t.film_strength = job.film.strength;
+        t.film_mono = job.film.mono;
         t.map.rows = 0;
         if (job.start) |start| {
             const field = start.field;
@@ -1041,6 +1047,9 @@ pub const Preview = struct {
 
     fn colour(self: *Preview, plan: *Plan, options: raw.Settings, s: d.Settings, dst: u32, encode: bool) !void {
         const t = self.tables;
+        plan.film = s.film.table;
+        t.film_strength = s.film.strength;
+        t.film_mono = s.film.mono;
         var flags: u32 = if (encode) 1 else 0;
         const grey = !std.mem.allEqual(f32, &s.grey_mix, 0);
         if (encode and self.linear) flags |= 1 << 27;
@@ -1362,7 +1371,7 @@ pub const Preview = struct {
         if (self.rect != null and plan.masks.list.items.len != 0)
             plan.masks.list.items[0].origin = .{ @intCast(self.source.x), @intCast(self.source.y) };
         const bytes = plan.masks.bytes();
-        if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, seconds, target)) return error.Metal;
+        if (!sg_metal_render(self.metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, seconds, target, plan.film, @sizeOf(Film))) return error.Metal;
     }
 
     fn render(self: *Preview, options: raw.Settings, seconds: *f64, target: ?*anyopaque, reuse: ?*Region) !void {
@@ -1374,6 +1383,7 @@ pub const Preview = struct {
         const noise_changed = self.frame != null and self.frame.?.noise_curve != null and
             (s.luminance != self.edits.settings.luminance or s.chroma != self.edits.settings.chroma);
         const same = !noise_changed and self.previous != null and std.meta.eql(camera_settings, self.previous.?) and
+            std.meta.eql(s.film, self.edits.settings.film) and
             std.meta.eql(s.calibration, self.edits.settings.calibration);
         const first = if (same) self.edits.changed(s) else restart.Stage.calibration;
         errdefer {
@@ -2084,6 +2094,7 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
     const metal = sg_metal_prepare(output.len * @sizeOf(sdr.Linear), tableBytes(frame), samples.ptr, std.mem.sliceAsBytes(samples).len, output.ptr, &input, &pixels, &tables, frame.colour.buffer) orelse return error.Metal;
     defer sg_metal_release(metal);
     try Preview.camera(tables, frame, options);
+    const film = if (options.develop) |dvl| dvl.film.table else null;
     _, const dx, const dy = sensorSteps(frame);
     var plan = Plan{};
     defer plan.masks.deinit();
@@ -2100,7 +2111,7 @@ fn profileRect(frame: *const raw.Prepared, options: raw.Settings, output: []sdr.
         });
         var seconds: f64 = 0;
         for (0..2) |_| {
-            if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, &seconds, null)) break;
+            if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, bytes.ptr, bytes.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, &seconds, null, film, @sizeOf(Film))) break;
         } else return error.Metal;
     }
 }
@@ -2137,7 +2148,7 @@ pub fn deliverNative(pic: *d.Picture, rect: region.Rect, output: [*]Pixel) !void
         if (direct) plan.passes[0].origin[1] = @intCast(row);
         var seconds: f64 = 0;
         for (0..2) |_| {
-            if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) break;
+            if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null, null, @sizeOf(Film))) break;
         } else return error.Metal;
         if (!direct) @memcpy(output[row * rect.width ..][0 .. rows * rect.width], pixels[0 .. rows * rect.width]);
     }
@@ -3363,4 +3374,63 @@ test "native noise sample keeps all diagonal pairs after grading and rotation" {
         const y = (j | 1) * (h - 1) / 64 + j % 2;
         try std.testing.expectEqual(full[y * w + x], grid[j * 64 + i]);
     };
+}
+
+test "film Soft and Frost match on CPU, Metal and native export, including a return to Colour" {
+    if (!sg_metal_available()) return error.SkipZigTest;
+    const w = 37;
+    const h = 13;
+    const samples = try allocator.alloc([3]u16, w * h);
+    defer allocator.free(samples);
+    for (samples, 0..) |*rgb, i| rgb.* = .{ @truncate(i * 181), @truncate(i * 373), @truncate(i * 233) };
+    samples[1] = .{ 65535, 33012, 21005 };
+    const frame = raw.Prepared{
+        .model = .{ .a7iv = .compressed },
+        .camera_profile = @import("camera_profiles.zig").a7iv,
+        .colour = .{ .storage = samples },
+        .width = w,
+        .height = h,
+        .neutral = .{ 0.5, 1, 0.625 },
+        .baseline = 0,
+    };
+    const output = try allocator.alloc(sdr.Linear, w * h);
+    defer allocator.free(output);
+    const rgba = try allocator.alloc(Pixel, w * h);
+    defer allocator.free(rgba);
+    var expected: [w * h]sdr.Linear = undefined;
+    const profiles = @import("film_profile.zig");
+    var settings = d.Settings{};
+    const options = raw.Settings{ .develop = &settings };
+    var input: [*]f32 = undefined;
+    const averages = try allocator.alloc(sdr.Linear, w * h);
+    defer allocator.free(averages);
+    for (averages, samples) |*a, b| for (a, b) |*x, y| {
+        x.* = @floatFromInt(y);
+    };
+    var reduced = frame;
+    reduced.reduced = true;
+    reduced.colour = .{ .averages = averages };
+    const live = sg_preview_prepare(w, h, w, &.{ .frame = &reduced }, &input) orelse return unavailable();
+    defer sg_preview_release(live);
+    var original: [w * h]Pixel = undefined;
+    for ([_]?[*:0]const u8{ null, "n1", "b4", null }, 0..) |name, pass| {
+        settings.film = .{};
+        if (name) |key| try std.testing.expect(profiles.sg_film_build(key, 0.5, &@splat(15), &settings.film));
+        defer if (settings.film.table) |t| profiles.sg_film_release(t);
+        if (pass == 2) settings.film.strength = 0.5;
+        try std.testing.expectEqual(0, raw.sg_raw_profile_linear(&frame, 1, &expected, expected.len * 3, &options));
+        try profileNative(&frame, options, output);
+        for (expected, output) |a, b| {
+            for (a, b) |x, y| try std.testing.expectApproxEqAbs(x, y, 5.0 / 65535.0);
+        }
+        try std.testing.expectEqual(0, raw.sg_raw_profile(&frame, 1, rgba.ptr, w, h, &options));
+        var seconds: f64 = 0;
+        const actual = sg_preview_render(live, &options, &seconds) orelse return error.Metal;
+        for (rgba, actual[0..rgba.len]) |a, b| {
+            for (a, b) |x, y| try std.testing.expect(@max(x, y) - @min(x, y) <= 5);
+        }
+        if (pass == 0) @memcpy(&original, rgba) else if (name != null) {
+            try std.testing.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(&original), std.mem.sliceAsBytes(rgba)));
+        } else try std.testing.expectEqualSlices(Pixel, &original, rgba);
+    }
 }

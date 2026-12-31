@@ -52,6 +52,16 @@ enum { SG_GLOW_SELECT, SG_GLOW_ADD, SG_GLOW_REMOVE, SG_GLOW_RESET, SG_GLOW_TOGGL
 // Glows go by their style. Returns the style to show next.
 uint32_t sg_glow_edit(sg_glow_list *, uint32_t selected, uint32_t command, uint32_t style);
 
+// Borrow the immutable table for the duration of a render.
+typedef struct {
+    const struct sg_film_table *table;
+    uint64_t serial;
+    float strength;
+    uint32_t mono;
+} sg_film_profile;
+bool sg_film_build(const char *key, double push, const float *mix, sg_film_profile *out);
+void sg_film_release(const struct sg_film_table *table);
+
 // Use sg_develop_defaults before setting individual sliders. All amounts in
 // slider units, signed percentages except where indicated.
 typedef struct {
@@ -88,6 +98,7 @@ typedef struct {
         float hue[3], saturation[3]; // red, green, blue primaries
     } calibration;
     struct sg_masks *masks; // one handle per photo and concurrent render
+    sg_film_profile film;
 } sg_develop_settings;
 
 // Orientation is the EXIF value recorded with the mask, 1 if upright.

@@ -25,6 +25,8 @@ struct Tables {
     RGB bands[361], grey[361], grade[1025];
     float density[2049];
     Span spans[16384][2];
+    float filmStrength;
+    uint filmMono;
     GainMap map;
 };
 struct Colour {
@@ -396,7 +398,40 @@ float3 mappedColour(float3 rgb, device const Tables &t, float gain, uint index) 
 
 }
 
-float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
+// Match Render.filmLight before applying the camera matrix.
+float3 filmLight(float3 codes, float3 white) {
+    float3 src = codes / 65535.f;
+    float3 even = max(src / white, 1e-6f);
+    float peak = high(even);
+    float3 line = min(peak, float3(even.g * even.g / even.b, sqrt(even.r * even.b), even.g * even.g / even.r));
+    float second = max(min(src.r, src.g), min(max(src.r, src.g), src.b));
+    float unknown = smoothstep(.5f, .99f, second) * smoothstep(.8f, .99f, high(src));
+    float3 full = smoothstep(.7f, .99f, src);
+    return 65535.f * (src + (1 - unknown) * full * max(0.f, line * white - src) + unknown * max(0.f, peak * white - src));
+}
+
+// Walk the same four grid points as film.Table.blend.
+float3 filmPrint(float3 light, device const Tables &t, device const RGB *film) {
+    float3 u = log2(1 + 512 * clamp(light, 0.f, 8.f)) * (48.f / log2(4097.f));
+    uint3 cell = min(uint3(u), 47u);
+    float3 f = u - float3(cell);
+    uint index = cell.x * 2401 + cell.y * 49 + cell.z;
+    uint3 step = uint3(2401, 49, 1);
+    if (f.x < f.y) { f.xy = f.yx; step.xy = step.yx; }
+    if (f.y < f.z) { f.yz = f.zy; step.yz = step.zy; }
+    if (f.x < f.y) { f.xy = f.yx; step.xy = step.yx; }
+    float3 v = float3(film[index]) * (1 - f.x) + float3(film[index + step.x]) * (f.x - f.y)
+             + float3(film[index + 2451 - step.z]) * (f.y - f.z) + float3(film[index + 2451]) * f.z;
+    if (t.filmStrength < 1) {
+        float3 x = t.filmMono ? float3(grey(max(light, 0.f))) : light;
+        float3 y = pow(saturate(x), 1.75f);
+        v = mix(pow(1.074f * y / (.074f + y), 1.f / 2.2f), max(v, 0.f), t.filmStrength);
+    }
+    return sign(v) * pow(abs(v), 2.2f);
+}
+
+float3 camera(float3 codes, device const Tables &t, float gain, uint index, device const RGB *film) {
+    if (t.filmStrength > 0) codes = filmLight(codes, t.neutral);
     float3 capture = transform(t.cameraMatrix, codes);
     float3 scene = capture * gain;
     if (t.map.rows) {
@@ -442,6 +477,16 @@ float3 camera(float3 codes, device const Tables &t, float gain, uint index) {
         scene += weight * (grey(scene) - scene);
     }
     scene = sceneColour(scene);
+    if (t.filmStrength > 0) {
+        float peak = max(0.f, high(scene));
+        if (t.dngShoulder > 0) {
+            float root = 1 + sqrt(t.dngShoulder * peak);
+            peak /= root * root;
+        }
+        float x = clamp(peak, 1.f / 4096, .25f);
+        float y = linear(t.sourceTone, x * 4096);
+        return filmPrint(scene * (y * (1 - x) / (x * (1 - y))), t, film);
+    }
     float3 v = saturate(scene);
     float a = low(v), b = high(v);
     float l = cameraTone(t, a * 4096, gain), h = cameraTone(t, b * 4096, gain);
@@ -573,8 +618,9 @@ struct NativeProfile {
     int first, dx, dy, start;
     uint gridWidth, gridHeight;
 };
-float3 nativeColour(float3 codes, device const Tables &t, float gain, uint index) {
-    float3 v = camera(codes, t, gain, index);
+float3 nativeColour(float3 codes, device const Tables &t, float gain, uint index, device const RGB *film) {
+    float3 v = camera(codes, t, gain, index, film);
+    if (t.filmStrength > 0) return v;
     // Integer camera codes can miss the neutral axis by a rounding unit.
     float3 white = t.neutral;
     if (high(white) == 1 && low(white) != 1) {
@@ -591,7 +637,8 @@ uint2 noiseSample(uint2 pos, uint2 last) {
     return min(last, ((pos | 1u) * last) / 64 + (pos & 1u));
 }
 
-kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
+kernel void nativeProfile(device const RGB *film [[buffer(8)]],
+                   device const packed_ushort3 *src [[buffer(0)]], device RGB *dst [[buffer(1)]],
                           device const Tables &t [[buffer(4)]], constant NativeProfile &p [[buffer(5)]],
                           device const Selection *masks [[buffer(6)]],
                           uint2 pos [[thread_position_in_grid]], uint2 size [[threads_per_grid]]) {
@@ -601,7 +648,7 @@ kernel void nativeProfile(device const packed_ushort3 *src [[buffer(0)]], device
     float3 codes = float3(src[index]);
     float gain = 1;
     if (features & 1) gain = localGain(localChanges(masks, pos + uint2(0, uint(p.start) / size.x), 1u << Exposure));
-    dst[p.start + pos.x + pos.y * size.x] = nativeColour(codes, t, gain, index);
+    dst[p.start + pos.x + pos.y * size.x] = nativeColour(codes, t, gain, index, film);
 }
 
 float localLimit(float delta, float space) {
@@ -663,7 +710,8 @@ float localContrast(float x, float ev, float s) {
     return pow(saturate(.5f + (t - .5f) * gain), ev);
 }
 
-kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
+kernel void colour(device const RGB *film [[buffer(8)]],
+                   device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]],
                    texture2d<float, access::write> target [[texture(0), function_constant(canvas)]],
                    device const Tables &t [[buffer(4)]], constant Colour &p [[buffer(5)]],
                    device const Selection *masks [[buffer(6)]], constant uint2 &origin [[buffer(7)]], uint2 pos [[thread_position_in_grid]]) {
@@ -687,7 +735,7 @@ kernel void colour(device RGB *src [[buffer(0)]], device void *dst [[buffer(1)]]
     if (sliders) edits = localChanges(masks, pos, sliders);
     if (features & 2) {
         uint index = t.map.rows ? t.map.first + int(pos.x)*t.map.dx + int(pos.y)*t.map.dy : 0;
-        v = (features & (1u << 25)) ? nativeColour(v,t,localGain(edits),index) : camera(v,t,localGain(edits),index);
+        v = (features & (1u << 25)) ? nativeColour(v,t,localGain(edits),index,film) : camera(v,t,localGain(edits),index,film);
     }
     else {
         if (features & (1u << 29)) v = transform(t.cameraMatrix, v);

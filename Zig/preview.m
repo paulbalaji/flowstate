@@ -365,7 +365,7 @@ void *sg_metal_prepare(size_t bytes, size_t tables, void *samples, size_t shared
 
 static id<MTLBuffer> coverage(void *handle);
 
-bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, const void *masks, size_t maskBytes, void *const *brushes, size_t brushCount, double *seconds, void *target) {
+bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size_t count, const void *masks, size_t maskBytes, void *const *brushes, size_t brushCount, double *seconds, void *target, const void *film, size_t filmBytes) {
     @autoreleasepool {
         SGPreview *picture = (__bridge SGPreview *)handle;
         id<MTLTexture> texture = (__bridge id<MTLTexture>)target;
@@ -410,6 +410,10 @@ bool sg_metal_render(void *handle, const size_t *sizes, const Pass *passes, size
             [encoder setBytes:empty length:sizeof(empty) atIndex:6];
         }
         [encoder setBuffer:picture->buffers[2] offset:0 atIndex:4];
+        // The Swift owner keeps the page-aligned table alive until completion.
+        id<MTLBuffer> print = film ? borrowed((void *)film, filmBytes) : picture->buffers[2];
+        if (!print) return false;
+        [encoder setBuffer:print offset:0 atIndex:8];
         for (size_t i = 0; i < count; ++i) {
             const Pass *pass = &passes[i];
             id<MTLComputePipelineState> state = pipeline(pass);

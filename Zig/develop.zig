@@ -110,6 +110,7 @@ pub const Settings = extern struct {
     grain_type: u32 = 0,
     calibration: @import("develop_calibration.zig").Settings = .{},
     masks: ?*@import("masks.zig").Set = null,
+    film: @import("film_profile.zig").Profile = .{},
 };
 
 // libdispatch lends the calling thread its current queue's workers. Split

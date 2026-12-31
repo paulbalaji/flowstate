@@ -20,24 +20,30 @@ pub fn apply(picture: *d.Picture, settings: d.Settings, _: std.mem.Allocator) !v
 fn rows(table: *const mixer.Wheel, picture: *d.Picture, first: usize, end: usize) void {
     for (picture.rows(first, end), first * picture.width..) |*rgb, i| {
         const guide = if (picture.colour_guide) |source| source[i] else rgb.*;
-        const r, const g, const b = guide;
-        const peak = @max(r, g, b);
-        const span = peak - @min(r, g, b);
-        if (picture.colour_guide == null) rgb.* = @splat(@floatCast(scene.luminance(.{ r, g, b })));
-        if (span == 0 or peak <= 0) continue;
-        const hue: f32 = @floatCast(60 * hueSector(r, g, b, peak, span));
-        const amount = mixer.sample(table, hue).luminance;
-        if (amount == 0) continue;
-        const s = @min(1, span / peak);
-        const v = @min(1, peak);
-        const y = @sqrt(std.math.clamp(rgb[1], 0, 1));
-        const response = if (amount > 0)
-            (1.2 - 0.7 * y) * @sqrt(v) / @max(y, 0.1)
-        else
-            darkening(s, v, (b - @min(r, g, b)) / span, -amount);
-        const gain = @max(0, 1 + amount * s * response);
-        for (rgb) |*value| value.* *= gain * gain;
+        if (picture.colour_guide == null) rgb.* = @splat(@floatCast(scene.luminance(.{ guide[0], guide[1], guide[2] })));
+        const scale = factor(table, guide, rgb[1]);
+        for (rgb) |*value| value.* *= scale;
     }
+}
+
+pub fn factor(table: *const mixer.Wheel, guide: [3]f32, green: f32) f32 {
+    const r, const g, const b = guide;
+    const peak = @max(r, g, b);
+    const span = peak - @min(r, g, b);
+
+    if (span == 0 or peak <= 0) return 1;
+    const hue: f32 = @floatCast(60 * hueSector(r, g, b, peak, span));
+    const amount = mixer.sample(table, hue).luminance;
+    if (amount == 0) return 1;
+    const s = @min(1, span / peak);
+    const v = @min(1, peak);
+    const y = @sqrt(std.math.clamp(green, 0, 1));
+    const response = if (amount > 0)
+        (1.2 - 0.7 * y) * @sqrt(v) / @max(y, 0.1)
+    else
+        darkening(s, v, (b - @min(r, g, b)) / span, -amount);
+    const gain = @max(0, 1 + amount * s * response);
+    return gain * gain;
 }
 
 // On the signed patch sweep a downward adjustment had a stronger effect

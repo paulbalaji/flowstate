@@ -1124,7 +1124,7 @@ pub fn joined(src: *const Prepared, w: usize, h: usize, full: usize, headroom: f
 
 const Selection = @import("profile_choice.zig").Selection;
 
-fn profileTone(exposure_ev: f64, lift_shadows: bool, samples: *profile.Response) void {
+fn profileTone(exposure_ev: f64, lift_shadows: bool, light: bool, samples: *profile.Response) void {
     const power = 1.75;
     const knee = 0.074;
     const gain = @exp2(exposure_ev);
@@ -1137,6 +1137,10 @@ fn profileTone(exposure_ev: f64, lift_shadows: bool, samples: *profile.Response)
         const shadow = @max(0, 1 - 4 * x);
         const scale = if (lift_shadows) gain * (1 + (@exp2(0.25) - 1) * shadow * shadow) else gain;
         const exposed = scale * x / (1 + (scale - 1) * x);
+        if (light) {
+            value.* = exposed;
+            continue;
+        }
         const y = std.math.pow(f64, exposed, power);
         value.* = (1 + knee) * y / (knee + y);
     }
@@ -1271,7 +1275,8 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
     // the existing response for other sensor ranges.
     const estimated_arw = estimated and frame.model == .arw and frame.model.arw.standard_black;
     const lift_shadows = estimated_arw or (frame.model == .nef and frame.model.nef.lift_shadows);
-    profileTone(calibration.exposure_ev + offset, lift_shadows, response);
+    const settings = edits.develop orelse &stages.Settings{};
+    profileTone(calibration.exposure_ev + offset, lift_shadows, settings.film.table != null, response);
     // Keep comparison profiles' exposure assumptions out of our calibration.
     // Highlight Tone Priority is a capture adjustment, like an exposure edit.
     const baseline = if (calibration.matrices == null) frame.baseline else 0;
@@ -1330,7 +1335,10 @@ pub fn profileJob(frame: *const Prepared, edits: Settings, tables: *ProfileTable
             job.start.?.field.grid = field.colour_grid;
         }
     }
-    const settings = edits.develop orelse &stages.Settings{};
+    if (settings.film.table != null) {
+        if (job.sensor != .matrix_only or job.look != null or job.start != null) return error.MissingProfile;
+        job.film = settings.film;
+    }
     if (matrix == null) {
         if (settings.masks) |set| {
             try set.prepare(frame.width, frame.height, null);
@@ -2859,7 +2867,7 @@ test "RAW white retains distinct highlight levels in the linear Develop picture"
 test "profile tone deepens shadows and lifts midtones without clipping" {
     for ([_]f64{ 0, measured.cameras.get(.a7iv).exposure_ev }) |ev| {
         var curve: profile.Response = undefined;
-        profileTone(ev, false, &curve);
+        profileTone(ev, false, false, &curve);
         try std.testing.expectEqual(0, curve[0]);
         try std.testing.expectEqual(1, curve[4096]);
         for (curve[0..4096], curve[1..]) |x, y| try std.testing.expect(x < y);

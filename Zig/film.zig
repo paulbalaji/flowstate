@@ -36,6 +36,10 @@ pub const Table = struct {
     }
 
     pub fn generate(self: *Table, key: Key, push: f64, strips: usize) void {
+        self.adjusted(key, push, strips, null);
+    }
+
+    pub fn adjusted(self: *Table, key: Key, push: f64, strips: usize, adjustment: anytype) void {
         const stops = std.math.clamp(push, 0, 2);
         switch (key) {
             inline else => |k| {
@@ -45,7 +49,7 @@ pub const Table = struct {
                     else => Colour,
                 };
                 const job = T.init(bytes, k, stops);
-                develop.strips(.{ .table = self, .job = &job }, edge, strips, rows);
+                develop.strips(.{ .table = self, .job = &job, .adjustment = adjustment }, edge, strips, rows);
             },
         }
     }
@@ -57,7 +61,8 @@ pub const Table = struct {
             break :blk v;
         };
         for (first..end) |r| for (0..edge) |g| for (0..edge) |b| {
-            const value = ctx.job.print(.{ light[r], light[g], light[b] });
+            const input = RGB{ light[r], light[g], light[b] };
+            const value = ctx.job.print(if (@TypeOf(ctx.adjustment) == @TypeOf(null)) input else ctx.adjustment.apply(input));
             const out = &ctx.table.points[(r * edge + g) * edge + b];
             inline for (0..3) |c| out[c] = @floatCast(power(value[c], 1.0 / 2.2));
         };
@@ -66,6 +71,10 @@ pub const Table = struct {
     /// The four corners on a path through the cell in descending order of
     /// fractional distance. Equal channels cross their faces together.
     pub fn read(self: *const Table, light: Pixel) Pixel {
+        return self.blend(light, 1, false);
+    }
+
+    pub fn blend(self: *const Table, light: Pixel, strength: f32, mono: bool) Pixel {
         var index: usize = 0;
         var f: Pixel = undefined;
         var stride = [_]usize{ edge * edge, edge, 1 };
@@ -89,7 +98,13 @@ pub const Table = struct {
         const c = self.points[index + edge * edge + edge + 1 - stride[2]];
         inline for (0..3) |i| {
             const v = a[i] * (1 - f[0]) + b[i] * (f[0] - f[1]) + c[i] * (f[1] - f[2]) + d[i] * f[2];
-            out[i] = @floatCast(power(v, 2.2));
+            var encoded = v;
+            if (strength < 1) {
+                const x = if (mono) 0.28803705 * @max(light[0], 0) + 0.71187732 * @max(light[1], 0) + 0.00008563 * @max(light[2], 0) else light[i];
+                const y = power(std.math.clamp(x, 0, 1), 1.75);
+                encoded = @floatCast(mix(power(1.074 * y / (0.074 + y), 1.0 / 2.2), @max(0, v), strength));
+            }
+            out[i] = @floatCast(power(encoded, 2.2));
         }
         return out;
     }
