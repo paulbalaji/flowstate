@@ -68,12 +68,12 @@
 <h2 id="what-did-zig-change">What did Zig change?</h2>
 <figure class="code" data-file="build.zig" data-lines="5-10" data-commit="197b5559eda29751a2f9bb46ad97410f56700e8d" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/197b5559eda29751a2f9bb46ad97410f56700e8d/build.zig#L5-L10">build.zig</a> <span>Lines 5 to 10</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">const</span> target = b.resolveTargetQuery(.{
-    .cpu_arch = .aarch64,
-<mark>    .cpu_model = .{ .explicit = &amp;std.<span class="t">Target</span>.aarch64.cpu.apple_m1 },</mark>
-    .os_tag = .macos,
-    .os_version_min = .{ .semver = .{ .major = <span class="n">14</span>, .minor = <span class="n">0</span>, .patch = <span class="n">0</span> } },
-});</code></pre>
+<pre><code><span class="l"><span class="k">const</span> target = b.resolveTargetQuery(.{
+</span><span class="l" style="--in:4">    .cpu_arch = .aarch64,
+</span><span class="l" style="--in:4"><mark>    .cpu_model = .{ .explicit = &amp;std.<span class="t">Target</span>.aarch64.cpu.apple_m1 <b>},</b></mark>
+</span><span class="l" style="--in:4">    .os_tag = .macos,
+</span><span class="l" style="--in:4">    .os_version_min = .{ .semver = .{ .major = <span class="n">14</span>, .minor = <span class="n">0</span>, .patch = <span class="n">0</span> } <b>},</b>
+</span><span class="l">});</span></code></pre>
 <figcaption>The line in question. The CPU model tells the compiler which instructions it may use and which chip to tune for.</figcaption>
 </figure>
 <p>Between M1 and M3, Zig 0.17.1 found nothing to do differently for our code: the <code>__TEXT,__text</code> sections of the engine’s object files were the same. From M4 on, its target table turns on SME2, and on M5 SME2.1. Arm’s <a href="https://developer.arm.com/community/arm-community-blogs/b/architectures-and-processors-blog/posts/arm-scalable-matrix-extension-introduction">Scalable Matrix Extension</a> adds a streaming mode and storage for matrix operations. With that allowed, the compiler emitted different code.</p>

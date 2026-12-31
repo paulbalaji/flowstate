@@ -66,27 +66,27 @@
 <p>Projects from before 0.4.0 don’t say which way up their photos are. We read that from the originals in the background. If you have a whole shoot to get through, there’s no need to update the interface after each read. We wanted to send the first answer straight away, then at most four batches a second.</p>
 <figure class="code" data-file="Sources/Flowstate/OrientationReader.swift" data-lines="39-53" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Flowstate/OrientationReader.swift#L39-L53">Sources/Flowstate/OrientationReader.swift</a> <span>Lines 39 to 53</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>/// The first answer goes out at once, the rest at most four times a second. None waits for the next read.</i>
-<span class="k">private</span> <span class="k">func</span> <span class="f">send</span>(_ photo: <span class="t">Photo</span>) {
-    <span class="k">let</span> due: <span class="t">DispatchTime</span>? = answers.withLock { answers <span class="k">in</span>
-        <span class="k">defer</span> { answers.ready.append(photo) }
-<mark>        <span class="k">return</span> answers.ready.isEmpty ? max(.now(), answers.sent + .milliseconds(<span class="n">250</span>)) : <span class="k">nil</span></mark>
-    }
-    <span class="k">guard</span> <span class="k">let</span> due <span class="k">else</span> { <span class="k">return</span> }
-    <span class="t">DispatchQueue</span>.main.asyncAfter(deadline: due) { [<span class="k">self</span>] <span class="k">in</span>
-        <span class="k">let</span> ready = answers.withLock { answers <span class="k">in</span>
-            <span class="k">defer</span> { answers = ([], .now()) }
-            <span class="k">return</span> answers.ready
-        }
-        <span class="k">if</span> !ready.isEmpty { <span class="t">MainActor</span>.assumeIsolated { found(ready) } }
-    }
-}</code></pre>
+<pre><code><span class="l"><b><i>///</i></b><i> The first answer goes out at once, the rest at most four times a second. None waits for the next read.</i>
+</span><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">send</span>(_ photo: <span class="t">Photo</span>) {
+</span><span class="l" style="--in:4">    <span class="k">let</span> due: <span class="t">DispatchTime</span>? = answers.withLock { answers <span class="k">in</span>
+</span><span class="l" style="--in:8">        <span class="k">defer</span> { answers.ready.append(photo) }
+</span><span class="l" style="--in:8"><mark>        <span class="k">return</span> answers.ready.isEmpty ? max(.now(), answers.sent + .milliseconds(<span class="n">250</span>)) : <span class="k">nil</span></mark>
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4">    <span class="k">guard</span> <span class="k">let</span> due <span class="k">else</span> { <span class="k">return</span> }
+</span><span class="l" style="--in:4"><b>    <span class="t">D</span></b><span class="t">ispatchQueue</span>.main.asyncAfter(deadline: due) { [<span class="k">self</span>] <span class="k">in</span>
+</span><span class="l" style="--in:8">        <span class="k">let</span> ready = answers.withLock { answers <span class="k">in</span>
+</span><span class="l" style="--in:12">            <span class="k">defer</span> { answers = ([], .now()) }
+</span><span class="l" style="--in:12">            <span class="k">return</span> answers.ready
+</span><span class="l" style="--in:8">        }
+</span><span class="l" style="--in:8">        <span class="k">if</span> <b>!ready.isEmpty</b> { <span class="t">MainActor</span>.assumeIsolated { found(ready) } }
+</span><span class="l" style="--in:4">    }
+</span><span class="l">}</span></code></pre>
 <figcaption>0.9.0. <code>sent</code> is when the last batch went out. The next one is due 250 ms after that, or now if that’s already past.</figcaption>
 </figure>
 <p>What should <code>sent</code> be the first time round? Anything at least 250 ms ago will do. Add the delay and <code>max</code> still picks <code>.now()</code>. There’s a <code>DispatchTime.distantFuture</code> but no <code>.distantPast</code>, so we used zero.</p>
 <figure class="code" data-file="Sources/Flowstate/OrientationReader.swift" data-lines="10-10" data-commit="33c688aaeb0f9ddad469ecd869e716196cb4b1f2" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/33c688aaeb0f9ddad469ecd869e716196cb4b1f2/Sources/Flowstate/OrientationReader.swift#L10-L10">Sources/Flowstate/OrientationReader.swift</a> <span>Lines 10 to 10</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">private</span> <span class="k">let</span> answers = <span class="t">OSAllocatedUnfairLock</span>(initialState: (ready: [<span class="t">Photo</span>](), sent: <mark><span class="t">DispatchTime</span>(uptimeNanoseconds: <span class="n">0</span>)</mark>))</code></pre>
+<pre><code><span class="l"><span class="k">private</span> <span class="k">let</span> answers = <span class="t">OSAllocatedUnfairLock</span>(initialState: (ready: [<span class="t">Photo</span>](), sent: <mark><span class="t">DispatchTime</span>(uptimeNanoseconds: <span class="n">0</span>)</mark>))</span></code></pre>
 <figcaption>0.9.0</figcaption>
 </figure>
 
@@ -125,8 +125,8 @@
 <h2 id="why-does-one-nanosecond-work">Why does one nanosecond work?</h2>
 <figure class="code" data-file="Sources/Flowstate/OrientationReader.swift" data-lines="10-11" data-commit="704b5d6e8f4e87b9dfb1af3d1871e42df7c0d435" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/704b5d6e8f4e87b9dfb1af3d1871e42df7c0d435/Sources/Flowstate/OrientationReader.swift#L10-L11">Sources/Flowstate/OrientationReader.swift</a> <span>Lines 10 to 11</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// Dispatch treats zero as now when adding the delay. The first answer can go straight out.</i>
-<span class="k">private</span> <span class="k">let</span> answers = <span class="t">OSAllocatedUnfairLock</span>(initialState: (ready: [<span class="t">Photo</span>](), sent: <mark><span class="t">DispatchTime</span>(uptimeNanoseconds: <span class="n">1</span>)</mark>))</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> Dispatch treats zero as now when adding the delay. The first answer can go straight out.</i>
+</span><span class="l"><span class="k">private</span> <span class="k">let</span> answers = <span class="t">OSAllocatedUnfairLock</span>(initialState: (ready: [<span class="t">Photo</span>](), sent: <mark><span class="t">DispatchTime</span>(uptimeNanoseconds: <span class="n">1</span>)</mark>))</span></code></pre>
 <figcaption>0.10.0. One tick after the Mac started is a real time, long past.</figcaption>
 </figure>
 <p>One nanosecond gets us past the special value. The deadline is now so far in the past that <code>max</code> picks <code>.now()</code>. The 250 ms we took out is the delay we’d set. We haven’t timed delivery before and after.</p>

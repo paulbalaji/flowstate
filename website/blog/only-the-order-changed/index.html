@@ -67,17 +67,17 @@
 <p>Opening a RAW keeps most cores busy so we only open two at a time. Which two?</p>
 <figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="205-215" data-commit="4211cd97d80ee259874489b8765b565bcc294d43" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/4211cd97d80ee259874489b8765b565bcc294d43/Sources/Flowstate/PresetTrial.swift#L205-L215">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 205 to 215</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// Reading a RAW keeps most cores busy, so two at a time. The row that came into</i>
-<i>// view last goes first, and a quick scroll never waits for photos it has passed.</i>
-<span class="k">func</span> <span class="f">opening</span>&lt;<span class="t">T</span>: <span class="t">Sendable</span>&gt;(_ work: () <span class="k">async</span> <span class="k">throws</span> -&gt; <span class="t">T</span>) <span class="k">async</span> <span class="k">throws</span> -&gt; <span class="t">T</span> {
-    <span class="k">if</span> turns == <span class="n">0</span> { <span class="k">await</span> withCheckedContinuation { waiting.append((.now, $0)) } } <span class="k">else</span> { turns -= <span class="n">1</span> }
-    <span class="k">defer</span> {
-<mark>        <span class="k">if</span> <span class="k">let</span> last = waiting.last?.since, <span class="k">let</span> next = waiting.firstIndex(where: { $0.since &gt;= last - .milliseconds(<span class="n">30</span>) }) {</mark>
-            waiting.remove(at: next).turn.resume()
-        } <span class="k">else</span> { turns += <span class="n">1</span> }
-    }
-    <span class="k">return</span> <span class="k">try</span> <span class="k">await</span> work()
-}</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> Reading a RAW keeps most cores busy, so two at a time. The row that came into</i>
+</span><span class="l"><b><i>//</i></b><i> view last goes first, and a quick scroll never waits for photos it has passed.</i>
+</span><span class="l"><span class="k">func</span> <span class="f">opening</span>&lt;<span class="t">T</span>: <b><span class="t">Sendable</span>&gt;(_</b> work: () <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span>) <span class="k">async</span> <span class="k">throws</span> <b>-&gt;</b> <span class="t">T</span> {
+</span><span class="l" style="--in:4">    <span class="k">if</span> turns <b>==</b> <span class="n">0</span> { <span class="k">await</span> withCheckedContinuation { waiting.append((.now, <b>$0))</b> } } <span class="k">else</span> { turns <b>-=</b> <span class="n">1</span> }
+</span><span class="l" style="--in:4">    <span class="k">defer</span> {
+</span><span class="l" style="--in:8"><mark>        <span class="k">if</span> <span class="k">let</span> last = <b>waiting.last?.since,</b> <span class="k">let</span> next = waiting.firstIndex(where: { <b>$0.since</b> <b>&gt;=</b> last - .milliseconds(<span class="n">30</span>) <b>})</b> {</mark>
+</span><span class="l" style="--in:12">            waiting.remove(at: next).turn.resume()
+</span><span class="l" style="--in:8">        } <span class="k">else</span> { turns += <span class="n">1</span> }
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4">    <span class="k">return</span> <span class="k">try</span> <span class="k">await</span> work()
+</span><span class="l">}</span></code></pre>
 <figcaption>Before. When an opening finishes, the next one is the first request that arrived within 30 ms of the newest.</figcaption>
 </figure>
 <p>Scroll quickly and the last requests tend to come from the row you’ve just reached. It makes sense to serve those first. But when sixteen tiles ask almost at once, how do you know which four are half hidden?</p>
@@ -174,17 +174,17 @@
 <p>Each tile reports 0 if it’s fully in view, 1 if it’s partly visible and 2 otherwise. Whenever a place frees up we compare the waiting tiles using their latest positions.</p>
 <figure class="code" data-file="Sources/Flowstate/PresetTrial.swift" data-lines="210-220" data-commit="7d8a17c45326dc5b2edc04600972b4382c107da3" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/7d8a17c45326dc5b2edc04600972b4382c107da3/Sources/Flowstate/PresetTrial.swift#L210-L220">Sources/Flowstate/PresetTrial.swift</a> <span>Lines 210 to 220</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">private</span> <span class="k">func</span> <span class="f">admit</span>() {
-<mark>    <span class="k">func</span> <span class="f">priority</span>(_ id: <span class="t">Photo</span>.<span class="t">ID</span>) -&gt; (<span class="t">Int</span>, <span class="t">Int</span>, <span class="t">Int</span>) {</mark>
-<mark>        (visibility[id] ?? <span class="n">2</span>, id == hovered ? <span class="n">0</span> : id == current ? <span class="n">1</span> : <span class="n">2</span>, index[id] ?? <span class="n">0</span>)</mark>
-    }
-    <span class="k">while</span> active.count &lt; <span class="n">2</span>, <span class="k">let</span> next = waiting.indices.filter({ !active.contains(waiting[$0].id) })
-        .min(by: { priority(waiting[$0].id) &lt; priority(waiting[$1].id) }) {
-        <span class="k">let</span> request = waiting.remove(at: next)
-        active.insert(request.id)
-        request.turn.resume()
-    }
-}</code></pre>
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">admit</span>() {
+</span><span class="l" style="--in:4"><mark>    <span class="k">func</span> <span class="f">priority</span>(_ id: <span class="t">Photo</span>.<span class="t">ID</span>) <b>-&gt;</b> (<span class="t">Int</span>, <span class="t">Int</span>, <span class="t">Int</span>) {</mark>
+</span><span class="l" style="--in:8"><mark>        (visibility[id] <b>??</b> <span class="n">2</span>, id <b>==</b> hovered ? <span class="n">0</span> : id <b>==</b> current ? <span class="n">1</span> : <span class="n">2</span>, index[id] <b>??</b> <span class="n">0</span>)</mark>
+</span><span class="l" style="--in:4">    }
+</span><span class="l" style="--in:4">    <span class="k">while</span> active.count &lt; <span class="n">2</span>, <span class="k">let</span> next = waiting.indices.filter({ !active.contains(waiting[$0].id) <b>})</b>
+</span><span class="l" style="--in:8">        .min(by: { <b>priority(waiting[$0].id)</b> &lt; <b>priority(waiting[$1].id)</b> <b>})</b> {
+</span><span class="l" style="--in:8">        <span class="k">let</span> request = waiting.remove(at: next)
+</span><span class="l" style="--in:8"><b>        a</b>ctive.insert(request.id)
+</span><span class="l" style="--in:8">        request.turn.resume()
+</span><span class="l" style="--in:4">    }
+</span><span class="l">}</span></code></pre>
 <figcaption>0.7.0. Swift compares tuples from the left: how visible, then the tile under the pointer, then the selected photo, then position in the grid.</figcaption>
 </figure>
 <p>We let both RAWs finish. In a separate run we jumped to the end of 400 photos while two were opening. Every photo we started afterwards belonged to the last screen.</p>

@@ -88,22 +88,22 @@
   <h2 id="what-happens-when-you-add-a-seventh-mask">What happens when you add a seventh mask?</h2>
   <figure class="code" data-file="Sources/Flowstate/MaskStrip.swift" data-lines="4-28" data-commit="b4b3a54558e35800eb3a211ceb3d09e3ebf9506c" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b4b3a54558e35800eb3a211ceb3d09e3ebf9506c/Sources/Flowstate/MaskStrip.swift#L4-L28">Sources/Flowstate/MaskStrip.swift</a> <span>Lines 4 to 28</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>/// Stays above the inspector's scroll view, including while editing the last slider.</i>
-<span class="k">struct</span> <span class="t">MaskStrip</span>: <span class="t">View</span> {
-…
-<mark>    <span class="k">private</span> <span class="k">static</span> <span class="k">let</span> page = <span class="n">6</span></mark>
-…
-            <i>// Keep the other thumbnails still until the selection crosses an edge.</i>
-            <span class="k">let</span> lastStart = max(<span class="n">0</span>, items.count - <span class="t">Self</span>.page)
-            <span class="k">let</span> start = min(lastStart, index, max(first, index + <span class="n">1</span> - <span class="t">Self</span>.page))
-            <span class="t">HStack</span>(spacing: <span class="n">6</span>) {
-                <span class="t">GeometryReader</span> { space <span class="k">in</span>
-<mark>                    <span class="k">let</span> width = max(<span class="n">8</span>, min(<span class="n">48</span>, floor((space.size.width + <span class="n">2</span>) / <span class="t">CGFloat</span>(min(items.count, <span class="t">Self</span>.page))) - <span class="n">2</span>))</mark>
-…
-                }.frame(height: <span class="n">34</span>)
-                create
-<mark>            }.frame(height: <span class="n">44</span>)</mark>
-</code></pre>
+<pre><code><span class="l"><b><i>///</i></b><i> Stays above the inspector's scroll view, including while editing the last slider.</i>
+</span><span class="l"><span class="k">struct</span> <span class="t">MaskStrip</span>: <span class="t">View</span> {
+</span><span class="l">…
+</span><span class="l" style="--in:4"><mark>    <span class="k">private</span> <span class="k">static</span> <span class="k">let</span> page = <span class="n">6</span></mark>
+</span><span class="l">…
+</span><span class="l" style="--in:12">            <b><i>//</i></b><i> Keep the other thumbnails still until the selection crosses an edge.</i>
+</span><span class="l" style="--in:12">            <span class="k">let</span> lastStart = max(<span class="n">0</span>, items.count - <span class="t">Self</span>.page)
+</span><span class="l" style="--in:12">            <span class="k">let</span> start = min(lastStart, index, max(first, index + <span class="n">1</span> - <span class="t">Self</span>.page))
+</span><span class="l" style="--in:12">            <span class="t">HStack</span>(spacing: <span class="n">6</span>) {
+</span><span class="l" style="--in:16">                <span class="t">GeometryReader</span> { space <span class="k">in</span>
+</span><span class="l" style="--in:20"><mark>                    <span class="k">let</span> width = max(<span class="n">8</span>, min(<span class="n">48</span>, floor((space.size.width + <span class="n">2</span>) / <span class="t">CGFloat</span>(min(items.count, <span class="t">Self</span>.page))) - <span class="n">2</span>))</mark>
+</span><span class="l">…
+</span><span class="l" style="--in:16">                <b>}.frame(height:</b> <span class="n">34</span>)
+</span><span class="l" style="--in:16">                create
+</span><span class="l" style="--in:12"><mark>            }.frame(height: <span class="n">44</span>)</mark>
+</span><span class="l"></span></code></pre>
 <figcaption>0.12.0. Six thumbnails at most, each up to 48 points wide including padding, in a row that is always 44 high.</figcaption>
   </figure>
   <p>We stop at six thumbnails across. To show the seventh we move the row along by one. That’s what <code>start</code> works out. Pick any of the masks you can see and the others stay put. The row only moves when the selection would fall off the end.</p>
@@ -153,14 +153,14 @@
   <p>In the list you could click the eye beside any mask to switch it off. Our first attempt at the row had no visible way to do that. Where would you put an eye on a thumbnail 28 points high?</p>
   <figure class="code" data-file="Sources/Flowstate/MaskStrip.swift" data-lines="135-142" data-commit="b4b3a54558e35800eb3a211ceb3d09e3ebf9506c" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/b4b3a54558e35800eb3a211ceb3d09e3ebf9506c/Sources/Flowstate/MaskStrip.swift#L135-L142">Sources/Flowstate/MaskStrip.swift</a> <span>Lines 135 to 142</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">private</span> <span class="k">func</span> <span class="f">eye</span>(_ item: <span class="t">MaskItem</span>, _ index: <span class="t">Int</span>) -&gt; <span class="k">some</span> <span class="t">View</span> {
-    <span class="t">Button</span> { session.send(.enable(mask: index)) } label: {
-<mark>        <span class="t">Image</span>(systemName: item.enabled ? <span class="s">"eye"</span> : <span class="s">"eye.slash"</span>).font(.system(size: <span class="n">12</span>))</mark>
-            .foregroundStyle(item.enabled ? appearance.caption : .ink)
-    }.buttonStyle(<span class="t">MaskKeyStyle</span>())
-        .help(item.enabled ? <span class="s">"Hide the effect of this mask"</span> : <span class="s">"Show the effect of this mask"</span>)
-        .accessibilityLabel(item.enabled ? <span class="s">"Turn off \(</span>item.name<span class="s">)"</span> : <span class="s">"Turn on \(</span>item.name<span class="s">)"</span>)
-}</code></pre>
+<pre><code><span class="l"><span class="k">private</span> <span class="k">func</span> <span class="f">eye</span>(_ item: <span class="t">MaskItem</span>, _ index: <span class="t">Int</span>) <b>-&gt;</b> <span class="k">some</span> <span class="t">View</span> {
+</span><span class="l" style="--in:4">    <span class="t">Button</span> { session.send(.enable(mask: index)) } label: {
+</span><span class="l" style="--in:8"><mark>        <span class="t">Image</span>(systemName: item.enabled ? <span class="s">"eye"</span> : <span class="s">"eye.slash"</span>).font(.system(size: <span class="n">12</span>))</mark>
+</span><span class="l" style="--in:12"><b>            .</b>foregroundStyle(item.enabled ? appearance.caption : .ink)
+</span><span class="l" style="--in:4"><b>    }</b>.buttonStyle(<span class="t">MaskKeyStyle</span>())
+</span><span class="l" style="--in:8">        .help(item.enabled ? <span class="s">"Hide the effect of this mask"</span> : <span class="s">"Show the effect of this mask"</span>)
+</span><span class="l" style="--in:8"><b>        .</b>accessibilityLabel(item.enabled ? <span class="s">"Turn off </span><b><span class="s">\(</span>item.name<span class="s">)"</span></b> : <span class="s">"Turn on </span><b><span class="s">\(</span>item.name<span class="s">)"</span>)</b>
+</span><span class="l">}</span></code></pre>
 <figcaption>One eye, beside the name of the current mask.</figcaption>
   </figure>
   <p>We put one eye beside the current mask’s name. A mask that’s off shows at 35% opacity in the row. To switch off another visible mask you have to select it first, then click the eye. That’s the one task that got longer.</p>

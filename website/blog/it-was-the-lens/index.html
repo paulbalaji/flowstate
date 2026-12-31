@@ -212,23 +212,23 @@
 <p>By then we’ve already used a displaced blue sample to estimate green. Moving blue back won’t undo what we did to green. So we resampled red and blue on the mosaic before using either to reconstruct the other colours.</p>
 <figure class="code" data-file="Zig/xtrans.zig" data-lines="70-107" data-commit="e6847b33d613fadae249df5fc48bc820f054465c" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/e6847b33d613fadae249df5fc48bc820f054465c/Zig/xtrans.zig#L70-L107">Zig/xtrans.zig</a> <span>Lines 70 to 107</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// Compare like-coloured measurements before interpolating colour</i>
-<i>// differences. A weighted local plane reproduces a ramp, even on</i>
-<i>// the unevenly spaced red and blue sites. Close to a measured site</i>
-<i>// its own code dominates.</i>
-<span class="k">fn</span> <span class="f">aligned</span>(f: <span class="t">Frame</span>, x: <span class="t">usize</span>, y: <span class="t">usize</span>, lens: *<span class="k">const</span> <span class="t">Lateral</span>) <span class="t">u16</span> {
-    <span class="k">const</span> c = f.colour(x, y);
-    <span class="k">const</span> original = f.raw[y * f.width + x];
-<mark>    <span class="k">if</span> (c == <span class="n">1</span>) <span class="k">return</span> original;</mark>
-…
-    <span class="k">const</span> sx = dx * delta;
-    <span class="k">const</span> sy = dy * delta;
-…
-            <span class="k">if</span> (u &gt;= f.width <span class="k">or</span> f.colour(u, v) != c) <span class="k">continue</span>;
-            <span class="k">const</span> rx = <span class="f">@as</span>(<span class="t">f32</span>, <span class="f">@floatFromInt</span>(u)) - <span class="f">@as</span>(<span class="t">f32</span>, <span class="f">@floatFromInt</span>(x)) - sx;
-            <span class="k">const</span> ry = <span class="f">@as</span>(<span class="t">f32</span>, <span class="f">@floatFromInt</span>(v)) - <span class="f">@as</span>(<span class="t">f32</span>, <span class="f">@floatFromInt</span>(y)) - sy;
-            <span class="k">const</span> d = rx * rx + ry * ry;
-<mark>            <span class="k">const</span> weight = <span class="f">@exp</span>(-<span class="n">0.45</span> * d) / (d + <span class="n">0.0001</span>);</mark></code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> Compare </i><b><i>like-coloured</i></b><i> measurements before interpolating colour</i>
+</span><span class="l"><b><i>//</i></b><i> differences. A weighted local plane reproduces a ramp, even on</i>
+</span><span class="l"><b><i>//</i></b><i> the unevenly spaced red and blue sites. Close to a measured site</i>
+</span><span class="l"><i>// its own code dominates.</i>
+</span><span class="l"><span class="k">fn</span> <span class="f">aligned</span>(f: <span class="t">Frame</span>, x: <span class="t">usize</span>, y: <span class="t">usize</span>, lens: <b>*<span class="k">const</span></b> <span class="t">Lateral</span>) <span class="t">u16</span> {
+</span><span class="l" style="--in:4">    <span class="k">const</span> c = f.colour(x, y);
+</span><span class="l" style="--in:4">    <span class="k">const</span> original = f.raw[y * f.width + x];
+</span><span class="l" style="--in:4"><mark>    <span class="k">if</span> (c == <span class="n">1</span>) <span class="k">return</span> original;</mark>
+</span><span class="l">…
+</span><span class="l" style="--in:4">    <span class="k">const</span> sx = dx * delta;
+</span><span class="l" style="--in:4">    <span class="k">const</span> sy = dy * delta;
+</span><span class="l">…
+</span><span class="l" style="--in:12">            <span class="k">if</span> (u <b>&gt;=</b> f.width <span class="k">or</span> f.colour(u, v) <b>!=</b> c) <span class="k">continue</span>;
+</span><span class="l" style="--in:12">            <span class="k">const</span> rx = <b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(u))</b> - <b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(x))</b> - sx;
+</span><span class="l" style="--in:12">            <span class="k">const</span> ry = <b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(v))</b> - <b><span class="f">@as</span>(<span class="t">f32</span>,</b> <b><span class="f">@floatFromInt</span>(y))</b> - sy;
+</span><span class="l" style="--in:12">            <span class="k">const</span> d = rx * rx + ry * ry;
+</span><span class="l" style="--in:12"><mark>            <span class="k">const</span> weight = <b><span class="f">@exp</span>(-<span class="n">0.45</span></b> * d) / (d + <span class="n">0.0001</span>);</mark></span></code></pre>
 <figcaption>Green is never moved. A red or blue pixel looks at the pixels of its own colour in a six by six window around the place it should have been, <code>dx</code> and <code>dy</code> being its offset from the centre of the picture.</figcaption>
 </figure>
 <p>Why fit a plane through those samples? We tried weighting them by distance alone and couldn’t even reproduce a smooth ramp. The eight blue samples in every 36 pixels aren’t evenly spaced around the point we want. Fitting a plane lets us read the value at that point. If there’s already a sample almost exactly there it gets most of the weight, so a zero shift doesn’t blur the picture.</p>

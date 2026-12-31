@@ -96,15 +96,15 @@
 <h2 id="why-did-the-test-pass">Why did the test pass?</h2>
 <figure class="code" data-file="Zig/iphone_jxl.zig" data-lines="42-52" data-commit="dab811a082730cfedeb4d0acc2dcb71a0f207a43" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/dab811a082730cfedeb4d0acc2dcb71a0f207a43/Zig/iphone_jxl.zig#L42-L52">Zig/iphone_jxl.zig</a> <span>Lines 42 to 52</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// Undo the full-range expansion before applying the DNG linearisation table.</i>
-<span class="k">for</span> (out, <span class="n">0</span>..) |*pixel, i| {
-    <span class="k">const</span> p = raw + (i / side) * stride + (i % side) * <span class="n">8</span>;
-<mark>    <span class="k">for</span> (pixel, <span class="n">0</span>..) |*v, c| v.* = std.mem.readInt(<span class="t">u16</span>, p[<span class="n">2</span> * c ..][<span class="n">0</span>..<span class="n">2</span>], .little) &gt;&gt; <span class="n">6</span>;</mark>
-…
-<span class="k">test</span> <span class="s">"ImageIO preserves RGB order and low bits of ten-bit ProRAW codes"</span> {
-…
-<mark>    <i>// Synthetic RGB codes shifted six places, losslessly encoded with</i></mark>
-    <i>// libjxl 0.11.1 as a 16-bit RGB container. No camera data.</i></code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> Undo the </i><b><i>full-range</i></b><i> expansion before applying the DNG linearisation table.</i>
+</span><span class="l"><span class="k">for</span> (out, <span class="n">0</span>..) |*pixel, i| {
+</span><span class="l" style="--in:4">    <span class="k">const</span> p = raw + (i / side) * stride + (i % side) * <span class="n">8</span>;
+</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> (pixel, <span class="n">0</span>..) <b>|*v,</b> c| v.* = std.mem.readInt(<span class="t">u16</span>, p[<span class="n">2</span> * c ..][<span class="n">0</span>..<span class="n">2</span>], .little) <b>&gt;&gt;</b> <span class="n">6</span>;</mark>
+</span><span class="l">…
+</span><span class="l"><span class="k">test</span> <span class="s">"ImageIO preserves RGB order and low bits of </span><b><span class="s">ten-bit</span></b><span class="s"> ProRAW codes"</span> {
+</span><span class="l">…
+</span><span class="l" style="--in:4"><mark>    <b><i>//</i></b><i> Synthetic RGB codes shifted six places, losslessly encoded with</i></mark>
+</span><span class="l" style="--in:4">    <b><i>//</i></b><i> libjxl 0.11.1 as a </i><b><i>16-bit</i></b><i> RGB container. No camera data.</i></span></code></pre>
 <figcaption>Before. The decoder and, a few lines down, the comment on its test file.</figcaption>
 </figure>
 <figure class="diagram">
@@ -197,12 +197,12 @@
 <h2 id="what-should-the-test-put-in-the-file">What should the test put in the file?</h2>
 <figure class="code" data-file="Zig/iphone_jxl.zig" data-lines="42-47" data-commit="24471fd4400bba7adb7bf695042fa951f973dd93" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/24471fd4400bba7adb7bf695042fa951f973dd93/Zig/iphone_jxl.zig#L42-L47">Zig/iphone_jxl.zig</a> <span>Lines 42 to 47</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// The 16-bit tile stores the DNG's ten-bit indices as integers.</i>
-<i>// DNG 1.7.1 p. 99 maps an overshoot to the last table entry.</i>
-<span class="k">for</span> (out, <span class="n">0</span>..) |*pixel, i| {
-    <span class="k">const</span> p = raw + (i / side) * stride + (i % side) * <span class="n">8</span>;
-<mark>    <span class="k">for</span> (pixel, <span class="n">0</span>..) |*v, c| v.* = <span class="f">@min</span>(std.mem.readInt(<span class="t">u16</span>, p[<span class="n">2</span> * c ..][<span class="n">0</span>..<span class="n">2</span>], .little), <span class="n">1023</span>);</mark>
-}</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> The </i><b><i>16-bit</i></b><i> tile stores the DNG's </i><b><i>ten-bit</i></b><i> indices as integers.</i>
+</span><span class="l"><b><i>//</i></b><i> DNG 1.7.1 p. 99 maps an overshoot to the last table entry.</i>
+</span><span class="l"><span class="k">for</span> (out, <span class="n">0</span>..) |*pixel, i| {
+</span><span class="l" style="--in:4">    <span class="k">const</span> p = raw + (i / side) * stride + (i % side) * <span class="n">8</span>;
+</span><span class="l" style="--in:4"><mark>    <span class="k">for</span> (pixel, <span class="n">0</span>..) <b>|*v,</b> c| v.* = <b><span class="f">@min</span>(std.mem.readInt(<span class="t">u16</span>,</b> p[<span class="n">2</span> * c ..][<span class="n">0</span>..<span class="n">2</span>], .little), <span class="n">1023</span>);</mark>
+</span><span class="l">}</span></code></pre>
 <figcaption>After. No shift. A number past the end of the table takes the last entry, as the DNG specification says.</figcaption>
 </figure>
 <p>The new test file is a whole DNG of 3,548 bytes with one 8 × 8 JPEG XL tile. The tile holds plain integers, written as integers before encoding: 0, 1, 2, 3, 15, 16, 63, 64, 65 and on up to 1,023, then 1,024, 1,025 and 65,535 to check the overshoot. The test doesn’t stop at the decoder. It runs the file through the table and compares the result with <code>input.lut[code]</code>. On the old code it failed at the first number that isn’t zero: expected 64, found 0.</p>
@@ -211,9 +211,9 @@
 <p>The key for a newly rendered preview includes the decoder version. We could tell which camera took the photo from the project, but we hadn’t recorded the tile compression. How do we invalidate just the JPEG XL previews? We couldn’t.</p>
 <figure class="code" data-file="Sources/Grain/Rendering.swift" data-lines="95-97" data-commit="fe608dc4e0b3aaa9a1f43ecd7daba5f85a589e62" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/fe608dc4e0b3aaa9a1f43ecd7daba5f85a589e62/Sources/Grain/Rendering.swift#L95-L97">Sources/Grain/Rendering.swift</a> <span>Lines 95 to 97</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// raw2 corrected blue lamps. raw3 corrects JPEG XL. Projects record</i>
-<i>// the camera but not the compression, so refresh this phone's RAWs once.</i>
-<span class="k">package</span> <span class="k">var</span> rawDecoder: <span class="t">String</span> { camera == <span class="s">"iPhone 18 Pro"</span> ? <span class="s">"raw3"</span> : <span class="s">"raw2"</span> }</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> raw2 corrected blue lamps. raw3 corrects JPEG XL. Projects record</i>
+</span><span class="l"><b><i>//</i></b><i> the camera but not the compression, so refresh this phone's RAWs once.</i>
+</span><span class="l"><span class="k">package</span> <span class="k">var</span> rawDecoder: <span class="t">String</span> { camera <b>==</b> <span class="s">"iPhone 18 Pro"</span> ? <span class="s">"raw3"</span> : <span class="s">"raw2"</span> }</span></code></pre>
 <figcaption>Every RAW from this phone gets its previews drawn again once, including those that were never wrong.</figcaption>
 </figure>
 <p>If the drive with the originals isn’t connected, the earlier picture stays until it is.</p>

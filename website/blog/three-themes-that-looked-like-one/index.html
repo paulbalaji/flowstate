@@ -74,47 +74,47 @@
   <p>Start with the gaps. For these pictures Reduce Transparency and Increase Contrast were off. How far is each panel from the edge of the window and how far is it from the next panel?</p>
   <figure class="code" data-file="Sources/Flowstate/Appearance.swift" data-lines="42-56" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/Appearance.swift#L42-L56">Sources/Flowstate/Appearance.swift</a> <span>Lines 42 to 56</span></p><!-- /drawn -->
-<pre tabindex="0"><code><span class="k">@MainActor</span> <span class="k">var</span> frame: <span class="t">Frame</span> {
-    <span class="k">switch</span> <span class="k">self</span> {
-    <span class="k">case</span> .dark: <span class="t">Frame</span>(edge: <span class="n">0</span>, gap: <span class="n">0</span>, radius: <span class="n">0</span>, photoInset: <span class="t">CGSize</span>(width: <span class="n">14</span>, height: <span class="n">14</span>),
-                      divider: <span class="n">1</span>, background: backing)
-    <span class="k">case</span> .islands:
-<mark>        <span class="t">Frame</span>(edge: <span class="n">8</span>, gap: <span class="n">8</span>, radius: <span class="t">Style</span>.inside(<span class="t">Style</span>.windowRadius, by: <span class="n">8</span>), photoInset: <span class="t">CGSize</span>(width: <span class="n">14</span>, height: <span class="n">6</span>),</mark>
-<mark>              divider: <span class="n">8</span>, background: backing)</mark>
-    <span class="k">case</span> .shell:
-<mark>        <span class="t">Frame</span>(edge: <span class="n">6</span>, gap: <span class="n">6</span>, radius: <span class="t">Style</span>.inside(<span class="t">Style</span>.windowRadius, by: <span class="n">6</span>), photoInset: <span class="t">CGSize</span>(width: <span class="n">14</span>, height: <span class="n">8</span>),</mark>
-<mark>              divider: <span class="n">6</span>, background: backing)</mark>
-    <span class="k">case</span> .glow:
-<mark>        <span class="t">Frame</span>(edge: <span class="n">0</span>, gap: <span class="n">0</span>, radius: <span class="t">Style</span>.inside(<span class="t">Style</span>.windowRadius, by: <span class="t">Style</span>.groupGap), photoInset: <span class="t">CGSize</span>(width: <span class="n">14</span>, height: <span class="n">14</span>),</mark>
-<mark>              divider: <span class="n">0</span>, background: backing)</mark>
-    }
-}</code></pre>
+<pre><code><span class="l"><span class="k">@MainActor</span> <span class="k">var</span> frame: <span class="t">Frame</span> {
+</span><span class="l" style="--in:4">    <span class="k">switch</span> <span class="k">self</span> {
+</span><span class="l" style="--in:4">    <span class="k">case</span> .dark: <span class="t">Frame</span>(edge: <span class="n">0</span>, gap: <span class="n">0</span>, radius: <span class="n">0</span>, photoInset: <span class="t">CGSize</span>(width: <span class="n">14</span>, height: <span class="n">14</span>),
+</span><span class="l" style="--in:22">                      divider: <span class="n">1</span>, background: backing)
+</span><span class="l" style="--in:4">    <span class="k">case</span> .islands:
+</span><span class="l" style="--in:8"><mark>        <span class="t">Frame</span>(edge: <span class="n">8</span>, gap: <span class="n">8</span>, radius: <span class="t">Style</span>.inside(<span class="t">Style</span>.windowRadius, by: <span class="n">8</span>), photoInset: <span class="t">CGSize</span>(width: <span class="n">14</span>, height: <span class="n">6</span>),</mark>
+</span><span class="l" style="--in:14"><mark>              divider: <span class="n">8</span>, background: backing)</mark>
+</span><span class="l" style="--in:4">    <span class="k">case</span> .shell:
+</span><span class="l" style="--in:8"><mark>        <span class="t">Frame</span>(edge: <span class="n">6</span>, gap: <span class="n">6</span>, radius: <span class="t">Style</span>.inside(<span class="t">Style</span>.windowRadius, by: <span class="n">6</span>), photoInset: <span class="t">CGSize</span>(width: <span class="n">14</span>, height: <span class="n">8</span>),</mark>
+</span><span class="l" style="--in:14"><mark>              divider: <span class="n">6</span>, background: backing)</mark>
+</span><span class="l" style="--in:4">    <span class="k">case</span> .glow:
+</span><span class="l" style="--in:8"><mark>        <span class="t">Frame</span>(edge: <span class="n">0</span>, gap: <span class="n">0</span>, radius: <span class="t">Style</span>.inside(<span class="t">Style</span>.windowRadius, by: <span class="t">Style</span>.groupGap), photoInset: <span class="t">CGSize</span>(width: <span class="n">14</span>, height: <span class="n">14</span>),</mark>
+</span><span class="l" style="--in:14"><mark>              divider: <span class="n">0</span>, background: backing)</mark>
+</span><span class="l" style="--in:4">    }
+</span><span class="l">}</span></code></pre>
 <figcaption>0.11.0. Points from the window’s edge, between panels, and the corner radius that follows from them.</figcaption>
   </figure>
   <p>In <strong>Islands</strong> each panel sits 8 points from the window and 8 from its neighbour on a flat grey of 64. You can step through a whole shoot without changing the light on the panels. None of it comes from the photo.</p>
   <p>In <strong>Shell</strong> we put the controls on one continuous frame, 6 points in. To light it we blur the thumbnail over the whole window and take the colour out.</p>
   <figure class="code" data-file="Zig/workspace.zig" data-lines="219-228" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Zig/workspace.zig#L219-L228">Zig/workspace.zig</a> <span>Lines 219 to 228</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>/// The input is the blurred thumbnail, before edits. Quantise only once, at the end.</i>
-<span class="k">export</span> <span class="k">fn</span> <span class="f">sg_shell_light</span>(rgba: [*]<span class="t">u8</span>, count: <span class="t">usize</span>) <span class="t">void</span> {
-    <span class="k">var</span> noise = <span class="t">Noise</span>{};
-    <span class="k">for</span> (<span class="n">0</span>..count) |i| {
-        <span class="k">const</span> pixel = rgba[i * <span class="n">4</span> ..][<span class="n">0</span>..<span class="n">4</span>];
-        <span class="k">const</span> grey = luma(<span class="f">@floatFromInt</span>(pixel[<span class="n">0</span>]), <span class="f">@floatFromInt</span>(pixel[<span class="n">1</span>]), <span class="f">@floatFromInt</span>(pixel[<span class="n">2</span>]));
-        <i>// Six sRGB levels at this grey span less than three L*.</i>
-<mark>        <span class="f">@memset</span>(pixel[<span class="n">0</span>..<span class="n">3</span>], <span class="f">@intFromFloat</span>(<span class="n">39</span> + grey * (<span class="n">6.0</span> / <span class="n">255.0</span>) + noise.next()));</mark>
-    }
-}</code></pre>
+<pre><code><span class="l"><b><i>///</i></b><i> The input is the blurred thumbnail, before edits. Quantise only once, at the end.</i>
+</span><span class="l"><span class="k">export</span> <span class="k">fn</span> <span class="f">sg_shell_light</span>(rgba: <b>[*]<span class="t">u8</span>,</b> count: <span class="t">usize</span>) <span class="t">void</span> {
+</span><span class="l" style="--in:4">    <span class="k">var</span> noise = <span class="t">Noise</span>{};
+</span><span class="l" style="--in:4">    <span class="k">for</span> (<span class="n">0</span>..count) |i| {
+</span><span class="l" style="--in:8">        <span class="k">const</span> pixel = rgba[i * <span class="n">4</span> ..][<span class="n">0</span>..<span class="n">4</span>];
+</span><span class="l" style="--in:8">        <span class="k">const</span> grey = luma(<span class="f">@floatFromInt</span>(pixel[<span class="n">0</span>]), <b><span class="f">@floatFromInt</span>(pixel[<span class="n">1</span>]),</b> <span class="f">@floatFromInt</span>(pixel[<span class="n">2</span>]));
+</span><span class="l" style="--in:8">        <b><i>//</i></b><i> Six sRGB levels at this grey span less than three </i><b><i>L*.</i></b>
+</span><span class="l" style="--in:8"><mark>        <b><span class="f">@memset</span>(pixel[<span class="n">0</span>..<span class="n">3</span>],</b> <b><span class="f">@intFromFloat</span>(<span class="n">39</span></b> + grey * (<span class="n">6.0</span> / <span class="n">255.0</span>) + noise.next()));</mark>
+</span><span class="l" style="--in:4">    }
+</span><span class="l">}</span></code></pre>
 <figcaption>All of Shell’s light: a grey between 39 and 45, with noise added before rounding so that six levels across a wide panel don’t show as bands.</figcaption>
   </figure>
   <p>Put a bright patch of sky near the top of the picture and the top of the frame gets a little lighter. It stays grey however blue the sky is.</p>
   <p>In <strong>Glow</strong> the panels touch. We take the light for each one from the nearest part of the photo and keep the colour.</p>
   <figure class="code" data-file="Zig/workspace.zig" data-lines="239-242" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Zig/workspace.zig#L239-L242">Zig/workspace.zig</a> <span>Lines 239 to 242</span></p><!-- /drawn -->
-<pre tabindex="0"><code><i>// The light and its colour reach far into the panels, and every colour comes out about as strong. Only</i>
-<i>// a cast too faint to see in the photo stays as faint here. Where a photo would leave text less than</i>
-<i>// 4.5 to 1 or slider labels less than 7 to 1, `most` holds the light back, there and nowhere else.</i>
-<span class="k">const</span> glow = .{ .base = <span class="n">17</span>, .light = <span class="n">33</span>, .reach = <span class="n">320</span>, .least = <span class="n">0.3</span>, .chroma = <span class="n">33</span>, .chroma_reach = <span class="n">120</span>, .knee = <span class="n">6</span>, .most = <span class="n">0.035</span> };</code></pre>
+<pre><code><span class="l"><b><i>//</i></b><i> The light and its colour reach far into the panels, and every colour comes out about as strong. Only</i>
+</span><span class="l"><b><i>//</i></b><i> a cast too faint to see in the photo stays as faint here. Where a photo would leave text less than</i>
+</span><span class="l"><b><i>//</i></b><i> 4.5 to 1 or slider labels less than 7 to 1, </i><b><i>`most`</i></b><i> holds the light back, there and nowhere else.</i>
+</span><span class="l"><span class="k">const</span> glow = .{ .base = <span class="n">17</span>, .light = <span class="n">33</span>, .reach = <span class="n">320</span>, .least = <span class="n">0.3</span>, .chroma = <span class="n">33</span>, .chroma_reach = <span class="n">120</span>, .knee = <span class="n">6</span>, .most = <span class="n">0.035</span> <b>};</b></span></code></pre>
 <figcaption>Glow’s constants. Brightness falls off over 320 points from the edge of the photo’s area and colour over 120.</figcaption>
   </figure>
   <p>Notice how much sooner the colour dies away than the brightness. We also have to be able to read the controls. Where the light from a saturated sunset would take the text below a contrast of 4.5 to 1 we hold it back.</p>
@@ -135,13 +135,13 @@
   <p>We compared screenshots at different strengths within each appearance. The pixels of the photo matched and the grey next to it stayed at 46, 46, 46. The appearance decides how round the corners of the canvas are. It never gets asked what colour to paint it.</p>
   <figure class="code" data-file="Sources/Flowstate/App.swift" data-lines="338-593" data-commit="c6143d8c6ade46301a5ab0de9d973aed126c5e7b" data-long>
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/c6143d8c6ade46301a5ab0de9d973aed126c5e7b/Sources/Flowstate/App.swift#L338-L593">Sources/Flowstate/App.swift</a> <span>Lines 338 to 593</span></p><!-- /drawn -->
-<pre tabindex="0"><code><mark><span class="k">private</span> <span class="k">var</span> backdrop: <span class="t">Color</span> { <span class="t">Color</span>(white: sg_canvas_white(state, shade)) }</mark>
-…
-.background {
-    <span class="k">if</span> appearance != .dark {
-        <span class="t">RoundedRectangle</span>(cornerRadius: frame.radius, style: .continuous)
-<mark>            .fill(backdrop)</mark>
-            .anchorPreference(key: <span class="t">PanelSource</span>.self, value: .bounds) { <span class="t">PanelSource</span>(stage: $0) }</code></pre>
+<pre><code><span class="l"><mark><span class="k">private</span> <span class="k">var</span> backdrop: <span class="t">Color</span> { <span class="t">Color</span>(white: sg_canvas_white(state, shade)) }</mark>
+</span><span class="l">…
+</span><span class="l">.background {
+</span><span class="l" style="--in:4">    <span class="k">if</span> appearance != .dark {
+</span><span class="l" style="--in:8"><b>        <span class="t">R</span></b><span class="t">oundedRectangle</span>(cornerRadius: frame.radius, style: .continuous)
+</span><span class="l" style="--in:12"><mark>            .fill(backdrop)</mark>
+</span><span class="l" style="--in:12"><b>            .</b>anchorPreference(key: <span class="t">PanelSource</span>.self, value: .bounds) { <span class="t">PanelSource</span>(stage: <b>$0)</b> }</span></code></pre>
 <figcaption>The area behind the photo in Library and Develop. The appearance supplies the corner radius. The grey comes from the canvas shade alone.</figcaption>
   </figure>
   <p>You’ve already made that choice when you set the canvas shade. Changing appearance shouldn’t undo it. The default is Darker Grey, the fifth of six shades. That’s <code>0.18</code> of white, or 46 when rounded. Lights Out and the grid views have their own backgrounds.</p>
