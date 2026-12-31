@@ -279,11 +279,7 @@ extension EngineFrame {
     // Live strokes and saved masks both follow the original before noise reduction and Heal.
     func brushImage() throws -> CIImage {
         let start = Edits()
-        // Opening a new CGImage in Core Image can leave a full set of
-        // IOSurfaces mapped for every pan. Give it the same opaque codes directly.
-        let (pixels, w, h) = try applying(start).codes(start, edge: 0, geometryOnly: false)
-        guard let space = Imaging.proPhotoSpace() else { throw Failure("Could not read the image.") }
-        return CIImage(bitmapData: pixels, bytesPerRow: w * 8, size: CGSize(width: w, height: h), format: .RGBA16, colorSpace: space)
+        return CIImage(cgImage: try applying(start).image(start, edge: 0, geometryOnly: false))
     }
 }
 

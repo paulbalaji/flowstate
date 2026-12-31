@@ -36,7 +36,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Panning and adjusting a RAW photo with **Follow Edges** uses less memory.
 - If you stop **Copy** or a drive disconnects, the report counts saved photos and lists checked copies still waiting to be added.
 - Retrying **Copy** with the drives swapped or just the backup keeps your edits and avoids duplicate photos.
 - Import opens JPEGs that couldn’t produce a smaller preview.
