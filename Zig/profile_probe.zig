@@ -1,6 +1,7 @@
 // Standalone diagnostic for unbalanced, demosaiced camera RGB. This deliberately
 // stops before exposure, tone reproduction and any separate XMP creative look.
 const std = @import("std");
+const wrap = @import("sample.zig").wrap;
 const dcp = @import("dcp.zig");
 const matrix = @import("dcp_matrix.zig");
 const maps = @import("dcp_map.zig");
@@ -222,19 +223,19 @@ export fn sg_zr_relative(raw: [*]const u16, dst: [*][4]u16, neutral: *const [3]f
 
 // The standalone LibRaw comparator admits only the original 64/16314 layout.
 fn gr3Probe(raw: []const u16, width: usize, height: usize, out: [][3]u16, neutral: RGB) !void {
-    return bayer.rggb(.of(raw, width, height, 64, 16314, neutral), out);
+    return bayer.rggb(.of(raw, width, height, 64, 16314, neutral), wrap(out));
 }
 
 fn zrProbe(raw: []const u16, width: usize, height: usize, out: [][3]u16, neutral: RGB) !void {
-    return bayer.demosaic(.of(raw, width, height, 1008, 16383, neutral), out);
+    return bayer.demosaic(.of(raw, width, height, 1008, 16383, neutral), wrap(out));
 }
 
 fn zrRelativeProbe(raw: []const u16, width: usize, height: usize, out: [][3]u16, neutral: RGB) !void {
-    return bayer.relativeWithDirections(.of(raw, width, height, 1008, 16383, neutral), out, .local);
+    return bayer.relativeWithDirections(.of(raw, width, height, 1008, 16383, neutral), wrap(out), .local);
 }
 
 fn demosaicProbe(raw: []const u16, width: usize, height: usize, out: [][3]u16, neutral: RGB) !void {
-    return bayer.demosaic(.of(raw, width, height, 512, 16383, neutral), out);
+    return bayer.demosaic(.of(raw, width, height, 512, 16383, neutral), wrap(out));
 }
 
 // The Ricoh active area starts inside a padded row. Bound over-white codes

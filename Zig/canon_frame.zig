@@ -7,7 +7,10 @@ const raw_noise = @import("raw_noise.zig");
 const chroma = @import("camera_chroma.zig");
 const detail = @import("canon_sensor_detail.zig");
 const shadow = @import("canon_shadow.zig");
-const Camera = [3]u16;
+const Camera = @import("sample.zig").Camera;
+const Mosaic = @import("mosaic.zig").Mosaic;
+const bare = @import("sample.zig").bare;
+const wrap = @import("sample.zig").wrap;
 
 pub fn crop(active: []const Camera, stride: usize, out: []Camera, width: usize, height: usize, orientation: u16) void {
     const source = active[cr2.crop_y * stride + cr2.crop_x ..];
@@ -36,7 +39,7 @@ pub const Shadows = struct {
 fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruction, mosaic: ?*detail.Sensor, shadows: ?*Shadows, guide: ?*@import("raw_shadows.zig").Grid) !Frame {
     if (input.reduced) |r| {
         if (mode == .mono_detail or mode == .color_detail) return error.ExpectedHighPedestal;
-        const pixels = try r.cameraFrame(allocator, input.payload);
+        const pixels = @import("sample.zig").wrap(try r.cameraFrame(allocator, input.payload));
         if (input.grid() == 1) return .{ .pixels = pixels, .high_pedestal = false };
         defer allocator.free(pixels);
         const out = try allocator.alloc(Camera, pixels.len);
@@ -59,7 +62,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         const black = if (mode == .mono_detail)
             try frame.developMono(true, allocator, rows, cr2.sensor_width, cr2.left, active, input.neutral)
         else
-            try frame.develop(rows, cr2.sensor_width, cr2.left, active, input.neutral, false);
+            (try frame.compact(rows, cr2.sensor_width, cr2.left))[0];
         // developMono compacts the primary samples into active rows.
         // Copy the final crop in sensor order before freeing the decode.
         if (mosaic) |dst| {
@@ -71,15 +74,20 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
         const pedestal = std.mem.min(u16, &black);
         if (guide) |grid| try grid.capture(allocator, rows[cr2.crop_y * cr2.active_width + cr2.crop_x ..], cr2.active_width, cr2.width, cr2.height, pedestal, cr2.white, input.grid() == 8);
         high_pedestal = pedestal >= 2047;
-        if (input.iso >= raw_noise.minimum_measured_iso) noise = raw_noise.measure(rows[0..active.len], active, cr2.active_width, pedestal, cr2.white);
+        const samples = rows[0..active.len];
+        const primary_mosaic = if (mode == .mono_detail)
+            Mosaic.of(samples, cr2.active_width, cr2.active_height, pedestal, cr2.white, input.neutral)
+        else
+            try frame.interpolate(samples, cr2.active_width, cr2.active_height, active, input.neutral, black, false, guide);
+        if (input.iso >= raw_noise.minimum_measured_iso) noise = raw_noise.measure(primary_mosaic, active);
         if (mode == .color_detail and !high_pedestal) return error.ExpectedHighPedestal;
         if (shadows) |pair| {
             const upright = try allocator.alloc(Camera, cr2.width * cr2.height);
             errdefer allocator.free(upright);
             crop(active, cr2.active_width, upright, cr2.width, cr2.height, input.grid());
-            pair.weight = shadow.strength(upright, cr2.width, input.neutral);
+            pair.weight = shadow.strength(bare(upright), cr2.width, input.neutral);
             if (pair.weight > 0) {
-                try frame.interpolate(rows[0..active.len], cr2.active_width, cr2.active_height, active, input.neutral, black, true);
+                _ = try frame.interpolate(samples, cr2.active_width, cr2.active_height, active, input.neutral, black, true, null);
                 // Compact the upright crop forward. Each source lies after its
                 // destination, so the active buffer can hold the second frame.
                 for (0..cr2.height) |y| {
@@ -90,7 +98,7 @@ fn uprightFrame(allocator: std.mem.Allocator, input: cr2.Input, mode: Reconstruc
             // A bright import without resolved shadows reuses the directional
             // crop. Retain the active buffer as scratch for its second filter.
             pair.highlights = mode == .imported and pair.weight < 1 and
-                @import("canon_mono.zig").needsShoulder(upright, cr2.width, input.neutral);
+                @import("canon_mono.zig").needsShoulder(bare(upright), cr2.width, input.neutral);
             if (pair.weight > 0 or pair.highlights) {
                 pair.storage = active;
                 retain = true;
@@ -123,17 +131,17 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: cr2.Input, imported: boo
     // parsed As Shot neutral already has a maximum of one at green.
     const filtered = try allocator.alloc(Camera, upright.pixels.len);
     errdefer allocator.free(filtered);
-    try chroma.cross(upright.pixels, filtered, input.dimensions()[0], 0, input.neutral, true);
+    try chroma.cross(bare(upright.pixels), bare(filtered), input.dimensions()[0], 0, input.neutral, true);
     return .{ .pixels = filtered, .high_pedestal = upright.high_pedestal, .noise = upright.noise };
 }
 
 fn checkCrop(orientation: u16, expected: [6]u16) !void {
-    var active: [16 * 14]Camera = undefined;
+    var active: [16 * 14][3]u16 = undefined;
     for (&active, 0..) |*pixel, i| pixel.* = .{ @intCast(i), 1, 2 };
-    var out: [6]Camera = undefined;
-    crop(&active, 16, &out, 3, 2, orientation);
+    var out: [6][3]u16 = undefined;
+    crop(wrap(&active), 16, wrap(&out), 3, 2, orientation);
     for (out, expected) |pixel, value|
-        try std.testing.expectEqual(Camera{ value, 1, 2 }, pixel);
+        try std.testing.expectEqual([3]u16{ value, 1, 2 }, pixel);
 }
 
 test "5D Mark IV crop starts at sensor (148, 54) and excludes the active margins" {
@@ -157,11 +165,11 @@ pub fn primary(allocator: std.mem.Allocator, input: cr2.General) ![]u16 {
     return raw;
 }
 
-pub fn general(allocator: std.mem.Allocator, input: cr2.General, neutral: [3]f64, pixels: []Camera) !?raw_noise.Model {
+pub fn general(allocator: std.mem.Allocator, input: cr2.General, neutral: [3]f64, pixels: []Camera, found: ?*@import("raw_shadows.zig").Grid) !?raw_noise.Model {
     const mosaic = input.mosaic orelse {
         const full = if (pixels.len == input.stride * input.rows) pixels else try allocator.alloc(Camera, input.stride * input.rows);
         defer if (full.ptr != pixels.ptr) allocator.free(full);
-        try @import("cr2_reduced.zig").cameraPixels(input, full);
+        try @import("cr2_reduced.zig").cameraPixels(input, bare(full));
         if (full.ptr != pixels.ptr) {
             for (0..input.h) |y| @memcpy(pixels[y * input.w ..][0..input.w], full[(input.y + y) * input.stride + input.x ..][0..input.w]);
         }
@@ -184,11 +192,12 @@ pub fn general(allocator: std.mem.Allocator, input: cr2.General, neutral: [3]f64
     }
     const rgb = if (pixels.len == active.len) pixels else try allocator.alloc(Camera, active.len);
     defer if (rgb.ptr != pixels.ptr) allocator.free(rgb);
-    try @import("bayer.zig").rggb(.of(active, w, h, black, white, neutral), rgb);
+    const sensor = Mosaic.init(active, w, h, black, white, neutral, found);
+    try @import("bayer.zig").rggb(sensor, rgb);
     if (rgb.ptr != pixels.ptr) {
         for (0..input.h) |y| @memcpy(pixels[y * input.w ..][0..input.w], rgb[(dy + y) * w + dx ..][0..input.w]);
     }
-    return if (input.iso >= raw_noise.minimum_measured_iso) raw_noise.measure(active, rgb, w, black, white) else null;
+    return if (input.iso >= raw_noise.minimum_measured_iso) raw_noise.measure(sensor, rgb) else null;
 }
 
 // Interpolate with the profile's daylight neutral until the whole image
@@ -198,7 +207,7 @@ pub fn daylight(p: @import("dcp.zig").Profile) ![3]f64 {
     return @import("dcp_matrix.zig").cameraWhite(white);
 }
 
-pub fn estimateWhite(pixels: []const Camera, width: usize, seed: [3]f64) [3]f64 {
+pub fn estimateWhite(pixels: []const [3]u16, width: usize, seed: [3]f64) [3]f64 {
     const height = pixels.len / width;
     const step = @max(1, @max(width, height) / 256);
     var red: f64 = 0;
@@ -228,7 +237,7 @@ pub fn estimateWhite(pixels: []const Camera, width: usize, seed: [3]f64) [3]f64 
 
 test "Canon missing As Shot estimates grey from the picture and skips clipped and dark sites" {
     const profiles = @import("camera_profiles.zig");
-    const samples = [_]Camera{ .{ 100, 100, 100 }, .{ 4000, 8000, 6000 }, .{ 65535, 65535, 65535 }, .{ 5000, 1000, 500 } };
+    const samples = [_][3]u16{ .{ 100, 100, 100 }, .{ 4000, 8000, 6000 }, .{ 65535, 65535, 65535 }, .{ 5000, 1000, 500 } };
     for ([_]@import("dcp.zig").Profile{ profiles.cr3, profiles.all_sensors }) |p| {
         const seed = try daylight(p);
         try std.testing.expect(seed[0] < 1 and seed[1] == 1 and seed[2] < 1);

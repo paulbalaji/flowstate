@@ -3,6 +3,7 @@ const std = @import("std");
 const cr2 = @import("cr2_ifd.zig");
 const jpeg = @import("cr2_jpeg.zig");
 const frame = @import("cr2_frame.zig");
+const wrap = @import("sample.zig").wrap;
 const output = @import("camera_export.zig");
 
 pub fn unslice(scan: []const u16, sensor: []u16, stride: usize, regular: usize, count: usize) void {
@@ -73,9 +74,9 @@ pub fn main(init: std.process.Init) !void {
     defer allocator.free(pixels);
     const rows = sensor[cr2.top * cr2.sensor_width ..];
     const black = if (mono)
-        try frame.developMono(detail, allocator, rows, cr2.sensor_width, cr2.left, pixels, input.neutral)
+        try frame.developMono(detail, allocator, rows, cr2.sensor_width, cr2.left, wrap(pixels), input.neutral)
     else
-        try frame.develop(rows, cr2.sensor_width, cr2.left, pixels, input.neutral, relative);
+        try frame.develop(rows, cr2.sensor_width, cr2.left, wrap(pixels), input.neutral, relative);
     const meta = try std.json.Stringify.valueAlloc(arena, .{
         .model = "Canon EOS 5D Mark IV",
         .orientation = input.orientation,

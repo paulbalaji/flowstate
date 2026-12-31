@@ -6,7 +6,9 @@ const bayer = @import("bayer.zig");
 const Mosaic = @import("mosaic.zig").Mosaic;
 const output = @import("camera_export.zig");
 
-const Camera = [3]u16;
+const Camera = @import("sample.zig").Camera;
+const bare = @import("sample.zig").bare;
+const wrap = @import("sample.zig").wrap;
 const lossless = @import("sony_lossless.zig");
 
 // Compact rows before interpolation. Both layouts share the visible area.
@@ -22,11 +24,9 @@ fn compact(raw: []u16, pitch: usize, w: usize, white: u16) ![]u16 {
     return active;
 }
 
-fn reconstruct(raw: []u16, pitch: usize, w: usize, pixels: []Camera, neutral: [3]f64, black: u16, white: u16, relative: bool) !void {
-    const active = try compact(raw, pitch, w, white);
-    const mosaic = Mosaic.of(active, w, active.len / w, black, white, neutral);
+fn reconstruct(mosaic: Mosaic, pixels: []Camera, relative: bool) !void {
     try bayer.sony(mosaic, pixels, relative);
-    bayer.restore(mosaic, pixels, @splat(black), null);
+    bayer.restore(mosaic, pixels, @splat(mosaic.black), null);
 }
 
 pub const Mode = enum { directional, relative, signed, colour };
@@ -53,8 +53,8 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: 
     const pixels = try allocator.alloc(Camera, width * height);
     errdefer allocator.free(pixels);
     if (input.layout == .reduced) {
-        try @import("sony_reduced.zig").decode(input, pixels);
-        if (measured) |m| m.* = @import("raw_noise.zig").estimateCamera(pixels, width);
+        try @import("sony_reduced.zig").decode(input, bare(pixels));
+        if (measured) |m| m.* = @import("raw_noise.zig").estimateCamera(pixels, width, .{});
         return pixels;
     }
     const raw = retained orelse try allocator.alloc(u16, stride * rows);
@@ -65,17 +65,17 @@ pub fn cameraFrame(allocator: std.mem.Allocator, input: *const arw.Input, mode: 
     const noise = @import("cr2_noise.zig");
     if (mode == .signed) {
         const active = try compact(visible, stride, width, input.white_level);
-        try noise.reconstructSony(allocator, active, width, height, input.neutral, pixels, .signed);
+        try noise.reconstructSony(allocator, active, width, height, input.neutral, bare(pixels), .signed);
     } else {
-        const relative = mode == .relative;
-        try reconstruct(visible, stride, width, pixels, input.neutral, input.pedestal, input.white_level, relative);
-        if (shadows) |grid| try grid.capture(allocator, visible, width, width, height, input.pedestal, input.white_level, false);
-        // The rows are compact and capped at white now.
-        if (measured) |m| m.* = @import("raw_noise.zig").measure(visible[0..pixels.len], pixels, width, input.pedestal, input.white_level);
+        const active = try compact(visible, stride, width, input.white_level);
+        if (shadows) |grid| try grid.capture(allocator, active, width, width, height, input.pedestal, input.white_level, false);
+        const mosaic = Mosaic.init(active, width, height, input.pedestal, input.white_level, input.neutral, shadows);
+        try reconstruct(mosaic, pixels, mode == .relative);
+        if (measured) |m| m.* = @import("raw_noise.zig").measure(mosaic, pixels);
         if (mode == .colour) {
-            // reconstruct compacted the mosaic and restored the directional
-            // measured sites. Consume that RGB frame in place, before CA.
-            try noise.reconstructSony(allocator, visible[0..pixels.len], width, height, input.neutral, pixels, .colour);
+            // reconstruct restored the directional measured sites.
+            // Consume that RGB frame in place, before CA.
+            try noise.reconstructSony(allocator, active, width, height, input.neutral, bare(pixels), .colour);
         }
     }
     return pixels;
@@ -124,11 +124,16 @@ pub fn main(init: std.process.Init) !void {
     try output.write(io, dir, args[2], pixels, meta);
 }
 
+fn develop(raw: []u16, pitch: usize, w: usize, pixels: [][3]u16, neutral: [3]f64, white: u16, relative: bool) !void {
+    const active = try compact(raw, pitch, w, white);
+    try reconstruct(.of(active, w, active.len / w, 512, white, neutral), @import("sample.zig").wrap(pixels), relative);
+}
+
 test "12-bit ARW2 clips at expanded white on measured and interpolated channels" {
     var raw = [_]u16{ 16380, 16382, 16380, 16380 };
-    var pixels: [4]Camera = undefined;
-    try reconstruct(&raw, 2, 2, &pixels, @splat(1), 512, arw.white12, false);
-    for (pixels) |pixel| try std.testing.expectEqual(@as(Camera, @splat(65535)), pixel);
+    var pixels: [4][3]u16 = undefined;
+    try develop(&raw, 2, 2, &pixels, @splat(1), arw.white12, false);
+    for (pixels) |pixel| try std.testing.expectEqual(@as([3]u16, @splat(65535)), pixel);
 }
 
 test "ARW2 preserves measured RGGB codes, clips neighbours and skips padding" {
@@ -136,11 +141,11 @@ test "ARW2 preserves measured RGGB codes, clips neighbours and skips padding" {
     // 516 distinguishes rounding from truncation. For 8196 the f32
     // product is 31729, while f64 truncates to 31728.
     var raw = [_]u16{ 496, 512, 516, 16628, 0, 16383, 1024, 2000, 8196, 0 };
-    var pixels: [8]Camera = undefined;
-    try reconstruct(&raw, 5, 4, &pixels, neutral, 512, arw.white, false);
-    var expected: [8]Camera = undefined;
+    var pixels: [8][3]u16 = undefined;
+    try develop(&raw, 5, 4, &pixels, neutral, arw.white, false);
+    var expected: [8][3]u16 = undefined;
     const active = [_]u16{ 496, 512, 516, 16383, 16383, 1024, 2000, 8196 };
-    try bayer.demosaic(.of(&active, 4, 2, 512, 16383, neutral), &expected);
+    try bayer.demosaic(.of(&active, 4, 2, 512, 16383, neutral), wrap(&expected));
     for (&expected, [_]usize{ 0, 1, 0, 1, 1, 2, 1, 2 }, [_]u16{ 0, 0, 16, 65535, 65535, 2114, 6144, 31729 }) |*pixel, c, v| pixel[c] = v;
     try std.testing.expectEqual(expected, pixels);
 }
@@ -156,11 +161,11 @@ test "ARW2 relative interpolation keeps measured channels fixed" {
     var raw: [12 * 8]u16 = undefined;
     for (&raw, 0..) |*v, i| v.* = @intCast(600 + (i * 281) % 5600);
     var copy = raw;
-    var reference: [8 * 8]Camera = undefined;
-    var relative: [8 * 8]Camera = undefined;
+    var reference: [8 * 8][3]u16 = undefined;
+    var relative: [8 * 8][3]u16 = undefined;
     const neutral = [3]f64{ 0.4, 1, 0.6 };
-    try reconstruct(&raw, 12, 8, &reference, neutral, 512, arw.white, false);
-    try reconstruct(&copy, 12, 8, &relative, neutral, 512, arw.white, true);
+    try develop(&raw, 12, 8, &reference, neutral, arw.white, false);
+    try develop(&copy, 12, 8, &relative, neutral, arw.white, true);
     for (reference, relative, 0..) |a, b, i| {
         const channel = (i % 2) + ((i / 8) % 2);
         try std.testing.expectEqual(a[channel], b[channel]);
@@ -170,10 +175,10 @@ test "ARW2 relative interpolation keeps measured channels fixed" {
 
 test "Sony retains below-black zeros in strips and tiles" {
     var raw = [_]u16{ 0, 512, 720, 640 };
-    var pixels: [4]Camera = undefined;
+    var pixels: [4][3]u16 = undefined;
     const neutral = [3]f64{ 0.4, 1, 0.6 };
     inline for (.{ false, true }) |relative| {
-        try reconstruct(&raw, 2, 2, &pixels, neutral, 512, arw.white, relative);
+        try develop(&raw, 2, 2, &pixels, neutral, arw.white, relative);
         try std.testing.expectEqual(0, pixels[0][0]);
     }
 }
@@ -181,9 +186,9 @@ test "Sony retains below-black zeros in strips and tiles" {
 test "Sony signed reconstruction halves the white balance in stops and subtracts black before interpolation" {
     const sony = @import("cr2_noise.zig").reconstructSony;
     const raw = [_]u16{ 768, 1024, 768, 1024, 1024, 896, 1024, 896, 768, 1024, 768, 1024, 1024, 896, 1024, 896 };
-    var out: [16]Camera = undefined;
+    var out: [16][3]u16 = undefined;
     try sony(std.testing.allocator, &raw, 4, 4, .{ 0.25, 1, 0.5625 }, &out, .signed);
-    for (out) |pixel| try std.testing.expectEqual(Camera{ 1057, 2114, 1586 }, pixel);
+    for (out) |pixel| try std.testing.expectEqual([3]u16{ 1057, 2114, 1586 }, pixel);
     try std.testing.expectError(error.InvalidNeutral, sony(std.testing.allocator, &raw, 4, 4, .{ 0.0001, 1, 1 }, &out, .signed));
 
     // Alternate directional colours over the same signed, flat estimate.
@@ -191,7 +196,7 @@ test "Sony signed reconstruction halves the white balance in stops and subtracts
     for (&out, 0..) |*p, i| p.* = if (i % 2 == 0) .{ 500, 1000, 1500 } else .{ 1500, 1000, 500 };
     try sony(std.testing.allocator, &raw, 4, 4, .{ 0.25, 1, 0.5625 }, &out, .colour);
     for (out, 0..) |pixel, i| {
-        const expected: Camera = if (i % 2 == 0) .{ 820, 2281, 2221 } else .{ 1640, 1559, 815 };
+        const expected: [3]u16 = if (i % 2 == 0) .{ 820, 2281, 2221 } else .{ 1640, 1559, 815 };
         try std.testing.expectEqual(expected, pixel);
     }
 }
