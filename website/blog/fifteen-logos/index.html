@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Three rounds of marks shrunk to the smallest icon size, and the one that only had to get thicker.">
+  <meta property="og:type" content="article">
+  <meta property="article:published_time" content="2026-12-27T03:05:00Z">
+  <meta property="article:modified_time" content="2026-12-31T14:21:00Z">
+  <meta property="article:section" content="Interface">
+  <meta property="article:tag" content="0.2.0">
+  <meta property="og:url" content="https://flowstate.rocks/blog/fifteen-logos/">
+  <meta property="og:title" content="Fifteen logos before the tone curve bent into an f · flowstate">
+  <meta property="og:description" content="Three rounds of marks shrunk to the smallest icon size, and the one that only had to get thicker.">
+  <meta property="og:site_name" content="flowstate">
+  <meta property="og:image" content="https://flowstate.rocks/blog/fifteen-logos/preview.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Fifteen logos before the tone curve bent into an f, Interface. Three rounds of marks shrunk to the smallest icon size, and the one that only had to get thicker. Fifteen marks in three rounds, the last one kept">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:description" content="Three rounds of marks shrunk to the smallest icon size, and the one that only had to get thicker.">
+  <meta name="theme-color" content="#0e0e0e">
+  <title>Fifteen logos before the tone curve bent into an f · flowstate</title>
+  <link rel="canonical" href="https://flowstate.rocks/blog/fifteen-logos/">
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="alternate" href="/feed.xml" type="application/atom+xml" title="flowstate blog">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" width="28" height="28" alt="">flowstate</a>
+    <nav aria-label="Site">
+      <a href="/features/">Features</a>
+      <a href="/blog/" aria-current="true">Blog</a>
+      <a href="/releases/">Releases</a>
+      <a href="/roadmap/">Roadmap</a>
+      <a href="/install/">Install</a>
+      <a class="hub" href="https://github.com/paulbalaji/flowstate">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="post">
+      <div class="margin">
+        <p class="when"><a href="/blog/#interface">Interface</a> <span><time datetime="2026-12-27T03:05:00Z">27 December 2026</time>, after <a href="/blog/0-2-0/">0.2.0</a></span></p>
+        <nav aria-label="On this page">
+          <ol>
+            <li><a href="#why-draw-the-same-icon-three-times">Why draw the same icon three times?</a></li>
+            <li><a href="#what-can-you-leave-out-at-16-pixels">What can you leave out at 16 pixels?</a></li>
+            <li><a href="#what-if-we-put-a-photo-in-it">What if we put a photo in it?</a></li>
+            <li><a href="#how-many-pixels-does-a-squint-take">How many pixels does a squint take?</a></li>
+            <li><a href="#why-the">Why the ƒ?</a></li>
+          </ol>
+        </nav>
+      </div>
+      <article class="story">
+      <div class="topic">
+        <h1>Fifteen logos before the tone curve bent into an f</h1>
+        <p class="line">Three rounds of marks shrunk to the smallest icon size, and the one that only had to get thicker.</p>
+      </div>
+      <!-- story -->
+  <p>Shrink flowstate’s icon to 16 pixels and the red bar is a pixel and a half high. Open the 16 pixel icon we ship and it’s two pixels high. We drew it again.</p>
+  <p>On the day we named the app we went through fifteen marks in three rounds. For each one we had to decide what to keep when a whole row of pixels was worth 64 units in the drawing.</p>
+
+  <h2 id="why-draw-the-same-icon-three-times">Why draw the same icon three times?</h2>
+  <p>Our script makes ten bitmaps for the Mac, from 16 to 1,024 pixels. Which drawing do you give it?</p>
+  <figure class="code" data-file="Scripts/icon.swift" data-lines="5-30" data-commit="ca686aa9b94b6e259934366cf0524c758bb019d8">
+      <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/ca686aa9b94b6e259934366cf0524c758bb019d8/Scripts/icon.swift#L5-L30">Scripts/icon.swift</a> <span>Lines 5 to 30</span></p><!-- /drawn -->
+<pre><code><span class="l"><span class="k">let</span> drawings = <span class="t">URL</span>(fileURLWithPath: <span class="k">#filePath</span>).deletingLastPathComponent().appending(path: <span class="s">"icon"</span>)
+</span><span class="l"><span class="k">func</span> <span class="f">render</span>(_ pixels: <span class="t">Int</span>) <span class="k">throws</span> <b>-&gt;</b> <span class="t">Data</span> {
+</span><span class="l" style="--in:4"><mark>    <span class="k">let</span> name = pixels &lt;= <span class="n">16</span> ? <b><span class="s">"icon-16"</span></b> : pixels &lt;= <span class="n">32</span> ? <b><span class="s">"icon-32"</span></b> : <span class="s">"icon"</span></mark>
+</span><span class="l" style="--in:4">    …
+</span><span class="l">}
+</span><span class="l">…
+</span><span class="l"><span class="k">for</span> size <span class="k">in</span> [<span class="n">16</span>, <span class="n">32</span>, <span class="n">128</span>, <span class="n">256</span>, <span class="n">512</span>] {
+</span><span class="l" style="--in:4">    <span class="k">for</span> factor <span class="k">in</span> <span class="n">1</span>...<span class="n">2</span> {
+</span><span class="l" style="--in:8">        <span class="k">try</span> render(size * factor).write(to: folder.appending(path: <span class="s">"icon_\(</span>size<span class="s">)x\(</span>size<span class="s">)\(</span>factor <b>==</b> <span class="n">2</span> ? <b><span class="s">"@2x"</span></b> : <span class="s">"").png"</span>))
+</span><span class="l" style="--in:4">    }
+</span><span class="l">}</span></code></pre>
+<figcaption>Five sizes, each also at twice the pixels. The marked line gives the two smallest sizes their own drawings.</figcaption>
+</figure>
+  <p>All three use a square of 1,024 units. Take the large drawing down to 16 pixels and the grid lines behind the curve, 8 units wide, are an eighth of a pixel. The red bar is 96 units high.</p>
+  <figure class="table">
+    <table>
+      <thead><tr><td></td><th>Large</th><th>For 32 px</th><th>For 16 px</th></tr></thead>
+      <tbody>
+        <tr><th>Units per pixel at that size</th><td>1 to 16</td><td>32</td><td>64</td></tr>
+        <tr><th>Grid lines, units</th><td>8</td><td>none</td><td>none</td></tr>
+        <tr><th>Red bar, units</th><td>392 × 96</td><td>424 × 112</td><td>440 × 128</td></tr>
+        <tr><th>Ends of the curve, units</th><td>98</td><td>124</td><td>132</td></tr>
+      </tbody>
+    </table>
+    <figcaption>Read from the three SVG files in <code>Scripts/icon</code>. “Units per pixel” for the large drawing covers 1,024 down to 64 pixels.</figcaption>
+  </figure>
+  <p>It matters where that pixel and a half lands. From 7.25 to 8.75 you cover three quarters of each of two rows. You get two duller reds and no solid red in between.</p>
+  <p>In the small drawing the bar runs from 448 to 576 units. That’s 7.0 to 9.0 pixels, two full rows of red. At 32 pixels we left the bar at 112 units, three and a half pixels, with a soft edge above and below.</p>
+
+  <h2 id="what-can-you-leave-out-at-16-pixels">What can you leave out at 16 pixels?</h2>
+  <p>In the first row there’s a photo tilted against a level horizon, a frame circled on a contact sheet, a test strip with four exposures of one ridge and the cut end of a roll of film. Try shrinking the large drawings first.</p>
+  <figure class="toggle wide">
+    <div><p>Large</p><img src="/blog/fifteen-logos/large.png" width="1392" height="672" alt="Fifteen app icons in three rows of four, five and six. Photos at an angle, test strips and sunsets in the first two rows, then a curve with a red bar, a rabbit, a cat, a door, a grid with a ring and a winking face" data-card="0% 100% 3"></div>
+    <div><p>64 px</p><img src="/blog/fifteen-logos/64.png" width="1392" height="672" alt="The same fifteen icons at 64 pixels, enlarged. All can still be told apart"></div>
+    <div><p>32 px</p><img src="/blog/fifteen-logos/32.png" width="1392" height="672" alt="The same fifteen at 32 pixels, enlarged. Thin strokes and small holes have turned soft"></div>
+    <div><p>16 px</p><img src="/blog/fifteen-logos/16.png" width="1392" height="672" alt="The same fifteen at 16 pixels, enlarged. Several are smudges of their colours, the curve with the bar is still a curve with a bar"></div>
+    <figcaption>All fifteen, one row per round, each time the large drawing shrunk to that many pixels and then enlarged without smoothing. <span class="play">Step down through the sizes.</span> A browser drew these, not the script above, so shades along the edges can differ from what the Mac draws.</figcaption>
+  </figure>
+  <p>Now look at the versions drawn for 16 pixels below. The four bands of the test strip are 3, 4, 4 and 3 pixels wide. Each ends on a whole pixel. The film leader has four holes of one by two pixels, one on the left and three on the right. Take the neighbouring frames off the contact sheet and what’s left? A circle round a rectangle.</p>
+
+  <h2 id="what-if-we-put-a-photo-in-it">What if we put a photo in it?</h2>
+  <p>We took the tilted print and the test strip through five more versions with a sunset. There’s the tilted photo itself, a print with a test strip inside it, a hand-cut strip of evening light, the corner of a print and three exposures edge to edge.</p>
+  <p>In the corner of the print we cropped in so close that you can still make out the sun at 16 pixels. The strip inside the print only has room for two of its three steps. Take the colour away and three of the five start to look much the same, a sun over land in a frame.</p>
+
+  <h2 id="how-many-pixels-does-a-squint-take">How many pixels does a squint take?</h2>
+  <p>We kept the corner of the print to compare against six new drawings. A tone curve, a speck of dust running off as a rabbit, a black cat caught by the flash, red light through a darkroom door, a contact sheet with a frame missing and a face squinting at a viewfinder.</p>
+  <p>On the right the shut eye starts as a curve with three lashes. At 16 pixels it’s a bar five pixels across and two high. It still looks like an eye. Is it still squinting? The rabbit is down to a head and ears. The door has the same problem at any size. Unless you know it’s a darkroom it’s a red shape.</p>
+  <figure class="compare pixels wide">
+    <div><p>Shrunk</p><img src="/blog/fifteen-logos/16.png" width="1392" height="672" alt="Fifteen icons at 16 pixels, each the large drawing shrunk. Edges are soft and small parts have merged"></div>
+    <div><p>Drawn for 16 px</p><img src="/blog/fifteen-logos/16-redrawn.png" width="1392" height="672" alt="The same fifteen from their own 16 pixel drawings. Fewer parts, harder edges"></div>
+    <figcaption>16 pixels, enlarged. First the large drawings shrunk, then the drawings made for this size. In the first two rounds the small drawings also use a slightly larger body. <span class="play">Drag the line across the bottom row.</span></figcaption>
+  </figure>
+
+  <h2 id="why-the">Why the ƒ?</h2>
+  <p>The first drawing in the bottom row is a tone curve. Photo editors use it to show how dark or light a tone will be after an edit. Run the curve from edge to edge and put a red bar across it and you get the ƒ in ƒ/2.8. We had the edit, the aperture and the first letter of flowstate in two shapes.</p>
+  <p>At 16 pixels we lost the grid. The curve and the bar went from about a pixel and a half to about two pixels each.</p>
+  <p>Our reservation was that we’d ended up with a letter. Anyone else could bend a curve into one too.</p>
+  <p>The three drawings are in the repository as plain SVG files, the largest 1.2 KB.</p>
+      <!-- /story -->
+      </article>
+    </div>
+    <nav class="onward" aria-label="More stories">
+      <a class="previous" href="/blog/one-app-for-every-apple-silicon-mac/" rel="prev"><span>Previous</span> <strong>One app for every Apple silicon Mac</strong></a>
+      <a class="next" href="/blog/the-test-for-cancel-missed-the-job/" rel="next"><span>Next</span> <strong>Cancel missed 19 jobs and the test passed</strong></a>
+    </nav>
+    <script src="/blog/story.js" defer></script>
+  </main>
+
+  <footer>
+    <p>Photographs by the National Park Service unless noted. <a href="https://github.com/paulbalaji/flowstate/blob/main/docs/screenshots.md">Photo credits</a></p>
+    <p><a href="https://github.com/paulbalaji/flowstate/issues/new">Report a problem or suggest a feature</a> <a href="https://github.com/paulbalaji/flowstate">GitHub</a> <a href="https://github.com/paulbalaji/flowstate/blob/main/LICENSE">GPL v3 licence</a></p>
+  </footer>
+</body>
+</html>

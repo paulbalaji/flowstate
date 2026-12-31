@@ -4,7 +4,7 @@
   <link href="https://flowstate.rocks/blog/"/>
   <link rel="self" href="https://flowstate.rocks/feed.xml"/>
   <id>https://flowstate.rocks/blog/</id>
-  <updated>2026-12-31T14:13:00Z</updated>
+  <updated>2026-12-31T14:21:00Z</updated>
   <author><name>flowstate</name></author>
   <entry>
     <title>We held the export back for a drag nobody made</title>
@@ -79,6 +79,14 @@
     <summary>More Nikon and Canon RAWs open, plus Fujifilm X-Trans. Fewer coloured specks at 100%.</summary>
   </entry>
   <entry>
+    <title>Our score loved the trial. It was counting the noise</title>
+    <link href="https://flowstate.rocks/blog/our-score-was-counting-the-noise/"/>
+    <id>https://flowstate.rocks/blog/our-score-was-counting-the-noise/</id>
+    <published>2026-12-31T00:10:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>A detail score gave the clean picture 24 of 100 and the noisiest one 100. One control shows why.</summary>
+  </entry>
+  <entry>
     <title>One JPEG held up 92 RAWs</title>
     <link href="https://flowstate.rocks/blog/one-jpeg-held-up-92-raws/"/>
     <id>https://flowstate.rocks/blog/one-jpeg-held-up-92-raws/</id>
@@ -151,6 +159,14 @@
     <summary>We recovered a RAW after 750 forced exits. A five-star rating moved the date under our writer.</summary>
   </entry>
   <entry>
+    <title>99.9% of the sky was right, and you could see the rest</title>
+    <link href="https://flowstate.rocks/blog/999-percent-of-the-sky/"/>
+    <id>https://flowstate.rocks/blog/999-percent-of-the-sky/</id>
+    <published>2026-12-30T11:25:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>A sky mask that misses one pixel row scores 0.99875 and leaves a bright line along the horizon.</summary>
+  </entry>
+  <entry>
     <title>0.11.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-11-0/"/>
     <id>https://flowstate.rocks/blog/0-11-0/</id>
@@ -221,6 +237,22 @@
     <published>2026-12-29T05:19:24Z</published>
     <updated>2026-12-29T05:19:24Z</updated>
     <summary>Four views in one bar, a project for every shoot, and JPEGs with full colour detail.</summary>
+  </entry>
+  <entry>
+    <title>What did two calls to pow per pixel cost us?</title>
+    <link href="https://flowstate.rocks/blog/core-image-wasnt-clever/"/>
+    <id>https://flowstate.rocks/blog/core-image-wasnt-clever/</id>
+    <published>2026-12-28T23:15:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>We matched Core Image on one conversion and still lost time drawing the photo.</summary>
+  </entry>
+  <entry>
+    <title>Why did 102 slider checks fail and then pass?</title>
+    <link href="https://flowstate.rocks/blog/the-stopwatch-was-timing-the-mac/"/>
+    <id>https://flowstate.rocks/blog/the-stopwatch-was-timing-the-mac/</id>
+    <published>2026-12-28T22:45:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>102 of 580 slider timings were over the limit. With old and new taking turns, none were.</summary>
   </entry>
   <entry>
     <title>We resumed a continuation while holding a lock</title>
@@ -327,6 +359,14 @@
     <summary>Exif stores capture time in two tags. We replayed 1,143 public timestamps to find the gap that ends a burst.</summary>
   </entry>
   <entry>
+    <title>The rule that was wrong</title>
+    <link href="https://flowstate.rocks/blog/the-rule-that-was-wrong/"/>
+    <id>https://flowstate.rocks/blog/the-rule-that-was-wrong/</id>
+    <published>2026-12-28T03:31:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>A noise filter that returns the exact noise-free picture scores 1.86 to 2.06 on a rule whose limit is 2.</summary>
+  </entry>
+  <entry>
     <title>0.6.0 Release Notes</title>
     <link href="https://flowstate.rocks/blog/0-6-0/"/>
     <id>https://flowstate.rocks/blog/0-6-0/</id>
@@ -399,6 +439,14 @@
     <summary>Compare up to six photos at 100%, crop freely, and find the edit behind an export. Check which edits can look different before you update.</summary>
   </entry>
   <entry>
+    <title>We only wanted the date</title>
+    <link href="https://flowstate.rocks/blog/we-only-wanted-the-date/"/>
+    <id>https://flowstate.rocks/blog/we-only-wanted-the-date/</id>
+    <published>2026-12-27T11:40:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>A photo’s capture time was read in the wrong place twice. Where it is read now, and what that gave up.</summary>
+  </entry>
+  <entry>
     <title>80,000 random edits and 3,616 sudden deaths</title>
     <link href="https://flowstate.rocks/blog/80000-random-edits/"/>
     <id>https://flowstate.rocks/blog/80000-random-edits/</id>
@@ -437,6 +485,14 @@
     <published>2026-12-27T06:13:42Z</published>
     <updated>2026-12-27T06:13:42Z</updated>
     <summary>Colour and Monochrome without Lightroom, TIFFs with your edits, and a grey workspace. Check your camera first. Only RAWs from seven models open.</summary>
+  </entry>
+  <entry>
+    <title>Fifteen logos before the tone curve bent into an f</title>
+    <link href="https://flowstate.rocks/blog/fifteen-logos/"/>
+    <id>https://flowstate.rocks/blog/fifteen-logos/</id>
+    <published>2026-12-27T03:05:00Z</published>
+    <updated>2026-12-31T14:21:00Z</updated>
+    <summary>Three rounds of marks shrunk to the smallest icon size, and the one that only had to get thicker.</summary>
   </entry>
   <entry>
     <title>0.2.0 Release Notes</title>
