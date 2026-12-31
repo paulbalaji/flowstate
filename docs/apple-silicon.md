@@ -533,7 +533,7 @@ Large RAWs without masks also use Metal for light edits. A section reads the ful
 When a RAW section needs no whole-photo guides, masks or further noise reduction, Metal sharpens it before projection.
 Rows read the original light. Columns read those rows and update only their own pixel, so the section needs no second colour buffer.
 Check the centre, corners and adjacent sections against a full export at radii 0.5 and 3.
-Submit independent colour work in bands of at most 256 rows. Live texture draws have a separate queue so they can start while exports are running.
+Submit independent colour work in bands of at most 256 rows. Live texture draws run on a separate queue. Before submitting more native work, wait for the draw already on the GPU. The next band can then run even if the slider is still moving.
 Check Exposure through a completed Fit draw while exporting a mixed batch, including the 8 GiB policy.
 Measure Clarity after Texture to preserve strong edits at 100%. The tone pyramid, a 256-row Texture buffer and the Clarity grid reuse one allocation.
 Glow keeps its CPU stages. Retry a failed command once from the original input and report a second failure.

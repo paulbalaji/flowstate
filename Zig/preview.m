@@ -173,8 +173,22 @@ static MTLSize groupSize(id<MTLComputePipelineState> state, NSUInteger rows) {
 }
 
 static bool completed(id<MTLCommandBuffer> command, const char *pass) {
+    // Queues can run concurrently. Let the current draw finish before
+    // another native command competes for the GPU. Take one snapshot so
+    // a continuous drag cannot starve the next band.
+    static id<MTLCommandBuffer> drawing;
+    const bool canvas = command.commandQueue == canvasQueue;
+    if (command.commandQueue == nativeQueue) {
+        id<MTLCommandBuffer> current;
+        @synchronized (canvasQueue) { current = drawing; }
+        [current waitUntilCompleted];
+    }
     [command commit];
+    if (canvas) @synchronized (canvasQueue) { drawing = command; }
     [command waitUntilCompleted];
+    if (canvas) @synchronized (canvasQueue) {
+        if (drawing == command) drawing = nil;
+    }
     if (command.status == MTLCommandBufferStatusCompleted) return true;
     NSLog(@"Metal %s failed (status %lu): %@", pass, (unsigned long)command.status, command.error);
     return false;
