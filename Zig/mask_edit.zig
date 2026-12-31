@@ -794,6 +794,33 @@ test "exposure on matching masks counts the net reduction for finished pictures"
     try std.testing.expect(sg_masks_change_exposure(&set, true));
 }
 
+test "the red overlay is drawn again for every change of its shape, and only for those" {
+    const area = m.Component{ .shape = .{ .radial = .{ .centre = .{ 0.4, 0.5 }, .radii = .{ 0.2, 0.3 } } } };
+    var moved = area;
+    moved.shape.radial.centre[0] = 0.6;
+    var inverted = area;
+    inverted.invert = true;
+    var taken = area;
+    taken.combine = .subtract;
+    const before = [_]m.Mask{.{ .components = &.{ area, area } }};
+    var old = try m.Set.init(&before);
+    defer old.deinit();
+    for ([_]struct { bool, m.Mask }{
+        .{ true, .{ .components = &.{ area, area }, .amount = 30, .edits = .{ .exposure = 1 } } },
+        .{ false, .{ .components = &.{ area, moved } } },
+        .{ false, .{ .components = &.{ area, inverted } } },
+        .{ false, .{ .components = &.{ area, taken } } },
+        .{ false, .{ .components = &.{area} } },
+        .{ false, .{ .components = &.{ area, area }, .invert = true } },
+        .{ false, .{ .components = &.{ area, area }, .limit = .{} } },
+    }) |change| {
+        const after = [_]m.Mask{change[1]};
+        var new = try m.Set.init(&after);
+        defer new.deinit();
+        try expectEqual(change[0], sg_masks_same_coverage(&old, &new, 0));
+    }
+}
+
 test "mask changes keep IDs through reorder and reshape, and copies get their own" {
     var s = Session{};
     defer record.sg_masks_release(s.set);
