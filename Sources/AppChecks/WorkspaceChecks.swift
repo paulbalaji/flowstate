@@ -3591,7 +3591,7 @@ private struct LateField: View {
         let previous = step == 0 ? nil : spare.appending(path: order[step - 1].lastPathComponent)
         PhotoBudget.asking = { file in
             guard file == order[step] else { return }
-            if let previous, !manager.fileExists(atPath: previous.path) { return }
+            if let previous, !FileManager.default.fileExists(atPath: previous.path) { return }
             blocked.withLock { $0 = true }
             _ = resume.wait(timeout: .now() + 15)
         }
