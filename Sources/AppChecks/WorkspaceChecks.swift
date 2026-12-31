@@ -4360,6 +4360,9 @@ private enum SecondDrive: String, CaseIterable {
     }
     note { try expect([], "The folder is gone from a connected drive") }
     try manager.moveItem(at: home, to: out)
+    // Import trusts them again once the monitor has checked them.
+    lib.monitor?.request()
+    try waitFor("The originals were not checked") { !lib.checkingOriginals }
 
     try manager.removeItem(at: out.appending(path: "a.xmp"))
     note { try expect(["b.jpg", "c.jpg"], "An XMP file is missing") }
