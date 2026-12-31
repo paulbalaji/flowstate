@@ -10,7 +10,7 @@ Export also checks the camera and capture time. A disagreement keeps both photos
 
 Copy adds a RAW with its camera preview once the copies are checked. The RAW’s own pixels are read afterwards. Until then the project has the key `unread/<contents>` in `catalogue_metadata`, written in the transaction that adds the photo. A finished preview would say the same only as long as nobody clears the previews and the disk has room for it.
 
-Opening the project and a drive that comes back start the reading again. A missing or changed file, or a graphics failure, says nothing about the pixels, so the key stays. Once they’ve been read, the key goes. If they can’t be, the key keeps the reason. flowstate names that photo once and marks its thumbnail each time the project opens. It tries again on opening in case somebody has replaced the file. Removing the last photo with those contents removes the key and Undo brings it back. Earlier versions ignore it.
+Opening the project and a drive that comes back start the reading again. A missing or changed file, or a graphics failure, says nothing about the pixels, so the key stays. Once they’ve been read, the key goes. If they can’t be, the key keeps the reason. flowstate names that photo once and marks its thumbnail each time the project opens. It tries again on opening, because a newer version may manage it. A file that somebody replaced has other contents and shows as changed. Removing the last photo with those contents removes the key and Undo brings it back. Earlier versions ignore it.
 
 Reading gives way while somebody edits and for a second after the last change, but for ten seconds at most.
 

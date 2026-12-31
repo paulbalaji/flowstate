@@ -3127,7 +3127,7 @@ final class Library {
     }
 
     /// Go on with the RAWs that nobody has read when the project opens and when the drive returns. A damaged one is
-    /// read again only on opening, in case a newer flowstate can.
+    /// read again only on opening, because a newer flowstate may manage it.
     private func queueUnread(reopened: Bool = false) {
         guard !unreadRAW.isEmpty else { return }
         var known = Set(pendingRAW.map(\.photo.digest)).union(rawChecks.keys)
