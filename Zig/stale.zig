@@ -1,7 +1,19 @@
 //! Stale pixels. A preview keeps work from one edit to the next, and can miss something that an edit has changed.
-//! After every random edit the preview that has been open all along is compared with one that has seen no other.
-//! A failure prints the seed and the shortest list of edits that still shows it.
+//! After every edit the preview that has been open all along is compared with one that has seen no other.
+//! First come fixed steps, for what random edits meet too rarely, then random edits.
+//! A failure prints what differs, where, and for random edits a short list that still shows it.
 //! FLOWSTATE_STALE=5000 makes that many edits in each part, on other seeds. Every release needs it.
+//!
+//! These guards can go without a pixel changing, so nothing here fails for them:
+//! - Vibrance as the start of a change to monochrome, and Calibration as a reason to start again (develop_cache.zig, Preview.render).
+//!   Any change before Texture redoes all of the colour.
+//! - A section with Glow always redoes its colour (Preview.section). The light it borrows follows from the same controls.
+//! - No maps for a photo with masks (Native.matches). The comparison with every other control refuses them, too.
+//! - No live maps with grain (Native.drawLive). They draw it as well as the finished picture.
+//! - Rows of Texture only from slot 4 and never for the maps (Plan.spatial). Texture always starts there, and maps start a new plan.
+//! - Set.prepare with an earlier selection (masks.zig). Only tests give it one. Nor does a photo change its height and keep its width.
+//!   The red overlay compares shapes with the same code. mask_edit.zig tests that.
+//! - A new revision in Set.invalidate (masks.zig). No kept preview draws a selection that the processor has prepared.
 const std = @import("std");
 const d = @import("develop.zig");
 const raw = @import("raw_develop.zig");
@@ -28,6 +40,10 @@ const State = struct {
     view: [2]usize = .{ 40, 30 },
     // The maps for the next drag are prepared while nothing moves. The number picks the drags to try.
     idle: u32 = 0,
+    // The drag starts before the maps of the whole photo are finished.
+    early: bool = false,
+    // The picture at Fit, which lends its light to a section with Glow, is not there yet.
+    unlit: bool = false,
 };
 
 const Mask = struct {
@@ -143,6 +159,7 @@ fn paint(rng: std.Random, state: *State) void {
 fn next(rng: std.Random, history: []const State) State {
     var state = history[history.len - 1];
     state.idle = 0;
+    state.early = false;
     // One stroke follows another.
     if (history.len > 1 and state.strokes > history[history.len - 2].strokes and rng.uintLessThan(u8, 3) != 0) {
         paint(rng, &state);
@@ -171,9 +188,16 @@ fn next(rng: std.Random, history: []const State) State {
         // Move a point of the curve. It stays at the same address.
         6 => state.knots[rng.uintLessThan(usize, 4)] = between(rng, 0.3, 0.7),
         7...11 => varyMask(rng, &state),
-        12, 13 => paint(rng, &state),
+        12, 13 => {
+            // With many controls a stroke redraws the whole photo, and never only the part around it.
+            if (rng.boolean()) state = .{ .s = .{ .edge = state.s.edge, .texture = state.s.texture, .sharpen = state.s.sharpen }, .strokes = state.strokes, .view = state.view };
+            paint(rng, &state);
+        },
         14 => state.view = .{ rng.uintLessThan(usize, 110), rng.uintLessThan(usize, 110) },
-        15, 31 => state.idle = rng.int(u32) | 1,
+        15, 31 => {
+            state.idle = rng.int(u32) | 1;
+            state.early = rng.uintLessThan(u8, 4) == 0;
+        },
         // These share their scratch memory.
         16...23 => {
             const shared = .{ "texture", "texture", "sharpen", "clarity", "luminance", "chroma", "grain", "dehaze", "crop", "glow" };
@@ -188,8 +212,8 @@ fn next(rng: std.Random, history: []const State) State {
     return state;
 }
 
-// What the engine borrows for one render. As in the app, a selection keeps its revision until the masks change,
-// and curves come back at the same address with other points.
+// What the engine borrows for one render. As in the app, a selection keeps its revision until the masks change
+// or a stroke grows, and curves come back at the same address with other points.
 const Edits = struct {
     width: u32,
     height: u32,
@@ -217,7 +241,8 @@ const Edits = struct {
     }
 
     fn apply(self: *Edits, state: State) !raw.Settings {
-        if (self.canvas == null or state.strokes < self.painted) {
+        const wiped = self.canvas == null or state.strokes < self.painted;
+        if (wiped) {
             if (self.canvas) |canvas| canvas.deinit();
             self.canvas = try brush.Canvas.init(self.width, self.height, null);
             self.canvas.?.dirty = &self.dirty;
@@ -232,7 +257,9 @@ const Edits = struct {
             try canvas.paint(self.painted, .{ .radius = 0.07, .feather = 0.5, .flow = if (self.painted % 3 == 0) -0.7 else 0.8 }, &points, true);
         }
         if (painting) try canvas.submit();
-        if (self.set == null or painting or !std.meta.eql(state.masks, self.state.masks)) {
+        if (self.set != null and !wiped and std.meta.eql(state.masks, self.state.masks)) {
+            if (painting) @import("brush_stroke.zig").sg_brush_changed(&self.set.?);
+        } else {
             if (self.set) |*set| set.deinit();
             var count: usize = 0;
             for (state.masks) |entry| if (entry) |mask| {
@@ -267,21 +294,22 @@ const Edits = struct {
     }
 };
 
-const Fault = struct { what: []const u8, worst: u16 = 65535 };
+const Fault = struct { what: []const u8, worst: ?u16 = null };
 
-// How often each comparison ran and how far apart it came. The long run prints both.
-const Tally = struct { times: usize = 0, furthest: u16 = 0 };
-var tally: struct { fit: Tally = .{}, section: Tally = .{}, other_section: Tally = .{}, strips: Tally = .{}, pan: Tally = .{}, maps: Tally = .{}, live: Tally = .{} } = .{};
+// Every kind of comparison, how often it ran and how far apart it came. The long run prints all of it.
+const Arm = enum { fit, patch, section, other_section, lender, strips, pan, maps, live, declined };
+var tally: std.EnumArray(Arm, struct { times: usize = 0, furthest: u16 = 0 }) = .initFill(.{});
 
-fn compare(comptime name: []const u8, a: []const Pixel, b: []const Pixel, limit: u16) ?Fault {
-    @field(tally, name).times += 1;
+fn compare(comptime arm: Arm, a: []const Pixel, b: []const Pixel, limit: u16) ?Fault {
+    const count = tally.getPtr(arm);
+    count.times += 1;
     if (std.mem.eql(u8, std.mem.sliceAsBytes(a), std.mem.sliceAsBytes(b))) return null;
     var worst: u16 = 0;
     for (a, b) |p, q| for (p, q) |x, y| {
         worst = @max(worst, @max(x, y) - @min(x, y));
     };
-    if (worst > limit) return .{ .what = name, .worst = worst };
-    @field(tally, name).furthest = @max(@field(tally, name).furthest, worst);
+    if (worst > limit) return .{ .what = @tagName(arm), .worst = worst };
+    count.furthest = @max(count.furthest, worst);
     return null;
 }
 
@@ -296,7 +324,9 @@ const camera = raw.Prepared{ .meter = .{ .bright = 0.5, .dark = 0.03 }, .iso = 3
 
 // The reduced RAW or the finished picture on screen at Fit.
 const Fit = struct {
-    const arms = .{"fit"};
+    const arms = [_]Arm{ .fit, .patch };
+    const rows = fit_rows;
+    const seeds = [_]u64{ 1, 2 }; // A finished picture and a RAW.
     const w = 93;
     const h = 65;
     const walk = 250;
@@ -307,6 +337,7 @@ const Fit = struct {
     frame: raw.Prepared = camera,
     is_raw: bool,
     kept: *Preview,
+    shown: bool = false,
 
     fn init(self: *Fit, seed: u64) !void {
         var prng = std.Random.DefaultPrng.init(seed);
@@ -339,7 +370,9 @@ const Fit = struct {
     }
 
     fn check(self: *Fit, state: State) !?Fault {
-        const stroke = self.edits.strokeOnly(state) and self.kept.previous != null;
+        // As in the app, a stroke asks for a patch if the last picture of the same size is there to receive it.
+        const stroke = self.edits.strokeOnly(state) and self.shown;
+        self.shown = false;
         const options = try self.edits.apply(state);
         const size = geometry.dimensions(w, h, self.edits.s) catch return error.Refused;
         const n = size[0] * size[1];
@@ -350,7 +383,10 @@ const Fit = struct {
         defer preview.sg_preview_release(fresh);
         fresh.render(options, &seconds, null, null) catch return if (drawn) |_| .{ .what = "only a fresh preview refuses these edits" } else |_| error.Refused;
         drawn catch return .{ .what = "only the open preview refuses these edits" };
-        return compare("fit", self.kept.output[0..n], fresh.output[0..n], 0);
+        self.shown = true;
+        // A stroke that redrew only the part around it.
+        if (patch.right > patch.x) if (compare(.patch, self.kept.output[0..n], fresh.output[0..n], 0)) |fault| return fault;
+        return compare(.fit, self.kept.output[0..n], fresh.output[0..n], 0);
     }
 };
 
@@ -380,14 +416,19 @@ const Original = struct {
         allocator.free(self.frame.colour.storage);
     }
 
-    fn rect(state: State) region.Rect {
-        return .{ .x = state.view[0], .y = state.view[1], .width = view[0], .height = view[1] };
+    // The part on screen, inside whatever crop and Transform leave of the photo.
+    fn rect(state: State) !region.Rect {
+        const size = geometry.dimensions(w, h, state.s) catch return error.Refused;
+        if (size[0] < view[0] or size[1] < view[1]) return error.Refused;
+        return .{ .x = @min(state.view[0], size[0] - view[0]), .y = @min(state.view[1], size[1] - view[1]), .width = view[0], .height = view[1] };
     }
 };
 
 // The part on screen at 100% while a slider moves, straight from the RAW.
 const Detail = struct {
-    const arms = .{ "section", "other_section" };
+    const arms = [_]Arm{ .section, .other_section, .lender };
+    const rows = detail_rows;
+    const seeds = [_]u64{1};
     const walk = 250;
     const quick = 750;
     // A new section can hold less of the photo. Running sums restart every eight pixels
@@ -401,7 +442,7 @@ const Detail = struct {
     light: *Preview,
 
     fn init(self: *Detail, seed: u64) !void {
-        self.* = .{ .original = try .init(seed), .small = undefined, .view = Original.rect(.{}), .kept = undefined, .light = undefined };
+        self.* = .{ .original = try .init(seed), .small = undefined, .view = try Original.rect(.{}), .kept = undefined, .light = undefined };
         var small: ?*raw.Prepared = null;
         if (raw.sg_raw_reference_reduce(&self.original.frame, 74, 117, &small) != 0) return error.Reduce;
         self.small = small.?;
@@ -434,11 +475,14 @@ const Detail = struct {
             inline for (.{ "highlights", "shadows", "clarity", "dehaze", "luminance", "chroma" }) |name| @field(state.s, name) = 0;
             for (&state.masks) |*slot| if (slot.*) |*mask| {
                 inline for (.{ "highlights", "shadows", "clarity", "dehaze", "noise" }) |name| @field(mask.edits, name) = 0;
+                // The light for Glow knows nothing of masks.
+                state.s.glow = .{};
             };
         }
         // A pan opens another section.
-        if (!std.meta.eql(self.view, Original.rect(state))) {
-            self.view = Original.rect(state);
+        const view = try Original.rect(state);
+        if (!std.meta.eql(self.view, view)) {
+            self.view = view;
             for (&self.kept) |*p| {
                 preview.sg_preview_release(p.*);
                 p.* = try self.open();
@@ -454,24 +498,35 @@ const Detail = struct {
         defer if (glowing) preview.sg_preview_release(other);
         self.kept[1].previous = null;
         self.kept[1].grain_key = null;
+        if (glowing and !state.unlit) self.light.render(options, &seconds, null, null) catch return error.Refused;
         const pictures = [3]*Preview{ self.kept[0], self.kept[1], fresh };
         var drawn: usize = 0;
         for (pictures, 0..) |p, i| {
-            p.fit = if (i == 0) self.light else other;
+            p.fit = if (state.unlit) null else if (i == 0) self.light else other;
             defer p.fit = null;
             p.render(options, &seconds, null, null) catch continue;
             drawn += 1;
         }
         if (drawn == 0) return error.Refused;
         if (drawn != pictures.len) return .{ .what = "only some previews of the section refuse these edits" };
-        if (compare("section", self.kept[0].output[0..n], self.kept[1].output[0..n], 0)) |fault| return fault;
-        return compare("other_section", self.kept[0].output[0..n], fresh.output[0..n], if (std.meta.eql(self.kept[0].source, fresh.source)) 0 else phase);
+        if (glowing and !state.unlit) {
+            // Lending its light leaves nothing of the section's edits in the picture at Fit.
+            other.previous = null;
+            self.light.render(options, &seconds, null, null) catch return error.Refused;
+            other.render(options, &seconds, null, null) catch return error.Refused;
+            const size = geometry.dimensions(74, 117, self.edits.s) catch return error.Refused;
+            if (compare(.lender, self.light.output[0 .. size[0] * size[1]], other.output[0 .. size[0] * size[1]], 0)) |fault| return fault;
+        }
+        if (compare(.section, self.kept[0].output[0..n], self.kept[1].output[0..n], 0)) |fault| return fault;
+        return compare(.other_section, self.kept[0].output[0..n], fresh.output[0..n], if (std.meta.eql(self.kept[0].source, fresh.source)) 0 else phase);
     }
 };
 
 // Export in strips, pans of the finished picture and the maps for a drag, each against the photo developed as a whole.
 const Whole = struct {
-    const arms = .{ "strips", "pan", "maps", "live" };
+    const arms = [_]Arm{ .strips, .pan, .maps, .live, .declined };
+    const rows = whole_rows;
+    const seeds = [_]u64{ 1, 4 }; // With maps, and with masks.
     const walk = 24;
     const quick = 96;
     // The processor develops the whole photo, the pans and the maps. The graphics chip draws the strips and
@@ -485,6 +540,7 @@ const Whole = struct {
     mapped: bool,
     guides: @TypeOf(region.sg_guides_prepare(undefined, undefined, undefined, undefined)) = null,
     prepared: ?State = null,
+    place: region.Rect = undefined,
 
     fn init(self: *Whole, seed: u64) !void {
         // A strip can go straight to its place only if that starts on a page.
@@ -508,21 +564,24 @@ const Whole = struct {
     // The app keeps the maps for one place in the photo, and asks before each use.
     fn maps(self: *Whole, state: State, developed: bool) !?Fault {
         const guides = self.guides orelse return null;
-        if (!std.meta.eql(self.prepared.?.view, state.view)) return null;
+        const r = Original.rect(state) catch return null;
+        if (!std.meta.eql(self.place, r)) return null;
         const options = try self.edits.apply(state);
         const s = &self.edits.s;
         var expected: [Original.view[0] * Original.view[1]]Pixel = undefined;
         var actual = expected;
         const drawn = region.sg_guides_render(guides, &options, &actual);
         const picture = if (s.glow.on()) null else guides.drawLive(options, null, null) catch null;
-        if (!drawn and picture == null) return null;
+        if (!drawn and picture == null) {
+            tally.getPtr(.declined).times += 1;
+            return null;
+        }
         const size = geometry.dimensions(Original.w, Original.h, s.*) catch return .{ .what = "maps of no crop" };
-        const r = Original.rect(state);
         if (r.x + r.width > size[0] or r.y + r.height > size[1] or size[0] * size[1] > self.full.len) return .{ .what = "maps of another crop" };
         if (!developed and region.sg_native_region(&self.original.frame, &options, null, null, Original.w, Original.h, .{ .width = size[0], .height = size[1] }, self.full.ptr, null, null) != 0) return error.Refused;
         self.crop(r, size[0], &expected);
-        if (drawn) if (compare("maps", &expected, &actual, 0)) |fault| return fault;
-        if (picture) |pixels| if (compare("live", &expected, pixels[0..actual.len], rounding)) |fault| return fault;
+        if (drawn) if (compare(.maps, &expected, &actual, 0)) |fault| return fault;
+        if (picture) |pixels| if (compare(.live, &expected, pixels[0..actual.len], rounding)) |fault| return fault;
         return null;
     }
 
@@ -550,17 +609,19 @@ const Whole = struct {
         const strips = self.strips[self.offset..][0..n];
         const selection: c_int = @backingInt(if (s.black_and_white) @import("profile_choice.zig").Selection.monochrome else .colour);
         if (raw.sg_raw_profile(frame, selection, strips.ptr, size[0], size[1], &options) != 0) return .{ .what = "the export refuses these edits" };
-        if (compare("strips", self.full[0..n], strips, rounding)) |fault| return fault;
+        if (compare(.strips, self.full[0..n], strips, rounding)) |fault| return fault;
 
-        const r = Original.rect(state);
-        if (r.x + r.width > size[0] or r.y + r.height > size[1]) return null;
+        const r = Original.rect(state) catch return null;
         var expected: [Original.view[0] * Original.view[1]]Pixel = undefined;
         var actual = expected;
         if (state.idle != 0) {
             if (self.guides) |guides| region.sg_guides_release(guides);
             self.guides = region.sg_guides_prepare(frame, &options, r, true);
-            if (self.guides) |guides| _ = region.sg_guides_complete(guides, &options);
+            if (self.guides) |guides| if (!state.early) {
+                _ = region.sg_guides_complete(guides, &options);
+            };
             self.prepared = state;
+            self.place = r;
         }
         if (try self.maps(state, true)) |fault| return fault;
         var scene = region.Scene{ .whole = self.offset == 0 };
@@ -570,17 +631,19 @@ const Whole = struct {
         for ([_]region.Rect{ r, .{ .x = size[0] - r.width, .y = r.y / 2, .width = r.width, .height = r.height }, r }) |part| {
             if (region.sg_native_region(frame, &options, null, null, w, h, part, &actual, &scene, ready) != 0) return .{ .what = "a pan refuses these edits" };
             self.crop(part, size[0], &expected);
-            if (compare("pan", &expected, &actual, 0)) |fault| return fault;
+            if (compare(.pan, &expected, &actual, 0)) |fault| return fault;
         }
         // Drag every control once. The maps answer or decline, but never with an old picture.
-        if (state.idle != 0 and self.mapped) {
+        if (state.idle >> 8 != 0 and self.mapped) {
             var prng = std.Random.DefaultPrng.init(state.idle);
             const rng = prng.random();
             inline for (settings) |name| {
                 var moved = state;
+                now.trying = name;
                 for (0..4) |_| if (std.meta.eql(moved, state)) vary(rng, &moved.s, name);
                 if (!std.meta.eql(moved, state)) if (try self.maps(moved, false)) |fault| return .{ .what = "maps, then " ++ name, .worst = fault.worst };
             }
+            now.trying = "";
             inline for (.{ "ev", "white", "knots", "masks" }, 0..) |name, other| {
                 var moved = state;
                 switch (other) {
@@ -596,13 +659,149 @@ const Whole = struct {
     }
 };
 
+// A fixed step: a few edits, and the comparison that the last of them has to make.
+// The app has its own in StaleChecks.swift, under the same names where both can meet the same change.
+const Row = struct { name: []const u8, makes: Arm, states: []const State };
+
+const gradient = Mask{ .at = .{ 0.1, 0.2 }, .size = .{ 0.8, 0.6 }, .linear = true, .edits = .{ .exposure = 1 } };
+const elsewhere = Mask{ .at = .{ 0.9, 0.8 }, .size = .{ -0.5, -0.6 }, .linear = true, .edits = .{ .exposure = 1 } };
+const some_glow = glow.List{ .entries = @splat(.{ .amount = 60 }), .count = 1 };
+
+const cropped = d.Settings{ .texture = 40, .edge = 80, .crop = .{ 0.25, 0.25, 0.75, 0.75 } };
+const grainy = d.Settings{ .texture = 40, .edge = 80, .crop = .{ 0.25, 0.25, 0.75, 0.75 }, .grain = 60 };
+
+fn under(mask: Mask, s: d.Settings) State {
+    return .{ .s = s, .masks = .{ mask, null, null } };
+}
+
+fn painted(number: u8, edits: masks.Edits, s: d.Settings) State {
+    var state = under(.{ .at = @splat(0.5), .size = @splat(0.3), .painted = true, .edits = edits }, s);
+    state.strokes = number;
+    return state;
+}
+
+const fit_rows = [_]Row{
+    .{ .name = "a gradient moves", .makes = .fit, .states = &.{ under(gradient, .{ .texture = 40 }), under(elsewhere, .{ .texture = 40 }) } },
+    .{ .name = "a mask is removed", .makes = .fit, .states = &.{ under(gradient, .{ .texture = 40 }), .{ .s = .{ .texture = 40 } } } },
+    .{ .name = "a point of the curve moves", .makes = .fit, .states = &.{ curved(0.4), curved(0.6) } },
+    .{ .name = "Exposure", .makes = .fit, .states = &.{ .{ .s = .{ .texture = 40 } }, .{ .s = .{ .texture = 40 }, .ev = 0.7 } } },
+    .{ .name = "White Balance", .makes = .fit, .states = &.{ .{ .s = .{ .texture = 40 } }, .{ .s = .{ .texture = 40 }, .white = .{ 4100, 12 } } } },
+    .{ .name = "noise reduction", .makes = .fit, .states = &.{ .{ .s = .{ .luminance = 20 } }, .{ .s = .{ .luminance = 80 } } } },
+    // A crop with grain is drawn at the requested size, without grain at its own.
+    .{ .name = "grain on a cropped photo", .makes = .fit, .states = &.{ .{ .s = cropped }, .{ .s = grainy } } },
+    .{ .name = "grain in a small picture", .makes = .fit, .states = &.{ .{ .s = .{ .texture = 40, .edge = 80 } }, .{ .s = .{ .texture = 40, .edge = 80, .grain = 60 } }, .{ .s = .{ .texture = 40, .edge = 80, .grain = 60, .size = 90 } }, .{ .s = .{ .texture = 40, .edge = 80 } } } },
+    // The light for Glow takes the memory that held the sharpened picture.
+    .{ .name = "back to Texture and Sharpening after Glow alone", .makes = .fit, .states = &.{ .{ .s = .{ .texture = 40, .sharpen = 60 } }, .{ .s = .{ .glow = some_glow } }, .{ .s = .{ .texture = 40, .sharpen = 60, .vignette = -40 } } } },
+    // Coarse grain takes the memory that held the rows of Texture, and a stroke makes only some of them again.
+    .{ .name = "Texture after grain and a stroke", .makes = .fit, .states = &.{ painted(1, .{ .exposure = 1 }, .{ .texture = 40, .grain = 90, .size = 100 }), painted(1, .{ .exposure = 1 }, .{ .texture = 40 }), painted(2, .{ .exposure = 1 }, .{ .texture = 40 }), painted(2, .{ .exposure = 1 }, .{ .texture = 90 }) } },
+    .{ .name = "a stroke with Texture", .makes = .patch, .states = &strokes(.{ .texture = 60 }, .{}) },
+    .{ .name = "a stroke under Texture", .makes = .patch, .states = &strokes(.{ .exposure = 1 }, .{ .texture = 40 }) },
+    .{ .name = "a stroke under Sharpening", .makes = .patch, .states = &strokes(.{ .exposure = 1 }, .{ .sharpen = 90, .radius = 3 }) },
+    .{ .name = "a stroke that removes noise", .makes = .patch, .states = &strokes(.{ .noise = 90 }, .{}) },
+    .{ .name = "a stroke in a small picture", .makes = .patch, .states = &strokes(.{ .texture = 60 }, .{ .edge = 80 }) },
+    // These redraw the whole picture.
+    .{ .name = "a stroke on a cropped photo", .makes = .fit, .states = &strokes(.{ .texture = 60 }, .{ .crop = .{ 0.4, 0.3, 1, 1 } }) },
+    .{ .name = "a stroke under Glow", .makes = .fit, .states = &strokes(.{ .exposure = 1 }, .{ .glow = some_glow }) },
+    .{ .name = "a stroke with several wide controls", .makes = .fit, .states = &strokes(.{ .dehaze = 50 }, .{ .clarity = 40 }) },
+} ++ mask_rows;
+
+// Each control of a mask, on its own.
+const mask_rows = blk: {
+    var rows: [local.len]Row = undefined;
+    for (&rows, local) |*row, name| {
+        var high = gradient;
+        high.edits = .{};
+        var low = high;
+        @field(high.edits, name) = if (named(name, .{"exposure"})) 2 else 80;
+        @field(low.edits, name) = if (named(name, .{"exposure"})) -2 else if (named(name, .{"sharpness"})) 20 else -80;
+        const states = [2]State{ under(high, .{ .texture = 40 }), under(low, .{ .texture = 40 }) };
+        row.* = .{ .name = "mask " ++ name, .makes = .fit, .states = &states };
+    }
+    break :blk rows;
+};
+
+const detail_rows = [_]Row{
+    .{ .name = "a gradient moves", .makes = .section, .states = &.{ under(gradient, .{ .texture = 40 }), under(elsewhere, .{ .texture = 40 }) } },
+    .{ .name = "a mask is removed", .makes = .section, .states = &.{ under(gradient, .{ .texture = 40 }), .{ .s = .{ .texture = 40 } } } },
+    .{ .name = "a crop moves the section", .makes = .other_section, .states = &.{ .{ .s = .{ .texture = 40, .straighten = 1 } }, .{ .s = .{ .texture = 40, .crop = .{ 0.45, 0.4, 1, 1 } } } } },
+    // Room for the neighbours that Texture reads. The grain has to be drawn again, although nothing about it changed.
+    .{ .name = "Texture under grain", .makes = .section, .states = &.{ .{ .s = .{ .grain = 60 } }, .{ .s = .{ .grain = 60, .texture = 40 } } } },
+    .{ .name = "Glow without its light, then without Glow", .makes = .section, .states = &.{ .{ .s = .{ .texture = 40, .straighten = 1 } }, .{ .s = .{ .texture = 40, .crop = .{ 0.45, 0.4, 1, 1 }, .glow = some_glow }, .unlit = true }, .{ .s = .{ .texture = 40, .crop = .{ 0.45, 0.4, 1, 1 } } } } },
+    .{ .name = "Fit after lending its light", .makes = .lender, .states = &.{.{ .s = .{ .texture = 40, .sharpen = 60, .glow = some_glow } }} },
+};
+
+const whole_rows = [_]Row{
+    .{ .name = "a drag before the maps are finished", .makes = .declined, .states = &.{ .{ .s = .{ .sharpen = 40 }, .idle = 1, .early = true }, .{ .s = .{ .sharpen = 40, .highlights = -60 } } } },
+    .{ .name = "Highlights under Glow", .makes = .declined, .states = &.{ .{ .s = .{ .highlights = 35, .glow = some_glow }, .idle = 1 }, .{ .s = .{ .highlights = -60, .glow = some_glow } } } },
+    .{ .name = "a drag under grain", .makes = .maps, .states = &.{ .{ .s = .{ .texture = 20, .grain = 90, .size = 60 }, .idle = 1 }, .{ .s = .{ .texture = 80, .grain = 90, .size = 60 } } } },
+    // The processor works out the weights of two areas once, and again after a stroke.
+    .{ .name = "a stroke beside a second area", .makes = .strips, .states = &.{ beside(1), beside(2) } },
+    .{ .name = "a pan after Texture", .makes = .pan, .states = &.{ .{ .s = .{ .texture = 20, .highlights = 35 }, .idle = 1 }, .{ .s = .{ .texture = 80, .highlights = 35 } } } },
+};
+
+fn beside(number: u8) State {
+    var state = painted(number, .{ .exposure = 1 }, .{});
+    state.masks[0].?.cut = .{ 0.8, 0.5 };
+    return state;
+}
+
+fn curved(y: f32) State {
+    var state = State{ .s = .{ .texture = 40 }, .knots = @splat(y) };
+    state.s.curves[0].count = 3;
+    return state;
+}
+
+fn strokes(edits: masks.Edits, s: d.Settings) [3]State {
+    return .{ painted(1, edits, s), painted(2, edits, s), painted(3, edits, s) };
+}
+
+// What is being drawn, for every message and for a crash, which knows nothing of the edits.
+var now: struct {
+    part: []const u8 = "",
+    row: []const u8 = "",
+    seed: u64 = 0,
+    step: usize = 0,
+    trying: []const u8 = "",
+
+    fn write(self: @This(), buffer: []u8) []const u8 {
+        return std.fmt.bufPrint(buffer, "{s}, {s}, seed {d}, step {d}{s}{s}", .{
+            self.part,                                     if (self.row.len == 0) "random edits" else self.row,
+            self.seed,                                     self.step,
+            if (self.trying.len == 0) "" else ", trying ", self.trying,
+        }) catch "?";
+    }
+} = .{};
+
+fn crashed(_: std.posix.SIG) callconv(.c) void {
+    var buffer: [400]u8 = undefined;
+    var line: [440]u8 = undefined;
+    const text = std.fmt.bufPrint(&line, "\nCrashed while looking for stale pixels: {s}.\n", .{now.write(&buffer)}) catch return;
+    _ = std.c.write(2, text.ptr, text.len);
+    // The stack is printed. Going on would only have macOS open a window about it.
+    std.c._exit(134);
+}
+
+fn report(fault: Fault) error{StalePixels} {
+    var buffer: [400]u8 = undefined;
+    std.debug.print("\nStale pixels: {s}", .{fault.what});
+    if (fault.worst) |worst| std.debug.print(", up to {d} of 65535 apart", .{worst});
+    std.debug.print(". {s}.\n", .{now.write(&buffer)});
+    return error.StalePixels;
+}
+
 // The first fault, and how many steps it took.
-fn replay(comptime Part: type, seed: u64, states: []const State, refused: *usize) !?struct { fault: Fault, steps: usize } {
+fn replay(comptime Part: type, seed: u64, states: []const State, makes: ?Arm, refused: *usize) !?struct { fault: Fault, steps: usize } {
+    now.seed = seed;
+    now.step = 0;
+    now.trying = "";
     const part = try allocator.create(Part);
     defer allocator.destroy(part);
     try part.init(seed);
     defer part.deinit();
+    var before: usize = 0;
     for (states, 1..) |state, steps| {
+        now.step = steps;
+        if (makes) |arm| before = tally.get(arm).times;
         const fault = part.check(state) catch |err| {
             if (err != error.Refused) return err;
             refused.* += 1;
@@ -610,19 +809,22 @@ fn replay(comptime Part: type, seed: u64, states: []const State, refused: *usize
         };
         if (fault) |found| return .{ .fault = found, .steps = steps };
     }
+    if (makes) |arm| if (tally.get(arm).times == before) return .{ .fault = .{ .what = "not looked for, the last step never made its comparison" }, .steps = states.len };
     return null;
 }
 
-// Leave out every step, then every setting, that the fault does not need.
+// Leave out every step that the fault does not need, for ten seconds at most.
 fn shorten(comptime Part: type, seed: u64, states: *std.ArrayList(State)) !void {
+    const end = time(null) + 10;
     var refused: usize = 0;
     var chunk = states.items.len / 2;
     while (chunk > 0) : (chunk /= 2) {
         var start: usize = 0;
         while (start + chunk < states.items.len) {
+            if (time(null) >= end) return;
             var fewer = try states.clone(allocator);
             fewer.replaceRangeAssumeCapacity(start, chunk, &.{});
-            if (try replay(Part, seed, fewer.items, &refused)) |found| {
+            if (try replay(Part, seed, fewer.items, null, &refused)) |found| {
                 fewer.shrinkRetainingCapacity(found.steps);
                 states.deinit(allocator);
                 states.* = fewer;
@@ -632,20 +834,9 @@ fn shorten(comptime Part: type, seed: u64, states: *std.ArrayList(State)) !void 
             }
         }
     }
-    inline for (settings) |name| try without(Part, seed, states, "s", name);
-    inline for (@typeInfo(State).@"struct".field_names) |name| if (comptime !named(name, .{ "s", "view" })) try without(Part, seed, states, "", name);
 }
 
-fn without(comptime Part: type, seed: u64, states: *std.ArrayList(State), comptime group: []const u8, comptime name: []const u8) !void {
-    const before = try allocator.dupe(State, states.items);
-    defer allocator.free(before);
-    for (states.items) |*state| {
-        if (comptime group.len != 0) @field(state.s, name) = @field(d.Settings{}, name) else @field(state, name) = @field(State{}, name);
-    }
-    var refused: usize = 0;
-    const found = try replay(Part, seed, states.items, &refused);
-    if (found == null or found.?.steps != states.items.len) @memcpy(states.items, before);
-}
+extern fn time(?*c_long) c_long;
 
 fn show(states: []const State) void {
     var old = State{};
@@ -658,62 +849,78 @@ fn show(states: []const State) void {
     }
 }
 
-// Every walk starts with these, two strokes each. The second stroke may redraw only a patch if nothing spreads further.
-const strokes = [_]struct { s: d.Settings = .{}, edits: masks.Edits }{
-    .{ .edits = .{ .texture = 60 } },
-    .{ .edits = .{ .exposure = 1 }, .s = .{ .glow = .{ .entries = @splat(.{ .amount = 60 }), .count = 1 } } },
-    .{ .edits = .{ .exposure = 1 }, .s = .{ .texture = 40 } },
-    .{ .edits = .{ .dehaze = 50 }, .s = .{ .clarity = 40 } },
-};
-
 fn walk(comptime Part: type) !void {
-    if (!preview.sg_metal_available()) return error.SkipZigTest;
+    if (!preview.sg_metal_available()) {
+        if (@import("builtin").os.tag != .macos or std.c.getenv("CI") == null) return error.SkipZigTest;
+        std.debug.print("\nNOT RUN: stale pixels. Metal does not start on this Mac.\n", .{});
+        return error.NoMetal;
+    }
     const wanted: usize = if (std.c.getenv("FLOWSTATE_STALE")) |text| try std.fmt.parseInt(usize, std.mem.span(text), 10) else 0;
+    now = .{ .part = @typeName(Part) };
+    var before: std.posix.Sigaction = undefined;
+    std.posix.sigaction(.ABRT, &.{ .handler = .{ .handler = crashed }, .mask = std.posix.sigemptyset(), .flags = 0 }, &before);
+    defer std.posix.sigaction(.ABRT, &before, null);
+    run(Part, wanted) catch |err| {
+        var buffer: [400]u8 = undefined;
+        if (err != error.StalePixels) std.debug.print("\nThe check for stale pixels stopped with {t}: {s}.\n", .{ err, now.write(&buffer) });
+        return err;
+    };
+}
+
+fn run(comptime Part: type, wanted: usize) !void {
+    var refused: usize = 0;
+    for (Part.seeds) |seed| for (&Part.rows) |*row| {
+        now.row = row.name;
+        if (try replay(Part, seed, row.states, row.makes, &refused)) |found| return report(found.fault);
+    };
+    now.row = "";
+    // The random edits have to reach every comparison without the help of the fixed steps.
+    tally = .initFill(.{});
+    refused = 0;
     // Developing the whole photo takes far longer than a preview.
     const total = if (wanted == 0) Part.quick else if (Part == Whole) @max(20, wanted / 5) else wanted;
     var seed: u64 = if (wanted == 0) 1 else 1000;
     var made: usize = 0;
-    var refused: usize = 0;
     var states: std.ArrayList(State) = .empty;
     defer states.deinit(allocator);
     while (made < total) : (seed += 1) {
         var prng = std.Random.DefaultPrng.init(seed);
         states.clearRetainingCapacity();
-        // Start with maps for Texture, for Highlights and Clarity, or for noise, all with sharpening.
+        // Start with maps for Texture, for Highlights and Clarity, or for noise, all with sharpening. Dehaze needs
+        // maps of its own, it would keep the others from answering.
         const starts = [_]u32{ 0b11100001, 0b10000101, 0b10001011 };
-        var state = State{ .idle = @as(u32, @intCast(seed << 8)) | starts[@intCast(seed % 3)] };
-        for (strokes) |stroke| {
-            state.s = stroke.s;
-            // A small picture reads its crop again when grain comes on.
-            if (seed % 4 > 1) state.s.edge = 80;
-            state.masks[0] = .{ .at = @splat(0.5), .size = @splat(0.3), .painted = true, .edits = stroke.edits };
-            for (0..2) |_| {
-                state.strokes += 1;
-                try states.append(allocator, state);
-                // Dehaze needs maps of its own. It would keep the others from answering.
-                state.idle = if (states.items.len == 1 and seed % 3 == 2) @as(u32, @intCast(seed << 8)) | 0b00010001 else 0;
-            }
-        }
+        const number: u32 = @intCast(seed << 8);
+        // A small picture reads its crop again when grain comes on.
+        const small = d.Settings{ .edge = if (seed % 4 > 1) 80 else 0 };
+        try states.append(allocator, .{ .s = small, .idle = number | starts[@intCast(seed % 3)] });
+        if (seed % 3 == 2) try states.append(allocator, .{ .s = small, .idle = number | 0b00010001 });
         for (states.items.len..@max(states.items.len, @min(Part.walk, total - made))) |_| try states.append(allocator, next(prng.random(), states.items));
-        if (try replay(Part, seed, states.items, &refused)) |found| {
-            std.debug.print("\nStale pixels: {s}, up to {d} of 65535 apart. Seed {d}, step {d}. Shortest way there:\n", .{ found.fault.what, found.fault.worst, seed, found.steps });
+        if (try replay(Part, seed, states.items, null, &refused)) |found| {
+            const fault = report(found.fault);
             states.shrinkRetainingCapacity(found.steps);
             try shorten(Part, seed, &states);
+            std.debug.print("These edits show it too:\n", .{});
             show(states.items);
-            return error.StalePixels;
+            return fault;
         }
         made += states.items.len;
     }
-    if (wanted != 0) std.debug.print("\n{s}: {d} edits, {d} of them refused everywhere, no stale pixel.", .{ @typeName(Part), made, refused });
-    inline for (Part.arms) |name| {
-        const arm = @field(tally, name);
-        if (wanted != 0) std.debug.print(" {s} {d} times, at most {d} of 65535 apart.", .{ name, arm.times, arm.furthest });
+    if (wanted != 0) std.debug.print("\n{s}: {d} random edits, {d} of them refused everywhere, no stale pixel.", .{ now.part, made, refused });
+    for (Part.arms) |arm| {
+        const count = tally.get(arm);
+        if (wanted != 0) std.debug.print(" {t} {d} times, at most {d} of 65535 apart.", .{ arm, count.times, count.furthest });
         // A comparison that every edit skips proves nothing.
-        try std.testing.expect(arm.times != 0);
+        if (count.times == 0) {
+            std.debug.print("\nNo random edit made the comparison {t} in {s}.\n", .{ arm, now.part });
+            return error.NothingCompared;
+        }
     }
     if (wanted != 0) std.debug.print("\n", .{});
     // A setting outside its limits would leave nothing to compare.
-    try std.testing.expect(refused * 2 < made);
+    if (refused * 2 >= made) {
+        std.debug.print("\n{d} of {d} random edits were refused everywhere in {s}.\n", .{ refused, made, now.part });
+        return error.MostlyRefused;
+    }
 }
 
 test "Fit shows no stale pixel after random edits" {
