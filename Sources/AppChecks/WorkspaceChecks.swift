@@ -844,6 +844,10 @@ private func checkImportMode() throws {
         copy.edits.masks = MaskRecord(json: #"{"version":1,"masks":[]}"#)
         guard !copy.developed else { throw Failure("Empty settings mark a \(copy.format) as developed") }
         copy.edits.masks = MaskRecord(json: #"{"version":1,"masks":[{"id":"own","components":[]}]}"#)
+        guard !copy.developed else { throw Failure("An empty mask marks a photo as developed") }
+        copy.edits.masks = MaskRecord(json: """
+        {"version":1,"masks":[{"id":"sky","edits":{"exposure":-1},"components":[{"id":"top","shape":{"linear":{"start":[0,0],"end":[0,1]}}}]}]}
+        """)
         guard copy.developed else { throw Failure("A mask alone has no Develop mark") }
     }
     return true
