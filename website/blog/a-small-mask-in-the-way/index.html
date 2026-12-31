@@ -94,11 +94,11 @@
 </figure>
 <p>With the 8&nbsp;GB settings we allow 2.5&nbsp;GB. At 64 bytes per pixel a 60 megapixel export comes to about 3.9&nbsp;GB. If we made everything fit the sum, how would that photo ever get out? The <code>reserved &gt; 0 &amp;&amp;</code> lets it through when nothing else has memory reserved.</p>
 <h2 id="when-did-alone-change-meaning">When did “alone” change meaning?</h2>
-<p>In 0.8.0 we checked <code>running &gt; 0</code>. A photo was alone if no other job was running. Two changes on 29 December made those tests disagree.</p>
+<p>In 0.8.0 we checked <code>running &gt; 0</code>. A photo was alone if no other job was running. Two changes on 29 December made “nothing running” and “nothing reserved” two different things.</p>
 <p>At 15:20 we started counting the memory kept by <strong>Limit to</strong>. It narrows a mask to a brightness range. While Masks is open we keep a plane of data so Fit, 100% and export can share it. That added 24,000,000 bytes to <code>reserved</code> in our test, right up until we freed the plane.</p>
 <p>At 20:16 we changed how we handled a stalled read. If the drive goes quiet halfway through a file, the buffer is still allocated. A read for the screen now gave up its priority but kept the buffer charged. Checking <code>reserved &gt; 0</code> kept a large photo from starting on top of that buffer.</p>
 <p>That also meant waiting for the mask to give back its memory. A job can finish by itself. The mask was waiting for us to close the panel.</p>
-<p class="formula">2,500&nbsp;MB − 400&nbsp;MB − 24&nbsp;MB = 2,076&nbsp;MB = 32,437,500 pixels × 64 bytes</p>
+<p class="formula">2,500&nbsp;MB&nbsp;−&nbsp;400&nbsp;MB&nbsp;−&nbsp;24&nbsp;MB =&nbsp;2,076&nbsp;MB =&nbsp;32,437,500&nbsp;pixels&nbsp;×&nbsp;64&nbsp;bytes</p>
 <p>Up to and including that size an export fits beside the plane if the process footprint stays below 424&nbsp;MB. Above it, it needs to be alone and can’t be.</p>
 <figure class="own" id="budget">
   <style>
@@ -146,6 +146,7 @@
     <li><b style="background:var(--red)"></b>Kept by the mask</li>
     <li><b style="background:#6b6b6b"></b>The export that’s running</li>
     <li><b style="outline:2px dashed var(--bright);outline-offset:-2px"></b>The export that’s asking</li>
+    <li><b style="background:var(--bright)"></b>The export, once it starts</li>
   </ul>
   <p data-longest="It waits while the mask stays open.400&nbsp;MB + 24&nbsp;MB + 2,112&nbsp;MB = 2,536&nbsp;MB is over 2,500&nbsp;MB by 36&nbsp;MB. Nothing is running, so nothing will end and call admit() with less reserved. The 24&nbsp;MB go when you leave Masks." class="bg-say" role="status" hidden></p>
   <table class="bg-static">
@@ -197,6 +198,7 @@
         say.classList.toggle('stuck', blocked && !count)
         say.innerHTML = '<strong></strong><span></span>'
         say.firstChild.textContent = head; say.lastChild.textContent = text
+        say.lastChild.innerHTML = say.lastChild.innerHTML.replace('admit()', '<code>admit()</code>')
       }
       for (const name of ['memory', 'pixels', 'kept', 'busy', 'rule']) field(name).addEventListener('change', draw)
       for (const option of field('pixels').options) { option.value = option.textContent; option.textContent += ' megapixels' }
@@ -207,7 +209,7 @@
   </script>
 </figure>
 <h2 id="why-not-just-put-the-old-check-back">Why not just put the old check back?</h2>
-<p>We tried <code>count &gt; 0</code>. The check with a 24&nbsp;MB plane and a 3&nbsp;GB request went from failing to passing. Then we stalled a background read. Under memory pressure there’s only one worker, and the stalled read still had it. An export on a perfectly healthy drive now had to wait for the other drive to answer.</p>
+<p>We tried <code>count &gt; 0</code>. The check with a 24&nbsp;MB plane and a 3&nbsp;GB request went from failing to passing. Then we stalled a background read. Under memory pressure there’s only one worker, and the stalled read still had it. An export on a perfectly healthy drive now had to wait for the other drive to answer. So <code>count &gt; 0</code> alone wasn’t enough. We had to change what counted as running too.</p>
 <figure class="code" data-file="Sources/Grain/PhotoBudget.swift" data-lines="148-157" data-commit="865819d691d198b72a70263e3241f44742254111">
       <!-- drawn --><p class="from"><a href="https://github.com/paulbalaji/flowstate/blob/865819d691d198b72a70263e3241f44742254111/Sources/Grain/PhotoBudget.swift#L148-L157">Sources/Grain/PhotoBudget.swift</a> <span>Lines 148 to 157</span></p><!-- /drawn -->
 <pre><code><span class="l"><span class="k">var</span> count = <b>running.values.reduce(<span class="n">0</span>, +)</b>
@@ -222,7 +224,7 @@
 </span><span class="l" style="--in:4"><b><span class="in">    </span>r</b>eady<wbr>.append(<wbr>waiting<wbr>.remove(<wbr>at: index))</span></code></pre>
 <figcaption>0.11.2. Bytes still count towards the limit for work that wants to run beside other work. They no longer decide whether one photo may run alone.</figcaption>
 </figure>
-<p>We had to change what counted as running too. After a second of silence a foreground or background read lends its worker to another photo. We mark it <code>paused</code> and leave the buffer in <code>reserved</code>. When the drive answers we queue for a worker again with <code>extra</code> set to zero. We’ve already counted those bytes. If nothing’s running or drawing, one photo can start even with a cached plane or a partial file in memory.</p>
+<p>After a second of silence a foreground or background read lends its worker to another photo. We mark it <code>paused</code> and leave the buffer in <code>reserved</code>. When the drive answers we queue for a worker again with <code>extra</code> set to zero. We’ve already counted those bytes. If nothing’s running or drawing, one photo can start even with a cached plane or a partial file in memory.</p>
 <p>That means the limit can’t be a hard ceiling. Even a job running alone can have someone else’s buffer sitting beside it.</p>
 <h2 id="what-else-could-get-stuck">What else could get stuck?</h2>
 <p>To decide whether this needed a release of its own we tried nine actions against four things that can hold memory. Nine actions: a cold Grid thumbnail, a Grid redraw after pasting an edit to one photo and two virtual copies, Copy from a folder, JPEG export, adding a DNG, adding a JPEG, Try, Subject, and a cropped Grid thumbnail. Four things held: a photo at 100%, a mask with a brightness limit, a stalled read on screen, a stalled read in the background. Three limits: 8, 16 and 48&nbsp;GB. That’s 108, in a new process for each of the twelve combinations of limit and holder, with a 60 megapixel JPEG and DNG from <a href="https://foto-download.heise.de/df2404/html/kameras.htm">c’t Fotografie</a> and the app’s real queue. “Waits” means still queued after 60 polls with nothing left that could change the answer.</p>
@@ -253,7 +255,7 @@
 </span><span class="l">}</span></code></pre>
 <figcaption>A kept plane, a request larger than the limit, nothing running. It has to start.</figcaption>
 </figure>
-<p>We also ran it once through the app itself, off screen, on the 8&nbsp;GB limit: three copies of the same 60 megapixel JPEG exported with Masks open and a brightness limit set. 0.11.1 wrote none of the three until Masks was closed with <strong>Edit</strong>. 0.11.2 wrote all three, and they matched the files from 0.11.1 with Masks closed byte for byte.</p>
+<p>We also ran it once through the app itself, off screen, on the 8&nbsp;GB limit: three copies of the same 60 megapixel JPEG exported with Masks open and a brightness limit set. 0.11.1 wrote none of the three until Masks was closed. 0.11.2 wrote all three, and they matched the files from 0.11.1 with Masks closed byte for byte.</p>
 <h2 id="whats-open">What’s open</h2>
 <ul>
   <li>A real 8&nbsp;GB Mac. Every number here comes from a 48&nbsp;GB Mac with the smaller limit set. The queue behaves the same, the rest of the machine doesn’t.</li>

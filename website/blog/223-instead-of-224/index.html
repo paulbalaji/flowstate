@@ -66,7 +66,7 @@
 <p>One level of the wavelet turns a row of n samples into two shorter rows. The low half is a smoothed copy at half the width, the high half is the detail that the smoothing lost. With an odd n the samples at even positions outnumber the odd ones by one, so the low half gets ⌈n/2⌉ values and the high half ⌊n/2⌋. Then the low half is split again, and once more. The same happens to the columns, which gives ten bands per plane: one small picture and three sets of detail at each of three sizes.</p>
 <p>In these files the 7,128&nbsp;×&nbsp;4,732 mosaic spans two tiles side by side. Halve the width for the plane and halve it again for the tile and we’ve got 1,782 samples to rebuild per row.</p>
 <figure class="diagram">
-  <svg data-card height="210" role="img" aria-label="A row of 1,782 samples splits into 891 low and 891 high. The 891 low split into 446 low and 445 high. The 446 low split into 223 low and 223 high. Dividing 1,782 by 8 directly gives 222.">
+  <svg data-card height="228" role="img" aria-label="A row of 1,782 samples splits into 891 low and 891 high. The 891 low split into 446 low and 445 high. The 446 low split into 223 low and 223 high. Dividing 1,782 by 8 directly gives 222. With the neighbour the band needs 224 and we read 223.">
     <text class="head" x="0" y="12">One row of the right tile</text>
     <rect class="box" x="0" y="22" width="100%" height="30"/>
     <text x="50%" y="42" text-anchor="middle">1,782 samples</text>
@@ -85,6 +85,7 @@
     <line class="wire" x1="25%" y1="52" x2="25%" y2="72"/><line class="wire" x1="12.647%" y1="102" x2="12.647%" y2="122"/><line class="wire" x1="6.471%" y1="152" x2="6.471%" y2="172"/>
     <text x="25.294%" y="184" dx="10">223 high, from 446 ÷ 2.</text>
     <text x="25.294%" y="202" dx="10">We took floor(1,782 ÷ 8) = 222.</text>
+    <text x="25.294%" y="220" dx="10">Add the neighbour: 224, not 223.</text>
   </svg>
   <figcaption>The three splits of a 1,782-sample row. Outlined boxes are the low half, grey ones the high half, and the red one is the one we misread. 891 is odd, so the second split rounds up to 446, and 446 ÷ 2 gives 223. Dividing 1,782 by eight and rounding down gives 222.</figcaption>
 </figure>
@@ -159,7 +160,7 @@
       <tr class="off"><td>446</td><td>223 + 223</td><td>224</td><td>223</td></tr>
     </tbody>
   </table>
-  <p data-longest="At 1,783 the old line is one short at the second and third splits. Width leaves 7 when divided by 8." class="halve-say" role="status">At 1,782 the old line is one short at the third split.</p>
+  <p data-longest="At 1,783 the old line is one short at the second and third splits. Width leaves 7 when divided by 8." class="halve-say" role="status">At 1,782 the old line is one short at the third split. Width leaves 6 when divided by 8.</p>
   <figcaption>Type a width or pick one. The two right-hand columns are the two expressions from the code above, run for the three values of <code>scale</code>. “High + 1” is what the file holds for the right tile.</figcaption>
   <script>
   {

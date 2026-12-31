@@ -82,7 +82,7 @@
 <figcaption>One setting for every shader in the file, the last conversion included.</figcaption>
 </figure>
 <p>That includes the last conversion, where we round to 256 levels. The <a href="https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf">Metal shading language</a> lets us ask for <code>fast::powr</code> just where we want it. It needs non-negative inputs. The source is unsigned and we clamp the result of the matrix, so we could try it on either curve.</p>
-<p>We timed one change at a time on the same texture using the command buffer’s GPU start and end times. The record for this test only gives the memory.</p>
+<p>We timed one change at a time on the same texture using the command buffer’s GPU start and end times. Our record of this test names the Mac only by its memory, 48&nbsp;GB.</p>
 <figure class="bars" data-unit="ms" data-change="no" data-card>
       <!-- drawn --><div class="times" style="--version: 0rem; --label: 5rem" aria-hidden="true">
         <div>

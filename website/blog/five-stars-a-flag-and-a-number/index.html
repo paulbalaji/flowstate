@@ -240,7 +240,7 @@
 <figcaption>0.7.0. <code>lead</code> is 1.5 and <code>red_enough</code> is 3.3.</figcaption>
   </figure>
   <p>We keep a copy of each thumbnail at up to 128 pixels on the long edge and take 64 samples in an 8 by 8 grid under the flag. Given their mean luminance, we can work out the contrast of a light flag and a dark one using (lighter + 0.05) / (darker + 0.05).</p>
-  <p>Why not always take the higher contrast? Drag Exposure back and forth on a mid-grey corner and the flag could flash between light and dark. Once we’ve picked one we stick with it until the other gives us more than 1.5 times the contrast. For a reject we switch to a red X at 3.3 to one and keep it down to 3 to one.</p>
+  <p>Why not always take the higher contrast? Drag Exposure back and forth on a mid-grey corner and the flag could flash between light and dark. Once we’ve picked one we stick with it until the other gives us more than 1.5 times the contrast. For a reject we choose a red X once it reaches 3.3 to one, and then keep it until it falls under 3 to one.</p>
   <p>One test takes a grey 12 levels either side of the point where the two colours swap places, 40 times. The flag shouldn’t change colour once. Another checks we still get three to one on every grey from 0 to 255.</p>
   <p>What if the horizon cuts straight through the flag? The mean won’t tell you whether you can see it against both sky and rock. If we lose three to one on at least a sixteenth of the samples we add a thin outline in the other colour.</p>
 

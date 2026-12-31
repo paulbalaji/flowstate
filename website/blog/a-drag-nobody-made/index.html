@@ -49,7 +49,7 @@
             <li><a href="#what-would-happen-if-we-took-the-pause-out">What would happen if we took the pause out?</a></li>
             <li><a href="#where-the-time-went">Where the time went</a></li>
             <li><a href="#which-draws-need-the-time">Which draws need the time?</a></li>
-            <li><a href="#what-did-we-pay-for-the-overlap">What did we pay for the overlap?</a></li>
+            <li><a href="#what-did-we-gain-and-what-did-it-cost">What did we gain, and what did it cost?</a></li>
           </ol>
         </nav>
       </div>
@@ -97,13 +97,13 @@
 <rect class="fill" x="42.690%" y="152" width="11.990%" height="16"/>
 <line class="wire" x1="34%" y1="180" x2="100%" y2="180"/>
 <line class="wire" x1="34.000%" y1="180" x2="34.000%" y2="186"/>
-<text class="dim" x="34.000%" y="204" text-anchor="start">0</text>
+<text class="dim" x="34.000%" y="204" text-anchor="start">0 ms</text>
 <line class="wire" x1="56.000%" y1="180" x2="56.000%" y2="186"/>
 <text class="dim" x="56.000%" y="204" text-anchor="middle">200</text>
 <line class="wire" x1="78.000%" y1="180" x2="78.000%" y2="186"/>
 <text class="dim" x="78.000%" y="204" text-anchor="middle">400</text>
 <line class="wire" x1="100.000%" y1="180" x2="100.000%" y2="186"/>
-<text class="dim" x="100.000%" y="204" text-anchor="end">600 ms</text>
+<text class="dim" x="100.000%" y="204" text-anchor="end">600</text>
 </svg>
 <figcaption>Ricoh GR III, from Return to the file in the folder, one run of each build. Marks from the trace: 44, 246, 446 and 592&nbsp;ms before, 53, 79, 188 and 223&nbsp;ms after. The redraw in the lower row ends where its Fit was reduced. The trace has no later mark for it.</figcaption>
 </figure>
@@ -126,7 +126,7 @@
 </span><span class="l" style="--in:8"><span class="in">        </span>update { <span class="k">if</span> <b>$0.pause?.until</b> <b>==</b> until <b>{ $0.pause = <span class="k">nil</span> }</b> }
 </span><span class="l" style="--in:4"><span class="in">    </span>}
 </span><span class="l">}</span></code></pre>
-<figcaption>0.15.0. The main canvas passes <code>interactive: scrubbing</code>, so its draws leave the pause only while a slider is being dragged. The brush, healing and one other caller keep the default, which is the pause.</figcaption>
+<figcaption>0.15.0. The main canvas passes <code>interactive: scrubbing</code>, so its draws leave the pause only while a slider is being dragged. The brush, healing and one other caller keep the default of <code>withCanvas</code>, <code>interactive: true</code>, which is the pause.</figcaption>
 </figure>
 <p>The main canvas still gets priority. Once it’s finished a draw for the histogram it gives that priority up. That takes care of the timer. To get ahead of the redraw itself we had to change when we started the export.</p>
 <figure class="code" data-file="Sources/Flowstate/Library.swift" data-lines="3099-3110" data-commit="2d6a66f9d2753b25043dc0d953f93c6fa304a3a1">
@@ -147,7 +147,7 @@
 <p>What if we’d already drawn the whole photo before you opened Export? The redraw was quick but it still left the pause. The GR III went from 383&nbsp;ms to 193 and the Q3 from 530 to 346. Those savings of 190 and 184&nbsp;ms are close to the timer alone.</p>
 <p>Those runs compared the <a href="https://github.com/paulbalaji/flowstate/commit/28d2d594fd5904ffba52b7378f9c5aee2d2964bc">build with the preview and JPEG optimisations</a> against the <a href="https://github.com/paulbalaji/flowstate/commit/2d6a66f9d2753b25043dc0d953f93c6fa304a3a1">first build with both fixes above</a>. The runs below used the same baseline and a <a href="https://github.com/paulbalaji/flowstate/commit/a72da7ee9ce3f088cd8c3e8ea54590332225c13b">later build</a> that also kept the report open after Try Again.</p>
 
-<h2 id="what-did-we-pay-for-the-overlap">What did we pay for the overlap?</h2>
+<h2 id="what-did-we-gain-and-what-did-it-cost">What did we gain, and what did it cost?</h2>
 <figure class="bars" data-unit="ms" data-change="no">
       <!-- drawn --><div class="times" style="--version: 3.75rem; --label: 4rem" aria-hidden="true">
         <div>
@@ -175,7 +175,7 @@
 </figure>
 <p>We saw the timer twice, at 199.5 and 199.3&nbsp;ms, and we’d rely on that. The exact saving from starting the export earlier comes from one pair of runs per case, so we’d rely on it less.</p>
 <p>Peak memory rose from 961 to 1,035&nbsp;MB on the GR III (8%) and from 1,010 to 1,161&nbsp;MB on the Q3 (15%) going back to Grid. We think the export and redraw now hold their pixels at the same time.</p>
-<p>Leave the results open and the peak on the GR III went from 961 to 1,410&nbsp;MB, up 46.7%. That was one run on one photo. We haven’t worked out why keeping the results open cost that much more.</p>
+<p>Leave the results open and the peak on the GR III went from 961 to 1,410&nbsp;MB, up 47%. That was one run on one photo. We haven’t worked out why keeping the results open cost that much more.</p>
 <p>The GR III file is from <a href="https://discuss.pixls.us/t/51870">discuss.pixls.us</a> and the Q3 file from <a href="https://www.fotopolis.pl/testy/aparaty/36832-leica-q3-pierwsze-wrazenia-i-zdjecia-przykladowe-raw">fotopolis.pl</a>. A slow drive was simulated, not used, and we didn’t compare with Lightroom.</p>
       <!-- /story -->
       </article>

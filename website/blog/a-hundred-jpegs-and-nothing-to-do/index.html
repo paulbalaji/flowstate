@@ -135,7 +135,7 @@
 <ul>
   <li><strong>Processor time rose by 3.8%</strong>, from 9,167 to 9,519&nbsp;ms, and by 2.7% for the commit alone. We can’t say why. We think more stages now overlap. We haven’t measured that.</li>
   <li><strong>Peak memory rose by 13%</strong>, from 193 to 219&nbsp;MB, possibly because more decoded pictures were alive at once.</li>
-  <li><strong>Some JPEGs have no lazy scan.</strong> A lossless JPEG can give back an image whose provider has no pixels, and the new check throws. Just over two hours after the change, before 0.14.0, we sent files that failed the reduced check through the full decoder, which can still reject them.</li>
+  <li><strong>Some JPEGs have no lazy scan.</strong> A lossless JPEG can give back an image whose provider has no pixels, and the new check throws. Files that fail the reduced check now go through the full decoder, which can still reject them. We added that just over two hours after the change, before 0.14.0.</li>
   <li><strong>The check is no better than it was.</strong> On the original set cut at 99% with the end marker put back, both checks could still say complete. A status from ImageIO isn’t proof that a JPEG is whole.</li>
 </ul>
 <h2 id="can-anyone-repeat-it">Can anyone repeat it?</h2>
@@ -157,7 +157,7 @@
 <figcaption>Two shortened stacks from <code>sample</code>, with our own frames, the dispatch plumbing and the addresses left out. Numbers are samples of about 1,843. Above: whichever thread owns the queue is decoding. Below: one of the others, waiting for it.</figcaption>
 </figure>
 <p>In this trace <code>IIOReadPlugin::cache<wbr>Immediately</code> uses <code>dispatch_sync</code> to run the decode on a serial queue. Each call had its own <code>CGImageSource</code> backed by its own data, yet we saw just one <code>Cache<wbr>Immediately<wbr>Queue</code>. It appears those sources shared the queue on this version of macOS. We don’t know why.</p>
-<p>Could we keep the check?</p>
+<p>Could we keep the check? We timed four calls.</p>
 <figure class="table">
   <table>
     <thead><tr><td></td><th>ms</th><th>CPU ms</th><th>Cut files passed</th></tr></thead>
@@ -168,7 +168,7 @@
       <tr><th>Lazy, read</th><td>204</td><td>1,001</td><td>0</td></tr>
     </tbody>
   </table>
-  <figcaption>Elapsed time, processor time over all threads, and how many of 20 cut files were accepted. “Eager scan” is the call in 0.13.0 and “Lazy, read” the one in 0.14.0. “Thumbnail only” forces a thumbnail from the main picture without a scan first. “Lazy, drawn” draws the lazy image into a bitmap context. The 24 generated JPEGs, six at a time, each from a new image source. Median of four passes in alternating order on an M5 Pro with macOS 27.3.1, while the Mac was busy with other work. Eager ran from 934 to 990&nbsp;ms, lazy from 175 to 256&nbsp;ms. Cut files: five of the pictures cut at 10%, 50%, 90% and 99% of their length, with an end marker put back on.</figcaption>
+  <figcaption>Elapsed time, processor time over all threads, and how many of 20 cut files were accepted. “Eager scan” is the call in 0.13.0 and “Lazy, read” the one in 0.14.0. “Thumbnail only” forces a thumbnail from the main picture without a scan first. “Lazy, drawn” draws the lazy image into a bitmap context. The 24 generated JPEGs, six at a time, each from a new image source. Median of four passes in alternating order on an M5 Pro with macOS 27.3.1, while the Mac was busy with other work. Eager ran from 934 to 990&nbsp;ms, lazy from 175 to 256&nbsp;ms. Cut files: five of the pictures cut at 10%, 50%, 90% and 99% of their length, with an end marker put back on. Both shipped calls refused all 20 of these. On the original set, cut at 99%, both could still say complete.</figcaption>
 </figure>
 <p>We were already creating a source per file. Forcing a thumbnail from the main picture with <code>k<wbr>CGImage<wbr>Source<wbr>Create<wbr>Thumbnail<wbr>From<wbr>Image<wbr>Always</code> took a fifth of the time with the same immediate flag. It also reported <code>statusComplete</code> for a file that stopped after 10%. That ruled it out.</p>
 <p>With the flag set to false, ImageIO gave us a <code>CGImage</code> for the same one-eighth image and left the decode until we asked its data provider for the bytes. With six callers we got just under five cores’ worth of work. Processor time was within 2%. We still got to check the status after reading the pixels.</p>
