@@ -437,7 +437,7 @@ Use your own three paths. Keep the project outside the originals and the Lightro
 ### What comes next
 
 - **[Planned for 0.16.0](https://flowstate.rocks/roadmap/#next)** · Highlights that keep their colour, better noise reduction and less waiting while a card copies. [Next cameras](https://flowstate.rocks/roadmap/#cameras)
-- **[After that](https://flowstate.rocks/roadmap/#after)** · One person in Subject, parts of a preset, shadows and panoramas.
+- **[After that](https://flowstate.rocks/roadmap/#after)** · Panoramas, parts of a preset, film, double exposures and better shadows.
 - **[Later](https://flowstate.rocks/roadmap/)** · One white balance for a group of photos is an idea. Thin lines still break up in [Lens Blur](https://github.com/paulbalaji/flowstate/issues/36). [Removing larger objects](https://github.com/paulbalaji/flowstate/issues/134) is on hold until the fills look right.
 
 Tethering, HDR merging, face search, maps, print, books, slideshows and web galleries are outside the [planned scope](docs/north-star.md).

@@ -45,8 +45,8 @@ ON_GITHUB = re.compile(re.escape(HUB) + r"(/releases(/.*)?|/blob/main/(LICENSE|C
 # Everything a page shows or runs comes from this site.
 OUTSIDE = re.compile(r"""\b(?:src|srcset|poster|data)="(?:https?:)?//[^"]*"|url\(["']?(?:https?:)?//[^)]*\)|@import\b[^;]*|<(?:iframe|object|embed|base)\b[^>]*>""")
 SCRIPTS = {stories.SCRIPT, "/demo/limit-to.js"}
-# A longer page in docs/ has become a diary. The Apple silicon study is still to be cut.
-DIARY, UNCUT = 4_000, "apple-silicon.md"
+# A longer page in docs/ has become a diary.
+DIARY = 4_000
 
 
 def jpeg(file):
@@ -566,7 +566,7 @@ def main():
     wrong += [f"{LOST} links to {link}, which is missing" for link in Links(lost.main).links if not any(link == page.path for page in pages)]
     wrong += project_words()
     for file in sorted((ROOT.parent / "docs").glob("*.md")):
-        if file.name != UNCUT and (words := len(file.read_text().split())) > DIARY:
+        if (words := len(file.read_text().split())) > DIARY:
             wrong.append(f"docs/{file.name} has {words} words. Keep what is true today and move trials and measurements to the issue or commit")
     print("\n".join(wrong) or f"{len(pages)} pages are fine")
     sys.exit(bool(wrong))
