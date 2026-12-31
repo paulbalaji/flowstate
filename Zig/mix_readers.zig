@@ -6,12 +6,19 @@ const t = std.testing;
 const raw = @import("raw_develop.zig");
 const sample = @import("sample.zig");
 const Noisy = @import("raw_fixtures.zig").Noisy;
+const gpu = @import("preview.zig");
+const d = @import("develop.zig");
+const masks = @import("masks.zig");
+const clean_mix = @import("clean_mix.zig");
+const Mix = clean_mix.Mix;
+const Camera = sample.Camera;
+const w = Noisy.w;
+const h = Noisy.h;
 
 fn prepare(data: []const u8) !*raw.Prepared {
     var frame: ?*raw.Prepared = null;
-    var w: usize = 0;
-    var h: usize = 0;
-    try t.expectEqual(0, raw.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &frame, &w, &h));
+    var size: [2]usize = undefined;
+    try t.expectEqual(0, raw.sg_raw_prepare(data.ptr, data.len, &.{ .built_in = true }, &frame, &size[0], &size[1]));
     return frame.?;
 }
 
@@ -48,16 +55,45 @@ test "a second decode gives the cleaned frame, in the codes of the first" {
         const pair = try clean(frame, &photo.bytes);
         defer raw.sg_raw_release(pair);
         try t.expectEqual(before, std.hash.Wyhash.hash(0, std.mem.sliceAsBytes(frame.colour.storage)));
-        try t.expectEqual(frame.colour.storage.ptr, pair.colour.storage.ptr);
-        try t.expectEqual(frame.colour.scale, pair.clean.scale);
-        try t.expect(distance(photo, frame, pair.clean.storage) < 0.45 * distance(photo, frame, frame.colour.storage));
+        try t.expectEqual(frame.colour.scale, pair.colour.scale);
+        try t.expect(distance(photo, frame, pair.colour.storage) < 0.45 * distance(photo, frame, frame.colour.storage));
         if (!lamp) continue;
         // The middle of the lamp is rebuilt light in both, from the same sites.
         for (118..132) |y| for (128..152) |x| {
             const i = y * Noisy.w + x;
-            try t.expectEqual(frame.colour.storage[i], pair.clean.storage[i]);
+            try t.expectEqual(frame.colour.storage[i], pair.colour.storage[i]);
         };
     }
+}
+
+test "hot pixels alone give both frames the same plain scale" {
+    const photo = try Noisy.init(false);
+    defer photo.deinit();
+    // Lone sites at white, far enough apart to be defects and no lamp.
+    for ([_][2]usize{ .{ 30, 100 }, .{ 77, 121 }, .{ 141, 94 }, .{ 160, 131 } }) |at|
+        std.mem.writeInt(u16, photo.bytes[photo.bytes.len - 2 * w * h + 2 * (at[1] * w + at[0]) ..][0..2], Noisy.white, .little);
+    const frame = try prepare(&photo.bytes);
+    defer raw.sg_raw_release(frame);
+    try t.expectEqual(@as(u32, 1), frame.colour.scale.headroom());
+    const pair = try clean(frame, &photo.bytes);
+    defer raw.sg_raw_release(pair);
+    try t.expectEqual(frame.colour.scale, pair.colour.scale);
+    try t.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(frame.colour.storage), std.mem.sliceAsBytes(pair.colour.storage)));
+}
+
+test "a guessed white keeps clipped sites but cleans the rest" {
+    const photo = try Noisy.init(true);
+    defer photo.deinit();
+    const stored = std.mem.bytesAsSlice(u16, photo.bytes[photo.bytes.len - 2 * w * h ..]);
+    const samples = try t.allocator.dupe(u16, @alignCast(stored));
+    defer t.allocator.free(samples);
+    var request = @import("clean.zig").Request{ .body = .dng, .iso = 800, .noise = Noisy.model };
+    var grid = @import("raw_shadows.zig").Grid{ .guessed_white = true, .cleaning = &request };
+    const mosaic = try @import("mosaic.zig").Mosaic.init(t.allocator, samples, w, h, Noisy.black, Noisy.white, .{ 0.5, 1, 0.67 }, &grid);
+    try t.expect(request.done);
+    try t.expectEqual(sample.Scale{}, mosaic.scale);
+    try t.expectEqual(stored[125 * w + 140], samples[125 * w + 140]);
+    try t.expect(!std.mem.eql(u16, @alignCast(stored), samples));
 }
 
 test "a photo without a Bayer mosaic has no second frame" {
@@ -65,4 +101,226 @@ test "a photo without a Bayer mosaic has no second frame" {
     var pair: ?*raw.Prepared = null;
     try t.expectEqual(0, raw.sg_raw_clean(&frame, "", 0, &pair));
     try t.expectEqual(null, pair);
+}
+
+// One photo and its cleaned frame, turned or not, on the processor or in Metal.
+const Pair = struct {
+    photo: *Noisy,
+    frame: *raw.Prepared,
+    quiet: *raw.Prepared,
+
+    fn init(metal: bool, rotation: @import("raw_rotation.zig").Rotation) !Pair {
+        const photo = try Noisy.init(true);
+        errdefer photo.deinit();
+        const frame = try prepare(&photo.bytes);
+        errdefer raw.sg_raw_release(frame);
+        frame.chroma_calibration = try raw.colourCalibration(frame);
+        const quiet = try clean(frame, &photo.bytes);
+        for ([_]*raw.Prepared{ frame, quiet }) |one| {
+            one.rotation = rotation;
+            one.width, one.height = rotation.size(w, h);
+            if (metal) _ = try gpu.meterCamera(&one.colour.buffer, one.colour.storage, one.colour.scale, w);
+        }
+        return .{ .photo = photo, .frame = frame, .quiet = quiet };
+    }
+
+    fn deinit(self: Pair) void {
+        raw.sg_raw_release(self.quiet);
+        raw.sg_raw_release(self.frame);
+        self.photo.deinit();
+    }
+
+    /// As the app does it at rest.
+    fn whole(self: Pair, mix: Mix) !*raw.Prepared {
+        var out: ?*raw.Prepared = null;
+        try t.expectEqual(0, raw.sg_raw_colour(self.frame, mix.colour, mix.detail, mix.smoothness, &out));
+        errdefer raw.sg_raw_release(out);
+        try t.expectEqual(0, raw.sg_raw_mix(out.?, &mix));
+        return out.?;
+    }
+};
+
+fn metals() []const bool {
+    return if (@import("builtin").os.tag == .macos and gpu.sg_metal_available()) &.{ false, true } else &.{false};
+}
+
+fn half(start: f32, end: f32) masks.Component {
+    return .{ .shape = .{ .linear = .{ .start = .{ start, 0 }, .end = .{ end, 0 } } } };
+}
+
+test "Noise 0 keeps every code, and a mask leaves those outside it alone" {
+    for (metals()) |metal| for ([_]@import("raw_rotation.zig").Rotation{ .none, .right, .half }) |rotation| {
+        const pair = try Pair.init(metal, rotation);
+        defer pair.deinit();
+        const plain = try pair.whole(.{ .clean = pair.quiet });
+        defer raw.sg_raw_release(plain);
+        try t.expectEqualSlices(Camera, pair.frame.colour.storage, plain.colour.storage);
+        // Full Noise up to 40% of the way across the upright photo, none from 60% on.
+        var set = try masks.Set.init(&.{.{ .components = &.{half(0.4, 0.6)}, .edits = .{ .noise = 50 } }});
+        defer set.deinit();
+        const local = try pair.whole(.{ .clean = pair.quiet, .masks = &set });
+        defer raw.sg_raw_release(local);
+        const all = try pair.whole(.{ .clean = pair.quiet, .amount = 50 });
+        defer raw.sg_raw_release(all);
+        try t.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(all.colour.storage), std.mem.sliceAsBytes(plain.colour.storage)));
+        for (0..local.height) |y| for (0..local.width) |x| {
+            const i = local.sensorIndex(x, y);
+            if (5 * x + 5 < 2 * local.width) try t.expectEqual(all.colour.storage[i], local.colour.storage[i]);
+            if (5 * x > 3 * local.width) try t.expectEqual(plain.colour.storage[i], local.colour.storage[i]);
+        };
+        // A negative mask takes it back exactly where the two overlap fully.
+        var both = try masks.Set.init(&.{.{ .components = &.{half(0.4, 0.6)}, .edits = .{ .noise = -50 } }});
+        defer both.deinit();
+        const back = try pair.whole(.{ .clean = pair.quiet, .amount = 50, .masks = &both });
+        defer raw.sg_raw_release(back);
+        for (0..back.height) |y| for (0..back.width) |x| {
+            const i = back.sensorIndex(x, y);
+            if (5 * x + 5 < 2 * back.width) try t.expectEqual(plain.colour.storage[i], back.colour.storage[i]);
+            if (5 * x > 3 * back.width) try t.expectEqual(all.colour.storage[i], back.colour.storage[i]);
+        };
+    };
+}
+
+test "Metal mixes like the processor, with Colour Noise and on a section" {
+    if (metals().len < 2) return error.SkipZigTest;
+    var results: [2]*raw.Prepared = undefined;
+    var pairs: [2]Pair = undefined;
+    var set = try masks.Set.init(&.{.{ .components = &.{half(0.2, 0.7)}, .edits = .{ .noise = 60 } }});
+    defer set.deinit();
+    for (&pairs, &results, [_]bool{ false, true }) |*pair, *result, metal| {
+        pair.* = try Pair.init(metal, .right);
+        result.* = try pair.whole(.{ .clean = pair.quiet, .amount = 20, .masks = &set, .colour = 25 });
+    }
+    defer for (pairs, results) |pair, result| {
+        raw.sg_raw_release(result);
+        pair.deinit();
+    };
+    const scale = results[0].colour.scale;
+    for (results[0].colour.storage, results[1].colour.storage) |a, b| {
+        for ([3]u32{ 0, 1, 2 }) |c| {
+            const x: f32 = @floatFromInt(scale.open(a[c]));
+            try t.expectApproxEqAbs(x, @as(f32, @floatFromInt(scale.open(b[c]))), if (x > 37000) @as(f32, 24) else 3);
+        }
+    }
+    // One corner alone, from the same sensor rows, gives the same codes.
+    const pair = pairs[1];
+    const area = Mix.Area{ .x = 104, .y = 88, .w = 80, .h = 64 };
+    var full: ?*raw.Prepared = null;
+    try t.expectEqual(0, raw.sg_raw_colour(pair.frame, 0, 50, 50, &full));
+    defer raw.sg_raw_release(full);
+    const part = try std.heap.page_allocator.alloc(Camera, area.w * area.h);
+    defer std.heap.page_allocator.free(part);
+    for (0..area.h) |y| @memcpy(part[y * area.w ..][0..area.w], pair.frame.colour.storage[(y + area.y) * w + area.x ..][0..area.w]);
+    const mix = Mix{ .clean = pair.quiet, .amount = 20, .masks = &set };
+    try mix.into(std.heap.page_allocator, pair.frame.*, part, area);
+    try t.expectEqual(0, raw.sg_raw_mix(full.?, &mix));
+    for (0..area.h) |y| try t.expectEqualSlices(Camera, full.?.colour.storage[(y + area.y) * w + area.x ..][0..area.w], part[y * area.w ..][0..area.w]);
+}
+
+test "three reduced stages give every setting of Noise that the whole frame gives" {
+    for (metals()) |metal| {
+        const pair = try Pair.init(metal, .right);
+        defer pair.deinit();
+        const cols = pair.frame.width / 4;
+        const rows = pair.frame.height / 4;
+        var held: ?*raw.Prepared = null;
+        try t.expectEqual(0, raw.sg_raw_reduce_stages(pair.frame, cols, rows, &.{ .clean = pair.quiet, .colour = 25 }, &held));
+        defer raw.sg_raw_release(held);
+        for ([_]f32{ 0, 1, 15, 25, 40, 75, 100 }) |amount| {
+            const full = try pair.whole(.{ .clean = pair.quiet, .amount = amount, .colour = 25 });
+            defer raw.sg_raw_release(full);
+            var small: ?*raw.Prepared = null;
+            try t.expectEqual(0, raw.sg_raw_reduce(full, cols, rows, &small));
+            defer raw.sg_raw_release(small);
+            var stage: ?*raw.Prepared = null;
+            try t.expectEqual(0, raw.sg_raw_stage(held.?, amount, null, &stage));
+            defer raw.sg_raw_release(stage);
+            const other = try t.allocator.alloc([3]f32, cols * rows);
+            defer t.allocator.free(other);
+            if (metal) try gpu.mixStages(held.?.stages.?, held.?.*, amount, null, other) else @memcpy(other, stage.?.colour.averages);
+            for (small.?.colour.averages, stage.?.colour.averages, other) |a, b, c| for (a, b, c) |x, y, z| {
+                // Each site was rounded, in steps of eight where codes bend.
+                // A brighter mean can hold such sites.
+                try t.expectApproxEqAbs(x, y, if (x > 16000) @as(f32, 8) else 1.5);
+                try t.expectApproxEqAbs(y, z, 0.05 + y * 1e-6);
+            };
+        }
+    }
+}
+
+test "a mask's Noise has its own key" {
+    const base = masks.Mask{ .name = "Sky", .components = &.{half(0.2, 0.7)}, .edits = .{ .noise = 40, .exposure = 1 } };
+    var other = base;
+    other.edits.exposure = -1;
+    other.name = "Ground";
+    var moved = base;
+    moved.components = &.{half(0.2, 0.71)};
+    var weaker = base;
+    weaker.amount = 50;
+    var none = base;
+    none.edits.noise = 0;
+    var keys: [5]u64 = undefined;
+    for (&keys, [_]masks.Mask{ base, other, moved, weaker, none }) |*key, mask| {
+        var set = try masks.Set.init(&.{ mask, none });
+        defer set.deinit();
+        key.* = @import("mask_record.zig").sg_masks_noise(&set);
+    }
+    try t.expectEqual(keys[0], keys[1]);
+    try t.expect(keys[0] != keys[2] and keys[0] != keys[3] and keys[0] != 0);
+    try t.expectEqual(0, keys[4]);
+}
+
+test "a section follows every step of Noise and its masks like a fresh draw" {
+    if (metals().len < 2) return error.SkipZigTest;
+    const pair = try Pair.init(true, .right);
+    defer pair.deinit();
+    const rest = try pair.whole(.{ .clean = pair.quiet, .amount = 30, .colour = 25 });
+    defer raw.sg_raw_release(rest);
+    const rect = @import("region.zig").Rect{ .x = 40, .y = 52, .width = 72, .height = 60 };
+    const live = gpu.sg_preview_region(rest, rect) orelse return error.Metal;
+    defer gpu.sg_preview_release(live);
+    const Step = struct { noise: f32 = 30, mask: f32 = 40, at: f32 = 0.5, less: f32 = 0, rest: bool = false };
+    const steps = [_]Step{
+        .{ .mask = 0, .rest = true }, .{ .noise = 0, .mask = 0 },  .{ .mask = 0, .rest = true }, .{},
+        .{ .at = 0.6 },               .{ .at = 0.6, .less = -70 }, .{ .at = 0.4, .less = -70 },  .{ .at = 0.6 },
+        .{ .mask = 0, .rest = true }, .{ .noise = 80, .mask = 0 }, .{ .noise = 0, .mask = 0 },
+    };
+    var before: ?[72 * 60][4]u16 = null;
+    for (steps) |step| {
+        const list = [_]masks.Mask{
+            .{ .components = &.{half(step.at - 0.1, step.at + 0.1)}, .edits = .{ .noise = step.mask } },
+            .{ .components = &.{half(step.at, step.at + 0.2)}, .edits = .{ .noise = step.less } },
+        };
+        var set = try masks.Set.init(&list);
+        defer set.deinit();
+        const mix = Mix{ .clean = pair.quiet, .amount = step.noise, .masks = &set, .colour = 25 };
+        const settled = try pair.whole(mix);
+        defer raw.sg_raw_release(settled);
+        const fresh = gpu.sg_preview_region(settled, rect) orelse return error.Metal;
+        defer gpu.sg_preview_release(fresh);
+        var seconds: f64 = undefined;
+        // Sharpening keeps the colour of the section for the next draw. The
+        // fresh one knows no masks, so none may filter a second time.
+        const plain = d.Settings{ .sharpen = 60 };
+        const expected = gpu.sg_preview_render(fresh, &.{ .develop = &plain }, &seconds) orelse return error.Metal;
+        const edits = d.Settings{ .sharpen = 60, .masks = &set, .noise_done = true };
+        try t.expect(gpu.sg_preview_local(&edits));
+        const actual = gpu.sectionWith(live, &.{ .develop = &edits }, if (step.rest) null else &mix) orelse return error.Metal;
+        try t.expectEqualSlices([4]u16, expected[0 .. 72 * 60], actual[0 .. 72 * 60]);
+        if (before) |last| try t.expect(!std.mem.eql(u8, std.mem.sliceAsBytes(&last), std.mem.sliceAsBytes(actual[0 .. 72 * 60])));
+        before = actual[0 .. 72 * 60].*;
+    }
+}
+
+test "Noise in the camera frame isn't filtered a second time on the processor" {
+    var pixels: [64 * 48 * 3]f32 = undefined;
+    for (&pixels, 0..) |*v, i| v.* = 0.3 + 0.1 * @as(f32, @floatFromInt(i * 37 % 29)) / 29;
+    var other = pixels;
+    var set = try masks.Set.init(&.{.{ .components = &.{half(0.4, 0.6)}, .edits = .{ .noise = 50 } }});
+    defer set.deinit();
+    var picture = d.Picture{ .pixels = &other, .width = 64, .height = 48, .full_long_edge = 64 };
+    try d.apply(&picture, .{ .masks = &set, .noise_done = true }, t.allocator);
+    try t.expectEqualSlices(f32, &pixels, &other);
+    try d.apply(&picture, .{ .masks = &set }, t.allocator);
+    try t.expect(!std.mem.eql(f32, &pixels, &other));
 }

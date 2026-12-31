@@ -673,7 +673,8 @@ fn bufferPasses(camera: ?*?*CameraBuffer, plan: *Plan, src: []const u8, destinat
     // A failed command may already have replaced some strips.
     const attempts: usize = if (plan.overwrites_source) 1 else 2;
     for (0..attempts) |_| {
-        if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, &.{}, 0, &.{}, 0, &seconds, null)) {
+        const selection = plan.masks.bytes();
+        if (sg_metal_render(metal, &plan.sizes, &plan.passes, plan.count, selection.ptr, selection.len, plan.masks.brushes.items.ptr, plan.masks.brushes.items.len, &seconds, null)) {
             if (camera) |c| c.* = sg_metal_camera(metal, destination != null);
             if (destination != null or plan.overwrites_source) return @splat(0);
             return @as(*const [3]f32, @ptrCast(@alignCast(output))).*;
@@ -757,6 +758,80 @@ pub fn colourCamera(camera: *?*CameraBuffer, source: []const Camera, scale: Scal
     plan.add("cameraRestore", @intFromBool(cal.high), settings.width, settings.height, .{ 0, cells, 1, 0 }, settings);
     var table: chroma.Calibration.Table = undefined;
     _ = try bufferPasses(camera, &plan, std.mem.sliceAsBytes(source), std.mem.sliceAsBytes(destination), cal.table(&table));
+}
+
+const clean_mix = @import("clean_mix.zig");
+const masks_ = @import("masks.zig");
+/// How a site of the sensor, or of a turned plane, lies in the upright photo.
+const Upright = extern struct {
+    origin: [2]i32,
+    dx: [2]i32,
+    dy: [2]i32,
+    amount: f32,
+    shares: [5]f32 = clean_mix.shares,
+
+    fn of(rotation: @import("raw_rotation.zig").Rotation, size: [2]usize, x: usize, y: usize, amount: f32) Upright {
+        const at = struct {
+            fn at(turn: @TypeOf(rotation), plane: [2]usize, col: usize, row: usize) [2]i32 {
+                const u, const v = turn.point(col, row, plane[0], plane[1]);
+                return .{ @intCast(u), @intCast(v) };
+            }
+        }.at;
+        const first = at(rotation, size, 0, 0);
+        const right = if (size[0] > 1) at(rotation, size, 1, 0) else first;
+        const down = if (size[1] > 1) at(rotation, size, 0, 1) else first;
+        const dx = [2]i32{ right[0] - first[0], right[1] - first[1] };
+        const dy = [2]i32{ down[0] - first[0], down[1] - first[1] };
+        const col: i32 = @intCast(x);
+        const row: i32 = @intCast(y);
+        return .{ .origin = .{ first[0] + col * dx[0] + row * dy[0], first[1] + col * dx[1] + row * dy[1] }, .dx = dx, .dy = dy, .amount = amount };
+    }
+};
+
+/// Mixes the cleaned codes into `pixels`, which hold the untouched ones.
+pub fn mixCamera(mix: clean_mix.Mix, clean: *const raw.Prepared, frame: raw.Prepared, pixels: []Camera, area: clean_mix.Mix.Area) !void {
+    const size = frame.rotation.size(frame.width, frame.height);
+    var plan = Plan{ .overwrites_source = true };
+    defer plan.masks.deinit();
+    if (mix.masks) |set| try plan.masks.encode(.{ .masks = set }, frame.width, frame.height, .{});
+    var table: chroma.Calibration.Table = undefined;
+    var clips: []const u8 = &.{};
+    var cells: u32 = 0;
+    var flags: u32 = if (plan.masks.active.noise != 0) 4 else 0;
+    var filter = mix.filter(&frame) orelse std.mem.zeroes(chroma.Filter);
+    const whole = area.w == size[0] and area.h == size[1];
+    filter.width = @intCast(area.w);
+    filter.height = @intCast(area.h);
+    filter.left = @intCast(area.x);
+    filter.top = @intCast(area.y);
+    filter.stride = @intCast(size[0]);
+    filter.knee = frame.colour.scale.knee;
+    var camera = if (whole) clean.colour.buffer else null;
+    if (filter.strength > 0) {
+        const cal = &frame.chroma_calibration.?;
+        cells = colourCells(&plan, camera, filter, cal.high);
+        clips = cal.table(&table);
+        flags |= @as(u32, 2) | @intFromBool(cal.high);
+    }
+    const Parameters = extern struct { filter: chroma.Filter, upright: Upright };
+    plan.add("mixCamera", flags, area.w, area.h, .{ 0, 1, cells, 0 }, Parameters{ .filter = filter, .upright = .of(frame.rotation, size, area.x, area.y, mix.amount) });
+    _ = try bufferPasses(&camera, &plan, std.mem.sliceAsBytes(clean.colour.storage), std.mem.sliceAsBytes(pixels), clips);
+    camera.?.release();
+}
+
+pub fn mixStages(held: *const clean_mix.Stages, frame: raw.Prepared, amount: f32, masks: ?*masks_.Set, out: []sdr.Linear) !void {
+    var plan = Plan{};
+    defer plan.masks.deinit();
+    if (masks) |set| try plan.masks.encode(.{ .masks = set }, frame.width, frame.height, .{});
+    const size = frame.rotation.size(frame.width, frame.height);
+    const Parameters = extern struct { width: u32, count: u32, middle: f32, upright: Upright };
+    plan.add("mixStages", if (plan.masks.active.noise != 0) 4 else 0, size[0], size[1], .{ 0, 1, 0, 0 }, Parameters{
+        .width = @intCast(size[0]),
+        .count = @intCast(out.len),
+        .middle = clean_mix.shares[1],
+        .upright = .of(frame.rotation, size, 0, 0, amount),
+    });
+    _ = try bufferPasses(null, &plan, std.mem.sliceAsBytes(held.averages), std.mem.sliceAsBytes(out), &.{});
 }
 
 const CameraCells = extern struct { width: u32, height: u32, stride: u32, first: u32, knee: u32 };
@@ -983,7 +1058,7 @@ pub const Preview = struct {
     // Fit, which works out how light spreads.
     rect: ?region.Rect = null,
     fit: ?*Preview = null,
-    noise: ?[3]f32 = null,
+    noise: ?clean_mix.Mix = null,
     source: region.Rect = .{ .width = 0, .height = 0 },
     capacity: usize = 0,
 
@@ -1509,10 +1584,8 @@ pub const Preview = struct {
         const frame = if (self.noise != null) current.source orelse current else current;
         const size = frame.rotation.size(frame.width, frame.height);
         if (self.noise) |noise| {
-            if (frame.chroma_calibration) |*cal| {
-                const s = d.Settings{ .chroma = noise[0], .chroma_detail = noise[1], .smoothness = noise[2] };
-                if (cal.parameters(size[0], size[1], &s)) |filter| return self.loadColour(frame, source, filter, cal);
-            }
+            const filter = noise.filter(frame);
+            if (filter != null or noise.clean != null) return self.loadColour(frame, source, filter, noise);
         }
         self.copyRows(frame, frame.colour.storage, size[0], 0, 0);
     }
@@ -1551,7 +1624,7 @@ pub const Preview = struct {
 
     // Preserve the sensor's 8 x 8 grid even for rotated photos. Ratios
     // read up to five cells, detail one, wider filtering six, interpolation one.
-    fn loadColour(self: *Preview, frame: *const raw.Prepared, source: region.Rect, whole: chroma.Filter, cal: *const chroma.Calibration) !void {
+    fn loadColour(self: *Preview, frame: *const raw.Prepared, source: region.Rect, whole: ?chroma.Filter, noise: clean_mix.Mix) !void {
         const size = frame.rotation.size(frame.width, frame.height);
         const inverse = frame.rotation.inverse();
         const ax, const ay = inverse.point(source.x, source.y, frame.width, frame.height);
@@ -1566,16 +1639,19 @@ pub const Preview = struct {
         const rows = @min(size[1], y + h + margin) - top;
         const pages = @import("pages.zig");
         // Read the original at its own stride. Only the result needs a tile.
-        var filter = whole;
-        filter.width = @intCast(cols);
-        filter.height = @intCast(rows);
-        filter.left = @intCast(left);
-        filter.top = @intCast(top);
         const pixels = try pages.buffer(allocator, Camera, cols * rows);
         defer pages.discard(allocator, pixels);
-        var buffer: ?*CameraBuffer = null;
-        try colourCamera(&buffer, frame.colour.storage, frame.colour.scale, pixels, filter, cal);
-        buffer.?.release();
+        if (whole) |parameters| {
+            var filter = parameters;
+            filter.width = @intCast(cols);
+            filter.height = @intCast(rows);
+            filter.left = @intCast(left);
+            filter.top = @intCast(top);
+            var buffer: ?*CameraBuffer = null;
+            try colourCamera(&buffer, frame.colour.storage, frame.colour.scale, pixels, filter, &frame.chroma_calibration.?);
+            buffer.?.release();
+        } else for (0..rows) |row| @memcpy(pixels[row * cols ..][0..cols], frame.colour.storage[(top + row) * size[0] + left ..][0..cols]);
+        try noise.into(allocator, frame.*, pixels, .{ .x = left, .y = top, .w = cols, .h = rows });
         self.copyRows(frame, pixels, cols, left, top);
     }
 };
@@ -1589,8 +1665,9 @@ pub export fn sg_preview_local(s: *const d.Settings) bool {
     if (s.masks) |masks| {
         // The light borrowed from Fit has no mask coverage.
         if (s.glow.on()) return false;
-        inline for (.{ restart.Stage.highlights, restart.Stage.clarity, restart.Stage.dehaze, restart.Stage.luminance }) |stage|
+        inline for (.{ restart.Stage.highlights, restart.Stage.clarity, restart.Stage.dehaze }) |stage|
             if (masks.changes[@backingInt(stage)] != 0) return false;
+        if (!s.noise_done and masks.changes[@backingInt(restart.Stage.luminance)] != 0) return false;
     }
     return true;
 }
@@ -2242,19 +2319,31 @@ pub export fn sg_preview_decode(input: [*]f32, source: [*]const Pixel, w: usize,
     return true;
 }
 
-pub export fn sg_preview_section(p: *Preview, settings: *const raw.Settings, fit: ?*Preview, noise: ?*const [3]f32, target: *anyopaque) bool {
+pub export fn sg_preview_section(p: *Preview, settings: *const raw.Settings, fit: ?*Preview, noise: ?*const clean_mix.Mix, target: *anyopaque) bool {
+    p.fit = fit;
+    defer p.fit = null;
+    return drawSection(p, settings, noise, target);
+}
+
+fn drawSection(p: *Preview, settings: *const raw.Settings, noise: ?*const clean_mix.Mix, target: ?*anyopaque) bool {
     // A changed sensor plane cannot reuse or replace cached colour.
-    if (noise) |values| {
-        p.noise = values.*;
+    if (noise) |mix| {
+        if (!mix.valid()) return false;
+        p.noise = mix.*;
         p.source.width = 0;
     }
     defer if (noise != null) {
         p.noise = null;
         p.source.width = 0;
     };
-    p.fit = fit;
-    defer p.fit = null;
-    return sg_preview_texture(p, settings, target);
+    var seconds: f64 = undefined;
+    p.render(settings.*, &seconds, target, null) catch return false;
+    return true;
+}
+
+/// The same without a texture, for the tests.
+pub fn sectionWith(p: *Preview, settings: *const raw.Settings, noise: ?*const clean_mix.Mix) ?[*]const Pixel {
+    return if (drawSection(p, settings, noise, null)) p.output else null;
 }
 
 pub export fn sg_preview_texture(p: *Preview, settings: *const raw.Settings, target: *anyopaque) bool {
@@ -3309,7 +3398,7 @@ test "live colour noise uses the same sensor neighbourhood and guide as the whol
         };
         const full = sg_preview_region(&frame, .{ .width = h, .height = w }) orelse return unavailable();
         defer sg_preview_release(full);
-        full.noise = .{ 100, 50, 100 };
+        full.noise = .{ .colour = 100, .detail = 50, .smoothness = 100 };
         var seconds: f64 = undefined;
         const expected = sg_preview_render(full, &.{}, &seconds) orelse return error.Metal;
         // The halo starts halfway through a signed cell. Include the

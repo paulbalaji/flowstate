@@ -94,7 +94,8 @@ const Luminance = struct {
 
 pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Allocator) !void {
     const prepare = local.Guides.preparing(pic);
-    if (s.chroma == 0 and s.luminance == 0 and !pic.local.has("noise") and !prepare) return;
+    const luma = s.luminance != 0 or !s.noise_done and pic.local.has("noise");
+    if (s.chroma == 0 and !luma and !prepare) return;
     const floor = pic.noise_floor orelse noiseFloor(pic);
     const high = std.math.clamp(60 * (floor - 0.003), 0, 1);
     if (s.chroma != 0) {
@@ -105,7 +106,7 @@ pub fn apply(pic: *develop.Picture, s: develop.Settings, scratch: std.mem.Alloca
             .threshold = sigma * sigma,
         });
     }
-    if (s.luminance != 0 or pic.local.has("noise") or prepare) {
+    if (luma or prepare) {
         try local.window(pic, scratch, 1.75 + 65 * floor + high, Luminance{
             .amount = s.luminance,
             .noise = floor,

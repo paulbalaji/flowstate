@@ -209,7 +209,9 @@ final class PicturePreview {
             return try Self.image(device, width: width, height: height) { target in
                 let noise = edits.rawColour
                 if camera.colour == noise { return sg_preview_section(handle, &settings, light?.handle, nil, target) }
-                return sg_preview_section(handle, &settings, light?.handle, [noise.amount, noise.detail, noise.smoothness], target)
+                var mix = sg_noise()
+                (mix.colour, mix.detail, mix.smoothness) = (noise.amount, noise.detail, noise.smoothness)
+                return sg_preview_section(handle, &settings, light?.handle, &mix, target)
             }
         }
     }

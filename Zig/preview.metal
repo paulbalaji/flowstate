@@ -3128,6 +3128,50 @@ kernel void cameraRestore(device const Stored *src [[buffer(0)]], device const R
     dst[p.y*f.width + p.x] = restored(src, cells, f, p + origin, features, table);
 }
 
+// See clean_mix.zig. A plane can lie turned, masks belong to the upright photo.
+struct Upright {
+    packed_int2 origin, dx, dy;
+    float amount, shares[5];
+
+    uint2 at(uint2 p) constant { return uint2(int2(origin) + int(p.x) * int2(dx) + int(p.y) * int2(dy)); }
+
+    // What is left of the untouched frame.
+    float left(uint2 p, device const Selection *masks) constant {
+        float noise = amount;
+        if (features & 4) noise += localChanges(masks, at(p), 1u << NoiseAmount).value[NoiseAmount];
+        float place = clamp(noise, 0.f, 100.f) / 25;
+        uint low = min(uint(place), 3u);
+        return shares[low] + (shares[low + 1] - shares[low]) * (place - low);
+    }
+};
+struct MixCodes { cameraNoise::Filter filter; Upright upright; };
+
+kernel void mixCamera(device const Stored *clean [[buffer(0)]], device Stored *out [[buffer(1)]],
+                      device const RGB *cells [[buffer(2)]], device const float4 *table [[buffer(4)]],
+                      constant MixCodes &m [[buffer(5)]], device const Selection *masks [[buffer(6)]],
+                      constant uint2 &origin [[buffer(7)]], uint2 p [[thread_position_in_grid]]) {
+    p += origin;
+    float left = m.upright.left(p, masks);
+    if (left == 1) return;
+    constant cameraNoise::Filter &f = m.filter;
+    uint i = p.y * f.width + p.x;
+    Stored quiet = (features & 2) ? restored(clean, cells, f, p, features & 1, table)
+                                  : clean[(p.y + f.top) * f.stride + p.x + f.left];
+    float3 root = left * sqrt(float3(open(out[i], f.knee))) + (1 - left) * sqrt(float3(open(quiet, f.knee)));
+    out[i] = close(int3(clamp(root * root + .5f, 0.f, brightest(f.knee))), f.knee);
+}
+
+struct MixStages { uint width, count; float middle; Upright upright; };
+
+kernel void mixStages(device const RGB *in [[buffer(0)]], device RGB *out [[buffer(1)]], constant MixStages &m [[buffer(5)]],
+                      device const Selection *masks [[buffer(6)]], uint2 p [[thread_position_in_grid]]) {
+    uint i = p.y * m.width + p.x;
+    float left = m.upright.left(p, masks), s = m.middle;
+    if (left == 1) { out[i] = in[i]; return; }
+    float3 a = in[i], b = in[m.count + i], c = in[2 * m.count + i];
+    out[i] = max(0.f, a * (left * (left - s) / (1 - s)) + b * (left * (1 - left) / (s * (1 - s))) + c * ((1 - left) * (s - left) / s));
+}
+
 // Integer overlap on the native grid. Both moments use the rounded codes
 // seen by Develop. Centre each footprint before conversion to float so
 // the variance of a nearly uniform bright patch survives subtraction.

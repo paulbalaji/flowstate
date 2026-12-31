@@ -130,6 +130,8 @@ bool sg_metal_warm(void) {
             {"bayerGreen", 2}, {"bayerGreen", 3},
             {"cleanRead"}, {"cleanSearch"}, {"cleanBorder"}, {"cleanClear"}, {"cleanDetail"}, {"cleanAdd"},
             {"cleanDown"}, {"cleanBlur"}, {"cleanGreens"}, {"cleanWrite"},
+            {"mixCamera"}, {"mixCamera", 2}, {"mixCamera", 3}, {"mixCamera", 4}, {"mixCamera", 6}, {"mixCamera", 7},
+            {"mixStages"}, {"mixStages", 4},
             {"glowSource"}, {"glowGate"}, {"glowGate", 1}, {"glowGate", 2}, {"glowGate", 3}, {"glowReduce"}, {"glowExpand"},
             {"glowTrail"}, {"glowTrail", 1}, {"glowTrail", 2}, {"glowTrail", 3}, {"glowTrail", 4}, {"glowTrail", 5},
             {"glowRestore"}, {"glowRestore", 1}, {"glowAccumulate"}, {"glowAccumulate", 1}, {"glowFinish"}, {"glowFinish", 1},

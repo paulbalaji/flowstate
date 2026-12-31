@@ -89,7 +89,8 @@ pub const Commands = struct {
             }
             var packet = Packet{ .kind = .adjust, .flags = @intFromBool(mask.invert and mask.limit == null) };
             inline for (@typeInfo(m.Edits).@"struct".field_names, 0..) |name, i| {
-                const amount = mask.edits.strength(name) * mask.amount / 100;
+                const done = comptime std.mem.eql(u8, name, "noise");
+                const amount = if (done and s.noise_done) 0 else mask.edits.strength(name) * mask.amount / 100;
                 packet.values[i] = amount;
                 if (amount != 0) {
                     @field(self.active, name) = @abs(amount);

@@ -439,7 +439,7 @@ test "the picker, the profile and the preview open the frame" {
     for (plain, bent) |a, b| for (a, b) |x, y| try t.expectApproxEqAbs(x, y, 5e-4);
     if (!metal or !gpu.sg_metal_available()) return;
     // At 100% and, with Colour Noise, through the same frame's section.
-    for ([_]?[3]f32{ null, .{ 50, 50, 50 } }) |filter| {
+    for ([_]?@import("clean_mix.zig").Mix{ null, .{ .colour = 50 } }) |filter| {
         var shown: [2][64 * 48][4]u16 = undefined;
         for (&shown, 0..) |*out, i| {
             var frame = pair.frame(i == 1);

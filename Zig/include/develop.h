@@ -32,6 +32,9 @@ void sg_masks_release(struct sg_masks *set);
 
 // Optional warm-up. Reuse the previous snapshot's unchanged weights.
 // width and height are the uncropped upright input, in pixels.
+// Zero without a mask that uses Noise. Otherwise it changes with anything that
+// moves the Noise of one pixel, and only with that.
+uint64_t sg_masks_noise(const struct sg_masks *set);
 int32_t sg_masks_prepare(struct sg_masks *set, const struct sg_masks *previous,
                          size_t width, size_t height);
 
@@ -88,6 +91,7 @@ typedef struct {
         float hue[3], saturation[3]; // red, green, blue primaries
     } calibration;
     struct sg_masks *masks; // one handle per photo and concurrent render
+    bool noise_done; // Noise is in the camera frame, see sg_raw_mix. Pass zero luminance
 } sg_develop_settings;
 
 // Orientation is the EXIF value recorded with the mask, 1 if upright.
