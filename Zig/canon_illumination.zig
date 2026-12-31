@@ -306,16 +306,31 @@ fn apply(table: []const u8, pixels: []Camera, scale: Scale, width: usize) bool {
     }
     const height = pixels.len / width;
     const step = 4096 / float(width * width + height * height);
-    for (0..height) |y| {
-        const dy = float(2 * y + 1) - float(height);
-        for (pixels[y * width ..][0..width], 0..) |*pixel, x| {
-            const dx = float(2 * x + 1) - float(width);
-            const g = gain[@intFromFloat((dx * dx + dy * dy) * step)];
-            for (pixel) |*v| v.* = scale.close(@intCast(@min(scale.limit(), (@as(u64, scale.open(v.*)) * g + 2048) >> 12)));
-        }
-    }
+    const develop = @import("develop.zig");
+    develop.strips(&Lift{ .pixels = pixels, .width = width, .height = height, .gain = &gain, .step = step, .scale = scale }, height, develop.stripCount(width, height), Lift.rows);
     return true;
 }
+
+const Lift = struct {
+    pixels: []Camera,
+    width: usize,
+    height: usize,
+    gain: *const [4097]u32,
+    step: f32,
+    scale: Scale,
+
+    fn rows(self: *const Lift, first: usize, end: usize) void {
+        const scale = self.scale;
+        for (first..end) |y| {
+            const dy = float(2 * y + 1) - float(self.height);
+            for (self.pixels[y * self.width ..][0..self.width], 0..) |*pixel, x| {
+                const dx = float(2 * x + 1) - float(self.width);
+                const g = self.gain[@intFromFloat((dx * dx + dy * dy) * self.step)];
+                for (pixel) |*v| v.* = scale.close(@intCast(@min(scale.limit(), (@as(u64, scale.open(v.*)) * g + 2048) >> 12)));
+            }
+        }
+    }
+};
 
 test "Canon disabled corrections do not require readable samples" {
     var pixels: [4][3]u16 = @splat(@splat(1000));

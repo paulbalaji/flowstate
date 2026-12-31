@@ -331,42 +331,60 @@ pub fn measure(m: Mosaic, frame: []const Camera) ?Model {
 }
 
 pub fn measureLift(model: *Model, m: Mosaic, frame: []const Camera) void {
-    const grid = 32;
-    const side = 32;
-    const w = m.width;
-    const h = m.height;
-    const scale = 65535 / @as(f64, @floatFromInt(m.white - m.black));
+    var lift = Lift{ .m = m, .frame = frame };
+    @import("develop.zig").strips(&lift, Lift.grid, Lift.grid, Lift.rows);
     var cut: RGB = @splat(0);
     var left: RGB = @splat(0);
-    for (0..grid) |row| {
-        const top = 2 * ((2 * row + 1) * (h - side) / (4 * grid));
-        for (0..grid) |column| {
-            const start = 2 * ((2 * column + 1) * (w - side) / (4 * grid));
-            var signed: [3]i64 = @splat(0);
-            var stored: [3]i64 = @splat(0);
-            var kept: @Vector(3, u32) = @splat(0);
-            for (top..top + side) |y| {
-                for (m.samples[y * w + start ..][0..side], frame[y * w + start ..][0..side], start..) |v, p, x| {
-                    const d = @as(i64, m.scale.open(.{ .stored = v })) - m.black;
-                    signed[x % 2 + y % 2] += d;
-                    stored[x % 2 + y % 2] += @max(0, d);
-                    kept += m.scale.openRgb(p);
-                }
-            }
-            for (&cut, &left, signed, stored, @as([3]u32, kept), 0..) |*c, *l, s, t, k, i| {
-                // Only shadows where black lifts the mean by a twentieth.
-                if (20 * (t - s) <= t) continue;
-                const sites: f64 = if (i == 1) side * side / 2 else side * side / 4;
-                const truth = @as(f64, @floatFromInt(s)) * scale / sites;
-                c.* += @as(f64, @floatFromInt(t)) * scale / sites - truth;
-                l.* += @as(f64, @floatFromInt(k)) / (side * side) - truth;
-            }
-        }
-    }
+    // In a fixed order, so the number of cores never shows.
+    for (lift.cut, lift.left) |cuts, lefts| for (cuts, lefts) |patch, rest| for (&cut, &left, patch, rest) |*c, *l, a, b| {
+        c.* += a;
+        l.* += b;
+    };
     for (&model.lift, cut, left) |*v, c, l| {
         if (c > 0) v.* = std.math.clamp(l / c, 0, 1.5);
     }
 }
+
+const Lift = struct {
+    const grid = 32;
+    const side = 32;
+
+    m: Mosaic,
+    frame: []const Camera,
+    cut: [grid][grid]RGB = @splat(@splat(@splat(0))),
+    left: [grid][grid]RGB = @splat(@splat(@splat(0))),
+
+    fn rows(self: *Lift, first: usize, end: usize) void {
+        const m = self.m;
+        const w = m.width;
+        const scale = 65535 / @as(f64, @floatFromInt(m.white - m.black));
+        for (first..end) |row| {
+            const top = 2 * ((2 * row + 1) * (m.height - side) / (4 * grid));
+            for (0..grid) |column| {
+                const start = 2 * ((2 * column + 1) * (w - side) / (4 * grid));
+                var signed: [3]i64 = @splat(0);
+                var stored: [3]i64 = @splat(0);
+                var kept: @Vector(3, u32) = @splat(0);
+                for (top..top + side) |y| {
+                    for (m.samples[y * w + start ..][0..side], self.frame[y * w + start ..][0..side], start..) |v, p, x| {
+                        const d = @as(i64, m.scale.open(.{ .stored = v })) - m.black;
+                        signed[x % 2 + y % 2] += d;
+                        stored[x % 2 + y % 2] += @max(0, d);
+                        kept += m.scale.openRgb(p);
+                    }
+                }
+                for (&self.cut[row][column], &self.left[row][column], signed, stored, @as([3]u32, kept), 0..) |*c, *l, s, t, k, i| {
+                    // Only shadows where black lifts the mean by a twentieth.
+                    if (20 * (t - s) <= t) continue;
+                    const sites: f64 = if (i == 1) side * side / 2 else side * side / 4;
+                    const truth = @as(f64, @floatFromInt(s)) * scale / sites;
+                    c.* = @as(f64, @floatFromInt(t)) * scale / sites - truth;
+                    l.* = @as(f64, @floatFromInt(k)) / (side * side) - truth;
+                }
+            }
+        }
+    }
+};
 
 /// Measure an RGGB mosaic before anything interpolates it. Flat patches
 /// on native sites give the variance at their own brightness. Fit one line

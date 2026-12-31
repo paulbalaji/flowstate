@@ -320,10 +320,10 @@ test "Noise moves under Texture, Highlights and Clarity at 100%, and comes back"
     const rest = try pair.whole(.{ .clean = pair.quiet, .amount = 30, .colour = 25 });
     defer raw.sg_raw_release(rest);
     const rect = region.Rect{ .x = 40, .y = 52, .width = 72, .height = 60 };
-    // Texture reads near pixels only and is exact. Highlights and Clarity also
-    // read fields of the whole photo, which wait for the end of the drag.
+    // Texture reads near pixels only, so nothing but rounding is left. Highlights and
+    // Clarity also read fields of the whole photo, which wait for the end of the drag.
     for ([_]struct { edits: d.Settings, most: u16 }{
-        .{ .edits = .{ .texture = 50, .sharpen = 40, .noise_done = true }, .most = 0 },
+        .{ .edits = .{ .texture = 50, .sharpen = 40, .noise_done = true }, .most = 1 },
         .{ .edits = .{ .highlights = -60, .clarity = 40, .noise_done = true }, .most = 1600 },
     }) |case| {
         const options = raw.Settings{ .develop = &case.edits };

@@ -1635,24 +1635,36 @@ pub fn pooledBlack(allocator: std.mem.Allocator, pixels: []const Stored, codes: 
     defer allocator.free(samples);
     const floors = samples[0..count];
     const noise = samples[count..];
-    for (0..rows) |y| {
-        for (0..cols) |x| {
-            const first = (4 + 17 * y) * width + 4 + 17 * x;
-            var sum: [3]u32 = @splat(0);
-            var squares: u64 = 0;
-            for (0..8) |dy| {
-                for (pixels[first + dy * width ..][0..8]) |pixel| {
-                    const rgb: [3]u32 = codes.openRgb(pixel);
-                    inline for (&sum, rgb) |*v, light| v.* += light;
-                    squares += @as(u64, rgb[1]) * rgb[1];
+    const Blocks = struct {
+        pixels: []const Stored,
+        codes: Scale,
+        width: usize,
+        cols: usize,
+        neutral: RGB,
+        noise: []f64,
+        floors: []f64,
+
+        fn measure(self: *const @This(), start: usize, end: usize) void {
+            for (start..end) |y| for (0..self.cols) |x| {
+                const first = (4 + 17 * y) * self.width + 4 + 17 * x;
+                var sum: [3]u32 = @splat(0);
+                var squares: u64 = 0;
+                for (0..8) |dy| {
+                    for (self.pixels[first + dy * self.width ..][0..8]) |pixel| {
+                        const rgb: [3]u32 = self.codes.openRgb(pixel);
+                        inline for (&sum, rgb) |*v, light| v.* += light;
+                        squares += @as(u64, rgb[1]) * rgb[1];
+                    }
                 }
-            }
-            const i = y * cols + x;
-            const green: f64 = @floatFromInt(sum[1]);
-            noise[i] = (@as(f64, @floatFromInt(squares)) - green * green / 64) / (green + 64);
-            floors[i] = @min(@as(f64, @floatFromInt(sum[0])) / neutral[0], green, @as(f64, @floatFromInt(sum[2])) / neutral[2]);
+                const i = y * self.cols + x;
+                const green: f64 = @floatFromInt(sum[1]);
+                self.noise[i] = (@as(f64, @floatFromInt(squares)) - green * green / 64) / (green + 64);
+                self.floors[i] = @min(@as(f64, @floatFromInt(sum[0])) / self.neutral[0], green, @as(f64, @floatFromInt(sum[2])) / self.neutral[2]);
+            };
         }
-    }
+    };
+    const blocks = Blocks{ .pixels = pixels, .codes = codes, .width = width, .cols = cols, .neutral = neutral, .noise = noise, .floors = floors };
+    @import("develop.zig").strips(&blocks, rows, @min(48, rows), Blocks.measure);
     std.mem.sortUnstable(f64, noise, {}, std.sort.asc(f64));
     // Fade in from three to four codes of normalised standard deviation.
     const weight = std.math.clamp((percentile(noise, 0.10) - 9) / 7, 0, 1);
@@ -1710,12 +1722,26 @@ pub fn estimateFloor(allocator: std.mem.Allocator, pixels: []const Stored, codes
 }
 
 fn sampleFloor(pixels: []const Stored, codes: Scale, width: usize, white: RGB, samples: []f64, cols: usize, x0: usize, y0: usize, noise: bool) f64 {
-    for (0..samples.len / cols) |y| {
-        const first = (y0 + 17 * y) * width + x0;
-        for (0..cols) |x| {
-            samples[y * cols + x] = minimumChannel(codes.openRgb(pixels[first + 17 * x]), white);
+    const Sites = struct {
+        pixels: []const Stored,
+        codes: Scale,
+        width: usize,
+        white: RGB,
+        samples: []f64,
+        cols: usize,
+        x0: usize,
+        y0: usize,
+
+        fn measure(self: *const @This(), start: usize, end: usize) void {
+            for (start..end) |y| {
+                const first = (self.y0 + 17 * y) * self.width + self.x0;
+                for (self.samples[y * self.cols ..][0..self.cols], 0..) |*v, x| v.* = minimumChannel(self.codes.openRgb(self.pixels[first + 17 * x]), self.white);
+            }
         }
-    }
+    };
+    const sites = Sites{ .pixels = pixels, .codes = codes, .width = width, .white = white, .samples = samples, .cols = cols, .x0 = x0, .y0 = y0 };
+    const rows = samples.len / cols;
+    @import("develop.zig").strips(&sites, rows, @min(48, rows), Sites.measure);
     return floorPercentiles(samples, noise);
 }
 

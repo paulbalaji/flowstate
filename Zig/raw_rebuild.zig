@@ -149,8 +149,8 @@ const Balance = struct {
         return .{ .m = m, .samples = samples, .gain = gain };
     }
 
-    /// Cube roots of the mean of each colour in the 3x3 sites around one.
-    fn roots(self: Balance, x: usize, y: usize) [3]f32 {
+    /// The mean of each colour in the 3x3 sites around one.
+    fn means(self: Balance, x: usize, y: usize) [3]f32 {
         var sum: [3]u32 = @splat(0);
         var count: [3]u32 = @splat(0);
         for (y -| 1..@min(y + 2, self.m.height)) |v| {
@@ -162,7 +162,7 @@ const Balance = struct {
         }
         var out: [3]f32 = undefined;
         for (&out, sum, count, self.gain) |*o, s, n, g|
-            o.* = std.math.cbrt(@as(f32, @floatFromInt(s)) / @as(f32, @floatFromInt(n)) * g);
+            o.* = @as(f32, @floatFromInt(s)) / @as(f32, @floatFromInt(n)) * g;
         return out;
     }
 };
@@ -172,8 +172,8 @@ inline fn cube(v: f32) f32 {
 }
 
 /// The two other colours stand in for this one.
-inline fn opposed(roots: [3]f32, c: usize) f32 {
-    return cube(0.5 * (roots[(c + 1) % 3] + roots[(c + 2) % 3]));
+inline fn opposed(means: [3]f32, c: usize) f32 {
+    return cube(0.5 * (std.math.cbrt(means[(c + 1) % 3]) + std.math.cbrt(means[(c + 2) % 3])));
 }
 
 const Search = struct {
@@ -244,7 +244,7 @@ const Search = struct {
                             const c = x % 2 + y % 2;
                             const v = m.samples[y * m.width + x];
                             if (found >> @intCast(c) & 1 == 0 or v <= least or v >= p.cut) continue;
-                            sum.miss[c] += @as(f32, @floatFromInt(v - m.black)) * light.gain[c] - opposed(light.roots(x, y), c);
+                            sum.miss[c] += @as(f32, @floatFromInt(v - m.black)) * light.gain[c] - opposed(light.means(x, y), c);
                             sum.sites[c] += 1;
                         };
                     }
@@ -286,12 +286,15 @@ const Estimate = struct {
             for (t.y0..t.y1) |y| for (m.samples[y * m.width ..][t.x0..t.x1], t.x0..) |mark, x| {
                 if (mark < p.cut) continue;
                 const c = x % 2 + y % 2;
-                const roots = balance.roots(x, y);
+                const means = balance.means(x, y);
                 const own = @as(f32, @floatFromInt(self.samples[y * m.width + x] -| m.black)) * balance.gain[c];
-                var v = @max(own, opposed(roots, c) + p.offset[c]);
                 var least: f32 = 1;
-                for (roots, m.neutral) |r, n| least = @min(least, cube(r) * @as(f32, @floatCast(n)));
-                v += std.math.clamp(16 * least - 15, 0, 1) * (most - v);
+                for (means, m.neutral) |mean, n| least = @min(least, mean * @as(f32, @floatCast(n)));
+                // On the way there the last colour says how bright it is.
+                const core = @min(most, @max(own, most * least));
+                const way = std.math.clamp(4 * least - 3, 0, 1);
+                const guess = if (way < 1) @max(own, opposed(means, c) + p.offset[c]) else core;
+                const v = guess + way * (core - guess);
                 const light = v * span * @as(f32, @floatCast(m.neutral[c]));
                 self.light[next] = scale.close(m.black + @as(u32, @intFromFloat(@round(std.math.clamp(light, 0, headroom * span)))));
                 next += 1;
@@ -391,6 +394,25 @@ test "where every colour clips they meet at one level, also with a neutral no fr
     }
 }
 
+test "the way into a core without colour has no step" {
+    // White light that grows evenly from left to right, by 0.013 every two sites.
+    const neutral = [3]f64{ 0.5, 1, 0.65 };
+    var raw: Scene = undefined;
+    for (&raw, 0..) |*v, i| {
+        const x = i % test_width;
+        const light = (0.8 + 0.0065 * @as(f64, @floatFromInt(x))) * neutral[x % 2 + i / test_width % 2];
+        v.* = 512 + @as(u16, @intFromFloat(@round(15000 * @min(1, light))));
+    }
+    try testing.expectEqual(scale, try rebuild(testing.allocator, .of(&raw, test_width, test_height, 512, 15512, neutral), &raw, null));
+    const row = raw[90 * test_width ..][0..test_width];
+    var step: f64 = 0;
+    for (row[0 .. test_width - 2], row[2..], 0..) |near, next, x| {
+        if (x % 2 == 0) continue;
+        step = @max(step, @as(f64, @floatFromInt(scale.open(.{ .stored = next }) -| scale.open(.{ .stored = near }))) / 15000);
+    }
+    try testing.expect(step < 0.025);
+}
+
 test "a photo without rebuilt light keeps its samples and its plain scale" {
     const neutral = [3]f64{ 0.5, 1, 0.65 };
     var raw = lamp(neutral, 0.6, true);
@@ -446,7 +468,7 @@ test "tiles find the same offsets as a search of the whole photo" {
             if (hit) break true;
         } else false;
         if (!beside) continue;
-        sum.miss[c] += @as(f32, @floatFromInt(v - 512)) * light.gain[c] - opposed(light.roots(x, y), c);
+        sum.miss[c] += @as(f32, @floatFromInt(v - 512)) * light.gain[c] - opposed(light.means(x, y), c);
         sum.sites[c] += 1;
     }
     for (plan.offset, sum.miss, sum.sites) |offset, miss, n| {

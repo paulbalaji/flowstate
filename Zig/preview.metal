@@ -2799,16 +2799,6 @@ kernel void clearMeter(device uint *bins [[buffer(0)]], uint i [[thread_position
     bins[i] = 0;
 }
 
-kernel void readMeter(device const Stored *source [[buffer(0)]], device atomic_uint *bins [[buffer(1)]],
-                      constant uint2 &sensor [[buffer(5)]], uint2 p [[thread_position_in_grid]]) {
-    // Only complete cells enter the meter. Rebuilt light counts as sensor
-    // white, site by site, so it never moves the sliders.
-    uint sum = 0;
-    for (uint y = 8 * p.y; y < 8 * p.y + 8; ++y)
-        for (uint x = 8 * p.x; x < 8 * p.x + 8; ++x) sum += min(65535, open(source[y * sensor.x + x].c[1], sensor.y));
-    atomic_fetch_add_explicit(bins + max(256u, sum), 1u, memory_order_relaxed);
-}
-
 kernel void sumMeter(device const uint *bins [[buffer(0)]], device ExposureBin *blocks [[buffer(1)]],
                      uint i [[thread_position_in_grid]]) {
     ExposureBin block = {};
@@ -2911,14 +2901,25 @@ inline float3 unclipped(float3 mean, device const float2 *table) {
 struct CameraCells { uint width, height, stride, first, knee; };
 
 kernel void cameraMeans(device const Stored *source [[buffer(0)]], device RGB *cells [[buffer(1)]],
+                        device atomic_uint *bins [[buffer(2)]],
                         constant CameraCells &sensor [[buffer(5)]], uint2 p [[thread_position_in_grid]],
                         uint2 size [[threads_per_grid]]) {
     uint2 end = min((p + 1) * 8, uint2(sensor.width, sensor.height));
     uint3 sum = 0;
-    for (uint y = p.y * 8; y < end.y; ++y)
-        for (uint x = p.x * 8; x < end.x; ++x) sum += uint3(open(source[sensor.first + y * sensor.stride + x], sensor.knee));
+    uint above = 0;
+    for (uint y = p.y * 8; y < end.y; ++y) {
+        for (uint x = p.x * 8; x < end.x; ++x) {
+            uint3 light = uint3(open(source[sensor.first + y * sensor.stride + x], sensor.knee));
+            sum += light;
+            above += max(light.y, 65535u) - 65535u;
+        }
+    }
     uint2 span = end - p * 8;
     cells[p.y * size.x + p.x] = float3(sum) / (span.x * span.y);
+    // Only complete cells enter the meter. Rebuilt light counts as sensor
+    // white, site by site, so it never moves the sliders.
+    if (features && all(span == 8))
+        atomic_fetch_add_explicit(bins + max(256u, sum.y - above), 1u, memory_order_relaxed);
 }
 
 kernel void cameraRatios(device const RGB *cells [[buffer(0)]], device RGB *ratios [[buffer(1)]],
