@@ -1088,7 +1088,7 @@ fn crop(raw: Ifd, g: Geometry, camera: []Camera, scale: Scale) ![]Camera {
     const out = try allocator.alloc(Camera, g.cols * g.rows);
     errdefer allocator.free(out);
     if (projection) |*p| {
-        if (warp.correct(allocator, out, g.cols, p, Rectilinear.project, scale, warp.store)) return out else |err| {
+        if (warp.correct(allocator, out, g.cols, p, Rectilinear.project, scale, warp.storeMany)) return out else |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             g.missed(1);
         }
@@ -2084,7 +2084,7 @@ test "rectilinear DNG keeps both signs of radial correction without sampling out
         const optional = try crop(try Ifd.root(&file), g, wrap(&src), .{});
         defer allocator.free(optional);
         const p = try Rectilinear.init(wrap(&src), .{}, g, &bytes);
-        try warp.correct(std.testing.allocator, wrap(&out), g.cols, &p, Rectilinear.project, .{}, warp.store);
+        try warp.correct(std.testing.allocator, wrap(&out), g.cols, &p, Rectilinear.project, .{}, warp.storeMany);
         try std.testing.expectEqualSlices([3]u16, &out, bare(optional));
         try std.testing.expectEqual(src[40 * 96 + 48], out[40 * 96 + 48]);
         try std.testing.expect(out[0][0] > 0 and out[95][0] < src[95][0]);

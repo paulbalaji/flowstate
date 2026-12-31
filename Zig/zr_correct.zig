@@ -6,8 +6,8 @@ const ratio = dng.zrRatio;
 const frame = @import("zr_frame.zig");
 const Lens = @import("zr_lens.zig").Lens;
 const warp = @import("nikon_warp.zig");
-const store = @import("warp_probe.zig").store;
-const even = @import("warp_probe.zig").even;
+const storeMany = @import("warp_probe.zig").storeMany;
+const evenMany = @import("warp_probe.zig").evenMany;
 const bare = @import("sample.zig").bare;
 const Camera = @import("sample.zig").Camera;
 const Sample = @import("sample.zig").Sample;
@@ -332,9 +332,9 @@ fn vignetteInfo(records: dng.Ifd) !?[5]f64 {
 
 // The conversions use white 15892. Active shading already returns
 // integral camera codes. Without it the warp may overshoot either end.
-fn scaleWhite(codes: Scale, light: f64) Sample {
-    const scale = (16383.0 - 1008.0) / (15892.0 - 1008.0);
-    return store(codes, scale * @as(f64, @floatFromInt(even(light, codes.limit()))));
+inline fn scaleWhite(comptime n: usize, codes: Scale, light: @Vector(n, f64)) [n]Sample {
+    const scale: @Vector(n, f64) = @splat((16383.0 - 1008.0) / (15892.0 - 1008.0));
+    return storeMany(n, codes, scale * @as(@Vector(n, f64), @floatFromInt(evenMany(n, light, codes.limit()))));
 }
 
 // High Efficiency NEFs share the strip and TIFF compression tag but have
@@ -586,7 +586,7 @@ fn corrected(allocator: std.mem.Allocator, area: frame.Area, camera: []const Cam
     const projection = Projection{ .source = camera.ptr, .scale = scale, .sensor = area, .optics = lens, .shading = shading, .mode = compression };
     const project = @import("warp_probe.zig").correct;
     if (compression == .general) {
-        project(allocator, crop, width, &projection, Projection.rows, scale, store) catch |err| {
+        project(allocator, crop, width, &projection, Projection.rows, scale, storeMany) catch |err| {
             if (err != error.InvalidLensCorrection) return err;
             // A bad projection must not leave a partially warped image.
             for (0..height) |y| {
@@ -599,12 +599,12 @@ fn corrected(allocator: std.mem.Allocator, area: frame.Area, camera: []const Cam
 }
 
 test "ZR white scaling rounds half to even and saturates after shading" {
-    try std.testing.expectEqual(0, scaleWhite(.{}, -1.5).stored);
-    try std.testing.expectEqual(65535, scaleWhite(.{}, 65600).stored);
-    try std.testing.expectEqual(7688, scaleWhite(.{}, 7442).stored);
-    try std.testing.expectEqual(23062, scaleWhite(.{}, 22326).stored);
-    try std.testing.expectEqual(15375, scaleWhite(.{}, 14884).stored);
-    try std.testing.expectEqual(65535, scaleWhite(.{}, 65535).stored);
+    try std.testing.expectEqual(0, scaleWhite(1, .{}, .{-1.5})[0].stored);
+    try std.testing.expectEqual(65535, scaleWhite(1, .{}, .{65600})[0].stored);
+    try std.testing.expectEqual(7688, scaleWhite(1, .{}, .{7442})[0].stored);
+    try std.testing.expectEqual(23062, scaleWhite(1, .{}, .{22326})[0].stored);
+    try std.testing.expectEqual(15375, scaleWhite(1, .{}, .{14884})[0].stored);
+    try std.testing.expectEqual(65535, scaleWhite(1, .{}, .{65535})[0].stored);
 }
 
 test "ZR controls require matched levels, gains and active even-power shading" {

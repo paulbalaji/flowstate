@@ -9,22 +9,29 @@ const Sample = @import("sample.zig").Sample;
 const wrap = @import("sample.zig").wrap;
 const Radial = [3][4]f64;
 
-// Saturate camera light before rounding ties to even.
+/// Cut camera light off at both ends, then round ties to even. From 2^52
+/// on a float has no room for a fraction, so adding that much rounds and
+/// leaves the whole number in the low bits. What is not a number is 0.
+pub inline fn evenMany(comptime n: usize, light: @Vector(n, f64), limit: u32) @Vector(n, u32) {
+    const V = @Vector(n, f64);
+    const inside = @min(@max(light, @as(V, @splat(0))), @as(V, @splat(@floatFromInt(limit))));
+    return @truncate(@as(@Vector(n, u64), @bitCast(inside + @as(V, @splat(1 << 52)))));
+}
+
 pub fn even(light: f64, limit: u32) u32 {
-    if (!(light > 0)) return 0;
-    if (light >= @as(f64, @floatFromInt(limit))) return limit;
-    const lower = @floor(light);
-    const whole: u32 = @intFromFloat(lower);
-    const fraction = light - lower;
-    return whole + @intFromBool(fraction > 0.5 or (fraction == 0.5 and whole & 1 == 1));
+    return evenMany(1, @splat(light), limit)[0];
 }
 
 pub fn quantize(code: f64) u16 {
     return @intCast(even(code, 65535));
 }
 
+pub inline fn storeMany(comptime n: usize, scale: Scale, light: @Vector(n, f64)) [n]Sample {
+    return @bitCast(scale.closeMany(n, evenMany(n, light, scale.limit())));
+}
+
 pub fn store(scale: Scale, light: f64) Sample {
-    return scale.close(even(light, scale.limit()));
+    return storeMany(1, scale, @splat(light))[0];
 }
 
 fn mix(a: f64, b: f64, t: f64) f64 {
@@ -142,7 +149,7 @@ pub export fn sg_warp_camera(
 // A camera correction reads the full source, including its bicubic
 // margins. Workers take the next strip as they finish, so one slow
 // worker cannot hold up an entire band of the destination.
-pub fn correct(allocator: std.mem.Allocator, pixels: []Camera, width: usize, context: anytype, comptime project: anytype, scale: Scale, comptime code: fn (Scale, f64) Sample) !void {
+pub fn correct(allocator: std.mem.Allocator, pixels: []Camera, width: usize, context: anytype, comptime project: anytype, scale: Scale, comptime code: anytype) !void {
     const strip = 4;
     const Crop = struct {
         ctx: @TypeOf(context),
@@ -158,9 +165,11 @@ pub fn correct(allocator: std.mem.Allocator, pixels: []Camera, width: usize, con
                 if (y >= height) return;
                 const n = @min(strip, height - y);
                 try project(self.ctx, scratch.ptr, y, n);
-                for (self.dst[y * self.pitch ..][0 .. n * self.pitch], scratch[0 .. n * self.pitch]) |*pixel, v| {
-                    inline for (0..3) |c| pixel[c] = code(self.scale, v[c]);
-                }
+                const samples: []Sample = @ptrCast(self.dst[y * self.pitch ..][0 .. n * self.pitch]);
+                const light: []const f32 = @ptrCast(scratch[0 .. n * self.pitch]);
+                var i: usize = 0;
+                while (i + 8 <= samples.len) : (i += 8) samples[i..][0..8].* = code(8, self.scale, @as(@Vector(8, f32), light[i..][0..8].*));
+                while (i < samples.len) : (i += 1) samples[i..][0..1].* = code(1, self.scale, @as(@Vector(1, f32), light[i..][0..1].*));
             }
         }
     };
@@ -254,7 +263,7 @@ pub fn cameraCrop(allocator: std.mem.Allocator, source: []const Camera, target: 
         }
     };
     const job = Job{ .src = source.ptr + map.first, .cols = columns, .p = map };
-    try correct(allocator, target, columns, &job, Job.rows, map.scale, store);
+    try correct(allocator, target, columns, &job, Job.rows, map.scale, storeMany);
 }
 
 /// Upright bicubic camera warp. The source starts at the active origin.
@@ -581,6 +590,7 @@ test "high contrast stripes saturate on both camera phase grids, strided and dir
     try testing.expectEqual(65535, sample4x4(.{}, wrap(&stripes), 4, 4, 0, 1, 1, cubic(0.5), cubic(0)).?);
     for ([_]f64{ -7573.218, std.math.nan(f64), -std.math.inf(f64), 0.5, 1.5, 65535.5, std.math.inf(f64) }, [_]u16{ 0, 0, 0, 0, 2, 65535, 65535 }) |v, expected|
         try testing.expectEqual(expected, quantize(v));
+    try testing.expectEqual([4]u32{ 0, 2, 2, 262135 }, @as([4]u32, evenMany(4, .{ std.math.nan(f64), 1.5, 2.5, 3e5 }, 262135)));
 }
 
 test "camera lens profiles preserve every float through odd crops, strips and rotations" {
