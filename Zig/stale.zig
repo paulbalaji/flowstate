@@ -671,15 +671,16 @@ fn walk(comptime Part: type) !void {
     while (made < total) : (seed += 1) {
         var prng = std.Random.DefaultPrng.init(seed);
         states.clearRetainingCapacity();
-        // Start with maps for Texture, for Highlights, Clarity and Dehaze, or for noise, all with sharpening.
-        const starts = [_]u32{ 0b11100001, 0b10000101, 0b10011011 };
+        // Start with maps for Texture, for Highlights and Clarity, or for noise, all with sharpening.
+        const starts = [_]u32{ 0b11100001, 0b10000101, 0b10001011 };
         // Then paint Texture twice, so that the second stroke redraws only a patch.
         var state = State{ .idle = @as(u32, @intCast(seed << 8)) | starts[@intCast(seed % 3)], .strokes = 1 };
         state.masks[0] = .{ .at = @splat(0.5), .size = @splat(0.3), .painted = true, .edits = .{ .texture = 60 } };
         // A small picture reads its crop again when grain comes on.
         if (seed % 4 > 1) state.s.edge = 80;
         try states.append(allocator, state);
-        state.idle = 0;
+        // Dehaze needs maps of its own. It would keep the others from answering.
+        state.idle = if (seed % 3 == 2) @as(u32, @intCast(seed << 8)) | 0b00010001 else 0;
         state.strokes = 2;
         try states.append(allocator, state);
         for (2..@max(2, @min(Part.walk, total - made))) |_| try states.append(allocator, next(prng.random(), states.items));
