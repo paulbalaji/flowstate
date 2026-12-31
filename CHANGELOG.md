@@ -19,6 +19,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Rate and edit the first checked photo while **Copy** continues. More photos appear in **Grid** as they’re checked.
 - On Macs with at least 16 GB of memory, **Copy** opens RAWs sooner on the internal drive, even on cards with JPEGs too.
 - JPEGs appear sooner in **Grid** when you add a folder.
+- Save RAW previews faster when the preview cache is full.
+- Export JPEGs faster below 100% quality, especially with a file size limit.
+- Pan faster at **100%** after straightening a photo.
+- Full-size RAW exports start writing sooner.
+- Develop maps colours faster.
 - Edited RAWs appear sooner in **Grid** on Macs with 16 GB of memory.
 - Step through photos faster at **100%** and **200%** in Loupe on Macs with at least 16 GB of memory.
 - Exporting two RAWs as JPEGs uses less memory.

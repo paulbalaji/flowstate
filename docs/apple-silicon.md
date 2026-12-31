@@ -492,6 +492,9 @@ At Fit, neighbouring pixels can share sensor samples. Restore Colour Noise in ba
 At 100%, read the visible area and its filter margin at the original stride. Check against the whole filtered photo across rotations, including partial cells and signed shadows.
 After 250 ms at Fit, Develop can prepare a RAW for zoom at preview priority. Zoom joins that read. Moving on cancels it without blocking the next canvas. Low Power Mode and serious thermal pressure skip it.
 Reuse unchanged colour during Texture and sharpening drags. A distant pan can reuse finished tone and noise guides for the same RAW and edits.
+For a straightened photo, only the corners determine the bounds of an affine section.
+Distortion and perspective still check every sample. Prepare the slider taps in independent
+rows and compare adjacent sections with the full export, including at the photo edges.
 When wider filters allow, run Texture on just the section with a 21 px margin.
 
 Keep up to one quarter of a developed picture, including gradients, at 16 GiB, or a whole frame from 24 GiB when a filter already needed it.
@@ -512,6 +515,15 @@ Keep edits with each record. Deferring reads saved little, and Grid uses them fo
 Both isolated SwiftUI cells and an AppKit scroll view missed 8.3 ms per arrow step.
 Preset discovery stays off the main thread. Scanning overlapped the first rating and Exposure drag.
 
+Keep Metal maths safe. Only the positive branch of the Lab transfer uses a fast cube root.
+Its input is non-negative and the linear branch handles values up to (6/29)³.
+Check saturated lamps against the processor and inspect the darkest and brightest edited crops.
+
+The built-in RAW profile owns its linear working plane unless the caller supplies one.
+Both the processor and Metal fill it before Develop reads it, so use the page allocator
+without a fill on allocation or release. Keep the checks on the pixel loops.
+Compare the complete 16-bit output including the last partial band after a change.
+
 For #141, measure the native profile through delivery directly. Scaling an idle Fit by pixel count overstates the work.
 
 ### Full-size edits on Metal
@@ -529,6 +541,14 @@ When a batch has two workers, take turns rendering independent RAWs so both full
 
 Metal writes ProPhoto16 directly into page-aligned output. Keep bands to 512 rows to limit uninterrupted work between cancellation checks.
 Each submission finishes before retrying or returning the pages. Unaligned output needs a staging buffer. Check full-size output across the band boundaries, including a partial last band.
+
+Only the JPEG encoder's conversion of weighted coefficients to signed 16-bit integers skips the range check.
+The 8 × 8 input holds centred colour samples. Its norm is at most 1,024, and the normalised transform
+and quantisation cannot increase it. Keep the check in tests and check odd widths and final blocks.
+
+For a limited JPEG, count the bits for all Huffman symbols and their values before writing the scan.
+Include the headers, metadata, restarts and end marker. Padding and stuffed bytes can only add space.
+Skip a quality only if this minimum already exceeds the limit. Check the actual length before keeping it.
 
 Metal reads Develop’s ProPhoto16 pages directly. JPEG uses sRGB on white at every quality. TIFF keeps transparency and 16 bits in sRGB and Display P3. ProPhoto RGB goes straight to the writer. Find Original reads the same pixels as the encoder. ImageIO writes TIFF directly into the buffer used to save the file. A data consumer made it hold another whole TIFF.
 Check both conversions against the D50 profile matrices and transfer curves in double precision before encoding. Include translucent pixels and colours outside the destination gamut.

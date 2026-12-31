@@ -126,12 +126,12 @@ extension SavedPreviews {
             // write and at the limit, not for every tile of a large project.
             estimate.bytes += data.count
             if estimate.folder == folder, estimate.bytes <= limit { return }
-            let bytes = try trim(folder, root: root, frames: frames, limit: limit)
+            let bytes = try trim(folder, root: root, frames: frames, limit: limit, raw: raw)
             estimate = (folder, bytes)
         }
     }
 
-    private static func trim(_ folder: URL, root: Int32, frames: Int32, limit: Int) throws -> Int {
+    private static func trim(_ folder: URL, root: Int32, frames: Int32, limit: Int, raw: Bool) throws -> Int {
         var total = 0, files = [(directory: Int32, name: String, date: timespec, size: Int)]()
         func count(_ url: URL, _ directory: Int32, _ pattern: String) throws {
             let match = try NSRegularExpression(pattern: pattern)
@@ -150,10 +150,10 @@ extension SavedPreviews {
         }
         guard total > limit else { return total }
         files.sort { ($0.date.tv_sec, $0.date.tv_nsec) < ($1.date.tv_sec, $1.date.tv_nsec) }
-        // Leave up to 0.1% free so a run of small Grid tiles needn't
-        // scan and sort the whole folder on every write.
-        let target = limit - limit / 1000
         for entry in files {
+            // At 5 GB a single RAW preview can fill the usual 5 MB reserve.
+            // Batch those evictions without making extra room at the cost of Grid tiles.
+            let target = limit - limit / (raw && entry.directory == frames ? 50 : 1000)
             if total <= limit && total - entry.size < target { break }
             if unlinkat(entry.directory, entry.name, 0) == 0 { total -= entry.size }
         }

@@ -180,7 +180,7 @@ float3 vibrance(float3 v, float amount) {
 // Store f(X), f(Y), f(Z) directly to avoid cancelling the offsets at black.
 float3 labTransfer(float3 xyz) {
     const float d = 6.f / 29;
-    return select(xyz / (3 * d * d) + 4.f / 29, pow(max(xyz, 0.f), float3(1.f / 3)), xyz > d * d * d);
+    return select(xyz / (3 * d * d) + 4.f / 29, fast::pow(max(xyz, 0.f), float3(1.f / 3)), xyz > d * d * d);
 }
 float3 labPoint(float3 rgb) {
     return labTransfer(

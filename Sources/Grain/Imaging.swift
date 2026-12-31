@@ -1042,15 +1042,16 @@ package actor Imaging {
             var length = 0
             let pointer = sample.withUnsafeBytes {
                 sg_jpeg_encode(pixels, width, height, image.bytesPerRow, quality,
-                               $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &length)
+                               $0.bindMemory(to: UInt8.self).baseAddress, $0.count, limit, &length)
             }
-            guard let pointer else { throw Failure("Cannot save the JPEG.") }
-            let data = Data(bytesNoCopy: pointer, count: length, deallocator: .custom {
-                sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1)
-            })
-            let fits = length <= limit
-            if fits { best = data }
-            quality = sg_jpeg_next(&search, fits)
+            if let pointer {
+                best = Data(bytesNoCopy: pointer, count: length, deallocator: .custom {
+                    sg_bytes_free($0.assumingMemoryBound(to: UInt8.self), $1)
+                })
+            } else if length <= limit {
+                throw Failure("Cannot save the JPEG.")
+            }
+            quality = sg_jpeg_next(&search, length <= limit)
         }
         guard let best else {
             throw Failure("JPEG exceeds the file size limit. Increase the limit or reduce the long edge.")
