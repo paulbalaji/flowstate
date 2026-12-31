@@ -116,9 +116,9 @@
 </fieldset>
 <div role="group" aria-labelledby="reds-group" hidden>
 <div class="group" id="reds-group">Second red, in the working space</div>
-<label><span>Red <output for="reds-r">57897</output></span> <input type="range" id="reds-r" min="0" max="65535" step="1" value="57897"></label>
-<label><span>Green <output for="reds-g">17209</output></span> <input type="range" id="reds-g" min="0" max="65535" step="1" value="17209"></label>
-<label><span>Blue <output for="reds-b">16671</output></span> <input type="range" id="reds-b" min="0" max="65535" step="1" value="16671"></label>
+<label><span>Red <span data-value="reds-r">57897</span></span> <input type="range" id="reds-r" min="0" max="65535" step="1" value="57897"></label>
+<label><span>Green <span data-value="reds-g">17209</span></span> <input type="range" id="reds-g" min="0" max="65535" step="1" value="17209"></label>
+<label><span>Blue <span data-value="reds-b">16671</span></span> <input type="range" id="reds-b" min="0" max="65535" step="1" value="16671"></label>
 </div>
 <button type="button" id="reds-back" hidden>Back to the two reds</button>
 <p data-longest="Second red 57897, 32768, 16671 in the working space. Before the clip: 1.392, 0.170, 0.048, 1 of 3 channels out of range. At 8 bits: 255, 115, 62, the first red as 255, 0, 79. Different 8-bit values." id="reds-say" role="status">At 8 bits the two reds both come out at 255, 0, 79 in sRGB. In Display P3 at the same depth they are 255, 0, 84 and 255, 0, 86.</p>
@@ -146,7 +146,7 @@
     const a = deliver(first, to), b = deliver(second, to), outside = b.linear.filter(value => value < 0 || value > 1).length
     document.getElementById('reds-first').style.background = css(a.out, to)
     document.getElementById('reds-second').style.background = css(b.out, to)
-    for (const slider of sliders) document.querySelector('output[for=' + slider.id + ']').textContent = slider.value
+    for (const slider of sliders) document.querySelector('[data-value=' + slider.id + ']').textContent = slider.value
     say.textContent = 'Second red ' + second.join(', ') + ' in the working space. Before the clip: ' + b.linear.map(number).join(', ') + ', ' + (outside ? outside + ' of 3 channels out of range' : 'all in range') + '. At 8 bits: ' + b.out.join(', ') + ', the first red as ' + a.out.join(', ') + '. ' + (a.out.join() === b.out.join() ? 'The same 8-bit values.' : 'Different 8-bit values.')
   }
   for (const slider of sliders) slider.addEventListener('input', show)

@@ -214,7 +214,7 @@
     const camera = chart(light), raw = shoot(camera, iso, next), flat = shoot(camera, iso, null), clean = develop(flat), noisy = develop(raw)
     const score = rule(noisy, clean), levelled = rule(develop(level(raw, flat)), clean)
     show(clean, noisy, 2 ** -light)
-    const where = 'ISO ' + iso.toString().replace(/(\d\d)(\d{3})$/, '$1,$2') + ', ' + (light ? -light + ' stops under' : 'full light')
+    const where = 'ISO ' + (iso < 10000 ? iso : iso.toLocaleString('en-GB')) + ', ' + (light ? -light + ' stops under' : 'full light')
     if (Number.isNaN(score)) { say.textContent = where + ': fewer than 20 tiles qualify, so the rule gives no score.'; return }
     const passes = +score.toFixed(2) <= 2
     tally.rolls++; tally.passed += passes
